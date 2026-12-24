@@ -37,6 +37,7 @@ import { stillMoveForCamera } from '../../../lib/cameraMovements.js';
 import { isEndFrameImageEffect, sceneImageEffect, scenePhotoSequence } from '../../../lib/musicVideo/musicVideoImageEffects.js';
 import { osdDateText } from './renderFfmpegArgs.js';
 import { round3 } from '../../../lib/primitives/roundNumber.js';
+import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 
 export const CLIP_PROBE_UNAVAILABLE = 'CLIP_PROBE_UNAVAILABLE';
 
@@ -541,8 +542,7 @@ export function excerptBoundaryTimes(sections, cues, startSec, endSec, { fps = 2
 // performance-take review skips its ffmpeg decode of the song master.
 export async function planMusicVideoRender(project, { draft = false, decode = true } = {}) {
   assertMusicVideoMediaSelections(project);
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
 
   const audioPath = await resolveMasterAudioPath(project);
   assertSongAudioCurrent(project, basename(audioPath));

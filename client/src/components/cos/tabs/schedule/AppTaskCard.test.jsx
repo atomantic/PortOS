@@ -145,13 +145,13 @@ describe('AppTaskCard', () => {
   });
 
   it('renders a clean Scheduled badge and next-run schedule description for cron tasks', () => {
-    renderCard({ type: 'cron', cronExpression: '0 6 * * 1-5' }, {}, 'layered-intelligence');
+    renderCard({ type: 'cron', cronExpression: '0 6 * * 1-5' }, {}, 'feature-ideas');
     expect(screen.getByText('Scheduled')).toBeTruthy();
     // Perpetual is an ORTHOGONAL badge, so a plain cron task never shows one.
     expect(screen.queryByText('Perpetual')).toBeNull();
     expect(screen.getAllByTitle('Weekdays at 06:00 (0 6 * * 1-5)').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/^in .* · Weekdays at 06:00/)).toBeTruthy();
-    expect(screen.getByText('layered-intelligence')).toBeTruthy();
+    expect(screen.getByText('feature-ideas')).toBeTruthy();
   });
 
   it('shows "Manual trigger only" for on-demand tasks', () => {

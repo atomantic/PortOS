@@ -8,12 +8,12 @@ import { requireCosOrphanRecoveryHandlers } from '../services/bootHookRegistry.j
 import { getTaskView } from '../services/cos/cosTaskStore.js';
 import { clearCompletedAgents } from '../services/cos/cosAgentArchive.js';
 import { getCompletedAgentPage } from '../services/cos/cosAgentIndex.js';
-import { getPendingAgentFeedback, getPendingAgentFeedbackCount, getPendingAgentFeedbackPage, submitAgentFeedback } from '../services/cos/cosAgentFeedback.js';
+import { submitAgentFeedback } from '../services/cos/cosAgentFeedback.js';
 import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonitor.js';
 // Lifecycle transitions go through the facade (#3450).
 import * as agentOrchestrator from '../services/agent/agentOrchestrator.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
-import { toAgentListItems } from '../lib/cos/cosAgentListProjection.js';
+import { toAgentListItems, withoutHostDetails } from '../lib/cos/cosAgentListProjection.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { isFederatableCosAgent } from '../lib/cos/cosFederationPolicy.js';
 import { retryHoldOwnerId } from '../lib/taskRetryHold.js';
@@ -28,7 +28,6 @@ import {
   claimOwnershipSchema,
   cosAgentClaimSelectionSchema,
   cosAgentListQuerySchema,
-  cosAgentPendingFeedbackQuerySchema,
   cosAgentMergeHandoffSchema,
   cosAgentPauseBodySchema,
   cosAgentQuerySchema,
@@ -120,8 +119,9 @@ router.get('/agents', asyncHandler(async (req, res) => {
     getAgents(),
     active ? getTaskView({ kind: 'queue' }) : null,
   ]);
-  // A paired peer or password-free remote caller never sees private-security, machine-local or Privacy-Vault runs.
-  const forPeer = list => hostControl ? list : list.filter(isFederatableCosAgent);
+  // A paired peer or password-free remote caller never sees private-security, machine-local or Privacy-Vault runs,
+  // nor the folders and launch line of the others.
+  const forPeer = list => hostControl ? list : list.filter(isFederatableCosAgent).map(withoutHostDetails);
   if (!active) return res.json(toAgentListItems(forPeer(agents)));
 
   const resident = new Map(agents.map(agent => [agent.id, agent]));
@@ -148,28 +148,6 @@ router.get('/agents/completed', asyncHandler(async (req, res) => {
   const query = validateRequest(cosAgentCompletedQuerySchema, req.query);
   const page = await getCompletedAgentPage({ ...query, liveAgents: await getAgents() });
   res.json({ ...page, items: toAgentListItems(page.items) });
-}));
-
-// GET /api/cos/agents/feedback/pending - Reconciled durable feedback actions.
-// The queue owns the action mutation; this endpoint feeds the Agents tab with
-// the same live/archive predicate and count without loading every date bucket.
-//
-// The scalar badge and unfiltered pages use the completion-order eligibility
-// projection. Search reads eligible metadata to count matches. The unpaged form
-// also reconciles durable references and reports archives it could not read.
-router.get('/agents/feedback/pending', asyncHandler(async (req, res) => {
-  const { limit, cursor, countOnly, q } = validateRequest(cosAgentPendingFeedbackQuerySchema, req.query);
-  if (countOnly) return res.json({ count: await getPendingAgentFeedbackCount() });
-  if (limit) {
-    const page = await getPendingAgentFeedbackPage({ limit, cursor, q });
-    return res.json({ ...page, items: toAgentListItems(page.items) });
-  }
-  const pending = await getPendingAgentFeedback({ includeUnavailable: true });
-  res.json({
-    count: pending.count,
-    agents: toAgentListItems(pending.agents),
-    unavailable: pending.unavailable,
-  });
 }));
 
 // GET /api/cos/agents/:id - Get agent by ID (transcript hydrated as a capped tail)

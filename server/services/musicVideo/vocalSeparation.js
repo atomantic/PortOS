@@ -5,10 +5,10 @@ import { trackedRenderMap } from '../renderActivity.js';
 import { startStemSeparation } from '../stemSeparation/index.js';
 import { createProjectJobRunner } from './projects/projectJobRunner.js';
 import { getProject } from './projects/projects.js';
+import { songSourceKey } from '../../lib/musicVideo/musicVideoSongSource.js';
 
 export { _pickDemucsDevice } from '../stemSeparation/demucs.js';
 
-const audioSourceKey = (project) => `${project?.trackId ?? ''}\u0000${project?.uploadedAudioFilename ?? ''}`;
 
 const runner = createProjectJobRunner({
   label: 'Vocal separation',
@@ -39,7 +39,7 @@ export async function startVocalSeparation(projectId, { deps = {}, onProgress = 
     audioPath, mode: 'vocals-2', ownerKey: projectId, runner, deps, onProgress, isCancelled,
     onBeforePublish: async () => {
       const current = await d.getProject(projectId);
-      if (!current || audioSourceKey(current) !== audioSourceKey(project)
+      if (!current || songSourceKey(current) !== songSourceKey(project)
         || await d.resolveMaster(current).catch(() => null) !== audioPath) {
         throw new ServerError('The project\'s song changed while the vocals were separating. Run Separate vocals again.', { status: 409, code: 'MUSIC_VIDEO_AUDIO_CHANGED' });
       }

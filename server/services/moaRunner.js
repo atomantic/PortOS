@@ -6,8 +6,9 @@
  * Reached only from `promptRunner.runPromptThroughProvider` when the provider
  * is a `type: 'moa'` virtual record (`lib/moaConfig.js`). Each member call goes
  * back through that same entry point (`runPrompt`), so every advisor and the
- * aggregator is an ordinary tracked run: its own run record holding the exact
- * prompt sent, its own usage session and measured usage, and a working Stop.
+ * aggregator is an ordinary tracked run: its own run record (holding the prompt
+ * sent, unless the feature keeps no text there, as Ask does), its own usage
+ * session and measured usage, and a working Stop.
  *
  * - Advisors are always bounded API completions (`completion`), the one run
  *   shape with no tools and a caller AbortSignal. They all share one
@@ -30,7 +31,7 @@
  *
  * After the runs settle, each record is tagged in its metadata (`moa`): advisors
  * with `role: 'reference'` and `parentRunId` (the aggregator's run), the
- * aggregator with `role: 'aggregator'` and its references, so Run History and
+ * aggregator with `role: 'aggregator'` and its references, so Chief of Staff → Runs and
  * the usage ledger attribute the cost of every call to the preset.
  */
 

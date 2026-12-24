@@ -233,10 +233,6 @@ const SCRIPT_HANDLERS = {
   'brain-parity-sweep': runBrainParitySweep,
   'eidoverse-projection': eidoverseProjection,
   'github-notifications': githubNotificationsCheck
-  // 'layered-intelligence' retired here (#2322): LI is now a per-app scheduled
-  // task, not a global autonomous-job sweep. It runs as a normal reasoning agent
-  // with programmatic-I/O hooks — see taskTypeHooks.js +
-  // autonomousJobs/layeredIntelligenceHooks.js.
 }
 
 export { agentDataCleanup, eidoverseProjection, SCRIPT_HANDLERS }

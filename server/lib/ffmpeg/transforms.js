@@ -8,6 +8,7 @@ import { ensureDir, PATHS } from '../fileUtils.js';
 import { BT709_CONTAINER_ARGS, bt709TagFilter, findFfmpeg, vfrSyncArgs } from './discovery.js';
 import { FFMPEG_FRAME_TIMEOUT_MS, FFMPEG_SCAN_TIMEOUT_MS, installEncodedVideo, runFfmpegProcess } from './process.js';
 import { hasAudioStream, mediaNamesLocation, probeFrameCount, probeVideoDuration, probeVideoStreamInfo } from './probe.js';
+import { requireFfmpeg, FFMPEG_MISSING_MESSAGE } from './missing.js';
 
 // The standard H.264 encode profile re-encoding paths share. Visually
 // lossless to most viewers and plays everywhere — but the reason it's a
@@ -175,7 +176,7 @@ export const trimVideoFromFrame = async (videoPath, outPath, { startFrame, endFr
   } catch (err) {
     return { ok: false, reason: err.message };
   }
-  if (!ffmpeg) return { ok: false, reason: 'ffmpeg not found' };
+  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
 
   const inPlace = resolvePath(videoPath) === resolvePath(outPath);
   const encodePath = inPlace ? `${videoPath}.trim.mp4` : outPath;
@@ -224,7 +225,7 @@ export const filterVideoFrames = async (videoPath, outPath, { filter, filterComp
   } catch (err) {
     return { ok: false, reason: err.message };
   }
-  if (!ffmpeg) return { ok: false, reason: 'ffmpeg not found' };
+  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
   await ensureDir(dirname(outPath));
   const audio = await hasAudioStream(videoPath);
   const tag = await bt709TagFilter();
@@ -267,7 +268,7 @@ export const cutVideoSegment = async (videoPath, outPath, { startSec, endSec } =
   } catch (err) {
     return { ok: false, reason: err.message };
   }
-  if (!ffmpeg) return { ok: false, reason: 'ffmpeg not found' };
+  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
   await ensureDir(dirname(outPath));
   const audio = await hasAudioStream(videoPath);
   const colorFilter = await bt709TagFilter();
@@ -592,7 +593,7 @@ export const upscaleVideo2x = async (videoPath) => {
   } catch (err) {
     return { ok: false, reason: err.message };
   }
-  if (!ffmpeg) return { ok: false, reason: 'ffmpeg not found' };
+  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
   // -2 keeps the dimension on an even multiple (libx264 requires even
   // dimensions); pairing iw*2:-2 with the lanczos flag gives a clean
   // exact 2× width and the matching height. Avoiding `iw*2:ih*2` because
@@ -653,10 +654,7 @@ export const stripMediaContainerMetadata = async (sourcePath, outPath, { kind = 
   if (typeof outPath !== 'string' || !outPath || resolvePath(sourcePath) === resolvePath(outPath)) {
     throw new ServerError('Invalid output path for metadata stripping', { status: 500, code: 'MEDIA_METADATA_STRIP_FAILED' });
   }
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) {
-    throw new ServerError('FFmpeg is required to remove private tags before this file leaves PortOS. Install it from Settings → Software.', { status: 500, code: 'FFMPEG_MISSING' });
-  }
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   await ensureDir(dirname(outPath));
   const args = kind === 'audio'
     ? ['-v', 'error', '-i', sourcePath, '-vn', '-map', '0:a:0', '-c:a', 'copy', ...STRIP_METADATA_ARGS, '-y', outPath]

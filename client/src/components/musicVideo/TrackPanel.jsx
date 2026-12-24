@@ -16,6 +16,7 @@ import { updateMusicVideoProject } from '../../services/apiMusicVideo.js';
 import SoundBedControl from './SoundBedControl.jsx';
 import { trackSourceLabel } from '../../lib/trackProvenance.js';
 import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
+import { projectSongFilename } from '../../lib/musicVideoStages.js';
 import { isTrackMissing } from '../../lib/trackReference.js';
 
 const hasTime = (e) => Number.isFinite(e?.startSec) || Number.isFinite(e?.endSec);
@@ -72,7 +73,7 @@ export default function TrackPanel({
   };
   const runChange = (change, opts) => {
     setPending(null);
-    if (change.kind === 'youtube') youtube.startEdit(project.id);
+    if (change.kind === 'youtube') youtube.startEdit(project.id, opts);
     else onChangeTrack(change.trackId, { ...opts, cleared: clearLabels });
   };
   const blockedMessage = renderBound
@@ -137,19 +138,13 @@ export default function TrackPanel({
       {pending && (
         <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-label="Confirm track change" aria-describedby={descId} className="mt-2 rounded border border-port-warning/50 bg-port-warning/10 p-2 text-xs space-y-2">
           <p id={descId}>
-            {pending.kind === 'youtube' ? 'Importing new audio' : 'Changing the track'} will clear: {clearLabels.join(', ')}. Lyric text and scenes are kept. The new song is analyzed and the words re-aligned automatically.
+            {pending.kind === 'youtube' ? 'Importing new audio' : 'Changing the track'} will clear: {clearLabels.join(', ')}. Lyric text and scenes are kept. The current edit is saved as a cut first, so you can go back to it. The new song is analyzed and the words re-aligned automatically.
           </p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => runChange(pending, {})}
+            <button type="button" onClick={() => runChange(pending, { saveCut: true })}
               className="min-h-[44px] pointer-fine:sm:min-h-0 px-2 py-1 rounded bg-port-error text-white">
               {pending.kind === 'youtube' ? 'Import audio' : 'Change track'}
             </button>
-            {pending.kind === 'track' && (
-              <button type="button" onClick={() => runChange(pending, { fork: true })}
-                className="min-h-[44px] pointer-fine:sm:min-h-0 px-2 py-1 rounded border border-port-border text-port-accent">
-                Fork &amp; change track
-              </button>
-            )}
             <button ref={cancelRef} type="button" onClick={() => setPending(null)}
               className="min-h-[44px] pointer-fine:sm:min-h-0 px-2 py-1 rounded border border-port-border">Cancel</button>
           </div>
@@ -179,9 +174,7 @@ export default function TrackPanel({
  */
 export function AdvancedTrackControls({ project, tracks, renderBound, onProjectUpdated, separation = null }) {
   const midiFile = project.midiTranscription?.filename;
-  const masterFilename = project.trackId
-    ? (tracks || []).find((track) => track.id === project.trackId)?.audioFilename || null
-    : project.uploadedAudioFilename || null;
+  const masterFilename = projectSongFilename(project, tracks);
   return (
     <>
       <VocalStemControl

@@ -385,7 +385,7 @@ export const RESTORABLE_FIELDS = Object.freeze({
   // it: the director's song map and hand-set tempo live inside it. Excluded:
   // structural fields, derived render pointers, render history, run state and
   // the fields that never leave their machine (syncWire).
-  musicVideoProject: ['name', 'status', 'mode', 'trackId', 'uploadedAudioFilename', 'vocalStemFilename', 'concept', 'scenes',
+  musicVideoProject: ['name', 'status', 'mode', 'trackId', 'trackRenderId', 'uploadedAudioFilename', 'vocalStemFilename', 'concept', 'scenes',
     'mediaMode', 'productionPolicy', 'performanceConditioningSource', 'visualSpec', 'styleReferences', 'videoSettings', 'automation',
     'storySummary', 'treatment', 'cameos', 'cameras', 'colorMatch', 'routeMaps', 'previz', 'composition', 'marks', 'assetMarks', 'takeRepairPins',
     'audioAnalysis', 'lyricOverlayEnabled', 'lyricCues', 'lyricMarkers', 'phrases', 'pacing', 'voiceOverLines', 'soundBed', 'audioLayers',
@@ -403,7 +403,7 @@ export const RESTORE_COMPANIONS = Object.freeze({
     scenes: Object.freeze(['wordCutBoard']),
     lyricCues: Object.freeze(['lyricTimingMasterFilename', 'lyricAlignSource', 'lyricAlignSilentWords']),
     vocalStemFilename: Object.freeze(['vocalStemMasterFilename', 'vocalStemDerived']),
-    audioAnalysis: Object.freeze(['trackId', 'uploadedAudioFilename']),
+    audioAnalysis: Object.freeze(['trackId', 'trackRenderId', 'uploadedAudioFilename']),
   }),
 });
 
@@ -411,6 +411,7 @@ export const RESTORE_COMPANIONS = Object.freeze({
 export const RESTORE_COMPANION_LABELS = Object.freeze({
   plan: 'the plan',
   trackId: 'the song',
+  trackRenderId: 'the song',
   uploadedAudioFilename: 'the song',
   wordCutBoard: 'the word-cut board',
   lyricTimingMasterFilename: 'the lyric timing details',

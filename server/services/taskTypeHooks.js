@@ -25,16 +25,10 @@ import { hasClaimFlowContract } from '../lib/claimFlowTaskTypes.js';
 // Objects, not bare thunks, so import-free capabilities (`input: false`) live here.
 const HOOK_MODULES = {
   'private-security-assessment': { load: () => import('./privateSecurityAssessment.js') },
-  'issue-watcher': {
-    load: () => import('./issueWatcher.js')
-  },
   // No live gather hook: only the preflight's fingerprinted snapshot may enter.
   'pr-reviewer': {
     load: () => import('./prReviewerPipeline.js'),
     input: false,
-  },
-  'layered-intelligence': {
-    load: () => import('./autonomousJobs/layeredIntelligenceHooks.js')
   },
   // buildTaskInput only: skips on an empty ledger; registering exempts the commit criterion.
   'user-action-review': {
@@ -82,7 +76,7 @@ export const NON_COMMITTING_COORDINATOR_TASK_TYPES = new Set([
 ]);
 
 export const RECURRING_IMPROVEMENT_COORDINATOR_TYPES = new Set([
-  ...NON_COMMITTING_COORDINATOR_TASK_TYPES, 'do-release', 'release-check', 'pr-watcher',
+  ...NON_COMMITTING_COORDINATOR_TASK_TYPES, 'do-release', 'release-check',
 ]);
 
 /**
@@ -94,6 +88,7 @@ export const RECURRING_IMPROVEMENT_COORDINATOR_TYPES = new Set([
 export function isNonCommittingCoordinatorTask(task) {
   if (isTruthyMeta(task?.metadata?.reviewLoopFollowUp)) return true;
   if (isTruthyMeta(task?.metadata?.prRemediationFollowUp)) return true;
+  // Nothing queues these now; one queued before the issue watcher retired can still run.
   if (isTruthyMeta(task?.metadata?.externalIssueTriageFollowUp)) return true;
   const type = task?.metadata?.analysisType || task?.metadata?.taskAnalysisType || task?.taskType || null;
   return NON_COMMITTING_COORDINATOR_TASK_TYPES.has(type);

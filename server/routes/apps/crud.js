@@ -272,11 +272,10 @@ router.put('/:id', asyncHandler(async (req, res, next) => {
     }
   }
 
-  // updateApp shallow-REPLACES nested objects, so both of these go through their
-  // merge helpers instead: a partial patch must not wipe stored sources /
-  // providerId / lastRunAt, or turn off the app's other task schedules. The
-  // task-type helper also re-times parked work and clears disabled watchers.
-  const { layeredIntelligence: liUpdate, taskTypeOverrides, ...rest } = data;
+  // updateApp shallow-REPLACES nested objects, so the overrides go through their
+  // merge helper instead: a partial patch must not turn off the app's other task
+  // schedules. The helper also re-times parked work and clears disabled watchers.
+  const { taskTypeOverrides, ...rest } = data;
   let app = await appsService.updateApp(req.params.id, rest);
 
   if (!app) {
@@ -285,10 +284,6 @@ router.put('/:id', asyncHandler(async (req, res, next) => {
 
   if (taskTypeOverrides !== undefined) {
     app = await appsService.updateAppTaskTypeOverrides(req.params.id, taskTypeOverrides) || app;
-  }
-
-  if (liUpdate !== undefined) {
-    app = await appsService.updateAppLayeredIntelligence(req.params.id, liUpdate) || app;
   }
 
   notifyAppsChanged('update', req.params.id);

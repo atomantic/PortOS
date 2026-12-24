@@ -470,6 +470,13 @@ router.patch('/:id/renders/:renderId', (req, res, next) => {
 router.post('/:id/renders/:renderId/select', mutateRender(tracks.selectRenderPatch));
 
 // Re-point playback if needed and leave the audio bytes in the shared library.
-router.delete('/:id/renders/:renderId', mutateRender(tracks.deleteRenderPatch));
+router.delete('/:id/renders/:renderId', asyncHandler(async (req, res, next) => {
+  const { listTakeUsers } = await import('../services/tracks/usage.js');
+  const users = await listTakeUsers(req.params.id, req.params.renderId);
+  if (users.length) {
+    throw new ServerError(`This take is the song of ${users.map(({ kind, name }) => `${kind} "${name}"`).join(', ')}.`, { status: 409, code: 'TRACK_TAKE_IN_USE' });
+  }
+  return mutateRender(tracks.deleteRenderPatch)(req, res, next);
+}));
 
 export default router;

@@ -68,6 +68,11 @@ const BARE_CHECKOUT_SCRIPTS = [
   'scripts/update.mjs',
   'scripts/ensure-ffmpeg.js',
   'scripts/install-slashdo.js',
+  // update.mjs runs these before it repairs a missing or damaged node_modules.
+  'scripts/setup-browser.js',
+  'scripts/setup-ghostty.js',
+  'scripts/setup-cert.js',
+  'scripts/setup-guide.js',
   'scripts/portos-acp.js',
   // The impact planner loads this only when it needs to count cold candidates.
   'scripts/lib/testMemoRunner.js',

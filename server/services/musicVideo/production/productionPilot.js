@@ -3,6 +3,7 @@ import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
 import { captureMusicVideoEvidence, captureTakeDependencies, musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
 import { codeFirstProductionAssets } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
 import { isLayeredComposition, isSelfDrawnLayer, sceneVisualLayer } from '../../../lib/musicVideo/musicVideoLayers.js';
+import { songTakeRef } from '../../../lib/musicVideo/musicVideoSongSource.js';
 
 export function pilotClass(scene, project) {
   const medium = project.treatment?.shotDirections?.find((d) => d.sceneId === scene.sceneId)?.medium;
@@ -45,7 +46,7 @@ export const pilotInputBasis = (project, sceneId) => {
   return canonicalSnapshotChecksum({ scene: scene && Object.fromEntries(Object.entries(scene)
     .filter(([key]) => !['takes', 'referenceImageId', 'videoHistoryId', 'updatedAt'].includes(key))),
     videoSettings: project.videoSettings, audio: project.audioAnalysis, lyrics: project.lyricCues,
-    master: { trackId: project.trackId, uploadedAudioFilename: project.uploadedAudioFilename, vocalStemFilename: project.vocalStemFilename },
+    master: { trackId: project.trackId, ...songTakeRef(project), uploadedAudioFilename: project.uploadedAudioFilename, vocalStemFilename: project.vocalStemFilename },
     lyricMarkers: project.lyricMarkers, phrases: project.phrases, concept: project.concept,
     style: project.visualSpec, references: project.styleReferences });
 };

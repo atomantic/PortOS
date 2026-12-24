@@ -4,7 +4,8 @@ import { mkdirSync, readFileSync, rmSync } from 'fs';
 import { dirname, join } from 'path';
 import { getAlwaysRunTests } from './ciPlanRules.js';
 import { resolvePlanStages, uncoveredSuites, workflowLintSelected } from './pregateStages.js';
-import { downgradeFullPlan, focusedLocalPlan, OVERFLOW_RUN_LIMIT, PAGE_OWNER_CAP, RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './pregateFocusedPlan.js';
+import { OVERFLOW_RUN_LIMIT, PAGE_OWNER_CAP, RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './nearestTests.js';
+import { downgradeFullPlan, focusedLocalPlan } from './pregateFocusedPlan.js';
 
 import { planWith, usePregateFixture } from './pregateTestFixtures.js';
 
@@ -262,29 +263,29 @@ describe('focused local policy: referencing suites within two import hops', () =
 
   it('selects the suites of the pages a client change reaches, at any depth, unless it reaches too many (#25555)', async () => {
     const files = {
-      'client/src/components/film/Deep.jsx': '',
-      'client/src/components/film/Mid.jsx': "import Deep from './Deep';",
-      'client/src/components/film/Outer.jsx': "import Mid from './Mid';",
-      'client/src/pages/Film.jsx': "const Outer = lazy(() => import('../components/film/Outer'));",
-      'client/src/pages/Film.shot.test.jsx': 'export {};',
-      'client/src/pages/Film.test.jsx': 'export {};',
-      'client/src/pages/Film.browser.test.js': 'export {};',
-      'client/src/pages/FilmStock.jsx': '',
-      'client/src/pages/FilmStock.test.jsx': 'export {};',
+      'client/src/components/reel/Deep.jsx': '',
+      'client/src/components/reel/Mid.jsx': "import Deep from './Deep';",
+      'client/src/components/reel/Outer.jsx': "import Mid from './Mid';",
+      'client/src/pages/Reel.jsx': "const Outer = lazy(() => import('../components/reel/Outer'));",
+      'client/src/pages/Reel.shot.test.jsx': 'export {};',
+      'client/src/pages/Reel.test.jsx': 'export {};',
+      'client/src/pages/Reel.browser.test.js': 'export {};',
+      'client/src/pages/ReelStock.jsx': '',
+      'client/src/pages/ReelStock.test.jsx': 'export {};',
       'client/src/components/ui/Button.jsx': '',
       ...Object.fromEntries(Array.from({ length: PAGE_OWNER_CAP + 1 }, (_, i) => [`client/src/pages/P${i}.jsx`, "import B from '../components/ui/Button';"])),
       ...Object.fromEntries(Array.from({ length: PAGE_OWNER_CAP + 1 }, (_, i) => [`client/src/pages/P${i}.test.jsx`, 'export {};'])),
     };
     const { tracked, read } = plant(files);
-    const film = await focusedLocalPlan(plan(), tracked, ['client/src/components/film/Deep.jsx'], read);
-    expect(film.client.files.sort()).toEqual(['client/src/pages/Film.shot.test.jsx', 'client/src/pages/Film.test.jsx']);
-    expect(film.clientBrowser).toEqual({ edited: [], related: ['client/src/pages/Film.browser.test.js'] });
+    const reel = await focusedLocalPlan(plan(), tracked, ['client/src/components/reel/Deep.jsx'], read);
+    expect(reel.client.files.sort()).toEqual(['client/src/pages/Reel.shot.test.jsx', 'client/src/pages/Reel.test.jsx']);
+    expect(reel.clientBrowser).toEqual({ edited: [], related: ['client/src/pages/Reel.browser.test.js'] });
     const shared = await focusedLocalPlan(plan(), tracked, ['client/src/components/ui/Button.jsx'], read);
     expect(shared.client.files).toEqual([]);
     // Together the change is too wide to run page suites, but the browser suite keeps its owner.
-    const both = await focusedLocalPlan(plan(), tracked, ['client/src/components/film/Deep.jsx', 'client/src/components/ui/Button.jsx'], read);
+    const both = await focusedLocalPlan(plan(), tracked, ['client/src/components/reel/Deep.jsx', 'client/src/components/ui/Button.jsx'], read);
     expect(both.client.files).toEqual([]);
-    expect(both.clientBrowser.related).toEqual(['client/src/pages/Film.browser.test.js']);
+    expect(both.clientBrowser.related).toEqual(['client/src/pages/Reel.browser.test.js']);
   });
 
   it('lists a same-stem client browser suite and separates an edited one (#25554)', async () => {

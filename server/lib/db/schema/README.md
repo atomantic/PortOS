@@ -38,7 +38,6 @@ identical catalogs.
 | `autonomousJobNotepads.js` | `autonomousJobNotepadsDdl` | Machine-local per-job durable KV notepad for CoS Autonomous Jobs (bounded cursors/watermarks, never federated) |
 | `cosTasks.js` | `cosTasksDdl` | The CoS task queues, one row per task (stored form, queue order, completed-at window) plus a per-queue write version |
 | `cosAgents.js` | `cosAgentsDdl` | The CoS agent working set (running + not-yet-archived), one row per agent (exact JSON text, query projections, insertion order) plus a write version |
-| `cosAgentFeedback.js` | `cosAgentFeedbackDdl` | Durable machine-local references to completed manual CoS runs awaiting a rating (agent id + archive locator only) |
 | `aiGraph.js` | `aiGraphDdl` | AI provider connection graph — connections, harness bindings, executable route bindings (machine-local) |
 | `usageLedger.js` | `usageLedgerDdl` | AI usage buckets and replay markers (machine-local, aggregate digest only on the wire) |
 | `peerExecution.js` | `peerExecutionDdl` | Receiver-local permanent execution consumption and generation floors; no grants or federation |
@@ -62,7 +61,7 @@ identical catalogs.
 
 ### Composer (`index.js`)
 
-- `buildUpgradeDdl()` → phase-1 list (`core` → `tribe` → `humanActivity` → `post` → `commissions` → `userActions` → `featureUsage` → `reviewQueueTriage` → `cosAgentFeedback` → `cosTasks` → `cosAgents` → `aiGraph` → `usageLedger` → `peerExecution` → `conversationText`).
+- `buildUpgradeDdl()` → phase-1 list (`core` → `tribe` → `humanActivity` → `post` → `commissions` → `userActions` → `featureUsage` → `reviewQueueTriage` → `cosTasks` → `cosAgents` → `aiGraph` → `usageLedger` → `peerExecution` → `conversationText`).
 - `buildCatalogDdl()` → phase-2 list (`catalog` → `media` → `catalogUserTypes` →
   `universes` → `library` → `pipeline` → `writersRoom` → `lora` → `privacy` → `stackerNews` → `x` →
   `githubNotifications` → `audit` DDL → audit triggers → `syncFeed` DDL → sync-feed triggers).

@@ -21,7 +21,6 @@ vi.mock('../lib/ports.js', () => ({
 }));
 
 vi.mock('./taskScheduleStore.js', () => ({
-  resetExecutionHistory: vi.fn().mockResolvedValue({ error: 'No execution history found' }),
   clearHeldSlots: vi.fn().mockResolvedValue(false),
 }));
 
@@ -36,7 +35,7 @@ vi.mock('../lib/gitRemote.js', async (importOriginal) => ({
 }));
 
 import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
-import { clearHeldSlots, resetExecutionHistory } from './taskScheduleStore.js';
+import { clearHeldSlots } from './taskScheduleStore.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { bulkUpdateAppTaskTypeOverride, createApp, deleteApp, getAllApps, getAppTaskTypeOverrides, getReservedPorts, invalidateCache, PORTOS_APP_ID, updateApp, updateAppTaskTypeOverride, updateAppTaskTypeOverrides } from './apps.js';
 
@@ -88,82 +87,17 @@ it('wakes the improvement scheduler only after saving an app cadence override', 
   }
 });
 
-describe('pr-watcher cooldown reset', () => {
-  beforeEach(() => {
-    invalidateCache();
-    vi.clearAllMocks();
-    readJSONFile.mockResolvedValue({
-      apps: {
-        'app-1': {
-          name: 'App One',
-          prWatcherState: { lastSeenPr: 42 },
-          taskTypeOverrides: { 'pr-watcher': { enabled: true } },
-        },
-      },
-    });
-  });
-
-  it('keeps the primary disable successful but logs a contextual storage failure', async () => {
-    resetExecutionHistory.mockRejectedValueOnce(new Error('ENOSPC: schedule write failed'));
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const updated = await updateAppTaskTypeOverride('app-1', 'pr-watcher', { enabled: false });
-
-    expect(updated.taskTypeOverrides['pr-watcher'].enabled).toBe(false);
-    expect(updated.prWatcherState).toBeUndefined();
-    expect(atomicWrite).toHaveBeenCalled();
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(
-      'Failed to reset pr-watcher cooldown for app app-1: ENOSPC: schedule write failed'
-    ));
-    errorSpy.mockRestore();
-  });
-
-  it('treats missing execution history as a quiet no-op', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const updated = await updateAppTaskTypeOverride('app-1', 'pr-watcher', { enabled: false });
-
-    expect(updated.taskTypeOverrides['pr-watcher'].enabled).toBe(false);
-    expect(resetExecutionHistory).toHaveBeenCalledWith('pr-watcher', 'app-1');
-    expect(errorSpy).not.toHaveBeenCalled();
-    errorSpy.mockRestore();
-  });
-});
-
 // A schedule write holds its own queue while it reads app overrides, so an app
 // write that waits for that queue inside the apps lock deadlocks both.
-it.each([['resetExecutionHistory', resetExecutionHistory], ['clearHeldSlots', clearHeldSlots]])(
-  'releases the apps lock before %s', async (_name, scheduleWrite) => {
-    invalidateCache();
-    readJSONFile.mockResolvedValue({ apps: { 'app-1': { name: 'App One', taskTypeOverrides: { 'pr-watcher': { enabled: true } } } } });
-    scheduleWrite.mockImplementationOnce(async () => {
-      await getAppTaskTypeOverrides('app-1');
-      return {};
-    });
-    await updateAppTaskTypeOverride('app-1', 'pr-watcher', { enabled: false });
-    expect(scheduleWrite).toHaveBeenCalled();
+it('releases the apps lock before clearHeldSlots', async () => {
+  invalidateCache();
+  readJSONFile.mockResolvedValue({ apps: { 'app-1': { name: 'App One', taskTypeOverrides: { 'claim-issue': { enabled: true } } } } });
+  clearHeldSlots.mockImplementationOnce(async () => {
+    await getAppTaskTypeOverrides('app-1');
+    return {};
   });
-
-describe('issue-watcher cooldown reset', () => {
-  beforeEach(() => {
-    invalidateCache();
-    vi.clearAllMocks();
-    readJSONFile.mockResolvedValue({
-      apps: {
-        'app-1': {
-          name: 'App One',
-          issueWatcherState: { cursor: '2026-01-01T00:00:00.000Z' },
-          taskTypeOverrides: { 'issue-watcher': { enabled: true } },
-        },
-      },
-    });
-  });
-
-  it('clears its cursor and cooldown when disabled', async () => {
-    const updated = await updateAppTaskTypeOverride('app-1', 'issue-watcher', { enabled: false });
-    expect(updated.issueWatcherState).toBeUndefined();
-    expect(resetExecutionHistory).toHaveBeenCalledWith('issue-watcher', 'app-1');
-  });
+  await updateAppTaskTypeOverride('app-1', 'claim-issue', { enabled: false });
+  expect(clearHeldSlots).toHaveBeenCalled();
 });
 
 describe('getReservedPorts', () => {
@@ -317,7 +251,7 @@ describe('portless / desktop apps (#2991)', () => {
 
   it('createApp preserves managed-app feature overrides', async () => {
     readJSONFile.mockResolvedValue({ apps: { [PORTOS_APP_ID]: { name: 'PortOS' } } });
-    const featureOverrides = { datadog: true, jira: null, gsd: false };
+    const featureOverrides = { datadog: true, jira: null };
 
     const created = await createApp({
       name: 'Feature App',
@@ -485,18 +419,17 @@ describe('managed app feature overrides', () => {
         [PORTOS_APP_ID]: { name: 'PortOS' },
         'app-1': {
           name: 'Feature App',
-          featureOverrides: { datadog: true, gsd: false },
+          featureOverrides: { datadog: true },
         },
       },
     });
 
     const updated = await updateApp('app-1', { featureOverrides: { jira: false } });
 
-    expect(updated.featureOverrides).toEqual({ datadog: true, jira: false, gsd: false });
+    expect(updated.featureOverrides).toEqual({ datadog: true, jira: false });
     expect(atomicWrite.mock.calls.at(-1)[1].apps['app-1'].featureOverrides).toEqual({
       datadog: true,
       jira: false,
-      gsd: false,
     });
   });
 });
@@ -731,13 +664,13 @@ describe('apps.json write serialization', () => {
 
   it('keeps an app created while a bulk task-type update is in flight', async () => {
     const [, created] = await Promise.all([
-      bulkUpdateAppTaskTypeOverride('pr-watcher', { enabled: false }),
+      bulkUpdateAppTaskTypeOverride('claim-issue', { enabled: false }),
       createApp({ name: 'New App', repoPath: '/tmp/new-app' }),
     ]);
 
     const saved = JSON.parse(disk).apps;
     expect(saved[created.id]).toBeDefined();
-    expect(saved['app-a'].taskTypeOverrides['pr-watcher'].enabled).toBe(false);
+    expect(saved['app-a'].taskTypeOverrides['claim-issue'].enabled).toBe(false);
   });
 
   it('does not let a read that started before a write re-cache the stale snapshot', async () => {

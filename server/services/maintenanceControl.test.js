@@ -21,11 +21,15 @@ vi.mock('node:fs', async original => {
 });
 vi.mock('../lib/maintenanceAdmission.js', async () => {
   const actual = await vi.importActual('../lib/maintenanceAdmission.js');
-  const { mkdtempSync: mk } = await import('node:fs');
+  const fs = await import('node:fs');
   const { tmpdir: tmp } = await import('node:os');
   const { join: j } = await import('node:path');
-  gate.root = mk(j(tmp(), 'maintenance-control-'));
-  gate.admission = actual.createMaintenanceAdmission(gate.root);
+  gate.root = fs.mkdtempSync(j(tmp(), 'maintenance-control-'));
+  // This mock replaces the shared one that fixes free space, so fix it here too.
+  const headroom = { bsize: 4096, bavail: 262144 };
+  gate.admission = actual.createMaintenanceAdmission(gate.root, {
+    io: { ...fs, statfsSync: () => headroom, promises: { ...fs.promises, statfs: async () => headroom } },
+  });
   return { ...actual, maintenance: gate.admission };
 });
 import { bindMaintenanceIo, _getMaintenanceWatcher, resumeMaintenance, wakeAfterMaintenance } from './maintenanceControl.js';

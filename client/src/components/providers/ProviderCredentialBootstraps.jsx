@@ -135,6 +135,7 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
   // `null` = not fetched yet (or the fetch failed): render the empty hint, never
   // an "add" that would overwrite a table we could not read.
   const [apps, setApps] = useState(null);
+  const [loadError, setLoadError] = useState('');
   const [draft, setDraft] = useState(null); // null = form closed; { ...EMPTY_DRAFT, editing }
   const [busy, setBusy] = useState(false);
   // Controlled rather than `defaultOpen`: the table arrives after mount, and an
@@ -144,7 +145,7 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
 
   useEffect(() => {
     let active = true;
-    getProviderBootstraps({ silent: true })
+    getProviderBootstraps({ silent: true, hostControlOptional: true })
       .then((data) => {
         if (!active) return;
         const table = data?.bootstraps && typeof data.bootstraps === 'object' ? data.bootstraps : {};
@@ -153,7 +154,7 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
         // section must not slam it shut under them.
         if (Object.keys(table).length > 0) setOpen(true);
       })
-      .catch(() => { if (active) setApps(null); });
+      .catch((err) => { if (active) setLoadError(err?.message || 'The request failed.'); });
     return () => { active = false; };
   }, []);
 
@@ -206,7 +207,7 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
       id="credential-bootstraps"
       icon={KeyRound}
       label="Credential bootstraps"
-      summary={entries.length === 0 ? 'None configured' : `${formatCount(entries.length)} configured`}
+      summary={loadError ? 'Not available' : entries.length === 0 ? 'None configured' : `${formatCount(entries.length)} configured`}
       open={open}
       onOpenChange={setOpen}
       size="md"
@@ -217,7 +218,7 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
         A launch wrapper that mints a harness's credential at spawn. Any CLI/TUI combination can run through one
         by adding <code className="font-mono">+&lt;slug&gt;</code> to its composite id, or by picking it in the compose flow.
       </p>
-      {apps === null && <Banner tone="warning" size="sm">Could not read the configured bootstraps.</Banner>}
+      {apps === null && <Banner tone="warning" size="sm">Could not read the configured bootstraps. {loadError}</Banner>}
       {entries.length > 0 && (
         <ul className="space-y-2">
           {entries.map(([slug, app]) => (

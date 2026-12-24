@@ -37,7 +37,6 @@ import {
   buildPlanConstraintBlock,
   resolveBranchReconcileBlock,
   resolveIssueReconcileBlock,
-  resolvePrWatcherBlock,
   resolveReferenceWatchBlock,
   resolveRepoSyncBlock,
 } from './cosTaskPreStepBlocks.js';
@@ -145,8 +144,7 @@ export async function resolveTaskInputHook(app, taskType, taskSchedule, { ignore
   const { getTaskInputHook } = await import('../taskTypeHooks.js');
   const inputHook = await getTaskInputHook(taskType);
   if (!inputHook) return { skip: false, hookPrompt: null, hookOverride: {}, hookMetadata: null };
-  const interval = taskType === 'issue-watcher' ? await taskSchedule.getTaskInterval(taskType) : undefined;
-  const input = await inputHook({ app, taskType, ignoreTaskId, ...(interval ? { interval } : {}) }).catch((err) => {
+  const input = await inputHook({ app, taskType, ignoreTaskId }).catch((err) => {
     emitLog('warn', `buildTaskInput hook failed for ${taskType}/${app.name}: ${err.message}`, { appId: app.id, analysisType: taskType });
     return { skip: { reason: 'input-hook-error' } };
   });
@@ -460,8 +458,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   const promptKeyForBody = (taskType === 'claim-work' && !interval.prompt) ? promptTaskType : taskType;
 
   // A buildTaskInput hook that returned a fully-rendered prompt wins over the
-  // template path — the hook owns its prompt (LI has no DEFAULT_TASK_PROMPTS
-  // entry). The token-replacement chain below is a no-op on it (no {tokens}).
+  // template path — the hook owns its prompt.
   const forgeClaim = promptTaskType === 'claim-issue' || promptTaskType === 'claim-issue-gitlab';
   const scheduledClaimPolicy = metadata.prCompletion ?? resolveAppPrCompletion(app, metadata);
 
@@ -497,14 +494,6 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     return skipped('work-tracker', { reason: 'Repo Maintenance requires a GitHub work tracker.' });
   }
 
-  // pr-watcher: poll the app's GitHub repo for PRs newly opened against the
-  // default branch; injects {prData}/{repoFullName}/{defaultBranch}.
-  const prWatch = await resolvePrWatcherBlock(app, taskType, metadata, taskSchedule);
-  if (prWatch.skip) return skipped('pr-watcher');
-  const prDataBlock = prWatch.block;
-  const prRepoFullName = prWatch.repoFullName;
-  const prDefaultBranch = prWatch.defaultBranch;
-
   // Gate on PLAN.md using the RESOLVED type so a claim-work run routed to the
   // PLAN.md flow still skips cleanly on an empty/all-in-flight queue. For
   // standalone tasks promptTaskType === taskType, so behavior is unchanged.
@@ -534,12 +523,9 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     promptTemplate, hookPrompt, modeInstructions, scheduledPreflight, trackerFiling,
     blocks: {
       referenceData: referenceDataBlock,
-      prData: prDataBlock,
       inFlightBranches: inFlightBranchesBlock,
       zombieIssues: zombieIssuesBlock,
       repoSyncReport: repoSyncReportBlock,
-      repoFullName: prRepoFullName,
-      defaultBranch: prDefaultBranch,
       planConstraint: planConstraintBlock,
       prefetchedIssue: prefetchedIssueBlock,
     },
@@ -596,8 +582,7 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
 
 /**
  * Resolve the prompt template: a buildTaskInput hook's fully-rendered prompt
- * wins (the hook owns its prompt; LI has no DEFAULT_TASK_PROMPTS entry), then
- * the pipeline stage prompt, then the task's template. A composed claim prompt
+ * wins, then the pipeline stage prompt, then the task's template. A composed claim prompt
  * also stamps the preflighted claim target onto `metadata`.
  */
 async function resolveImprovementPromptTemplate({
@@ -674,16 +659,13 @@ async function buildScopedTaskDescription({
 }) {
   let baseDescription;
   try {
-    // A rendered LI prompt contains repository text that may use template placeholders literally.
-    baseDescription = taskType === 'layered-intelligence' && hookPrompt
-      ? hookPrompt
-      : await buildImprovementTaskDescription({
-        promptTemplate: applyAuditModeWrapper(applyDepfreeMode(applyReleaseOptions(promptTemplate, promptTaskType, metadata), promptTaskType, metadata), modeInstructions),
-        app, promptTaskType, metadata,
-        reviewerTaskType: taskType, reviewerOverrideMetadata: appOverride?.taskMetadata,
-        commentsClear: scheduledPreflight?.commentsClear === true,
-        blocks: { ...blocks, trackerInstructions: trackerFiling.trackerInstructions, modeInstructions },
-      });
+    baseDescription = await buildImprovementTaskDescription({
+      promptTemplate: applyAuditModeWrapper(applyDepfreeMode(applyReleaseOptions(promptTemplate, promptTaskType, metadata), promptTaskType, metadata), modeInstructions),
+      app, promptTaskType, metadata,
+      reviewerTaskType: taskType, reviewerOverrideMetadata: appOverride?.taskMetadata,
+      commentsClear: scheduledPreflight?.commentsClear === true,
+      blocks: { ...blocks, trackerInstructions: trackerFiling.trackerInstructions, modeInstructions },
+    });
   } catch (err) {
     if (err.code !== 'REVIEWER_IDENTITY_NOT_FOUND') throw err;
     emitLog('info', err.message, { appId: app.id, analysisType: taskType });
@@ -696,7 +678,6 @@ async function buildScopedTaskDescription({
   }
   const taskDataInputs = await resolveTaskDataInputs(interval.dataInputs, {
     app, taskMetadata: metadata, taskType: promptTaskType,
-    trustedPullRequestData: blocks.prData,
   });
   return { description: scopeDescriptionToPullRequest(appendTaskDataInputs(baseDescription, taskDataInputs), metadata) };
 }

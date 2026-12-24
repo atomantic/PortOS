@@ -56,13 +56,6 @@ const cases = [
     kept: data => data.handles.includes('keep@example.com')
   },
   {
-    name: 'memory classifier config', path: 'memory-classifier-config.json',
-    load: () => import('./memory/memoryClassifier.js'),
-    mutate: svc => svc.updateConfig({ minConfidence: 0.5 }),
-    seed: { keepMarker: 'user-value' },
-    kept: data => data.keepMarker === 'user-value'
-  },
-  {
     name: 'message selectors', path: 'messages/selectors.json',
     load: () => import('./messagePlaywrightSync.js'),
     mutate: svc => svc.updateSelectors('teams', { messageRow: '.new' }),

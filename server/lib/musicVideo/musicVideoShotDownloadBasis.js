@@ -4,6 +4,7 @@
 
 import { sceneUsesTake } from './musicVideoLayers.js';
 import { resolveSourceTake } from './musicVideoSourceTake.js';
+import { songTakeRef } from './musicVideoSongSource.js';
 
 const FIELDS = ['sceneId', 'videoHistoryId', 'startSec', 'endSec', 'sourceTake', 'speedFps', 'offsetFrames', 'reverse', 'mirror', 'loop', 'holdLastFrame', 'shotMode', 'visualLayer', 'frameFit', 'referenceImageId', 'takes', 'camera'];
 
@@ -16,7 +17,7 @@ const decisiveTakes = (scene, takes) => (Array.isArray(takes) ? takes : [])
 export function shotDownloadBasis(project, scene) {
   const source = resolveSourceTake(scene, project?.scenes);
   const shot = Object.fromEntries(FIELDS.map((field) => [field, scene?.[field] ?? null]));
-  return JSON.stringify({ shot: { ...shot, takes: decisiveTakes(scene, shot.takes) }, source: source && { videoHistoryId: source.videoHistoryId, inSec: source.inSec, outSec: source.outSec, referenceImageId: source.referenceImageId }, trackId: project?.trackId ?? null,
+  return JSON.stringify({ shot: { ...shot, takes: decisiveTakes(scene, shot.takes) }, source: source && { videoHistoryId: source.videoHistoryId, inSec: source.inSec, outSec: source.outSec, referenceImageId: source.referenceImageId }, trackId: project?.trackId ?? null, ...songTakeRef(project),
     uploadedAudioFilename: project?.uploadedAudioFilename ?? null, audioRevision: project?.audioRevision ?? null, aspect: project?.treatment?.brief?.aspectRatio ?? null });
 }
 

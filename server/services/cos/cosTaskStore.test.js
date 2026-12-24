@@ -68,12 +68,12 @@ describe('cosTaskStore.addTask', () => {
     };
     const created = await addTask({
       id: 'task-metadata-seed',
-      description: 'resume issue watcher',
-      metadata: { analysisType: 'issue-watcher', issueWatcher },
+      description: 'resume PR review',
+      metadata: { analysisType: 'pr-reviewer', issueWatcher },
     }, 'internal');
 
-    expect(created.metadata).toMatchObject({ analysisType: 'issue-watcher', issueWatcher });
-    expect((await getTaskById(created.id)).metadata).toMatchObject({ analysisType: 'issue-watcher', issueWatcher });
+    expect(created.metadata).toMatchObject({ analysisType: 'pr-reviewer', issueWatcher });
+    expect((await getTaskById(created.id)).metadata).toMatchObject({ analysisType: 'pr-reviewer', issueWatcher });
   });
 
   it('marks explicitly dispatched tasks so the scheduler does not race their spawn', async () => {

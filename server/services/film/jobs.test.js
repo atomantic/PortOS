@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { listActiveRenders } from '../renderActivity.js';
-import { __resetBlenderJobsForTests, createBlenderJob, updateBlenderJob } from './jobs.js';
+import { __resetBlenderJobsForTests, createBlenderJob, listBlenderJobs, updateBlenderJob } from './jobs.js';
 
 afterEach(__resetBlenderJobsForTests);
 
@@ -16,4 +16,24 @@ it('counts a film job as waiting until it runs, then as live work until it ends'
   expect(running).not.toHaveProperty('queued');
   updateBlenderJob(entry, { status: 'error', error: 'Render failed' });
   expect(listActiveRenders()).toEqual([]);
+});
+
+it('keeps why a shot failed through a long batch, until that shot is rendered again', () => {
+  const owner = { kind: 'music-video', id: 'proj-1', emit: () => {} };
+  const queue = (count, quality = 'final') => Array.from({ length: count }, (_, i) => createBlenderJob(owner, { kind: 'render', shotId: `s${i}`, quality }));
+  const finish = (jobs) => jobs.forEach((entry) => updateBlenderJob(entry, { status: 'done' }));
+  const failures = () => listBlenderJobs(owner).filter((job) => job.status === 'error');
+
+  const batch = queue(55);
+  const failed = batch.splice(4, 1)[0];
+  updateBlenderJob(failed, { status: 'error', error: 'Shot s4 has no camera', logFile: 's4.log' });
+  finish(batch);
+  // The same shot at another quality says nothing about this failure.
+  finish(queue(30, 'preview'));
+  expect(failures()).toEqual([expect.objectContaining({ id: failed.job.id, error: 'Shot s4 has no camera', logFile: 's4.log' })]);
+  expect(listBlenderJobs(owner)).toHaveLength(21);
+
+  finish(queue(25));
+  expect(failures()).toEqual([]);
+  expect(listBlenderJobs(owner)).toHaveLength(20);
 });

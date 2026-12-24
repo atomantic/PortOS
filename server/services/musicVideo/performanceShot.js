@@ -51,10 +51,12 @@ import {
   SOURCE_AUDIO_MUSIC,
 } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { clipOffsetSec, clipReversed, clipSpeedRate, isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideo/musicVideoLayers.js';
+import { songMomentNow } from '../../lib/musicVideo/musicVideoSongRange.js';
 import { getProject } from './projects/projects.js';
 import { clipLocks, nameShots } from './productionReview.js';
 
 import { getTrack } from '../tracks/index.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 export const SHOT_INSTRUCTION_VERSION = 2;
 /** Stands in for the sliced song window in a compose-time preview. */
 export const PREVIEW_AUDIO_PLACEHOLDER = '(song window)';
@@ -71,8 +73,7 @@ const hashFile = (path) => new Promise((resolve, reject) => {
  * Cut `[startSec, endSec]` of `sourcePath` into a new PCM WAV at `outPath`.
  */
 async function sliceAudioWindow(sourcePath, outPath, { startSec, endSec }) {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg is required to slice the song for a performance shot', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const result = await runFfmpegProcess({
     bin: ffmpeg,
     args: [
@@ -97,7 +98,8 @@ const refuse = (message, code, status = 400) => new ServerError(message, { statu
 
 // A shot's Offset moves its clip in whole 24 fps frames, so a slid shot whose
 // Offset lines its take back up with the song lands within half a frame.
-const IN_SYNC_SEC = 0.5 / 24;
+// The extra millisecond is the rounding of stored shot times.
+const IN_SYNC_SEC = 0.5 / 24 + 0.001;
 
 /**
  * Whether a take still plays its sung audio under the words after the shot
@@ -113,8 +115,15 @@ const IN_SYNC_SEC = 0.5 / 24;
 const madeAtSec = (instruction) => (Number.isFinite(instruction.audioWindow?.startSec)
   ? instruction.audioWindow.startSec + instruction.edit.inSec : instruction.songInterval?.startSec);
 
-const playsInSync = (scene, madeAtSec) => Number.isFinite(madeAtSec) && clipSpeedRate(scene) === 1 && !clipReversed(scene)
-  && Math.abs(madeAtSec + clipOffsetSec(scene) - scene.startSec) <= IN_SYNC_SEC;
+const playsInSync = (scene, heardAtSec) => Number.isFinite(heardAtSec) && clipSpeedRate(scene) === 1 && !clipReversed(scene)
+  && Math.abs(heardAtSec - scene.startSec) <= IN_SYNC_SEC;
+
+/**
+ * The song a shot's take was made to and the moment of it the shot starts on, as `{ sha256, atSec }` followed
+ * through the ranges removed from the song since (audioTiming.js), or null when the shot plays into a removed one.
+ */
+const takeSongMoment = (project, scene, { sha256, atSec }) => songMomentNow(project.audioTimingRevisions,
+  { sha256, atSec: atSec + clipOffsetSec(scene), spanSec: scene.endSec - scene.startSec });
 
 const STALE_REASON_LABELS = Object.freeze({
   'not-lip-synced': 'no lip-sync record',
@@ -188,8 +197,10 @@ async function reviewPerformanceTakes(project, masterPath, { decode = true } = {
     const supplied = (scene.takes || []).find((take) => take.kind === 'video' && take.assetId === scene.videoHistoryId)?.shotInstruction;
     if (scene.videoHistoryId && !['still', 'card', 'code'].includes(scene.visualLayer) && supplied?.audioConditioning) {
       sha256 ??= await hashFile(masterPath);
-      if (supplied.audioConditioning.sourceSha256 !== sha256) results.push({ sceneId: scene.sceneId, reason: 'source-audio-changed', stale: true });
-      else if (!playsInSync(scene, supplied.audioConditioning.startSample / 48000)) results.push({ sceneId: scene.sceneId, reason: 'retimed', stale: true });
+      const { sourceSha256, startSample } = supplied.audioConditioning;
+      const heard = takeSongMoment(project, scene, { sha256: sourceSha256, atSec: startSample / 48000 });
+      if (heard?.sha256 !== sha256) results.push({ sceneId: scene.sceneId, reason: 'source-audio-changed', stale: true });
+      else if (!playsInSync(scene, heard.atSec)) results.push({ sceneId: scene.sceneId, reason: 'retimed', stale: true });
     }
     // A supplied-audio take (local LTX hearing the song) was judged above.
     if (!isPerformanceScene(scene) || !scene.videoHistoryId || supplied?.audioConditioning) continue;
@@ -215,7 +226,12 @@ async function reviewPerformanceTakes(project, masterPath, { decode = true } = {
     return compareWindowFingerprint(fingerprint, currentEnvelope).same;
   };
   for (const { scene, instruction } of selected) {
-    const rehashed = instruction.audio?.sha256 !== sha256;
+    const heard = takeSongMoment(project, scene, { sha256: instruction.audio?.sha256, atSec: madeAtSec(instruction) });
+    if (!heard) {
+      results.push({ sceneId: scene.sceneId, reason: 'audio-changed', stale: true });
+      continue;
+    }
+    const rehashed = heard.sha256 !== sha256;
     // A window that cannot be compared (decode failure) stays stale — the
     // pre-#9266 answer — rather than rendering a take out of sync.
     const unchanged = !rehashed || await windowUnchanged(instruction).catch((err) => {
@@ -223,7 +239,7 @@ async function reviewPerformanceTakes(project, masterPath, { decode = true } = {
       return false;
     });
     if (!unchanged) results.push({ sceneId: scene.sceneId, reason: 'audio-changed', stale: true });
-    else if (!playsInSync(scene, madeAtSec(instruction))) {
+    else if (!playsInSync(scene, heard.atSec)) {
       results.push({ sceneId: scene.sceneId, reason: 'retimed', stale: true });
     } else if (rehashed) results.push({ sceneId: scene.sceneId, reason: 'audio-rehashed', stale: false });
   }

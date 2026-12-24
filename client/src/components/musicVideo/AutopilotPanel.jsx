@@ -331,7 +331,7 @@ function StartForm({ project, production }) {
           modelDisabled={author.availableModels.length === 0}
           compact
         />}
-        {assets && <p className="text-port-text-muted">Choose an API provider or a server-verified tool-free CLI; TUI sessions cannot author. Authoring calls consume the generation limit. Unknown authoring prices require no dollar cap; a free/local authoring provider can use a cap. Reviews have a separate call limit.</p>}
+        {assets && <p className="text-port-text-muted">Choose an API provider or a supported command-line authoring provider; interactive terminal sessions cannot author. Authoring calls count toward the generation limit. Providers without known pricing do not require a spend cap; a free or local provider can still use one. Reviews have a separate call limit.</p>}
         {providers.length > 0 && (
           <ProviderModelSelector
             providers={providers}
@@ -432,7 +432,7 @@ function BriefSection({ project, onSave, onKickoff, onCancelKickoff, kickoffBusy
           {automation.guidance || 'No guidance yet — the agent plans from the song, universe and board alone.'}
         </p>
         <p className="text-xs text-port-text-muted break-words">
-          Direction LLM: {automation.llm?.providerId ? llmRouteLabel(automation.llm) : 'Auto — a TUI provider when one is eligible'}
+          Direction LLM: {automation.llm?.providerId ? llmRouteLabel(automation.llm) : 'Auto — an interactive provider when one is eligible'}
         </p>
         {MUSIC_VIDEO_LLM_STAGES.some((stage) => automation.llmStages?.[stage]) && (
           <p className="text-xs text-port-text-muted break-words">

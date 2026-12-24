@@ -1,0 +1,108 @@
+/** Resolve the configured GitHub identity and perform the PR reviewer's forge reads and writes. */
+import { safeJSONParse } from '../../lib/fileUtils.js';
+import { readPullRequestDiff } from '../../lib/github/ghRawOutput.js';
+import { getOriginInfo } from '../../lib/gitRemote.js';
+import { MAX_REVIEW_BODY_CHARS } from '../../lib/prReviewReport.js';
+import { githubApiHost, githubRepoSpec } from '../../lib/workTracker.js';
+import { execGh, ensureForgeReachable } from '../github/github.js';
+import { resolveForgeForRepo } from '../forgeAuth.js';
+import { trimTo } from '../../lib/textUtils.js';
+
+const GH_TIMEOUT_MS = 60_000;
+
+export const sameLogin = (a, b) => Boolean(a && b) && String(a).toLowerCase() === String(b).toLowerCase();
+
+// GitHub reports issue state as `open`/`closed`; normalize once so every caller
+// that gates on "still actionable" agrees, including on a missing state field.
+export const isOpenIssue = (issue) => String(issue?.state || '').toLowerCase() === 'open';
+
+function ghOptions(ctx, input = null) {
+  return { cwd: ctx.cwd, env: ctx.env, input };
+}
+
+export async function runGh(args, ctx, input = null) {
+  return execGh(args, GH_TIMEOUT_MS, ghOptions(ctx, input));
+}
+
+export async function runJson(args, ctx) {
+  const raw = await runGh(args, ctx).catch(() => null);
+  return raw === null ? null : safeJSONParse(raw, null, { logError: false });
+}
+
+export function apiArgs(ctx, endpoint, { method = 'GET', fields = [], paginate = false } = {}) {
+  return [
+    'api', '--hostname', ctx.host, '--method', method,
+    ...(paginate ? ['--paginate', '--slurp'] : []),
+    endpoint,
+    ...fields.flatMap(([key, value]) => ['-f', `${key}=${value}`]),
+  ];
+}
+
+export async function resolveContext(app) {
+  const origin = await getOriginInfo(app?.repoPath).catch(() => null);
+  const repoSpec = githubRepoSpec(origin);
+  const host = githubApiHost(origin?.host);
+  if (!repoSpec || !host || !origin?.fullName) return null;
+  const forge = await resolveForgeForRepo(app.repoPath, { forgeAccount: app.forgeAccount || null }).catch(() => null);
+  if (!forge || forge.cli !== 'gh') return null;
+  const reachable = await ensureForgeReachable('pr-reviewer', { hostname: host, env: forge.env });
+  if (!reachable.ok) return null;
+  return {
+    cwd: app.repoPath,
+    env: forge.env,
+    host,
+    repoSpec,
+    repoFullName: origin.fullName,
+  };
+}
+
+export async function readPullRequest(ctx, number) {
+  return runJson([
+    'pr', 'view', String(number), '--repo', ctx.repoSpec,
+    // Host remediation requires a same-repository head. Assignees keep the
+    // contributor handback idempotent. `commits` is part of the
+    // screened content, so `screenedPullRequestFingerprintMatches` cannot verify
+    // a current-recipe stamp on a PR read without it — safe to ask for on a
+    // single PR, unlike the bulk listing the preflight has to keep it out of
+    // (GraphQL node budget).
+    '--json', 'id,number,title,body,url,state,isDraft,author,assignees,labels,commits,files,additions,deletions,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,statusCheckRollup',
+  ], ctx);
+}
+
+/** The unified diff, or null when it could not be read. */
+export const readDiff = (ctx, number) => readPullRequestDiff((args) => runGh(args, ctx), number, ctx.repoSpec).catch(() => null);
+
+export async function readBehindBy(ctx, pr) {
+  if (!pr?.baseRefOid || !pr?.headRefOid) return null;
+  const compare = await runJson(apiArgs(ctx, `repos/${ctx.repoFullName}/compare/${pr.baseRefOid}...${pr.headRefOid}`), ctx);
+  return Number.isInteger(compare?.behind_by) ? compare.behind_by : null;
+}
+
+export async function submitReview(ctx, number, headSha, { body, event, comments = [] }) {
+  const input = JSON.stringify({ commit_id: headSha, body: trimTo(body, MAX_REVIEW_BODY_CHARS), event, comments });
+  return runGh([...apiArgs(ctx, `repos/${ctx.repoFullName}/pulls/${number}/reviews`, { method: 'POST' }), '--input', '-'], ctx, input)
+    .then(() => true)
+    .catch((err) => {
+      console.error(`❌ pr-reviewer: review submit failed for PR #${number} (${event}): ${err.message}`);
+      return false;
+    });
+}
+
+export async function postReviewFallback(ctx, number, body) {
+  return runGh(['pr', 'comment', String(number), '--repo', ctx.repoSpec, '--body', trimTo(body, MAX_REVIEW_BODY_CHARS)], ctx)
+    .then(() => true)
+    .catch((err) => {
+      console.error(`❌ pr-reviewer: review comment failed for PR #${number}: ${err.message}`);
+      return false;
+    });
+}
+
+export async function updatePullRequestBranch(ctx, number, headSha) {
+  const input = JSON.stringify({ expected_head_sha: headSha, update_method: 'rebase' });
+  return runGh([...apiArgs(ctx, `repos/${ctx.repoFullName}/pulls/${number}/update-branch`, { method: 'PUT' }), '--input', '-'], ctx, input)
+    .then(() => true)
+    .catch((err) => {
+      console.error(`❌ pr-reviewer: update-branch failed for PR #${number}: ${err.message}`);
+      return false;
+    });
+}

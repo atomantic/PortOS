@@ -3,7 +3,6 @@ import { drainProgrammaticOnDemandRequests, emitOnDemandEmpty } from './cosOnDem
 import { cosEvents } from './cosEvents.js';
 import { runScheduledHandler } from '../scheduledHandlers/index.js';
 import { checkGhHealth as ghHealth } from '../github/github.js';
-import * as apps from '../apps.js';
 import * as taskStore from './cosTaskStore.js';
 
 vi.mock('../scheduledHandlers/index.js', () => ({ runScheduledHandler: vi.fn() }));
@@ -42,7 +41,7 @@ beforeEach(() => {
 });
 
 describe('drainProgrammaticOnDemandRequests', () => {
-  it('runs a disabled schedule manually with saved settings and no probe context', async () => {
+  it('runs a disabled schedule manually with saved settings', async () => {
     const handled = await drainProgrammaticOnDemandRequests({
       taskScheduleMod, requests: [request()], schedule: schedule({ enabled: false }), state: improvementOn,
     });
@@ -52,9 +51,6 @@ describe('drainProgrammaticOnDemandRequests', () => {
       taskType: 'universe-bible-describe',
       params: DESCRIBE_SETTINGS,
       job: { model: 'gpt-5', effort: 'high', providerId: 'codex' },
-      // A manual Run is explicit consent for THIS work, so it ignores the
-      // in-flight cooldown; with no probe to reuse the handler does its own scan.
-      force: true,
     });
     expect(recordExecution).toHaveBeenCalledWith('task:universe-bible-describe');
   });
@@ -157,13 +153,13 @@ describe('emitOnDemandEmpty', () => {
   it('reports an ordinary run with no work as idle', async () => {
     await emitOnDemandEmpty({
       taskScheduleMod: stubMod,
-      request: { id: 'req-1', taskType: 'pr-watcher' },
+      request: { id: 'req-1', taskType: 'reference-watch' },
       targetApp: { id: 'app-1', name: 'App One' },
       taskConfig: { type: 'cron', cronExpression: '0 7 * * *' },
     });
 
     expect(eventsFor('schedule:on-demand-empty')).toEqual([
-      expect.objectContaining({ taskType: 'pr-watcher', outcome: 'idle', reason: null }),
+      expect.objectContaining({ taskType: 'reference-watch', outcome: 'idle', reason: null }),
     ]);
   });
 
@@ -301,27 +297,6 @@ describe('emitOnDemandEmpty', () => {
     ghHealth.mockResolvedValue({ status: 'not-installed', ok: false, detail: null, remedy: 'Install gh.' });
     expect(await emitTransient('claim-issue', { gate: 'precondition', cli: 'gh', reason: null, remedy: null, detail: null })).toMatchObject({ forge: null });
     expect(ghHealth).not.toHaveBeenCalled();
-  });
-
-  it('reads the latest layered-intelligence skip reason only for an idle run', async () => {
-    const app = { id: 'app-1', layeredIntelligence: { lastRunReason: 'stale reason' } };
-    const getApp = vi.spyOn(apps, 'getAppById').mockResolvedValue({
-      id: app.id, layeredIntelligence: { lastRunReason: 'Choose a CLI provider' },
-    });
-    try {
-      for (const [taskType, perpetual] of [['layered-intelligence', false], ['security', false], ['layered-intelligence', true]]) {
-        await emitOnDemandEmpty({
-          taskScheduleMod: { getPerpetualParkInfo: async () => null }, targetApp: app,
-          request: { id: 'request', taskType }, taskConfig: { perpetual },
-        });
-      }
-      expect(eventsFor('schedule:on-demand-empty').map(event => [event.outcome, event.reason])).toEqual([
-        ['idle', 'Choose a CLI provider'], ['idle', null], ['transient', null],
-      ]);
-      expect(getApp).toHaveBeenCalledExactlyOnceWith(app.id);
-    } finally {
-      getApp.mockRestore();
-    }
   });
 
   it("surfaces the pr-reviewer's security refusal and records a completed diagnostic", async () => {

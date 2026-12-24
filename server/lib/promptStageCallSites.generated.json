@@ -95,9 +95,6 @@
     "server/lib/creative/creativeLatitude.js",
     "server/services/pipeline/manuscriptFix.js"
   ],
-  "memory-evaluate": [
-    "server/services/memory/memoryClassifier.js"
-  ],
   "model-personality-alignment-scorer": [
     "server/services/modelPersonality.js"
   ],

@@ -144,16 +144,22 @@ describe('codex provider — checkConnection', () => {
     await expect(result).resolves.toEqual({ connected: true, mode: 'codex', model });
   });
 
-  it('sanitizes spawn-error and preserves nonzero-exit reasons', async () => {
+  it('formats spawn-error and nonzero-exit reasons into plain language with technicalDetail', async () => {
     const missing = codex.checkConnection();
     spawnCalls[0].child.emit('error', new Error('spawn codex ENOENT'));
     await expect(missing).resolves.toEqual({
-      connected: false, mode: 'codex', reason: 'Codex CLI is not installed or not in PATH',
+      connected: false,
+      mode: 'codex',
+      reason: 'Codex is not installed on this machine. Install it or choose another provider in Settings.',
+      technicalDetail: 'spawn codex ENOENT',
     });
     const failed = codex.checkConnection();
     spawnCalls[1].child.emit('close', 2);
     await expect(failed).resolves.toEqual({
-      connected: false, mode: 'codex', reason: 'codex --version exited 2',
+      connected: false,
+      mode: 'codex',
+      reason: 'Codex reported an error during the readiness check. Check its configuration in Settings.',
+      technicalDetail: 'codex --version exited with code 2',
     });
   });
 
@@ -168,7 +174,10 @@ describe('codex provider — checkConnection', () => {
     expect(settled).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await expect(result).resolves.toEqual({
-      connected: false, mode: 'codex', reason: 'codex --version timed out',
+      connected: false,
+      mode: 'codex',
+      reason: 'Codex took too long to respond. Try refreshing or check its configuration in Settings.',
+      technicalDetail: 'codex --version timed out after 15s',
     });
     expect(spawnCalls[0].child.kill).toHaveBeenCalled();
     vi.clearAllTimers();

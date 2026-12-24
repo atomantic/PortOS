@@ -205,9 +205,10 @@ describe('autopilotHandoff', () => {
   };
   const issue = { ...review, decision: 'needs-you', subject_type: 'Issue', subject_api_url: 'https://api.github.com/repos/acme/app/issues/7' };
 
-  it('hands outside review requests and issue activity in a managed repo to their lanes', () => {
+  it('hands outside review requests to the PR reviewer and leaves outside issue activity in the inbox', () => {
     expect(autopilotHandoff({ account, row: review })).toEqual({ lane: 'pr-reviewer', pullNumber: 42 });
-    expect(autopilotHandoff({ account, row: issue })).toEqual({ lane: 'issue-watcher' });
+    expect(autopilotHandoff({ account, row: issue })).toBeNull();
+    expect(agentHandoff({ account, row: { ...issue, repo_full_name: 'acme/app' } })).toMatchObject({ lane: 'notification-resolve', refused: 'outside-content' });
   });
 
   it('hands a security alert to dependency updates, and the same lanes to Resolve with agent in any mode', () => {
@@ -347,11 +348,7 @@ describe('ruleAction', () => {
     // A reason rule wins over the subject kind's, even when it only leaves the thread.
     const both = { agentRules: [{ kind: 'issue-activity', repo: '*', action: 'done' }, { kind: 'reason-comment', repo: '*', action: 'leave' }] };
     expect(ruleAction({ account: both, row: comment })).toBeNull();
-    // It keeps the thread from the issue watcher, and an agent action on a reason kind is ignored.
-    const outside = { ...comment, decision: 'needs-you', trust: 'outside' };
-    const autopilot = (rules) => autopilotHandoff({ account: { mode: 'autopilot', agentRules: rules }, row: outside });
-    expect(autopilot([])?.lane).toBe('issue-watcher');
-    expect(autopilot(account.agentRules)).toBeNull();
+    // An agent action on a reason kind is ignored.
     expect(ruleAction({ account: { agentRules: [{ kind: 'reason-comment', repo: '*', action: 'agent' }] }, row: comment })).toBeNull();
   });
 
@@ -415,18 +412,13 @@ describe('generic notification-resolve lane (#13191)', () => {
   });
 
   it('never falls through from a screened lane it refused', () => {
-    // Trusted issue author, outside commenter, no managed app: issue-watcher's refusal stands.
-    const issue = { ...ownPr, subject_type: 'Issue', trust: 'trusted', evidence: { ...ownPr.evidence, commenter: 'visitor', commenterTrust: 'outside', repoManaged: false } };
-    expect(agentHandoff({ account, row: issue })).toEqual({ lane: 'issue-watcher', refused: 'no-managed-app' });
     const review = { ...ownPr, trust: 'outside', reason: 'review_requested', decision: 'suggest-untrusted-review', evidence: { ...vouched, repoManaged: false } };
     expect(agentHandoff({ account, row: review })).toEqual({ lane: 'pr-reviewer', pullNumber: 9, refused: 'no-managed-app' });
-    expect(agentHandoff({ account: { ...account, trust: 'private' }, row: { ...issue, evidence: { ...issue.evidence, repoManaged: true } } }))
-      .toEqual({ lane: 'issue-watcher', refused: 'private-account' });
     expect(agentHandoff({ account: { ...account, trust: 'private' }, row: ci })).toMatchObject({ lane: 'notification-resolve', refused: 'private-account' });
     expect(agentHandoff({ account: { ...account, trust: 'private', allowAgents: true }, row: ci })).toEqual({ lane: 'notification-resolve', repo: 'acme/app' });
   });
 
-  it('sends a vouched issue outside a managed app to the generic lane, and unvouched to issue-watcher (#13213)', () => {
+  it('sends a vouched issue to the generic lane and refuses one with unvouched comments (#13213)', () => {
     const vouchedIssue = {
       ...ownPr,
       subject_type: 'Issue',
@@ -435,17 +427,10 @@ describe('generic notification-resolve lane (#13191)', () => {
     };
     expect(agentHandoff({ account, row: vouchedIssue })).toEqual({ lane: 'notification-resolve', repo: 'acme/app' });
 
-    const outsideCommenterIssue = {
-      ...vouchedIssue,
-      evidence: { ...vouchedIssue.evidence, commenter: 'visitor', commenterTrust: 'outside' },
-    };
-    expect(agentHandoff({ account, row: outsideCommenterIssue })).toEqual({ lane: 'issue-watcher', refused: 'no-managed-app' });
-
-    const legacyCommentedIssue = {
-      ...vouchedIssue,
-      evidence: { ...vouchedIssue.evidence, commenter: 'teammate', commenterTrust: undefined },
-    };
-    expect(agentHandoff({ account, row: legacyCommentedIssue })).toEqual({ lane: 'issue-watcher', refused: 'no-managed-app' });
+    for (const commenterTrust of ['outside', undefined]) {
+      const unvouched = { ...vouchedIssue, evidence: { ...vouchedIssue.evidence, commenterTrust, repoManaged: true } };
+      expect(agentHandoff({ account, row: unvouched })).toMatchObject({ lane: 'notification-resolve', refused: 'outside-content' });
+    }
 
     const managedVouchedIssue = {
       ...vouchedIssue,

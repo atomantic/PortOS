@@ -5,7 +5,6 @@ import {
   Settings,
   Calendar,
   Clock,
-  Compass,
   GraduationCap,
   Bot,
   Newspaper,
@@ -37,7 +36,6 @@ const TAB_PRESENTATION = {
   schedule: { icon: Clock },
   workflow: { icon: ChartGantt },
   digest: { icon: Calendar },
-  gsd: { icon: Compass },
   learning: { icon: GraduationCap },
   memory: { icon: Brain },
   mind: { icon: MessageCircle },
@@ -378,14 +376,6 @@ export {
   reviewerEffortLevels,
   sanitizeReviewerModelInput
 } from '../../lib/reviewerPins';
-
-// pr-watcher owns trusted remediation. Legacy filter values remain accepted
-// server-side for compatibility; every dispatch enforces collaborator trust.
-export const PR_AUTHOR_FILTER_OPTIONS = [
-  { value: 'self', label: 'Only PRs you opened', description: 'Only PRs opened by the signed-in operator are eligible for PR remediation.' },
-  { value: 'trusted', label: 'Owner and write collaborators', description: 'Verified repository collaborators and the signed-in operator; external PRs use PR Reviewer' }
-];
-
 
 // claim-issue author gate (taskMetadata.issueAuthorFilter). Mirrors
 // ISSUE_AUTHOR_FILTERS in server/lib/cos/cosValidation.js. 'self' = only claim issues

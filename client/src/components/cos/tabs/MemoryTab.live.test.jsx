@@ -335,18 +335,17 @@ describe('MemoryTab live approvals', () => {
     expect(getMemoryStats).toHaveBeenCalledTimes(2);
   });
 
-  it('shows a newly pending memory when cos:memory:approval-needed arrives, without navigation', async () => {
+  it('shows a newly pending memory when cos:memory:created arrives, without navigation', async () => {
     render(
       <MemoryRouter initialEntries={['/cos/memory']}>
         <MemoryTab apps={[]} />
       </MemoryRouter>
     );
-    await waitFor(() => expect(socket.on).toHaveBeenCalledWith('cos:memory:approval-needed', expect.any(Function)));
+    await waitFor(() => expect(socket.on).toHaveBeenCalledWith('cos:memory:created', expect.any(Function)));
     expect(screen.queryByText('A synthetic pending memory')).toBeNull();
 
     getMemories.mockImplementation(async (params = {}) => ({ memories: params.status === 'pending_approval' ? [pending] : [] }));
-    const handler = socket.on.mock.calls.find(([event]) => event === 'cos:memory:approval-needed')[1];
-    await act(async () => { await handler({ memories: [{ id: pending.id }] }); });
+    await dispatch('cos:memory:created', { id: pending.id });
 
     expect(await screen.findByText('A synthetic pending memory')).toBeTruthy();
     expect(screen.getByText('Pending Approval (1)')).toBeTruthy();
@@ -375,24 +374,6 @@ describe('MemoryTab live approvals', () => {
 });
 
 describe('MemoryTab lifecycle reconciliation', () => {
-  it('refreshes the extraction model status when its assignment changes', async () => {
-    getEmbeddingStatus.mockResolvedValue({ available: true, classifier: { available: false, disabled: true } });
-    renderTab();
-    expect(await screen.findByRole('link', { name: 'Memory extraction disabled' }))
-      .toHaveAttribute('href', '/settings/ai-assignments?q=Memory+extraction+model');
-    expect(screen.getByText(/Embeddings online/)).toBeInTheDocument();
-
-    getEmbeddingStatus.mockResolvedValue({ available: true, classifier: { available: true, disabled: false } });
-    await dispatch('memory:models:changed', {});
-    expect(await screen.findByText(/Memory extraction online/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Memory extraction disabled' })).not.toBeInTheDocument();
-
-    getEmbeddingStatus.mockResolvedValue({ available: true, classifier: { available: false, disabled: false } });
-    await dispatch('providers:changed', {});
-    expect(await screen.findByRole('link', { name: 'Memory extraction offline' }))
-      .toHaveAttribute('href', '/settings/ai-assignments?q=Memory+extraction+model');
-  });
-
   it('coalesces in-flight mutations and keeps rows/counts visible until the fresh result arrives', async () => {
     getMemories.mockImplementation(async params => pageOf(params.status ? [] : [activeMemory]));
     getMemoryStats.mockResolvedValue({ active: 1 });
@@ -676,40 +657,6 @@ describe('MemoryTab header status reporting', () => {
     renderTab();
     await screen.findByText(/Embeddings online/);
     expect(screen.queryByRole('link', { name: /Embeddings/ })).not.toBeInTheDocument();
-  });
-
-  it.each([
-    {
-      name: 'unassigned',
-      classifier: { available: false, disabled: false, unassigned: true },
-      label: 'Memory extraction not configured',
-    },
-    {
-      name: 'disabled',
-      classifier: { available: false, disabled: true },
-      label: 'Memory extraction disabled',
-    },
-    {
-      name: 'offline',
-      classifier: { available: false, disabled: false },
-      label: 'Memory extraction offline',
-    },
-  ])('links classifier $name state to AI assignments', async ({ classifier, label }) => {
-    getEmbeddingStatus.mockResolvedValue({ available: true, modelPresent: true, classifier });
-    renderTab();
-    const link = await screen.findByRole('link', { name: label });
-    expect(link).toHaveAttribute('href', '/settings/ai-assignments?q=Memory+extraction+model');
-  });
-
-  it('shows Memory extraction online as plain text when available', async () => {
-    getEmbeddingStatus.mockResolvedValue({
-      available: true,
-      modelPresent: true,
-      classifier: { available: true, disabled: false },
-    });
-    renderTab();
-    await screen.findByText(/Memory extraction online/);
-    expect(screen.queryByRole('link', { name: /Memory extraction/ })).not.toBeInTheDocument();
   });
 
   it('renders an h2 tab heading and full-opacity memory-type stat tile labels', async () => {

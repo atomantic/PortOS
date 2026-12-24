@@ -43,7 +43,7 @@ export const memoryEdgeColor = (edge) => (
 export const memoryEdgeIntensity = (edge, dimmed) =>
   dimmed ? 0.06 : (edge.type === 'linked' ? 0.6 * edge.weight : 0.3 * edge.weight);
 
-const MEMORY_EVENTS = ['cos:memory:created', 'cos:memory:updated', 'cos:memory:deleted', 'cos:memory:extracted'];
+const MEMORY_EVENTS = ['cos:memory:created', 'cos:memory:updated', 'cos:memory:deleted'];
 const GRAPH_LIMIT_OPTIONS = [100, 300, 500, 1000];
 const DEFAULT_GRAPH_LIMIT = 300;
 const GRAPH_SOCKET_COALESCE_MS = 1000;

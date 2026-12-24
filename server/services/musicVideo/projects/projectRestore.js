@@ -12,10 +12,10 @@ import { emptyMakingOfStory, MAKING_OF_STORY_LIMITS } from '../../../lib/musicVi
 import { migrateMusicVideoPreviz } from '../../../../scripts/migrations/459-music-video-previz-timeline.js';
 import { applyProjectPatch } from './projectRecordLogic.js';
 import { touchProjectRecord } from './projectRecordUpdate.js';
+import { SONG_SOURCE_FIELDS } from '../../../lib/musicVideo/musicVideoSongSource.js';
 
 // Edits merge these per sub-field. A merge of chosen fields keeps doing so; a whole restore replaces them.
 const SUB_FIELD_MERGED = ['concept', 'visualSpec', 'automation', 'videoSettings', 'productionPolicy'];
-const AUDIO_SOURCE_FIELDS = ['trackId', 'uploadedAudioFilename'];
 
 // Sync never carries these, so the snapshot says nothing about them and this machine keeps its own.
 const LOCAL_SUB_FIELDS = { composition: ['document', 'documentDraft'], videoSettings: ['backend', 'renderPool'] };
@@ -25,6 +25,8 @@ const pickDefined = (source, keys) => Object.fromEntries(keys.filter((key) => so
 const BOARD_SHOT_FIELDS = ['sceneId', 'panelId', 'order', 'startSec', 'endSec', 'preMusic', 'lyricText', 'label',
   'sectionIndex', 'sectionLabel', 'setReference', 'visualIntent', 'panelRev', 'panelArt'];
 const boardView = (scenes) => (scenes || []).map((scene) => pickDefined(scene, BOARD_SHOT_FIELDS));
+/** Whether returned shots differ in what a storyboard sync writes, so its next sync would overwrite them. */
+export const shotsLeaveBoard = (current, returned) => !isDeepStrictEqual(boardView(returned), boardView(current));
 
 const itemIdsOf = (posts) => new Set(posts.flatMap((post) => [...(post.itemIds || []), ...(post.partItemIds || []).flat()]));
 
@@ -98,7 +100,7 @@ export function restoreProjectRecord(project, archived, { replace = false } = {}
   const patch = status && status !== 'rendering' && project.status !== 'rendering' ? { ...rest, status } : rest;
   // An edit's knock-on effects first (a new song drops the caches made from the old one, new lyric
   // lines carry their markers and anchored shots), then the archived values over the result.
-  const changedAudio = AUDIO_SOURCE_FIELDS.filter((key) => Object.hasOwn(patch, key) && (patch[key] ?? null) !== (project[key] ?? null));
+  const changedAudio = SONG_SOURCE_FIELDS.filter((key) => Object.hasOwn(patch, key) && (patch[key] ?? null) !== (project[key] ?? null));
   const base = applyProjectPatch(project, {
     ...Object.fromEntries(changedAudio.map((key) => [key, patch[key] ?? null])),
     ...(patch.status ? { status: patch.status } : {}),
@@ -133,7 +135,7 @@ export function restoreProjectRecord(project, archived, { replace = false } = {}
   const touchesMedia = 'mediaMode' in patch || patch.automation || patch.scenes || patch.visualSpec || patch.styleReferences;
   if (!replace && touchesMedia) assertMusicVideoMediaSelections(next);
   // A board that times the shots would write over the returned ones at its next edit, so stop following it.
-  if (next.storyboardSync === true && Object.hasOwn(patch, 'scenes') && !isDeepStrictEqual(boardView(next.scenes), boardView(project.scenes))) {
+  if (next.storyboardSync === true && Object.hasOwn(patch, 'scenes') && shotsLeaveBoard(project.scenes, next.scenes)) {
     next.storyboardSync = false;
   }
   return next;

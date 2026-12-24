@@ -557,9 +557,9 @@ export async function evaluateTasks(options) {
     return s;
   }, 'evaluateTasks');
 
-  // Drain merge-only PRs here rather than on the `pr-watcher` task's schedule,
-  // which most installs leave disabled — that coupling stranded every green
-  // PortOS-opened PR at `ticks: 0` forever. This is the OPPORTUNISTIC drain:
+  // Drain merge-only PRs here rather than on a scheduled task, which the user
+  // can turn off and strand every green PortOS-opened PR. This is the
+  // OPPORTUNISTIC drain:
   // the cadence-bearing one is the `cos-pending-merge-sweep` timer (#3630).
   // Runs BEFORE spawn admission because a deterministic merge claims no lane,
   // so a full agent roster must not also wedge the merge queue.
@@ -570,8 +570,8 @@ export async function evaluateTasks(options) {
   // not consulted — it meters agent RUNS, and a deterministic merge spawns
   // nothing — while the mode is the user's "may PortOS act on its own" switch.
   if (!paused && getDomainMode(state.config, 'cos') === 'execute') {
-    const prWatcher = await import('../prWatcher.js');
-    const sweep = await prWatcher.sweepPendingMergePrs();
+    const mergeQueue = await import('../mergeQueue.js');
+    const sweep = await mergeQueue.sweepPendingMergePrs();
     if (sweep.merged || sweep.escalated || sweep.timedOut) {
       emitLog('info', `🤖 Pending merges: ${sweep.merged} merged, ${sweep.escalated} escalated, ${sweep.timedOut} timed out`);
     }

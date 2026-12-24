@@ -1,4 +1,3 @@
-import { Link } from '../../../../lib/router/index.js';
 import { useState, useEffect } from 'react';
 import useTaskPrompt from '../../../../hooks/useTaskPrompt';
 import useFieldDraft from '../../../../hooks/useFieldDraft';
@@ -20,7 +19,7 @@ import TaskCadenceFields from './TaskCadenceFields';
 import TaskEnabledToggle from './TaskEnabledToggle';
 import TaskPerpetualFields from './TaskPerpetualFields';
 import useTaskScheduleEdit from './useTaskScheduleEdit';
-import PrAndIssueFilterSection from './PrAndIssueFilterSection';
+import IssueFilterSection from './IssueFilterSection';
 import ReviewerPolicySection from './ReviewerPolicySection';
 import SwarmAndAgentOptionsSection from './SwarmAndAgentOptionsSection';
 import TaskOverrides from './TaskOverrides';
@@ -101,9 +100,6 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
   const activeFields = new Set(config.globalOverrideFields || []);
   const countOverrides = (...fields) => fields.filter((field) => activeFields.has(field)).length;
   const countMetadata = (...fields) => countOverrides(...fields.map((field) => `taskMetadata.${field}`));
-  const prFilters = taskType === 'pr-watcher'
-    ? ['selfManagedPrAuthors', 'selfManagedPrStaleMinutes']
-    : ['issueAuthorFilter', 'issueExcludeLabels', 'issueMinAgeMinutes'];
   const dispatchFields = [
     ...(SWARM_TASK_TYPES.has(taskType) ? ['swarmCount', 'swarmSinglePr'] : []),
     ...(BRANCHES_PER_AGENT_TASK_TYPES.has(taskType) ? ['branchesPerAgent'] : []),
@@ -124,9 +120,6 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
       {pipelineStages(config).length === 0 && (
         <>
           <TaskModelQuickControls pins={pins} providers={taskProviders} loading={!providersLoaded} disabled={updating} />
-          {pins.toolFree && (
-            <p className="text-xs text-gray-500">Uses a text API with no tools. Default follows <Link to="/models/llms/abuse" className="text-port-accent underline">Abuse Guard source settings</Link>; a saved CLI provider must be cleared or replaced.</p>
-          )}
         </>
       )}
 
@@ -157,9 +150,9 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
         <TaskPerpetualFields config={config} edit={edit} updating={updating} />
       </TaskOverrides>
 
-      {(taskType === 'pr-watcher' || ISSUE_AUTHOR_FILTER_TASK_TYPES.has(taskType)) && (
-        <PrAndIssueFilterSection taskType={taskType} config={config} updating={updating}
-          activeCount={countMetadata(...prFilters)} onMetadataChange={writeMetadataField} />
+      {ISSUE_AUTHOR_FILTER_TASK_TYPES.has(taskType) && (
+        <IssueFilterSection taskType={taskType} config={config} updating={updating}
+          activeCount={countMetadata('issueAuthorFilter', 'issueExcludeLabels', 'issueMinAgeMinutes')} onMetadataChange={writeMetadataField} />
       )}
 
       <SwarmAndAgentOptionsSection taskType={taskType} config={config} updating={updating}

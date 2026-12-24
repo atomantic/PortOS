@@ -346,12 +346,12 @@ describe('socket.js — initSocket', () => {
     subscriber.emitted.length = 0;
     previousIo.emitted.length = 0;
     io.emitted.length = 0;
-    const memoryClassifier = { providerId: 'ollama', model: 'qwen3:8b' };
-    settingsEvents.emit('settings:updated', { memoryClassifier, privateContent: 'Example settings' });
+    const embeddings = { provider: 'ollama', model: 'example-embed' };
+    settingsEvents.emit('settings:updated', { embeddings, privateContent: 'Example settings' });
     expect(io.emitted).toEqual([['memory:models:changed', {}], ['backup:changed', {}], ['jev:policy', {}]]);
     expect(io.targeted).toContainEqual(['memory:models:changed', 'operator-sockets']);
     io.emitted.length = 0;
-    settingsEvents.emit('settings:updated', { memoryClassifier, privateContent: 'Unrelated settings edit' });
+    settingsEvents.emit('settings:updated', { embeddings, privateContent: 'Unrelated settings edit' });
     expect(io.emitted).toEqual([['backup:changed', {}], ['jev:policy', {}]]);
     dashboardEvents.emit('goals:changed', { privateContent: 'Example goal' });
     dashboardEvents.emit('cos:day:changed', { privateContent: 'Example day' });

@@ -1,10 +1,9 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useParams, useSearchParams } from '../../../lib/router/index.js';
-import { Trash2, Search, X, MessageSquare } from '../../icons';
+import { useParams } from '../../../lib/router/index.js';
+import { Trash2, Search, X } from '../../icons';
 import toast from '../../ui/Toast';
 import {
   getCosAgent,
-  getCosPendingAgentFeedback,
   getCosCompletedAgents,
   deleteCosAgent,
   hydrateCosAgentDescription,
@@ -21,11 +20,9 @@ import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import useCancelableDebounce from '../../../hooks/useCancelableDebounce';
 import useMounted from '../../../hooks/useMounted';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
-import { useSocketResource } from '../../../hooks/useSocketResource';
 import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { agentResumeMessage } from '../../../lib/agentResumeOutcome';
-import { isAgentFeedbackEligible } from '../../../lib/cosAgentFeedback';
 import { formatCount } from '../../../lib/formatters';
 
 // What each `resumeAgent` outcome actually did (server modes, agentManagement.js).
@@ -48,9 +45,6 @@ const RESUME_MESSAGES = {
   superseded: { queued: 'A later agent now holds this task paused — that pause was left intact' },
 };
 
-const needsAgentFeedback = isAgentFeedbackEligible;
-const FEEDBACK_EVENTS = ['cos:agent:feedback', 'cos:agent:completed'];
-
 export default function AgentsTab({ agentsLoaded = true, agentsError = null, onRetryAgents, completedRevision = 0, agents, onRefresh, providers, providersLoaded, apps, durations }) {
   const { agentId } = useParams();
   const mounted = useMounted();
@@ -71,7 +65,6 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
       .finally(() => { if (!cancelled) setFocusLoading(false); });
     return () => { cancelled = true; };
   }, [agentId, focusAttempt]);
-  const [searchParams, setSearchParams] = useSearchParams();
   const [resumingAgent, setResumingAgent] = useState(null);
   const resumeRequest = useRef(0);
   const [relaunchingAgent, setRelaunchingAgent] = useState(null);
@@ -90,32 +83,13 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
   };
   const [feedbackUpdates, setFeedbackUpdates] = useState({});
 
-  // The durable reference index is the bounded source of truth for feedback
-  // actions. It brings older eligible runs into the filter without walking every
-  // historical date bucket; the response uses the same predicate as the server
-  // queue and supplies a count even when those cards are not otherwise loaded.
-  const pendingFeedback = useSocketResource(
-    ({ signal }) => getCosPendingAgentFeedback({ countOnly: true, silent: true, signal }),
-    { namespace: 'cos', events: FEEDBACK_EVENTS },
-  );
-  const pendingFeedbackCount = Number.isFinite(pendingFeedback.data?.count) ? pendingFeedback.data.count : null;
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [clearingCompleted, setClearingCompleted] = useState(false);
   const clearInFlight = useRef(false);
 
-  // Filter selection is URL-backed so actionable insights can open the exact
-  // review queue and the filtered state remains bookmarkable/shareable.
-  const feedbackFilter = searchParams.get('feedback') === 'needs-feedback' ? 'needs-feedback' : 'all';
-  const setFeedbackFilter = useCallback((filter) => {
-    const next = new URLSearchParams(searchParams);
-    if (filter === 'needs-feedback') next.set('feedback', filter);
-    else next.delete('feedback');
-    setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams]);
-
   const fetchCompletedPage = useCallback(({ cursor, signal }) => getCosCompletedAgents({
-    cursor, signal, q: query || undefined, limit: 25, feedback: feedbackFilter === 'needs-feedback', silent: true,
-  }), [feedbackFilter, query]);
+    cursor, signal, q: query || undefined, limit: 25, silent: true,
+  }), [query]);
   const history = usePagedCollection(fetchCompletedPage, { enabled: !searchPending });
   const previousRevision = useRef(completedRevision);
   useEffect(() => {
@@ -135,9 +109,8 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
     // removals across stale parent snapshots and delayed focused-agent reads.
     setDeletedIds(previous => new Set([...previous, agentId]));
     history.removeItem(agentId);
-    pendingFeedback.refetch();
     toast.success('Agent removed');
-  }, [history.removeItem, pendingFeedback.refetch, mounted]);
+  }, [history.removeItem, mounted]);
 
   // ResumeAgentModal builds a NEW task prompt out of `metadata.taskDescription`,
   // and the listing carries a bounded copy of it (server/lib/cos/cosAgentListProjection.js).
@@ -177,8 +150,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
 
   const handleFeedbackChange = useCallback((updatedAgent) => {
     applyFeedback(updatedAgent?.id, updatedAgent?.feedback);
-    pendingFeedback.refetch();
-  }, [applyFeedback, pendingFeedback.refetch]);
+  }, [applyFeedback]);
 
   // A PAUSED agent resumes IN PLACE (see `resumeAgent` in agentManagement.js):
   // the server requeues that agent's own task on the worktree its run left behind.
@@ -255,18 +227,6 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
 
   const totalCount = history.total ?? allCompleted.length;
 
-  const filteredCompleted = useMemo(() => allCompleted.filter(agent =>
-    feedbackFilter !== 'needs-feedback' || needsAgentFeedback(agent)), [allCompleted, feedbackFilter]);
-
-  const locallyVisibleNeedsFeedback = useMemo(() => allCompleted.filter(needsAgentFeedback).length, [allCompleted]);
-  // A completion can arrive through the live agent stream just after the
-  // durable-index request resolves. Never let that race hide a newly actionable
-  // run; the server count still carries older archived obligations that are not
-  // in the currently loaded cards.
-  const needsFeedbackCount = pendingFeedbackCount == null
-    ? locallyVisibleNeedsFeedback
-    : Math.max(pendingFeedbackCount, locallyVisibleNeedsFeedback);
-
   const selectedRecord = deletedIds.has(agentId) ? null
     : agents.find(agent => agent.id === agentId) || (focusedAgent?.id === agentId ? focusedAgent : null);
   const selectedAgent = selectedRecord && feedbackUpdates[agentId]
@@ -304,7 +264,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
         {!agentsLoaded && !agentsError && <div role="status">Loading active agents…</div>}
         {runningAgents.length === 0 && agentsLoaded && !agentsError && (
           <div className="bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-500">
-            No active agents. Start CoS and add tasks to see agents working.
+            No active agents. Start Agent Ops and add tasks to see agents working.
           </div>
         )}
         {runningAgents.length > 0 && (
@@ -348,7 +308,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
       )}
 
       {/* Completed Agents */}
-      {(totalCount > 0 || !history.loaded || history.error || history.hasMore || allCompleted.length > 0 || feedbackFilter !== 'all' || pendingFeedbackCount > 0 || searchQuery) && (
+      {(totalCount > 0 || !history.loaded || history.error || history.hasMore || allCompleted.length > 0 || searchQuery) && (
         <div>
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-lg font-semibold text-white">
@@ -383,39 +343,6 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
               onCancel={() => setConfirmingClear(false)}
             />
           )}
-          <div className="flex items-center gap-2 mb-3" aria-label="Completed agent filters">
-            <button
-              type="button"
-              onClick={() => setFeedbackFilter('all')}
-              aria-pressed={feedbackFilter === 'all'}
-              className={`px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
-                feedbackFilter === 'all'
-                  ? 'bg-port-accent text-port-on-accent'
-                  : 'bg-port-card border border-port-border text-gray-400 hover:text-white'
-              }`}
-            >
-              All
-            </button>
-            <button
-              type="button"
-              onClick={() => setFeedbackFilter('needs-feedback')}
-
-              aria-label={`Needs feedback: ${needsFeedbackCount}`}
-              aria-pressed={feedbackFilter === 'needs-feedback'}
-              className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors disabled:opacity-50 ${
-                feedbackFilter === 'needs-feedback'
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                  : 'bg-port-card border border-port-border text-gray-400 hover:text-white'
-              }`}
-            >
-              <MessageSquare size={14} aria-hidden="true" />
-              Needs feedback
-              <span className="font-mono">{needsFeedbackCount}</span>
-            </button>
-            <span className="hidden sm:inline text-xs text-gray-600 ml-auto">
-              Review completed work after its notification expires.
-            </span>
-          </div>
           {/* Search */}
           <div className="flex gap-2 mb-3">
             <div className="relative flex-1">
@@ -441,14 +368,14 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
             )}
           </div>
           <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[repeat(auto-fit,minmax(32rem,1fr))]">
-            {!searchPending && filteredCompleted.map(agent => (
+            {!searchPending && allCompleted.map(agent => (
               <AgentCard key={agent.id} agent={agent} providers={providers} completed durations={durations}
                 onDelete={agent.deliveryPending ? undefined : handleDelete}
                 onResume={agent.deliveryPending ? undefined : handleResumeClick} onFeedbackChange={handleFeedbackChange} />
             ))}
-            {history.loaded && !history.error && !searchPending && filteredCompleted.length === 0 && (feedbackFilter !== 'all' || query) && (
+            {history.loaded && !history.error && !searchPending && allCompleted.length === 0 && query && (
               <div className="col-span-full bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-500">
-                {query ? `No agents match "${searchQuery.trim()}"` : 'No agents need feedback.'}
+                No agents match "{searchQuery.trim()}"
               </div>
             )}
             <InfiniteScrollFooter hasMore={history.hasMore} loading={searchPending || history.loading} error={searchPending ? null : history.error}

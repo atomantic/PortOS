@@ -29,6 +29,7 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete.js';
 import { sketchReaction } from '../ideas/ideaRows';
 import { RunFeedback } from './RunFeedback.jsx';
+import RunReason from './RunReason.jsx';
 import SketchSetRun from './SketchSetRun.jsx';
 
 // Launch status (`run.status`) is written once when the commission fires and never
@@ -231,11 +232,15 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
             {state && <span className={state[1]}>{state[0]}</span>}
             {launchProblem && (
               <span className={launchProblem}>
-                {state ? ' · ' : ''}{r.status}{r.skippedCount > 1 ? ` ×${r.skippedCount}` : ''}{r.reason ? ` · ${r.reason}` : ''}{r.error ? ` · ${r.error}` : ''}
+                {state ? ' · ' : ''}{r.status}{r.skippedCount > 1 ? ` ×${r.skippedCount}` : ''}
               </span>
             )}
           </span>
         </div>
+
+        {launchProblem && (r.reason || r.error) && (
+          <p className="text-xs text-port-text break-words"><RunReason reason={r.reason || r.error} /></p>
+        )}
 
         {sketches}
 

@@ -339,6 +339,16 @@ describe('credential bootstraps section', () => {
     expect(header).toHaveTextContent('None configured');
   });
 
+  it('shows a device without operator access the reason instead of an empty table', async () => {
+    api.getProviderBootstraps.mockRejectedValue(new Error('Host controls require operator access.'));
+    renderTab();
+    const header = await screen.findByRole('button', { name: /Credential bootstraps/ });
+    await waitFor(() => expect(header).toHaveTextContent('Not available'));
+    fireEvent.click(header);
+    expect(screen.getByText(/Host controls require operator access\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add bootstrap' })).toBeDisabled();
+  });
+
   it('saves the whole table with the new app folded in, then re-reads the catalog', async () => {
     api.getProviderBootstraps.mockResolvedValue({
       bootstraps: { 'corp-auth': { label: 'Corp auth', command: 'corp-auth', args: ['run'], harnessNames: { claude: 'claude-code' } } },

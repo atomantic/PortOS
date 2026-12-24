@@ -94,6 +94,21 @@ describe('Settings › Software', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('still missing')));
   });
 
+  it('calls a first install an install, not an update', async () => {
+    getSoftwareInventory.mockResolvedValue(ffmpeg({ action: { kind: 'ffmpeg-install', label: 'Install FFmpeg' } }));
+    installFfmpeg.mockResolvedValue({ started: true, jobId: 'job-example' });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Install FFmpeg' }));
+    await waitFor(() => expect(installFfmpeg).toHaveBeenCalled());
+    await act(async () => fire('software:ffmpeg', { kind: 'ffmpeg-install', jobId: 'job-example', event: 'error', message: 'brew failed' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('FFmpeg install failed: brew failed'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Install FFmpeg' }));
+    await waitFor(() => expect(installFfmpeg).toHaveBeenCalledTimes(2));
+    await act(async () => fire('software:ffmpeg', { kind: 'ffmpeg-install', jobId: 'job-example', event: 'complete' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('FFmpeg installed'));
+  });
+
   it('installs a missing GitHub CLI and reports the outcome', async () => {
     getSoftwareInventory.mockResolvedValue({ groups: ['Runtime'], components: [
       { id: 'gh', name: 'GitHub CLI', group: 'Runtime', state: 'missing', required: true, action: { kind: 'gh-install', label: 'Install GitHub CLI' } },

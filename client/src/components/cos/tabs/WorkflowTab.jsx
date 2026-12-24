@@ -556,7 +556,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-gray-600">
       <span><AlertTriangle className="mr-1 inline h-3 w-3 text-port-warning" />A ring means another launch is within 15 minutes; actual overlap depends on runtime.</span>
       <span><Clock3 className="mr-1 inline h-3 w-3 text-amber-300" />An amber marker at Now means the task is already due (first run or overdue) — it launches on the next check rather than waiting for its next cadence slot.</span>
-      <span><CalendarDays className="mr-1 inline h-3 w-3" />A round marker launches only for the apps that pin their own cron for this task — the task&apos;s global row may still read &ldquo;on demand&rdquo;. Hover the cadence under the task name to see which app runs when.</span>
+      <span><CalendarDays className="mr-1 inline h-3 w-3" />A round marker launches only for the apps that pin their own schedule for this task — the task&apos;s global row may still read &ldquo;on demand&rdquo;. Hover the cadence under the task name to see which app runs when.</span>
       <span><TimerReset className="mr-1 inline h-3 w-3" />A perpetual task gets one bar per recurrence showing a nominal hour of runtime — the drain keeps going while backlog remains, so a run can outlast its bar. A filled bar at Now means it is draining already.</span>
     </div>
   );

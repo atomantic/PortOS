@@ -26,6 +26,13 @@ vi.mock('./brain/brainJournal.js', async () => {
     }),
   };
 });
+// Every day but one has a memory copy. The real copies are in activityDigestErase.db.test.js.
+vi.mock('./brain/brainMemoryBridge.js', () => ({
+  bridgeKey: (type, id) => `${type}:${id}`,
+  loadBridgeMap: vi.fn(async () => ({ 'journals:2026-07-04': 'mem-4', 'journals:2026-07-05': 'mem-5' })),
+  refreshDailyLogMemory: vi.fn(async () => {}),
+}));
+vi.mock('./askConversations.js', () => ({ eraseSources: vi.fn(async () => 0) }));
 vi.mock('./tribe.js', () => ({ getPerson: vi.fn(async () => null) }));
 vi.mock('./provider/providers.js', () => ({
   getProviderById: vi.fn(async () => ({ id: 'example-provider', type: 'api', enabled: true, defaultModel: 'example-model' })),
@@ -36,7 +43,9 @@ vi.mock('./privacy/runPurge.js', async (original) => {
   return { purgeStoredRunsBySource: vi.fn(purgeStoredRunsBySource) };
 });
 
+import { eraseSources } from './askConversations.js';
 import { getJournal, upsertAutoSection } from './brain/brainJournal.js';
+import { refreshDailyLogMemory } from './brain/brainMemoryBridge.js';
 import { runPromptThroughProvider } from './promptRunner.js';
 import { purgeStoredRunsBySource } from './privacy/runPurge.js';
 import { PATHS } from '../lib/fileUtils.js';
@@ -90,6 +99,44 @@ describe('refreshDigestsAfterErase (#26075)', () => {
 
     expect(upsertAutoSection).not.toHaveBeenCalled();
     expect(state.journals[DAY]).toBe('My own note');
+    expect(refreshDailyLogMemory).not.toHaveBeenCalled();
+    expect(eraseSources).not.toHaveBeenCalled();
+  });
+
+  it('rewrites the memory copy of each refreshed day, then blanks what Ask cited from those (#26184)', async () => {
+    state.settings = {};
+    for (const date of [DAY, OTHER_DAY, '2026-07-06']) {
+      state.events[date] = [meeting('Secret plan')];
+      await runDigestForDate(date);
+      state.events[date] = [];
+    }
+    const entryAtRefresh = [];
+    refreshDailyLogMemory.mockImplementation(async (date) => { entryAtRefresh.push(state.journals[date]); });
+
+    await refreshDigestsAfterErase([DAY, OTHER_DAY, '2026-07-06']);
+
+    expect(refreshDailyLogMemory.mock.calls).toEqual([[DAY, 'mem-4'], [OTHER_DAY, 'mem-5']]);
+    expect(entryAtRefresh).toEqual(['', '']);
+    expect(eraseSources).toHaveBeenCalledOnce();
+    expect(eraseSources.mock.invocationCallOrder[0]).toBeGreaterThan(refreshDailyLogMemory.mock.invocationCallOrder[1]);
+    const [matches] = eraseSources.mock.lastCall;
+    expect(['memory:mem-4', 'memory:mem-5', 'memory:mem-6', 'goal:mem-4'].filter((id) => matches({ id })))
+      .toEqual(['memory:mem-4', 'memory:mem-5']);
+  });
+
+  it('goes on to the other copies when one cannot be rewritten, then reports the first failure', async () => {
+    state.settings = {};
+    for (const date of [DAY, OTHER_DAY]) {
+      state.events[date] = [meeting('Secret plan')];
+      await runDigestForDate(date);
+      state.events[date] = [];
+    }
+    refreshDailyLogMemory.mockRejectedValueOnce(new Error('Database unavailable'));
+    eraseSources.mockRejectedValueOnce(new Error('File is locked'));
+
+    await expect(refreshDigestsAfterErase([DAY, OTHER_DAY])).rejects.toThrow('Database unavailable');
+    expect(refreshDailyLogMemory).toHaveBeenCalledTimes(2);
+    expect(eraseSources.mock.lastCall[0]({ id: 'memory:mem-4' })).toBe(true);
   });
 
   it('keeps a draft that was waiting on its provider from writing the erased details back', async () => {

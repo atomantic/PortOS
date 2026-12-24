@@ -309,7 +309,7 @@ function armGhRateLimit(stderr, env, context) {
 /**
  * Execute a gh CLI command safely using spawn. `gh` hits the network, so a
  * stalled call (bad credentials prompt, hung network) would otherwise leave
- * the returned promise pending forever and wedge scheduled jobs (prWatcher,
+ * the returned promise pending forever and wedge scheduled jobs (the merge queue,
  * issueReconcile, branchReconcile, updateChecker) while orphaning the child
  * process. `timeoutMs` kills the child and rejects with a clear error; it's
  * cleared on normal exit so it never fires for a completed run. `input`, when

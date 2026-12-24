@@ -7,6 +7,7 @@ import {
   openProjectMenu, openPromptTools, openShotEditor, pickMotionTake, promptTools, rehearseButton, removeFromShot, removeNarrationButton,
   saveDraftButton, savedStatus, savedWork, saveScript, saveScriptButton, screenplay, shotEditor, shotList, shotTakes, shotTakesRegion, shotText,
   staleBadges, stepShot, switchVersion, timeline, tryClip, visualPrompt, compareSide,
+  projectSummary, workspaceLayoutButton, exportBundleSummary, REQUEST_REVIEW, requestReviewButton,
 } from '../test/filmPageMocks.jsx';
 import { deleteWritersRoomWork, getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, importFilmBundle, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
 import { saveWritersRoomFinishing, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut, listFilmStills } from '../services/apiFilm.js';
@@ -439,7 +440,7 @@ describe('Film', () => {
     expect(screen.getByText(/Fictional captain: kokoro:af_heart/)).toHaveTextContent('Voice models and recordings are not included');
     expect(screen.getByText(/Collection videos have new local playback entries/)).toBeInTheDocument();
     expect(screen.getByText(/voice assets are not included/i)).not.toBeVisible();
-    fireEvent.click(screen.getByText('Export bundle', { selector: 'summary' }));
+    fireEvent.click(exportBundleSummary());
     expect(screen.getByRole('link', { name: 'Download bundle (preview)' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Leave out filming locations' }));
     expect(screen.getByRole('link', { name: 'Download bundle (preview)' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream?locations=omit');
@@ -616,7 +617,7 @@ describe('Film', () => {
     expect(screen.getByRole('img', { name: 'Frame' })).toHaveAttribute('src', '/data/images/pier.png');
     pickMotionTake();
     expect(motionClip()).toHaveAttribute('src', '/data/videos/test.mp4');
-    fireEvent.click(screen.getByRole('button', { name: 'Film workspace layout' }));
+    fireEvent.click(workspaceLayoutButton());
     fireEvent.click(screen.getByRole('menuitem', { name: 'Cast' }));
     expect(await screen.findByText('A long white beard.')).toBeInTheDocument();
     const lanes = timeline();
@@ -843,7 +844,7 @@ vi.mock('../components/projectReview/ProjectReviewDrawer.jsx', async () => {
   const { default: Drawer } = await import('../components/Drawer.jsx');
   return {
     default: ({ open, onClose }) => (
-      <Drawer open={open} onClose={onClose} title="Request review" closeLabel="Close review"><p>Review form</p></Drawer>
+      <Drawer open={open} onClose={onClose} title={REQUEST_REVIEW} closeLabel="Close review"><p>Review form</p></Drawer>
     ),
   };
 });
@@ -855,24 +856,24 @@ describe('Film header (#25818)', () => {
   it('keeps the secondary actions in Project and returns focus there on Escape', async () => {
     getWritersRoomWork.mockResolvedValue(work);
     open('/film/example');
-    const summary = await screen.findByText('Project', { selector: 'summary' });
+    const summary = await waitFor(() => projectSummary());
     fireEvent.click(summary);
     const menu = summary.closest('details');
     const group = (name) => within(within(menu).getByRole('region', { name }));
     expect(group('Version').getByRole('button', { name: 'New version' })).toBeEnabled();
     expect(group('Version').getByText('Chapters', { selector: 'summary' })).toBeInTheDocument();
     expect(group('Share').getByRole('button', { name: 'Export .fountain' })).toBeInTheDocument();
-    expect(group('Share').getByText('Export bundle', { selector: 'summary' })).toBeInTheDocument();
+    expect(exportBundleSummary(group('Share'))).toBeInTheDocument();
     expect(group('Open').getByRole('link', { name: 'Open in Writers Room' })).toHaveAttribute('href', '/writers-room/works/example');
     // A drawer opened from the menu outlives the menu closing behind it.
-    fireEvent.click(group('Share').getByRole('button', { name: 'Request review' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Request review' });
+    fireEvent.click(requestReviewButton(group('Share')));
+    const drawer = await screen.findByRole('dialog', { name: REQUEST_REVIEW });
     menu.open = false;
     expect(drawer).toBeInTheDocument();
     menu.open = true;
     // Escape in the portaled drawer closes that layer only, not the menu under it.
     fireEvent.keyDown(within(drawer).getByRole('button', { name: 'Close review' }), { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Request review' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: REQUEST_REVIEW })).not.toBeInTheDocument());
     expect(menu).toHaveAttribute('open');
     fireEvent.keyDown(group('Version').getByRole('button', { name: 'New version' }), { key: 'Escape' });
     expect(menu).not.toHaveAttribute('open');
@@ -894,7 +895,7 @@ describe('Film header (#25818)', () => {
     expect(screen.getByRole('button', { name: 'Saving…' })).toHaveFocus();
     await act(async () => { save.resolve({ ...work, activeDraftBody: body }); });
     await waitFor(() => expect(screen.queryByRole('button', { name: /Save script|Saving/ })).not.toBeInTheDocument());
-    expect(screen.getByText('Project', { selector: 'summary' })).toHaveFocus();
+    expect(projectSummary()).toHaveFocus();
   });
 
   it.each([

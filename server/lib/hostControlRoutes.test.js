@@ -75,7 +75,7 @@ describe('isHostControlRoute (#16018)', () => {
     for (const path of [
       '/api/feature-agents', '/api/feature-agents/example-agent', '/api/feature-agents/example-agent/runs',
       '/api/feature-agents/example-agent/output', '/api/apps/example-app/work-tracker',
-      '/api/apps/example-app/claim-reviewers', '/api/apps/example-app/layered-intelligence/outcomes',
+      '/api/apps/example-app/claim-reviewers',
     ]) {
       expect(isHostControlRoute('GET', path), path).toBe(true);
       expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
@@ -110,8 +110,6 @@ describe('isHostControlRoute (#16018)', () => {
     expect(readAccessMountFor('/api/apps/example-app/reference-repos')).toBe('/api/apps/:appId/reference-repos');
     expect(hostControlGetRouteFor('GET', '/api/apps/example-app/reference-repos')).toBeNull();
     expect(isHostControlRoute('HEAD', '/API/Apps/Example-App/Reference-Repos/')).toBe(true);
-    expect(readAccessMountFor('/api/cos/gsd/projects')).toBe('/api/cos/gsd');
-    expect(isHostControlRoute('GET', '/api/cos/gsd/example-new-read')).toBe(true);
     expect(isHostControlRoute('GET', '/api/cos/example-new-read')).toBe(false);
   });
 

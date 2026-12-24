@@ -10,21 +10,8 @@ import {
   sourceReferencePattern,
   splitByRunner,
   structuralTestsFor,
-  tracedSources,
   WINDOWS_CONTRACT_TESTS,
 } from './ciPlanRules.js';
-
-it('traces on a pull request only the sources whose damage a later fix cannot undo', () => {
-  const irreversible = [
-    'server/lib/db/schema/privacy.js', 'server/services/backup/restore.js', 'server/lib/fileUtils.js', 'server/services/worktree/remove.js',
-    'scripts/ensure-deps.js', 'server/services/auth.js', 'server/lib/vaultCrypto.js', 'server/lib/untrustedContent.js',
-    'server/services/peerSync.js', 'server/services/messageSender.js', 'server/services/musicVideo/publish/youtube.js',
-  ];
-  const ordinary = ['server/services/musicVideo/publishKit.js', 'server/routes/authors.js', 'server/lib/textUtils.js', 'client/src/pages/Film.jsx'];
-
-  expect(tracedSources([...irreversible, ...ordinary], 'pr')).toEqual(irreversible);
-  expect(tracedSources(ordinary, 'push')).toEqual(ordinary);
-});
 
 it('selects checkout-cache contracts only in their installed-dependency runners', () => {
   const serverContract = 'scripts/workspaceCaches.test.js';
@@ -1036,7 +1023,6 @@ describe('CI test impact planner', () => {
     expect(plan.reason).toBe('no test names this file: scripts/orphan.py');
     // The same rule under server/, beside a shell script that has a test.
     const nested = buildCiTestPlan(['scripts/db.sh', 'server/tools/helper.py'], {
-      ciTier: 'pr',
       trackedFiles: [...TRACKED, 'scripts/db.sh', 'server/tools/helper.py', 'scripts/db-repair.test.js'],
       pathContractTests: { 'scripts/db.sh': ['scripts/db-repair.test.js'] },
     });
@@ -1044,7 +1030,6 @@ describe('CI test impact planner', () => {
     expect(nested.reason).toBe('no test names this file: server/tools/helper.py');
     // A planner suite's path literal is not a test of the file.
     const literal = buildCiTestPlan(['server/lib/darwinAgentSupervisor.py'], {
-      ciTier: 'pr',
       trackedFiles: [...TRACKED, 'server/lib/darwinAgentSupervisor.py', 'scripts/ci-test-plan.test.js'],
       pathContractTests: { 'server/lib/darwinAgentSupervisor.py': ['scripts/ci-test-plan.test.js'] },
     });
@@ -1057,22 +1042,20 @@ describe('CI test impact planner', () => {
     ['scripts/setup-voice.ps1', 'scripts/setup-voice.ps1.test.js'],
     ['.githooks/pre-push', 'scripts/prepushHook.test.js'],
     ['.env.example', 'server/lib/vaultCrypto.test.js'],
-  ])('scopes a pull request that changes %s to the tests that name it', (path, owner) => {
+  ])('scopes a change to %s to the tests that name it', (path, owner) => {
     const trackedFiles = [...TRACKED, path, owner];
-    const plan = buildCiTestPlan([path], { ciTier: 'pr', trackedFiles, pathContractTests: { [path]: [owner] } });
+    const plan = buildCiTestPlan([path], { trackedFiles, pathContractTests: { [path]: [owner] } });
     expect(plan.full, plan.reason).toBe(false);
     expect(plan.server.files).toContain(owner);
     expect(plan.server.sources).toEqual([]);
-    expect(buildCiTestPlan([path], { ciTier: 'pr', trackedFiles }).full).toBe(true);
+    expect(buildCiTestPlan([path], { trackedFiles }).full).toBe(true);
   });
 
   it.each([
     'scripts/ci-install-db-tools.sh', 'docker/umbrel/entrypoint.sh', 'data.reference/unknown.bin',
   ])('keeps the full run for %s even when a test names it', (path) => {
     const owner = 'scripts/db-repair.test.js';
-    const plan = buildCiTestPlan([path], {
-      ciTier: 'pr', trackedFiles: [...TRACKED, path, owner], pathContractTests: { [path]: [owner] },
-    });
+    const plan = buildCiTestPlan([path], { trackedFiles: [...TRACKED, path, owner], pathContractTests: { [path]: [owner] } });
     expect(plan.full).toBe(true);
     expect(plan.reason).toBe(`unclassified changed file: ${path}`);
   });
@@ -1211,17 +1194,14 @@ describe('CI test impact planner', () => {
   });
 
   it.each([
-    ['server/index.js', 'server', { traced: false, windows: true }],
-    ['client/src/App.jsx', 'client', { traced: false, windows: false }],
-    ['server/lib/schemaVersions.js', 'server', { traced: true, windows: false }],
-    ['server/services/worktreeManager.js', 'server', { traced: true, windows: true }],
-    ['server/services/worktree/create.js', 'server', { traced: true, windows: true }],
-  ])('never runs both suites for %s, however many tests reach it', (path, runner, { traced, windows }) => {
-    const trackedFiles = [...TRACKED, path];
-    const onPullRequest = buildCiTestPlan([path], { trackedFiles, ciTier: 'pr' });
-    expect(onPullRequest).toMatchObject({ full: false, build: runner === 'client', smoke: runner === 'server' });
-    expect(onPullRequest[runner].sources).toEqual(traced ? [path] : []);
-    expect(buildCiTestPlan([path], { trackedFiles })).toMatchObject({ full: false, windows, [runner]: { mode: 'related', sources: [path] } });
+    ['server/index.js', 'server', true],
+    ['client/src/App.jsx', 'client', false],
+    ['server/lib/schemaVersions.js', 'server', false],
+    ['server/services/worktreeManager.js', 'server', true],
+    ['server/services/worktree/create.js', 'server', true],
+  ])('never runs both suites for %s, however many tests reach it', (path, runner, windows) => {
+    expect(buildCiTestPlan([path], { trackedFiles: [...TRACKED, path] }))
+      .toMatchObject({ full: false, windows, [runner]: { mode: 'related', sources: [path] } });
   });
 
   it('keeps log socket source on a scoped server plan with the Windows contract job (#23982)', () => {
@@ -1292,8 +1272,9 @@ describe('CI test impact planner', () => {
   it.each([
     'update.sh', 'update.ps1', 'scripts/update.mjs', 'scripts/deferred-update.mjs',
     'scripts/lib/updateHeadlessFixtures.js', 'scripts/update-headless-recovery.test.js', 'scripts/update-headless-checkout.test.js',
-  ])('runs both headless updater contracts on Windows for %s', source => {
-    const contracts = ['scripts/update-headless-recovery.test.js', 'scripts/update-headless-checkout.test.js'];
+    'scripts/update-headless-revision.test.js',
+  ])('runs every headless updater contract on Windows for %s', source => {
+    const contracts = ['recovery', 'checkout', 'revision'].map(name => `scripts/update-headless-${name}.test.js`);
     const plan = buildCiTestPlan([source], { trackedFiles: [...TRACKED, source, ...contracts] });
     expect(plan.windows).toBe(true);
     expect(plan.windowsFiles).toEqual(expect.arrayContaining(contracts));

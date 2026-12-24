@@ -9,6 +9,33 @@ operations. See [agent API access](../AGENT_API_KEY.md) for session setup.
 
 An outside agent drives a footage project stage by stage with the [portos-music-video skill](../../.agents/skills/portos-music-video/SKILL.md), and a Blender film with the [Blender skill](../../.agents/skills/portos-music-video-blender/SKILL.md).
 
+## Cuts
+
+`GET`/`POST /api/music-video/:id/cuts`, `POST /:id/cuts/:cutId/restore` and
+`DELETE /:id/cuts/:cutId` keep named copies of the edit in `music_video_cuts`
+(`server/services/musicVideo/cuts/`). They are install-local and never enter the
+sync payload. A restore is one project mutation: on PostgreSQL the "Before
+restoring" row and the new project record commit together. Code that removes
+files a project no longer names must also read `listCutEdits()`.
+
+A cut also keeps what was made from its song (analysis, vocal stem, MIDI and
+`audioTimingRevisions`), and a restore that changes the song puts it back.
+
+## Removing a range of the song
+
+`POST /:id/audio-timing/remove-range` with `{ startSec, endSec }` takes a range
+out of the song and the edit. `preview: true` writes nothing and answers the
+changes, `blockers` and a `basis`; sent back, `basis` refuses a changed project
+and makes a retry a no-op.
+
+`songCut.js` writes the new file and `rangeRemoval.js` maps the timeline. For a
+library track the file becomes a take, and the project's `trackRenderId` names
+it. Compare songs with `sameSongSource` (`musicVideoSongSource.js`), never by
+`trackId` alone. Each receipt in `audioTimingRevisions` holds `removed` with the
+song hashes on both sides, which is how lip-sync takes are followed to the
+shorter song (`songMomentNow`). A take that a project or cut names cannot be
+deleted from its track.
+
 ## Autonomous production
 
 `POST /api/music-video/autonomous` starts a run and returns `202 { project, run }`.

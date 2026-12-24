@@ -6,7 +6,6 @@ import { Router } from '../lib/http/index.js';
 import * as taskLearning from '../services/taskLearning.js';
 import { loadLearningData } from '../services/taskLearning/store.js';
 import { summarizeTaskTypes } from '../services/taskLearning/performance.js';
-import { getFeedbackStats } from '../services/cos/cosAgentFeedback.js';
 import { getReviewerVerdictStats } from '../services/reviewerVerdicts.js';
 import * as weeklyDigest from '../services/weeklyDigest.js';
 import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
@@ -16,9 +15,9 @@ const router = Router();
 
 // GET /api/cos/learning/dashboard - Read a single snapshot for the Learning tab
 router.get('/learning/dashboard', asyncHandler(async (req, res) => {
-  const [data, [feedback, reviewerVerdicts]] = await Promise.all([
+  const [data, [reviewerVerdicts]] = await Promise.all([
     loadLearningData(),
-    Promise.allSettled([getFeedbackStats(), getReviewerVerdictStats()]),
+    Promise.allSettled([getReviewerVerdictStats()]),
   ]);
   const { completed, succeeded, failed, avgDurationMs } = data.totals;
 
@@ -33,7 +32,6 @@ router.get('/learning/dashboard', asyncHandler(async (req, res) => {
       avgDurationMin: Math.round(avgDurationMs / 60000),
     },
     tasks: summarizeTaskTypes(data),
-    feedback: feedback.status === 'fulfilled' ? feedback.value : null,
     reviewerVerdicts: reviewerVerdicts.status === 'fulfilled' ? reviewerVerdicts.value : null,
   });
 }));

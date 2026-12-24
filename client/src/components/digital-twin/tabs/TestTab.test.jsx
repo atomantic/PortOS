@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 // A tiny in-memory emitter standing in for the shared socket so a test can
 // deliver `digital-twin:test-progress` frames in any order, any number of times.
@@ -23,6 +24,7 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   runDigitalTwinTests: vi.fn(),
   runDigitalTwinMultiTests: vi.fn(),
   generateDigitalTwinTests: vi.fn(),
+  addDigitalTwinTests: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
@@ -40,6 +42,7 @@ import {
   runDigitalTwinMultiTests,
   runDigitalTwinTests,
   generateDigitalTwinTests,
+  addDigitalTwinTests,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 
@@ -143,13 +146,13 @@ describe('TestTab multi-model progress (#10063)', () => {
 });
 
 describe('TestTab failed reads stay distinct from empty lists (#12783)', () => {
-  it('shows a retryable error, not "No Test Suite Found", when the suite read fails', async () => {
+  it('shows a retryable error, not "No tests yet", when the suite read fails', async () => {
     const user = userEvent.setup();
     getDigitalTwinTests.mockRejectedValueOnce(new Error('suite offline'));
     render(<TestTab onRefresh={vi.fn()} />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the behavioral test suite — suite offline');
-    expect(screen.queryByText('No Test Suite Found')).not.toBeInTheDocument();
+    expect(screen.queryByText(/No tests yet/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Run Selected Tests/ })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
@@ -347,5 +350,47 @@ describe('TestTab generated-test context chip', () => {
   it('shows nothing when nothing was shortened', async () => {
     await generate({ truncated: false, chars: 900, limit: 31000, documentsUsed: ['A.md'], documentsOmitted: 0 });
     expect(screen.queryByTestId('twin-context-chip')).toBeNull();
+  });
+});
+
+describe('TestTab adding generated tests to the suite (#26128)', () => {
+  const draft = (testName) => ({ testName, category: 'values', prompt: 'p', expectedBehavior: 'e', failureSignals: 'f' });
+  const open = async () => {
+    generateDigitalTwinTests.mockResolvedValue({ tests: [draft('First'), draft('Second')] });
+    const user = userEvent.setup();
+    render(<MemoryRouter><TestTab onRefresh={vi.fn()} /></MemoryRouter>);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: /Generate Tests/ }));
+    await screen.findByText(/AI-Generated Tests/);
+    return user;
+  };
+
+  it('adds one test, selected, keeps the other choices and runs it', async () => {
+    addDigitalTwinTests.mockResolvedValue([{ ...draft('First'), testId: 2 }]);
+    const user = await open();
+    await user.click(screen.getByRole('checkbox', { name: '1. Honesty' }));
+    await user.click(screen.getByRole('button', { name: 'Add to suite: First' }));
+
+    expect(await screen.findByRole('checkbox', { name: '2. First' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '1. Honesty' })).not.toBeChecked();
+    expect(screen.getByText('In the suite as test 2')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add to suite: First' })).toBeNull();
+
+    runDigitalTwinTests.mockResolvedValue({ score: 1, passed: 1, total: 1, results: [{ testId: 2, result: 'passed' }] });
+    await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
+    await waitFor(() => expect(runDigitalTwinTests).toHaveBeenCalledWith('p1', 'alpha', [2], null));
+  });
+
+  it('fills an install that has no suite with Add all', async () => {
+    getDigitalTwinTests.mockResolvedValue([]);
+    addDigitalTwinTests.mockResolvedValue([{ ...draft('First'), testId: 1 }, { ...draft('Second'), testId: 2 }]);
+    const user = await open();
+    expect(screen.getByText(/No tests yet/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add all' }));
+
+    expect(await screen.findByRole('checkbox', { name: '2. Second' })).toBeChecked();
+    expect(addDigitalTwinTests.mock.calls[0][0].map(test => test.testName)).toEqual(['First', 'Second']);
+    expect(screen.getByRole('button', { name: 'Add all' })).toBeDisabled();
+    expect(screen.queryByText(/No tests yet/)).toBeNull();
   });
 });

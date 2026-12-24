@@ -41,6 +41,7 @@ import { findFfmpeg, findFfmpegWithLimiterLatency, runFfmpegProcess, hasAudioStr
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { statMusicTrack } from './musicLibrary.js';
+import { FFMPEG_MISSING_MESSAGE } from '../../lib/ffmpeg/missing.js';
 
 // Mux callers can name an already-published history entry. Encoding stays outside
 // backup admission; each in-place installation (including rollback) takes the
@@ -125,7 +126,7 @@ export async function muxMusicBed(inputVideoPath, { musicPath, musicGain = DEFAU
     return { ok: false, reason: 'music track missing' };
   }
   const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) return { ok: false, reason: 'ffmpeg not on PATH' };
+  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
 
   // UUID suffix keeps parallel mux passes against the same file from
   // racing on the temp output — single-instance today, but the cost of
@@ -207,7 +208,8 @@ const usesProjectVoiceMix = lines => lines.some(line => typeof line.duck === 'bo
 export async function findVoiceMixFfmpeg(lines, hasBed) {
   if (hasBed && usesProjectVoiceMix(lines)) {
     const bin = await findFfmpegWithLimiterLatency();
-    return { bin, reason: bin ? null : 'Install or update FFmpeg on PATH to a build that supports alimiter latency compensation (check ffmpeg -h filter=alimiter)' };
+    // Without any ffmpeg the reason stays null, so callers say it is missing instead of asking for a newer build.
+    return { bin, reason: bin || !(await findFfmpeg()) ? null : 'Install or update FFmpeg on PATH to a build that supports alimiter latency compensation (check ffmpeg -h filter=alimiter)' };
   }
   return { bin: await findFfmpeg() };
 }
@@ -351,7 +353,7 @@ export async function muxVoLines(inputVideoPath, { voLines = [], musicPath = nul
     signal, onLifecycle: report && (detail => report('audio-mux-input-probe', detail)),
   });
   const { bin, reason } = await findVoiceMixFfmpeg(placed, clipAudio || usableMusic);
-  if (!bin) return { ok: false, reason: reason ?? 'ffmpeg not on PATH' };
+  if (!bin) return { ok: false, reason: reason ?? FFMPEG_MISSING_MESSAGE };
 
   const tmpOut = `${inputVideoPath}.vomux.${randomUUID()}.mp4`;
   const args = buildVoMuxArgs({ inputVideoPath, voLines: placed, musicPath: usableMusic, musicGain, duck, clipAudio, targetSamples, outPath: tmpOut });
@@ -552,7 +554,7 @@ export async function muxCueBed(inputVideoPath, { cues = [], voLines = [], music
   ));
 
   const { bin, reason } = await findVoiceMixFfmpeg(placedVo, true);
-  if (!bin) return { ok: false, reason: reason ?? 'ffmpeg not on PATH' };
+  if (!bin) return { ok: false, reason: reason ?? FFMPEG_MISSING_MESSAGE };
 
   // Preserve the clip's own soundtrack whenever it has one — the design's
   // 'generated' row keeps clip audio (mixed under the cues with no VO, ducked
@@ -590,7 +592,7 @@ export async function muxStripAudio(inputVideoPath, { signal } = {}) {
     return { ok: false, reason: 'input video missing' };
   }
   const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) return { ok: false, reason: 'ffmpeg not on PATH' };
+  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
   const tmpOut = `${inputVideoPath}.silent.${randomUUID()}.mp4`;
   const args = [
     '-i', inputVideoPath,

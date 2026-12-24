@@ -133,7 +133,7 @@ function LaunchVideoForm({ appId, open, onClose, queued, onQueued }) {
   });
 
   return <Drawer open={open} onClose={onClose} title="Make launch video" size="md" closeOnEsc={queued} closeOnBackdrop={queued}>
-    {queued ? <div className="space-y-3"><p>Launch video queued. Closing this drawer leaves the run active.</p><Link className="text-port-accent" to="/cos/agents">Open CoS agents to follow or cancel the run</Link></div>
+    {queued ? <div className="space-y-3"><p>Launch video queued. Closing this drawer leaves the run active.</p><Link className="text-port-accent" to="/cos/agents">Open Agent Ops agents to follow or cancel the run</Link></div>
       : <form className="space-y-4" onSubmit={event => { event.preventDefault(); submit(); }}>
     <section className="space-y-2">
       <div className="text-xs uppercase tracking-wide text-gray-500">Agent</div>
@@ -254,7 +254,7 @@ function LaunchVideoForm({ appId, open, onClose, queued, onQueued }) {
         })}
       </ul>}
     </fieldset>}
-    <p className="text-sm text-port-text-muted">These options are submitted together. Follow and cancel the run in CoS agents.</p>
+    <p className="text-sm text-port-text-muted">These options are submitted together. Follow and cancel the run in Agent Ops agents.</p>
     <button type="submit" className={buttonClass} disabled={running || referenceUploading || !formats.length || isTextOverLimit(direction, DIRECTION_LIMIT) || duration === '' || (music && !generateMusic && !musicTrack)}>{running ? 'Queuing…' : 'Queue launch video'}</button>
   </form>}
   </Drawer>;
@@ -274,7 +274,7 @@ function ReviseLaunchVideo({ appId, videoId, feedback, onFeedback }) {
   return <form className="space-y-2 rounded border border-port-border p-3" onSubmit={event => { event.preventDefault(); revise(); }}>
     <h3 className="font-medium">Revise this version</h3>
     <p className="text-sm text-port-text-muted">Give feedback on the selected video. The agent edits a copy and saves a new version, preserving this take.</p>
-    {taskId ? <p role="status">Revision queued. <Link className="text-port-accent" to="/cos/agents">Follow the revision in CoS agents</Link></p> : <>
+    {taskId ? <p role="status">Revision queued. <Link className="text-port-accent" to="/cos/agents">Follow the revision in Agent Ops agents</Link></p> : <>
       <label htmlFor="launch-feedback">Feedback</label>
       <LimitedTextarea id="launch-feedback" className={inputClass} required limit={FEEDBACK_LIMIT} value={feedback} disabled={running} onChange={event => onFeedback(event.target.value)} placeholder="For example: slow down the closing scene and make the headline larger." />
       <ProviderModelSelector {...picker.selectorProps} />
@@ -298,7 +298,7 @@ function PublishLaunchVideo({ appId, videoId }) {
   return <div className="space-y-2 rounded border border-port-border p-3">
     <h3 className="font-medium">Publish to README</h3>
     <p className="text-sm text-port-text-muted">Publish an MP4 with sound and a clickable poster, or a silent looping GIF. MP4 playback or download opens from the poster; it is not an inline README player. The agent replaces any existing launch-video embed near the top of README.md, commits the selected assets, opens a PR and merges after review and checks pass. Assets inherit the repository’s visibility. Nothing is uploaded to YouTube or another video host.</p>
-    {taskId ? <p role="status">README publication queued. <Link className="text-port-accent" to="/cos/agents">Follow the render and PR in CoS agents</Link></p> : <>
+    {taskId ? <p role="status">README publication queued. <Link className="text-port-accent" to="/cos/agents">Follow the render and PR in Agent Ops agents</Link></p> : <>
       <ProviderModelSelector {...picker.selectorProps} />
       <label htmlFor="launch-publish-format">README media format</label>
       <select id="launch-publish-format" className={inputClass} value={format} disabled={running} onChange={event => setFormat(event.target.value)}>

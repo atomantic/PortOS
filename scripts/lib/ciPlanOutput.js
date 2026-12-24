@@ -17,6 +17,8 @@ import { WINDOWS_CONTRACT_TESTS } from './ciPlanRules.js';
 // selection now stays exactly as computed and only execution is partitioned
 // (#11871). 125 is that former full-plan threshold (#10312).
 export const MAX_TARGETED_TEST_FILES = 125;
+// The DB suite runs one file at a time, about a second each, so a pull request takes fewer of them.
+export const PR_DB_TEST_FILES = 30;
 // A client runner's cold-memo cost is about 0.4s per file including overhead
 // (#16805 measurements), so one runner absorbs 400 client files, explicit or
 // reached through a related walk, inside the existing critical path. Fanning
@@ -158,6 +160,9 @@ export function githubPlanOutput(plan) {
     browser: plan.browserFiles.length > 0,
     browser_files: plan.browserFiles,
     db: plan.db,
+    // A pull request names its DB files; every other plan runs the whole DB suite.
+    db_mode: plan.dbFiles ? 'files' : 'full',
+    db_files: plan.dbFiles ?? [],
     db_live_restore: plan.dbLiveRestore,
     lint_mode: plan.lint.mode,
     lint_files: plan.lint.files,
@@ -189,7 +194,7 @@ export function formatPlanSummary(output, shards, gatedBaseSha) {
     `- Reason: ${code(output.reason)}`,
     `- Server tests: ${code(output.server_mode)} (shards ${code(shards.server)})`,
     `- Client tests: ${code(output.client_mode)} (shards ${code(shards.client)}${output.skip_client_browser ? ', happy-dom only' : ''})`,
-    `- DB tests: ${code(output.db)}`,
+    `- DB tests: ${code(output.db)}${output.db && output.db_mode === 'files' ? ` (${output.db_files.length} files)` : ''}`,
     `- Live pg_dump restore: ${code(output.db_live_restore)}`,
     `- Cross-workspace browser suites: ${code(output.browser_files)} (shards ${code(shards.browser)})`,
     `- Client lint: ${code(output.lint_mode)}`,

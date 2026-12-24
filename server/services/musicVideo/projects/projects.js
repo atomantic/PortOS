@@ -187,6 +187,7 @@ export async function listProjectIds(options = {}) {
 import { getTrack } from '../../tracks/index.js';
 import { parseLyricCues } from '../timedText.js';
 import { setSceneLastFailure, appendSceneTakes as appendTakes, appendTakesAcrossScenes as appendTakesAcross, selectSceneTake as selectTake, attachTrimmedClipTake as attachTrimmedClip } from '../takes.js';
+import { SONG_SOURCE_FIELDS } from '../../../lib/musicVideo/musicVideoSongSource.js';
 
 async function seedVideoSettingsDefaults(input) {
   const videoSettings = input.videoSettings || {};
@@ -362,7 +363,7 @@ export async function updateProject(id, patch) {
     const next = await backend.updateProject(id, projectPatch);
     emitRecordUpdated('musicVideoProject', id);
     // The render listener compares its job's revision with the row's itself.
-    if ('trackId' in projectPatch || 'uploadedAudioFilename' in projectPatch) announceAudioChange(id, next);
+    if (SONG_SOURCE_FIELDS.some((key) => key in projectPatch)) announceAudioChange(id, next);
     return nameReferences(await withCatalogDescriptions(next), { castChanged: directCastChanged, referencesChanged: directReferencesChanged });
   }
   const { applyProjectPatch } = await import('./projectsLogic.js');
@@ -424,6 +425,10 @@ export async function deleteProject(id, { requireArchived = false } = {}) {
   // Its cached shot segments are regenerable, and only this machine's. The leaf loads only on this
   // rare path, keeping it out of the boot closure (importScoping.test.js).
   await import('../boardUndo.js').then(({ clearBoardUndo }) => clearBoardUndo(id)).catch(() => {});
+  // Its cuts belong to this machine only. One that fails to go leaves with the tombstone (foreign-key cascade).
+  await import('../cuts/cutStore.js').then(({ deleteProjectCuts }) => deleteProjectCuts(id)).catch((err) => {
+    console.error(`❌ Music Video ${id.slice(0, 8)}: could not delete its saved cuts: ${err.message}`);
+  });
   await import('../render/shotSegmentPaths.js').then(({ removeProjectSegments }) => removeProjectSegments(id)).catch((err) => {
     console.warn(`⚠️ Music Video ${id.slice(0, 8)}: could not remove its cached shot segments: ${err.message}`);
   });

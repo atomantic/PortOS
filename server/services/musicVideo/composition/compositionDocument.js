@@ -276,7 +276,7 @@ async function mutateDocumentAndPrune(projectId, transform, { warnOnPruneError =
 
 /**
  * Remove this project's version folders that no project (live or tombstoned —
- * a clone may share one) points at. Hidden `.partial` leftovers go too.
+ * a clone may share one) or saved cut points at. Hidden `.partial` leftovers go too.
  * Caller holds `withBackupAssetPublication` and `withProjectMediaMutation`.
  */
 async function pruneDocumentVersions(projectId) {
@@ -284,8 +284,9 @@ async function pruneDocumentVersions(projectId) {
   const root = projectDocumentRoot(projectId);
   const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
   if (!entries.length) return 0;
-  const referenced = new Set((await listProjects({ stored: true, includeDeleted: true }))
-    .flatMap(projectDocumentDirectories));
+  const { listCutEdits } = await import('../cuts/cutStore.js');
+  const [projects, cuts] = await Promise.all([listProjects({ stored: true, includeDeleted: true }), listCutEdits()]);
+  const referenced = new Set([...projects, ...cuts.map(({ data }) => data)].flatMap(projectDocumentDirectories));
   let removed = 0;
   const staleBefore = Date.now() - 60 * 60 * 1000;
   for (const entry of entries) {

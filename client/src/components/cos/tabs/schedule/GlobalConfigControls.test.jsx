@@ -67,7 +67,7 @@ function renderControls({ taskMetadata, onUpdate = vi.fn(async () => {}), taskTy
   );
   if (openSections) {
     openOverrides(/^Schedule & execution options/);
-    openOverrides(/^PR & issue filters/);
+    openOverrides(/^Issue filters/);
     openOverrides(/^Swarm, branches & agent options/);
     openOverrides(/^PR policy & reviewer overrides/);
     openOverrides(/^Prompt & dependencies/);
@@ -113,7 +113,7 @@ it('keeps secondary settings collapsed and shows active filter overrides', () =>
   expect(screen.getByRole('button', { name: 'Run on App' })).toBeVisible();
   expect(screen.queryByRole('textbox', { name: 'Cron expression' })).toBeNull();
   expect(screen.queryByRole('combobox', { name: 'Issue author filter' })).toBeNull();
-  const filters = screen.getByRole('button', { name: 'PR & issue filters Overrides: 2 active' });
+  const filters = screen.getByRole('button', { name: 'Issue filters Overrides: 2 active' });
   expect(filters).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(filters);
   expect(screen.getByLabelText(/issue author filter/i)).toBeVisible();
@@ -639,26 +639,6 @@ describe('GlobalConfigControls — perpetual probe-failure stall', () => {
 });
 
 
-describe('GlobalConfigControls — external issue isolation', () => {
-  it('offers text API providers and explains the source policy while retaining an invalid saved pin', async () => {
-    const onUpdate = renderControls({
-      taskType: 'issue-watcher',
-      config: { providerId: 'coding-cli', promptMode: 'runtime-generated' },
-      providers: [
-        { id: 'coding-cli', name: 'Coding CLI', type: 'cli', enabled: true },
-        { id: 'local-api', name: 'Local API', type: 'api', enabled: true },
-        { id: 'another-cli', name: 'Another CLI', type: 'cli', enabled: true },
-      ],
-    });
-    expect(screen.getByRole('option', { name: 'Coding CLI (not permitted here)' })).toBeDisabled();
-    expect(screen.getByRole('option', { name: 'Local API' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Another CLI' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Abuse Guard source settings' })).toHaveAttribute('href', '/models/llms/abuse');
-    await act(async () => { fireEvent.change(screen.getByLabelText('Provider'), { target: { value: '' } }); });
-    expect(onUpdate).toHaveBeenCalledWith('issue-watcher', { providerId: null, model: null, effort: null });
-  });
-});
-
 it('persists leave-open for claim-issue while keeping configured reviews available', () => {
    const taskMetadata = { useWorktree: false, openPR: false, claimFlow: true };
    const onUpdate = renderControls({ taskType: 'claim-issue', taskMetadata });
@@ -687,67 +667,6 @@ it('offers and saves twelve parallel claim workers without dropping other metada
   expect([...select.options].map(option => Number(option.value))).toEqual([0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   await act(async () => fireEvent.change(select, { target: { value: '12' } }));
   expect(onUpdate).toHaveBeenCalledWith('claim-issue', { taskMetadata: { simplify: true, swarmCount: 12 } });
-});
-
-describe('GlobalConfigControls — pr-watcher self-managed authors', () => {
-  it('commits the author list and stale window alongside the existing metadata', () => {
-    const onUpdate = renderControls({
-      taskType: 'pr-watcher',
-      taskMetadata: { prAuthorFilter: 'trusted' },
-      onUpdate: vi.fn().mockResolvedValue(undefined),
-    });
-    const stale = screen.getByLabelText('Stale after (minutes)');
-    expect(stale).toHaveValue(60);
-
-    const authors = screen.getByLabelText('Self-managed PR authors');
-    fireEvent.change(authors, { target: { value: 'octocat, hubot' } });
-    fireEvent.blur(authors);
-    expect(onUpdate).toHaveBeenCalledWith('pr-watcher', {
-      taskMetadata: { prAuthorFilter: 'trusted', selfManagedPrAuthors: ['octocat', 'hubot'] }
-    });
-
-    fireEvent.change(authors, { target: { value: 'octocat, not a login' } });
-    fireEvent.blur(authors);
-    expect(onUpdate).toHaveBeenCalledTimes(1);
-
-    fireEvent.change(stale, { target: { value: '1.5' } });
-    fireEvent.blur(stale);
-    expect(onUpdate).toHaveBeenCalledTimes(1);
-
-    fireEvent.change(stale, { target: { value: '90' } });
-    fireEvent.blur(stale);
-    expect(onUpdate).toHaveBeenLastCalledWith('pr-watcher', {
-      taskMetadata: { prAuthorFilter: 'trusted', selfManagedPrStaleMinutes: 90 }
-    });
-  });
-});
-
-describe('GlobalConfigControls — pr-watcher remediation scope', () => {
-  it('shows and saves the selected trusted-author scope', () => {
-    const taskMetadata = { prAuthorFilter: 'self' };
-    const onUpdate = renderControls({ taskType: 'pr-watcher', taskMetadata });
-    const scope = screen.getByLabelText('PR Remediation Scope');
-
-    expect(scope).toHaveValue('self');
-    expect(scope).toHaveDisplayValue('Only PRs you opened');
-    expect(scope.parentElement.textContent).toContain('Only PRs opened by the signed-in operator are eligible for PR remediation.');
-
-    fireEvent.change(scope, { target: { value: 'trusted' } });
-    expect(onUpdate).toHaveBeenCalledWith('pr-watcher', { taskMetadata: { ...taskMetadata, prAuthorFilter: 'trusted' } });
-  });
-
-  it.each(['any', 'others', undefined])('displays legacy scope %s as trusted without rewriting it', (legacyScope) => {
-    const taskMetadata = legacyScope ? { prAuthorFilter: legacyScope } : {};
-    const onUpdate = renderControls({ taskType: 'pr-watcher', taskMetadata });
-    const scope = screen.getByLabelText('PR Remediation Scope');
-
-    expect(scope).toHaveValue('trusted');
-    expect(scope).toHaveDisplayValue('Owner and write collaborators');
-    expect(onUpdate).not.toHaveBeenCalled();
-
-    fireEvent.change(scope, { target: { value: 'self' } });
-    expect(onUpdate).toHaveBeenCalledWith('pr-watcher', { taskMetadata: { ...taskMetadata, prAuthorFilter: 'self' } });
-  });
 });
 
 describe('GlobalConfigControls — unsaved blur-buffered drafts', () => {

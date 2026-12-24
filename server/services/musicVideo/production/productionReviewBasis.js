@@ -2,6 +2,7 @@
 import { musicVideoAspect } from '../../../lib/musicVideo/musicVideoAspect.js';
 import { CLIP_TIMING_FPS, clipOffsetSec, clipMirrored, clipReversed, clipSpeedRate, isLayeredComposition, sceneVisualLayer } from '../../../lib/musicVideo/musicVideoLayers.js';
 import { canonicalSnapshotChecksum as hash } from '../../../lib/snapshotChecksum.js';
+import { songTakeRef } from '../../../lib/musicVideo/musicVideoSongSource.js';
 
 const inProofWindow = (scene, window) => !window || (scene.startSec < window.endSec && scene.endSec > window.startSec);
 
@@ -31,7 +32,7 @@ export const artifact = (project, id) => (project.devArtifacts || []).find(a => 
 const artifactBasis = a => a ? { id: a.id, version: a.version, file: a.file } : null;
 const source = p => {
   const timing = p.audioTimingRevisions?.at(-1);
-  return { trackId: p.trackId, uploadedAudioFilename: p.uploadedAudioFilename,
+  return { trackId: p.trackId, ...songTakeRef(p), uploadedAudioFilename: p.uploadedAudioFilename,
     duration: p.audioAnalysis?.durationSec, beats: p.audioAnalysis?.beats, sections: p.audioAnalysis?.sections,
     // These drive authored musical actions even when the beat grid and lyrics
     // stay unchanged. Waveform display samples and receipt timestamps do not.
@@ -43,7 +44,7 @@ const source = p => {
 // markers and the beat grid are storyboard inputs (source()); editing them moves no word.
 const alignmentSource = p => {
   const timing = p.audioTimingRevisions?.at(-1);
-  return { trackId: p.trackId, uploadedAudioFilename: p.uploadedAudioFilename, duration: p.audioAnalysis?.durationSec,
+  return { trackId: p.trackId, ...songTakeRef(p), uploadedAudioFilename: p.uploadedAudioFilename, duration: p.audioAnalysis?.durationSec,
     audioTiming: timing ? { version: timing.version, basis: timing.basis, input: timing.input } : null,
     lyrics: (p.lyricCues || []).map(c => ({ text: c.text, startSec: c.startSec ?? null, endSec: c.endSec ?? null,
       words: (c.words || []).map(w => ({ w: w.w, startSec: w.startSec, endSec: w.endSec })) })) };
@@ -158,7 +159,7 @@ export function productionApprovalInputs(project) {
     scenes[`scene ${n} prompt`] = reviewInputHash([s.visualIntent, s.prompt, s.framePrompt]);
     if (s.camera) scenes[`scene ${n} camera`] = reviewInputHash(s.camera);
   }
-  const storyboard = { ...art, song: reviewInputHash([source(project).trackId, source(project).uploadedAudioFilename, source(project).duration, source(project).beats, source(project).sections]),
+  const storyboard = { ...art, song: reviewInputHash([source(project).trackId, ...Object.values(songTakeRef(project)), source(project).uploadedAudioFilename, source(project).duration, source(project).beats, source(project).sections]),
     lyrics: reviewInputHash([source(project).lyrics, source(project).markers, source(project).phrases]), 'lyric timing': reviewInputHash([draft.lyricsMode, draft.timingStatus, draft.timingNotes]),
     'storyboard shots': reviewInputHash([draft.storyboard, draft.storyboardSource, project.productionReview?.documentStoryboard]), treatment: reviewInputHash(project.treatment), ...scenes };
   const layered = isLayeredComposition(project);

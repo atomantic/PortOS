@@ -11,7 +11,7 @@ import { sleep } from './fileCore.js';
 
 const BASE_URL = 'https://api.telegram.org/bot';
 const POLL_TIMEOUT_SEC = 30;
-const API_TIMEOUT_MS = 10_000; // regular calls: sendMessage, editMessageText, etc.
+const API_TIMEOUT_MS = 10_000; // regular calls: sendMessage, getMe, etc.
 const UPLOAD_TIMEOUT_MS = 120_000; // multipart media uploads up to the 50 MB Bot API ceiling
 const POLL_CLIENT_TIMEOUT_MS = (POLL_TIMEOUT_SEC + 15) * 1000; // client-side deadline for long-poll requests
 const RETRY_DELAY_API_ERROR_MS = 5_000;
@@ -118,7 +118,7 @@ export function createTelegramBot(token, opts = {}) {
         const res = await fetch(buildUrl(token, 'getUpdates'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ offset, timeout: POLL_TIMEOUT_SEC, allowed_updates: ['message', 'callback_query'] }),
+          body: JSON.stringify({ offset, timeout: POLL_TIMEOUT_SEC, allowed_updates: ['message'] }),
           signal: AbortSignal.any([activePollController.signal, AbortSignal.timeout(POLL_CLIENT_TIMEOUT_MS)])
         });
         const json = await readResponseJson(res);
@@ -150,9 +150,6 @@ export function createTelegramBot(token, opts = {}) {
           }
           emitter.emit('message', msg);
         }
-        if (update.callback_query) {
-          emitter.emit('callback_query', update.callback_query);
-        }
       }
     }
   }
@@ -179,12 +176,6 @@ export function createTelegramBot(token, opts = {}) {
     },
     sendMedia(chatId, attachment) {
       return uploadMedia(token, chatId, attachment);
-    },
-    answerCallbackQuery(callbackQueryId, extra = {}) {
-      return apiCall(token, 'answerCallbackQuery', { callback_query_id: callbackQueryId, ...extra });
-    },
-    editMessageText(text, extra = {}) {
-      return apiCall(token, 'editMessageText', { text, ...extra });
     },
     onText(regex, fn) {
       textHandlers.push({ regex, fn });

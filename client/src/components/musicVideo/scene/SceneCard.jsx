@@ -28,6 +28,7 @@ import { buildSceneRenderPlan } from './sceneCardRenderPlan.js';
 import { shotCardRequestProblem } from './SceneRenderInputs.jsx';
 import useModelInputPreview from '../../../hooks/useModelInputPreview.js';
 import { previewVideoPrompt } from '../../../services/apiImageVideo.js';
+import FfmpegSettingsLink from '../../ui/FfmpegSettingsLink.jsx';
 
 // The settings groups are the card's heaviest half and sit beside the picture, so they ship as their own
 // chunk fetched with the card. The clip preview stays static: its <video> must be mounted with the card
@@ -78,6 +79,7 @@ function SceneFailureBanner({ failure, renderBlocked, videoRefusal, sourceWindow
       <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1 break-words">
         {isVideo ? 'Video failed' : isEndFrame ? 'End frame render failed' : 'Frame failed'}: {failure.error}
+        <FfmpegSettingsLink error={failure.error} />
         {(failure.mode || failure.model) && <span className="block text-port-text-muted" data-testid="scene-failure-backend">{[failure.mode, failure.model].filter(Boolean).join(' · ')}</span>}
       </span>
       {failure.jobId && (

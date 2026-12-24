@@ -7,10 +7,11 @@
  * for such a caller, so a new setting starts private. An operator reads the whole document, always without a saved key.
  */
 
-import { withoutPath } from '../objects.js';
+import { withoutPaths } from '../objects.js';
 import { projectVoiceClientConfig } from '../voice/clientConfig.js';
 
-const without = (...paths) => (value) => paths.reduce((next, path) => withoutPath(next, path.split('.')), value);
+// `hidden` tells the boot smoke which values to look for in the other open reads (scripts/lib/openReadPrivacy.js).
+const without = (...paths) => Object.assign((value) => withoutPaths(value, ...paths), { hidden: paths });
 
 /** `'open'`, `'operator'`, or the function that makes the open projection of the value. */
 export const SETTINGS_READ_ACCESS = Object.freeze({
@@ -40,7 +41,6 @@ export const SETTINGS_READ_ACCESS = Object.freeze({
   instanceAppIcon: 'open',
   instanceFeatureGroups: 'open',
   instanceFeatures: without('eidoverse.worldsRepoUrl'),
-  layeredIntelligence: 'open',
   localLlm: without(...['llama', 'mtplx', 'slotstream']
     .flatMap((runtime) => ['model', 'draftModel', 'projector'].map((key) => `${runtime}.launch.${key}`))),
   location: 'operator',

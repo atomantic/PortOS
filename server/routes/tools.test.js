@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 // Real tools registry (one JSON file per tool) over a temp data root.
@@ -31,6 +32,12 @@ describe('tools routes', () => {
     const updated = await api('put', '/sd-api', { name: 'Updated SD', enabled: false });
     expect(updated.status).toBe(200);
     expect(await read('sd-api')).toMatchObject({ id: 'sd-api', name: 'Updated SD', category: 'image-generation', enabled: false });
+  });
+
+  it('gives the config of a tool to an operator only', async () => {
+    await api('post', '', { id: 'example-tool', name: 'Example', category: 'test', config: { path: '/example/HOST-tool' } });
+    const { device } = await expectHostDetailsHidden(['/api/tools', toolsRoutes], '', /HOST-/);
+    expect(device.find((tool) => tool.id === 'example-tool')).toMatchObject({ name: 'Example', category: 'test', enabled: true });
   });
 
   it('auto-generates an id when none is supplied and the tool is retrievable under it', async () => {

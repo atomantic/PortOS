@@ -278,7 +278,7 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
         {/* Services — PM2-managed apps; native (Xcode/iOS) projects shown as "+N native" */}
         <div
           className="bg-port-bg/50 rounded-lg p-3"
-          title="PM2-managed apps online vs. total. Native projects (Xcode, iOS) have no detectable runtime and are listed separately."
+          title="Managed background apps online vs. total. Native projects (Xcode, iOS) have no detectable runtime and are listed separately."
         >
           <div className="flex min-w-0 items-center gap-2 mb-1">
             <Zap size={14} className="hidden shrink-0 text-amber-400 @2xs:block" />

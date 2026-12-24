@@ -29,7 +29,7 @@ export const COS_SOCKET_CONTRACTS = {
   },
   'cos:agent:feedback': {
     direction: 'server-to-client',
-    summary: 'Persisted agent feedback after the pending-feedback index has been updated; CoS subscribers only.',
+    summary: 'Persisted agent feedback; CoS subscribers only.',
     payloadSchema: {
       type: 'object', required: ['agentId', 'feedback'],
       properties: {
@@ -257,34 +257,6 @@ export const COS_SOCKET_CONTRACTS = {
     direction: 'server-to-client',
     summary: 'A memory was archived (`hard: false`) or permanently purged (`hard: true`).',
     payloadSchema: { type: 'object', required: ['id', 'hard'], properties: { id: { type: 'string' }, hard: { type: 'boolean' } } },
-  },
-  'cos:memory:extracted': {
-    direction: 'server-to-client',
-    summary: 'Memory extraction for a finished agent completed; counts only.',
-    payloadSchema: {
-      type: 'object', required: ['agentId', 'count'],
-      properties: {
-        agentId: { type: 'string' }, taskId: { type: ['string', 'null'] },
-        count: { type: 'integer' }, pendingApproval: { type: 'integer' }, skippedDuplicates: { type: 'integer' },
-      },
-    },
-  },
-  'cos:memory:approval-needed': {
-    direction: 'server-to-client',
-    summary: 'Extracted memories below the auto-approve confidence wait for review; content is clipped to 500 characters.',
-    payloadSchema: {
-      type: 'object', required: ['agentId', 'memories'],
-      properties: {
-        agentId: { type: 'string' }, taskId: { type: ['string', 'null'] },
-        memories: {
-          type: 'array',
-          items: {
-            type: 'object', required: ['id'],
-            properties: { id: { type: 'string' }, type: { type: 'string' }, content: { type: 'string' }, confidence: { type: 'number' } },
-          },
-        },
-      },
-    },
   },
   'cos:health:check': {
     direction: 'server-to-client',

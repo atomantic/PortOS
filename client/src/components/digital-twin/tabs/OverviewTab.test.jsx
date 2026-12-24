@@ -233,6 +233,7 @@ describe('OverviewTab CoS integration', () => {
     expect(await screen.findByText('Include Digital Twin')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.queryByLabelText(/inject soul context/i)).toBeNull();
+    expect(screen.getByLabelText(/Inject Privacy Vault identity facts/).closest('label')).toHaveTextContent('to Chief of Staff tasks with Include Digital Twin on.');
     expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull();
   });
 });

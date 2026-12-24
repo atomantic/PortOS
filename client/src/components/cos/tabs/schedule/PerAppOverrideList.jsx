@@ -10,7 +10,7 @@ export default function PerAppOverrideList({ taskType, config, apps, providers, 
   // that pins nothing of its own actually runs on.
   const inheritedProviderText = config.providerId
     ? providerModelLabel(providers || [], config.providerId, config.model)
-    : taskType === 'issue-watcher' ? 'Abuse Guard source policy' : 'the active provider';
+    : 'the active provider';
 
   if (activeApps.length === 0) return null;
 
@@ -58,7 +58,7 @@ export default function PerAppOverrideList({ taskType, config, apps, providers, 
       <div className="border border-port-border rounded-lg divide-y divide-port-border/50">
         {activeApps.map(app => (
           <AppOverrideRow
-            key={app.id}
+            key={`${taskType}:${app.id}`}
             app={app}
             taskType={taskType}
             config={config}

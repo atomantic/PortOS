@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { compareSide, draft, open } from '../test/filmPageMocks.jsx';
+import { compareSide, draft, open, projectSummary } from '../test/filmPageMocks.jsx';
 import { getFilmVersionChanges, getWritersRoomWork, listFilmVersions } from '../services/apiWritersRoom.js';
 
 const body = `INT. HALL - DAY
@@ -59,7 +59,14 @@ describe('Film version changes', () => {
     vi.unstubAllGlobals();
   });
 
-  const openChanges = async () => fireEvent.click(await screen.findByRole('button', { name: '1 shot changed since Rough cut' }));
+  const projectMenu = () => projectSummary().parentElement;
+  // The list lives under Version in the Project menu.
+  const openChanges = async () => {
+    const button = await screen.findByRole('button', { name: '1 shot changed since Rough cut' });
+    projectMenu().open = true;
+    expect(within(screen.getByRole('region', { name: 'Version' })).getByRole('button', { name: button.textContent })).toBe(button);
+    fireEvent.click(button);
+  };
   const stageShot = (name) => screen.queryByRole('heading', { name: 'INT. HALL - DAY' })?.previousSibling?.textContent.includes(`· ${name}`);
 
   it('lists what changed, plays only that shot with a second either side, and stops', async () => {
@@ -70,6 +77,7 @@ describe('Film version changes', () => {
     expect(within(list).getByRole('img', { name: 'Shot b before' }).getAttribute('src')).toContain('old');
 
     fireEvent.click(screen.getByRole('button', { name: 'Play changes' }));
+    expect(projectMenu().open).toBe(false);
     // Shot b runs 4 s to 8 s, so playback starts at 3 s, inside shot a.
     // The transport reads the clock on animation frames, which this test drives.
     await waitFor(() => { advance(0); screen.getByRole('button', { name: 'Pause' }); });
@@ -99,7 +107,7 @@ describe('Film version changes', () => {
 
   it('shows name, length and change count in the version list, read only once it opens', async () => {
     open('/film/example/shot/a');
-    fireEvent.click(await screen.findByText('Project', { selector: 'summary' }));
+    fireEvent.click(await waitFor(() => projectSummary()));
     expect(listFilmVersions).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Active version: Fixes' }));
     const list = screen.getByRole('list', { name: 'Versions' });

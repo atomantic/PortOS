@@ -10,6 +10,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   applyPerpetualDrainCap,
   applyReleaseOptions,
+  buildImprovementTaskDescription,
   resolveIssueAuthorFilterBlock,
   resolveIssueExcludeLabelsBlock,
   resolveIssueMinAgeRuleBlock,
@@ -22,6 +23,7 @@ import { DISPATCH_HINT_FANOUT_GUIDANCE } from '../../lib/dispatchLabels.js';
 const reconcileIssues = vi.hoisted(() => vi.fn());
 const releaseAbandonedClaims = vi.hoisted(() => vi.fn(async () => 1));
 const agentSnapshot = vi.hoisted(() => vi.fn(async () => ({ trusted: true, agents: {} })));
+vi.mock('../git/status.js', async original => ({ ...await original(), getDefaultBranch: vi.fn(async () => 'trunk') }));
 vi.mock('./cosState.js', async original => ({ ...await original(), readAgentsStateForSafetyCheck: agentSnapshot }));
 vi.mock('../issueReconcile.js', async original => ({ ...await original(), reconcile: reconcileIssues, releaseAbandonedClaims }));
 vi.mock('../blockedIssueReconcile.js', async original => ({
@@ -529,5 +531,18 @@ describe('applyReleaseOptions — the do-release {releaseOptions} block', () => 
 
   it('leaves every other task type untouched', () => {
     expect(applyReleaseOptions('{releaseOptions}', 'branch-reconcile', {})).toBe('{releaseOptions}');
+  });
+});
+
+describe('{defaultBranch}', () => {
+  it('is filled from the app checkout for a prompt that names it', async () => {
+    const out = await buildImprovementTaskDescription({
+      promptTemplate: 'Default branch: {defaultBranch}',
+      app: { id: 'example', name: 'Example', repoPath: '/example/repo' },
+      promptTaskType: 'refresh-local-llm-catalog',
+      metadata: {},
+      blocks: {},
+    });
+    expect(out).toContain('Default branch: trunk');
   });
 });

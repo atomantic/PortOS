@@ -13,7 +13,6 @@ import {
   shouldRunTask,
   getDueTasks,
   getNextTaskType,
-  resetExecutionHistory,
   triggerOnDemandTask,
   getOnDemandRequests,
   clearOnDemandRequest,
@@ -43,8 +42,6 @@ import {
   getAppById,
   getActiveApps,
   getAppTaskTypeInterval,
-  clearAllPrWatcherState,
-  clearAllIssueWatcherState,
 } from './apps.js';
 import { reconcileInventoryRows } from './branchReconcileInventoryPrune.js'
 import { getLocalParts } from '../lib/timezone.js'
@@ -343,25 +340,6 @@ describe('taskSchedule', () => {
       })
       expect(result.type).toBe('daily')
       expect(result.enabled).toBe(true)
-    })
-
-    it('clears all pr-watcher state when pr-watcher is globally disabled', async () => {
-      clearAllPrWatcherState.mockClear()
-      await updateTaskInterval('pr-watcher', { enabled: false })
-      expect(clearAllPrWatcherState).toHaveBeenCalledTimes(1)
-    })
-
-    it('does not clear pr-watcher state on enable or on other task disables', async () => {
-      clearAllPrWatcherState.mockClear()
-      await updateTaskInterval('pr-watcher', { enabled: true })
-      await updateTaskInterval('security', { enabled: false })
-      expect(clearAllPrWatcherState).not.toHaveBeenCalled()
-    })
-
-    it('clears all issue-watcher state when issue-watcher is globally disabled', async () => {
-      clearAllIssueWatcherState.mockClear()
-      await updateTaskInterval('issue-watcher', { enabled: false })
-      expect(clearAllIssueWatcherState).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -920,14 +898,14 @@ describe('taskSchedule', () => {
       mockSchedule({
         tasks: {
           ...PAUSED_SHIPPED_DRAINS,
-          'pr-watcher':  { type: 'cron', enabled: true, cronExpression: '0 9 * * *', providerId: null, model: null, prompt: null, createdAt: yesterdayNineAm.toISOString() },
+          'reference-watch': { type: 'cron', enabled: true, cronExpression: '0 9 * * *', providerId: null, model: null, prompt: null, createdAt: yesterdayNineAm.toISOString() },
           'claim-issue': { type: 'on-demand', perpetual: true, enabled: true, providerId: null, model: null, prompt: null }
         }
       })
 
       // Unconstrained: cron wins.
       const unconstrained = await getNextTaskType(null, idle)
-      expect(unconstrained.taskType).toBe('pr-watcher')
+      expect(unconstrained.taskType).toBe('reference-watch')
 
       // perpetualOnly: the perpetual drain is returned instead.
       const constrained = await getNextTaskType(null, { perpetualOnly: true, ...idle })
@@ -947,29 +925,6 @@ describe('taskSchedule', () => {
       })
       const result = await getNextTaskType(null, { perpetualOnly: true, ...idle })
       expect(result).toBeNull()
-    })
-  })
-
-  describe('resetExecutionHistory', () => {
-    it('should reset global execution history', async () => {
-      mockSchedule({
-        executions: { 'task:reset-test': { lastRun: '2025-01-01T00:00:00Z', count: 5, perApp: {} } }
-      })
-      const result = await resetExecutionHistory('reset-test')
-      expect(result.success).toBe(true)
-    })
-
-    it('should reset per-app execution history', async () => {
-      mockSchedule({
-        executions: {
-          'task:reset-app-test': {
-            lastRun: '2025-01-01T00:00:00Z', count: 3,
-            perApp: { 'app-1': { lastRun: '2025-01-01T00:00:00Z', count: 2 } }
-          }
-        }
-      })
-      const result = await resetExecutionHistory('reset-app-test', 'app-1')
-      expect(result.success).toBe(true)
     })
   })
 
@@ -1525,10 +1480,10 @@ describe('taskSchedule', () => {
 
       const status = await getScheduleStatus()
 
-      expect(status.tasks['issue-watcher']).toMatchObject({
-        description: TASK_TYPE_DESCRIPTIONS['issue-watcher'],
+      expect(status.tasks['pr-reviewer']).toMatchObject({
+        description: TASK_TYPE_DESCRIPTIONS['pr-reviewer'],
         promptMode: 'runtime-generated',
-        promptDescription: expect.stringContaining('Three enforced server phases'),
+        promptDescription: expect.stringContaining('tool-free eligibility gate'),
         invocation: { kind: 'direct', visibility: 'visible', userInvokable: true },
       })
       expect(status.tasks.security).toMatchObject({

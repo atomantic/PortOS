@@ -4,7 +4,6 @@ import { AlertTriangle } from '../../../icons';
 import useToolUseModelIds from '../../../../hooks/useToolUseModelIds.js';
 import { localToolUseHint } from '../../../../lib/localModelHeuristics.js';
 import { effectiveModelFor } from '../../../../lib/providers/providerModels.js';
-import { providerModeSelectionPolicy } from '../../../../lib/providers/providerSelection.js';
 
 // Compact provider/model/effort pins rendered directly on a schedule card, so
 // the common "point this task at a different model and run it" loop doesn't
@@ -23,7 +22,7 @@ export default function TaskModelQuickControls({ pins, providers, loading = fals
   const rootRef = useRef(null);
   const summaryRef = useRef(null);
   const focusTarget = useRef(null);
-  const { idsByProvider, loaded } = useToolUseModelIds(deferred && !pins.toolFree);
+  const { idsByProvider, loaded } = useToolUseModelIds(deferred);
 
   useEffect(() => {
     const target = focusTarget.current;
@@ -48,7 +47,7 @@ export default function TaskModelQuickControls({ pins, providers, loading = fals
     const provider = (providers || []).find((p) => p.id === pins.effectiveProviderId);
     const providerLabel = pins.providerId ? (provider?.name || pins.providerId) : pins.defaultProviderLabel;
     const summary = [providerLabel, pins.model || 'Default model', pins.effort].filter(Boolean).join(' · ');
-    const toolWarn = loaded && !pins.toolFree
+    const toolWarn = loaded
       && localToolUseHint(effectiveModelFor(provider, pins.model), provider, idsByProvider)?.toolCapable === false;
     return (
       <div className="px-4 py-2.5 border-t border-port-border">
@@ -73,7 +72,7 @@ export default function TaskModelQuickControls({ pins, providers, loading = fals
 
   const {
     providerId, model, effort, executionOptions, changeExecutionOptions, effectiveProviderId, defaultProviderLabel,
-    availableModels, saving, changeProvider, changeModel, changeEffort, toolFree,
+    availableModels, saving, changeProvider, changeModel, changeEffort,
   } = pins;
 
   return (
@@ -93,8 +92,7 @@ export default function TaskModelQuickControls({ pins, providers, loading = fals
         emptyModelOption="Default model"
         alwaysShowModel
         compact
-        highlightToolUse={!toolFree}
-        selectionPolicy={toolFree ? providerModeSelectionPolicy('direct-api') : undefined}
+        highlightToolUse
         loading={loading}
         disabled={disabled || saving}
       />

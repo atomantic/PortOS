@@ -9,6 +9,7 @@
  * look, render settings and timing, except where timing reorders the shot numbers the warnings name.
  */
 import { shotNumbers } from '../../../server/lib/musicVideo/musicVideoColdOpen.js';
+import { songTakeRef } from '../../../server/lib/musicVideo/musicVideoSongSource.js';
 
 // Scene fields the check reads as they are.
 const SCENE_FIELDS = [
@@ -61,7 +62,7 @@ export function musicVideoCatalogCheckinInputs(project) {
     references: project?.visualSpec?.references ?? null,
     cameos: project?.cameos ?? null,
     media: [project?.mediaMode ?? null, project?.automation?.tools ?? null, project?.tools ?? null],
-    song: [project?.trackId ?? null, project?.uploadedAudioFilename ?? null],
+    song: [project?.trackId ?? null, project?.uploadedAudioFilename ?? null, ...Object.values(songTakeRef(project))],
     scenes: scenes.map((scene) => sceneInputs(scene, hasProps)),
     numbers: [...shotNumbers(project)],
     frames: shotFrameIds(scenes),

@@ -13,7 +13,6 @@ import { CONSOLIDATED_AUDIT_DOMAINS } from '../lib/auditDomains.js';
 import { isAuditTaskType } from '../lib/auditCatalog.js';
 import { DEFAULT_ISSUE_MIN_AGE_MINUTES } from '../lib/issueClaimEvidence.js';
 import { MODEL_ABUSE_GUARD_ID } from '../lib/modelAbuseGuard.js';
-import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import {
   PUBLIC_REVIEW_GATE_EXECUTION_PROFILE,
 } from '../lib/agent/agentExecutionProfiles.js';
@@ -259,12 +258,6 @@ const TASK_INTERVAL_DEFAULTS = {
   'better-dependency-freedom':  fileIssuesAuditInterval(),
   'privacy':                    fileIssuesAuditInterval(),
   'feature-completeness':       fileIssuesAuditInterval(),
-  // Trusted remediation is separate from external intake. Legacy author
-  // filter settings cannot widen this lane into untrusted contributor PRs.
-  'pr-watcher':          { type: INTERVAL_TYPES.ON_DEMAND, intervalMs: 1800000, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { prAuthorFilter: 'trusted', readOnly: false } },
-  // External issue intake uses screening, a direct tool-free text API, and
-  // validated actions. No general CoS agent or checkout is provisioned.
-  'issue-watcher':       { type: INTERVAL_TYPES.ON_DEMAND, intervalMs: 1800000, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { useWorktree: false, openPR: false, readOnly: true, worktreeChangesExpected: false } },
   // plan-feature files a plan, not code — tracker-filing posture mirrors
   // reference-watch: writable (a file-based tracker commits checklist items), no
   // managed worktree, no PR. On-demand by default; when scheduled, weekly (not
@@ -294,16 +287,6 @@ const TASK_INTERVAL_DEFAULTS = {
   // buildTaskInput hook never spawns a coordinator agent — hence no prompt.
   // taskMetadata holds the run caps (lib/cos/cosValidation.js clamps them).
   'error-log-triage': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: Object.fromEntries(Object.entries(ERROR_LOG_TRIAGE_LIMITS).map(([key, limit]) => [key, limit.default])) },
-  // layered-intelligence is a programmatic-I/O task (agent-backed, hooked). On-demand
-  // by default; per-app scheduling (enabled/interval/provider/model) is set in the
-  // Intelligence tab and stored on the app's taskTypeOverrides['layered-intelligence'].
-  // No `prompt` field — the buildTaskInput hook renders the prompt (no
-  // DEFAULT_TASK_PROMPTS entry, so the prompt-version machinery in loadSchedule
-  // skips it). taskMetadata pins the throwaway-worktree posture: the reasoning
-  // agent runs in a worktree that is discarded without a commit/merge/PR
-  // (discardWorktree), so it can't land code — its `.agent-done` payload is the
-  // only sanctioned output (consumed by the processTaskOutput hook).
-  'layered-intelligence': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { useWorktree: true, openPR: false, discardWorktree: true } },
   // The two PROGRAMMATIC handlers. No `prompt` (PortOS performs the work itself
   // — there is no template to render and no DEFAULT_TASK_PROMPTS entry), and no
   // agent posture keys, because no agent, worktree, or PR is ever involved.
@@ -366,11 +349,6 @@ export const MANAGED_AGENT_OPTIONS = {
   // parent-level false prevents the generic task defaults from treating the
   // coordinator itself as code-producing work.
   'pr-reviewer': ['useWorktree', 'openPR', 'worktreeChangesExpected'],
-  // Programmatic-I/O review task: the model only returns structured judgment;
-  // deterministic hooks own every GitHub mutation. Keep its worktree throwaway
-  // even when a global/per-app metadata override tries to make it writable.
-  'issue-watcher': ['useWorktree', 'openPR', 'readOnly', 'worktreeChangesExpected'],
-  'pr-watcher': ['prAuthorFilter'],
   // Package-manager installs are never safe in the live checkout (see the task's
   // entry above), so isolation is not an operator choice; `openPR` stays free.
   'dependency-updates': ['useWorktree'],
@@ -478,8 +456,6 @@ export const TASK_TYPE_DESCRIPTIONS = {
   'dependency-updates': 'Land or resolve open Dependabot/Renovate PRs, then update the dependencies they missed',
   'do-release': 'Ship a release: finish in-flight work, merge dependency updates, fix blockers, then run the release workflow',
   'pr-reviewer': 'Watch external contributor PRs: screen content, gate eligibility, and validate review actions',
-  'pr-watcher': 'Remediate operator and collaborator PRs using screened activity; verify tests and reviews before merging',
-  'issue-watcher': 'Triage external issues and comments through screening, tool-free analysis, and deterministic replies or volunteer assignment',
   'code-reviewer-a': 'Review the codebase and triage/implement findings (independent provider/model instance A)',
   'code-reviewer-b': 'Review the codebase and triage/implement findings (independent provider/model instance B)',
   'do-replan': 'Audit and prune PLAN.md after merges and branch cleanup so it reflects what actually shipped',
@@ -498,7 +474,6 @@ export const TASK_TYPE_DESCRIPTIONS = {
   'media-render-research': 'Research local Apple Silicon image/video models, runtimes and settings; file ready-to-work issues for improvements (no code)',
   'user-action-review': 'Review the operator-action log for repeated manual work and propose automations — file issues (default) or queue CoS tasks',
   'error-log-triage': 'Triage new stderr lines from PortOS processes — fingerprint and dedupe against issues, then queue one investigation agent per new fault',
-  'layered-intelligence': "Use app goals + performance metrics to file at most one deduplicated improvement issue; inspect read-only context and file a visibility gap when evidence is insufficient — no code",
   'music-video-autopilot': 'Turn the next unused Brain idea into a fully autonomous music video — lyrics, Suno song, mood board and video. No agent',
   'quality-audit-batch': 'Run selected quality checks sequentially using current repository evidence and saved audit settings',
   'code-animation-benchmark': 'Queue The Last Resort fixed benchmark, or its variations, for the provider and model on this card. No agent and no retyped brief',
@@ -526,17 +501,9 @@ export const TASK_TYPE_PROMPT_INFO = Object.freeze({
     mode: 'runtime-generated',
     description: 'Runs a model-abuse screen, a tool-free eligibility gate, and an optional tool-free code review; the server validates every requested GitHub action.'
   }),
-  'issue-watcher': Object.freeze({
-    mode: 'runtime-generated',
-    description: `Three enforced server phases: screen external issue activity, analyze it through a text-only API with no tools or private context, then validate current content before replies or assignments. Configure the source policy in ${ABUSE_GUARD_PAGE_BREADCRUMB}.`
-  }),
   'error-log-triage': Object.freeze({
     mode: 'runtime-generated',
     description: 'PortOS reads its own stderr logs, fingerprints and redacts each new fault, and dedupes it against the issue tracker with no model call. Each new fault seen at least the configured number of times queues one investigation agent on the provider and model below, up to the per-run cap; that prompt is generated from the redacted excerpt.'
-  }),
-  'layered-intelligence': Object.freeze({
-    mode: 'runtime-generated',
-    description: 'Generated for each run from the app\'s configured goals, metrics, and repository context.'
   }),
   // `programmatic` is NOT `runtime-generated`: there is no prompt at all for the
   // user to read or a hook to render. PortOS performs the work itself, so the

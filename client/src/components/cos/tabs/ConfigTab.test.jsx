@@ -311,6 +311,13 @@ describe('Rigged avatar records in the Default Avatar dropdown', () => {
 });
 
 describe('persistent mind status', () => {
+  it('does not call the profile disabled when this device may not read it', async () => {
+    await act(async () => { renderConfig(); });
+
+    expect(screen.queryByText('AI profile disabled')).not.toBeInTheDocument();
+    expect(screen.getByText(/^The AI profile needs an operator session/)).toBeInTheDocument();
+  });
+
   it('summarizes the saved profile and links to Mind Settings without attaching a second Mind subscriber', async () => {
     await act(async () => {
       renderConfig({
@@ -410,7 +417,7 @@ describe('domain guardrails and embeddings', () => {
     const group = screen.getByRole('group', { name: 'Creative orchestrator mode' });
     const inheritButton = within(group).getByRole('button', { name: 'Inherit CoS auto-run' });
     expect(inheritButton).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText(/Inheriting CoS \(Dry-run\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Inheriting Agent Ops \(Dry-run\)/)).toBeInTheDocument();
 
     fireEvent.click(within(group).getByRole('button', { name: 'Execute' }));
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(

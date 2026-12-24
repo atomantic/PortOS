@@ -72,12 +72,12 @@ export async function resolveAgentProviderAndModel(task) {
     return { ok: true, provider, selectedModel: model, modelSelection: { model, tier: 'user-specified', reason: 'Private local assessment pin' } };
   }
 
-  // Old schedules may already have queued raw issue-watcher prompts. New runs
-  // execute entirely in the server's constrained analysis boundary; an upgrade
-  // must not let the old backlog retain a general-purpose agent harness.
+  // Old schedules may already have queued raw issue-watcher prompts, which carry
+  // outside issue text. The task type is retired; an upgrade must not let that
+  // backlog retain a general-purpose agent harness.
   if (task?.metadata?.analysisType === 'issue-watcher') {
     return { ok: false, permanent: true,
-      error: 'This legacy issue-watcher task cannot run in an agent. Run Issue Watcher again from the schedule to use screened, tool-free analysis.' };
+      error: 'This legacy issue-watcher task cannot run in an agent. Issue Watcher has been retired, so delete the task.' };
   }
   if (isForgeMaintenanceTask(task) && !hasCurrentForgeMaintenanceEvidence(task)) {
     return { ok: false, permanent: true,

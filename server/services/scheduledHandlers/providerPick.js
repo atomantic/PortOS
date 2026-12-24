@@ -19,17 +19,16 @@ export const isUnfamilied = (family) => family?.unfamilied === true && !family.i
 
 /**
  * An agent-capable provider in the family. A job's explicit `providerId` wins;
- * otherwise match the family id against enabled providers, preferring type `prefer`
- * (default `tui`: unattended agent runs should be watchable and steerable; most families
- * register CLI and TUI and the CLI sorts first). A PROGRAMMATIC job passes `prefer: 'cli'`
- * (one headless prompt); the other type stays a fallback so a one-type family still runs.
+ * otherwise match the family id against enabled providers, preferring `tui`: unattended
+ * agent runs should be watchable and steerable (most families register CLI and TUI and
+ * the CLI sorts first). A CLI-only family still runs.
  *
  * Excluded: API-type providers (billed per token) and local-runtime wrappers (no
  * subscription; `resolveEnabledFamilies` drops them from quota cards too).
  * `unfamilied` lifts the local-runtime exclusion only together with an explicit
  * `providerId`; `isProcessProvider` must still hold because the ladder spawns a CLI/TUI agent.
  */
-export function providerForFamily(providers, { familyId, providerId, prefer = 'tui', unfamilied = false }) {
+export function providerForFamily(providers, { familyId, providerId, unfamilied = false }) {
   const localRuntimeAllowed = unfamilied === true && !familyId && Boolean(providerId);
   const available = (providers || []).filter((provider) =>
     provider?.enabled
@@ -37,7 +36,7 @@ export function providerForFamily(providers, { familyId, providerId, prefer = 't
     && isProcessProvider(provider));
   if (providerId) return available.find((provider) => provider.id === providerId) || null;
   const inFamily = available.filter((provider) => !(provider.executionSourceProviderId || provider.executionSelectionRoot) && matchesFamily(provider, familyId));
-  return inFamily.find((provider) => provider.type === prefer) || inFamily[0] || null;
+  return inFamily.find((provider) => provider.type === 'tui') || inFamily[0] || null;
 }
 
 /**
@@ -59,13 +58,12 @@ export const noProviderReason = (family) => (isUnfamilied(family)
   : `no enabled CLI/TUI provider in the ${family?.id} family`);
 
 /** `providerForFamily` against the pinned provider, or against the live list when nothing is pinned. */
-export async function resolvePinnedProvider({ job, family, prefer }) {
+export async function resolvePinnedProvider({ job, family }) {
   const providerId = job?.providerId || null;
   const providers = providerId ? [await resolvePickedProvider(providerId)] : (await getAllProviders())?.providers;
   return providerForFamily(providers, {
     familyId: family?.id,
     providerId,
-    prefer,
     unfamilied: isUnfamilied(family),
   });
 }
@@ -76,8 +74,8 @@ export async function resolvePinnedProvider({ job, family, prefer }) {
  * spend another subscription. For an UNFAMILIED run (only `maintenanceRun.js` makes one),
  * `providerForFamily` still requires an ENABLED, process-capable provider.
  */
-export async function resolveFamilyProvider({ job, family, prefer }) {
-  const provider = await resolvePinnedProvider({ job, family, prefer });
+export async function resolveFamilyProvider({ job, family }) {
+  const provider = await resolvePinnedProvider({ job, family });
   if (!provider) {
     return {
       error: job?.providerId

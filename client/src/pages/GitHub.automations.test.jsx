@@ -219,7 +219,7 @@ describe('GitHub automations tab', () => {
     fireEvent.change(screen.getByLabelText(/^Provider/), { target: { value: '' } });
     fireEvent.click(save);
     await waitFor(() => expect(mock.updateGitHubAccount).toHaveBeenCalledWith('github-com', { agentDefaults: null }));
-    expect(await screen.findByText(/^CoS defaults/)).toBeTruthy();
+    expect(await screen.findByText(/^Agent Ops defaults/)).toBeTruthy();
   });
 
   it('adds a rule from an inbox row link, shows how many threads it matches and applies it now (#13192)', async () => {

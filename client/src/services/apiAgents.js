@@ -15,7 +15,11 @@ import { getCosAgent } from './apiAppShell.js';
 const enc = encodeURIComponent;
 
 export { getCosAgent };
-export { submitCosAgentFeedback } from './apiAppShell.js';
+export const submitCosAgentFeedback = (id, feedback, options = {}) => request(`/cos/agents/${enc(id)}/feedback`, {
+  method: 'POST',
+  body: JSON.stringify(feedback),
+  ...options
+});
 
 // Running Agents (Process Management)
 const getRunningAgents = (options) => request('/agents', options);
@@ -243,9 +247,8 @@ export const deleteOrchestrationProfile = (id, options = {}) => request(`/settin
 export const getCosHealth = (options = {}) => request('/cos/health', options);
 export const forceHealthCheck = (options = {}) => request('/cos/health/check', { method: 'POST', ...options });
 export const getCosAgents = ({ active = false, ...options } = {}) => request(`/cos/agents${active ? '?active=1' : ''}`, options);
-export const getCosCompletedAgents = ({ cursor, limit = 25, feedback = false, q, ...options } = {}) =>
-  request(`/cos/agents/${feedback ? 'feedback/pending' : 'completed'}${runEventQuery({ limit, cursor, q })}`, options);
-export const getCosPendingAgentFeedback = ({ countOnly, ...options } = {}) => request(`/cos/agents/feedback/pending${countOnly ? '?countOnly=1' : ''}`, options);
+export const getCosCompletedAgents = ({ cursor, limit = 25, q, ...options } = {}) =>
+  request(`/cos/agents/completed${runEventQuery({ limit, cursor, q })}`, options);
 
 // Agent LIST responses bound `metadata.taskDescription` (see
 // `server/lib/cos/cosAgentListProjection.js`), which is fine for a clamped card but

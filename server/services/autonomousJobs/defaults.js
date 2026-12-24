@@ -299,7 +299,7 @@ Phase 4 — Report:
   {
     id: 'job-self-diagnostics',
     name: 'Self-Diagnostics',
-    description: 'Daily scan of CoS task-learning metrics. Surfaces any self-healing category with recorded failures (claim-work, layered-intelligence, etc.) into a single reusable GitHub summary issue marked `monitoring`, ordered by impact. Deterministic — no AI calls.',
+    description: 'Daily scan of CoS task-learning metrics. Surfaces any self-healing category with recorded failures (claim-work, etc.) into a single reusable GitHub summary issue marked `monitoring`, ordered by impact. Deterministic — no AI calls.',
     category: 'self-diagnostics',
     interval: 'daily',
     intervalMs: DAY,
@@ -337,10 +337,6 @@ Phase 4 — Report:
   PORTOS_CATALOG_REFRESH_JOB,
   PORTOS_CLI_CATALOG_REFRESH_JOB,
   AUTOMATION_OPTIMIZER_JOB,
-  // 'job-layered-intelligence' removed (#2322): Layered Intelligence is now a
-  // per-app HANDLER-BACKED scheduled task (CoS → Schedule) rather than a global
-  // autonomous-job sweep. Migration 184 tombstones the persisted job record and
-  // moves each app's scheduling into taskTypeOverrides['layered-intelligence'].
   {
     id: 'job-wiki-maintenance',
     name: 'Wiki Maintenance',
@@ -399,7 +395,9 @@ const RETIRED_JOB_PROMPT_SHA256 = {
   'job-automation-optimizer': [
     '36ea7729b048288eb768201cb542f88485d45182332a35bfbfb8845378536424',
     // Before self-starting tasks were called out as needing a cron inside the run window.
-    '3af3e4f325ad8f7cdefbac96393382dc0e7acb3cdede15986d205bfa5139697f'
+    '3af3e4f325ad8f7cdefbac96393382dc0e7acb3cdede15986d205bfa5139697f',
+    // Named the retired PR watcher and issue watcher lanes.
+    '0c0d90431dc0d16804449074578d81ef2aa300abf6f2a8af5b2cee140721d82f'
   ],
   'job-daily-briefing': [
     'b2ae5d3b7ad6de4a7d2b1e1b20f700b164f5f3b18344488a4d562093989908c3',
@@ -545,16 +543,12 @@ function pinStructuralFields(job, builtIn) {
  * was made that requires the caller to persist the result.
  */
 function mergeWithDefaults(loaded) {
-  // Migration: remove jobs moved to the Schedule system. `job-layered-intelligence`
-  // is retired to a per-app handler-backed scheduled task (#2322) — migration 184
-  // captures its enabled state + tombstones it (and runs at boot BEFORE this), so
-  // this filter is defense-in-depth against a lingering orphan (which, lacking a
-  // SCRIPT_HANDLERS entry, would otherwise error on every scheduler fire).
+  // Migration: remove jobs moved to the Schedule system.
   // `job-moltworld-exploration` went with the Moltworld integration once
   // moltworld.io stopped accepting connections. `job-skill-curator` went with the
   // Agent Skills library (#25791).
   const countBefore = loaded.jobs.length
-  const retiredJobIds = new Set(['job-pr-reviewer', 'job-jira-sprint-manager', 'job-layered-intelligence', 'job-moltworld-exploration', 'job-skill-curator'])
+  const retiredJobIds = new Set(['job-pr-reviewer', 'job-jira-sprint-manager', 'job-moltworld-exploration', 'job-skill-curator'])
   loaded.jobs = loaded.jobs.filter(j => !retiredJobIds.has(j.id))
   let dirty = loaded.jobs.length !== countBefore
 

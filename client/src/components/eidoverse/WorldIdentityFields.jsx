@@ -90,7 +90,7 @@ export default function WorldIdentityFields({
         In the embedded world, <code>/name &lt;new name&gt;</code> stages this field. Save and project leaves the current session and re-enters under the new name.
       </p>
       <label className="block text-sm text-gray-300" htmlFor="eidoverse-cos-name">
-        CoS / Persistent Mind name
+        Agent Ops / Persistent Mind name
         <input
           id="eidoverse-cos-name"
           className={fieldClass}
@@ -111,7 +111,7 @@ export default function WorldIdentityFields({
           <p className="mt-1 truncate text-sm text-white">{worldState?.world}</p>
         </div>
         <div className="rounded-lg border border-port-border bg-port-bg p-3">
-          <p className="text-xs text-gray-500">CoS presence</p>
+          <p className="text-xs text-gray-500">Agent Ops presence</p>
           <p className="mt-1 truncate text-sm text-white">{worldState?.cos?.id || cosId || 'portos-cos'}</p>
           <p className="mt-1 text-[10px] leading-4 text-gray-500">{worldState?.presence?.connected ? 'Connected' : 'Ready to reconnect'}</p>
         </div>

@@ -12,6 +12,7 @@ import { isEndFrameImageEffect } from './musicVideoImageEffects.js';
 import { isCatalogMediaReferenceId, isLegacyCatalogReference, musicVideoClipConditioningReferences, musicVideoClipReferenceChoices, musicVideoPanelArtReferences, musicVideoSceneCastIds, musicVideoShotSheetCastIds } from './musicVideoConditioning.js';
 import { shotCameraStyle } from './musicVideoShotSheet.js';
 import { presentCharacterReferenceStates } from './musicVideoCharacterReferenceAge.js';
+import { songTakeRef } from './musicVideoSongSource.js';
 
 export const MUSIC_VIDEO_DEPENDENCY_VERSION = 1;
 // `endPlate` (#11173): the style-break end frame a fal clip was generated to end on.
@@ -348,7 +349,7 @@ const colorMatchRef = (project, scene) => ({ role: 'colorMatch', sceneId: scene.
 const finishRef = (project) => ({ role: 'finish', assetId: 'project', revision: checksum(finishInputs(project)) });
 
 const songRef = (project) => ({ role: 'song', assetId: 'master', revision: checksum({
-  trackId: project.trackId ?? null, uploadedAudioFilename: project.uploadedAudioFilename ?? null,
+  trackId: project.trackId ?? null, ...songTakeRef(project), uploadedAudioFilename: project.uploadedAudioFilename ?? null,
   audioAnalysis: project.audioAnalysis ?? null, lyricCues: project.lyricCues || [],
   lyricMarkers: project.lyricMarkers || [], phrases: project.phrases || [],
 }) });

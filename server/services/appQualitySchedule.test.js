@@ -262,14 +262,13 @@ describe('continuous watchers and fallback', () => {
   it('does not let watchers or >=12 hour/day crons block placement', async () => {
     loadSchedule.mockResolvedValue({
       tasks: {
-        'pr-watcher': { type: 'cron', enabled: true, cronExpression: '*/15 * * * *' },
         'pr-reviewer': { type: 'cron', enabled: true, cronExpression: '0 * * * *' },
         'custom-frequent': { type: 'cron', enabled: true, cronExpression: '0 */2 * * *' },
         'do-release': { type: 'cron', enabled: true, cronExpression: '30 3 * * *' },
       },
     });
     getAppTaskTypeOverrides.mockResolvedValue({
-      'pr-watcher': { enabled: true }, 'pr-reviewer': { enabled: true }, 'custom-frequent': { enabled: true }, 'do-release': { enabled: true },
+      'pr-reviewer': { enabled: true }, 'custom-frequent': { enabled: true }, 'do-release': { enabled: true },
     });
     const sources = await collectBusyOccupancies({ id: 'a' });
     expect(sources.map(source => source.taskType)).toEqual(['do-release']);

@@ -35,7 +35,7 @@ export default function ReleaseStatusPanel({ appId, appName, repoPath, gitInfo, 
     }).catch(() => null);
     setReleasing(false);
     if (result) {
-      toast.success(`Release task queued for ${appName} — check CoS Agents tab`);
+      toast.success(`Release task queued for ${appName} — check Agent Ops Agents tab`);
       await forceCosEvaluate({ silent: true, hostControlOptional: true }).catch(() => null);
     }
   };
@@ -88,7 +88,7 @@ export default function ReleaseStatusPanel({ appId, appName, repoPath, gitInfo, 
         onConfirm={handleReleasePR}
       >
         <p className="text-sm text-gray-300">
-          This will create a CoS agent task to automate the full release workflow:
+          This will create an Agent Ops agent task to automate the full release workflow:
         </p>
         <ul className="text-sm text-gray-400 space-y-1.5 ml-4 list-disc">
           <li>Push local commits to origin/{gitInfo?.devBranch || 'dev'}</li>

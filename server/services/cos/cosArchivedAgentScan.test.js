@@ -41,7 +41,6 @@ vi.mock('../../lib/fileUtils.js', async () => {
   };
 });
 
-const { getFeedbackStats } = await import('./cosAgentFeedback.js');
 const { getReviewerVerdictStats } = await import('../reviewerVerdicts.js');
 const {
   archivedRecordCacheEpoch,
@@ -62,7 +61,9 @@ function archive(agentId, record) {
   writeFileSync(join(dir, 'metadata.json'), JSON.stringify(record));
   fixture.index.set(agentId, '2026-10-01');
 }
-const openLearningTab = () => Promise.all([getFeedbackStats(), getReviewerVerdictStats()]);
+const readArchiveStats = () => Promise.all([scanArchivedAgents(), getReviewerVerdictStats()]);
+const userRun = (id, success) => ({ id, status: 'completed', completedAt: '2026-10-01T10:00:00Z', metadata: { taskType: 'user' }, result: { success } });
+const succeededRuns = ({ byId }) => [...byId].filter(([, entry]) => entry.userRun?.succeeded).map(([id]) => id);
 const takeReads = () => { const counts = Object.fromEntries([...fixture.reads].map(([p, n]) => [p.split(/[\\/]/).at(-2), n])); fixture.reads.clear(); return counts; };
 const verdict = { reviewer: 'codex', verdict: 'clean', round: 1, changedLines: 10, recordedAt: '2026-10-01T09:00:00Z' };
 
@@ -73,42 +74,42 @@ beforeEach(() => {
   invalidateArchivedRecord();
 });
 
-describe('Learning tab archive reads (#16593)', () => {
-  it('reads each archived record once per change, shared by feedback and verdict stats', async () => {
-    archive('agent-rated', { id: 'agent-rated', metadata: { taskDescription: 'Example' }, feedback: { rating: 'positive', submittedAt: '2026-10-01T10:00:00Z' } });
+describe('archived record reads (#16593)', () => {
+  it('reads each archived record once per change, shared by run and verdict stats', async () => {
+    archive('agent-user', userRun('agent-user', true));
     archive('agent-reviewed', { id: 'agent-reviewed', metadata: { reviewVerdicts: [verdict] } });
     archive('agent-plain', { id: 'agent-plain', metadata: {} });
 
-    const [feedback, verdicts] = await openLearningTab();
-    expect(feedback.total).toBe(1);
+    const [scan, verdicts] = await readArchiveStats();
+    expect(succeededRuns(scan)).toEqual(['agent-user']);
     expect(verdicts).toMatchObject({ reports: 1, unreadableRuns: 0 });
-    expect(takeReads()).toEqual({ 'agent-rated': 1, 'agent-reviewed': 1, 'agent-plain': 1 });
+    expect(takeReads()).toEqual({ 'agent-user': 1, 'agent-reviewed': 1, 'agent-plain': 1 });
 
-    await openLearningTab();
+    await readArchiveStats();
     expect(takeReads()).toEqual({});
 
-    // A rating written to an archived record invalidates only that entry, so untouched records stay cached.
-    archive('agent-plain', { id: 'agent-plain', metadata: {}, feedback: { rating: 'negative', submittedAt: '2026-10-01T11:00:00Z' } });
+    // A write to an archived record invalidates only that entry, so untouched records stay cached.
+    archive('agent-plain', userRun('agent-plain', true));
     invalidateArchivedRecord('agent-plain');
-    const [after] = await openLearningTab();
-    expect(after).toMatchObject({ total: 2, negative: 1 });
+    const [after] = await readArchiveStats();
+    expect(succeededRuns(after).sort()).toEqual(['agent-plain', 'agent-user']);
     expect(takeReads()).toEqual({ 'agent-plain': 1 });
 
     // A newly archived record is read without re-reading the rest.
     archive('agent-new', { id: 'agent-new', metadata: { reviewVerdicts: [verdict] } });
-    const [, newVerdicts] = await openLearningTab();
+    const [, newVerdicts] = await readArchiveStats();
     expect(newVerdicts.reports).toBe(2);
     expect(takeReads()).toEqual({ 'agent-new': 1 });
 
     // An unscoped invalidation (file restore) clears the whole cache and re-reads all entries.
     invalidateArchivedRecord();
-    await openLearningTab();
-    expect(takeReads()).toEqual({ 'agent-rated': 1, 'agent-reviewed': 1, 'agent-plain': 1, 'agent-new': 1 });
+    await readArchiveStats();
+    expect(takeReads()).toEqual({ 'agent-user': 1, 'agent-reviewed': 1, 'agent-plain': 1, 'agent-new': 1 });
   });
 
   it('does not retain stale bytes when an agent is invalidated mid-scan', async () => {
-    archive('agent-rated', { id: 'agent-rated', metadata: {}, feedback: { rating: 'positive', submittedAt: '2026-10-01T10:00:00Z' } });
-    archive('agent-plain', { id: 'agent-plain', metadata: {} });
+    archive('agent-rated', { id: 'agent-rated', metadata: {} });
+    archive('agent-plain', userRun('agent-plain', true));
 
     let releaseRead;
     let enteredRead;
@@ -124,7 +125,7 @@ describe('Learning tab archive reads (#16593)', () => {
     await readPaused;
 
     // Rewrite and invalidate agent-plain while the first scan is paused mid-pass.
-    archive('agent-plain', { id: 'agent-plain', metadata: {}, feedback: { rating: 'negative', submittedAt: '2026-10-01T11:00:00Z' } });
+    archive('agent-plain', userRun('agent-plain', false));
     invalidateArchivedRecord('agent-plain');
     releaseRead();
     await firstScan;
@@ -133,7 +134,7 @@ describe('Learning tab archive reads (#16593)', () => {
     // Next scan re-reads only agent-plain and observes the updated record.
     const second = await scanArchivedAgents();
     expect(takeReads()).toEqual({ 'agent-plain': 1 });
-    expect(second.byId.get('agent-plain')?.feedbackAgent?.feedback?.rating).toBe('negative');
+    expect(second.byId.get('agent-plain')?.userRun?.succeeded).toBe(false);
   });
 
   it('discards the cache when a full invalidation occurs mid-scan', async () => {
@@ -162,12 +163,12 @@ describe('Learning tab archive reads (#16593)', () => {
   });
 
   it('retains only the fields the stats use, not whole archived metadata', async () => {
-    archive('agent-rated', { id: 'agent-rated', summary: 'x'.repeat(4096), metadata: { taskDescription: 'Fix the example bug', taskType: 'user', output: 'y'.repeat(4096), reviewVerdicts: [verdict] }, feedback: { rating: 'positive', submittedAt: '2026-10-01T10:00:00Z' } });
+    archive('agent-rated', { ...userRun('agent-rated', true), summary: 'x'.repeat(4096), metadata: { taskDescription: 'Fix the example bug', taskType: 'user', output: 'y'.repeat(4096), reviewVerdicts: [verdict] } });
     const { byId } = await scanArchivedAgents();
     expect(byId.get('agent-rated')).toEqual({
       date: '2026-10-01',
       verdicts: [verdict],
-      feedbackAgent: { id: 'agent-rated', feedback: { rating: 'positive', submittedAt: '2026-10-01T10:00:00Z' }, metadata: { taskDescription: 'Fix the example bug' }, feedbackTaskType: 'user-task' },
+      userRun: { id: 'agent-rated', completedAt: '2026-10-01T10:00:00Z', succeeded: true },
     });
   });
 
@@ -177,8 +178,8 @@ describe('Learning tab archive reads (#16593)', () => {
     writeFileSync(join(dir, 'metadata.json'), '{not json');
     fixture.index.set('agent-broken', '2026-10-01');
 
-    const [feedback, verdicts] = await openLearningTab();
-    expect(feedback.total).toBe(0);
+    const [scan, verdicts] = await readArchiveStats();
+    expect(scan.unreadable).toBe(1);
     expect(verdicts.unreadableRuns).toBe(1);
     expect(takeReads()).toEqual({ 'agent-broken': 1 });
 

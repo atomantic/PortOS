@@ -234,7 +234,9 @@ vi.mock('./orphanedPartialGc.js', () => ({ startOrphanedPartialGc: noop }));
 vi.mock('./tribePurge.js', () => ({ startTribePurge: noop }));
 vi.mock('./screenshotsGc.js', () => ({ startScreenshotsGc: noop }));
 vi.mock('./continuityAudit/reportFrameGc.js', () => ({ startContinuityReportFrameGc: noop }));
-vi.mock('./brain/brainMemoryBridge.js', () => ({ initBridge: noop, replayPersistedResync: asyncNoop }));
+vi.mock('./brain/brainMemoryBridge.js', () => ({
+  initBridge: noop, replayPersistedResync: asyncNoop, refreshDailyLogMemories: asyncNoop,
+}));
 vi.mock('./brain/brainAskSources.js', () => ({ initBrainAskErasure: noop }));
 vi.mock('./brain/conversationErasure.js', () => ({ initConversationErasure: noop }));
 vi.mock('./idealoomAutoSync.js', () => ({ flushAutoSync: steps.flushIdeaLoom }));
@@ -279,7 +281,6 @@ vi.mock('./mediaCollections.js', () => ({ mediaCollectionStore: collectionStore 
 vi.mock('./rapidReaderLibrary.js', () => ({ rapidReaderLibraryStore: {} }));
 vi.mock('./creativeCommissions/store.js', () => ({ commissionStore: collectionStore, backfillAllCommissionFeedback: asyncNoop }));
 vi.mock('./creativeCommissions/projectControl.js', () => ({ backfillProjectCommissionIds: asyncNoop }));
-vi.mock('./layeredIntelligenceOutcomes.js', () => ({ outcomesStore: collectionStore }));
 vi.mock('./games/store.js', () => ({}));
 vi.mock('./fableLoom/store.js', () => ({}));
 vi.mock('./provider/providerPrerequisites.js', () => ({ prerequisitesMetForRouting: () => true }));

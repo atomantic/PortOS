@@ -18,7 +18,6 @@ import {
   resolveTaskResumePatch,
   retireDeadAgent,
   runnerAgents,
-  stampLiExecutionVerdict,
   updateAgent,
   updateTask,
 } from './agentManagement.testFixtures.js';
@@ -208,79 +207,6 @@ describe('handleOrphanedTask — duplicate-investigation guard', () => {
       approvalReason: 'investigation-loop:repeat-fingerprint',
     });
     expect(addTask.mock.calls[0][0].description).toContain('Why this is held for you');
-  });
-
-  // #8440: before this fix, only the post-restart recovery path
-  // (`completeUntrackedAgentFromCosState`) stamped the LI hand-off verdict — a
-  // task orphaned by the boot/health-check sweep (this function) reached a
-  // terminal state with NO verdict, so the originating peer never learned
-  // whether its proposal worked. These three pin every terminal settlement
-  // `handleOrphanedTask` itself makes. `stampLiExecutionVerdict` is mocked to an
-  // identity passthrough in this file (see the `./agentFinalization.js` mock
-  // above) — its own no-op/build behavior is covered for real in
-  // `agentFinalization.stampLiExecutionVerdict.test.js` — so these assert on the
-  // WIRING: is it called, with the task and the right success flag, before the
-  // task is persisted terminal.
-  describe('stamps the LI execution verdict on every terminal settlement (#8440)', () => {
-    const liTask = (overrides) => ({
-      id: 'task-foo',
-      status: 'in_progress',
-      taskType: 'user',
-      description: 'Original work',
-      metadata: { liProposal: { appId: 'app-example', slug: 'example-slug' }, ...overrides },
-    });
-
-    it('stamps success:false when the retry budget is exhausted (blocked, max-retries)', async () => {
-      const exhaustedTask = liTask({ orphanRetryCount: 2, totalSpawnCount: 2 });
-      getAllTasks.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [] } });
-
-      await handleProvenOrphan('task-foo', 'agent-orphaned', vi.fn().mockResolvedValue(exhaustedTask));
-
-      expect(stampLiExecutionVerdict).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'blocked' }),
-        exhaustedTask,
-        { success: false }
-      );
-      expect(updateTask).toHaveBeenCalledWith('task-foo', expect.objectContaining({ status: 'blocked' }), 'user', expect.objectContaining({ expectedStatus: 'in_progress', expectedTask: expect.any(Object) }));
-    });
-
-    it('stamps success:false when the orphan retry is in cooldown (blocked, orphan-cooldown)', async () => {
-      const cooldownTask = liTask({ orphanRetryCount: 1, lastOrphanedAt: new Date().toISOString() });
-
-      await handleProvenOrphan('task-foo', 'agent-orphaned', vi.fn().mockResolvedValue(cooldownTask));
-
-      expect(stampLiExecutionVerdict).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'blocked' }),
-        cooldownTask,
-        { success: false }
-      );
-    });
-
-    it('stamps success:true when the commit probe finds the dead run actually finished (completed)', async () => {
-      const task = liTask({});
-      committedDuringRun.mockResolvedValueOnce(true);
-
-      await handleProvenOrphan('task-foo', 'agent-orphaned', vi.fn().mockResolvedValue(task), {
-        agentStartedAt: new Date().toISOString(),
-      });
-
-      expect(stampLiExecutionVerdict).toHaveBeenCalledWith(
-        { status: 'completed' },
-        task,
-        { success: true }
-      );
-      expect(updateTask).toHaveBeenCalledWith('task-foo', expect.objectContaining({ status: 'completed' }), 'user', expect.objectContaining({ expectedStatus: 'in_progress', expectedTask: expect.any(Object) }));
-    });
-
-    it('still calls the stamp (a no-op for it) for a task with no liProposal', async () => {
-      const task = { id: 'task-foo', status: 'in_progress', taskType: 'user',
-        description: 'Original work', metadata: { orphanRetryCount: 2, totalSpawnCount: 2 } };
-      getAllTasks.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [] } });
-
-      await handleProvenOrphan('task-foo', 'agent-orphaned', vi.fn().mockResolvedValue(task));
-
-      expect(stampLiExecutionVerdict).toHaveBeenCalledWith(expect.anything(), task, { success: false });
-    });
   });
 });
 

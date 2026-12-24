@@ -302,6 +302,18 @@ describe('Settings routes — apiAccess slice', () => {
     expect(store.usageNativeAccountSelections).toBeUndefined();
   });
 
+  // A tab from before the memory scan was removed, or a restore dump, still carries its model assignment (#25801).
+  it('loads and saves settings that still contain the retired memoryClassifier assignment', async () => {
+    const memoryClassifier = { providerId: 'ollama', model: 'example-model' };
+    store = { ...store, memoryClassifier };
+    const loaded = await request(buildApp()).get('/api/settings');
+    expect(loaded.status).toBe(200);
+
+    const saved = await request(buildApp()).put('/api/settings').send({ ...loaded.body, theme: 'dark', memoryClassifier });
+    expect(saved.status).toBe(200);
+    expect(store.theme).toBe('dark');
+  });
+
   it('saves other settings on an install with a stored onboarding value, and never writes one an older client echoes', async () => {
     store = { onboarding: { welcomeRevision: 1, recipes: {} } };
     const saved = await request(buildApp()).put('/api/settings').send({ theme: 'dark', onboarding: { welcomeRevision: 0 } });
@@ -380,8 +392,6 @@ describe('Settings routes — instance feature participation', () => {
       enabled: false,
       setup: expect.objectContaining({ installed: false }),
     }));
-    // GSD ships disabled by default; the install opts in.
-    expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'gsd', enabled: false }));
     expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'cos-task-templates', enabled: false, source: 'default' }));
     expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'health', enabled: true }));
     // #40 — iMessage and Signal join the comms group, defaulting to enabled

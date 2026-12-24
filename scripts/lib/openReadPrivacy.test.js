@@ -1,0 +1,86 @@
+/** The boot smoke's open read check, against a stand-in server. The real run is `npm run smoke`. */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createServer } from 'node:http';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
+import { openSettings, SETTINGS_READ_ACCESS } from '../../server/lib/settings/readAccess.js';
+import { checkOpenReads, privateSettings, seedPrivateFiles } from './openReadPrivacy.js';
+
+const cleanups = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  while (cleanups.length) await cleanups.pop()();
+});
+
+const installRoot = () => {
+  const root = mkdtempSync(join(tmpdir(), 'open-read-privacy-'));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'data'));
+  writeFileSync(join(root, 'data', 'settings.json'), JSON.stringify({ timezone: 'UTC' }));
+  seedPrivateFiles(root);
+  return root;
+};
+
+/** A server that keeps what it is sent. `toDevice(path)` is the body that another device gets. */
+const startServer = async (root, toDevice, seen = []) => {
+  const read = (path) => JSON.parse(readFileSync(join(root, 'data', path), 'utf8'));
+  const sent = { '/api/settings': read('settings.json'), '/api/tools': [read('tools/example.json')] };
+  const server = createServer((req, res) => {
+    const device = Boolean(req.headers[DEV_PROXY_CLIENT_ADDRESS_HEADER]);
+    if (device) seen.push(req.url);
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      const path = req.url.replace(/\/(event|prompt)$/, '');
+      if (body) sent[path] = { ...sent[path], ...JSON.parse(body), ageYears: 95.123456 };
+      res.end(JSON.stringify(device ? toDevice(req.url) ?? {} : sent[path] ?? {}));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  cleanups.push(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  return server.address().port;
+};
+
+describe('privateSettings', () => {
+  it('gives every private setting a recognizable value that no open read holds', () => {
+    const settings = privateSettings('/example/private-seed-blender');
+    for (const key of Object.keys(SETTINGS_READ_ACCESS).filter((name) => SETTINGS_READ_ACCESS[name] !== 'open')) {
+      expect(JSON.stringify(settings[key]), key).toMatch(/private-seed-/);
+    }
+    expect(JSON.stringify(openSettings(settings))).not.toMatch(/private-seed-|12\.345671/);
+  });
+
+  it('asks for a value when a setting becomes private', () => {
+    expect(() => privateSettings('/example/blender', { ...SETTINGS_READ_ACCESS, exampleSetting: 'operator' })).toThrow('Add exampleSetting to shapedSettings');
+  });
+});
+
+describe('checkOpenReads', () => {
+  it('passes when another device gets no private value, and leaves reads that call an outside service alone', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const root = installRoot();
+    const seen = [];
+    await checkOpenReads(await startServer(root, () => ({ ok: true }), seen), root);
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^🔒 Another device can read no private value: (\d+) of \1 /));
+    expect(seen).toEqual(expect.arrayContaining(['/api/settings', '/api/tools', '/api/local-llm/llama-server/status']));
+    expect(seen).not.toContain('/api/image-gen/fal-models');
+  });
+
+  it('names each route that gives a private value away', async () => {
+    const root = installRoot();
+    const leaks = {
+      '/api/tools': [{ config: { path: 'private-seed-tool.config' } }],
+      '/api/cos/config': { note: 'private-seed-mind' },
+      '/api/cos/health': { ageYears: 95.123456, born: '1931-07-23' },
+      '/api/image-video/models': { hubDir: join(root, 'home') },
+    };
+    await expect(checkOpenReads(await startServer(root, (path) => leaks[path]), root)).rejects.toThrow([
+      '  GET /api/cos/config returns private-seed-mind',
+      '  GET /api/cos/health returns the birth date, the exact age',
+      '  GET /api/image-video/models returns the path of the data folder',
+      '  GET /api/tools returns private-seed-tool.config',
+    ].join('\n'));
+  });
+});

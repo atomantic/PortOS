@@ -214,6 +214,11 @@ export default function EditorStage({ board }) {
     const ids = reorderedSceneIds(scenes, shots, fromIndex, toIndex);
     if (ids) board.reorderShots(ids, shots[fromIndex].scene);
   };
+  const rangeRemoved = ({ project: updated, cut }, { removedSec }) => {
+    board.setEditorRange(null);
+    board.replaceProject(updated);
+    toast.success(`Removed ${removedSec.toFixed(1)} s.${cut ? ` The previous edit is saved as the cut “${cut.label}”.` : ''}`);
+  };
   const timeline = (
     <ShotTimeline project={project} activeSceneId={activeSceneId} songClock={board.songClock} shotName={shotName}
       posters={posters} playheadPicture={playheadFrameSrc}
@@ -225,6 +230,7 @@ export default function EditorStage({ board }) {
       onSplitShot={board.locked || orderOwned || !board.onSplitScene ? null : (sceneId, atSec) => board.onSplitScene(sceneId, null, atSec)}
       onPreview={(t, play, songOnly) => board.seekInSong?.(t, { play, pause: !play, songOnly })}
       range={board.editorRange} onRangeChange={board.setEditorRange}
+      rangeRemoval={board.replaceProject && projectHasAudio(project) ? { disabled: board.locked || uploading, onRemoved: rangeRemoved } : null}
       excerpts={excerpts} draftUnavailable={draftUnavailable}
       libraryEl={wideStage ? libraryEl : null}
       onAddAudioLayer={blocked ? null : addAudioLayer}

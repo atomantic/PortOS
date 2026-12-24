@@ -14,6 +14,8 @@ import { Router } from '../lib/http/index.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { unlink } from 'fs/promises';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { withoutPaths } from '../lib/objects.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   spriteImportRequestSchema,
@@ -153,12 +155,16 @@ const referenceUpload = optionalUploadFields(['referenceImage'], {
   fileFilter: (_req, file, cb) => cb(null, ACCEPTED_REFERENCE_MIME.has((file.mimetype || '').toLowerCase())),
 });
 
+// The folder that a record was imported from is a host path.
+const withoutImportSource = (record) => withoutPaths(record, 'importedFrom.sourceRoot');
+
 // Backward-compatible by default: returns the full records array. When a client
 // passes `limit`/`offset`, the response becomes the bounded
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {
   const page = validateRequest(paginationQuerySchema, req.query);
-  const records = await listRecords();
+  const hostControl = requestHasHostControl(req);
+  const records = (await listRecords()).map((record) => (hostControl ? record : withoutImportSource(record)));
   if (!isPaginationRequested(page)) {
     return res.json(records);
   }
@@ -272,7 +278,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
   // walk (whose bespoke state does not carry `definition`). Keep it separate
   // from `tracks`, which remains the generic non-walk authoring-state map.
   res.json({
-    ...detail, reference, walk, tracks, trackDefinitions: kindTracks, atlas,
+    ...detail, record: requestHasHostControl(req) ? detail.record : withoutImportSource(detail.record), reference, walk, tracks, trackDefinitions: kindTracks, atlas,
   });
 }));
 

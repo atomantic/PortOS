@@ -46,6 +46,7 @@ import { touchProjectRecord } from './projectRecordUpdate.js';
 import { sceneListInTimeOrder, syncWordAnchoredScenes } from '../sceneListLogic.js';
 import { assertPoolDeletionAllowsSave } from '../mediaPoolWriteGuard.js';
 import { hostedClipField } from '../../../lib/hostedVideoClipFields.js';
+import { SONG_SOURCE_FIELDS, sameSongSource, songTakeRef } from '../../../lib/musicVideo/musicVideoSongSource.js';
 
 /** The vocal-stem fields cleared together whenever the stem stops belonging to the song (#8977). */
 export const CLEARED_VOCAL_STEM = Object.freeze({ vocalStemFilename: null, vocalStemMasterFilename: null, vocalStemDerived: null });
@@ -148,6 +149,7 @@ export function buildProjectRecord(input, { id, now, blender, sourceFilm }) {
     createdAt: now,
     updatedAt: now,
     trackId,
+    ...songTakeRef(input),
     uploadedAudioFilename,
     ...(input.performanceConditioningSource ? { performanceConditioningSource: input.performanceConditioningSource } : {}),
     concept,
@@ -310,7 +312,8 @@ export function cloneProjectRecord(source, {
     revisions: [],
     songRevision: null,
     songRevisionHistory: [...(source.songRevisionHistory || []), ...(source.songRevision ? [source.songRevision] : [])],
-    audioTimingRevisions: [],
+    // A take keeps its place in the song through the ranges removed since it was made (musicVideoSongRange.js).
+    audioTimingRevisions: (source.audioTimingRevisions || []).filter((revision) => revision.removed),
     // #9102: an auto-review run is tied to the SOURCE's revisions/excerpts, so a
     // clone starts with none (terminal runs too — their links are source-scoped).
     ...(Array.isArray(source.autoReviews) ? { autoReviews: [] } : {}),
@@ -485,8 +488,7 @@ export function applyProjectPatch(project, patch) {
   // `beatSnapClips` honors a beat-aligned scene's saved bounds outright
   // (skipping re-derivation against the new, absent beat grid), so leaving
   // the flag set would render the old song's cut points against new audio.
-  const trackChanged = ('trackId' in patch && patch.trackId !== project.trackId)
-    || ('uploadedAudioFilename' in patch && patch.uploadedAudioFilename !== project.uploadedAudioFilename);
+  const trackChanged = SONG_SOURCE_FIELDS.some((key) => key in patch && (patch[key] ?? null) !== (project[key] ?? null));
   if ('mediaMode' in patch || patch.visualSpec || patch.styleReferences) assertMusicVideoMediaSelections({ ...project, ...mergedPatch });
   if (!trackChanged) return nextLyricCues ? syncWordAnchoredScenes(project, touchProjectRecord(project, mergedPatch)) : touchProjectRecord(project, mergedPatch);
   // A planned section belongs to the old audio too; clear its provenance so
@@ -517,6 +519,8 @@ export function applyProjectPatch(project, patch) {
     performanceConditioningSource: 'master',
     // Lyric timing belonged to the old audio; its recorded basis goes with it (#14793).
     ...(project.lyricTimingMasterFilename ? { lyricTimingMasterFilename: null } : {}),
+    // The video's own take belongs to the track it was made on.
+    ...(project.trackRenderId && 'trackId' in patch && patch.trackId !== project.trackId ? { trackRenderId: null } : {}),
     ...mergedPatch,
     ...statusPatch,
     audioAnalysis: null,
@@ -536,7 +540,7 @@ export function applyProjectPatch(project, patch) {
  * is validated so a hand-edited/legacy record can't store a malformed map.
  */
 export function setAudioAnalysis(project, analysis, sourceProject) {
-  if (sourceProject && (project.trackId !== sourceProject.trackId || project.uploadedAudioFilename !== sourceProject.uploadedAudioFilename)) {
+  if (sourceProject && !sameSongSource(project, sourceProject)) {
     throw new ServerError('The audio changed during analysis. Analyze the selected master again.', { status: 409, code: 'MUSIC_VIDEO_AUDIO_CHANGED' });
   }
   const validated = musicVideoAudioAnalysisSchema.parse(analysis);

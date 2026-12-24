@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { execGh, ensureForgeReachable } from './github/github.js';
 import { classifyGhError } from './github/ghHealth.js';
-import { getSelfLogin } from './prWatcher/discovery.js';
+import { getSelfLogin } from './github/ghSelfLogin.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
 import { isExpectedGhSkipError } from '../lib/ghHandledWait.js';

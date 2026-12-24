@@ -22,7 +22,9 @@ Check branch, upstream and working-tree state, preserve unrelated changes, and c
 
 ## Red CI
 
-Run `npm run ci:why -- <run id or PR number>` before reading job logs or changing code. It names each failing file, its first assertion line and local command, and whether other branches or `main` failed it in the last 24 hours. A file that also fails elsewhere, or an open `main is red` issue, is likely inherited: confirm it in that run or issue and don't file a second fix. It is read-only and exits non-zero when a GitHub read fails.
+Run `npm run ci:why -- <run id or PR number>` before reading job logs or changing code. It names each failing file, its first assertion line and local command, and whether other branches or `main` failed it in the last 24 hours. It is read-only and exits non-zero when a GitHub read fails.
+
+The server and client test jobs end by naming the failures your change caused. Fix those. A test that fails on the base commit too does not count, so leave it to the open `main is red` issue. The other jobs don't compare: a file that also fails elsewhere there is likely inherited, so confirm it in that run and don't file a second fix.
 
 End the commit that fixes the failure with `CI-Failure: <label> <test file, or job when no test failed>`, one line per cause. Choose the label from the fix and not from the failing test: [the labels](../../../docs/TESTING_STRATEGY.md#label-each-ci-failure) separate a real bug from a test that only followed an intended change, and `npm run audit:ci-outcomes` uses them to decide which tests stay.
 

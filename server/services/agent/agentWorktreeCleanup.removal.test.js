@@ -53,8 +53,8 @@ describe('cleanupAgentWorktree - PR-creation path', () => {
   });
 });
 
-// The throwaway-worktree posture (programmatic-I/O reasoning agents, e.g.
-// layered-intelligence) is the "reasoner can't land code" safety guarantee:
+// The throwaway-worktree posture (programmatic-I/O reasoning agents)
+// is the "reasoner can't land code" safety guarantee:
 // the worktree is discarded with NO merge and NO PR even when openPR is set, so
 // a reasoning agent that touched code can never push it. Derived inside the sink
 // from originalTask.metadata.discardWorktree. These lock the behavior, not just

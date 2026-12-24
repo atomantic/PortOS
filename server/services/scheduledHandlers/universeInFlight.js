@@ -15,30 +15,42 @@ const inFlightFile = () => join(PATHS.cos, 'quota-burn-inflight.json');
 const inFlightWriteQueue = createFileWriteQueue();
 
 /**
- * How long an enqueued render keeps its entry out of the next pick: renders take minutes
- * and `imageRefs` fills only on completion, but a silently failed one is retried the same day.
+ * How long a started entry stays out of the next pick: renders take minutes and `imageRefs`
+ * fills only on completion, but a silently failed one is retried the same day.
  */
-const IN_FLIGHT_TTL_MS = 6 * 60 * 60 * 1000;
+export const IN_FLIGHT_TTL_HOURS = 6;
+const IN_FLIGHT_TTL_MS = IN_FLIGHT_TTL_HOURS * 60 * 60 * 1000;
 
-/** Keys enqueued within the TTL, as a Set. Expired keys are simply not returned. */
-export async function getUniverseEntriesInFlight({ now = Date.now() } = {}) {
+/** The stored `key -> epochMs` map without the keys that have aged out of the TTL. */
+async function readInFlight(now) {
   const loaded = await readJSONFile(inFlightFile(), null, { strict: true });
   const entries = loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? loaded : {};
-  return new Set(Object.entries(entries)
-    .filter(([, at]) => Number.isFinite(Number(at)) && now - Number(at) < IN_FLIGHT_TTL_MS)
-    .map(([key]) => key));
+  return Object.fromEntries(Object.entries(entries)
+    .filter(([, at]) => Number.isFinite(Number(at)) && now - Number(at) < IN_FLIGHT_TTL_MS));
 }
 
-/** Stamp keys as just-enqueued, dropping any that have aged out of the TTL. */
-export async function recordUniverseEntriesInFlight(keys, { now = Date.now() } = {}) {
-  if (!keys?.length) return;
+/**
+ * Pick entries and stamp them as started in one queued turn, so a Run that begins while
+ * another is still working cannot pick the same entries. `pick` gets the Set of keys in
+ * flight and returns `{ keys }` plus whatever the caller needs back.
+ */
+export async function claimUniverseEntries(pick, { now = Date.now() } = {}) {
   return inFlightWriteQueue(async () => {
-    const loaded = await readJSONFile(inFlightFile(), null, { strict: true });
-    const entries = loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? loaded : {};
-    const next = Object.fromEntries(Object.entries(entries)
-      .filter(([, at]) => Number.isFinite(Number(at)) && now - Number(at) < IN_FLIGHT_TTL_MS));
-    for (const key of keys) next[key] = now;
-    await atomicWrite(inFlightFile(), next);
-    return next;
+    const entries = await readInFlight(now);
+    const claim = await pick(new Set(Object.keys(entries)));
+    if (claim.keys.length) {
+      for (const key of claim.keys) entries[key] = now;
+      await atomicWrite(inFlightFile(), entries);
+    }
+    return claim;
+  });
+}
+
+/** Offer claimed entries again right away: nothing was started for them. */
+export async function releaseUniverseEntries(keys, { now = Date.now() } = {}) {
+  return inFlightWriteQueue(async () => {
+    const entries = await readInFlight(now);
+    for (const key of keys) delete entries[key];
+    await atomicWrite(inFlightFile(), entries);
   });
 }

@@ -27,7 +27,7 @@ const MAX_FIELD = 64;
 
 /**
  * THE provenance block: the facts that say which step a task runs. Every hop that persists or projects them derives from this table, so a new fact is one row
- * (`quotaBurnStepId` once reached disk but not the agent, #6406). Hops: `onDemandRequestMetadata` (on-demand engines), `cosTaskStore.js#addTask` (synchronous custom-job lane),
+ * (`quotaBurnStepId` once reached disk but not the agent, #6406). Hops: `onDemandRequestMetadata` (on-demand engines), `cosTaskStore.js#addTask`,
  * `agentLifecycle.js` (the agent projection `maintenanceRun.js` reads).
  *
  * The PERSISTED and cross-peer shape stays FLAT (`quotaBurnFamily`, …), not nested: CoS tasks federate as markdown between independently upgrading peers (`cosTaskMerge.js`),
@@ -48,7 +48,7 @@ export const STEP_PROVENANCE_FIELDS = Object.freeze([
   { field: 'limitingResetAt', taskKey: 'quotaBurnLimitingResetAt', agentKey: 'taskQuotaBurnLimitingResetAt', read: asEpochMs },
   // Which STEP asked.
   { field: 'stepId', taskKey: 'quotaBurnStepId', agentKey: 'taskQuotaBurnStepId', read: asId },
-  // The on-demand REQUEST this task was generated for; absent (never null or synthesized) on the synchronous custom-job lane, where a fake id would corrupt joins.
+  // The on-demand REQUEST this task was generated for; absent (never null or synthesized) on tasks queued without one, where a fake id would corrupt joins.
   { field: 'requestId', taskKey: 'quotaBurnRequestId', agentKey: 'taskQuotaBurnRequestId', read: asId },
   // The MANUAL maintenance run that asked (`services/maintenanceRun.js`); absent on an old automatic burn. The ONLY attribution
   // a family-less manual run has, so `hasStepProvenance` accepts either key.
