@@ -406,23 +406,24 @@ def probe_runtime(models_dir: Path | None = None) -> dict:
         result["error"] = "Install or repair the Qwen3-TTS runtime in Settings → Voice"
         try:
             import mlx.core as mx
-            getattr(importlib.import_module("mlx_audio.tts.models.qwen3_tts"), "Model")
-            getattr(importlib.import_module("mlx_audio.tts.utils"), "load_model")
-            importlib.import_module("miniaudio")  # Local reference decoding is lazy in mlx-audio.
-            importlib.import_module("soundfile")
-            if mx.metal.is_available():
+            from mlx_audio.tts.models.qwen3_tts import Model
+            from mlx_audio.tts.utils import load_model
+            import miniaudio  # Local reference decoding is lazy in mlx-audio.
+            import soundfile
+            if all(dep is not None for dep in (Model, load_model, miniaudio, soundfile)) and mx.metal.is_available():
                 result["ok"] = True
                 result["error"] = None
                 result["device"] = "mlx"
-        except (ImportError, AttributeError):
+        except ImportError:
             pass
     elif result["torch_installed"] and result["transformers_installed"]:
         try:
-            getattr(importlib.import_module("qwen_tts"), "Qwen3TTSModel")
-            importlib.import_module("soundfile")
-            result["ok"] = True
-            result["error"] = None
-        except (ImportError, AttributeError):
+            from qwen_tts import Qwen3TTSModel
+            import soundfile
+            if Qwen3TTSModel is not None and soundfile is not None:
+                result["ok"] = True
+                result["error"] = None
+        except ImportError:
             pass
     if result["ok"] and training_runtime_available():
         result["training_adapter"] = TRAINING_ADAPTER
