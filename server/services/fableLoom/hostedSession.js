@@ -19,6 +19,7 @@ import { getVoiceConfig } from '../voice/config.js';
 import { resolveCharacterVoice } from '../voice/profiles.js';
 import {
   FABLELOOM_AUDIO_TARGETS,
+  evaluateFableLoomLiveInput,
   resolvePlaybackPhaseAsset,
 } from '../../lib/fableLoom/fableLoomPlayback.js';
 import {
@@ -116,8 +117,12 @@ export async function checkHostedSessionReadiness({ loomId, episodeId, loom: cus
   }
 
   // 5. Playback check. The audience speaks over the hold loop, also when the scene opens on its main clip.
-  const holdSafe = startNode?.audienceConnection !== 'connected'
-    || resolvePlaybackPhaseAsset({ node: startNode, phase: 'hold' }).safeForLiveVoice;
+  const holdSafe = evaluateFableLoomLiveInput({
+    node: startNode,
+    phase: 'hold',
+    asset: resolvePlaybackPhaseAsset({ node: startNode, phase: 'hold' }),
+    participationMode: loom.participationMode,
+  }).reason !== 'HOLD_ASSET_OCCUPIED_BY_DIALOGUE';
   if (!holdSafe) {
     warnings.push('The opening hold loop has speech or loud sound, so live voice stays off while it plays.');
   }
