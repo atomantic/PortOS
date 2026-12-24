@@ -47,6 +47,50 @@ export async function createScrap({ id: explicitId, title, rawText, sourceKind =
   return rowToScrap(result.rows[0]);
 }
 
+export async function createScrapsBatch(scraps = [], { client } = {}) {
+  if (!scraps.length) return [];
+  for (const s of scraps) {
+    if (!s?.rawText) throw new Error('rawText is required');
+  }
+  if (!client) {
+    return withTransaction((tx) => createScrapsBatch(scraps, { client: tx }));
+  }
+  const originInstanceId = await getInstanceId();
+  const prepared = scraps.map((s) => ({
+    id: s.id || newScrapId(),
+    title: s.title || null,
+    rawText: s.rawText,
+    sourceKind: s.sourceKind || 'paste',
+    metadata: toPgJson(s.metadata || {}),
+    embedding: s.embedding ? arrayToPgvector(s.embedding) : null,
+    embeddingModel: s.embeddingModel ?? null,
+    chunkIndex: s.chunkIndex ?? 0,
+    parentScrapId: s.parentScrapId ?? null,
+  }));
+  const result = await client.query(
+    `INSERT INTO catalog_scraps
+       (id, title, raw_text, source_kind, metadata, embedding, embedding_model, origin_instance_id, chunk_index, parent_scrap_id)
+     SELECT t.id, t.title, t.raw_text, t.source_kind, t.metadata, t.embedding::vector, t.embedding_model, $10, t.chunk_index, t.parent_scrap_id
+       FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::jsonb[], $6::text[], $7::text[], $8::int[], $9::text[])
+         WITH ORDINALITY AS t(id, title, raw_text, source_kind, metadata, embedding, embedding_model, chunk_index, parent_scrap_id, ord)
+     ORDER BY t.ord
+     RETURNING *`,
+    [
+      prepared.map((s) => s.id),
+      prepared.map((s) => s.title),
+      prepared.map((s) => s.rawText),
+      prepared.map((s) => s.sourceKind),
+      prepared.map((s) => s.metadata),
+      prepared.map((s) => s.embedding),
+      prepared.map((s) => s.embeddingModel),
+      prepared.map((s) => s.chunkIndex),
+      prepared.map((s) => s.parentScrapId),
+      originInstanceId,
+    ],
+  );
+  return result.rows.map(rowToScrap);
+}
+
 /**
  * Create a scrap, chunking a long `rawText` into a parent row + N child rows.
  *

@@ -39,7 +39,7 @@ import {
   STORYBOARD_PANEL_MEMBERS_SQL,
 } from './shared.js';
 import { normalizeTagLists, normalizeTags } from './tags.js';
-import { assertCatalogIdentityWritable, getCatalogIdentityAccessForIds } from './identityAccess.js';
+import { assertCatalogIdentityWritable, assertCatalogIdentitiesWritable, getCatalogIdentityAccessForIds } from './identityAccess.js';
 import { survivingIngredientPredicate } from './identitySql.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -101,7 +101,7 @@ export const setIngredientLock = (id, locked) => setIngredientPayloadKey(id, 'lo
   },
 });
 
-const ingredientTagLabels = (type, tags) => [...defaultTagsForType(type), ...(tags || [])];
+export const ingredientTagLabels = (type, tags) => [...defaultTagsForType(type), ...(tags || [])];
 
 export async function createScrapIngredients(drafts, { client }) {
   const tagLists = await normalizeTagLists(drafts.map(({ type, tags }) => ingredientTagLabels(type, tags)), { client });
@@ -110,6 +110,198 @@ export async function createScrapIngredients(drafts, { client }) {
     created.push(await createIngredient(draft, { client, source: 'extract', normalizedTags: tagLists[index] }));
   }
   return created;
+}
+
+export async function createIngredientsBatch(items = [], { client, source = 'user', actor = null } = {}) {
+  if (!items.length) return [];
+  for (const item of items) {
+    if (!item?.type || !getActiveCatalogType(item.type)) throw new Error(`Invalid ingredient type: ${item?.type}`);
+    if (!item.name || !String(item.name).trim()) throw new Error('name is required');
+  }
+  if (!client) {
+    return withTransaction((tx) => createIngredientsBatch(items, { client: tx, source, actor }));
+  }
+  const needsTagNormalization = items.some((item) => item.normalizedTags === undefined);
+  const tagLists = needsTagNormalization
+    ? await normalizeTagLists(items.map(({ type, tags }) => ingredientTagLabels(type, tags)), { client })
+    : null;
+  const originInstanceId = await getInstanceId();
+  const prepared = items.map((item, index) => {
+    const sanitizedPayload = sanitizeBiblePayload(item.type, item.name, item.payload || {});
+    const storedPayload = { ...sanitizedPayload, schemaVersion: currentPayloadSchemaVersion(item.type) };
+    return {
+      id: item.id || newIngredientId(item.type),
+      type: item.type,
+      name: String(item.name).trim(),
+      payload: toPgJson(storedPayload),
+      tags: toPgJson(item.normalizedTags ?? tagLists[index] ?? []),
+      embedding: item.embedding ? arrayToPgvector(item.embedding) : null,
+      embeddingModel: item.embeddingModel ?? null,
+    };
+  });
+  const result = await client.query(
+    `INSERT INTO catalog_ingredients
+       (id, type, name, payload, tags, embedding, embedding_model, origin_instance_id)
+     SELECT t.id, t.type, t.name, t.payload,
+            ARRAY(SELECT jsonb_array_elements_text(t.tags_json)),
+            t.embedding::vector, t.embedding_model, $8
+       FROM unnest($1::text[], $2::text[], $3::text[], $4::jsonb[], $5::jsonb[], $6::text[], $7::text[])
+         WITH ORDINALITY AS t(id, type, name, payload, tags_json, embedding, embedding_model, ord)
+     ORDER BY t.ord
+     RETURNING *`,
+    [
+      prepared.map((r) => r.id),
+      prepared.map((r) => r.type),
+      prepared.map((r) => r.name),
+      prepared.map((r) => r.payload),
+      prepared.map((r) => r.tags),
+      prepared.map((r) => r.embedding),
+      prepared.map((r) => r.embeddingModel),
+      originInstanceId,
+    ],
+  );
+  const created = result.rows.map(rowToIngredient);
+  const src = REVISION_SOURCES.has(source) ? source : 'user';
+  const cleanActor = actor ? String(actor).slice(0, 120) : null;
+  await client.query(
+    `INSERT INTO catalog_ingredient_revisions
+       (id, ingredient_id, name, payload, tags, source, actor)
+     SELECT t.id, t.ingredient_id, t.name, t.payload,
+            ARRAY(SELECT jsonb_array_elements_text(t.tags_json)),
+            $6, $7
+       FROM unnest($1::text[], $2::text[], $3::text[], $4::jsonb[], $5::jsonb[])
+         AS t(id, ingredient_id, name, payload, tags_json)`,
+    [
+      created.map(() => newRevisionId()),
+      created.map((r) => r.id),
+      created.map((r) => r.name),
+      created.map((r) => toPgJson(r.payload || {})),
+      created.map((r) => toPgJson(r.tags || [])),
+      src,
+      cleanActor,
+    ],
+  );
+  afterTransactionCommit(client, () => invalidateProjectCards());
+  return created;
+}
+
+export async function updateIngredientsBatch(items = [], { client, source = 'user', actor = null, skipWritableCheck = false } = {}) {
+  if (!items.length) return [];
+  if (!client) {
+    return withTransaction((tx) => updateIngredientsBatch(items, { client: tx, source, actor, skipWritableCheck }));
+  }
+  const uniqueIds = [...new Set(items.map((item) => item.id))];
+  if (!skipWritableCheck) {
+    await assertCatalogIdentitiesWritable(uniqueIds, { client });
+  }
+  const needsTagNormalization = items.some((item) => item.normalizedTags === undefined);
+  const tagLists = needsTagNormalization
+    ? await normalizeTagLists(items.map(({ tags }) => tags || []), { client })
+    : null;
+  const prepared = items.map((item, index) => {
+    const rawPayload = item.payload || {};
+    const sanitizedPayload = BIBLE_SANITIZERS[item.type]
+      ? sanitizeBiblePayload(item.type, item.name, rawPayload)
+      : rawPayload;
+    return {
+      id: item.id,
+      name: item.name,
+      payload: toPgJson(sanitizedPayload),
+      tags: toPgJson(item.normalizedTags ?? tagLists[index] ?? []),
+      embedding: item.embedding ? arrayToPgvector(item.embedding) : null,
+      embeddingModel: item.embeddingModel ?? null,
+    };
+  });
+
+  // Partition into waves with distinct IDs so repeated explicit IDs within one
+  // bundle apply in exact input order and each edit records its own revision.
+  const waves = [];
+  for (let i = 0; i < prepared.length; i++) {
+    const item = prepared[i];
+    let wave = waves.find((w) => !w.ids.has(item.id));
+    if (!wave) {
+      wave = { ids: new Set(), entries: [] };
+      waves.push(wave);
+    }
+    wave.ids.add(item.id);
+    wave.entries.push({ index: i, item });
+  }
+
+  const src = REVISION_SOURCES.has(source) ? source : 'user';
+  const cleanActor = actor ? String(actor).slice(0, 120) : null;
+  const results = new Array(items.length);
+  const updatedIds = new Set();
+
+  for (const wave of waves) {
+    const waveItems = wave.entries.map((entry) => entry.item);
+    const result = await client.query(
+      `UPDATE catalog_ingredients AS ci
+          SET name = u.name,
+              payload = u.payload,
+              tags = ARRAY(SELECT jsonb_array_elements_text(u.tags_json)),
+              embedding = u.embedding::vector,
+              embedding_model = u.embedding_model
+         FROM unnest($1::text[], $2::text[], $3::jsonb[], $4::jsonb[], $5::text[], $6::text[])
+           AS u(id, name, payload, tags_json, embedding, embedding_model)
+        WHERE ci.id = catalog_resolve_ingredient_id(u.id) AND ci.deleted = false
+        RETURNING ci.*`,
+      [
+        waveItems.map((r) => r.id),
+        waveItems.map((r) => r.name),
+        waveItems.map((r) => r.payload),
+        waveItems.map((r) => r.tags),
+        waveItems.map((r) => r.embedding),
+        waveItems.map((r) => r.embeddingModel),
+      ],
+    );
+    const byId = new Map(result.rows.map((row) => [row.id, rowToIngredient(row)]));
+    const updatedInWave = [];
+    for (const { index, item } of wave.entries) {
+      const updated = byId.get(item.id) || null;
+      results[index] = updated;
+      if (updated) {
+        updatedIds.add(updated.id);
+        updatedInWave.push(updated);
+      }
+    }
+    if (updatedInWave.length) {
+      await client.query(
+        `INSERT INTO catalog_ingredient_revisions
+           (id, ingredient_id, name, payload, tags, source, actor)
+         SELECT t.id, t.ingredient_id, t.name, t.payload,
+                ARRAY(SELECT jsonb_array_elements_text(t.tags_json)),
+                $6, $7
+           FROM unnest($1::text[], $2::text[], $3::text[], $4::jsonb[], $5::jsonb[])
+             AS t(id, ingredient_id, name, payload, tags_json)`,
+        [
+          updatedInWave.map(() => newRevisionId()),
+          updatedInWave.map((r) => r.id),
+          updatedInWave.map((r) => r.name),
+          updatedInWave.map((r) => toPgJson(r.payload || {})),
+          updatedInWave.map((r) => toPgJson(r.tags || [])),
+          src,
+          cleanActor,
+        ],
+      );
+    }
+  }
+
+  if (updatedIds.size) {
+    await client.query(
+      `DELETE FROM catalog_ingredient_revisions
+        WHERE id IN (
+          SELECT id FROM (
+            SELECT id, ROW_NUMBER() OVER (PARTITION BY ingredient_id ORDER BY created_at DESC, id DESC) AS rn
+              FROM catalog_ingredient_revisions
+             WHERE ingredient_id = ANY($1::text[])
+          ) ranked
+          WHERE rn > $2
+        )`,
+      [[...updatedIds], CATALOG_REVISION_RETENTION],
+    );
+    afterTransactionCommit(client, () => invalidateProjectCards());
+  }
+  return results;
 }
 
 // `{ client }` is optional — when supplied, SQL runs on the caller's transaction

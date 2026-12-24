@@ -645,6 +645,184 @@ describe.skipIf(!runDb)('catalog export identity round trip', () => {
     expect((await send([{ id: row.id, type: 'idea', name: 'Deleted' }])).status).toBe(409);
     expect(await catalogDB.getIngredient(row.id)).toBeNull();
   });
+
+  it('keeps SQL query count constant and <= 20 across 20-entry and 200-entry imports and re-imports', async () => {
+    const countTxQueries = async (operation) => {
+      const original = pg.Client.prototype.query;
+      let inTx = false;
+      let count = 0;
+      const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (sql, ...args) {
+        const text = typeof sql === 'string' ? sql.trim() : sql?.text?.trim() || '';
+        if (/^BEGIN\b/i.test(text)) {
+          inTx = true;
+          count = 0;
+        } else if (/^(COMMIT|ROLLBACK)\b/i.test(text)) {
+          inTx = false;
+        } else if (inTx) {
+          count++;
+        }
+        return original.call(this, sql, ...args);
+      });
+      try {
+        const result = await operation();
+        return { result, count };
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    const universeId = `bulk-batch-univ-${NONCE}`;
+    await query('INSERT INTO universes (id, name) VALUES ($1, $2)', [universeId, 'Bulk Batch Test Universe']);
+    const makeBundle = (prefix, size) => ({
+      version: 1,
+      ref: { kind: 'series', id: `series-${prefix}-${NONCE}` },
+      ingredients: Array.from({ length: size }, (_, i) => ({
+        id: `cat-chr-${prefix}-${NONCE}-${String(i).padStart(4, '0')}`,
+        type: 'character',
+        name: `Batch Char ${prefix} ${i}`,
+        payload: { physicalDescription: `Desc ${i}`, aliases: [`Alias ${i}`] },
+        tags: [`batch-tag-${prefix}-${NONCE}`, `grp-${prefix}-${NONCE}-${i % 5}`],
+        media: [
+          { mediaKey: `${prefix}-${NONCE}-p-${i}.png`, kind: 'portrait', caption: `P ${i}`, metadata: { prompt: `Prompt ${i}` } },
+          { mediaKey: `${prefix}-${NONCE}-r-${i}.png`, kind: 'reference', role: 'sheet:front', caption: `R ${i}` },
+        ],
+        scraps: [
+          { id: `cat-scrap-${prefix}-${NONCE}-${String(i).padStart(4, '0')}`, rawText: `Explicit ${prefix} ${i}`, sourceKind: 'import' },
+          { rawText: `Idless ${prefix} ${i}`, sourceKind: 'paste' },
+        ],
+        roleForExportedRef: 'cast',
+      })),
+    });
+
+    const bundle20 = makeBundle('b20', 20);
+    const bundle200 = makeBundle('b200', 200);
+    const allIds = [...bundle20.ingredients, ...bundle200.ingredients].map((e) => e.id);
+    const allExplicitScrapIds = [...bundle20.ingredients, ...bundle200.ingredients].map((e) => e.scraps[0].id);
+    const postWithUniverse = (bundle) => request(makeApp()).post('/api/catalog/bulk-import')
+      .send({ format: 'json', payload: JSON.stringify(bundle), defaults: { universeRef: universeId } });
+
+    try {
+      const fresh20 = await countTxQueries(() => postWithUniverse(bundle20));
+      expect(fresh20.result.status).toBe(201);
+      expect(fresh20.result.body.count).toBe(20);
+      expect(fresh20.result.body.scrapsCreated).toBe(40);
+      expect(fresh20.count).toBeLessThanOrEqual(20);
+
+      const fresh200 = await countTxQueries(() => postWithUniverse(bundle200));
+      expect(fresh200.result.status).toBe(201);
+      expect(fresh200.result.body.count).toBe(200);
+      expect(fresh200.result.body.scrapsCreated).toBe(400);
+      expect(fresh200.count).toBeLessThanOrEqual(20);
+      expect(fresh200.count).toBe(fresh20.count);
+
+      const reimport200 = await countTxQueries(() => postWithUniverse(bundle200));
+      expect(reimport200.result.status).toBe(201);
+      expect(reimport200.result.body.count).toBe(200);
+      expect(reimport200.result.body.scrapsCreated).toBe(0);
+      expect(reimport200.count).toBeLessThanOrEqual(20);
+
+      // Verify all 6 tables landed exact counts for the 200-entry bundle.
+      const ids200 = bundle200.ingredients.map((e) => e.id);
+      const { rows: [counts] } = await query(
+        `SELECT
+           (SELECT COUNT(*)::int FROM catalog_ingredients WHERE id = ANY($1::text[]) AND deleted = false) AS ingredients,
+           (SELECT COUNT(*)::int FROM catalog_ingredient_revisions WHERE ingredient_id = ANY($1::text[])) AS revisions,
+           (SELECT COUNT(*)::int FROM catalog_ingredient_refs WHERE ingredient_id = ANY($1::text[]) AND deleted = false) AS refs,
+           (SELECT COUNT(*)::int FROM catalog_ingredient_media WHERE ingredient_id = ANY($1::text[]) AND deleted = false) AS media,
+           (SELECT COUNT(*)::int FROM catalog_ingredient_sources WHERE ingredient_id = ANY($1::text[])) AS sources`,
+        [ids200],
+      );
+      expect(counts).toEqual({
+        ingredients: 200,
+        revisions: 400, // 200 seed + 200 re-import updates
+        refs: 400, // 200 owner + 200 universe role
+        media: 400, // 200 portrait + 200 reference
+        sources: 400, // 200 explicit + 200 id-less (0 duplicates on re-import)
+      });
+    } finally {
+      const { rows: srcRows } = await query(
+        'SELECT DISTINCT scrap_id FROM catalog_ingredient_sources WHERE ingredient_id = ANY($1::text[])',
+        [allIds],
+      );
+      const scrapIdsToDelete = [...new Set([...allExplicitScrapIds, ...srcRows.map((r) => r.scrap_id)])];
+      await query('DELETE FROM catalog_ingredients WHERE id = ANY($1::text[])', [allIds]);
+      if (scrapIdsToDelete.length) await query('DELETE FROM catalog_scraps WHERE id = ANY($1::text[])', [scrapIdsToDelete]);
+      await query('DELETE FROM catalog_tags WHERE id LIKE $1 OR id LIKE $2', [`cat-tag-batch-tag-%${NONCE}%`, `cat-tag-grp-%${NONCE}%`]);
+      await query('DELETE FROM universes WHERE id = $1', [universeId]);
+    }
+  });
+
+  it('handles repeated explicit IDs with portrait replacement, metadata preservation, ID-less scraps, and deleted scrap 409', async () => {
+    const id = `cat-chr-dup-media-${NONCE}`;
+    const deletedScrap = await catalogDB.createScrap({ rawText: `Deleted scrap ${NONCE}` });
+    createdIngredientIds.add(id);
+    createdScrapIds.add(deletedScrap.id);
+    await catalogDB.deleteScrap(deletedScrap.id);
+
+    // Deleted scrap ID rejects the entire batch atomically with 409.
+    const rejected = await send([
+      { id, type: 'character', name: 'Should Rollback', scraps: [{ id: deletedScrap.id, rawText: deletedScrap.rawText }] },
+    ]);
+    expect(rejected.status).toBe(409);
+    expect(await catalogDB.getIngredient(id)).toBeNull();
+
+    // Repeated explicit ID with two portraits, repeated reference key (second omits metadata),
+    // and repeated ID-less scrap on the same identified ingredient.
+    const bundle = {
+      version: 1,
+      ref: { kind: 'series', id: `dup-media-${NONCE}` },
+      ingredients: [
+        {
+          id,
+          type: 'character',
+          name: 'First Pass',
+          media: [
+            { mediaKey: 'p1.png', kind: 'portrait', caption: 'First portrait' },
+            { mediaKey: 'ref1.png', kind: 'reference', caption: 'Cap 1', metadata: { prompt: 'Keep prompt' } },
+          ],
+          scraps: [{ rawText: `Repeated idless ${NONCE}`, sourceKind: 'import' }],
+        },
+        {
+          id,
+          type: 'character',
+          name: 'Second Pass',
+          media: [
+            { mediaKey: 'p2.png', kind: 'portrait', caption: 'Second portrait' },
+            { mediaKey: 'ref1.png', kind: 'reference', caption: 'Cap 2' },
+          ],
+          scraps: [{ rawText: `Repeated idless ${NONCE}`, sourceKind: 'import' }],
+        },
+      ],
+    };
+    const res = await send(bundle);
+    expect(res.status).toBe(201);
+    expect(res.body.scrapsCreated).toBe(1);
+    expect(res.body.created.map((e) => e.name)).toEqual(['First Pass', 'Second Pass']);
+
+    const sources = await catalogDB.listSourcesForIngredient(id);
+    expect(sources).toHaveLength(1);
+    createdScrapIds.add(sources[0].scrapId);
+
+    const media = await catalogDB.listMediaForIngredient(id);
+    expect(media.map((m) => [m.mediaKey, m.kind]).sort()).toEqual([['p2.png', 'portrait'], ['ref1.png', 'reference']]);
+    const refMedia = media.find((m) => m.mediaKey === 'ref1.png');
+    expect(refMedia.caption).toBe('Cap 2');
+    expect(refMedia.metadata).toEqual({ prompt: 'Keep prompt' });
+
+    const { rows: allMediaRows } = await query(
+      'SELECT media_key, kind, deleted FROM catalog_ingredient_media WHERE ingredient_id = $1 ORDER BY media_key',
+      [id],
+    );
+    expect(allMediaRows).toEqual([
+      { media_key: 'p1.png', kind: 'portrait', deleted: true },
+      { media_key: 'p2.png', kind: 'portrait', deleted: false },
+      { media_key: 'ref1.png', kind: 'reference', deleted: false },
+    ]);
+
+    const revisions = (await catalogDB.listIngredientRevisions(id)).items;
+    expect(revisions).toHaveLength(2);
+    expect(revisions.map((r) => r.name).sort()).toEqual(['First Pass', 'Second Pass']);
+  });
 });
 
 // Inject a real SQL error at the pg transport, retaining its promise/callback
