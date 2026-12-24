@@ -9,8 +9,7 @@ import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
 import { openDraftedAnswers, opensLiveAnswers } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { computeIncomingScenes } from '../../lib/fableLoom/fableLoomGraph.js';
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
-import { isFableLoomPlaybackMode, FABLELOOM_PROTAGONIST_PRESENCE } from '../../lib/fableLoom/fableLoomPlayback.js';
-import { normalizeFableLoomCameraMovement } from '../../lib/fableLoom/fableLoomCameraMovements.js';
+import { usableSceneEdits } from '../../lib/fableLoom/fableLoomSceneEdits.js';
 import { sanitizeLoom } from './records.js';
 import { trimTo, isNonBlankStr } from '../../lib/textUtils.js';
 import { isPlainObject } from '../../lib/objects.js';
@@ -81,10 +80,6 @@ export const sanitizeEvaluation = (content, loom) => {
 };
 
 const allowedEpisodeFields = ['title', 'synopsis', 'startNodeId'];
-const allowedSceneFields = [
-  'title', 'prose', 'imagePrompt', 'videoPrompt', 'cameraMovement', 'playbackMode',
-  'audienceConnection', 'protagonistPresence', 'isEnding', 'endingLabel',
-];
 const allowedTransitionFields = ['targetNodeId', 'intent', 'triggers', 'description'];
 const clearableSeriesPlanFields = new Set([
   'plotPoints', 'sideQuests', 'deliveryOptions', 'interEpisodeVoicemails', 'nextSeasonTeaser',
@@ -224,23 +219,7 @@ const applyScenePatch = (loom, episode, scene, rawScene) => {
     }
     scene.challengePhase = rawScene.challengePhase;
   }
-  for (const key of allowedSceneFields) {
-    if (!hasOwn(rawScene, key)) continue;
-    const value = rawScene[key];
-    if (['title', 'prose', 'imagePrompt', 'videoPrompt', 'endingLabel'].includes(key)
-      && typeof value === 'string') scene[key] = value;
-    if (key === 'cameraMovement' && typeof value === 'string') {
-      scene.cameraMovement = normalizeFableLoomCameraMovement(value);
-    }
-    if (key === 'playbackMode' && isFableLoomPlaybackMode(value)) scene.playbackMode = value;
-    if (key === 'audienceConnection' && ['connected', 'disconnected'].includes(value)) {
-      scene.audienceConnection = value;
-    }
-    if (key === 'protagonistPresence' && FABLELOOM_PROTAGONIST_PRESENCE.includes(value)) {
-      scene.protagonistPresence = value;
-    }
-    if (key === 'isEnding' && typeof value === 'boolean') scene.isEnding = value;
-  }
+  Object.assign(scene, usableSceneEdits(rawScene));
   if (opensLiveAnswers(loom, scene, rawScene, tookChoice)) scene.audienceConnection = 'connected';
 
   const transitionsById = new Map(asArray(scene.transitions).map((transition) => [transition.id, transition]));

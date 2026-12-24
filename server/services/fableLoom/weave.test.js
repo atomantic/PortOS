@@ -889,6 +889,23 @@ describe('feedbackEpisode', () => {
     });
   });
 
+  it('turns an on-screen cut into a helper decision that accepts live answers', async () => {
+    const { loomId, episodeId } = await setup();
+    await updateLoom(loomId, { participationMode: 'helper', audienceCommunicationMedium: 'a field radio' });
+    const { episodes } = await addNode(loomId, episodeId, {
+      title: 'The crossing', playbackMode: 'cut', audienceConnection: 'disconnected', protagonistPresence: 'onscreen',
+    });
+    const [{ id }] = episodes[0].nodes;
+    const answer = { id, playbackMode: 'decision', audienceConnection: 'connected', protagonistPresence: 'offscreen' };
+    runStagedLLM.mockResolvedValue({ content: { scenes: [answer] } });
+
+    const { loom } = await feedbackEpisode(loomId, episodeId, { feedback: 'Let her ask the viewer for help over the radio.' });
+
+    const node = loom.episodes[0].nodes[0];
+    expect(node).toMatchObject(answer);
+    expect(evaluateFableLoomLiveInput({ node, phase: 'hold', participationMode: loom.participationMode })).toEqual({ allowed: true });
+  });
+
   it('preserves playback mode when feedback returns an invalid placeholder', async () => {
     const { loomId, episodeId } = await setup();
     const withNode = await addNode(loomId, episodeId, {
