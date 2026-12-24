@@ -690,6 +690,35 @@ describe('a clip too short for controls on it', () => {
   });
 });
 
+describe('what the preview leaves out', () => {
+  it('names the transitions, glitches, and film look only the render shows', async () => {
+    api.project = project({
+      segments: [{ ...clipSegment, cutEffect: { enabled: true, style: 'dissolve' } }, { ...stillSegment, transitionIn: 'vhs-glitch' }],
+      finishing: { filmLook: { version: 2, preset: 'custom', vignette: 0.5 } },
+    });
+    await renderEditor();
+    expect(screen.getByText('Only the render shows the transitions, glitches, and film look.')).toBeInTheDocument();
+  });
+
+  it('says nothing for a cut without them', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment] });
+    await renderEditor();
+    expect(screen.queryByText(/Only the render shows/)).toBeNull();
+  });
+
+  it('says at the control when a clip or song is louder than the preview can play', async () => {
+    api.project = project({ segments: [{ ...clipSegment, volume: 0.8 }], audio: { clipVolume: 1.5, tracks: [{ ...bedEntry, volume: 2 }] } });
+    await renderEditor();
+    const note = 'The preview plays at most 100%. The render is louder.';
+    expect(screen.getByRole('spinbutton', { name: 'Clip audio (×)' })).toHaveAccessibleDescription(expect.stringContaining(note));
+    fireEvent.click(screen.getByRole('button', { name: /^A dramatic sunrise/ }));
+    // 0.8 on the clip, 1.5 on all clips.
+    expect(screen.getByRole('spinbutton', { name: 'Volume (×)' })).toHaveAccessibleDescription(note);
+    fireEvent.click(screen.getByRole('button', { name: /^Bed/ }));
+    expect(screen.getByRole('spinbutton', { name: 'Volume (×)' })).toHaveAccessibleDescription(note);
+  });
+});
+
 describe('Film Look from a prepared Film cut', () => {
   const finishing = { filmLook: { version: 2, preset: 'custom', vignette: 0.5 }, scenes: [] };
 

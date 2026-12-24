@@ -190,6 +190,9 @@ function ClipStepper({ position, onStep }) {
   );
 }
 
+// A media element plays at most 100%; the render applies the full volume.
+const louderThanPreview = (volume) => (volume > 1 ? 'The preview plays at most 100%. The render is louder.' : undefined);
+
 // Mirrors MIN_MEDIA_SEC on the server.
 const MIN_ENTRY_SEC = 0.05;
 
@@ -289,6 +292,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
           />
           <NumberField
             id="segment-volume" label="Volume (×)" value={selectedSegment.volume ?? 1} max={MAX_VOLUME}
+            hint={louderThanPreview((selectedSegment.volume ?? 1) * (clipVolume ?? 1))}
             onCommit={(n) => patchLane('segment', selectedSegment._key, () => ({ volume: n }), 'volume change')}
           />
           <SegmentLookChip look={selectedSegment.filmLook} onClear={() => patchLane('segment', selectedSegment._key, () => ({ filmLook: undefined }), 'look change')} />
@@ -370,6 +374,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
             hint="Clamped to the file's real length at render"
             onCommit={(n) => commitDuration('audio', selectedBed._key, n)} />
           <NumberField id="bed-volume" label="Volume (×)" value={selectedBed.volume ?? 1} max={MAX_VOLUME}
+            hint={louderThanPreview(selectedBed.volume)}
             onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ volume: n }), 'volume change')} />
           <FadeFields
             idPrefix="bed"
@@ -387,7 +392,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
           label="Clip audio (×)"
           value={clipVolume ?? 1}
           max={MAX_VOLUME}
-          hint="Scales every clip's own audio"
+          hint={["Scales every clip's own audio.", louderThanPreview(clipVolume)].filter(Boolean).join(' ')}
           onCommit={(n) => updateLanes((prev) => ({ ...prev, audio: { ...prev.audio, clipVolume: n } }), 'clip audio change')}
         />
       </div>
