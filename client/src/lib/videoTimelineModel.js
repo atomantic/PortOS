@@ -25,6 +25,7 @@ import {
   resolveStillFades,
   resolveAudioSpan,
 } from '../../../server/lib/video/videoTimelineSourceSpans.js';
+import { validTimelineCanvas } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { clipSpeedRate } from '../../../server/lib/musicVideo/musicVideoLayers.js';
 
 export { historySourceDuration };
@@ -216,12 +217,13 @@ export const overlayOpacityAt = (overlay, t, limitSec = Infinity) => {
 };
 
 /**
- * Aspect ratio of the canonical render canvas — the first CLIP segment's
- * dimensions, mirroring resolveTimeline. The editor's preview must adopt it or
+ * Aspect ratio of the canonical render canvas — the project's own `canvas` (a
+ * Film cut's frame), else the first CLIP segment's dimensions, mirroring resolveTimeline. The editor's preview must adopt it or
  * an overlay placed against a 16:9 box lands somewhere else in a portrait or
  * square export. `dimsFor(clipId)` resolves a clip's `{ width, height }`.
  */
-export const canvasAspectRatio = (segments, dimsFor) => {
+export const canvasAspectRatio = (segments, dimsFor, canvas = null) => {
+  if (validTimelineCanvas(canvas)) return canvas.width / canvas.height;
   for (const segment of segments || []) {
     if (segment.type === 'still') continue;
     const dims = dimsFor(segment.clipId);

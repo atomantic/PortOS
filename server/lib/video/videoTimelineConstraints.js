@@ -5,6 +5,10 @@ export const IMAGE_ASSET_KINDS = ['images', 'video-thumbnails'];
 
 export const AUDIO_ASSET_KINDS = ['audio', 'music'];
 
+/** Whether a project's own `canvas` (a Film cut's frame) sets its geometry; otherwise the first clip does. */
+export const validTimelineCanvas = (canvas) => Number.isInteger(canvas?.width) && Number.isInteger(canvas?.height)
+  && canvas.width >= 2 && canvas.height >= 2 && canvas.width <= 8192 && canvas.height <= 8192;
+
 export const TIMELINE_NAME_MAX = 200;
 export const TRACK_LABEL_MAX = 120;
 
