@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { NotebookPen, Pencil, Plus, Clock, Trash2 } from '../icons';
 import { formatDurationMin, formatDateNumeric } from '../../lib/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import useFormDraft from './useFormDraft';
@@ -14,7 +15,7 @@ const ICON_BUTTON = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-
 function EntryForm({ entry, saving, noteRef, onDirty, onSave, onCancel }) {
   const id = useId();
   const [draft, change] = useFormDraft({ date: entry.date, note: entry.note, minutes: String(entry.durationMinutes || '') }, onDirty);
-  const invalid = !draft.date || !draft.note.trim();
+  const invalid = !draft.date || !draft.note.trim() || isTextOverLimit(draft.note, NOTE_MAX);
   return (
     <form
       aria-label={`Edit progress entry from ${formatDateNumeric(entry.date)}`}
@@ -26,7 +27,7 @@ function EntryForm({ entry, saving, noteRef, onDirty, onSave, onCancel }) {
       }}
     >
       <label htmlFor={`${id}-note`} className="block text-xs text-port-text-muted">Note</label>
-      <textarea ref={noteRef} id={`${id}-note`} rows={2} maxLength={NOTE_MAX} value={draft.note} onChange={e => change({ note: e.target.value })} className={`${FIELD} resize-y`} />
+      <LimitedTextarea ref={noteRef} id={`${id}-note`} rows={2} limit={NOTE_MAX} value={draft.note} onChange={e => change({ note: e.target.value })} className={`${FIELD} resize-y`} />
       <label htmlFor={`${id}-date`} className="block text-xs text-port-text-muted">Date</label>
       <input id={`${id}-date`} type="date" value={draft.date} onChange={e => change({ date: e.target.value })} className={FIELD} />
       <label htmlFor={`${id}-minutes`} className="block text-xs text-port-text-muted">Minutes</label>
