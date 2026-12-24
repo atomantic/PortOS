@@ -14,6 +14,7 @@ import {
   activateDockTab,
   computeDockRects,
   equalizeDockSplit,
+  findDockNode,
   focusDockPanel,
   listDockPanes,
   moveDockTab,
@@ -312,9 +313,33 @@ export default function DockWorkspace({
     setAnnouncement(`Moved ${name}`);
   }, [onLayoutChange, panelMap, idPrefix]);
 
-  const handleResize = useCallback((splitId, index, deltaFraction, extentPx, announcementText = null) => {
-    onLayoutChange((prev) => resizeDockSplit(prev, splitId, index, deltaFraction, 0.08, extentPx));
-    if (announcementText) setAnnouncement(announcementText);
+  const handleResize = useCallback((splitId, index, deltaFraction, extentPx, announceMeta = null) => {
+    if (!announceMeta) {
+      onLayoutChange((prev) => resizeDockSplit(prev, splitId, index, deltaFraction, 0.08, extentPx));
+      return;
+    }
+    const prevTree = layoutRef.current;
+    const nextTree = resizeDockSplit(prevTree, splitId, index, deltaFraction, 0.08, extentPx);
+    const changed = nextTree !== prevTree;
+    if (changed) {
+      onLayoutChange((prev) => resizeDockSplit(prev, splitId, index, deltaFraction, 0.08, extentPx));
+    }
+    const splitNode = findDockNode(nextTree, splitId);
+    const rawWeight = splitNode?.sizes?.[announceMeta.childIndex];
+    const pct = Number.isFinite(rawWeight)
+      ? Math.round((rawWeight / (announceMeta.flexWeightSum || 1)) * 100)
+      : null;
+    const sizeText = pct != null ? `${pct}%` : '';
+    if (changed) {
+      setAnnouncement(`${announceMeta.title} ${announceMeta.axis} ${sizeText}`.trim());
+    } else {
+      const bound = announceMeta.direction > 0 ? 'maximum' : 'minimum';
+      setAnnouncement(
+        sizeText
+          ? `${announceMeta.title} at ${bound} ${announceMeta.axis} (${sizeText})`
+          : `${announceMeta.title} at ${bound} ${announceMeta.axis}`,
+      );
+    }
   }, [onLayoutChange]);
 
   const handleEqualize = useCallback((splitId) => {

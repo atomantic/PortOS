@@ -230,13 +230,19 @@ export default function GraphCanvas({
     if (!canDragNodes || !onMove || !nodeId) return;
     const pos = positions[nodeId];
     if (!pos) return;
+    const prevX = Math.round(pos.x);
+    const prevY = Math.round(pos.y);
     const next = {
       x: Math.max(0, Math.round(pos.x + dx)),
       y: Math.max(0, Math.round(pos.y + dy)),
     };
-    onMove(nodeId, next);
     const node = nodes.find((n) => n.id === nodeId);
     const label = (node && nodeLabel?.(node)) || node?.title || node?.label || nodeId;
+    if (next.x === prevX && next.y === prevY) {
+      setAnnouncement(`${label} at boundary (${next.x}, ${next.y})`);
+      return;
+    }
+    onMove(nodeId, next);
     setAnnouncement(`Moved ${label} to ${next.x}, ${next.y}`);
   }, [canDragNodes, onMove, positions, nodes, nodeLabel]);
 

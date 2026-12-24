@@ -166,6 +166,19 @@ describe('GraphCanvas', () => {
     expect(onMove).toHaveBeenLastCalledWith('a', { x: 0, y: 20 });
   });
 
+  it('announces the clamped boundary without calling onMove when nudging past 0 from an edge', () => {
+    const onMove = vi.fn();
+    renderCanvas({ onMove, selectedId: 'a', positions: { a: { x: 0, y: 0 }, b: { x: 240, y: 20 } } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move node left' }));
+    expect(onMove).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Node: Alpha at boundary (0, 0)');
+
+    fireEvent.keyDown(screen.getByLabelText('Node: Alpha'), { key: 'ArrowUp' });
+    expect(onMove).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Node: Alpha at boundary (0, 0)');
+  });
+
   it('hides nudge controls and disables keyboard node moves when canDragNodes is false or no node is selected', () => {
     const onMove = vi.fn();
     const { rerender } = renderCanvas({ onMove, selectedId: null, canDragNodes: true });

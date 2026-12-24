@@ -194,16 +194,26 @@ describe('DockWorkspace', () => {
     expect(widenBtn).toHaveFocus();
     const afterFirstWiden = paneWidth('shots');
     expect(afterFirstWiden).toBeGreaterThan(initialShotsW);
+    expect(screen.getByRole('status')).toHaveTextContent(/^Shots width \d+%$/);
 
     await user.click(widenBtn);
     expect(screen.getByRole('menu', { name: 'Arrange Shots' })).toBeInTheDocument();
     expect(paneWidth('shots')).toBeGreaterThan(afterFirstWiden);
+    expect(screen.getByRole('status')).toHaveTextContent(/^Shots width \d+%$/);
 
     // Vertical resize on the same pane
     await user.click(tallerBtn);
     expect(screen.getByRole('menu', { name: 'Arrange Shots' })).toBeInTheDocument();
     expect(tallerBtn).toHaveFocus();
     expect(paneHeight('shots')).toBeGreaterThan(initialShotsH);
+    expect(screen.getByRole('status')).toHaveTextContent(/^Shots height \d+%$/);
+
+    // Narrowing past the minimum floor clamps and announces the clamped boundary instead of claiming a shrink.
+    const narrowBtn = screen.getByRole('menuitem', { name: 'Narrow pane' });
+    for (let i = 0; i < 6; i += 1) {
+      await user.click(narrowBtn);
+    }
+    expect(screen.getByRole('status')).toHaveTextContent(/^Shots at minimum width \(\d+%\)$/);
 
     // Equalize columns resets the 3-column root split to equal thirds
     await user.click(screen.getByRole('menuitem', { name: 'Equalize columns' }));
