@@ -162,7 +162,6 @@ source "$1"
       LOG: log.replaceAll('\\', '/'), STUB: stub.replaceAll('\\', '/'),
       TARGET: target === 'windows' ? 'MINGW64_NT-10.0' : 'Linux',
       PYTHON_BIN: 'true', [flag]: '1', PROBE_MARKER: probe,
-      PORTOS_TORCH_CUDA_INDEX: 'https://download.pytorch.org/whl/cu126',
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],

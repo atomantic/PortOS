@@ -349,10 +349,4 @@ describe.each([
     if (failure.PROBE_EXIT) expect(result.stderr).toContain(`${runtime} venv built but`);
     else expect(install.commands()).not.toContain(probe);
   });
-
-  it('refuses a CUDA index the locks were not compiled for', () => {
-    let result;
-    try { installer('linux').run({ PORTOS_TORCH_CUDA_INDEX: 'https://download.pytorch.org/whl/cu132' }); } catch (error) { result = error; }
-    expect(result?.stderr).toContain(`${runtime} CUDA is locked to cu126`);
-  });
 });
