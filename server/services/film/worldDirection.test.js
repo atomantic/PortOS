@@ -1,9 +1,9 @@
 /**
  * Directed shots and lighting in the world starter (#25623): film.py describes
  * world.json's directed shots as a valid manifest, kit/layout.py's cameras
- * follow their subject as the beats move it (a pure function of time), and
- * kit/layout.py's lights follow the mood preset. Standard library only, so
- * this runs without Blender.
+ * follow their subject as the beats move it (a pure function of time) from the
+ * side kit/view.py found clear, and kit/layout.py's lights follow the mood
+ * preset. Standard library only, so this runs without Blender.
  */
 import { expect, it } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -230,6 +230,106 @@ it('frames the open air around what stands there, and holds every camera and lam
   expect(lamp('low', 'Rim')[1]).toBeLessThan(1.5);
   const [x, , z] = lamp('low', 'Lamp 1 chair');
   expect(z - lamp('room', 'Lamp 1 chair')[2]).toBeCloseTo(hill(x), 6);
+}, PY_TEST_TIMEOUT_MS);
+
+const VIEW_SCRIPT = `
+import json, sys
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
+from kit import layout, view
+from portos_film import actions
+
+def crosses(start, end, box):
+    near, far = 0.0, 1.0
+    for a, b, low, high in zip(start, end, *box):
+        if abs(b - a) < 1e-9:
+            if not low <= a <= high: return False
+            continue
+        t0, t1 = sorted(((low - a) / (b - a), (high - a) / (b - a)))
+        near, far = max(near, t0), min(far, t1)
+    return near <= far
+
+out = {}
+for name, case in json.loads(sys.argv[3]).items():
+    data, entry = case["data"], {"start": 0.0, "end": 4.0, "move": "static", **case["entry"]}
+    timeline = actions.plan(data)
+    at = lambda t: actions.state_at(data, timeline, t)
+    place = layout.setting(data["room"])
+    place.faces = case.get("faces", {})
+    place.clear = lambda start, end, through=(): not any(crosses(start, end, box) for box in case.get("boxes", []))
+    if "seen" in case: place.seen = lambda slug: case["seen"]
+    kept = view.choose(data, entry, 16 / 9, at, place)
+    times = [i / 8.0 for i in range(32)]
+    shots = {which: [layout.camera(data, e, t, 16 / 9, at(t), place) for t in times] for which, e in (("asked", entry), ("kept", kept))}
+    out[name] = {"view": kept.get("view"), "same": kept == view.choose(data, entry, 16 / 9, at, place), **shots,
+                 "sees": {which: all(place.clear(cam["target"], cam["location"]) for cam in cams) for which, cams in shots.items()}}
+print(json.dumps(out))
+`;
+
+it('finds a side of its subject with a clear view and keeps it through the shot', async () => {
+  const scene = beatScene();
+  const field = { ...scene, room: { ...scene.room, outdoors: true }, beats: [] };
+  const giant = { slug: 'giant', catalogId: 'cast-2', name: 'Giant', type: 'character', sizeMeters: { x: 6, y: 18, z: 11 } };
+  const withGiant = { ...field, assets: [...field.assets, giant], placements: [...field.placements, { slug: 'giant', position: [20, 0, 0], rotationDeg: 0 }] };
+  // The reader stands at (-2, -1) and faces -Y: something tall right in front of them, and to one side of the scene.
+  const shelf = [[-3, -2.2, 0], [-1, -1.4, 3]];
+  const reader = (kind) => ({ kind, subject: 'reader' });
+  // A room as small as this one leaves no 2.6 m for a 40 mm lens, whichever way the camera looks.
+  const small = { ...scene, beats: [], room: { ...scene.room, widthM: 3, depthM: 3 }, placements: scene.placements.map((p) => (p.slug === 'reader' ? { ...p, position: [0, 0.3, 0], rotationDeg: 180 } : p)) };
+  const cases = {
+    open: { data: field, entry: reader('medium') },
+    shelf: { data: field, entry: reader('medium'), boxes: [shelf] },
+    shelfClose: { data: field, entry: reader('close_up'), boxes: [shelf] },
+    turning: { data: { ...field, beats: [{ kind: 'walk_to', actor: 'reader', anchor: 'book_spot', start: 0 }] }, entry: reader('medium') },
+    over: { data: field, entry: { kind: 'over_shoulder', subject: 'chair', over: 'reader' }, boxes: [[[-2.2, -1.6, 0], [-1.6, -1.2, 3]]] },
+    hero: { data: field, entry: { kind: 'hero' }, boxes: [[[-6, -6, 0], [-3.2, 6, 4]]] },
+    giant: { data: withGiant, entry: { kind: 'medium', subject: 'giant' } },
+    giantFace: { data: withGiant, entry: { kind: 'close_up', subject: 'giant' }, faces: { giant: [0, -8.4, 10.6, 1.6] } },
+    small: { data: small, entry: reader('medium') },
+    smallLens: { data: small, entry: { ...reader('medium'), fovDeg: 30 } },
+    lying: { data: field, entry: reader('close_up'), seen: [-2, -1.8, 0.2] },
+    nobody: { data: field, entry: { kind: 'over_shoulder', subject: 'reader' } },
+  };
+  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', VIEW_SCRIPT, WORLD, PY, JSON.stringify(cases)], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+  const out = JSON.parse(stdout);
+  expect(Object.values(out).every((result) => result.same)).toBe(true);
+  const from = ({ location, target }) => location.map((n, i) => n - target[i]);
+  const apart = (a, b) => Math.hypot(...a.map((n, i) => n - b[i]));
+
+  // With nothing in the way the camera stands where the framing asks.
+  expect(apart(out.open.kept[0].location, out.open.asked[0].location)).toBeLessThan(1e-9);
+  for (const name of ['shelf', 'shelfClose', 'over', 'hero']) {
+    expect(out[name].sees, name).toEqual({ asked: false, kept: true });
+  }
+  // As the reader walks and turns, it stays on its side of them instead of swinging round.
+  const swing = (cams) => Math.max(...cams.map((cam) => apart(from(cam), from(cams[0]))));
+  expect(swing(out.turning.asked)).toBeGreaterThan(1);
+  expect(swing(out.turning.kept)).toBeLessThan(1e-6);
+
+  // A giant is framed as large as a person would be, from outside its body, and its close-up is of its face.
+  for (const name of ['giant', 'giantFace']) {
+    const [x, y, z] = out[name].kept[0].location;
+    expect(Math.abs(x - 20) > 3 || Math.abs(y) > 9 || z > 11, name).toBe(true);
+  }
+  expect(out.giantFace.kept[0].target).toEqual([20, -8.4, 10.6]);
+  // Where the walls leave no room, a wider lens holds more of the reader, and even the tighter frame keeps the head.
+  const frame = ({ location, target, lens }) => {
+    const half = (apart(location, target) * 36) / (16 / 9) / 2 / lens;
+    return { held: 2 * half, top: target[2] + half };
+  };
+  expect(frame(out.small.asked[0]).held).toBeLessThan(1);
+  expect(frame(out.small.kept[0]).held).toBeGreaterThan(1.1);
+  expect(out.small.kept[0].lens).toBeLessThan(out.small.asked[0].lens);
+  for (const cam of [out.small.asked[0], out.small.kept[0]]) {
+    expect(frame(cam).top).toBeGreaterThan(1.7);
+    expect(Math.abs(cam.location[0])).toBeLessThan(1.5);
+    expect(cam.location[1]).toBeLessThan(1.5);
+  }
+  // A lens the scene chose stays.
+  expect(out.smallLens.kept[0].lens).toBe(out.smallLens.asked[0].lens);
+  // Someone who lies down is looked at where their face is now.
+  expect(out.lying.kept[0].target.map((n) => n.toFixed(6))).toEqual(['-2.000000', '-1.800000', '0.200000']);
+  // No shoulder to look over: the wide view, as before.
+  expect(out.nobody.view).toBeNull();
 }, PY_TEST_TIMEOUT_MS);
 
 const MOVE_SCRIPT = `

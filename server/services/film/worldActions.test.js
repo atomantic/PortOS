@@ -62,6 +62,19 @@ it('plays the beats PortOS checked, the same way at any frame', async () => {
   expect(at['17.9'].actors.reader.position).toEqual([-2, 2]);
 }, PY_TEST_TIMEOUT_MS);
 
+it('turns the cast into the way it goes and faces, over a few frames', async () => {
+  const frames = Array.from({ length: 80 }, (_, i) => i / 24);
+  const { checked, at } = await play(beatScene(), [...frames, 6]);
+  const headings = frames.map((t) => Object.entries(at).find(([key]) => Number(key) === t)[1].actors.reader.heading);
+  const walking = (Math.atan2(3, -1.4) * 180) / Math.PI;
+  // From the way they stood, into the walk, and to the way the anchor faces by the time the next beat starts.
+  expect(headings[0]).toBeCloseTo(0, 3);
+  expect(headings[24]).toBeCloseTo(walking, 3);
+  expect(headings.at(-1)).toBeCloseTo(180, 3);
+  expect(checked.beats[0].end).toBeLessThan(frames.at(-1));
+  expect(Math.max(...headings.slice(1).map((heading, i) => Math.abs(heading - headings[i])))).toBeLessThan(35);
+}, PY_TEST_TIMEOUT_MS);
+
 it('plays a cast member\'s own action over its walk, again and again, then leaves its last pose under what comes next', async () => {
   const scene = beatScene();
   const { at } = await play({

@@ -12,6 +12,7 @@ stage only grounds each model and centers its footprint on its position.
 """
 
 import math
+import re
 from statistics import median
 from types import SimpleNamespace
 
@@ -114,12 +115,12 @@ def _sky(strength, share, colors):
     return world
 
 
-def _bounds(root):
-    """The world-space box of the meshes under `root`, as `(low, high)`; zero size when it has none."""
+def _bounds(root, parts=None):
+    """The world-space box of the meshes under `root` (or of only these `parts`), as `(low, high)`; zero size when it has none."""
     bpy.context.view_layer.update()
     low = Vector((float("inf"),) * 3)
     high = Vector((float("-inf"),) * 3)
-    for obj in root.children_recursive:
+    for obj in root.children_recursive if parts is None else parts:
         if obj.type != "MESH":
             continue
         for corner in obj.bound_box:
@@ -129,6 +130,40 @@ def _bounds(root):
     if low.x == float("inf"):
         return Vector(root.location), Vector(root.location)
     return low, high
+
+
+def _face(root):
+    """The parts a cast member looks out of, as they are named: its eyes, else its face or head; empty when no name says."""
+    said = [(obj, set(re.split("[^a-z]+", obj.name.lower()))) for obj in root.children_recursive if obj.type == "MESH"]
+    return next((parts for parts in ([obj for obj, words in said if words & wanted] for wanted in ({"eye", "eyes"}, {"face"}, {"head"})) if parts), [])
+
+
+def _middle(root, parts=None):
+    low, high = _bounds(root, parts)
+    return tuple((low + high) / 2.0)
+
+
+def _clear(placed):
+    """`clear(start, end, through)` of a `layout.setting`, for the scene as it is posed."""
+    scene = bpy.context.scene
+    owner = {obj.name: slug for slug, root in placed.items() for obj in root.children_recursive}
+
+    def clear(start, end, through=()):
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        way = Vector(end) - Vector(start)
+        left, direction, at = way.length, way.normalized(), Vector(start)
+        while left > 0.0:
+            hit, point, _normal, _index, obj, _matrix = scene.ray_cast(depsgraph, at, direction, distance=left)
+            if not hit:
+                return True
+            if owner.get(obj.name) not in through:
+                return False
+            # On through the surface of an asset that does not count.
+            step = (point - at).length + 1e-3
+            left, at = left - step, at + direction * step
+        return True
+
+    return clear
 
 
 def _ends(room, ground):
@@ -172,6 +207,9 @@ def build(ctx, data, kind):
 
     placed = {}
     bases = {}
+    # Each cast member's face parts, and where they are on the model unturned.
+    looks = {asset["slug"]: [] for asset in data.get("assets") or [] if asset["type"] == "character"}
+    faces = {}
     place = layout.setting(room)
     # The environment model first: the rest stands on it.
     placements = sorted(data.get("placements") or [], key=lambda placement: placement["slug"] != room.get("shell"))
@@ -187,6 +225,11 @@ def build(ctx, data, kind):
         shift = Matrix.Translation((-(low.x + high.x) / 2.0, -(low.y + high.y) / 2.0, 0.0))
         for child in root.children:
             child.matrix_world = shift @ child.matrix_world
+        if placement["slug"] in looks:
+            face = looks[placement["slug"]] = _face(root)
+            if face:
+                low, high = _bounds(root, face)
+                faces[placement["slug"]] = (*((low + high) / 2.0), max(high - low))
         lift = root.location.z
         root.location = (x, y, lift + z + place.ground(x, y))
         root.rotation_euler = (0.0, 0.0, math.radians(placement.get("rotationDeg") or 0.0))
@@ -217,6 +260,8 @@ def build(ctx, data, kind):
     collection.objects.link(camera)
     scene.camera = camera
     bpy.context.view_layer.update()
+    place.faces, place.clear = faces, _clear(placed)
+    place.seen = lambda slug: None if slug not in placed or looks.get(slug) == [] else _middle(placed[slug], looks.get(slug))
     return SimpleNamespace(camera=camera, placed=placed, bases=bases, data=data, timeline=actions.plan(data), place=place,
                            sizes={asset["slug"]: asset["sizeMeters"] for asset in data.get("assets") or []})
 

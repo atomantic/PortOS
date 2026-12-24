@@ -25,9 +25,18 @@ def level(_x, _y):
 
 
 def setting(room, ground=level, top=None, back=None):
-    """What the cameras and lights must know of the place: `ground(x, y)`, how high the floor or land is there, and
-    how far the inside of a room goes up (`top`) and back (`back`), which a room model's own ceiling and wall cut short."""
-    return SimpleNamespace(ground=ground, top=room["heightM"] if top is None else top, back=room["depthM"] / 2.0 if back is None else back)
+    """What the cameras and lights must know of the place, which only Blender can tell (kit/stage.py).
+
+    `ground(x, y)` is how high the floor or land is there; `top` and `back` are how far the inside of a room goes up
+    and back, which a room model's own ceiling and wall cut short. `faces` maps a cast member to its face, `(x, y, z,
+    span)`: from the middle of its base, unturned, and how far its eyes (or its face) span.
+
+    Two answer for the scene as it is posed: `seen(slug)`, where a cast member's face or a thing's middle is (None when
+    the model does not say), and `clear(start, end, through)`, whether nothing stands between two points, looking
+    through the assets named in `through`.
+    """
+    return SimpleNamespace(ground=ground, top=room["heightM"] if top is None else top, back=room["depthM"] / 2.0 if back is None else back,
+                           faces={}, seen=lambda _slug: None, clear=lambda _start, _end, _through=(): True)
 
 
 def load(src):
@@ -82,15 +91,23 @@ def _ease(p):
     return p * p * (3.0 - 2.0 * p)
 
 
-# Subject framings: (lens mm, the height in meters the frame holds, degrees off the subject's front).
+# Subject framings: (lens mm, the height in meters the frame holds of someone PERSON_M tall, degrees off the subject's front).
 FRAMINGS = {"medium": (40.0, 1.3, 25.0), "close_up": (60.0, 0.5, 15.0), "dolly": (35.0, 1.9, 90.0), "over_shoulder": (40.0, None, 0.0)}
+# Everyone else in the cast fills the frame as much as such a person would; a long, low animal counts as this share of its length.
+PERSON_M, LONG_SHARE, SMALLEST_M = 1.7, 0.6, 0.25
+# A close-up holds a wide face too: at least this many times what its eyes span.
+EYES_SPAN = 1.2
+# Of a large prop the frame holds at least this share of its longest side.
+PROP_SHARE = {"medium": 1.3, "close_up": 0.6, "dolly": 1.5}
 MOVE_SCALE = {"static": (1.0, 1.0), "push_in": (1.15, 0.8), "pull_out": (0.8, 1.15)}
 # Where on a figure the camera looks: the chest, or the eyes for a close-up, as a share of its height.
 CHEST, EYES = 0.72, 0.92
 # Seated, a figure's chest and eyes drop by about this share of its standing height.
 SEATED_DROP = 0.25
-# A held prop is this far in front of the one holding it, at this share of their height.
+# A held prop is this far in front of the one holding it (when they are PERSON_M tall), at this share of their height.
 HELD_REACH_M, HELD_SHARE = 0.3, 0.6
+# A thing is looked at from where someone standing has their eyes, at most this steeply down or up.
+STANDING_EYES_M, STEEPEST_DOWN, STEEPEST_UP = 1.5, 20.0, 15.0
 # How far inside the walls and below the ceiling a camera stays, and how far off the ground.
 WALL_MARGIN_M = 0.15
 LOWEST_CAMERA_M = 0.2
@@ -128,46 +145,116 @@ def stage_area(data):
             "depth": back - front + 2.0 * AREA_MARGIN_M, "height": max(2.0, 1.2 * max(top for _x, _y, _r, top in spots))}
 
 
-def focus(data, state, slug, share=CHEST, ground=level):
-    """`{point: [x, y, z], heading}`: where `slug` is at this moment (`state` from portos_film/actions.state_at,
-    or None), the point on it a camera looks at, and the way it faces (degrees, 0 toward -Y)."""
+def _spot(asset, face, place):
+    """The point on an asset a camera looks at, from the middle of its base and unturned: a cast member's face or chest, a thing's middle."""
+    height = asset["sizeMeters"]["z"]
+    if asset["type"] != "character":
+        return (0.0, 0.0, height / 2.0)
+    x, y, z = (place.faces.get(asset["slug"]) or (0.0, 0.0, height * EYES))[:3]
+    # The chest lies halfway between the face and the middle of the body, so on a long animal it is behind the head.
+    return (x, y, z) if face else (x / 2.0, y / 2.0, z * CHEST / EYES)
+
+
+def focus(data, state, slug, face=False, place=None):
+    """`{point: [x, y, z], heading, asset, spot}`: where `slug` is at this moment (`state` from portos_film/actions.state_at,
+    or None), the point on it a camera looks at (`spot` is that point on the asset itself), and the way it faces
+    (degrees, 0 toward -Y). `face` looks a cast member in the eyes, else at the chest."""
+    place = place or setting(data["room"])
     asset = _size(data, slug)
     placement = next((p for p in data.get("placements") or [] if p["slug"] == slug), None)
     if asset is None or placement is None:
         return None
-    height = asset["sizeMeters"]["z"]
+    spot = _spot(asset, face, place)
     actors = (state or {}).get("actors") or {}
-    props = (state or {}).get("props") or {}
-    if slug in actors:
-        actor = actors[slug]
-        seated = dict(actor.get("layers") or []).get("sit", 0.0)
-        x, y = actor["position"]
-        z = height * (share - SEATED_DROP * seated) + placement["position"][2]
-        return {"point": [x, y, z + ground(x, y)], "heading": actor["heading"]}
-    prop = props.get(slug)
-    if prop and prop.get("heldBy") and prop["heldBy"] in actors:
-        holder = actors[prop["heldBy"]]
-        held = _size(data, prop["heldBy"])
-        seated = dict(holder.get("layers") or []).get("sit", 0.0)
-        z = (held["sizeMeters"]["z"] if held else 1.6) * (HELD_SHARE - SEATED_DROP * seated)
-        fx, fy = _front(holder["heading"])
-        x, y = holder["position"]
-        return {"point": [x + fx * HELD_REACH_M, y + fy * HELD_REACH_M, z + ground(x, y)], "heading": holder["heading"]}
-    if prop and prop.get("position"):
-        x, y, z = prop["position"]
-        return {"point": [x, y, z + height / 2.0 + ground(x, y)], "heading": prop.get("heading") or 0.0}
+    prop = ((state or {}).get("props") or {}).get(slug)
     x, y, z = placement["position"]
-    share = share if asset["type"] == "character" else 0.5
-    return {"point": [x, y, z + height * share + ground(x, y)], "heading": float(placement.get("rotationDeg") or 0.0)}
+    heading = float(placement.get("rotationDeg") or 0.0)
+    if slug in actors:
+        (x, y), heading = actors[slug]["position"], actors[slug]["heading"]
+        z -= asset["sizeMeters"]["z"] * SEATED_DROP * _seated(actors[slug])
+    elif prop and prop.get("heldBy") in actors:
+        holder, tall = actors[prop["heldBy"]], _size(data, prop["heldBy"])["sizeMeters"]["z"]
+        heading = holder["heading"]
+        fx, fy = _front(heading)
+        x, y = holder["position"]
+        spot = (0.0, 0.0, 0.0)
+        point = [x + fx * HELD_REACH_M * tall / PERSON_M, y + fy * HELD_REACH_M * tall / PERSON_M,
+                 tall * (HELD_SHARE - SEATED_DROP * _seated(holder)) + place.ground(x, y)]
+        return {"point": point, "heading": heading, "asset": asset, "spot": spot}
+    elif prop and prop.get("position"):
+        (x, y, z), heading = prop["position"], prop.get("heading") or 0.0
+    (fx, fy), (sx, sy, sz) = _front(heading), spot
+    return {"point": [x - fy * sx - fx * sy, y + fx * sx - fy * sy, z + sz + place.ground(x, y)], "heading": heading, "asset": asset, "spot": spot}
 
 
-def _anchor_focus(data, anchor_id, ground):
+def _seated(actor):
+    return dict(actor.get("layers") or []).get("sit", 0.0)
+
+
+def _anchor_focus(data, anchor_id, place):
     anchor = next((a for a in data.get("anchors") or [] if a["id"] == anchor_id), None)
     if anchor is None:
         return None
     x, y, z = anchor["position"]
     # A standing spot on the floor is looked at chest high; a spot on a surface, at the surface.
-    return {"point": [x, y, (z if z > 0.05 else 1.2) + ground(x, y)], "heading": float(anchor.get("facingDeg") or 0.0)}
+    return {"point": [x, y, (z if z > 0.05 else 1.2) + place.ground(x, y)], "heading": float(anchor.get("facingDeg") or 0.0),
+            "asset": None, "spot": (0.0, 0.0, 0.0)}
+
+
+def subject_of(data, entry, state, place, t):
+    """What a subject framing frames at `t`, as `focus` returns it, or None when the scene has none of it."""
+    face = entry["kind"] == "close_up"
+    subject = focus(data, state, entry["subject"], face, place) if entry.get("subject") else None
+    if subject is None:
+        return _anchor_focus(data, entry["anchor"], place) if entry.get("anchor") else None
+    x, y, z = _off_the_reckoning((entry.get("view") or {}).get("aim"), t)
+    if subject["asset"]["type"] == "character" and not face:
+        # The chest moves half as far as the face does.
+        x, y = x / 2.0, y / 2.0
+    return {**subject, "point": [n + off for n, off in zip(subject["point"], (x, y, z))]}
+
+
+def _off_the_reckoning(aim, t):
+    """How far the subject really is from where `focus` reckons it, `aim` being that at some moments of the shot as
+    `[(t, (x, y, z))]`. Eased from one to the next, so a camera follows someone who lies down and does not bob with every step."""
+    if not aim:
+        return (0.0, 0.0, 0.0)
+    later = next((i for i, (at, _off) in enumerate(aim) if at > t), len(aim))
+    (t0, a), (t1, b) = aim[max(0, later - 1)], aim[min(len(aim) - 1, later)]
+    p = _ease((t - t0) / (t1 - t0)) if t1 > t0 and t > t0 else 0.0
+    return tuple(m + (n - m) * p for m, n in zip(a, b))
+
+
+def held_height(asset, kind, place):
+    """The height in meters a subject framing holds of this asset (None: an anchor, framed as a person there would be)."""
+    fit = FRAMINGS[kind][1]
+    if asset is None or asset["type"] == "place":
+        return fit
+    longest = max(asset["sizeMeters"].values())
+    if asset["type"] != "character":
+        return max(fit, PROP_SHARE[kind] * longest)
+    fit *= max(SMALLEST_M, asset["sizeMeters"]["z"], LONG_SHARE * longest) / PERSON_M
+    return max(fit, EYES_SPAN * place.faces[asset["slug"]][3]) if kind == "close_up" and asset["slug"] in place.faces else fit
+
+
+def body_toward(subject, side):
+    """How far the subject reaches from the point that is looked at toward a camera on this side of it, past what a
+    standing person would: a long animal's head and a house's wall come before the camera does."""
+    asset = subject["asset"]
+    if asset is None or asset["type"] == "place":
+        return 0.0
+    size, (sx, sy, _sz) = asset["sizeMeters"], subject["spot"]
+    dx, dy = _front(side - subject["heading"])
+    return max(0.0, (abs(dx) * size["x"] + abs(dy) * size["y"]) / 2.0 - (sx * dx + sy * dy) - 0.2 * size["z"])
+
+
+def _looking_down(subject, distance, place):
+    """How steeply a camera at this distance looks down (degrees): level at a cast member, and at a thing from where someone standing has their eyes."""
+    if subject["asset"] is not None and subject["asset"]["type"] == "character":
+        return 0.0
+    x, y, z = subject["point"]
+    lift = max(-1.0, min(1.0, (STANDING_EYES_M - (z - place.ground(x, y))) / distance))
+    return max(-STEEPEST_UP, min(STEEPEST_DOWN, math.degrees(math.asin(lift))))
 
 
 def _front(heading):
@@ -175,7 +262,7 @@ def _front(heading):
     return (math.sin(h), -math.cos(h))
 
 
-def _inside(room, location, place):
+def _inside(room, location, place, lowest=LOWEST_CAMERA_M):
     """Keep a camera off the ground and, in a room, inside the walls and under the ceiling; the open front (-Y) has no wall."""
     x, y, z = location
     if not room.get("outdoors"):
@@ -183,42 +270,70 @@ def _inside(room, location, place):
         x = max(-half_w, min(half_w, x))
         y = min(place.back - WALL_MARGIN_M, y)
         z = min(place.top - 0.1, z)
-    return (x, y, max(place.ground(x, y) + LOWEST_CAMERA_M, z))
+    return (x, y, max(place.ground(x, y) + lowest, z))
 
 
 def _directed(data, entry, t, aspect, state, clip_end, place):
-    """A subject framing's camera, or None when it has nothing to frame (the shot then shows the wide view)."""
-    room, ground = data["room"], place.ground
-    kind = entry["kind"]
-    share = EYES if kind == "close_up" else CHEST
-    subject = focus(data, state, entry["subject"], share, ground) if entry.get("subject") else None
-    subject = subject or (_anchor_focus(data, entry["anchor"], ground) if entry.get("anchor") else None)
+    """A subject framing's camera, or None when it has nothing to frame (the shot then shows the wide view).
+
+    `entry["view"]` is how kit/view.py has it stand for this shot: its `side` of the subject (degrees round, 0 toward
+    -Y), `lift` (degrees higher), `near` (how much closer, with a lens as much wider unless the shot has its own),
+    `hand` (1 past the right shoulder, -1 past the left) and `aim` (see `subject_of`). Without it the camera keeps the
+    framing's own angle to the way the subject faces at `t`.
+    """
+    kind, view, subject = entry["kind"], entry.get("view") or {}, subject_of(data, entry, state, place, t)
     if subject is None:
         return None
-    lens, fit, off = FRAMINGS[kind]
-    if entry.get("fovDeg"):
-        lens = lens_for_fov(entry["fovDeg"], aspect)
+    near, lift, chosen = view.get("near", 1.0), view.get("lift", 0.0), entry.get("fovDeg")
+    lens = lens_for_fov(chosen, aspect) if chosen else FRAMINGS[kind][0] * near
     begin, finish = MOVE_SCALE.get(entry.get("move") or "static", (1.0, 1.0))
     scale = begin + (finish - begin) * _ease(_progress(entry, t))
-    target = subject["point"]
+    tx, ty, tz = subject["point"]
+    # Someone small is filmed from their own height, not from above.
+    lowest = max(0.03, min(LOWEST_CAMERA_M, tz - place.ground(tx, ty)))
     if kind == "over_shoulder":
-        over = focus(data, state, entry["over"], EYES, ground) if entry.get("over") else None
+        over = focus(data, state, entry["over"], True, place) if entry.get("over") else None
         if over is None:
             return None
-        dx, dy = target[0] - over["point"][0], target[1] - over["point"][1]
-        length = math.hypot(dx, dy)
+        ox, oy, oz = over["point"]
+        size = over["asset"]["sizeMeters"]
+        length = math.hypot(tx - ox, ty - oy)
         # A subject at the shoulder itself (or the shoulder framing its own figure): look the way that figure faces.
-        ux, uy = (dx / length, dy / length) if length > 0.1 else _front(over["heading"])
+        ux, uy = ((tx - ox) / length, (ty - oy) / length) if length > 0.1 else _front(over["heading"])
         if length <= 0.1:
-            target = (over["point"][0] + ux * HELD_REACH_M, over["point"][1] + uy * HELD_REACH_M, target[2])
-        back = 0.7 * scale
-        # Behind and to the right of the shoulder, a little above the eyes.
-        location = (over["point"][0] - ux * back + uy * 0.3, over["point"][1] - uy * back - ux * 0.3, over["point"][2] + 0.1)
+            tx, ty = ox + ux * HELD_REACH_M, oy + uy * HELD_REACH_M
+        # On the line from the subject past the side of the neck (or `lift` above it), so the one in front stays beside the view, not in it.
+        beside = (min(size["x"], size["y"]) / 2.0 + 0.08 * size["z"]) * view.get("hand", 1.0)
+        neck = (ox + uy * beside, oy - ux * beside, oz + (lift / 120.0 - 0.06) * size["z"])
+        line = [n - at for n, at in zip(neck, (tx, ty, tz))]
+        behind = 0.45 * size["z"] * scale * near / math.hypot(*line)
+        location = _inside(data["room"], tuple(n + along * behind for n, along in zip(neck, line)), place, lowest)
+        misses = {"turn": 0.0, "tilt": lift, "larger": 0.0}
     else:
-        distance = (fit / 2.0) / _tan_half_height(lens, aspect) * scale
-        fx, fy = _front(subject["heading"] + off)
-        location = (target[0] + fx * distance, target[1] + fy * distance, target[2])
-    return {"location": _inside(room, location, place), "target": tuple(target), "lens": lens, "clipStart": CLIP_START_M, "clipEnd": clip_end}
+        half = held_height(subject["asset"], kind, place) / 2.0 * scale
+        distance = half / _tan_half_height(lens, aspect)
+        side = view.get("side", subject["heading"] + FRAMINGS[kind][2])
+        down = _looking_down(subject, distance, place)
+        up = math.radians(down + lift)
+        away = distance + view.get("body", body_toward(subject, side))
+        back = away * near if chosen else away
+        fx, fy = _front(side)
+        location = _inside(data["room"], (tx + fx * back * math.cos(up), ty + fy * back * math.cos(up), tz + back * math.sin(up)), place, lowest)
+        dx, dy, dz = location[0] - tx, location[1] - ty, location[2] - tz
+        stands = max(1e-3, math.hypot(dx, dy, dz))
+        misses = {"turn": abs(apart(math.degrees(math.atan2(dx, -dy)), subject["heading"]) - FRAMINGS[kind][2]),
+                  "tilt": abs(math.degrees(math.asin(dz / stands)) - down), "larger": max(0.0, away / stands - 1.0)}
+        if subject["asset"] is not None and subject["asset"]["type"] == "character":
+            # Up against a wall the frame is smaller: it loses the feet, not the head.
+            rise = half * (1.0 - 1.0 / (1.0 + misses["larger"]))
+            tz += rise
+            location = _inside(data["room"], (*location[:2], location[2] + rise), place, lowest)
+    return {"location": location, "target": (tx, ty, tz), "lens": lens, "clipStart": CLIP_START_M, "clipEnd": clip_end, "misses": misses}
+
+
+def apart(a, b):
+    """How many degrees there are between two directions."""
+    return abs((a - b + 180.0) % 360.0 - 180.0)
 
 
 def _tan_half_height(lens, aspect):
@@ -227,7 +342,9 @@ def _tan_half_height(lens, aspect):
 
 
 def camera(data, entry, t, aspect, state=None, place=None):
-    """`{location, target, lens, clipStart, clipEnd}` for the shot `entry` at time `t`.
+    """`{location, target, lens, clipStart, clipEnd}` for the shot `entry` at time `t`; for a shot of one subject also by
+    how much it `misses` what the framing asks: degrees round the subject (`turn`) and up or down (`tilt`), and how much
+    `larger` the subject is where a wall holds the camera close (1 = twice as large).
 
     `state` (portos_film/actions.state_at at `t`) is where the beats have the cast and props, so a directed
     shot follows its subject; without it each asset stands where it was placed. `place` is the `setting`.
@@ -279,8 +396,12 @@ def camera(data, entry, t, aspect, state=None, place=None):
         lens = chosen or 28.0
         # The hero shot's push: its own (no move), held still, or run forward or back.
         sweep = {"static": 0.0, "push_in": p, "pull_out": 1.0 - p}.get(move, p)
-        angle = math.radians(-40.0 + 15.0 * sweep)
+        angle = math.radians(40.0 - 15.0 * sweep) * -(entry.get("view") or {}).get("hand", 1.0)
         radius = reach * (0.75 - 0.15 * sweep)
+        if not outdoors:
+            # In through the open front, never from beside it, where a side wall is in the way.
+            widest = math.asin(min(1.0, max(0.0, width / 2.0 - 2.0 * WALL_MARGIN_M) / radius))
+            angle = max(-widest, min(widest, angle))
         location = (cx + math.sin(angle) * radius, cy - math.cos(angle) * radius, base + min(height * 0.85, 1.0 + 0.6 * height))
         target = (cx, cy, base + height * 0.35)
     if outdoors and kind != "plan":

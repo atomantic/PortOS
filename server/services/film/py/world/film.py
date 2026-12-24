@@ -20,11 +20,12 @@ preset, its key, fill and rim, lamps on assets).
 
 The layout is data: edit world.json (by hand, or with the Assembler on the
 Scene tab) and the shots follow. kit/layout.py turns it into cameras with the
-standard library only; kit/stage.py builds it in Blender, on the ground that
+standard library only, and kit/view.py picks the side of its subject a camera
+keeps for a shot; kit/stage.py builds the scene in Blender, on the ground that
 kit/land.py finds there.
 """
 
-from kit import layout
+from kit import layout, view
 
 # What the shot being rendered needs; build_shot fills it.
 current = {}
@@ -63,7 +64,15 @@ def build_shot(ctx, shot):
 
     data = layout.load(ctx.src)
     entry = next(item for item in layout.shots(ctx, data) if item["id"] == shot["id"])
-    current.update(stage=stage.build(ctx, data, entry["kind"]), stage_module=stage, data=data, entry={**entry, "start": shot["start"], "end": shot["end"]})
+    built = stage.build(ctx, data, entry["kind"])
+
+    def at(t):
+        now = stage.state(built, t)
+        stage.act(built, now)
+        return now
+
+    entry = view.choose(data, {**entry, "start": shot["start"], "end": shot["end"]}, ctx.width / ctx.height, at, built.place)
+    current.update(stage=built, stage_module=stage, data=data, entry=entry)
 
 
 def frame(ctx, shot, t, frame):
