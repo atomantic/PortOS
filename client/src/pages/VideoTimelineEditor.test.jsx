@@ -199,7 +199,7 @@ describe('undo of timeline edits (#26090)', () => {
   it('takes back every kind of edit in reverse order, names each one, and saves the first state', async () => {
     api.project = project({ segments: [clipSegment, stillSegment], overlays: [overlayEntry], audio: { clipVolume: 1, tracks: [bedEntry] } });
     await renderEditor();
-    expect(undoButton()).toBeDisabled();
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
 
     select(CLIP);
     setField('Out (s)', 3);
@@ -222,7 +222,7 @@ describe('undo of timeline edits (#26090)', () => {
       expect(undoButton()).toHaveAccessibleName(`Undo ${label}`);
       pressUndo();
     }
-    expect(undoButton()).toBeDisabled();
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
     await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
     expect(lanesOf(saved())).toEqual(lanesOf(api.project));
   });
@@ -234,7 +234,7 @@ describe('undo of timeline edits (#26090)', () => {
     fireEvent.click(await screen.findByRole('button', { name: CLIP }));
     setField('Volume (×)', '1.0');
     setField('Out (s)', 99); // the clip is 4 s long
-    expect(undoButton()).toBeDisabled();
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
     view.unmount();
     expect(api.updateTimelineProject).not.toHaveBeenCalled();
   });
@@ -253,14 +253,17 @@ describe('undo of timeline edits (#26090)', () => {
     expect(position()).toBe('Clip 3 of 3');
     pressUndo();
     expect(position()).toBe('Clip 1 of 3');
-    expect(undoButton()).toBeDisabled();
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
 
     fireEvent.click(later);
     fireEvent.click(later);
+    undoButton().focus();
     pressUndo();
     expect(position()).toBe('Clip 2 of 3');
     pressUndo();
     expect(position()).toBe('Clip 1 of 3');
+    // Nothing is left to undo, and the keyboard is still on the button.
+    expect(undoButton()).toHaveFocus();
   });
 
   it('leaves Cmd/Ctrl+Z to a text field and undoes the cut outside one', async () => {
@@ -304,10 +307,10 @@ describe('undo of timeline edits (#26090)', () => {
     await act(async () => { save.resolve({ updatedAt: 'u2' }); });
     await announce({ id: 'p1', updatedAt: 'u2' });
     await announce({ id: 'other', updatedAt: 'u9' });
-    expect(undoButton()).toBeEnabled();
+    expect(undoButton()).not.toHaveAttribute('aria-disabled');
 
     await announce({ id: 'p1', updatedAt: 'u3' });
-    expect(undoButton()).toBeDisabled();
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
     expect(screen.getByLabelText('Out (s)')).toHaveValue(3);
     expect(api.updateTimelineProject).toHaveBeenCalledOnce();
@@ -320,7 +323,7 @@ describe('undo of timeline edits (#26090)', () => {
     select(CLIP);
     setField('Out (s)', 3);
     expect(await screen.findByRole('button', { name: 'Keep my version' })).toBeInTheDocument();
-    expect(undoButton()).toBeDisabled();
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('saves an undo made while a save runs after it, on the new revision', async () => {
