@@ -350,7 +350,7 @@ describe('derived render retention', () => {
     expect(cleanupShotSegments).toHaveBeenCalledWith('example-project', { unusedLooks: true, reserved: true }, undefined);
   });
 
-  it('retains finals consumed by active publishing-kit and cinema-package builds, open production runs and queued media jobs', async () => {
+  it('retains finals consumed by active publishing-kit and cinema-package builds, open runs and waiting or running media jobs', async () => {
     await seed([entry('current'), entry('old')]);
     state.kitActive = true;
     expect(await cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(0);
@@ -362,8 +362,13 @@ describe('derived render retention', () => {
     state.project.productionRuns = [{ status: 'running', finalRender: { jobId: 'old' } }];
     expect(await cleanupSupersededFinals('example-project')).toBe(0);
     delete state.project.productionRuns;
-    state.jobs = [{ status: 'queued', params: { sourceId: 'old' } }];
+    state.project.autonomousRun = { status: 'running', output: { renderJobId: 'old' } };
     expect(await cleanupSupersededFinals('example-project')).toBe(0);
+    delete state.project.autonomousRun;
+    for (const status of ['queued', 'running']) {
+      state.jobs = [{ status, params: { sourceId: 'old' } }];
+      expect(await cleanupSupersededFinals('example-project')).toBe(0);
+    }
     expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(true);
     state.jobs = [];
     expect(await cleanupSupersededFinals('example-project')).toBe(1);
