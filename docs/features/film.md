@@ -56,6 +56,10 @@ and clips become alternate takes here. **Remove shot** deletes a shot, its takes
 and its text; the files stay in the gallery. Undo reverses both, and **Save
 script** keeps them.
 
+When a shot's clip runs out before the shot ends, **Shorten shot to …** under
+the clip timing makes the shot as long as the clip. Later shots move up, so the
+film gets shorter; the next shot keeps its length.
+
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other
 machines too.

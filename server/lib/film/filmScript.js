@@ -595,3 +595,16 @@ export function removeFilmShot(body, sceneId) {
   const head = end >= body.length ? body.slice(0, start).replace(/(?:\r?\n[ \t]*)+$/, '') : body.slice(0, start);
   return head + body.slice(end);
 }
+
+/**
+ * Set explicit shot `sceneId`'s length to `seconds` in its own SHOT note. Unlike a cut drag (`moveFilmShotCut`),
+ * nothing else changes length: later shots move by the difference, so the film gets shorter or longer.
+ * Returns null when the shot is provisional or not exactly one shot, or `seconds` is outside 0.1..3600.
+ */
+export function setFilmShotLength(body, sceneId, seconds) {
+  const length = roundMs(seconds);
+  if (!validFilmShotLength(length)) return null;
+  const shot = uniqueShot(body, sceneId);
+  if (!shot || shot.estimated) return null;
+  return body.slice(0, shot.markerStart) + withShotLength(shot, length) + body.slice(shot.markerStart + shot.markerText.length);
+}
