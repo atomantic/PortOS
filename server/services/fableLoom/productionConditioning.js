@@ -7,7 +7,7 @@ import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { assertVideoBackendUsable } from '../videoGen/backendPin.js';
 import { defaultVideoModelId } from '../videoGen/local.js';
 import { VIDEO_GEN_MODE, VIDEO_GEN_MODES, defaultVideoMode } from '../videoGen/modes.js';
-import { listQueueJobs } from '../mediaJobQueue/index.js';
+import { canCheckAgain, listJobs, listQueueJobs } from '../mediaJobQueue/index.js';
 import { fableLoomSceneImagesAttached } from '../fableLoomSceneImageHook.js';
 import { fableLoomSceneVideosAttached } from '../fableLoomSceneVideoHook.js';
 import { productionAssetId } from '../../lib/fableLoom/fableLoomClips.js';
@@ -94,14 +94,26 @@ const liveEpisodeJobs = ({ loomId, episodeId }) => listQueueJobs({ limit: 0 })
     && ['queued', 'running'].includes(status) && !cancelRequested
     && params?.fableLoom?.loomId === loomId && params.fableLoom.episodeId === episodeId);
 
+const jobAssetId = ({ kind, params: { fableLoom: tag } }) => productionAssetId({ ...tag, role: kind === 'image' ? 'image' : tag.role || 'entry' });
+
 /**
  * What those jobs make, as `Map(asset id → job id)`. The queue outlives a restart and the batch records do
  * not, so this is the only full list of what must not be queued again.
  */
-export const liveProductionJobs = (target) => new Map(liveEpisodeJobs(target)
-  .map(({ id, kind, params: { fableLoom: tag } }) => [
-    productionAssetId({ ...tag, role: kind === 'image' ? 'image' : tag.role || 'entry' }), id,
-  ]));
+export const liveProductionJobs = (target) => new Map(liveEpisodeJobs(target).map((job) => [jobAssetId(job), job.id]));
+
+/**
+ * The id of the newest failed job whose provider accepted the same clip as `params` asks for and that can still be
+ * collected, so the clip is not paid for twice. Null when there is none: a changed scene or provider is a new render.
+ */
+export function collectableClipJobId({ loomId, episodeId }, assetId, params) {
+  const job = listJobs({ kind: 'video', status: 'failed' }).findLast((entry) => {
+    const tag = entry.params?.fableLoom;
+    return tag?.loomId === loomId && tag.episodeId === episodeId && canCheckAgain(entry) && jobAssetId(entry) === assetId;
+  });
+  const same = job && ['prompt', 'sourceImagePath', 'mode'].every((key) => (job.params[key] || null) === (params[key] || null));
+  return same ? job.id : null;
+}
 
 /** The same jobs for the story page. Only a batch names a `role`; a scene button's job has null. */
 export const listEpisodeMediaJobs = (loomId, episodeId) => liveEpisodeJobs({ loomId, episodeId })
