@@ -46,6 +46,23 @@ async function refreshGoalHorizons(goals) {
 
 // === Pure Functions (exported for testing) ===
 
+const WEEKS_PER_MONTH = 4.35;
+const WEEKS_PER_YEAR = 52;
+
+/** Sessions a week that a linked activity asks for; null when the activity no longer exists. */
+function linkSessionsPerWeek(link, activities) {
+  const activity = activities.find(a => a.name === link.activityName);
+  if (!activity) return null;
+  const frequency = link.requiredFrequency ?? activity.frequency;
+  switch (activity.cadence) {
+    case 'day': return frequency * 7;
+    case 'week': return frequency;
+    case 'month': return frequency / WEEKS_PER_MONTH;
+    case 'year': return frequency / WEEKS_PER_YEAR;
+    default: return 0;
+  }
+}
+
 /**
  * Compute time feasibility for a goal based on its linked activities.
  * Returns { feasible, totalPerWeek, weeksAvailable, links } or null if no links.
@@ -59,18 +76,8 @@ export function computeGoalFeasibility(goal, timeHorizons, activities) {
   let totalPerWeek = 0;
   const links = [];
   for (const link of goal.linkedActivities) {
-    const activity = activities.find(a => a.name === link.activityName);
-    if (!activity) continue;
-    const freq = link.requiredFrequency ?? activity.frequency;
-    // Normalize to per-week
-    let perWeek;
-    switch (activity.cadence) {
-      case 'day': perWeek = freq * 7; break;
-      case 'week': perWeek = freq; break;
-      case 'month': perWeek = freq / 4.35; break;
-      case 'year': perWeek = freq / 52; break;
-      default: perWeek = 0;
-    }
+    const perWeek = linkSessionsPerWeek(link, activities);
+    if (perWeek === null) continue;
     totalPerWeek += perWeek;
     const totalOverHorizon = Math.floor(perWeek * weeksAvailable);
     links.push({ activityName: link.activityName, perWeek: Math.round(perWeek * 10) / 10, totalOverHorizon });
@@ -1021,12 +1028,14 @@ export async function checkInGoal(goalId, { providerId, model, effort } = {}) {
   // Gather activity attendance if linked activities exist
   let attendanceRate = null;
   if (goal.linkedActivities?.length > 0) {
-    const totalRequired = goal.linkedActivities.reduce((sum, a) => sum + (a.requiredFrequency || 1), 0);
+    const activities = await getActivities();
+    const requiredPerWeek = goal.linkedActivities.reduce((sum, link) => sum + (linkSessionsPerWeek(link, activities) ?? 0), 0);
     const recentEntries = (goal.progressLog || []).filter(e => {
       const daysAgo = (Date.now() - new Date(e.date + 'T00:00:00').getTime()) / (1000 * 60 * 60 * 24);
       return daysAgo <= 30;
     });
-    attendanceRate = totalRequired > 0 ? Math.min(100, Math.round((recentEntries.length / (totalRequired * 4)) * 100)) : null;
+    // Four weeks are required out of the last 30 days, so one late session costs nothing.
+    attendanceRate = requiredPerWeek > 0 ? Math.min(100, Math.round((recentEntries.length / (requiredPerWeek * 4)) * 100)) : null;
   }
 
   const milestoneSummary = (goal.milestones || []).map(m =>
