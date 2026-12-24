@@ -8,10 +8,12 @@ import {
   updateLoom,
 } from '../../services/apiFableLoom.js';
 import { getVideoGenModelContext, listImageModels } from '../../services/apiImageVideo.js';
+import { getSettings } from '../../services/apiSystem.js';
 import socket from '../../services/socket';
 
 vi.mock('../../services/apiFableLoom.js');
 vi.mock('../../services/apiImageVideo.js');
+vi.mock('../../services/apiSystem.js');
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 
 describe('LoomProductionPanel', () => {
@@ -43,6 +45,7 @@ describe('LoomProductionPanel', () => {
     vi.clearAllMocks();
     getLoomEpisodeProductionBatchStatus.mockResolvedValue({ run: null });
     getVideoGenModelContext.mockResolvedValue({ models: [], usableBackends: ['local', 'gemini', 'vivix'], defaultBackend: 'vivix' });
+    getSettings.mockResolvedValue({ imageGen: { fal: { enabled: true }, external: { sdapiUrl: 'http://127.0.0.1:7860' } } });
     planLoomEpisodeProduction.mockResolvedValue(samplePlan);
     startLoomEpisodeProductionBatch.mockResolvedValue({
       id: 'batch-1', loomId: 'loom-1', episodeId: 'ep-1',
@@ -250,6 +253,19 @@ describe('LoomProductionPanel', () => {
     fireEvent.click(within(picker).getByRole('button', { name: 'Vivix' }));
     await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenLastCalledWith(
       'loom-1', 'ep-1', { videoMode: 'vivix' }, { silent: true },
+    ));
+  });
+
+  it('offers the image providers that take references, and keeps a saved one that is switched off', async () => {
+    render(<LoomProductionPanel loom={{ ...sampleLoom, renderSettings: { imageMode: 'gemini' } }} episode={sampleEpisode} onSelectNode={vi.fn()} />);
+
+    const picker = await screen.findByRole('group', { name: 'Image provider' });
+    await waitFor(() => expect(within(picker).getAllByRole('button').map((chip) => chip.textContent))
+      .toEqual(['Auto', 'Local', 'fal.ai', 'Gemini']));
+    expect(within(picker).getByRole('button', { name: 'Gemini' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(picker).getByRole('button', { name: 'fal.ai' }));
+    await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenLastCalledWith(
+      'loom-1', 'ep-1', { imageMode: 'fal' }, { silent: true },
     ));
   });
 
