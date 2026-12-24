@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useVideoAudioTrackLimit from '../hooks/useVideoAudioTrackLimit.js';
-import { audioTrackLimitMessage, MAX_SEGMENTS, MAX_OVERLAYS, TRACK_LABEL_MAX } from '../../../server/lib/video/videoTimelineConstraints.js';
+import { audioTrackLimitMessage, MAX_SEGMENTS, MAX_OVERLAYS, MAX_STILL_SEC, TRACK_LABEL_MAX } from '../../../server/lib/video/videoTimelineConstraints.js';
 import toast from '../components/ui/Toast';
 import { getTimelineProject, getVideoHistoryByIds, getGalleryImages, updateTimelineProject } from '../services/apiImageVideo.js';
 import { listMusicLibrary } from '../services/apiTracks.js';
@@ -13,9 +13,9 @@ import { historySourceDuration, laneKey, segmentLabel, timelinePatch, withKeys }
 import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 
 const EMPTY_LANES = { segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] } };
-// Default lengths for a newly-added still/overlay/bed. The bed length is a
-// guess — the client can't probe the file — so the server clamps it down to
-// the real duration at render time.
+// Default lengths for a newly-added still/overlay/bed. The bed length is for a
+// file whose length the library does not know; the server clamps it down to the
+// real duration at render time.
 const DEFAULT_STILL_SEC = 3;
 const DEFAULT_OVERLAY_SEC = 3;
 const DEFAULT_BED_SEC = 10;
@@ -118,7 +118,7 @@ export function useTimelineProjectData(projectId) {
     // server can still render perfectly well.
     const [proj, library] = await Promise.all([
       getTimelineProject(projectId, { silent: true }).catch((err) => {
-        if (isCurrent()) setError(err.message);
+        if (isCurrent()) setError(err);
         return null;
       }),
       listMusicLibrary({ silent: true }).catch(() => null),
@@ -498,16 +498,18 @@ export function useTimelineProjectData(projectId) {
 
   const addBed = useCallback((track, playhead, total) => {
     const label = (track.title || track.label || '').trim().slice(0, TRACK_LABEL_MAX);
+    const startSec = Math.min(playhead, Math.max(0, total - 0.1));
+    const lengthSec = track.durationSec > 0
+      ? Math.min(track.durationSec, total ? total - startSec : Infinity, MAX_STILL_SEC)
+      : Math.min(DEFAULT_BED_SEC, total || DEFAULT_BED_SEC);
     addToLane('audio', {
       _key: laneKey('bed', 0),
       assetKind: 'music',
       assetFile: track.filename,
       ...(label ? { label } : {}),
-      startSec: Math.min(playhead, Math.max(0, total - 0.1)),
+      startSec,
       offsetSec: 0,
-      // The client can't probe the file; the server clamps this down to the
-      // real duration when it renders.
-      durationSec: Math.max(1, Math.min(DEFAULT_BED_SEC, total || DEFAULT_BED_SEC)),
+      durationSec: Math.max(1, lengthSec),
       volume: 0.6,
       fadeInSec: 0,
       fadeOutSec: 0,
@@ -562,7 +564,8 @@ export function useTimelineProjectData(projectId) {
     // Read the ref, not the render-closure `lanes`: an inspector field's onBlur
     // updates it synchronously, before React re-renders with the new lanes.
     if (conflict !== null) return Promise.resolve(false);
-    if (!pendingLanesRef.current && !saveError) return Promise.resolve(true);
+    // A name still being saved belongs to this render too, and its save must not land after the server's answer.
+    if (!pendingLanesRef.current && !saveError) return writeTailRef.current.then(() => true);
     return saveTimeline(pendingLanesRef.current ?? lanes);
   };
 
@@ -572,6 +575,7 @@ export function useTimelineProjectData(projectId) {
     project,
     loading,
     error,
+    refresh,
     lanes,
     selection,
     selected,

@@ -139,6 +139,33 @@ describe('URL-backed media filters', () => {
   });
 });
 
+describe('a link to one item', () => {
+  const GONE = 'This item is no longer in the media library.';
+
+  it('says that the item is gone, and Dismiss takes it out of the address', async () => {
+    openTracked('/media/history?kind=image&preview=image%3Agone.png');
+    expect(await screen.findByText(GONE)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(GONE)).not.toBeInTheDocument();
+    expect(Object.fromEntries(currentLocation().searchParams)).toEqual({ kind: 'image' });
+  });
+
+  it('opens an item beyond the first page, and says nothing when the lookup failed', async () => {
+    const { unmount } = open('/media/history?preview=image%3A60.png');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Picture 60');
+    expect(screen.queryByText(GONE)).not.toBeInTheDocument();
+    unmount();
+
+    const lookup = Promise.reject(new Error('Example failure'));
+    const list = fetchPage.getMockImplementation();
+    fetchPage.mockImplementation((params) => (params.filename ? lookup : list(params)));
+    open('/media/history?preview=image%3Agone.png');
+    await screen.findByRole('button', { name: 'Picture 0' });
+    await act(async () => {});
+    expect(screen.queryByText(GONE)).not.toBeInTheDocument();
+  });
+});
+
 describe('batch image verification', () => {
   it('sends the selected provider and model to every image in the batch', async () => {
     rows = rows.slice(0, 2);
