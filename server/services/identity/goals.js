@@ -50,6 +50,14 @@ const replyText = (value, maxChars = Infinity) => (typeof value === 'string' ? v
 
 // === Pure Functions (exported for testing) ===
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Days from the user's local day `today` to the goal's target date; Infinity without a readable date. */
+function daysUntilTarget(goal, today) {
+  const days = goal.targetDate ? (Date.parse(goal.targetDate) - Date.parse(today)) / DAY_MS : Infinity;
+  return Number.isNaN(days) ? Infinity : days;
+}
+
 const WEEKS_PER_MONTH = 4.35;
 const WEEKS_PER_YEAR = 52;
 
@@ -68,14 +76,17 @@ function linkSessionsPerWeek(link, activities) {
 }
 
 /**
- * Compute time feasibility for a goal based on its linked activities.
+ * Compute time feasibility for a goal based on its linked activities, up to its target date when that comes first.
  * Returns { feasible, totalPerWeek, weeksAvailable, links } or null if no links.
  */
-export function computeGoalFeasibility(goal, timeHorizons, activities) {
+export function computeGoalFeasibility(goal, timeHorizons, activities, today) {
   if (!goal.linkedActivities?.length || !timeHorizons) return null;
 
   const horizonYears = getHorizonYears(goal.horizon, timeHorizons);
-  const weeksAvailable = Math.floor(Math.min(horizonYears, timeHorizons.yearsRemaining) * 52);
+  const weeksAvailable = Math.floor(Math.min(
+    Math.min(horizonYears, timeHorizons.yearsRemaining) * WEEKS_PER_YEAR,
+    Math.max(0, daysUntilTarget(goal, today)) / 7
+  ));
 
   let totalPerWeek = 0;
   const links = [];
@@ -95,8 +106,6 @@ export function computeGoalFeasibility(goal, timeHorizons, activities) {
   };
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** A goal without a status counts as active. */
 const isActiveGoal = goal => !goal.status || goal.status === 'active';
 
@@ -115,9 +124,7 @@ export function computeGoalUrgency(goal, timeHorizons, today) {
   // Boost urgency for goals whose horizon exceeds remaining healthy years
   const healthPressure = horizonYears > timeHorizons.healthyYearsRemaining ? 0.2 : 0;
   // A target date counts by the share of the horizon that is used up, and only ever raises the value.
-  const daysLeft = goal.targetDate ? (Date.parse(goal.targetDate) - Date.parse(today)) / DAY_MS : Infinity;
-  // An unreadable date adds nothing.
-  const datePressure = Math.max(0, 1 - Math.max(0, daysLeft) / (horizonYears * 365.25)) || 0;
+  const datePressure = Math.max(0, 1 - Math.max(0, daysUntilTarget(goal, today)) / (horizonYears * 365.25));
 
   return Math.min(1, Math.round(Math.max(rawUrgency + healthPressure, datePressure) * 100) / 100);
 }
@@ -444,7 +451,7 @@ export async function getGoalsTree(options) {
     const enrichedGoal = { ...goal };
     if (isActiveGoal(goal) && longevity.timeHorizons) {
       enrichedGoal.urgency = computeGoalUrgency(goal, longevity.timeHorizons, today);
-      enrichedGoal.feasibility = computeGoalFeasibility(goal, longevity.timeHorizons, activities);
+      enrichedGoal.feasibility = computeGoalFeasibility(goal, longevity.timeHorizons, activities, today);
     }
     enrichedGoal.velocity = computeGoalVelocity(goal);
     enrichedGoal.timeTracking = computeTimeTracking(goal);

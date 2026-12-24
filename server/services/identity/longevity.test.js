@@ -43,6 +43,7 @@ const { computeTimeHorizons } = await import('./markers.js');
 const { applyFreshTimeHorizons, readLongevity, getLongevity, deriveLongevity, isStatedLongevity } = await import('./longevity.js');
 const { createGoal, updateGoal, getGoals, getGoalsTree, computeGoalUrgency } = await import('./goals.js');
 const { saveJSON } = await import('./store.js');
+const { getActivities } = await import('../meatspace/meatspaceCalendar.js');
 
 // A stored snapshot whose horizons were computed a year before "now": at age 44
 // against an 80-year adjusted expectancy the derive stamped 36 years remaining.
@@ -271,6 +272,18 @@ describe('goal urgency ranks on the re-derived horizons', () => {
 
     expect((await updateGoal('open', { status: 'completed' })).urgency).toBeNull();
     expect((await updateGoal('open', { status: 'active' })).urgency).toBe(1);
+  });
+
+  it('counts the Activity Budget up to a target date that comes before the end of the horizon (#26787)', async () => {
+    getActivities.mockResolvedValueOnce([{ name: 'Example walk', cadence: 'week', frequency: 3 }]);
+    const inDays = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    const dates = { near: inDays(30), overdue: inDays(-30), far: inDays(9000), none: null, unreadable: 'soon' };
+    h.goalsData.goals = Object.entries(dates).map(([id, targetDate]) => (
+      normalizedGoal({ id, targetDate, horizon: '5-year', linkedActivities: [{ activityName: 'Example walk' }] })
+    ));
+    const { flat } = await getGoalsTree();
+    expect(Object.fromEntries(flat.map(({ id, feasibility }) => [id, [feasibility.weeksAvailable, feasibility.links[0].totalOverHorizon]])))
+      .toEqual({ near: [4, 12], overdue: [0, 0], far: [260, 780], none: [260, 780], unreadable: [260, 780] });
   });
 
   it('getGoals refreshes the record\'s own timeHorizons copy too', async () => {

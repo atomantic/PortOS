@@ -214,7 +214,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
                   </div>
                 ))}
                 <div className="text-gray-500">
-                  {formatCount(goal.feasibility.weeksAvailable)} weeks available
+                  {plural(goal.feasibility.weeksAvailable, 'week')} available
                 </div>
               </div>
             </div>
