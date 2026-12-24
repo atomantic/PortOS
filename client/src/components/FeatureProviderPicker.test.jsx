@@ -23,7 +23,7 @@ describe('FeatureProviderPicker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.getByText(/No enabled Claude Code or Codex CLI providers/)).toBeInTheDocument());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'AI Providers' })).toHaveAttribute('href', '/ai/presets');
+    expect(screen.getByRole('link', { name: 'Models → Providers' })).toHaveAttribute('href', '/ai/presets');
   });
 
   it('preserves a saved model that is no longer listed by the provider', async () => {

@@ -12,6 +12,7 @@ import {
   withOllamaContextEnv
 } from './ollamaContext.js'
 import { readFileSync } from 'node:fs'
+import { isAgentLifecycleLine } from './agent/agentOutputMarkers.js'
 
 // Read, not `import … with { type: 'json' }` — the repo avoids JSON import
 // attributes (see promptSystemStages.js).
@@ -125,6 +126,8 @@ describe('overflow descriptions', () => {
     expect(text).toContain('qwen3.8:27b')
     expect(text).toContain('32K')
     expect(text).toContain('num_ctx')
+    expect(text).toContain('Models → Providers')
+    expect(text).not.toContain('AI Providers')
   })
 
   it('degrades to "unknown" instead of NaN when the counts did not parse', () => {
@@ -138,6 +141,14 @@ describe('overflow descriptions', () => {
     expect(text).toContain('Claude Ollama TUI')
     expect(text).toContain('32K')
     expect(text).toContain(`${OLLAMA_AGENT_MIN_CONTEXT / 1024}K`)
+    expect(text).not.toContain('AI Providers')
+    // The warning lands in the agent's output buffer, so the PR-body reader must strip it.
+    expect(isAgentLifecycleLine(text)).toBe(true);
+  })
+
+  it('still strips the warning an older PortOS wrote with the page name as plain text', () => {
+    const older = '⚠️ This provider is running on an Ollama window of 32K tokens — below the 64K an agent harness usually needs. Set "Local num_ctx" in AI Providers to reload Ollama at a larger window (VRAM permitting), or the run will fail partway through.';
+    expect(isAgentLifecycleLine(older)).toBe(true);
   })
 })
 

@@ -36,7 +36,7 @@ vi.mock('../hooks/useSocketResource', () => ({
       },
       capabilities: [
         { id: 'network', label: 'Tailscale & HTTPS', settingsPath: '/instances', status: 'warn', summary: 'Enable MagicDNS', setupRequired: true, setupComplete: false },
-        { id: 'providers', label: 'AI Providers', settingsPath: '/ai', status: 'error', summary: '1 enabled · 0 ready · 1 needs setup', setupRequired: true, setupComplete: false },
+        { id: 'providers', label: 'Providers', settingsPath: '/ai', status: 'error', summary: '1 enabled · 0 ready · 1 needs setup', setupRequired: true, setupComplete: false },
         { id: 'calendar', label: 'Calendar', settingsPath: '/calendar/config', status: 'unconfigured', summary: 'No accounts', setupRequired: false, setupComplete: false },
       ],
     },
@@ -97,7 +97,7 @@ describe('CapabilityMap with setup complete', () => {
     summary: { ok: 2, warn: 1, error: 1, unconfigured: 1, total: 5, overall: 'error' },
     optionalSummary: { ok: 1, warn: 1, error: 1, unconfigured: 1, total: 4, overall: 'error' },
     capabilities: [
-      { id: 'providers', label: 'AI Providers', settingsPath: '/ai', status: 'ok', summary: 'ready', setupRequired: true },
+      { id: 'providers', label: 'Providers', settingsPath: '/ai', status: 'ok', summary: 'ready', setupRequired: true },
       { id: 'drive', label: 'Drive', settingsPath: '/drive', status: 'ok', summary: 'fine' },
       { id: 'calendar', label: 'Calendar', settingsPath: '/calendar', status: 'unconfigured', summary: 'No accounts' },
       { id: 'messages', label: 'Messages', settingsPath: '/messages', status: 'warn', summary: 'degraded' },

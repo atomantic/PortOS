@@ -67,7 +67,7 @@ export const LIFECYCLE_LINES = Object.freeze({
   startFailed: lifecycleLine`❌ Failed to start ${'provider'} TUI: ${'message'}`,
   ollamaContextApplied: lifecycleLine`🪟 Reloaded Ollama at a ${'contextLength'}-token context window`,
   // Ollama context warnings (lib/ollamaContext.js, services/ollamaAgentContext.js)
-  ollamaContextTooSmall: lifecycleLine`⚠️ ${'who'} is running on an Ollama window of ${'runtime'} — below the ${'minimum'} an agent harness usually needs. Set "Local num_ctx" in AI Providers to reload Ollama at a larger window (VRAM permitting), or the run will fail partway through.`,
+  ollamaContextTooSmall: lifecycleLine`⚠️ ${'who'} is running on an Ollama window of ${'runtime'} — below the ${'minimum'} an agent harness usually needs. Set "Local num_ctx" in ${'page'} to reload Ollama at a larger window (VRAM permitting), or the run will fail partway through.`,
   ollamaReloadFailed: lifecycleLine`⚠️ Could not reload Ollama at a ${'contextLength'}-token window (${'error'}) — ${'who'} continues on the current window.`,
   // Prompt delivery (services/agentTuiSpawning/promptDelivery.js)
   promptPasted: lifecycleLine`📟 Prompt pasted into TUI session ${'session'} (${'reason'})${'attemptSuffix'}`,

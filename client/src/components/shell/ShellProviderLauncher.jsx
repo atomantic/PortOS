@@ -11,6 +11,7 @@ import { isLaunchableTuiProvider } from '../../lib/providers/providerTypes';
 import ListLoadError from '../ui/ListLoadError';
 import ExecutionOptionsSelect from '../providers/ExecutionOptionsSelect.jsx';
 import { saveExecutionOptionSelection } from '../../services/apiProviders.js';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 
 const PANEL_WIDTH = 384;
 
@@ -195,7 +196,7 @@ export default function ShellProviderLauncher({ providers, onLaunch, onOpen, loa
                       may be fixing it in another tab — but flagged, so a shell
                       that instantly prints `command not found` isn't a surprise. */}
                   {provider.prerequisitesMet === false && (
-                    <span className="flex items-center gap-1 text-[10px] text-port-warning shrink-0" title="Needs setup — see AI Providers">
+                    <span className="flex items-center gap-1 text-[10px] text-port-warning shrink-0" title={`Needs setup — see ${PROVIDERS_PAGE_BREADCRUMB}`}>
                       <AlertTriangle size={10} aria-hidden="true" />
                       setup
                     </span>
@@ -237,7 +238,7 @@ export default function ShellProviderLauncher({ providers, onLaunch, onOpen, loa
               {loading
                 ? 'Loading providers…'
                 : launchable.length === 0
-                  ? 'No enabled TUI providers. Enable one on the AI Providers page.'
+                  ? `No enabled TUI providers. Enable one in ${PROVIDERS_PAGE_BREADCRUMB}.`
                   : 'No providers match that filter.'}
             </div>
           )}

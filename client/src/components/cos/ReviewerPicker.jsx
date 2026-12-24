@@ -263,14 +263,14 @@ export default function ReviewerPicker({
     if (isProviderReviewer(token)) {
       const provider = providerRecords.find(record => `provider:${record.id}` === token);
       if (modelOptions?.loaded && modelOptions?.providersLoaded !== false && !provider) return { label: 'missing', title: 'This reviewer provider is no longer configured on this machine.' };
-      if (provider?.enabled === false) return { label: 'disabled', title: 'Enable this provider in AI Providers before running its review.' };
+      if (provider?.enabled === false) return { label: 'disabled', title: `Enable this provider in ${PROVIDERS_PAGE_BREADCRUMB} before running its review.` };
       // Last, so a missing or switched-off provider keeps its more specific
       // word: this one is about a provider that IS configured and enabled and
       // still could never answer a review.
       if (providerReviewUnsupported?.[token]) {
         return {
           label: "can't review",
-          title: `${labelFor(token)} has no command configured, so it cannot run a review. Set its command or switch it to API mode in AI Providers.`
+          title: `${labelFor(token)} has no command configured, so it cannot run a review. Set its command or switch it to API mode in ${PROVIDERS_PAGE_BREADCRUMB}.`
         };
       }
       return null;

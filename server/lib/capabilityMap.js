@@ -15,7 +15,10 @@
 //   'error'        — configured but broken (red)
 //   'unconfigured' — not set up yet (gray) — the setup-checklist signal
 
+import { getNavPageForPath, PROVIDERS_PAGE_PATH } from './navManifest.js';
 import { localRuntimeForProvider } from './localProviderRuntime.js';
+
+const PROVIDERS_ROW_LABEL = getNavPageForPath(PROVIDERS_PAGE_PATH)?.label ?? 'Providers';
 
 export const CAPABILITY_STATUS = Object.freeze({
   OK: 'ok',
@@ -55,7 +58,7 @@ export function providersRow(
 ) {
   const enabled = (Array.isArray(providers) ? providers : []).filter((p) => p && p.enabled !== false);
   if (enabled.length === 0) {
-    return row('providers', 'AI Providers', '/ai', {
+    return row('providers', PROVIDERS_ROW_LABEL, '/ai', {
       status: UNCONFIGURED,
       configured: false,
       summary: 'No AI providers configured',
@@ -124,7 +127,7 @@ export function providersRow(
   if (blocked > 0) parts.push(`${blocked} need setup`);
   if (unknown > 0) parts.push(`${unknown} still checking`);
   if (standby > 0) parts.push(`${standby} standby`);
-  return row('providers', 'AI Providers', '/ai', {
+  return row('providers', PROVIDERS_ROW_LABEL, '/ai', {
     status,
     configured: true,
     summary: parts.join(' · '),

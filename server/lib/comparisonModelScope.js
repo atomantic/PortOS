@@ -9,7 +9,7 @@
  * The reference catalog can cover models PortOS cannot dispatch (retired
  * generations, research checkpoints, and models behind unsupported harnesses).
  * Shipped reference rows are scoped to models the user can actually select in
- * Settings > AI Providers > Models.
+ * Models → Providers.
  *
  * Provider model ids are written for the harness that runs them, so aliases
  * used in model metadata and price references have to be reconciled:
