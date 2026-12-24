@@ -79,19 +79,22 @@ export function __resetClaimedOccurrences() {
   claimedOccurrences.clear();
 }
 
-/** Delivery requires an explicit scheduled reminder and a durable server claim. */
-export function useEngagementReminderToast() {
+/**
+ * Delivery requires an explicit scheduled reminder, one of the bell's `notifications`, and a durable server claim.
+ * A claim is good for one toast, so its answer shows the toast also after the page rendered again.
+ */
+export function useEngagementReminderToast(notifications) {
   const { data, error } = useActionQueue();
   useEffect(() => {
-    let active = true;
     if (!error && document.visibilityState !== 'hidden') {
       for (const action of data?.items || []) {
-        if (action.id !== 'product:daily-post') continue;
+        if (action.id !== 'product:daily-post' || !notifications.some(({ type, metadata }) => (
+          type === 'daily_post_reminder' && metadata?.occurrence === action.occurrence))) continue;
         const key = `${action.id}:${action.occurrence}`;
         if (claimedOccurrences.has(key)) continue;
         claimedOccurrences.add(key);
         claimReviewQueueDelivery(action.id, { silent: true }).then((result) => {
-          if (!active || !result.claimed) return;
+          if (!result.claimed) return;
           toast((t) => <ReminderToast t={t} action={action} />, {
             id: `engagement-reminder-${action.id}:${action.occurrence}:${result.generation}`,
             duration: 12000, icon: null, label: action.title,
@@ -101,6 +104,5 @@ export function useEngagementReminderToast() {
         });
       }
     }
-    return () => { active = false; };
-  }, [data, error]);
+  }, [data, error, notifications]);
 }
