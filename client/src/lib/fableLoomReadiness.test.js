@@ -134,18 +134,30 @@ describe('FableLoom story-first readiness', () => {
         storyArc: 'The way opens.',
         plotPoints: [{ id: 'plot-1', title: 'Challenge — The gate', description: 'A costly choice.', episodeId: 'ep-1' }],
       },
+      productionStatus: { editorialApprovedAt: '2026-08-30T12:00:00.000Z' },
       episodes: [episode],
     };
 
     const workflow = fableLoomProductionWorkflow(loom, episode, {
       structural: { stats: { errorCount: 0 }, productionReadiness: { ready: true } },
-      editorialRun: { status: 'completed' },
       continuityReview: { passed: true, summary: { errors: 0, warnings: 0 } },
     });
 
     expect(workflow.currentStep).toBe(12);
     expect(workflow.stages.slice(0, 11).every((stage) => stage.status === 'complete')).toBe(true);
     expect(workflow.stages[11]).toMatchObject({ id: 'delivery', status: 'current' });
+  });
+
+  // Catches a run that reviewed only the plan, or a text that changed since, ticking off the review.
+  it('takes the editorial review as done from its saved approval only', () => {
+    const editorialDone = (nodes, editorialApprovedAt) => fableLoomProductionWorkflow(
+      { episodes: [{ id: 'ep-1', nodes }], productionStatus: { editorialApprovedAt } }, null,
+      { editorialRun: { status: 'completed' } },
+    ).stages.find(({ id }) => id === 'editorial').complete;
+    const scenes = [{ id: 'scene-1', isEnding: true, transitions: [] }];
+    expect(editorialDone([], null)).toBe(false);
+    expect(editorialDone(scenes, null)).toBe(false);
+    expect(editorialDone(scenes, '2026-08-30T12:00:00.000Z')).toBe(true);
   });
 
   it('keeps motion open while any episode has a scene that is not ready for live voice', () => {
