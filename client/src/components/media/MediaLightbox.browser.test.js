@@ -91,7 +91,7 @@ describe.skipIf(!chrome)('MediaLightbox native video keyboard controls', () => {
       await expectInk(dialog.locator('dt', { hasText: /^Seed$/ }), 'text-muted');
       await expectInk(dialog.locator('dd', { hasText: /^123$/ }), 'text', null, 0.85);
       await expectInk(dialog.getByText('Quality & Anatomy Verification', { exact: true }), 'text', null, 0.85);
-      await expectInk(dialog.getByLabel('Verification profile'), 'text', null, 0.85);
+      await expectInk(dialog.getByLabel('Verification profile'), 'text');
       await expectInk(dialog.getByRole('link', { name: 'Download' }), 'text');
       await dialog.getByRole('button', { name: 'Edit', exact: true }).click();
       const form = dialog.locator('form').filter({ has: page.getByLabel('What should change?') });
