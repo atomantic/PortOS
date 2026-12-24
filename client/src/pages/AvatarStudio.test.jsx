@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import { FAKE_LIVE_SESSION, installFakeVivixLive, removeFakeVivixLive } from '../test/fakeVivixLive.js';
 
-const api = vi.hoisted(() => ({ start: vi.fn(), close: vi.fn(), save: vi.fn() }));
+const api = vi.hoisted(() => ({ start: vi.fn(), close: vi.fn(), save: vi.fn(), listVoices: vi.fn() }));
 vi.mock('../services/apiVivixLive.js', () => ({
   VIVIX_LIVE_PLAYER_URL: '/api/video-gen/vivix-live/player.js', prepareVivixLivePlayer: vi.fn(), uploadVivixLiveAudio: vi.fn(),
-  listVivixLiveVoices: async () => ({ voices: [{ id: 'voice-1', name: 'Example voice' }] }),
+  listVivixLiveVoices: api.listVoices,
   startVivixLiveSession: api.start, closeVivixLiveSession: api.close, saveVivixLiveRecording: api.save,
 }));
 vi.mock('../hooks/useVivixCatalog.js', () => ({ useVivixCatalog: () => ({ catalog: null }) }));
@@ -36,6 +36,7 @@ async function openLiveSession() {
 
 beforeEach(() => {
   fake = installFakeVivixLive();
+  api.listVoices.mockReset().mockResolvedValue({ voices: [{ id: 'voice-1', name: 'Example voice' }] });
   api.start.mockReset().mockResolvedValue(FAKE_LIVE_SESSION);
   api.close.mockReset().mockResolvedValue({ status: 'closed' });
   api.save.mockReset().mockResolvedValue({ id: 'take-1' });
@@ -83,5 +84,30 @@ describe('AvatarStudio unsaved take', () => {
     expect(await screen.findByText('Another page')).toBeInTheDocument();
     expect(api.close).toHaveBeenCalledExactlyOnceWith('sess_1', { silent: true });
     expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it('recovers from a voice-list load failure via ListLoadError Retry without losing form inputs', async () => {
+    api.listVoices
+      .mockRejectedValueOnce(new Error('Voice service offline'))
+      .mockResolvedValueOnce({ voices: [{ id: 'voice-1', name: 'Example voice' }] });
+
+    router = createMemoryRouter([{ path: '/studio', element: <AvatarStudio /> }], { initialEntries: ['/studio'] });
+    render(<RouterProvider router={router} />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load voices — Voice service offline');
+
+    await click('Choose portrait');
+    await click('Pick portrait.png');
+    fireEvent.change(screen.getByLabelText('Persona'), { target: { value: 'A calm narrator.' } });
+    expect(screen.getByRole('button', { name: 'Start live session' })).toBeDisabled();
+
+    await click('Retry');
+    expect(await screen.findByRole('option', { name: 'Example voice' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('portrait.png')).toBeInTheDocument();
+    expect(screen.getByLabelText('Persona')).toHaveValue('A calm narrator.');
+    expect(screen.getByRole('button', { name: 'Start live session' })).toBeEnabled();
+    expect(api.listVoices).toHaveBeenCalledTimes(2);
   });
 });
