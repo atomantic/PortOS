@@ -102,6 +102,21 @@ beforeEach(() => {
 });
 
 describe('GoalDetailPanel accessibility', () => {
+  it('shows what a check-in from the phone app holds, and claims no status for it', async () => {
+    const phone = { blockers: [], commitments: [], note: '' };
+    await renderPanel({ ...baseGoal, checkIns: [
+      { ...phone, id: 'p-1', date: '2026-05-02', progressPct: 35, note: 'Practised twice', blockers: ['Travel'], commitments: ['Book a teacher'] },
+      { ...phone, id: 'p-2', date: '2026-06-02', progressPct: 0, alignmentRating: 7, promptAnswered: 'Is this still the right goal?', note: 'Yes' },
+    ] });
+    const toggle = screen.getByRole('button', { name: 'Check-ins (2)' });
+    fireEvent.click(toggle);
+    for (const text of ['Progress: 35%', 'Practised twice', 'Travel', 'Book a teacher', 'Alignment: 7/10', 'Is this still the right goal?', 'Yes']) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+    expect(screen.queryByText('Behind')).toBeNull();
+    expect(screen.queryByText(/undefined/)).toBeNull();
+  });
+
   it('exposes disclosure states and the latest check-in status while collapsed', async () => {
     await renderPanel({
       ...baseGoal,
