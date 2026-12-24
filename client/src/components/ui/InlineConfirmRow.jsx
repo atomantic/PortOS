@@ -1,6 +1,7 @@
 // Asks a confirmation question in place with question, confirmText, and confirm and cancel callbacks.
 
 import { useId, useLayoutEffect, useRef } from 'react';
+import { questionTakesFocus } from '../../lib/keyboardControl.js';
 
 // Inline "question + confirm + cancel" row for destructive actions — the
 // inline-confirmation pattern PortOS prefers over a two-click-arm button or a
@@ -75,14 +76,10 @@ export default function InlineConfirmRow({
     };
   }, [returnFocusRef]);
 
-  // `autoFocus` moves focus to the row itself (not to the destructive button —
-  // a stray Enter must not delete anything). Callers that reveal this row from
-  // another control (a "…" menu item, a toolbar button) should set it so
-  // keyboard/screen-reader users land on, and hear, the question instead of
-  // being left on a trigger whose menu just vanished. Pair it with an
-  // `aria-label` naming the record so the focus move announces something.
+  // Opened from the keyboard, the row itself takes focus, so a screen reader says the question. Not the
+  // destructive button: a held Enter must not delete anything. `autoFocus` does so after a mouse press too.
   useLayoutEffect(() => {
-    if (autoFocus) rowRef.current?.focus();
+    if (autoFocus || questionTakesFocus()) rowRef.current?.focus();
   }, [autoFocus]);
 
   return (
@@ -96,7 +93,7 @@ export default function InlineConfirmRow({
         event.preventDefault();
         onCancel();
       } : undefined}
-      tabIndex={autoFocus ? -1 : undefined}
+      tabIndex={-1}
       className={`flex flex-col items-stretch gap-2 ${stacked ? '' : 'sm:flex-row sm:items-center'} ${v.frame} ${t.wrapper} focus:outline-hidden focus:ring-2 focus:ring-port-accent ${className}`.trim()}
       {...rest}
     >

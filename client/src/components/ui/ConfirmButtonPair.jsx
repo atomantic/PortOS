@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Loader2 } from '../icons';
+import { questionTakesFocus } from '../../lib/keyboardControl.js';
 
 // Compact inline "confirm / cancel" button pair for destructive actions that
 // live in a dense action area (a card's button row, a list-row's trailing
@@ -61,12 +62,14 @@ export default function ConfirmButtonPair({
 }) {
   const groupRef = useRef(null);
   const restoreRef = useRef(null);
+  const openerRef = useRef(null);
 
   useLayoutEffect(() => {
     const group = groupRef.current;
     const doc = group.ownerDocument;
+    if (!group.contains(doc.activeElement) && doc.activeElement !== doc.body) openerRef.current = doc.activeElement;
     // A held Enter can activate a newly focused button. Focus the question's group instead.
-    if (autoFocus || doc.activeElement === doc.body) group.focus();
+    if (autoFocus || doc.activeElement === doc.body || questionTakesFocus()) group.focus();
 
     return () => {
       const parent = group.parentElement;
@@ -90,6 +93,7 @@ export default function ConfirmButtonPair({
     const { group, doc, parent, position } = restore;
     if (group.isConnected || !parent.isConnected || doc.activeElement !== doc.body) return;
     returnFocusRef?.current?.focus();
+    if (doc.activeElement === doc.body && openerRef.current?.isConnected) openerRef.current.focus();
     if (doc.activeElement === doc.body && !focusFirstControl(parent.children[position])) {
       focusFirstControl(parent);
     }

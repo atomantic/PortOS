@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { Trash2 } from '../icons';
 
 import ConfirmButtonPair from './ConfirmButtonPair';
+import useBusyControlFocus from '../../hooks/useBusyControlFocus.js';
+import { pressControl } from '../../test/pressControl.js';
 
 describe('ConfirmButtonPair', () => {
   it('renders default Delete/Cancel buttons with the error tone and no prompt', () => {
@@ -66,6 +68,48 @@ describe('ConfirmButtonPair', () => {
     await user.tab();
     await user.keyboard('{Enter}');
     expect(screen.getByRole('button', { name: 'Delete note' })).toHaveFocus();
+  });
+
+  describe('beside a trigger that stays', () => {
+    function Actions({ onConfirm }) {
+      // `App` mounts this for every page.
+      useBusyControlFocus();
+      const [armed, setArmed] = useState(false);
+      return (
+        <>
+          <div><button type="button">Other action</button>{armed && <ConfirmButtonPair onConfirm={onConfirm} onCancel={() => setArmed(false)} />}</div>
+          <button type="button" onClick={() => setArmed(true)}>Delete note</button>
+          <input aria-label="Title" onKeyDown={(event) => { if (event.key === 'Enter') setArmed(true); }} />
+        </>
+      );
+    }
+    const trigger = () => screen.getByRole('button', { name: 'Delete note' });
+    const question = () => screen.getByRole('group', { name: 'Delete?' });
+
+    it('takes focus from the keyboard, also while Enter is held, and Cancel gives it back', async () => {
+      const onConfirm = vi.fn();
+      const user = userEvent.setup();
+      render(<Actions onConfirm={onConfirm} />);
+      await pressControl(user, trigger(), '{Enter>5/}');
+      expect(question()).toHaveFocus();
+      expect(onConfirm).not.toHaveBeenCalled();
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus();
+      await user.keyboard('{Escape}');
+      expect(trigger()).toHaveFocus();
+    });
+
+    it('leaves focus where it is after a mouse press and in a text field', async () => {
+      const user = userEvent.setup();
+      render(<Actions />);
+      await user.click(trigger());
+      expect(question()).toBeInTheDocument();
+      expect(trigger()).toHaveFocus();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await user.type(screen.getByLabelText('Title'), 'a{Enter}');
+      expect(question()).toBeInTheDocument();
+      expect(screen.getByLabelText('Title')).toHaveFocus();
+    });
   });
 
   it('fires onConfirm and onCancel for the respective buttons', () => {

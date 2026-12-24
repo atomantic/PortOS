@@ -23,6 +23,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import CatalogImageAction from './CatalogImageAction';
 import CardCover, { useCardCover } from './CardCover';
 import OwnershipNote from './OwnershipNote';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { payloadSnippet } from '../../lib/catalogTypes';
 import { ingredientPath, libraryForType, usageSummary } from '../../lib/creativeLibraries';
 
@@ -48,6 +49,7 @@ export default function CatalogCard({
   onConfirmDelete,
 }) {
   const name = it.name || '(untitled)';
+  const deleteRef = useSwapFocus(armed);
   // Back on the record returns to this card in its filtered list, also from a record that opens in Casting.
   const { pathname, search } = useLocation();
   const list = new URLSearchParams(search);
@@ -149,6 +151,7 @@ export default function CatalogCard({
           above once armed, so the card never shows two delete affordances. */}
       {!armed && (
         <button
+          ref={deleteRef}
           type="button"
           onClick={() => onArm(it.id)}
           className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute top-1.5 right-1.5 flex items-center justify-center p-2 rounded hover:text-port-error opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity ${
