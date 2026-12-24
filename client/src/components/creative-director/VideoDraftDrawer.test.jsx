@@ -58,6 +58,19 @@ it('says that the picked backend does not render the picked shape', async () => 
   expect(screen.queryByText(/takes no negative prompt|video only/)).not.toBeInTheDocument();
 });
 
+it('shows Quality for the local backend only, and keeps it through a hosted one', async () => {
+  const user = userEvent.setup();
+  updateCreativeDirectorProject.mockResolvedValue({ id: 'quality-draft' });
+  render(<MemoryRouter initialEntries={['/?videoDraftTab=production']}><VideoDraftDrawer open project={{ id: 'quality-draft', name: 'Example', workspace: 'video', quality: 'high' }} onClose={vi.fn()} onSaved={vi.fn()} /></MemoryRouter>);
+  expect(screen.getByLabelText('Quality')).toHaveValue('high');
+  await user.selectOptions(screen.getByLabelText('Media backend'), 'grok');
+  expect(screen.queryByLabelText('Quality')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Save draft' }));
+  await waitFor(() => expect(updateCreativeDirectorProject).toHaveBeenLastCalledWith('quality-draft', expect.objectContaining({ quality: 'high' }), { silent: true }));
+  await user.selectOptions(screen.getByLabelText('Media backend'), 'local');
+  expect(screen.getByLabelText('Quality')).toHaveValue('high');
+});
+
 it('defaults a new Video draft to native clip audio', async () => {
   render(<MemoryRouter initialEntries={['/?videoDraftTab=production']}><VideoDraftDrawer open onClose={vi.fn()} onSaved={vi.fn()} /></MemoryRouter>);
   expect(await screen.findByLabelText('Audio contract')).toHaveValue('native');
