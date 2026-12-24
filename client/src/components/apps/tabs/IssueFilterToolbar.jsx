@@ -133,6 +133,8 @@ export function useIssueFilters(appId, data) {
   }, [haystacks, query, labelFilter, unassignedOnly, filedBy]);
 
   const total = data?.issues?.length ?? 0;
+  // The server read a full page, so there may or may not be more.
+  const capped = data?.enumeration?.capped === true;
   // Only labels actually on this tracker count as "filtering something" — the
   // seeded defaults must not claim to hide anything in a repo that never uses
   // them. Include mode is always a filter, even with an empty keep-set.
@@ -169,12 +171,13 @@ export function useIssueFilters(appId, data) {
   return {
     query, setQuery, unassignedOnly, setUnassignedOnly, filedBy, setFiledBy,
     labelFacets, authorOptions, issues, total, hidingByLabel, canHideAll, toggleLabel,
-    hideAllLabels, showAllLabels, labelChipHidden, resetFilters, atDefaults
+    hideAllLabels, showAllLabels, labelChipHidden, resetFilters, atDefaults, capped
   };
 }
 
 export default function IssueFilterToolbar({ filters, forgeLabel, fullName, load, loading, refreshDisabled }) {
-  const { query, setQuery, unassignedOnly, setUnassignedOnly, filedBy, setFiledBy, authorOptions, issues, total } = filters;
+  const { query, setQuery, unassignedOnly, setUnassignedOnly, filedBy, setFiledBy, authorOptions, issues, total, capped } = filters;
+  const loaded = capped ? `${total}+` : total;
   const searchId = useId();
   const filedById = useId();
 
@@ -186,7 +189,7 @@ export default function IssueFilterToolbar({ filters, forgeLabel, fullName, load
       </h2>
       {total > 0 && (
         <span className="text-xs text-gray-500">
-          {issues.length === total ? `${total} open` : `${issues.length} of ${total} open`}
+          {issues.length === total ? `${loaded} open` : `${issues.length} of ${loaded} open`}
         </span>
       )}
       <button
@@ -289,20 +292,21 @@ export function IssueLabelFilters({ filters }) {
 }
 
 export function IssueFilterEmptyState({ filters }) {
-  const { query, unassignedOnly, filedBy, hidingByLabel, resetFilters, showAllLabels, atDefaults } = filters;
+  const { query, unassignedOnly, filedBy, hidingByLabel, resetFilters, showAllLabels, atDefaults, total, capped } = filters;
+  const scope = capped ? ` among the ${total} loaded` : '';
 
   return (
     <div className="px-3 py-2 text-sm text-gray-500 bg-port-card border border-port-border rounded-lg flex flex-wrap items-center gap-3">
       <span>
         {query.trim()
-          ? <>No open issues match &ldquo;{query}&rdquo;{hidingByLabel ? ' with the current label filters' : ''}.</>
+          ? <>No open issues match &ldquo;{query}&rdquo;{hidingByLabel ? ' with the current label filters' : ''}{scope}.</>
           : unassignedOnly && filedBy
-            ? <>No unassigned open issues filed by {filedBy}{hidingByLabel ? ' match the current label filters' : ''}.</>
+            ? <>No unassigned open issues filed by {filedBy}{hidingByLabel ? ' match the current label filters' : ''}{scope}.</>
             : unassignedOnly
-              ? <>No unassigned open issues{hidingByLabel ? ' match the current label filters' : ''}.</>
+              ? <>No unassigned open issues{hidingByLabel ? ' match the current label filters' : ''}{scope}.</>
               : filedBy
-                ? <>No open issues filed by {filedBy}{hidingByLabel ? ' match the current label filters' : ''}.</>
-                : 'No open issues match the current label filters.'}
+                ? <>No open issues filed by {filedBy}{hidingByLabel ? ' match the current label filters' : ''}{scope}.</>
+                : <>No open issues match the current label filters{scope}.</>}
       </span>
       <button
         type="button"

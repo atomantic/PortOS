@@ -151,6 +151,20 @@ describe('IssuesTab', () => {
     expect(screen.getByText('Waiting on another')).toBeInTheDocument();
   });
 
+  it.each([
+    [true, '1+ open', ' among the 1 loaded'],
+    [false, '1 open', ''],
+    [undefined, '1 open', ''],
+  ])('says the list is cut only when capped is %s', async (capped, count, scope) => {
+    getAppIssues.mockResolvedValue({ ...okPayload([ISSUE]), ...(capped === undefined ? {} : { enumeration: { capped } }) });
+    await renderTab();
+
+    expect(screen.getByText(count)).toBeInTheDocument();
+    expect(screen.queryByText(/Search and labels cover only these/) !== null).toBe(capped === true);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter issues' }), { target: { value: 'nothing' } });
+    expect(screen.getByText(/No open issues match/).textContent).toBe(`No open issues match \u201cnothing\u201d${scope}.`);
+  });
+
   it('auto-queries open issues on mount and renders title, labels, and assignees', async () => {
     await renderTab();
 
