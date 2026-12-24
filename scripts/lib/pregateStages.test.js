@@ -6,7 +6,7 @@ import { getAlwaysRunTests } from './ciPlanRules.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import {
   hygieneAffected, planPregateStages, resolvePlanStages, describeBrowserSelection, describeStageCommand, suiteSelected,
-  uncoveredSuites, workflowLintSelected, shellLintSelected, UNCOVERED_SUITES, SHARED_SLOT_GUARD_RUNNERS,
+  uncoveredSuites, workflowLintSelected, shellLintSelected, pythonLintSelected, UNCOVERED_SUITES, SHARED_SLOT_GUARD_RUNNERS,
 } from './pregateStages.js';
 import { downgradeFullPlan } from './pregateFocusedPlan.js';
 import { stageSpawnEnv } from './pregateProcessGroup.js';
@@ -184,7 +184,7 @@ describe('resolvePlanStages', () => {
       : [`${scope} tests`];
     expect(stages.map(stage => stage.name)).toEqual([
       'hidden-content scan', 'repository hygiene', 'server structural guards', 'client structural guards',
-      'client/server lint', 'workflow lint (actionlint)', 'shell lint (shellcheck)', ...unit('server'), ...unit('client'), 'client build',
+      'client/server lint', 'workflow lint (actionlint)', 'shell lint (shellcheck)', 'python lint (ruff)', ...unit('server'), ...unit('client'), 'client build',
       'boot smoke', 'browser suites', 'DB provision (portos_test)', 'DB suite (portos_test)',
     ]);
     for (const scope of ['server', 'client']) {
@@ -211,7 +211,7 @@ describe('UNCOVERED_SUITES', () => {
         expect(Array.isArray(plan.browserFiles)).toBe(true);
         return;
       }
-      // actionlint and shellcheck are tool probes over the lint selection, not plan flags.
+      // actionlint, shellcheck and ruff are tool probes over the lint selection, not plan flags.
       if (key === 'actionlint') {
         expect(typeof workflowLintSelected(plan)).toBe('boolean');
         return;
@@ -220,11 +220,15 @@ describe('UNCOVERED_SUITES', () => {
         expect(typeof shellLintSelected(plan)).toBe('boolean');
         return;
       }
+      if (key === 'ruff') {
+        expect(typeof pythonLintSelected(plan)).toBe('boolean');
+        return;
+      }
       expect(plan, `plan has no '${key}' field`).toHaveProperty(key);
       expect(typeof plan[key]).toBe('boolean');
     });
     const normalized = { ...plan, browser: { files: plan.browserFiles } };
-    expect(Object.keys(UNCOVERED_SUITES).filter((key) => key !== 'actionlint' && key !== 'shellcheck').every((key) => suiteSelected(normalized, key))).toBe(true);
+    expect(Object.keys(UNCOVERED_SUITES).filter((key) => key !== 'actionlint' && key !== 'shellcheck' && key !== 'ruff').every((key) => suiteSelected(normalized, key))).toBe(true);
   });
 
   /** A bare `npx vitest` can fetch an unpinned release when node_modules is missing; every emitted one must fail closed. */
@@ -331,7 +335,7 @@ describe('resource suite stages', () => {
   it('orders every selected stage the way CI depends on them, DB suite last', () => {
     const stages = resolvePlanStages(fullPlan, { baseSha: 'base', databaseEnv });
     expect(stages.map((stage) => stage.name)).toEqual([
-      'hidden-content scan', 'repository hygiene', 'client/server lint', 'workflow lint (actionlint)', 'shell lint (shellcheck)', 'server tests', 'client tests',
+      'hidden-content scan', 'repository hygiene', 'client/server lint', 'workflow lint (actionlint)', 'shell lint (shellcheck)', 'python lint (ruff)', 'server tests', 'client tests',
       'client build', 'boot smoke', 'browser suites',
       'DB provision (portos_test)', 'DB suite (portos_test)',
     ]);
@@ -341,6 +345,7 @@ describe('resource suite stages', () => {
       'node scripts/run-ci-lint.js',
       'node scripts/run-actionlint.js',
       'node scripts/run-shellcheck.js',
+      'node scripts/run-ruff.js',
       'node scripts/run-ci-tests.js server',
       'node scripts/run-ci-tests.js client',
       'npm run build --prefix client',
@@ -379,8 +384,8 @@ describe('resource suite stages', () => {
     expect(names({ browser: true })).not.toContain('browser');
     expect(names({ build: true })).not.toContain('build');
     expect(names({ smoke: true })).not.toContain('smoke');
-    expect(names({ db: true, browser: true, build: true, smoke: true })).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'shellcheck', 'server', 'client']);
-    expect(names({})).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'shellcheck', 'server', 'client', 'build', 'smoke', 'browser', 'db', 'db']);
+    expect(names({ db: true, browser: true, build: true, smoke: true })).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'shellcheck', 'ruff', 'server', 'client']);
+    expect(names({})).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'shellcheck', 'ruff', 'server', 'client', 'build', 'smoke', 'browser', 'db', 'db']);
   });
 
   it('runs the real native macOS probe and suite locally only on a selected Mac', () => {
@@ -514,6 +519,8 @@ describe('shell lint (shellcheck) stage', () => {
 
   it('selects the stage only when the plan lints an eligible shell script', () => {
     expect(shellLintSelected(shellPlan)).toBe(true);
+    expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['scripts/my-tool'] }, shellLint: true }))).toBe(true);
+    expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['scripts/my-notes'] }, shellLint: false }))).toBe(false);
     expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['shell/ghostty.sh'] } }))).toBe(false);
     expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }))).toBe(false);
     expect(shellLintSelected(planWith({ lint: { mode: 'full', files: [] } }))).toBe(true);
@@ -524,6 +531,12 @@ describe('shell lint (shellcheck) stage', () => {
     expect(stage).toEqual({
       name: 'shell lint (shellcheck)', suite: 'shellcheck', script: 'run-shellcheck.js', args: [],
       env: { CI_LINT_MODE: 'files', CI_LINT_FILES: '["scripts/db.sh"]' },
+    });
+    const extensionlessPlan = planWith({ lint: { mode: 'files', files: ['scripts/my-tool'] }, shellLint: true });
+    const extensionlessStage = resolvePlanStages(extensionlessPlan, { skip: {} }).find((item) => item.suite === 'shellcheck');
+    expect(extensionlessStage).toEqual({
+      name: 'shell lint (shellcheck)', suite: 'shellcheck', script: 'run-shellcheck.js', args: [],
+      env: { CI_LINT_MODE: 'files', CI_LINT_FILES: '["scripts/my-tool"]' },
     });
   });
 
@@ -553,5 +566,45 @@ describe('shell lint (shellcheck) stage', () => {
     expect(uncoveredSuites(shellPlan, { options: { skipLint: true }, prerequisites: missing })).toEqual([]);
     expect(resolvePlanStages(shellPlan, { skipLint: true }).map((stage) => stage.suite)).not.toContain('shellcheck');
     expect(uncoveredSuites(shellPlan, { prerequisites: available })).toEqual([]);
+  });
+});
+
+describe('python lint (ruff) stage', () => {
+  const pythonPlan = planWith({ lint: { mode: 'files', files: ['scripts/ml/_runner_common.py'] } });
+  const available = { ruff: { ok: true, bin: '/opt/pipx/bin/ruff', version: '0.17.6' } };
+  const missing = { ruff: { ok: false, bin: 'ruff', reason: 'no ruff at PATH (need 0.17.6)' } };
+
+  it('selects the stage only when the plan lints an eligible Python file', () => {
+    expect(pythonLintSelected(pythonPlan)).toBe(true);
+    expect(pythonLintSelected(planWith({ lint: { mode: 'files', files: ['scripts/fixtures/ruff/undefined-name.py'] } }))).toBe(false);
+    expect(pythonLintSelected(planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }))).toBe(false);
+    expect(pythonLintSelected(planWith({ lint: { mode: 'full', files: [] } }))).toBe(true);
+  });
+
+  it('runs ruff with the same CI lint env as the client/server lint stage', () => {
+    const stage = resolvePlanStages(pythonPlan, { skip: {} }).find((item) => item.suite === 'ruff');
+    expect(stage).toEqual({
+      name: 'python lint (ruff)', suite: 'ruff', script: 'run-ruff.js', args: [],
+      env: { CI_LINT_MODE: 'files', CI_LINT_FILES: '["scripts/ml/_runner_common.py"]' },
+    });
+  });
+
+  it('is reported as not covered, with no stage, when the pinned ruff is unavailable', () => {
+    const uncovered = uncoveredSuites(pythonPlan, { prerequisites: missing });
+    expect(uncovered).toEqual([{
+      suite: 'ruff', reason: 'prerequisite missing: no ruff at PATH (need 0.17.6)', remedy: UNCOVERED_SUITES.ruff,
+    }]);
+    const stages = resolvePlanStages(pythonPlan, { skip: { ruff: true } });
+    expect(stages.map((stage) => stage.suite)).not.toContain('ruff');
+  });
+
+  it('passes PORTOS_PREGATE_RUFF_BIN when available and stays out of JS-only plans or --skip-lint', () => {
+    const planned = planPregateStages(pythonPlan, { options: DEFAULT_OPTIONS, downgraded: false }, available);
+    expect(planned.stages.find((stage) => stage.suite === 'ruff')?.env.PORTOS_PREGATE_RUFF_BIN).toBe('/opt/pipx/bin/ruff');
+    const jsPlan = planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } });
+    expect(uncoveredSuites(jsPlan, { prerequisites: missing })).toEqual([]);
+    expect(uncoveredSuites(pythonPlan, { options: { skipLint: true }, prerequisites: missing })).toEqual([]);
+    expect(resolvePlanStages(pythonPlan, { skipLint: true }).map((stage) => stage.suite)).not.toContain('ruff');
+    expect(uncoveredSuites(pythonPlan, { prerequisites: available })).toEqual([]);
   });
 });

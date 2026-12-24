@@ -68,9 +68,11 @@ describe('synthesizeBoardStyle', () => {
       influences: { embrace: ['clean vectors'], avoid: ['grain'] },
       providerId: 'ollama',
       model: 'qwen',
+      effort: 'high',
     });
 
-    const sentPrompt = promptRunner.runPromptThroughProvider.mock.calls[0][0].prompt;
+    const { prompt: sentPrompt, effort } = promptRunner.runPromptThroughProvider.mock.calls[0][0];
+    expect(effort).toBe('high');
     expect(sentPrompt).toContain('granular ink wash');
     expect(sentPrompt).toContain('Dusty painted sci-fi.');
 

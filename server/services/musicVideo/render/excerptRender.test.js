@@ -12,12 +12,13 @@ const h = vi.hoisted(() => {
   };
   const procs = [];
   const spawn = () => {
+    if (h.spawnError) { const err = h.spawnError; h.spawnError = null; throw err; }
     const proc = { ...emitter(), stderr: emitter(), kill: vi.fn() };
     procs.push(proc);
     return proc;
   };
   const store = new Map();
-  return { procs, spawn, store };
+  return { procs, spawn, store, spawnError: null };
 });
 
 vi.mock('../../../lib/childProcess.js', () => ({ spawn: h.spawn, execFile: vi.fn(), exec: vi.fn() }));
@@ -256,6 +257,25 @@ describe('excerpt render cancellation', () => {
 
 });
 
+describe('draft excerpt whose ffmpeg cannot start', () => {
+  it('ends as an error that names the spawn failure, and frees the project for the next render', async () => {
+    const id = 'excerpt-spawn-throws';
+    prime(id);
+    h.spawnError = new Error('spawn ENOENT');
+    const { jobId, excerptId } = await startExcerptRender(id, { startSec: 0, endSec: 2 });
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+    expect(terminalFrames(jobId)).toEqual([{ type: 'error', error: 'Failed to spawn ffmpeg: spawn ENOENT' }]);
+    expect(excerpt(id, excerptId)).toMatchObject({ status: 'error', error: 'Failed to spawn ffmpeg: spawn ENOENT', filename: null, jobId: null });
+
+    await waitForMusicVideoRenderDrain();
+    const next = await startExcerptRender(id, { startSec: 0, endSec: 2 });
+    lastProc().emit('spawn');
+    lastProc().emit('close', 0, null);
+    await vi.waitFor(() => expect(terminalFrames(next.jobId)).toHaveLength(1));
+    expect(terminalFrames(next.jobId)[0].type).toBe('complete');
+  });
+});
+
 describe('excerpt range', () => {
   // Uniquely catches a full-film review (ending on the analysed song length) refused by the frame-rounded render.
   it('accepts an end under one frame past the render and refuses one beyond it', async () => {
@@ -264,6 +284,7 @@ describe('excerpt range', () => {
     expect(excerpt('excerpt-range', excerptId)).toMatchObject({ status: 'rendering', endSec: 4 });
     lastProc().emit('close', 1, null);
     await vi.waitFor(() => expect(excerpt('excerpt-range', excerptId).status).toBe('error'));
+    await waitForMusicVideoRenderDrain(); // the record settles just before the project is freed
     await expect(startExcerptRender('excerpt-range', { startSec: 0, endSec: 4.1 })).rejects.toMatchObject({ code: 'INVALID_EXCERPT_RANGE' });
   });
 });
@@ -390,9 +411,9 @@ describe('composed excerpt from shot segments (#21616)', () => {
     expect(excerptBoundaryTimes).toHaveBeenCalledWith(plan.sections, plan.cues, 1.25, 1.75, { fps: 24 });
     expect(encodeFileContactSheetAtTimes).toHaveBeenCalledWith(output, expect.any(String), [0], { width: 64, height: 64, fps: 24 });
     expect(excerpt(id, excerptId)).toMatchObject({ status: 'complete', filename: excerpt(id, excerptId).filename, width: 64, height: 64, partialFilename: null });
-    // The settled job holds no maintenance admission.
+    // The settled job holds no maintenance admission. It is released just after the terminal frame.
     const update = maintenance.deferredUpdate.request();
-    try { expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true); }
+    try { await vi.waitFor(() => expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true)); }
     finally { maintenance.deferredUpdate.finish(update.id, false); }
   });
 

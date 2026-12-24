@@ -69,7 +69,7 @@ export const WORKFLOW_STAGES = [
     id: 'plan',
     label: 'Plan',
     description: 'Audit PLAN.md against what actually shipped, surface gaps, and plan new features into the work tracker for the build stage to claim.',
-    taskTypes: ['do-replan', 'plan-feature', 'repo-maintenance', 'media-render-research'],
+    taskTypes: ['do-replan', 'plan-feature', 'repo-maintenance'],
     jobIds: []
   },
   {
@@ -170,6 +170,7 @@ export async function getWorkflowGraph({ horizonHours = 24, from = new Date(), c
         type: info.type,
         perpetual: info.perpetual === true,
         autoStart: info.autoStart ?? (info.perpetual === true),
+        quietStartMinutes: info.quietStartMinutes ?? null,
         intervalMs: info.intervalMs ?? null,
         effectiveIntervalMs: info.intervalMs ?? null,
         cronExpression: info.cronExpression ?? null,

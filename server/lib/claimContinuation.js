@@ -287,6 +287,23 @@ export function ownsClaimBranch(agent, branchName) {
   return registeredClaimBranch(agent) === branchName || ownershipList(agent, 'claimBranches').includes(branchName);
 }
 
+/**
+ * When the last ended run that owned `branchName` or worked in `holderPath`
+ * ended, in epoch ms; null when no record says so. Only a completed record
+ * answers: a directory named like an agent's proves nothing, because other tools
+ * name theirs the same way. Pure.
+ */
+export function endedOwnerAt({ agents, branchName, holderPath = null, sourceWorkspace }) {
+  const branchId = branchName.split('/').pop();
+  const directoryId = worktreeAgentId(holderPath);
+  const ended = (Array.isArray(agents) ? agents : []).filter((agent) => agent?.status === 'completed' && (
+    (directoryId && agent.id === directoryId) || samePath(agentWorkspace(agent), holderPath)
+    || (samePath(agentRepository(agent), sourceWorkspace) && (agent.id === branchId || agent.metadata?.worktreeBranch === branchName
+      || ownsClaimBranch(agent, branchName) || agent.metadata?.reconcileReservations?.some?.(target => target?.branch === branchName)))
+  )).map((agent) => Date.parse(agent.completedAt)).filter(Number.isFinite);
+  return ended.length ? Math.max(...ended) : null;
+}
+
 /** Running or paused runs that may belong to `sourceWorkspace` (unreadable repository counts). Pure. */
 export function liveAgentsInRepository(agents, sourceWorkspace) {
   return agents.filter((agent) => agent && isLiveAgent(agent) && inRepository(agent, sourceWorkspace));

@@ -1,8 +1,14 @@
 // Zod request schemas for the rounds routes.
 
 import { z } from './schema/index.js';
+import { listViewSchema, paginationQuerySchema } from './queryValidation.js';
 import * as limits from './roundsValidation.js';
 import { MUSCRIPTOR_MODELS } from './muscriptorModels.js';
+
+// Summary card/picker rows unless `view=full` asks for complete sanitized records.
+export const roundListQuerySchema = paginationQuerySchema.extend({
+  view: listViewSchema.default('summary'),
+});
 
 // Trim then cap, allowing empty (the client clears a field by sending '').
 const str = (max) => z.string().trim().max(max);
@@ -183,6 +189,7 @@ export const derivePartsSchema = z.object({
   partIds: z.array(str(limits.ID_MAX_LENGTH)).max(limits.SCORE_PARTS_MAX).optional(),
   providerId: optProvider,
   model: optProvider,
+  effort: optProvider,
 });
 
 // --- Reference-audio import (#2120) -----------------------------------------

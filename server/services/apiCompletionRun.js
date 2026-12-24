@@ -43,7 +43,7 @@ const canceledError = (message, runId = null) => Object.assign(new Error(message
  * @param {object} args.provider an API provider record, executed exactly as given
  * @param {string} args.prompt the text to send, already stamped by the runner
  * @param {number} args.timeout wall-clock deadline per request, in ms
- * @param {{ temperature?: number, maxTokens?: number, recover?: (failure: object) => Promise<string|null> }} args.completion
+ * @param {{ temperature?: number, maxTokens?: number, effort?: string, recover?: (failure: object) => Promise<string|null> }} args.completion
  * @returns {Promise<{ text: string, runId: string, model: string|null, provider: object,
  *   finishReason?: string, usage?: object, tokens?: number, retried: boolean }>}
  * @throws {Error} the reply's own error text, with `runId`, `completionFailure`
@@ -66,6 +66,7 @@ export async function executeApiCompletionRun({
     model,
     prompt,
     source,
+    ...(completion.effort ? { effort: completion.effort } : {}),
     ...(typeof cwd === 'string' && cwd ? { workspacePath: cwd } : {}),
     ...(persistContent === false ? { persistContent: false } : {}),
     allowFallback: false, externalRun: controller,
@@ -89,6 +90,7 @@ export async function executeApiCompletionRun({
       provider, model, prompt, timeout,
       temperature: completion.temperature,
       maxTokens: completion.maxTokens,
+      effort: completion.effort,
       recover: completion.recover,
       signal: stopped,
     }), { signal: stopped });

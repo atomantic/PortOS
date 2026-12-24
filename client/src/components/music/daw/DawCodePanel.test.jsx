@@ -16,6 +16,14 @@ function panel({ kind, field }, source, onEdit = vi.fn()) {
   return { session, onEdit, ui: <DawCodePanel session={session} selectedLane={lane} onEdit={onEdit} onSelectLane={vi.fn()} onPlaceTake={vi.fn()} /> };
 }
 
+it('says which SuperCollider length is allowed', () => {
+  render(panel(EDITORS[2], '// saved').ui);
+  const length = screen.getByRole('spinbutton', { name: 'Length (s)' });
+  expect(length).not.toHaveAccessibleDescription();
+  fireEvent.change(length, { target: { value: '4.5' } });
+  expect(length).toHaveAccessibleDescription('Use a whole number from 4 to 300 seconds.');
+});
+
 describe.each(EDITORS)('DAW code panel: $label', (editor) => {
   it('keeps code typed as the editor appears and applies it on blur', () => {
     const { ui, session, onEdit } = panel(editor, '// saved');

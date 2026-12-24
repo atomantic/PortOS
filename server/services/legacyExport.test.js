@@ -60,8 +60,8 @@ function sampleData() {
     longevity: { lifeExpectancy: { baseline: 78, adjusted: 90 } },
     traits: { bigFive: { O: 0.8, C: 0.6 }, valuesHierarchy: [{ value: 'Curiosity', priority: 1 }], communicationProfile: { formality: 4, verbosity: 6, emojiUsage: 'rare' } },
     brain: {
-      people: [{ id: 'p1', name: 'Ada', content: 'A friend.' }],
-      projects: [{ id: 'pr1', title: 'PortOS', content: 'Personal OS.', tags: ['code'] }],
+      people: [{ id: 'p1', name: 'Ada', context: 'A friend.', followUps: [], tags: [] }],
+      projects: [{ id: 'pr1', name: 'PortOS', status: 'active', nextAction: 'Ship it.', notes: 'Personal OS.', tags: ['code'] }],
       ideas: [], journals: [{ id: 'j1', title: 'Day 1', content: 'Started.' }], links: [],
     },
     memories: [{ id: 'm1', category: 'work', summary: 'Shipped a feature.' }],
@@ -121,6 +121,31 @@ describe('buildBundleFiles', () => {
     expect(names).toContain('health/health-summary.md');
     expect(sections.health.present).toBe(true);
     expect(sections.brain.memories).toBe(1);
+  });
+
+  it('prints the saved fields of people, projects, ideas and links, masking secrets', () => {
+    const token = 'ghp_0123456789abcdefghijklmnopqrstuvwx';
+    const data = sampleData();
+    data.brain = {
+      people: [{ id: 'p1', name: 'Ada', context: `Met at school ${token}`, followUps: ['Send the book', token] }],
+      projects: [{ id: 'pr1', name: 'Garden', status: 'waiting', nextAction: `Order seeds ${token}` }],
+      ideas: [{ id: 'i1', title: 'Kite', status: 'someday', oneLiner: `A kite ${token}` }],
+      journals: [],
+      links: [
+        { id: 'l1', title: 'Docs', url: `https://example.test/a_(b)?k=${token}`, note: `Read ${token}` },
+        { id: 'l2', title: 'Bare' },
+      ],
+    };
+    const { files } = buildBundleFiles(data);
+    const md = (name) => String(files.find((f) => f.name === `brain/${name}.md`).data);
+
+    expect(md('people')).toContain('**Context**: Met at school [REDACTED]');
+    expect(md('people')).toContain('**Follow-ups**:\n\n- Send the book\n- [REDACTED]');
+    expect(md('projects')).toContain('**Status**: waiting\n\n**Next action**: Order seeds [REDACTED]');
+    expect(md('ideas')).toContain('**Status**: someday\n\n**In one line**: A kite [REDACTED]');
+    expect(md('links')).toContain('**Address**: <https://example.test/a_(b)?k=[REDACTED]>\n\n**Note**: Read [REDACTED]');
+    // A record without the fields gets no empty labels.
+    expect(md('links').split('## Bare')[1].trim()).toBe('');
   });
 
   it('honors a section filter', () => {

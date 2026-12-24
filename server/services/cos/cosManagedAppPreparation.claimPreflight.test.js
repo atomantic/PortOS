@@ -78,7 +78,7 @@ vi.mock('../taskDataInputs.js', () => ({
   resolveTaskDataInputs: vi.fn(async () => ({ inputs: [] })),
   appendTaskDataInputs: vi.fn((desc) => desc),
 }));
-vi.mock('./cosEvents.js', () => ({ emitLog: vi.fn() }));
+vi.mock('./cosEvents.js', () => ({ cosEvents: { emit: vi.fn(), on: vi.fn() }, emitLog: vi.fn() }));
 vi.mock('../preflightTaskCard.js', () => ({
   recordPreflightOutcome: vi.fn(async () => {}),
   preflightReporter: vi.fn(() => () => {}),

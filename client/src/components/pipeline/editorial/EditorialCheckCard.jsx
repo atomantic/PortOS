@@ -27,6 +27,7 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import CheckKindBadge from './CheckKindBadge';
 import useBaselineDraft from '../../../hooks/useBaselineDraft';
 import { SEVERITY_BADGE_CLASSES, checkMaturity } from '../../../lib/editorialChecks';
+import { commitOnEnter } from '../../../lib/a11yKeyboard';
 
 const SEVERITY_LEVELS = ['high', 'medium', 'low'];
 
@@ -138,7 +139,7 @@ function ConfigField({ checkId, field, value, disabled, onCommit }) {
         disabled={disabled}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+        onKeyDown={commitOnEnter}
         className="w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-gray-100 focus:border-port-accent focus:outline-none disabled:opacity-50"
       />
       {field.help ? <p className="text-[11px] text-gray-500">{field.help}</p> : null}

@@ -283,9 +283,9 @@ describe('POST /api/pipeline/series/:id/editorial/checks/run', () => {
       .send({ label: 'Runnable', prompt: 'Find X' });
     const res = await request(app)
       .post('/api/pipeline/series/s1/editorial/checks/run')
-      .send({ checkIds: [created.body.id] });
+      .send({ checkIds: [created.body.id], effort: 'high' });
     expect(res.status).toBe(200);
-    expect(startEditorialChecksRun).toHaveBeenCalled();
+    expect(startEditorialChecksRun).toHaveBeenCalledWith('s1', expect.objectContaining({ checkIds: [created.body.id], effortOverride: 'high' }));
   });
 });
 
@@ -377,7 +377,7 @@ describe('POST /api/pipeline/series/:id/editorial/custom-checks/preview (#1607)'
   it('returns sample findings for a valid draft and forwards overrides to the runner', async () => {
     const res = await request(app)
       .post('/api/pipeline/series/s1/editorial/custom-checks/preview')
-      .send({ ...draft, providerId: 'ollama', model: 'm', maxFindings: 5 });
+      .send({ ...draft, providerId: 'ollama', model: 'm', effort: 'high', maxFindings: 5 });
     expect(res.status).toBe(200);
     expect(res.body.findings).toHaveLength(1);
     // The provider/model/maxFindings split off the def and forward as runner opts.
@@ -385,7 +385,7 @@ describe('POST /api/pipeline/series/:id/editorial/custom-checks/preview (#1607)'
     expect(seriesId).toBe('s1');
     expect(def).toMatchObject({ label: 'Anachronisms', prompt: 'Flag modern tech.' });
     expect(def.providerId).toBeUndefined();
-    expect(opts).toMatchObject({ providerOverride: 'ollama', modelOverride: 'm', maxFindings: 5 });
+    expect(opts).toMatchObject({ providerOverride: 'ollama', modelOverride: 'm', effortOverride: 'high', maxFindings: 5 });
   });
 
   it('404s an unknown series before running the check', async () => {

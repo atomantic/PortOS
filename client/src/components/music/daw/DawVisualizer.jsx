@@ -261,8 +261,10 @@ export default function DawVisualizer({ session, engine, controls, transport, li
   const canvasRef = useRef(null);
   const recorderRef = useRef(null);
   useFocusTrap(true, dialogRef, { initialFocusRef: playRef });
-  useEscLayer(true, () => { if (!recorderRef.current) onClose(); });
   const [recording, setRecording] = useState(false);
+  const [closeRefused, setCloseRefused] = useState(0); // How often Escape or Close was pressed during the current recording.
+  const close = () => { if (recorderRef.current) setCloseRefused((count) => count + 1); else onClose(); };
+  useEscLayer(true, close);
   const stateRef = useRef({});
   stateRef.current = { session, engine, playing: transport.playing, live, sources };
 
@@ -398,6 +400,7 @@ export default function DawVisualizer({ session, engine, controls, transport, li
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     };
     recorderRef.current = rec;
+    setCloseRefused(0);
     setRecording(true);
     if (!transport.playing) controls?.start?.();
   };
@@ -411,6 +414,8 @@ export default function DawVisualizer({ session, engine, controls, transport, li
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <canvas ref={canvasRef} width={W} height={H} role="img" aria-label="Song visualizer" className="max-h-full max-w-full" style={{ aspectRatio: '16 / 9' }} />
       </div>
+      {/* The key makes each press announce it again. */}
+      {recording && closeRefused > 0 && <p key={closeRefused} role="alert" className="px-2 pt-2 text-center text-sm text-port-warning">Recording. Press Stop recording to save the video first.</p>}
       <div className="flex items-center justify-center gap-2 p-2 text-sm">
         <button ref={playRef} type="button" className="port-studio-btn" onClick={() => (transport.playing ? controls?.pause?.() : (transport.paused ? controls?.resume?.() : controls?.start?.()))}>
           {transport.playing ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -425,7 +430,7 @@ export default function DawVisualizer({ session, engine, controls, transport, li
             <Circle className="h-3.5 w-3.5 text-port-error" aria-hidden="true" /> Record video
           </button>
         )}
-        <button type="button" className="port-studio-btn min-h-[44px] min-w-[44px]" disabled={recording} onClick={onClose} aria-label="Close visualizer">
+        <button type="button" className="port-studio-btn min-h-[44px] min-w-[44px]" aria-disabled={recording} onClick={close} aria-label="Close visualizer">
           <X className="h-3.5 w-3.5" aria-hidden="true" /> Close
         </button>
       </div>

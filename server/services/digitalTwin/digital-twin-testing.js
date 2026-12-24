@@ -1,9 +1,9 @@
 import { buildPrompt } from '../promptService.js';
-import { callProviderAI, parseScorerVerdict } from './digital-twin-helpers.js';
+import { callProviderAI } from './digital-twin-helpers.js';
 import { cache } from './digital-twin-meta.js';
 import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
 import { editDocument } from './digital-twin-documents.js';
-import { createEvaluationSuiteRunner } from './digital-twin-suite-runner.js';
+import { createEvaluationSuiteRunner, scoreWithAI } from './digital-twin-suite-runner.js';
 
 const SUITE_FILENAME = 'BEHAVIORAL_TEST_SUITE.md';
 
@@ -126,12 +126,5 @@ async function scoreTestResponse(test, response, provider, model) {
     };
   }
 
-  const result = await callProviderAI(provider, model, prompt);
-
-  if (!result.error && result.text) {
-    return parseScorerVerdict(result.text, ['passed', 'failed']);
-  }
-
-  // Default fallback
-  return { result: 'partial', reasoning: 'Unable to score - defaulting to partial' };
+  return scoreWithAI({ prompt, verdicts: ['passed', 'failed'], provider, model });
 }

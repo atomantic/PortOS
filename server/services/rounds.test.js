@@ -765,4 +765,102 @@ describe('rounds service', () => {
     const missing = await svc.getRound('song-does-not-exist-xyz');
     expect(missing).toBeNull();
   });
+
+  describe('summarizeRound and listRoundSummaries', () => {
+    const HEAVY_FIELDS = ['sections', 'score', 'scoreParts', 'recordings', 'references', 'notes', 'notation', 'progress', 'layers', 'partnerRoundIds'];
+
+    it('projects only card metadata and exact layerCount without heavy fields', () => {
+      const summary = svc.summarizeRound({
+        id: 'seed-500-miles',
+        title: '  500 Miles  ',
+        artist: 'Peter, Paul and Mary',
+        key: 'G major',
+        tempo: 68,
+        rhythmShapeId: 'slow-4-4',
+        learned: true,
+        layers: [
+          { id: 'l1', label: 'Lead', part: 'Soprano', notes: 'Melody' },
+          { id: 'l2', label: '', part: '', notes: '' }, // blank row ignored just like sanitizeLayer
+          { id: 'l3', label: '', part: 'Bass', notes: '' },
+        ],
+        sections: [{ id: 's1', label: 'Verse', lyrics: 'If you miss the train...' }],
+        score: '| [G] B4q |',
+        scoreParts: [{ id: 'p1', label: 'Bass', role: 'bass', score: '| G2w |' }],
+        recordings: [{ id: 'r1', filename: 'take.wav', pitchTrack: [{ tMs: 0, hz: 220 }] }],
+        references: [{ id: 'ref1', url: 'https://example.com/v' }],
+        notes: 'Arrangement notes',
+        notation: 'G Em C D7',
+        progress: { history: { __whole__: [{ percentInTune: 90, graded: 10, at: '2026-01-01T00:00:00.000Z' }] } },
+        partnerRoundIds: ['seed-ah-poor-bird'],
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+      });
+
+      expect(summary).toEqual({
+        id: 'seed-500-miles',
+        title: '500 Miles',
+        artist: 'Peter, Paul and Mary',
+        key: 'G major',
+        tempo: 68,
+        rhythmShapeId: 'slow-4-4',
+        learned: true,
+        builtIn: true,
+        layerCount: 2,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+      });
+      for (const field of HEAVY_FIELDS) {
+        expect(summary).not.toHaveProperty(field);
+      }
+    });
+
+    it('caps layerCount at LAYERS_MAX to match sanitizeRound', () => {
+      const manyLayers = Array.from({ length: svc.LAYERS_MAX + 5 }, (_, i) => ({ label: `Layer ${i}` }));
+      const summary = svc.summarizeRound({ id: 'round-many', title: 'Many', layers: manyLayers });
+      expect(summary.layerCount).toBe(svc.LAYERS_MAX);
+    });
+
+    it('listRoundSummaries lazily seeds on absent store and omits heavy fields', async () => {
+      expect(existsSync(STATE_FILE)).toBe(false);
+      const summaries = await svc.listRoundSummaries();
+      expect(existsSync(STATE_FILE)).toBe(true);
+      expect(summaries.length).toBeGreaterThan(0);
+
+      const fiveHundred = summaries.find((s) => s.id === 'seed-500-miles');
+      expect(fiveHundred).toBeDefined();
+      expect(fiveHundred.builtIn).toBe(true);
+      expect(fiveHundred.layerCount).toBeGreaterThan(0);
+      for (const field of HEAVY_FIELDS) {
+        expect(fiveHundred).not.toHaveProperty(field);
+      }
+    });
+
+    it('listRoundSummaries does not clobber a concurrent createRound on unseeded store', async () => {
+      expect(existsSync(STATE_FILE)).toBe(false);
+      const [, created] = await Promise.all([
+        svc.listRoundSummaries(),
+        svc.createRound({ title: 'Summary race winner', layers: [{ label: 'Voice 1' }] }),
+      ]);
+      const summaries = await svc.listRoundSummaries();
+      const found = summaries.find((s) => s.id === created.id);
+      expect(found).toBeDefined();
+      expect(found.layerCount).toBe(1);
+      expect(summaries.find((s) => s.id === 'seed-500-miles')).toBeDefined();
+    });
+
+    it('getRound returns the full sanitized record directly and null for empty/missing id', async () => {
+      const created = await svc.createRound({
+        title: 'Single Lookup',
+        sections: [{ label: 'Verse', lyrics: 'La la' }],
+        layers: [{ label: 'Lead' }],
+      });
+      const fetched = await svc.getRound(created.id);
+      expect(fetched).toMatchObject({
+        id: created.id,
+        title: 'Single Lookup',
+        sections: [{ label: 'Verse', lyrics: 'La la' }],
+      });
+      expect(await svc.getRound('')).toBeNull();
+    });
+  });
 });

@@ -1,41 +1,64 @@
-import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { threadRefUrl } from '../lib/threadRefKinds.js';
 import { readScriptText } from './writersRoom/search/scriptText.js';
 
 const RESULT_LIMIT = 5;
+const WRITERS_ROOM_BATCH_SIZE = 4;
 // The workbench keeps a version chain per idea; bound the scan to the newest drafts.
 const DRAFT_LIMIT = 200;
 
-async function loadWorks() {
-  const { writersRoomStore } = await import('./writersRoom/store.js');
-  const { loadWorkSearchLogline } = await import('./writersRoom/analysisSnapshots.js');
-  const works = await writersRoomStore().listWorkSummaries();
-  works.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '') || a.id.localeCompare(b.id));
+const matchesQuery = (value, lower) => typeof value === 'string' && value.toLowerCase().includes(lower);
+
+async function evaluateWritersRoomWork(work, lower, loadWorkSearchLogline) {
+  const titleMatched = matchesQuery(work.title, lower);
+  const formattedKind = work.kind?.replaceAll('-', ' ');
+  const kindMatched = matchesQuery(formattedKind, lower);
   // Work manifests have a format (kind). Loglines live in saved evaluations.
-  return mapWithConcurrency(works, 4, async (work) => ({
-    ...work,
-    logline: await loadWorkSearchLogline(work.id).catch(() => null),
+  const logline = await loadWorkSearchLogline(work.id).catch(() => null);
+  // Logline and formatted kind outrank script body for snippet selection, so matching either skips readScriptText.
+  if (matchesQuery(logline, lower) || kindMatched) {
+    return { ...work, logline, bodyText: '' };
+  }
+  if (work.kind === 'screenplay') {
     // Screenplays are found by their script (dialogue, headings, shot prompts); an unreadable draft stays title-searchable.
-    bodyText: work.kind === 'screenplay' ? await readScriptText(work).catch(() => '') : ''
-  }));
+    const bodyText = await readScriptText(work).catch(() => '');
+    if (titleMatched || matchesQuery(bodyText, lower)) {
+      return { ...work, logline, bodyText };
+    }
+    return null;
+  }
+  return titleMatched ? { ...work, logline, bodyText: '' } : null;
 }
 
-const FILM_PAGE_LIMIT = 100;
-const FILM_PAGE_CAP = 20;
-
-// Saved Code Animation films are `kind: 'film'` rows among the production projects. The
-// page reader is keyset-bounded, so walk it (capped) rather than miss older films.
-async function loadCodeAnimationFilms() {
-  const { listProductionProjects } = await import('./codeAnimation/projects.js');
-  const films = [];
-  let cursor = null;
-  for (let page = 0; page < FILM_PAGE_CAP; page += 1) {
-    const { items, nextCursor } = await listProductionProjects({ limit: FILM_PAGE_LIMIT, cursor });
-    films.push(...items.filter((item) => item.kind === 'film'));
-    if (!nextCursor) break;
-    cursor = nextCursor;
+// Lazily evaluate Writers Room works in updatedAt DESC, id ASC order using bounded parallel batches
+// and stop once RESULT_LIMIT matches are collected, preserving exact snippet priority without
+// serializing rare/no-match scans.
+async function loadWritersRoomMatches(lower) {
+  const { writersRoomStore } = await import('./writersRoom/store.js');
+  const { loadWorkSearchLogline } = await import('./writersRoom/analysisSnapshots.js');
+  const works = [...await writersRoomStore().listWorkSummaries()];
+  works.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '') || a.id.localeCompare(b.id));
+  const records = [];
+  for (let i = 0; i < works.length && records.length < RESULT_LIMIT; ) {
+    const remaining = RESULT_LIMIT - records.length;
+    const batch = [];
+    let guaranteed = 0;
+    while (i < works.length && batch.length < WRITERS_ROOM_BATCH_SIZE && guaranteed < remaining) {
+      const work = works[i++];
+      if (matchesQuery(work.title, lower) || matchesQuery(work.kind?.replaceAll('-', ' '), lower)) {
+        guaranteed += 1;
+      }
+      batch.push(work);
+    }
+    const evaluated = await Promise.all(
+      batch.map((work) => evaluateWritersRoomWork(work, lower, loadWorkSearchLogline))
+    );
+    for (const record of evaluated) {
+      if (!record) continue;
+      records.push(record);
+      if (records.length === RESULT_LIMIT) break;
+    }
   }
-  return films;
+  return { records };
 }
 
 function matchingLine(text, lower) {
@@ -45,7 +68,7 @@ function matchingLine(text, lower) {
 const SOURCES = [
   {
     id: 'writersRoom', label: 'Writers Room', icon: 'PenLine', type: 'work',
-    load: async () => ({ records: await loadWorks() }),
+    load: (query) => loadWritersRoomMatches(query),
     title: (r) => r.title,
     fields: (r) => [r.logline, r.kind?.replaceAll('-', ' '), r.bodyText],
     // A script is long: show the line that matched, not its first characters.
@@ -108,8 +131,8 @@ const SOURCES = [
   {
     id: 'rounds', label: 'Rounds', icon: 'ListMusic', type: 'round',
     load: async () => {
-      const { listRounds } = await import('./rounds.js');
-      return { records: await listRounds() };
+      const { listRoundSummaries } = await import('./rounds.js');
+      return { records: await listRoundSummaries() };
     },
     title: (r) => r.title,
     fields: (r) => [r.artist],
@@ -201,7 +224,10 @@ const SOURCES = [
   },
   {
     id: 'codeAnimationFilms', label: 'Code Animation Films', icon: 'FileCode2', type: 'code-animation-film',
-    load: async () => ({ records: await loadCodeAnimationFilms() }),
+    load: async (query) => {
+      const { searchFilmProjects } = await import('./codeAnimation/projects.js');
+      return { records: await searchFilmProjects(query, RESULT_LIMIT) };
+    },
     title: (r) => r.title,
     fields: () => [],
     url: (r) => `/code-animation/production/films/${encodeURIComponent(r.id)}/shots`
@@ -297,7 +323,7 @@ export function localSearchAdapters(extractSnippet) {
     id, label, icon,
     search: async (query) => {
       const lower = query.toLowerCase();
-      const matches = (value) => typeof value === 'string' && value.toLowerCase().includes(lower);
+      const matches = (value) => matchesQuery(value, lower);
       const { records, failedRead } = await load(lower);
       const results = [];
       for (const record of records) {

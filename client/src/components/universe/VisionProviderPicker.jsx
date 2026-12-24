@@ -17,8 +17,10 @@
  * it's actually needed.
  */
 
-import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
+import { PROVIDERS_PAGE_BREADCRUMB, PROVIDERS_PAGE_PATH } from '../../../../server/lib/navManifest.js';
 import { useCallback, useEffect } from 'react';
+import { Link } from '../../lib/router/index.js';
+import ListLoadError from '../ui/ListLoadError';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useProviderModels from '../../hooks/useProviderModels';
 import useVisionModelIds from '../../hooks/useVisionModelIds';
@@ -40,7 +42,7 @@ export default function VisionProviderPicker({ label = 'Vision provider', onChan
 
   const {
     providers, selectedProviderId, selectedModel, availableModels,
-    setSelectedProviderId, setSelectedModel, loading,
+    setSelectedProviderId, setSelectedModel, loading, error, retry,
   } = useProviderModels({ filter: enabledApiProviderFilter, modelFilter, silent: true });
 
   const hasProviders = providers.length > 0;
@@ -64,11 +66,12 @@ export default function VisionProviderPicker({ label = 'Vision provider', onChan
   }, [onChange, selectedProviderId, selectedModel, hasProviders, noVisionModel, resolving]);
 
   if (!hasProviders) {
+    if (loading) return <p className="text-xs text-gray-400">Loading providers…</p>;
+    if (error) return <ListLoadError what="providers" error={error} onRetry={retry} />;
     return (
       <p className="text-xs text-port-warning">
-        {loading
-          ? 'Loading providers…'
-          : `No API provider with a vision-capable model configured. Add one under ${PROVIDERS_PAGE_BREADCRUMB} to analyze images.`}
+        No API provider with a vision-capable model configured. Add one
+        under <Link to={PROVIDERS_PAGE_PATH} className="underline hover:text-port-accent">{PROVIDERS_PAGE_BREADCRUMB}</Link> to analyze images.
       </p>
     );
   }
@@ -88,8 +91,9 @@ export default function VisionProviderPicker({ label = 'Vision provider', onChan
       />
       {noVisionModel ? (
         <p className="text-xs text-port-warning">
-          This provider has no vision-capable model installed. Pick another provider, or install a
-          vision model (e.g. a qwen-vl or llava model) to analyze images.
+          This provider has no vision-capable model installed. Pick another provider,
+          or <Link to="/models/llms?source=recommended" className="underline hover:text-port-accent">install a vision model</Link> (e.g.
+          a qwen-vl or llava model) to analyze images.
         </p>
       ) : null}
     </>

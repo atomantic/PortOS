@@ -1,20 +1,26 @@
 /**
  * DawRecordUpload — the Add lane tab for new audio: upload a file, or record
  * the microphone. A recording is placed where the playhead was when it began.
+ * Until a recording is on its lane, only its Discard button drops it: `onHold(reason)`
+ * keeps the dialog open, and leaving the page asks first. A failed save is tried
+ * again on the same track; a track that got no audio is removed.
  * Formats the music library does not store (a browser recording, AIFF) are
  * decoded and saved as WAV first.
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Mic, Square, Upload } from '../../icons';
+import { Upload } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters';
 import FilePickerButton from '../../ui/FilePickerButton';
-import { GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
+import { GHOST_BTN } from '../designerStyles';
+import MicTakeControls from '../MicTakeControls';
+import useMicTake from '../useMicTake.js';
+import { createAudioSave } from './dawAudioSave.js';
 import { audioBufferToWav, isLibraryAudioName } from './dawWav.js';
 
 // Raw capture: the browser's speech processing (AGC, noise suppression, echo
 // cancellation) colors an instrument or vocal take.
-const MIC_CONSTRAINTS = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } };
+const MIC_CONSTRAINTS = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 const baseName = (name) => name.replace(/\.[^.]+$/, '') || 'Audio';
 
 /** A file the library accepts: the original, or a WAV decoded from it. */
@@ -24,86 +30,76 @@ export async function libraryAudioFile(blob, name, decode) {
   return new File([audioBufferToWav(buffer)], `${baseName(name)}.wav`, { type: 'audio/wav' });
 }
 
-export default function DawRecordUpload({ busy, add, decode, playhead, onAudio }) {
-  const [recording, setRecording] = useState(null); // { startedAt, startSec }
-  const [elapsed, setElapsed] = useState(0);
-  const [error, setError] = useState('');
-  const recorderRef = useRef(null);
-  const canRecord = Boolean(globalThis.navigator?.mediaDevices?.getUserMedia && globalThis.MediaRecorder);
+export default function DawRecordUpload({ busy, full = false, add, onHold, decode, playhead, onAudio }) {
+  const [picked, setPicked] = useState(null); // { file, audio } until its lane is saved
+  const pickedRef = useRef(null);
+  const mic = useMicTake({
+    constraints: MIC_CONSTRAINTS,
+    run: add,
+    capture: () => ({ startSec: playhead(), audio: createAudioSave() }),
+    onDrop: (take) => take.audio.drop(),
+    save: ({ audio, blob, stamp, startSec }) => onAudio(audio, () => libraryAudioFile(blob, `recording-${stamp}.webm`, decode), { title: `Recording ${stamp}`, startSec }),
+  });
+  const { hold } = mic;
+  useEffect(() => { onHold(hold); }, [onHold, hold]);
+  useEffect(() => () => onHold(''), [onHold]);
 
-  useEffect(() => () => {
-    const recorder = recorderRef.current;
-    recorderRef.current = null;
-    if (recorder) {
-      recorder.onstop = null;
-      if (recorder.state !== 'inactive') recorder.stop();
-      recorder.stream.getTracks().forEach((track) => track.stop());
-    }
-  }, []);
-  useEffect(() => {
-    if (!recording) return undefined;
-    // biome-ignore lint/plugin/lint-no-view-interval: Ticks the on-screen take length while the mic is open; no I/O.
-    const timer = setInterval(() => setElapsed((Date.now() - recording.startedAt) / 1000), 250);
-    return () => clearInterval(timer);
-  }, [recording]);
-
-  const upload = (file) => {
-    if (!file) return;
-    setError('');
-    add(async () => onAudio(await libraryAudioFile(file, file.name, decode), { title: baseName(file.name), startSec: 0 }));
+  const keepPicked = (next) => {
+    pickedRef.current = next;
+    setPicked(next);
   };
+  const dropPicked = () => {
+    pickedRef.current?.audio.drop();
+    pickedRef.current = null;
+  };
+  useEffect(() => dropPicked, []);
 
-  const start = async () => {
-    setError('');
-    let stream = null;
+  const saveFile = (next) => add(async () => {
+    const { file, audio } = next;
     try {
-      stream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
-      const recorder = new MediaRecorder(stream);
-      const chunks = [];
-      const startSec = playhead();
-      recorder.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
-      recorder.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
-        recorderRef.current = null;
-        setRecording(null);
-        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-        const blob = new Blob(chunks, { type: recorder.mimeType });
-        add(async () => onAudio(await libraryAudioFile(blob, `recording-${stamp}.webm`, decode), { title: `Recording ${stamp}`, startSec }));
-      };
-      recorder.start();
-      recorderRef.current = recorder;
-      setElapsed(0);
-      setRecording({ startedAt: Date.now(), startSec });
+      await onAudio(audio, () => libraryAudioFile(file, file.name, decode), { title: baseName(file.name), startSec: 0 });
     } catch (err) {
-      stream?.getTracks().forEach((track) => track.stop());
-      setError(err?.name === 'NotAllowedError' ? 'Allow microphone access in the browser to record.' : err?.message || 'Could not open the microphone');
+      // Only the file still chosen offers another try.
+      if (pickedRef.current?.audio === audio) keepPicked({ ...next, failed: true });
+      throw err;
     }
+    keepPicked(null);
+  });
+  const upload = (event) => {
+    const file = event.target.files?.[0];
+    // Cleared so that choosing the same file again is a change.
+    event.target.value = '';
+    if (!file) return;
+    dropPicked();
+    const next = { file, audio: createAudioSave() };
+    keepPicked(next);
+    saveFile(next);
   };
-  const stop = () => recorderRef.current?.stop();
+  const discardPicked = () => {
+    dropPicked();
+    setPicked(null);
+  };
 
   return (
     <div className="space-y-3 text-sm text-gray-300">
       <div className="space-y-1">
         <p>Upload an audio file. It is saved to the music library as a track and laid on a new lane at bar 1.</p>
-        <FilePickerButton accept="audio/*,.aif,.aiff" className={GHOST_BTN} disabled={busy || !!recording}
-          onChange={(event) => upload(event.target.files?.[0])}>
+        <FilePickerButton accept="audio/*,.aif,.aiff" className={GHOST_BTN} disabled={busy || full || mic.unsaved || mic.opening}
+          onChange={upload}>
           <Upload className="h-4 w-4" /> Choose audio file
         </FilePickerButton>
+        {picked?.failed && (
+          <div className="flex flex-wrap gap-2">
+            {/* Not `disabled` while saving, so it keeps keyboard focus. A recording in progress would be lost when this closes the dialog. */}
+            <button type="button" className={GHOST_BTN} disabled={full || mic.unsaved || mic.opening} aria-disabled={busy || undefined} onClick={() => { if (!busy) saveFile(picked); }}>Save {picked.file.name} again</button>
+            <button type="button" className={GHOST_BTN} aria-disabled={busy || undefined} onClick={() => { if (!busy) discardPicked(); }}>Discard file</button>
+          </div>
+        )}
       </div>
       <div className="space-y-1">
         <p>Record the microphone. The take starts where the playhead is now ({formatTimecode(playhead())}).</p>
-        {canRecord ? (
-          recording ? (
-            <button type="button" className={PRIMARY_BTN} onClick={stop}>
-              <Square className="h-4 w-4" /> Stop recording ({formatTimecode(elapsed)})
-            </button>
-          ) : (
-            <button type="button" className={GHOST_BTN} disabled={busy} onClick={start}><Mic className="h-4 w-4" /> Record microphone</button>
-          )
-        ) : <p className="text-xs text-gray-500">This browser cannot record audio.</p>}
-        {recording && <p role="status" className="text-xs text-port-error">Recording…</p>}
+        <MicTakeControls mic={mic} disabled={busy || full} />
       </div>
-      {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
     </div>
   );
 }

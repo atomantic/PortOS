@@ -23,6 +23,24 @@ describe('TwinProviderPicker', () => {
     expect(onChange).toHaveBeenLastCalledWith({ providerId: 'ollama', model: 'gemma' });
   });
 
+  it('offers "Provider default" for a provider that lists no model, naming the one its arguments set', () => {
+    const onChange = vi.fn();
+    const providers = [
+      ...PROVIDERS,
+      { id: 'kilo', name: 'Kilo', type: 'cli', enabled: true, models: [], defaultModel: null, args: ['run'] },
+      { id: 'fixed', name: 'Fixed', type: 'cli', enabled: true, models: ['a', 'b'], defaultModel: 'a', args: ['--model', 'b'] },
+    ];
+    const optionsFor = (providerId) => {
+      cleanup();
+      render(<TwinProviderPicker providers={providers} selected={{ providerId, model: '' }} onChange={onChange} />);
+      return [...screen.getByRole('combobox', { name: 'Model' }).options].map((o) => o.textContent);
+    };
+    expect(optionsFor('kilo')).toEqual(['Provider default']);
+    expect(optionsFor('fixed')).toEqual(['Provider default — b']);
+    fireEvent.change(screen.getByRole('combobox', { name: 'AI provider' }), { target: { value: 'kilo' } });
+    expect(onChange).toHaveBeenLastCalledWith({ providerId: 'kilo', model: '' });
+  });
+
   it('renders an unseeded selection without a model select and no crash', () => {
     render(<TwinProviderPicker providers={PROVIDERS} selected={null} onChange={() => {}} compact />);
     // A required select with no matching value shows its first option (same as the old combined select).

@@ -85,7 +85,7 @@ describe('Ask', () => {
   });
 
   it('switches mode, filters conversation titles, uses the global default model, and sends selected scope with local date bounds', async () => {
-    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'text-api', providerName: 'Text API', model: 'text-model', effort: '' }));
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'text-api', providerName: 'Text API', model: 'text-model', effort: 'high' }));
     listAskConversations.mockResolvedValue({ conversations: [
       { id, title: 'Garden notes', mode: 'ask' },
       { id: 'ask_234567890_abcdef01', title: 'Planning notes', mode: 'ask' },
@@ -93,7 +93,7 @@ describe('Ask', () => {
     const { unmount } = showAsk();
     const user = userEvent.setup();
     await screen.findByText('Garden notes');
-    expect(await screen.findByRole('button', { name: /Default model: Text API · text-model/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Text API · text-model · high/ })).toBeInTheDocument();
     await user.type(screen.getByRole('searchbox', { name: 'Search conversations' }), 'GARDEN');
     expect(screen.getByText('Garden notes')).toBeInTheDocument();
     expect(screen.queryByText('Planning notes')).not.toBeInTheDocument();
@@ -118,6 +118,7 @@ describe('Ask', () => {
       mode: 'draft',
       providerId: 'text-api',
       model: 'text-model',
+      effort: 'high',
       timeWindow: {
         startDate: new Date('2026-01-02T00:00:00').toISOString(),
         endDate: new Date('2026-01-04T23:59:59.999').toISOString(),

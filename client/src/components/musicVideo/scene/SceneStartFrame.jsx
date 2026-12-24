@@ -2,6 +2,7 @@ import { stepButtonClass as STEP } from '../controlClasses.js';
 import { useState } from 'react';
 import { Minus, Plus } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
+import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 
 // The cut grid: shots start on a 24 fps frame (the render's default canvas rate).
 const FPS = 24;
@@ -36,7 +37,7 @@ export default function SceneStartFrame({ id, scene, joinsPrevious = false, disa
         <input id={id} type="number" inputMode="numeric" min={0} max={lastFrame} step={1} value={draft ?? frame} disabled={locked}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={(e) => (e.target.value.trim() === '' ? setDraft(null) : move(Number(e.target.value)))}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+          onKeyDown={commitOnEnter}
           className="w-20 bg-port-bg border border-port-border rounded px-1 py-1 text-base sm:text-xs tabular-nums min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50" />
         <button type="button" onClick={() => move(frame + 1)} disabled={locked || frame >= lastFrame} className={STEP} aria-label="Start one frame later">
           <Plus size={13} />

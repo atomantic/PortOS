@@ -23,8 +23,9 @@ describe('deriveRoundParts sent prompt', () => {
     });
     const longScore = `${BASE_SCORE}\n${'| C4q D4q E4q F4q |'.repeat(500)}`.slice(0, 8000);
     expect(longScore).toHaveLength(8000);
-    const out = await deriveRoundParts({ song: { id: 's', key: 'G major', score: longScore } });
-    const sent = ai.runPromptThroughProvider.mock.calls[0][0].prompt;
+    const out = await deriveRoundParts({ song: { id: 's', key: 'G major', score: longScore }, effort: 'high' });
+    const { prompt: sent, effort } = ai.runPromptThroughProvider.mock.calls[0][0];
+    expect(effort).toBe('high');
     expect(sent).toContain(longScore);
     expect(out.sentPrompt).toBe(sent);
     expect(out.promptAdditions.map((a) => a.id)).toEqual(

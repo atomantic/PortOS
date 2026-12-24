@@ -15,6 +15,7 @@ import { getAppTaskTypes, updateAppTaskTypeOverride, toggleAllAppTaskTypes } fro
 import { getCosSchedule, getCosStatus, resumeCos, startCos, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, agentOptionButtonClass } from '../../cos/constants';
+import { quietStartMinutes } from '../../../../../server/lib/cos/quietStart.js';
 import { appTaskOptions, readOnlyManagedNote, toggleAppFileIssues, toggleAppTaskOption } from '../../cos/appTaskOptions';
 import { isCronExpression, describeCron } from '../../../lib/cronHelpers';
 import { PROVIDER_TYPES } from '../../../lib/providers/providerTypes';
@@ -396,7 +397,7 @@ export default function AutomationTab({ app }) {
             const overrideInterval = override.interval || null;
             const effectiveLabel = isCronExpression(overrideInterval)
               ? describeCron(overrideInterval) || 'scheduled'
-              : overrideInterval || (globalConfig.type || 'rotation');
+              : overrideInterval || (quietStartMinutes(globalConfig) !== null ? 'when agents are done' : globalConfig.type || 'rotation');
             const intervalSuffix = !overrideInterval && globalConfig.intervalMs ? ` (${Math.round(globalConfig.intervalMs / 3600000)}h)` : '';
             const isExpanded = expandedTaskType === taskType;
             // The per-app pin outranks the task's Schedule pin at spawn for EVERY

@@ -1,12 +1,15 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
+import { CosLiveStoreProvider, createCosLiveStore } from '../cos/cosLiveStore';
 import AgentCard from '../cos/tabs/AgentCard';
 
 const MAX_OUTPUT_LINES = 200;
 
 export default function PeerAgentsSection({ peerId, peerName }) {
   const [agents, setAgents] = useState([]);
-  const [liveOutputs, setLiveOutputs] = useState({});
+  const [liveStore] = useState(() => createCosLiveStore({ maxOutputLines: MAX_OUTPUT_LINES }));
+
+  useEffect(() => () => liveStore.destroy(), [liveStore]);
 
   // Handle agents list update
   const handleAgentsUpdated = useCallback((data) => {
@@ -32,28 +35,15 @@ export default function PeerAgentsSection({ peerId, peerName }) {
   // Handle agent output (streaming)
   const handleAgentOutput = useCallback((data) => {
     if (data.peerId !== peerId) return;
-    const { agentId, line, timestamp } = data;
-    setLiveOutputs(prev => {
-      const existing = prev[agentId] || [];
-      const updated = [...existing, { line, timestamp }];
-      // Cap to prevent unbounded growth
-      if (updated.length > MAX_OUTPUT_LINES) {
-        return { ...prev, [agentId]: updated.slice(-MAX_OUTPUT_LINES) };
-      }
-      return { ...prev, [agentId]: updated };
-    });
-  }, [peerId]);
+    liveStore.queueAgentOutput(data.agentId, data.line, data.timestamp);
+  }, [peerId, liveStore]);
 
   // Handle agent completed
   const handleAgentCompleted = useCallback((data) => {
     if (data.peerId !== peerId) return;
     setAgents(prev => prev.filter(a => a.id !== data.agent.id));
-    setLiveOutputs(prev => {
-      const next = { ...prev };
-      delete next[data.agent.id];
-      return next;
-    });
-  }, [peerId]);
+    liveStore.evictAgentOutput(data.agent.id);
+  }, [peerId, liveStore]);
 
   // These are relay snapshots and job frames. The Instances page owns the
   // room subscription, and the local peer relay owns the authoritative list.
@@ -66,20 +56,21 @@ export default function PeerAgentsSection({ peerId, peerName }) {
   if (agents.length === 0) return null;
 
   return (
-    <div className="mt-3 border-t border-port-border pt-3">
-      <div className="text-xs text-gray-500 mb-2">Active Agents ({agents.length})</div>
-      <div className="space-y-2">
-        {agents.map(agent => (
-          <AgentCard
-            key={agent.id}
-            agent={agent}
-            completed={false}
-            liveOutput={liveOutputs[agent.id] || []}
-            remote
-            peerName={peerName}
-          />
-        ))}
+    <CosLiveStoreProvider store={liveStore}>
+      <div className="mt-3 border-t border-port-border pt-3">
+        <div className="text-xs text-gray-500 mb-2">Active Agents ({agents.length})</div>
+        <div className="space-y-2">
+          {agents.map(agent => (
+            <AgentCard
+              key={agent.id}
+              agent={agent}
+              completed={false}
+              remote
+              peerName={peerName}
+            />
+          ))}
+        </div>
       </div>
-    </div>
+    </CosLiveStoreProvider>
   );
 }

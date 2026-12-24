@@ -22,7 +22,12 @@ import { randomUUID } from 'crypto';
 import { PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { HARMONY_PARTS } from '../lib/songCraftRef.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { sanitizeRound as sanitizeRoundRecord } from '../lib/roundsValidation.js';
+import {
+  sanitizeRound as sanitizeRoundRecord,
+  summarizeRound as summarizeRoundRecord,
+  ID_MAX_LENGTH,
+} from '../lib/roundsValidation.js';
+import { trimTo } from '../lib/textUtils.js';
 import { codedError } from '../lib/codedError.js';
 
 // Shape bounds re-exported so routes/rounds.js and the seed migrations keep
@@ -65,6 +70,7 @@ export const ERR_NOT_BUILTIN = 'NOT_BUILTIN';
 // JSON) and on write (normalizes the input). The sanitizer itself lives in
 // lib/roundsValidation.js.
 export const sanitizeRound = (raw) => sanitizeRoundRecord(raw, BUILTIN_ROUND_IDS);
+export const summarizeRound = (raw) => summarizeRoundRecord(raw, BUILTIN_ROUND_IDS);
 
 // Worked-example harmony stack for the built-in "500 Miles" — the chord-tone
 // voicing the AI-derive feature is meant to produce (the song the user pointed
@@ -546,21 +552,20 @@ async function readRounds() {
   return state.rounds.map(sanitizeRound).filter(Boolean);
 }
 
-// Public read. On first read (file absent) it persists the seed so the example
-// is stable and editable — but the seed write is routed through the SAME queue
-// as mutations and re-checks inside the queue, so a create that landed first
-// can't be clobbered by a late seed write (read-path lazy-init race).
-export async function listRounds() {
+// Read raw rounds from disk, lazily seeding via the write queue on first read
+// when the file is absent. Re-checks inside the queue so a queued create that
+// landed first can't be clobbered by a late seed write (read-path lazy-init race).
+async function readOrSeedRawRounds() {
   const state = await readJSONFile(STATE_PATH, null, { allowArray: false, strict: true });
   if (state && Array.isArray(state.rounds)) {
-    return state.rounds.map(sanitizeRound).filter(Boolean);
+    return state.rounds;
   }
   return enqueue(async () => {
     // Re-check inside the queue: a queued create may have already written the
     // file (with seed + new song). If so, don't overwrite it with bare seed.
     const fresh = await readJSONFile(STATE_PATH, null, { allowArray: false, strict: true });
     if (fresh && Array.isArray(fresh.rounds)) {
-      return fresh.rounds.map(sanitizeRound).filter(Boolean);
+      return fresh.rounds;
     }
     const seeded = SEED_ROUNDS.map(sanitizeRound).filter(Boolean);
     await atomicWrite(STATE_PATH, { rounds: seeded });
@@ -568,9 +573,25 @@ export async function listRounds() {
   });
 }
 
+// Public full read.
+export async function listRounds() {
+  const raw = await readOrSeedRawRounds();
+  return raw.map(sanitizeRound).filter(Boolean);
+}
+
+// Public summary read for index cards, link pickers, and local search.
+export async function listRoundSummaries() {
+  const raw = await readOrSeedRawRounds();
+  return raw.map(summarizeRound).filter(Boolean);
+}
+
+// Single-record lookup: find the matching raw round first so only that record
+// runs through sanitizeRound.
 export async function getRound(id) {
-  const songs = await listRounds();
-  return songs.find((s) => s.id === id) || null;
+  if (typeof id !== 'string' || !id) return null;
+  const raw = await readOrSeedRawRounds();
+  const match = raw.find((s) => s && typeof s === 'object' && trimTo(s.id, ID_MAX_LENGTH) === id);
+  return match ? sanitizeRound(match) : null;
 }
 
 export async function createRound(input) {

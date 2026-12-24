@@ -432,7 +432,7 @@ export const arcDeriveCommitSchema = z.object({
 
 // Autopilot request schemas
 
-const effortOverrideSchema = z.preprocess(
+export const effortOverrideSchema = z.preprocess(
   (v) => (v === '' ? undefined : v),
   z.enum(EFFORT_LEVELS).optional(),
 );

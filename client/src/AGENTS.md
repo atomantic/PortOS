@@ -27,6 +27,7 @@ Navigation: [services](services/README.md) and [hooks](hooks/README.md) list the
 - Alphabetize unpinned sidebar groups and links. Keep page tabs visible and pinnable.
 - Claim Space with `useKeyCapture` and centralize global-key guards in `shouldIgnoreGlobalKey`. Spread `noPointerFocusSurfaceProps` on key-owning surfaces, or `passPointerFocusProps` on a workspace with text fields.
 - **Never `autoFocus` a control revealed by key-submit.** Keep focus on the submitting control and ignore repeated Enter events.
+- A one-line field that saves on blur takes `onKeyDown={commitOnEnter}`, or `commitOnEnterToGroup` where Space plays. A bare `blur()` drops keyboard focus to the page.
 - Use `lib/safeStorage.js` for Web Storage.
 - **Push, don't poll.** Fetch once, update from events and apply mutation responses immediately. Follow the [realtime and polling contract](../../docs/UX_DESIGN_GUIDE.md#realtime-updates-not-polling).
 - Use `useAutoRefetch` with `enabled` for sanctioned polling. Use `immediate: false` if another effect owns the first fetch. Document local-only timers.

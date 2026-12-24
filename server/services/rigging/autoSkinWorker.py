@@ -190,8 +190,6 @@ def _count_weighted(mesh_object, deform_group_indices):
 
 def _nearest_bone_fill(mesh_object, armature, deform_group_indices):
     """Bind each still-unweighted vertex to the nearest bone at full weight."""
-    import mathutils  # noqa: PLC0415 -- only importable inside the Blender runtime
-
     bones = [b for b in armature.pose.bones if b.name in mesh_object.vertex_groups]
     if not bones:
         return 0

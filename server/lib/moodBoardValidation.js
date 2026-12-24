@@ -336,6 +336,7 @@ export const synthesizeStyleSchema = z.object({
   locked: lockedSchema.optional().default({}),
   providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
+  effort: z.string().trim().max(64).optional(),
 }).strict();
 
 // Board-level composite prompt. Reads the per-item analyses already stored on

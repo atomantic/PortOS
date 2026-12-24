@@ -151,6 +151,14 @@ describe('AppTaskCard', () => {
     expect(screen.queryByText('Manual trigger only')).toBeNull();
   });
 
+  it('says when a task that starts when agents are done last did so, and what it waits for', () => {
+    renderCard({ type: 'on-demand', perpetual: true, autoStart: false, quietStartMinutes: 15,
+      quietStart: { minutes: 15, lastRunAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), nextRunAt: null, waitsFor: '2 CoS agents running' } });
+    expect(screen.getByText('When agents are done')).toBeTruthy();
+    expect(screen.getByText('waiting: 2 CoS agents running')).toBeTruthy();
+    expect(screen.getByText('Last started by itself 2h ago')).toBeTruthy();
+  });
+
   it('labels manual perpetual tasks as on demand with no automatic next run', () => {
     renderCard({ type: 'on-demand', perpetual: true, autoStart: false });
     expect(screen.queryByText('Automatic drain')).toBeNull();

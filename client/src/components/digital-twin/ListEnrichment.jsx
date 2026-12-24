@@ -15,6 +15,7 @@ import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
 import { FormField } from '../ui/FormField';
 import TwinProviderPicker from './TwinProviderPicker.jsx';
+import RunAgainAlert from './RunAgainAlert';
 
 import { ENRICHMENT_CATEGORIES, iconBadgeClasses } from './constants';
 
@@ -48,6 +49,8 @@ export default function ListEnrichment({
   // Analysis state
   const [analyzing, setAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState(null);
+  // A failed analysis reports here and leaves the previous one, with its edits, on screen.
+  const [analysisError, setAnalysisError] = useState(null);
 
   // Document editing state
   const [editingDocument, setEditingDocument] = useState(false);
@@ -111,7 +114,7 @@ export default function ListEnrichment({
     }
 
     setAnalyzing(true);
-    setAnalysis(null);
+    setAnalysisError(null);
 
     const result = await analyzeEnrichmentList(
       categoryId,
@@ -122,7 +125,7 @@ export default function ListEnrichment({
     ).catch(e => ({ error: e.message }));
 
     if (result.error) {
-      toast.error(result.error);
+      setAnalysisError(result.error);
     } else {
       setAnalysis(result);
       setDocumentContent(result.suggestedDocument || '');
@@ -301,6 +304,12 @@ export default function ListEnrichment({
         <p className="text-xs text-gray-500 mt-3">
           The AI will analyze your selections to identify patterns, themes, and personality insights.
         </p>
+
+        {analysisError && (
+          <RunAgainAlert onRun={analyzeList} disabled={analyzing}>
+            {analysisError}{analysis ? ' Below is the previous analysis.' : ''}
+          </RunAgainAlert>
+        )}
       </div>
 
       {/* Analysis Results */}

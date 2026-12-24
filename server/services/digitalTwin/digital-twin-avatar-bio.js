@@ -104,12 +104,13 @@ function buildFallbackSourceContext(sectionLines, sourceDocuments) {
 
 /**
  * Pull a single `**Label:** value` line out of a markdown block (the SOUL.md
- * identity list uses this shape). Returns the trimmed value or null.
+ * identity list uses this shape). Returns the trimmed value or null. Files from
+ * an earlier wizard have `**Label**: value`, with "Not specified" for a blank.
  */
 function pullLabeledLine(md, label) {
   if (!md) return null;
-  const m = md.match(new RegExp(`\\*\\*${label}:\\*\\*\\s*(.+)`));
-  return m ? m[1].trim() : null;
+  const value = md.match(new RegExp(`\\*\\*${label}(?::\\*\\*|\\*\\*:)[ \\t]*(.+)`))?.[1].trim();
+  return value && value !== 'Not specified' ? value : null;
 }
 
 /**
@@ -375,7 +376,7 @@ const LENGTH_GUIDANCE = {
  * AI provider. Explicit user action only. Returns { content, tokenEstimate } or
  * { error, rawResponse } so the caller can surface an unparseable/failed run.
  */
-export async function polishAvatarBio({ providerId, model, length = DEFAULT_AVATAR_BIO_LENGTH } = {}) {
+export async function polishAvatarBio({ providerId, model, effort, length = DEFAULT_AVATAR_BIO_LENGTH } = {}) {
   const provider = providerId ? await getProviderById(providerId) : await getActiveProvider();
   if (!provider || !provider.enabled) {
     return { error: 'Provider not found or disabled' };
@@ -398,7 +399,7 @@ export async function polishAvatarBio({ providerId, model, length = DEFAULT_AVAT
     fallback.text,
   ].filter(Boolean).join('\n');
 
-  const { text, error } = await callProviderAI(provider, resolvedModel, prompt);
+  const { text, error } = await callProviderAI(provider, resolvedModel, prompt, { effort });
   if (error) return { error };
 
   const content = (text || '').trim();

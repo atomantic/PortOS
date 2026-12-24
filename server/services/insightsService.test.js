@@ -200,7 +200,7 @@ describe('insightsService generation', () => {
     const result = await refreshCrossDomainNarrative();
 
     expect(callProviderAISimple).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ available: false, reason: 'Provider returned an empty completion' });
+    expect(result).toEqual({ available: false, reason: 'Example Provider failed: Provider returned an empty completion' });
     expect(atomicWrite).not.toHaveBeenCalled();
   });
 

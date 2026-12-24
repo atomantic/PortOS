@@ -3,6 +3,7 @@ import { PUBLIC_REVIEW_ACTIONS_POSTURE, PUBLIC_REVIEW_NO_TOOL_POSTURE } from '..
 import { formatDateTime, timeAgo, timeUntil } from '../../../../lib/formatters';
 import { describeCron, summarizeAppSchedules } from '../../../../lib/cronHelpers';
 import { formatSkipCauses } from '../../../../lib/perpetualSkipCauses';
+import { quietStartMinutes } from '../../../../../../server/lib/cos/quietStart.js';
 import { TASK_READINESS_REASON } from '../../../../../../server/lib/taskReadinessReasons.js';
 
 // The cadence model is two variants; `perpetual` is an orthogonal flag that
@@ -16,6 +17,14 @@ export const INTERVAL_DESCRIPTIONS = {
   'on-demand': 'Only runs when manually triggered',
   cron: 'Runs on a cron schedule'
 };
+
+export const QUIET_START_LABEL = 'When agents are done';
+export const QUIET_START_DESCRIPTION =
+  'Starts by itself once no agent has run or waited in the queue for this long. One run for each quiet period.';
+
+/** The cadence of the task's own row, by the name the schedule editor gives it. */
+export const cadenceLabel = (config) => quietStartMinutes(config) !== null
+  ? QUIET_START_LABEL : INTERVAL_LABELS[config.type] || config.type;
 
 export const ON_DEMAND_PERPETUAL_LABEL = 'Automatic drain';
 export const ON_DEMAND_PERPETUAL_DESCRIPTION =
@@ -143,8 +152,8 @@ export const STATUS_GROUPS = {
 /**
  * Whether nothing but a human pressing Run ever starts this task.
  *
- * Three things can start it without one: a cron of its own, a perpetual drain
- * that auto-starts, or an APP pinning its own cron on a task that is otherwise
+ * Four things can start it without one: a cron of its own, a perpetual drain
+ * that auto-starts, the end of all agent work, or an APP pinning its own cron on a task that is otherwise
  * on-demand. The Schedule card's status group and the Timeline's "unpinned"
  * bucket are the same question asked twice, so they ask it here — they used to
  * carry separate copies that already disagreed about `autoStart`.
@@ -157,9 +166,11 @@ export const STATUS_GROUPS = {
  * top level; a Timeline node keeps them under `schedule`, and names the
  * server's reason `statusReason`).
  */
-export function isManualOnlyCadence({ type, perpetual, autoStart, appSchedules, status, statusReason } = {}) {
+export function isManualOnlyCadence(cadence = {}) {
+  const { type, perpetual, autoStart, appSchedules, status, statusReason } = cadence;
   if (appSchedules?.length > 0) return false;
   if ((status?.reason ?? statusReason) === TASK_READINESS_REASON.ON_DEMAND_ONLY) return true;
+  if (quietStartMinutes(cadence) !== null) return false;
   return type === 'on-demand' && (!perpetual || autoStart === false);
 }
 
@@ -182,6 +193,7 @@ export const TASK_READINESS_REASON_RENDERING = Object.freeze({
   [TASK_READINESS_REASON.FAILURE_COOLDOWN]: 'cadence',
   [TASK_READINESS_REASON.WAITING_ON_DEPENDENCIES]: 'waiting',
   [TASK_READINESS_REASON.INPUTS_UNCHANGED]: 'cadence',
+  [TASK_READINESS_REASON.WHEN_AGENTS_DONE]: 'cadence',
 });
 
 // Classify a task config into one status group (mutually exclusive).
@@ -329,6 +341,12 @@ export function describeNextRun(config) {
     };
   }
   if (group === 'on-demand') return { text: 'Manual trigger only', tone: 'text-gray-400' };
+  if (quietStartMinutes(config) !== null) {
+    const { nextRunAt, waitsFor } = config.quietStart || {};
+    return nextRunAt
+      ? { text: `runs ${timeUntil(nextRunAt, 'now')} if no agent starts`, deadline: nextRunAt, tone: 'text-gray-300' }
+      : { text: waitsFor ? `waiting: ${waitsFor}` : 'waiting for agents to be done', tone: 'text-gray-400', title: waitsFor };
+  }
   if (config.perpetual) {
     // The server sets `idleUntil` when nothing is due or running and the next
     // start is not a park recheck, so neither "draining" nor "parked" applies.

@@ -32,6 +32,7 @@ const deps = (overrides = {}) => ({
     payload: { appId: 'app-acme' },
     happenedAt: '2026-08-28T10:00:00.000Z',
   }],
+  loadSchedule: async () => ({ tasks: {} }),
   portosRoot: '/tmp/portos',
   ...overrides,
 });
@@ -93,6 +94,23 @@ describe('detectIdleLeftoverBranches', () => {
     await expect(detectIdleLeftoverBranches(deps({
       gatherBranchState: async () => [leftoverInput({ liveOwnerReason: 'active-agent' })],
     }))).resolves.toEqual([]);
+  });
+
+  it('leaves out an app whose branch reconcile starts when agents are done', async () => {
+    const task = { enabled: true, type: 'on-demand', autoStart: false, quietStartMinutes: 15 };
+    const find = (config, override) => detectIdleLeftoverBranches(deps({
+      loadSchedule: async () => ({ tasks: { 'branch-reconcile': config } }),
+      getActiveApps: async () => [
+        { id: 'portos-default', name: 'PortOS', repoPath: '/tmp/portos' },
+        { id: 'app-acme', name: 'Acme', repoPath: '/tmp/acme', taskTypeOverrides: { 'branch-reconcile': override } },
+      ],
+    }));
+    expect(await find(task, { enabled: true })).toEqual([]);
+    // The step does not run for these, so the card still asks.
+    expect(await find(task, { enabled: false })).toHaveLength(1);
+    expect(await find(task, { enabled: true, interval: 'on-demand' })).toHaveLength(1);
+    expect(await find({ ...task, enabled: false }, { enabled: true })).toHaveLength(1);
+    expect(await find({ ...task, quietStartMinutes: null }, { enabled: true })).toHaveLength(1);
   });
 
   it('rejects a partial computation when an injected gather fails', async () => {

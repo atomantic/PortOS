@@ -38,12 +38,15 @@ fi
 # directory. Left set, a test fixture's `git init` rewrites this repository.
 # Drop what names a repository, index or object store, and keep the two that
 # carry the caller's own `git -c` settings, as Git does for a submodule.
-for name in $(git rev-parse --local-env-vars); do
+local_env_vars=$(git rev-parse --local-env-vars)
+while IFS= read -r name; do
   case "$name" in
-    GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT) ;;
+    ''|GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT) ;;
     *) unset "$name" ;;
   esac
-done
+done <<EOF
+$local_env_vars
+EOF
 
 # Local policy: scan and lint the change, in seconds. Many worktrees share one
 # machine, so guards and tests here made every push queue behind the others;

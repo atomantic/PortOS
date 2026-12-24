@@ -31,9 +31,11 @@ import {
   queueAutobiographyStoriesWrite
 } from './autobiographyFileQueues.js';
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from './notifications.js';
-import { getActiveProvider, getProviderById } from './provider/providers.js';
-import { callProviderAISimple, parseLLMJSON } from './aiProvider.js';
+import { parseLLMJSON } from './aiProvider.js';
+import { runPrivatePrompt } from './privatePrompt.js';
 import { assertChainFitsWindow } from './digitalTwin/autobiographyChainBudget.js';
+import { resolveProviderAndModel } from './promptRunner.js';
+import { assertTextFitsWindow } from './promptRunner/windowCheck.js';
 import { CUSTOM_PROMPT_ID } from '../lib/autobiographyValidation.js';
 export { CUSTOM_PROMPT_ID } from '../lib/autobiographyValidation.js';
 
@@ -50,6 +52,8 @@ export const PROMPT_SUGGESTION_COUNT = 3;
 // A prompt among the last RECENT_PROMPT_WINDOW distinct ones shown ranks behind
 // every other unused prompt, so theme balance can't bounce skip between two.
 const RECENT_PROMPT_WINDOW = 20;
+// Upper bound on one API answer. The model's thinking counts against it; the answers are far shorter.
+const STORY_ANSWER_MAX_TOKENS = 4_000;
 // Cap on the stored show events (machine-local, in config.json).
 const SHOWN_HISTORY_LIMIT = 120;
 
@@ -640,19 +644,15 @@ export function depthGuidanceForChain(depth) {
  * Returns 2-3 deeper questions based on the story content. Questions become
  * progressively more reflective as the chain deepens (see depthGuidanceForChain).
  */
-export async function generateFollowUps(storyId, providerId, modelId) {
+export async function generateFollowUps(storyId, { providerId, model: modelId, effort } = {}) {
   // Stamped from before the read, so an edit made mid-run still marks them stale.
   const generatedAt = new Date().toISOString();
   const data = await loadStories();
   const story = data.stories.find(s => s.id === storyId);
   if (!story) return { error: 'Story not found' };
 
-  const provider = providerId
-    ? await getProviderById(providerId)
-    : await getActiveProvider();
+  const { provider, selectedModel: model } = await resolveProviderAndModel({ providerId, model: modelId });
   if (!provider) return { error: 'No AI provider available' };
-
-  const model = modelId || provider.defaultModel;
 
   // Build chain context — include parent stories for deeper follow-ups
   const chainStories = [];
@@ -692,11 +692,13 @@ Rules:
 Return a JSON array of exactly 3 strings, nothing else. Example:
 ["Question 1?", "Question 2?", "Question 3?"]`;
 
-  const result = await callProviderAISimple(provider, model, prompt, {
+  const result = await runPrivatePrompt({
+    provider, model, effort, prompt,
+    maxTokens: STORY_ANSWER_MAX_TOKENS,
     source: 'autobiography-follow-ups',
-    persistContent: false,
     temperature: 0.7,
-    max_tokens: 500
+    op: 'autobiography-follow-ups',
+    opLabel: 'Writing follow-up questions…'
   });
 
   if (result.error) return { error: result.error };
@@ -771,16 +773,12 @@ export async function getStoryChain(storyId) {
  * the chained follow-ups were building toward. The result is returned to the
  * caller (not persisted as a story) so the user can review or copy it.
  */
-export async function weaveChainNarrative(storyId, providerId, modelId) {
+export async function weaveChainNarrative(storyId, { providerId, model: modelId, effort } = {}) {
   const chain = await getStoryChain(storyId);
   if (chain.length === 0) return { error: 'Story not found' };
 
-  const provider = providerId
-    ? await getProviderById(providerId)
-    : await getActiveProvider();
+  const { provider, selectedModel: model } = await resolveProviderAndModel({ providerId, model: modelId });
   if (!provider) return { error: 'No AI provider available' };
-
-  const model = modelId || provider.defaultModel;
 
   const chainContext = await assertChainFitsWindow(provider, model, chain.map((s, i) =>
     `${i === 0 ? 'Opening prompt' : `Follow-up #${i}`}: ${s.promptText}\nResponse: ${s.content}`
@@ -799,14 +797,14 @@ Rules:
 - Smooth transitions so the deeper follow-up reflections feel like a natural progression
 - Return only the narrative prose, no preamble, headings, or commentary`;
 
-  const result = await callProviderAISimple(provider, model, prompt, {
+  const result = await runPrivatePrompt({
+    provider, model, effort, prompt,
+    maxTokens: STORY_ANSWER_MAX_TOKENS,
     // A creative source (lib/creativeLatitude.js): first-person memoir prose
     // that can name real works, people, and places — exactly what a model
     // hedges around without the IP-latitude clause.
     source: 'autobiography-weave',
-    persistContent: false,
     temperature: 0.6,
-    max_tokens: 2000,
     op: 'autobiography-weave',
     opLabel: 'Weaving your story…'
   });
@@ -928,38 +926,29 @@ export async function checkAndPrompt() {
  * provider call the autobiography feature makes outside follow-ups and weaving,
  * and nothing schedules it.
  */
-export async function evaluateStory(storyId, providerId, modelId) {
+export async function evaluateStory(storyId, { providerId, model: modelId, effort } = {}) {
   const evaluatedAt = new Date().toISOString();
   const data = await loadStories();
   const story = data.stories.find(s => s.id === storyId);
   if (!story) return { error: 'Story not found' };
 
-  const provider = providerId
-    ? await getProviderById(providerId)
-    : await getActiveProvider();
+  const { provider, selectedModel: model } = await resolveProviderAndModel({ providerId, model: modelId });
   if (!provider) return { error: 'No AI provider available' };
-
-  const model = modelId || provider.defaultModel;
   // Measure the prompt actually sent (rubric included), not just the story.
-  const prompt = await assertChainFitsWindow(
+  const prompt = await assertTextFitsWindow(
     provider, model, buildStoryCraftEvaluationPrompt({ question: story.promptText, story: story.content }), 'Story scoring prompt'
   );
 
-  const result = await callProviderAISimple(
-    provider,
-    model,
-    prompt,
-    {
-      source: 'autobiography-evaluate',
-      persistContent: false,
-      // Low temperature: a rubric score the user will act on should be the same
-      // answer twice, not a different reading each time they press the button.
-      temperature: 0.2,
-      max_tokens: 2000,
-      op: 'autobiography-evaluate',
-      opLabel: 'Scoring your story…'
-    }
-  );
+  const result = await runPrivatePrompt({
+    provider, model, effort, prompt,
+    maxTokens: STORY_ANSWER_MAX_TOKENS,
+    source: 'autobiography-evaluate',
+    // Low temperature: a rubric score the user will act on should be the same
+    // answer twice, not a different reading each time they press the button.
+    temperature: 0.2,
+    op: 'autobiography-evaluate',
+    opLabel: 'Scoring your story…'
+  });
 
   if (result.error) return { error: result.error };
 

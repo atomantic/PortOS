@@ -36,9 +36,6 @@ const DOW_MAP = { '0': 'Sun', '1': 'Mon', '2': 'Tue', '3': 'Wed', '4': 'Thu', '5
 export const DEFAULT_TIME = '07:00';
 export const DEFAULT_CRON = '0 7 * * *';
 
-// Weekly default re-exported from the pure server leaf.
-export { DEFAULT_WEEKLY_CRON } from '../../../server/lib/cos/scheduleCadence.js';
-
 // Sunday-first, matching cron's day-of-week numbering (0 = Sunday).
 export const WEEKDAYS = [
   { value: 0, short: 'S', label: 'Sun' },

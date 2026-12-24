@@ -35,6 +35,9 @@ vi.mock('../services/userActionDetectors.js', async (importOriginal) => {
   return { ...actual, peekIdleLeftoverBranches: vi.fn(actual.peekIdleLeftoverBranches) };
 });
 vi.mock('../services/apps.js', () => ({ getActiveApps: vi.fn() }));
+vi.mock('../services/taskScheduleStore.js', async (importOriginal) => ({
+  ...await importOriginal(), loadSchedule: async () => ({ tasks: {} }),
+}));
 vi.mock('../services/agent/agentState.js', () => ({ getActiveAgentIds: vi.fn() }));
 vi.mock('../services/branchReconcile.js', () => ({
   gatherBranchState: vi.fn(),

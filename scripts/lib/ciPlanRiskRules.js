@@ -34,7 +34,7 @@ export const FULL_TRIGGER_RULES = [
   // so a change there is as load-bearing as a change to the config itself. The
   // server and repo-root rules also have fixture coverage in the server suite.
   // The Windows job runs no lint.
-  { re: /^(?:biome\.rules\.jsonc|(?:client\/|server\/)?biome\.jsonc|client\/[^/]+\.grit|(?:server\/)?lint-[^/]+\.grit)$/, reason: 'lint configuration changed', windowsRelevant: false },
+  { re: /^(?:biome\.rules\.jsonc|(?:client\/|server\/)?biome\.jsonc|client\/[^/]+\.grit|(?:server\/)?lint-[^/]+\.grit|ruff\.toml)$/, reason: 'lint configuration changed', windowsRelevant: false },
   // Client-only: the Windows job builds no client bundle. The owned React plugin
   // shapes every client build and test transform, and its refresh runtime is
   // read by path, so no import edge would select the suites that check it.
@@ -48,8 +48,8 @@ export const FULL_TRIGGER_RULES = [
   { re: /^scripts\/(?:lib\/(?:githubOutput|ciNpmRunner|ciTestDiagnosticsFormat|ffmpegSuites)|ci-base-sha|run-ci-tests(?:\.(?:launcherIntegration|selection|admission|memoShards|guardBudget|ctcAndTimings|workflow))?)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true, mainOnly: true },
   // The planner, the modules it is split into and the module graph it walks (#16998).
   { re: /^scripts\/(?:ci-test-plan|lib\/(?:ciPlan[A-Za-z]+|moduleGraph))(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true, mainOnly: true },
-  { re: /^scripts\/(?:run-ci-lint|run-actionlint|run-shellcheck|scan-diff-hidden-content|verify-ci-status|release-version-change)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: false, mainOnly: true },
-  { re: /^scripts\/(?:lib\/(?:actionlint|shellcheck)|fixtures\/(?:actionlint|shellcheck)\/.+)(?:\.test)?\.(?:js|sh|yml)$/, reason: 'CI pipeline script changed', windowsRelevant: false, mainOnly: true },
+  { re: /^scripts\/(?:run-ci-lint|run-actionlint|run-shellcheck|install-ruff|run-ruff|scan-diff-hidden-content|verify-ci-status|release-version-change)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: false, mainOnly: true },
+  { re: /^scripts\/(?:lib\/(?:actionlint|shellcheck|ruff)|fixtures\/(?:actionlint|shellcheck|ruff)\/.+)(?:\.test)?\.(?:js|py|sh|yml)$/, reason: 'CI pipeline script changed', windowsRelevant: false, mainOnly: true },
 ];
 
 // Native Windows coverage is intentionally limited to CLI/TUI execution,

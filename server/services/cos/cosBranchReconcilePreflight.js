@@ -1,9 +1,11 @@
 /** Classify and reconcile managed branches before dispatching a CoS branch-reconcile task. */
 
 import { emitLog } from './cosEvents.js';
+import { execGit } from '../../lib/execGit.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { isMergeHandoffEnabled } from '../../lib/mergeGateContract.js';
 import { resolveReconcileDrainGate } from './cosPerpetualDrainGates.js';
+import { isCompletionReviewRequired, isReviewHeldOpen } from '../branchReconcile/classify.js';
 
 /**
  * `, N <noun> (reason, reason)` for a park/dispatch log line — or `''` when the set
@@ -22,15 +24,6 @@ const countSuffix = (items, noun, describe) => {
   const detail = describe ? ` (${[...new Set(list.map(describe))].join(', ')})` : '';
   return `, ${list.length} ${noun}${detail}`;
 };
-
-const isCompletionReviewRequired = (branch) =>
-  branch.rule === 'completion-policy' && branch.completionPolicyReason === 'pr-completion-review-required';
-
-// A ready (non-draft) PR held only by completion review, with a clean, unowned
-// checkout: the deterministic delivery path can finish it without a coordinator.
-const isReviewHeldOpen = (branch) => Boolean(branch.openPr) && !branch.openPr.isDraft
-  && isCompletionReviewRequired(branch) && !branch.liveOwnerReason
-  && !branch.worktreeDirty && !branch.worktreeStatusUnavailable;
 
 /**
  * Retire merged local work held for completion review when cleanup is enabled. The inventory is persisted
@@ -141,11 +134,15 @@ async function classifyInFlightDelivery(app, result, actions) {
   return { cognitiveInFlight, routineDeliveryHolds };
 }
 
+const readBranchTip = async (repoPath, branch) =>
+  (await execGit(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], repoPath).catch(() => null))?.stdout?.trim() || null;
+
 // Every actionable branch was attempted at its current revision: park the full
-// set as no-progress so the sweep ends instead of re-dispatching it.
-async function parkUnchangedAttempts(taskSchedule, taskType, app, allActionable, idlePark) {
+// set as no-progress so the sweep ends instead of re-dispatching it. `settled`
+// keeps the attempts for the next sweep; without it that sweep tries them again.
+async function parkUnchangedAttempts(taskSchedule, taskType, app, allActionable, idlePark, settled) {
   await taskSchedule.parkPerpetual(taskType, app.id, {
-    reason: 'no-progress', actionableCount: allActionable.length, signature: null, branchAttempts: null,
+    reason: 'no-progress', actionableCount: allActionable.length, signature: null, ...(settled ?? { branchAttempts: null }),
     counts: { ...idlePark.counts, unchangedBranches: allActionable.length },
     skipCauses: { ...idlePark.skipCauses, 'unchanged-after-attempt': allActionable.length },
     notLaterThan: idlePark.notLaterThan
@@ -173,9 +170,11 @@ const buildReconcileAssignment = (app, origin, actionable, actions) => {
  * in-flight set remains and its signature advanced; else PARK on the recheck
  * cadence. Returns `{ skip }` for every no-dispatch path (own park/log inside),
  * or `{ skip: false, block }` with `{inFlightBranches}`. Empty block for every
- * non-branch-reconcile type.
+ * non-branch-reconcile type. `onlyChanged` (a "When agents are done" task) leaves
+ * the branches of the last finished sweep alone until they or the default branch
+ * change.
  */
-export async function resolveBranchReconcileBlock(app, taskType, metadata, taskSchedule) {
+export async function resolveBranchReconcileBlock(app, taskType, metadata, taskSchedule, { onlyChanged = false } = {}) {
   if (taskType !== 'branch-reconcile') return { skip: false, block: '' };
   const { reconcile, filterActionable, limitBranchesForAgent, formatInFlightForPrompt, actionableSignature, describeIdleReconcilePark } = await import('../branchReconcile.js');
   const { formatSupersededForPrompt } = await import('../supersededLedger.js');
@@ -328,8 +327,11 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
   // not monopolize every window; changed revisions are eligible again, and old
   // entries disappear with their branches. The full-set park ends this sweep.
   const drain = await taskSchedule.getPerpetualDrainState(taskType, app.id);
+  // An unreadable tip is no change, so it keeps the settled branches settled.
+  const defaultTip = onlyChanged ? await readBranchTip(app.repoPath, result.defaultBranch) ?? drain.settledTip ?? 'unreadable' : null;
+  const reopened = drain.settledTip && defaultTip !== drain.settledTip;
   const branchAttempts = Object.create(null);
-  for (const branch of allActionable) {
+  for (const branch of reopened ? [] : allActionable) {
     const signature = actionableSignature([branch]);
     if (drain.branchAttempts?.[branch.branch] === signature) branchAttempts[branch.branch] = signature;
   }
@@ -337,7 +339,7 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
     allActionable.filter(b => !Object.hasOwn(branchAttempts, b.branch)), metadata.branchesPerAgent
   );
   if (!actionable.length) {
-    await parkUnchangedAttempts(taskSchedule, taskType, app, allActionable, idlePark);
+    await parkUnchangedAttempts(taskSchedule, taskType, app, allActionable, idlePark, defaultTip && { branchAttempts, settledTip: defaultTip });
     return { skip: true };
   }
   for (const branch of actionable) branchAttempts[branch.branch] = actionableSignature([branch]);

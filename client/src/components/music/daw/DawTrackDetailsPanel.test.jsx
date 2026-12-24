@@ -113,6 +113,17 @@ describe('DawTrackDetailsPanel takes of one idea', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Thumbs up' })).toHaveAttribute('aria-pressed', 'true'));
   });
 
+  it('closes the music library with the button that opened it', async () => {
+    getTrackUsage.mockResolvedValue(noUsage);
+    renderPanel();
+    const library = await screen.findByRole('button', { name: 'Library' });
+    fireEvent.click(library);
+    expect(await screen.findByText('Music library is empty.')).toBeInTheDocument();
+    fireEvent.click(library);
+    expect(library).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Music library is empty.')).toBeNull();
+  });
+
   it('merges into a chosen track and shows why a merge was refused', async () => {
     getTrackUsage.mockResolvedValue(noUsage);
     const onMergeTrack = vi.fn().mockRejectedValueOnce(new Error('"Example Song" is used by Music Video "Night Drive".')).mockResolvedValue({});

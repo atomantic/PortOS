@@ -240,4 +240,48 @@ describe('Stacker News analysis covers the whole stored text (#21500)', () => {
     expect(analysisRows.find((row) => row.stage === 'vision')).toMatchObject({ status: 'refused' });
     expect(big.policy).toMatchObject({ decision: 'review', reasons: ['content_over_analysis_limit'] });
   });
+
+  it('fetches up to 4 images concurrently, preserves URL order, and persists media rows in 1 batch upsert', async () => {
+    screenUntrustedContent.mockResolvedValue({ ok: true, safe: true });
+    fetchWithTimeout.mockResolvedValue(ollamaResponse(allowed));
+    const urls = [
+      'https://example.com/1.png',
+      'https://example.com/2.png',
+      'https://example.com/3.png',
+      'https://example.com/4.png',
+      'https://example.com/5-ignored.png',
+    ];
+    item.image_urls = urls;
+    const deferred = urls.slice(0, 4).map(() => Promise.withResolvers());
+    const started = [];
+    fetchAndNormalizeStackerNewsImage.mockImplementation((url) => {
+      const index = urls.indexOf(url);
+      started.push(url);
+      return deferred[index].promise;
+    });
+
+    const analysisPromise = analyzeItem('item');
+    // All 4 fetches must start concurrently before any resolves; a sequential loop deadlocks here.
+    await vi.waitFor(() => expect(started).toHaveLength(4));
+    expect(started).toEqual(urls.slice(0, 4));
+
+    // Settle out of order to verify normalized payloads and errors keep the original URL order.
+    deferred[3].resolve({ base64: 'img-4', sourceUrlHash: 'h4', contentHash: 'c4', mimeType: 'image/png', width: 40, height: 40, byteLength: 400 });
+    deferred[1].reject(new Error('second image failed'));
+    deferred[2].resolve({ base64: 'img-3', sourceUrlHash: 'h3', contentHash: 'c3', mimeType: 'image/png', width: 30, height: 30, byteLength: 300 });
+    deferred[0].resolve({ base64: 'img-1', sourceUrlHash: 'h1', contentHash: 'c1', mimeType: 'image/png', width: 10, height: 10, byteLength: 100 });
+
+    const analysis = await analysisPromise;
+    expect(fetchAndNormalizeStackerNewsImage).toHaveBeenCalledTimes(4);
+    expect(analysis.errors).toEqual(['image: second image failed']);
+    const visionBody = JSON.parse(fetchWithTimeout.mock.calls[0][1].body);
+    expect(visionBody.messages[1].images).toEqual(['img-1', 'img-3', 'img-4']);
+
+    const mediaInserts = query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO stacker_news_media'));
+    expect(mediaInserts).toHaveLength(1);
+    expect(mediaInserts[0][0]).toContain('UNNEST(');
+    expect(mediaInserts[0][1][2]).toEqual(['h1', 'hash:https://example.com/2.png', 'h3', 'h4']);
+    expect(mediaInserts[0][1][8]).toEqual(['normalized', 'failed', 'normalized', 'normalized']);
+    expect(mediaInserts[0][1][9]).toEqual(['', 'second image failed', '', '']);
+  });
 });

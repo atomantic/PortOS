@@ -7,9 +7,10 @@ import { getActiveProvider } from '../provider/providers.js';
 import { requireEnabledProvider } from './digitalTwinProvider.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
+import { isPlainObject } from '../../lib/objects.js';
 import { answeredQuestionIndexes } from '../../lib/digitalTwin/enrichmentQuestions.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, SCALE_WEIGHT, CONFIDENCE_BOOST } from './digital-twin-constants.js';
-import { DIGITAL_TWIN_DIR, generateId, now, ensureSoulDir, callProviderAI, ensureDocumentInMeta } from './digital-twin-helpers.js';
+import { DIGITAL_TWIN_DIR, generateId, now, ensureSoulDir, callProviderAI, ensureDocumentInMeta, UNREADABLE_REPLY } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta, withMetaLock, digitalTwinEvents } from './digital-twin-meta.js';
 import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
 import { applyConfidenceDimensions } from './digital-twin-analysis.js';
@@ -474,25 +475,28 @@ Respond in JSON format:
       && ['itemAnalysis', 'patterns', 'personalityInsights', 'suggestedDocument']
         .some((key) => key in value),
   });
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    return {
-      category,
-      items,
-      itemAnalysis: parsed.itemAnalysis || [],
-      patterns: parsed.patterns || [],
-      personalityInsights: parsed.personalityInsights || {},
-      suggestedDocument: parsed.suggestedDocument || '',
-      targetDoc: config.targetDoc,
-      targetCategory: config.targetCategory
-    };
+  // Blank and wrong-type entries are dropped before deciding whether anything was said.
+  const isText = (value) => typeof value === 'string' && value.trim().length > 0;
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const itemAnalysis = list(parsed?.itemAnalysis).filter((entry) => isText(entry?.title) && isText(entry.insights));
+  const patterns = list(parsed?.patterns).filter(isText);
+  // A model may answer one insight as a list; the page shows each as one string.
+  const insights = isPlainObject(parsed?.personalityInsights) ? parsed.personalityInsights : {};
+  const personalityInsights = Object.fromEntries(Object.entries(insights)
+    .map(([key, value]) => [key, Array.isArray(value) ? value.filter(isText).join(', ') : value])
+    .filter(([, value]) => isText(value)));
+  const suggestedDocument = isText(parsed?.suggestedDocument) ? parsed.suggestedDocument : '';
+  if (!itemAnalysis.length && !patterns.length && !Object.keys(personalityInsights).length && !suggestedDocument) {
+    return { error: UNREADABLE_REPLY };
   }
 
-  // Fallback if JSON parsing fails
   return {
     category,
     items,
-    rawResponse: responseText,
-    suggestedDocument: responseText,
+    itemAnalysis,
+    patterns,
+    personalityInsights,
+    suggestedDocument,
     targetDoc: config.targetDoc,
     targetCategory: config.targetCategory
   };

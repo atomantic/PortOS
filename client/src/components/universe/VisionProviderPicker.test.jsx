@@ -8,7 +8,8 @@ vi.mock('../../services/apiProviders.js', () => ({
 }));
 vi.mock('../../services/apiLocalLlm', () => ({ getVisionModels: vi.fn(), getToolUseModels: vi.fn() }));
 
-import VisionProviderPicker from './VisionProviderPicker';
+import Picker from './VisionProviderPicker';
+import { MemoryRouter } from '../../lib/router/index.js';
 import { getProviderCatalog, getProviders } from '../../services/apiProviders.js';
 import { __resetProviderCatalogCache } from '../../hooks/useProviderCatalog.js';
 import { COMPOSE_OPTION_VALUE } from '../../lib/providers/providerSelection.js';
@@ -39,6 +40,7 @@ const CLOUD = {
   models: ['omni-1', 'omni-1-mini'],
 };
 
+const VisionProviderPicker = (props) => <MemoryRouter><Picker {...props} /></MemoryRouter>;
 const modelSelect = () => screen.getByLabelText('Model');
 
 beforeEach(() => {
@@ -129,5 +131,15 @@ describe('VisionProviderPicker', () => {
     render(<VisionProviderPicker onChange={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText(/No API provider with a vision-capable model/i)).toBeInTheDocument());
+  });
+
+  it('says the provider list could not be read, and reads it again on Retry', async () => {
+    getProviders.mockRejectedValueOnce(new Error('Server offline')).mockResolvedValue({ providers: [CLOUD] });
+    render(<VisionProviderPicker onChange={vi.fn()} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load providers — Server offline');
+    expect(screen.queryByText(/No API provider/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(modelSelect()).toHaveValue('omni-1'));
   });
 });

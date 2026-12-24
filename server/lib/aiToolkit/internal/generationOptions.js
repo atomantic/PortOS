@@ -52,6 +52,17 @@ export function apiGenerationOptions(provider) {
   };
 }
 
+/**
+ * A thinking level (`requestThinkLevel`) as `/chat/completions` body fields, or `{}` for none.
+ * MTPLX has no native `think` field: Inkling takes its level as a chat-template kwarg.
+ */
+export const thinkLevelBodyFragment = (provider, level) => (level ? {
+  ...(provider?.mtplxBacked === true
+    ? { chat_template_kwargs: { ...apiGenerationOptions(provider).chat_template_kwargs, reasoning_effort: level } }
+    : {}),
+  reasoning_effort: level,
+} : {});
+
 // ---- OpenRouter provider routing ----
 
 const FLAT_KEYS = ['sort', 'only', 'ignore', 'order', 'require_parameters', 'data_collection'];

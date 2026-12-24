@@ -177,3 +177,111 @@ it('adds scope="col" to markdown table column headers', () => {
   expect(columns).toHaveLength(2);
   columns.forEach((col) => expect(col).toHaveAttribute('scope', 'col'));
 });
+
+describe('MarkdownOutput memoization', () => {
+  it('skips re-rendering and re-parsing when re-rendered with identical props', () => {
+    expect(MarkdownOutput.$$typeof).toBe(Symbol.for('react.memo'));
+    const linkifyText = vi.fn((text) => [text]);
+
+    function Host({ tick }) {
+      return (
+        <div data-tick={tick}>
+          <MarkdownOutput
+            content="Unchanged paragraph"
+            baseLevel={3}
+            linkifyText={linkifyText}
+            preserveLineBreaks={false}
+            allowImages
+          />
+        </div>
+      );
+    }
+
+    const { rerender } = render(<Host tick={0} />);
+    expect(linkifyText).toHaveBeenCalledTimes(1);
+
+    // Re-rendering the parent with identical MarkdownOutput props must not re-render or re-parse.
+    rerender(<Host tick={1} />);
+    rerender(<Host tick={2} />);
+    expect(linkifyText).toHaveBeenCalledTimes(1);
+  });
+
+  it('memoizes parseBlocks via useMemo even when an unrelated prop triggers a render, and re-parses when parse inputs change', () => {
+    const linkifyText = vi.fn((text) => [text]);
+    const nextLinkify = vi.fn((text) => [text]);
+
+    const { rerender } = render(
+      <MarkdownOutput
+        content="Stable text"
+        baseLevel={3}
+        linkifyText={linkifyText}
+        preserveLineBreaks={false}
+        allowImages
+        data-probe={0}
+      />,
+    );
+    expect(linkifyText).toHaveBeenCalledTimes(1);
+
+    // Changing an unrelated prop bypasses React.memo shallow check, verifying useMemo guards parseBlocks.
+    rerender(
+      <MarkdownOutput
+        content="Stable text"
+        baseLevel={3}
+        linkifyText={linkifyText}
+        preserveLineBreaks={false}
+        allowImages
+        data-probe={1}
+      />,
+    );
+    expect(linkifyText).toHaveBeenCalledTimes(1);
+
+    // Changing each parse input must re-execute parseBlocks.
+    rerender(<MarkdownOutput content="Updated text" baseLevel={3} linkifyText={linkifyText} preserveLineBreaks={false} allowImages />);
+    expect(linkifyText).toHaveBeenCalledTimes(2);
+
+    rerender(<MarkdownOutput content="Updated text" baseLevel={4} linkifyText={linkifyText} preserveLineBreaks={false} allowImages />);
+    expect(linkifyText).toHaveBeenCalledTimes(3);
+
+    rerender(<MarkdownOutput content="Updated text" baseLevel={4} linkifyText={linkifyText} preserveLineBreaks allowImages />);
+    expect(linkifyText).toHaveBeenCalledTimes(4);
+
+    rerender(<MarkdownOutput content="Updated text" baseLevel={4} linkifyText={linkifyText} preserveLineBreaks allowImages={false} />);
+    expect(linkifyText).toHaveBeenCalledTimes(5);
+
+    rerender(<MarkdownOutput content="Updated text" baseLevel={4} linkifyText={nextLinkify} preserveLineBreaks allowImages={false} />);
+    expect(nextLinkify).toHaveBeenCalledTimes(1);
+  });
+
+  it('parses only the changed block across 50 flushes over 80 blocks (50 calls instead of 4,000)', () => {
+    const BLOCK_COUNT = 80;
+    const FLUSH_COUNT = 50;
+    const linkifyText = vi.fn((text) => [text]);
+    const initialBlocks = Array.from({ length: BLOCK_COUNT }, (_, i) => `Block ${i} steady content`);
+
+    function Transcript({ blocks }) {
+      return (
+        <div>
+          {blocks.map((content, idx) => (
+            <MarkdownOutput key={idx} content={content} linkifyText={linkifyText} preserveLineBreaks />
+          ))}
+        </div>
+      );
+    }
+
+    const { rerender } = render(<Transcript blocks={initialBlocks} />);
+    // Initial mount parses all 80 blocks once.
+    expect(linkifyText).toHaveBeenCalledTimes(BLOCK_COUNT);
+    linkifyText.mockClear();
+
+    // 50 streaming flushes updating only the tail block must execute 50 parses instead of 50 * 80 = 4,000.
+    for (let flush = 1; flush <= FLUSH_COUNT; flush += 1) {
+      const next = initialBlocks.slice();
+      next[BLOCK_COUNT - 1] = `Block ${BLOCK_COUNT - 1} flush ${flush}`;
+      rerender(<Transcript blocks={next} />);
+    }
+
+    const expectedUnmemoized = FLUSH_COUNT * BLOCK_COUNT;
+    expect(expectedUnmemoized).toBe(4000);
+    expect(linkifyText).toHaveBeenCalledTimes(FLUSH_COUNT);
+  });
+});

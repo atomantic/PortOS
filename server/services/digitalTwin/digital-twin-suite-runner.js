@@ -4,7 +4,7 @@ import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
-import { requireEnabledProvider } from './digitalTwinProvider.js';
+import { answeringModel, requireEnabledProvider } from './digitalTwinProvider.js';
 import { buildPrompt } from '../promptService.js';
 import {
   DIGITAL_TWIN_DIR,
@@ -12,6 +12,7 @@ import {
   now,
   callProviderAI,
   parseScorerVerdict,
+  unscored,
   resolveTestPersona,
   resolveTestConcurrency
 } from './digital-twin-helpers.js';
@@ -77,38 +78,40 @@ export function createEvaluationSuiteRunner({
       (item) => runItem(item, { twinContext, provider, model, prepared })
     );
 
-    let positive = 0;
-    let partial = 0;
-    let negative = 0;
-    for (const result of results) {
-      if (result.result === verdicts.positive) positive++;
-      else if (result.result === verdicts.negative) negative++;
-      else partial++;
+    const counts = { [verdicts.positive]: 0, partial: 0, [verdicts.negative]: 0 };
+    for (const { result } of results) {
+      if (Object.hasOwn(counts, result)) counts[result]++;
     }
+    const positive = counts[verdicts.positive];
+    const total = positive + counts.partial + counts[verdicts.negative];
+    const notScored = results.length - total;
 
     const meta = preMeta ?? await loadMeta();
 
     const historyEntry = {
       runId: generateId(),
       providerId,
-      model,
+      model: answeringModel(provider, model),
       ...resolveTestPersona(meta.personas, personaId),
-      score: toRun.length > 0 ? (positive + partial * 0.5) / toRun.length : 0,
-      [verdicts.positive]: positive,
-      partial,
-      [verdicts.negative]: negative,
-      total: toRun.length,
+      score: total > 0 ? (positive + counts.partial * 0.5) / total : null,
+      ...counts,
+      total,
+      ...(notScored > 0 && { notScored }),
       timestamp: now()
     };
 
-    await mutateMeta((latest) => {
-      latest[historyKey] = [
-        historyEntry,
-        ...(Array.isArray(latest[historyKey]) ? latest[historyKey] : [])
-      ].slice(0, EVALUATION_HISTORY_LIMIT);
-    });
+    // History compares models, so a run that measured nothing is not recorded.
+    // This also keeps every stored `score` a number, which older peers require.
+    if (total > 0) {
+      await mutateMeta((latest) => {
+        latest[historyKey] = [
+          historyEntry,
+          ...(Array.isArray(latest[historyKey]) ? latest[historyKey] : [])
+        ].slice(0, EVALUATION_HISTORY_LIMIT);
+      });
+    }
 
-    console.log(`${logPrefix}: ${positive}/${toRun.length} ${verdicts.positive}`);
+    console.log(`${logPrefix}: ${positive}/${total} ${verdicts.positive}${notScored > 0 ? `, ${notScored} not scored` : ''}`);
 
     return {
       ...historyEntry,
@@ -126,8 +129,19 @@ export function createEvaluationSuiteRunner({
 }
 
 /**
+ * Ask the scorer for a verdict. A failed call or a reply with no verdict leaves
+ * the test unscored.
+ */
+export async function scoreWithAI({ prompt, verdicts, provider, model }) {
+  const result = await callProviderAI(provider, model, prompt);
+  if (result.error) return unscored(`The scorer call failed: ${result.error}`);
+  // An echoed prompt holds an example verdict, which is not the scorer's.
+  return parseScorerVerdict((result.text || '').replace(prompt, ''), verdicts);
+}
+
+/**
  * Score an evaluation response using a shipped prompt template, falling back to
- * an inline prompt if the template is missing and to `partial` on AI error.
+ * an inline prompt if the template is missing.
  */
 export async function scoreWithTemplateFallback({
   templateName,
@@ -144,11 +158,5 @@ export async function scoreWithTemplateFallback({
     return null;
   }) || buildInlinePrompt(scorerData);
 
-  const result = await callProviderAI(provider, model, prompt);
-
-  if (!result.error && result.text) {
-    return parseScorerVerdict(result.text, verdicts);
-  }
-
-  return { result: 'partial', reasoning: 'Unable to score — defaulting to partial' };
+  return scoreWithAI({ prompt, verdicts, provider, model });
 }

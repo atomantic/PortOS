@@ -149,6 +149,13 @@ describe('buildAvatarBio', () => {
     expect(bio.tokenEstimate).toBeGreaterThan(0);
   });
 
+  it('reads the name from a file of the earlier wizard, and not its blank', async () => {
+    DOCS['SOUL.md'] = '# Soul\n\n## Identity\n\n**Name**: Example Person\n';
+    expect((await buildAvatarBio()).name).toBe('Example Person');
+    DOCS['SOUL.md'] = '# Soul\n\n## Identity\n\n**Name**: Not specified\n';
+    expect((await buildAvatarBio()).name).toBe('the user');
+  });
+
   it('flags hasVoiceTraits false when no communication profile is stored', async () => {
     const bio = await buildAvatarBio();
     expect(bio.hasVoiceTraits).toBe(false);

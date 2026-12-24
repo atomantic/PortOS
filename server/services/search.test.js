@@ -51,7 +51,7 @@ vi.mock('./creativeSketches/store.js', () => ({ listSketches: local.drafts }));
 vi.mock('./storyboards/index.js', () => ({ listStoryboards: local.storyboards }));
 vi.mock('./decks.js', () => ({ listDeckNames: local.decks }));
 vi.mock('./sprites/records.js', () => ({ listRecords: local.sprites }));
-vi.mock('./rounds.js', () => ({ listRounds: local.rounds }));
+vi.mock('./rounds.js', () => ({ listRoundSummaries: local.rounds }));
 vi.mock('./mediaCollections/collectionStore.js', () => ({ listCollections: local.collections }));
 vi.mock('./threejsModels/index.js', () => ({ listModels: local.models }));
 vi.mock('./pipeline/series.js', () => ({ listSeriesSummaries: local.series }));
@@ -59,7 +59,7 @@ vi.mock('./pipeline/issueCrud.js', () => ({ listAllIssues: local.issues }));
 vi.mock('./tracks/index.js', () => ({ listTrackSearchRows: local.tracks }));
 vi.mock('./storyBuilder/crud.js', () => ({ listStorySessions: local.stories }));
 vi.mock('./creativeDirector/local.js', () => ({ listProjectNames: local.directors }));
-vi.mock('./codeAnimation/projects.js', () => ({ listProductionProjects: local.films }));
+vi.mock('./codeAnimation/projects.js', () => ({ searchFilmProjects: local.films }));
 vi.mock('./identity/store.js', () => ({ DEFAULT_GOALS: { goals: [] }, GOALS_FILE: 'goals.json', loadJSON: local.goals }));
 vi.mock('./tribe.js', () => ({ searchPeople: local.people }));
 vi.mock('./obsidian.js', () => ({ searchVaultMetadata: local.notes }));
@@ -85,7 +85,6 @@ describe('search service', () => {
     local.goals.mockResolvedValue({ goals: [] });
     local.notes.mockResolvedValue({ records: [] });
     local.analysis.mockResolvedValue(null);
-    local.films.mockResolvedValue({ items: [], nextCursor: null });
     brainRecords = {}
     __resetBrainSearchIndex()
     getAll.mockImplementation(async (type) => brainRecords[type] ?? [])
@@ -243,10 +242,7 @@ describe('search service', () => {
       ]);
       local.directors.mockResolvedValue([{ id: 'cd-1', name: 'Lantern trailer' }, { id: 'cd-2', name: null }]);
       local.issues.mockResolvedValue([{ id: 'iss-1', title: 'Lantern festival', updatedAt: '2026-01-01T00:00:00.000Z' }]);
-      local.films.mockResolvedValue({
-        items: [{ id: 'f #1', title: 'Lantern short', kind: 'film' }, { id: 'p1', title: 'Lantern package', kind: 'package' }],
-        nextCursor: null,
-      });
+      local.films.mockResolvedValue([{ id: 'f #1', title: 'Lantern short' }]);
 
       const { sources, unavailableSources } = await fanOutSearch('lantern');
       expect(unavailableSources).toEqual([]);
@@ -259,13 +255,15 @@ describe('search service', () => {
       ]);
     });
 
-    it('walks every Code Animation page so older films stay searchable', async () => {
-      local.films
-        .mockResolvedValueOnce({ items: [{ id: 'f1', title: 'Newer cut', kind: 'film' }], nextCursor: 'next' })
-        .mockResolvedValueOnce({ items: [{ id: 'f2', title: 'Older cut', kind: 'film' }], nextCursor: null });
-      const { sources } = await fanOutSearch('cut');
+    it('queries Code Animation films in a single bounded call so older films stay searchable', async () => {
+      local.films.mockResolvedValue([
+        { id: 'f1', title: 'Newer cut' },
+        { id: 'f2', title: 'Older cut' },
+      ]);
+      const { sources } = await fanOutSearch('Cut');
       expect(sources[0].results.map((r) => r.id)).toEqual(['f1', 'f2']);
-      expect(local.films).toHaveBeenLastCalledWith({ limit: 100, cursor: 'next' });
+      expect(local.films).toHaveBeenCalledTimes(1);
+      expect(local.films).toHaveBeenCalledWith('cut', 5);
     });
 
     it('reports a failing creative library as unavailable without blanking the others', async () => {

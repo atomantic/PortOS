@@ -1,6 +1,7 @@
 import { Scissors } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
 import { STATS_OUTRO_DEFAULTS, STATS_OUTRO_LIMITS, STATS_OUTRO_LINES, normalizeStatsOutro } from '../../../../server/lib/musicVideo/musicVideoStatsOutro.js';
+import { commitOnEnter } from '../../lib/a11yKeyboard.js';
 
 // Lengths offered for the scene, in seconds (inside STATS_OUTRO_LIMITS).
 const LENGTHS = [4, 6, 8, 10, 12, 15, 20];
@@ -16,7 +17,7 @@ function HeadingField({ id, label, value, onCommit }) {
       <input id={id} type="text" value={draft.value} maxLength={STATS_OUTRO_LIMITS.textMax} placeholder="Optional"
         onChange={draft.onChange}
         onBlur={draft.onBlur}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        onKeyDown={commitOnEnter}
         className={`${FIELD} w-full`} />
     </div>
   );

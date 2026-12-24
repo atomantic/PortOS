@@ -55,6 +55,27 @@ Retirement follows confirmed delivery and ownership checks. CoS reconciles the e
 
 Cleanup runs once when an agent completes. A step that could not finish, for example because the agent still used its checkout or its pull request was still open, is saved as pending and runs again when the agent's process exits, when its review follow-up completes and when Chief of Staff starts. While Chief of Staff auto-run is on, PortOS also asks every 30 minutes whether the pull request of a pending run has merged, and finishes the cleanup when it has. A repeated cleanup never opens a second pull request or queues a second follow-up. Runs older than the live run history are not tried again: run branch reconcile for a branch or checkout that is still left.
 
+### Branches somebody still works on
+
+Branch reconcile finishes branches that were left behind. Workers outside PortOS leave no record there, so before it hands an unfinished branch to an agent it looks for activity. A branch is in use, and stays where it is, while one of these is true:
+
+- A process has its working directory in the branch's checkout.
+- The checkout changed in the last hour. A commit, a Git operation and an edit to an uncommitted file all count. Where PortOS cannot list processes, for example on Windows, the checkout must be quiet for a day.
+- The branch has no checkout and its last commit is less than an hour old.
+
+A branch whose PortOS agent has ended does not wait, unless somebody changed it after that agent ended. A `git worktree lock` that names a process, such as `(pid 1234)`, counts only while that process may be alive; every other lock counts until somebody removes it. The agent asks the same question again before it touches a branch, so work that started after the scan is safe too. The inventory on the schedule card marks such a branch as in use and says from when a run checks it again.
+
+### Branch reconcile when agents are done
+
+Under **Chief of Staff → Schedule**, branch reconcile can start **When agents are done** instead of On Demand or Scheduled. It then runs by itself once no Chief of Staff agent has run or waited in the queue for the quiet time, 15 minutes unless you change it. Running app operations and an update count as work too. Media renders, the Persistent Mind and tasks that wait for your approval do not.
+
+- One run starts for each quiet period. The next needs another agent to finish first; the agents of the run itself do not count. A restart also starts one.
+- The run cleans up what needs no judgment and calls no model for that. An agent gets a branch only when the branch, its state or the default branch changed since the last run finished, so a branch that stays held starts nothing. **Run** on the card looks at every branch again.
+- It starts for each app that has branch reconcile on and follows the task's own schedule. An app with its own On Demand or Scheduled setting keeps that.
+- Nothing starts while Chief of Staff is stopped or paused, Improve is off or automatic work is off.
+
+The schedule card shows when the task last started this way and when it starts next, or what it waits for. The card that asks you to run branch reconcile leaves out apps that have this step.
+
 ## Claim branch ownership
 
 Claim selection checks current need, security-model compatibility, active ownership and durable delivery evidence before admission. A matching claim/next/CoS ref, an open claim PR, assignment or in-progress marker can indicate ownership. A run must bind to its own provisioned branch and exact issue. A new run cannot adopt another run's ref just because the forge identity matches. Where ownership evidence is incomplete, retain the checkout and markers and report the specific conflict. Keep issue claiming in the configured repository.

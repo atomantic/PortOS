@@ -71,7 +71,6 @@ import {
   isCursorProvider,
   isClaudeCommand,
   hasModelFlag,
-  extractBakedModel,
   argvHasFlag,
   resolveClaudeCliModel,
   buildCodexStartupArgs,
@@ -88,6 +87,7 @@ import {
   OPENCODE_BUILD_AGENT,
   applyLeanClaudeArgs,
 } from './providerModels.js';
+import { extractBakedModel } from '../aiToolkit/internal/bakedModel.js';
 import {
   isCodexCommand,
   ensureCodexTuiArgs,

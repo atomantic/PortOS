@@ -580,8 +580,9 @@ describe('previewCustomCheck (#1607)', () => {
         { severity: 'low', issueNumber: 1, location: 'c', problem: 'p3', suggestion: 's', anchorQuote: 'q3' },
       ] },
     });
-    const result = await previewCustomCheck('s1', draft, { maxFindings: 2 });
+    const result = await previewCustomCheck('s1', draft, { maxFindings: 2, effortOverride: 'high' });
     expect(result.findings.length).toBe(2);
+    expect(runInlineLLM.mock.calls.at(-1)).toContainEqual(expect.objectContaining({ effortOverride: 'high' }));
   });
 });
 

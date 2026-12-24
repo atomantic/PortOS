@@ -1,5 +1,5 @@
 /**
- * Digital Twin analysis input limit and the exact joins the analyzers send, shared by the request schemas, the services and the client counters.
+ * Digital Twin input limits and the exact joins the analyzers send, shared by the request schemas, the services and the client counters.
  *
  * Pure leaf (no imports) so the browser can import it. The limit is counted on the joined text the model receives, separators included, so a request is refused for exactly the text that would otherwise have been cut.
  */
@@ -8,6 +8,9 @@
 export const MAX_TWIN_CONTENT_CHARS = 32_000;
 
 export const MAX_ANALYSIS_INPUT_CHARS = 32_000;
+
+/** Models one behavioral test run may cover: the request schema refuses more, so the picker stops there. */
+export const MAX_MODELS_PER_TEST_RUN = 10;
 
 /** Per-sample cap the request schemas apply before the joined limit is counted. */
 export const MAX_WRITING_SAMPLE_CHARS = 20_000;

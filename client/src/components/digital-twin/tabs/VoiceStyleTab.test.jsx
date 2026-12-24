@@ -34,13 +34,13 @@ describe('VoiceStyleTab', () => {
   });
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
-    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
     const { unmount } = render(<VoiceStyleTab />);
-    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a · high/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
     fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
     await waitFor(() => expect(compareSpokenWrittenStyle).toHaveBeenCalledWith(
-      { spokenTranscript: TRANSCRIPT, providerId: 'llm', model: 'model-a' },
+      { spokenTranscript: TRANSCRIPT, providerId: 'llm', model: 'model-a', effort: 'high' },
       { silent: true },
     ));
     unmount();

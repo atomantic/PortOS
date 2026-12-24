@@ -20,6 +20,7 @@
 import { isLegacyDeepAudit } from '../lib/auditWorkflow.js';
 
 import { emitLog } from './cos/cosEvents.js';
+import { isRefillRequest } from './taskScheduleConstants.js';
 import { claimOnDemandRequest, settleOnDemandRequest, reconcileOnDemandHandoffs } from './onDemandHandoff.js';
 import { getActiveApps } from './apps.js';
 import { loadState, saveState, withStateLock, isImprovementEnabled } from './cos/cosState.js';
@@ -178,7 +179,7 @@ async function processClaimedRequest(request, claim, activity, {
   const queueWaitMs = Number.isFinite(requestedAt) ? Math.max(0, Date.now() - requestedAt) : null;
   // A human Run clears the drain brakes before fresh detection. Automated refills inherit them.
   const userInitiated = await taskScheduleMod.applyOnDemandRunResets(request, targetApp?.id ?? null);
-  const lane = userInitiated ? '' : ' (drain refill)';
+  const lane = isRefillRequest(request) ? ' (drain refill)' : '';
   // Keep the dispatch record from preparation even if addTask returns a different object (#6871).
   const { task, pendingPerpetualDispatch, skip } = targetApp
     ? await prepareAppRequestTask({ request, targetApp, state, cardId, lane, reviewStartedApps, taskScheduleMod, prepareManagedAppImprovementTask })

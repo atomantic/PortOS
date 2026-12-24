@@ -43,7 +43,7 @@ export function cancelCompletenessReview(seriesId) {
  * Kick off the streamed completeness review (always the generate-edits pass).
  * Returns the runId immediately; progress lands via SSE. Re-calling while a run
  * is in flight resolves to the existing runId.
- * `options`: { providerOverride, modelOverride, mode }.
+ * `options`: { providerOverride, modelOverride, effortOverride, mode }.
  */
 export function startCompletenessReview(seriesId, options = {}) {
   return runner.start(seriesId, async ({ runId, signal, record, broadcast }) => {
@@ -51,6 +51,7 @@ export function startCompletenessReview(seriesId, options = {}) {
     const result = await analyzeManuscriptCompleteness(seriesId, {
       providerOverride: options.providerOverride,
       modelOverride: options.modelOverride,
+      effortOverride: options.effortOverride,
       withEdits: true, // the streamed runner exists to pre-build per-finding edits
       signal,
       onProgress: (event) => {

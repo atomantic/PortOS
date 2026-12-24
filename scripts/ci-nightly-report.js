@@ -50,8 +50,44 @@ const positiveInteger = (value) => Number.isSafeInteger(value) && value > 0;
 const HEX_SHA = /^[0-9a-f]{7,40}$/i;
 const CAPACITY_ATTEMPT_LIMIT = 3;
 const RECOVERY_LINE_START = 'Green again at ';
-// The primary server suite runs on every complete main plan and is skipped by the generated-snapshot plan (#18457).
-const FULL_PLAN_EVIDENCE_JOB = /^Server tests \(/;
+const FULL_CI_GATE_JOB = 'Full CI Gate';
+// The primary server suite runs on every non-scoped main push plan and is skipped by the generated-snapshot plan (#18457).
+const PUSH_EVIDENCE_JOB = /^Server tests \(/;
+const RECOVERY_TIER_LINE = /^Required recovery tier:\s*(full|push)$/;
+const LATEST_PUSH_FAILURE_HEADING = '### Latest push CI failure';
+const LATEST_PUSH_SECTION_RE = /\r?\n\r?\n### Latest push CI failure\r?\n[\s\S]*$/;
+const TIER_RANK = { scoped: 0, push: 1, full: 2 };
+
+export const runEventTier = (run) => (run?.event === 'schedule' ? 'full' : run?.event === 'push' ? 'push' : 'scoped');
+export const tierCovers = (candidateTier, requiredTier) => (TIER_RANK[candidateTier] ?? 0) >= (TIER_RANK[requiredTier] ?? Infinity);
+
+/**
+ * Classify a run's coverage tier from its event and succeeded job names:
+ * - `full`: `Full CI Gate` succeeded (or a red/in-flight `schedule` run when job evidence is not used).
+ * - `push`: `Server tests (...)` succeeded on `push`.
+ * - `scoped`: neither succeeded (e.g. generated-snapshot push).
+ */
+export function classifyRunTier(run, succeededJobs = []) {
+  if (succeededJobs.includes(FULL_CI_GATE_JOB)) return 'full';
+  if (run?.event === 'push' && succeededJobs.some((name) => PUSH_EVIDENCE_JOB.test(name))) return 'push';
+  if (run?.event === 'schedule' && succeededJobs.some((name) => PUSH_EVIDENCE_JOB.test(name))) return 'push';
+  return 'scoped';
+}
+
+/**
+ * Parse the single unambiguous `Required recovery tier: <full|push>` line from
+ * a `main is red` issue body, or `null` when missing or ambiguous.
+ */
+export function parseRequiredRecoveryTier(body) {
+  const matches = String(body ?? '')
+    .split('\n')
+    .map((line) => RECOVERY_TIER_LINE.exec(line.trim()))
+    .filter(Boolean);
+  if (matches.length !== 1) return null;
+  return matches[0][1];
+}
+
+const normalizeRecoveryTier = (tier) => (tier === 'push' ? 'push' : 'full');
 
 const MERGE_COMMIT_RE = /^Merge pull request #(\d+) from \S+/;
 const SQUASH_SUFFIX_RE = /\(#(\d+)\)$/;
@@ -171,11 +207,11 @@ async function readNewerVerdict(run, target, fetchImpl, logger) {
   let attempt = run;
   while (true) {
     if (attempt.status === 'completed') {
-      if (attempt.conclusion === 'success') return true;
+      if (attempt.conclusion === 'success') return { verdict: 'green', runAttempt: attempt.run_attempt };
       if (RED_CONCLUSIONS.has(attempt.conclusion)) {
         const outcomes = await readRedJobs(attempt, target, fetchImpl);
         if (!outcomes) return null;
-        if (!isCapacityOnly(outcomes) || attempt.run_attempt >= CAPACITY_ATTEMPT_LIMIT) return true;
+        if (!isCapacityOnly(outcomes) || attempt.run_attempt >= CAPACITY_ATTEMPT_LIMIT) return { verdict: 'red', runAttempt: attempt.run_attempt };
       }
     }
     const previous = attempt.run_attempt - 1;
@@ -187,16 +223,73 @@ async function readNewerVerdict(run, target, fetchImpl, logger) {
   }
 }
 
-/** Green failed-job reruns can inherit a successful server suite from an earlier attempt. */
-async function ranFullPlan(run, target, fetchImpl) {
+/**
+ * Verify a green run's coverage tier across its attempts (`full`, `push`, or
+ * `scoped`), or `null` when any attempt's job payload cannot be read.
+ * Green failed-job reruns can inherit a successful server suite from an earlier attempt.
+ */
+export async function readRunCoverageTier(run, target, fetchImpl, { stopAtPush = false } = {}) {
+  let hasPushEvidence = false;
   for (let runAttempt = run.run_attempt; runAttempt > 0; runAttempt -= 1) {
     const outcomes = await fetchRunJobOutcomes(fetchImpl, {
       ...target, runId: String(run.id), runAttempt, timeoutMs: API_TIMEOUT_MS,
     });
     if (!outcomes) return null;
-    if (outcomes.succeeded.some((name) => FULL_PLAN_EVIDENCE_JOB.test(name))) return true;
+    const tier = classifyRunTier(run, outcomes.succeeded);
+    if (tier === 'full') return 'full';
+    if (tier === 'push') {
+      if (stopAtPush) return 'push';
+      hasPushEvidence = true;
+    }
   }
-  return false;
+  return hasPushEvidence ? 'push' : 'scoped';
+}
+
+/**
+ * Find the bisect base for a red run by matching its required tier against
+ * verified job coverage (failing closed on unreadable jobs and skipping scoped runs):
+ * - `schedule` (`full`): latest earlier green `schedule` run with passing `Full CI Gate`.
+ * - `push`: latest earlier green `push` or `schedule` run with passing `Server tests` or `Full CI Gate`.
+ */
+async function findLastGreenRun(runs, current, target, fetchImpl) {
+  const requiredTier = runEventTier(current);
+  for (const run of runs) {
+    if (run.run_number >= current.run_number || run.status !== 'completed' || run.conclusion !== 'success') continue;
+    if (requiredTier === 'full' && run.event !== 'schedule') continue;
+    const tier = await readRunCoverageTier(run, target, fetchImpl, { stopAtPush: requiredTier === 'push' });
+    // Fail closed on unreadable jobs so we never skip over an unverified green run.
+    if (tier === null) return null;
+    if (!tierCovers(tier, requiredTier)) continue;
+    return { sha: run.head_sha, runId: run.id };
+  }
+  return null;
+}
+
+const hasTierMarker = (body) => String(body ?? '').split('\n').some((line) => RECOVERY_TIER_LINE.test(line.trim()));
+
+function stripLatestPushSection(body) {
+  const text = String(body ?? '');
+  if (text.startsWith(`${LATEST_PUSH_FAILURE_HEADING}\n`) || text.startsWith(`${LATEST_PUSH_FAILURE_HEADING}\r\n`)) return '';
+  return text.replace(LATEST_PUSH_SECTION_RE, '').trimEnd();
+}
+
+function buildPushFailureDetails({ failedJobs, failedTests = null, base, head, runUrl, compareBase }) {
+  const short = (sha) => String(sha || '').slice(0, 9);
+  const lines = [`Run: ${runUrl}`, `Tested commit: \`${short(head)}\``, ''];
+  if (failedJobs === null) lines.push('Failed jobs: could not be read; open the run.');
+  else if (!failedJobs.length) lines.push('Failed jobs: none could be identified; open the run.');
+  else lines.push('Failed jobs:', ...failedJobs.map((job) => `- ${formatFailedJob(job)}`));
+  lines.push('', ...failedTestLines(failedTests));
+  if (!base) lines.push('Commit range: unknown, no earlier green push/full run on `main` was found.');
+  else lines.push(`Commit range since the last green push/full run: ${compareBase}/${base.sha}...${head} (\`${short(base.sha)}...${short(head)}\`)`);
+  return lines.join('\n');
+}
+
+function mergePushFailureIntoFullBody(existingBody, pushDetail, fallbackBody) {
+  const preserved = stripLatestPushSection(existingBody);
+  if (!preserved) return fallbackBody;
+  const baseBody = hasTierMarker(preserved) ? preserved : `${preserved}\n\nRequired recovery tier: full`;
+  return `${baseBody}\n\n${LATEST_PUSH_FAILURE_HEADING}\n\n${pushDetail}`;
 }
 
 /**
@@ -210,11 +303,21 @@ async function ranFullPlan(run, target, fetchImpl) {
  * @param {string} input.head
  * @param {string} input.runUrl
  * @param {string} input.compareBase - `https://<host>/<owner>/<repo>/compare`
+ * @param {'full'|'push'} [input.requiredTier] - recovery tier required to close this alert
  * @returns {string}
  */
-export function buildMainRedIssueBody({ failedJobs, failedTests = null, base, head, runUrl, compareBase }) {
+export function buildMainRedIssueBody({
+  failedJobs, failedTests = null, base, head, runUrl, compareBase, requiredTier = 'full',
+}) {
   const short = (sha) => String(sha || '').slice(0, 9);
-  const lines = ['The latest full CI run on `main` failed. Every pull request lands on top of it, so fix this before other work.', '', `Run: ${runUrl}`, `Tested commit: \`${short(head)}\``, ''];
+  const tier = normalizeRecoveryTier(requiredTier);
+  const opening = tier === 'push'
+    ? 'The latest push CI run on `main` failed. Every pull request lands on top of it, so fix this before other work.'
+    : 'The latest full CI run on `main` failed. Every pull request lands on top of it, so fix this before other work.';
+  const closing = tier === 'push'
+    ? 'This issue is updated by each further red run and closed by the next green push or full CI run. The run summary lists the merged pull requests in the range.'
+    : 'This issue is updated by each further red run and closed by the next green full CI run (`Full CI Gate`). The run summary lists the merged pull requests in the range.';
+  const lines = [opening, '', `Run: ${runUrl}`, `Tested commit: \`${short(head)}\``, `Required recovery tier: ${tier}`, ''];
   if (failedJobs === null) lines.push('Failed jobs: could not be read; open the run.');
   else if (!failedJobs.length) lines.push('Failed jobs: none could be identified; open the run.');
   else lines.push('Failed jobs:', ...failedJobs.map((job) => `- ${formatFailedJob(job)}`));
@@ -227,7 +330,7 @@ export function buildMainRedIssueBody({ failedJobs, failedTests = null, base, he
     '',
     'Merge the smallest change that turns `main` green first, and put other faults you find on the way in a second pull request. Until `main` is green, automatic updates wait and new failures hide behind these.',
     '',
-    'This issue is updated by each further red run and closed by the next green one. The run summary lists the merged pull requests in the range.',
+    closing,
   );
   return lines.join('\n');
 }
@@ -395,19 +498,20 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
     return { ...noChange, report };
   }
 
+  const currentEventTier = runEventTier(current);
   let issueBody = '';
   let outcomes;
   let failedTests = null;
+  let failedJobs = null;
+  let lastGreen = null;
   let capacityOnly = false;
   if (red && listedRun) {
     outcomes = await readRedJobs(current, target, fetchImpl);
     capacityOnly = isCapacityOnly(outcomes);
   }
   if (red && listedRun && !capacityOnly) {
-    const failedJobs = outcomes?.failed ?? null;
-    const earlier = runs.find((run) => run.run_number < current.run_number
-      && run.status === 'completed' && run.conclusion === 'success');
-    const lastGreen = earlier ? { sha: earlier.head_sha, runId: earlier.id } : null;
+    failedJobs = outcomes?.failed ?? null;
+    lastGreen = await findLastGreenRun(runs, current, target, fetchImpl);
     let pulls = null;
     let truncated = false;
     if (lastGreen) {
@@ -424,16 +528,31 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
     }
     failedTests = (await readRedTests({ fetchImpl, target, runId, runAttempt, logger }))?.files ?? null;
     report = buildNightlyReport({ failedJobs, failedTests, base: lastGreen, head, pulls, truncated });
-    issueBody = buildMainRedIssueBody({ failedJobs, failedTests, base: lastGreen, head, runUrl, compareBase: `${repoUrl}/compare` });
     logger.log(report);
     writeSummary(report);
   }
 
   for (const run of runs) {
     if (run.run_number <= current.run_number) break;
-    const verdict = await readNewerVerdict(run, target, fetchImpl, logger);
-    if (verdict === null) return syncFailure(`the verdict for newer CI run #${run.id} could not be read.`);
-    if (!verdict) continue;
+    const coversCurrent = tierCovers(runEventTier(run), currentEventTier);
+    // A newer push run never supersedes a red schedule run.
+    if (red && !coversCurrent) continue;
+    const newer = await readNewerVerdict(run, target, fetchImpl, logger);
+    if (newer === null) return syncFailure(`the verdict for newer CI run #${run.id} could not be read.`);
+    if (!newer) continue;
+    if (newer.verdict === 'green') {
+      // A newer green push run does not suppress a delayed green schedule run,
+      // because only the schedule run can satisfy a full-tier incident.
+      if (!coversCurrent) continue;
+      const coverageTier = await readRunCoverageTier(
+        { ...run, run_attempt: newer.runAttempt },
+        target,
+        fetchImpl,
+        { stopAtPush: currentEventTier === 'push' },
+      );
+      if (coverageTier === null) return syncFailure(`the coverage for newer CI run #${run.id} could not be read.`);
+      if (!tierCovers(coverageTier, currentEventTier)) continue;
+    }
     logger.log(`⏭️ Main health skipped: newer CI run #${run.id} supersedes run #${runId}.`);
     return { ...noChange, report };
   }
@@ -445,14 +564,32 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
       if (requested) logger.log(`🔁 Requested a failed-job rerun for CI run #${runId} after no runner was acquired for ${outcomes.neverStarted.join(', ')}.`);
       return { ran: false, inconclusive: true, ...(!requested && { syncFailed: true }) };
     }
-    if (capacityOnly) {
-      report = `CI on main reached its ${CAPACITY_ATTEMPT_LIMIT}-attempt limit. No runner was acquired for: ${outcomes.neverStarted.join(', ')}.`;
-      issueBody = `${report}\n\nRun: ${runUrl}\nTested commit: \`${head.slice(0, 9)}\`\n\nThe next green full CI run closes this issue.`;
-      logger.log(report);
-      writeSummary(report);
-    }
     existing = await findOpenMainRedIssue(target, fetchImpl, logger);
     if (existing === undefined) return syncFailure('the open issue list could not be read.');
+    // Preserve `full` as sticky when updating an existing `full`-tier or unmarked issue.
+    const existingTier = existing === null ? null : (parseRequiredRecoveryTier(existing.body) ?? 'full');
+    const requiredTier = existingTier === 'full' || currentEventTier === 'full' ? 'full' : 'push';
+    const preserveFullBody = existing !== null && existingTier === 'full' && currentEventTier === 'push';
+    if (capacityOnly) {
+      report = `CI on main reached its ${CAPACITY_ATTEMPT_LIMIT}-attempt limit. No runner was acquired for: ${outcomes.neverStarted.join(', ')}.`;
+      const capacityDetail = `${report}\n\nRun: ${runUrl}\nTested commit: \`${head.slice(0, 9)}\``;
+      const fallbackBody = `${capacityDetail}\nRequired recovery tier: ${requiredTier}\n\nThe next green ${requiredTier === 'push' ? 'push or full' : 'full'} CI run closes this issue.`;
+      issueBody = preserveFullBody ? mergePushFailureIntoFullBody(existing.body, capacityDetail, fallbackBody) : fallbackBody;
+      logger.log(report);
+      writeSummary(report);
+    } else {
+      const fullBody = buildMainRedIssueBody({
+        failedJobs, failedTests, base: lastGreen, head, runUrl, compareBase: `${repoUrl}/compare`, requiredTier,
+      });
+      if (preserveFullBody) {
+        const pushDetail = buildPushFailureDetails({
+          failedJobs, failedTests, base: lastGreen, head, runUrl, compareBase: `${repoUrl}/compare`,
+        });
+        issueBody = mergePushFailureIntoFullBody(existing.body, pushDetail, fullBody);
+      } else {
+        issueBody = fullBody;
+      }
+    }
     if (existing === null && !capacityOnly) {
       if (runs[0].run_number > current.run_number && await wasFixedSince(current, target, fetchImpl, logger)) {
         logger.log(`⏭️ Main health skipped: a fix merged after run #${runId} was queued, and a newer run has it.`);
@@ -467,11 +604,14 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
     }
   }
 
-  const fullPlan = red ? true : await ranFullPlan(current, target, fetchImpl);
-  if (fullPlan === null) return syncFailure(`jobs for CI run #${runId} could not be read.`);
-  if (!fullPlan) {
-    logger.log(`⏭️ Main health skipped: run #${runId} was scoped (no server suite ran), so it cannot close the alert.`);
-    return noChange;
+  if (!red) {
+    const requiredTier = parseRequiredRecoveryTier(existing.body) ?? 'full';
+    const coverageTier = await readRunCoverageTier(current, target, fetchImpl, { stopAtPush: requiredTier === 'push' });
+    if (coverageTier === null) return syncFailure(`jobs for CI run #${runId} could not be read.`);
+    if (!tierCovers(coverageTier, requiredTier)) {
+      logger.log(`⏭️ Main health skipped: run #${runId} (${coverageTier} tier) does not satisfy the open issue's required ${requiredTier} recovery tier.`);
+      return noChange;
+    }
   }
 
   const { action, ok } = await syncMainRedIssue({ existing, red, target, fetchImpl, logger, body: issueBody, runUrl, head });

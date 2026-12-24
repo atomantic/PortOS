@@ -62,6 +62,7 @@ export async function synthesizeBoardStyle({
   locked,
   providerId,
   model,
+  effort,
 } = {}) {
   const context = collectBoardStyleContext(board);
   if (!context.description && !context.items.length) {
@@ -83,6 +84,7 @@ export async function synthesizeBoardStyle({
     prompt: buildBoardStyleSynthesisPrompt({ context, styleNotes, influences, locked }),
     source: 'mood-board-style-synthesis',
     model: model || undefined,
+    effort,
   });
   let parsed;
   try {

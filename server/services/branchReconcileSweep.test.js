@@ -18,11 +18,13 @@ vi.mock('./branchReconcile.js', async (importOriginal) => ({
   reconcile: vi.fn(),
   formatInFlightForPrompt: vi.fn(async (branches) => branches.map(b => b.branch).join(',')),
 }));
+vi.mock('../lib/execGit.js', async importOriginal => ({ ...await importOriginal(), execGit: vi.fn(async () => { throw new Error('No git in this suite'); }) }));
 vi.mock('./cos/cosClaimOwnership.js', () => ({ readClaimOwnershipAgents: vi.fn(async () => []) }));
 vi.mock('./agent/agentState.js', async (importOriginal) => ({ ...await importOriginal(), getActiveAgentIds: () => new Set() }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
 vi.mock('./apps.js', () => ({ getAppById: vi.fn(async id => id === app.id ? app : null) }));
 
+import { execGit } from '../lib/execGit.js';
 import { reconcile } from './branchReconcile.js';
 import { readClaimOwnershipAgents } from './cos/cosClaimOwnership.js';
 import { applyPerpetualDrainCap, resolveBranchReconcileBlock } from './cos/cosTaskPreStepBlocks.js';
@@ -73,6 +75,73 @@ describe('manual branch reconciliation sweep', () => {
     expect(await run()).toMatchObject({ block: 'c' });
     expect(await run()).toEqual({ skip: true });
     expect(outcome()).toMatchObject({ status: 'incomplete', reason: 'no-progress', remaining: ['a', 'b', 'c'].map(branch => ({ branch, reason: 'actionable' })) });
+  });
+
+  describe('a task that starts when agents are done', () => {
+    let tip;
+    const start = () => resolveBranchReconcileBlock(app, 'branch-reconcile', { branchesPerAgent: 2 }, schedule, { onlyChanged: true });
+    const sweep = async () => {
+      const blocks = [];
+      for (let step = await start(); !step.skip; step = await start()) blocks.push(step.block);
+      return blocks;
+    };
+    beforeEach(() => {
+      tip = 'tip-1';
+      execGit.mockImplementation(async () => ({ stdout: `${tip}\n` }));
+    });
+
+    it('starts no agent again for a branch that stays held, until the branch or the default branch changes', async () => {
+      reconcile.mockResolvedValue(scan(['a', 'b', 'c'].map(branch)));
+      expect(await sweep()).toEqual(['a,b', 'c']);
+      expect(await sweep()).toEqual([]);
+      expect(await sweep()).toEqual([]);
+
+      reconcile.mockResolvedValue(scan([branch('a'), { ...branch('b'), tip: 'new-commit' }, branch('c')]));
+      expect(await sweep()).toEqual(['b']);
+      expect(await sweep()).toEqual([]);
+
+      reconcile.mockResolvedValue(scan([branch('a'), { ...branch('b'), tip: 'new-commit', state: 'CONFLICTED' }]));
+      expect(await sweep()).toEqual(['b']);
+
+      tip = 'tip-2';
+      expect(await sweep()).toEqual(['a,b']);
+      expect(await sweep()).toEqual([]);
+    });
+
+    it('does not take its own merges as a change of the default branch', async () => {
+      reconcile.mockResolvedValue(scan(['a', 'b', 'c'].map(branch)));
+      expect(await start()).toMatchObject({ block: 'a,b' });
+      tip = 'tip-after-merge';
+      reconcile.mockResolvedValue(scan(['a', 'c'].map(branch)));
+      expect(await sweep()).toEqual(['c']);
+      expect(await sweep()).toEqual([]);
+    });
+
+    it('tries every branch again after Run Now or another start choice', async () => {
+      reconcile.mockResolvedValue(scan([branch('a')]));
+      expect(await sweep()).toEqual(['a']);
+      await schedule.applyOnDemandRunResets({ taskType: 'branch-reconcile', origin: 'user' }, app.id);
+      expect(await sweep()).toEqual(['a']);
+      expect(await run()).toMatchObject({ block: 'a' });
+    });
+
+    it('leaves settled branches alone while the default branch cannot be read', async () => {
+      reconcile.mockResolvedValue(scan([branch('a')]));
+      expect(await sweep()).toEqual(['a']);
+      execGit.mockRejectedValue(new Error('git unavailable'));
+      expect(await sweep()).toEqual([]);
+      expect(await sweep()).toEqual([]);
+      tip = 'tip-2';
+      execGit.mockImplementation(async () => ({ stdout: tip }));
+      expect(await sweep()).toEqual(['a']);
+    });
+
+    it('settles too when the repository has no local default branch', async () => {
+      reconcile.mockResolvedValue(scan([branch('a')]));
+      execGit.mockRejectedValue(new Error('unknown revision'));
+      expect(await sweep()).toEqual(['a']);
+      expect(await sweep()).toEqual([]);
+    });
   });
 
   it('applies the saved dispatch budget to a non-perpetual manual sweep and retains its last inventory', async () => {

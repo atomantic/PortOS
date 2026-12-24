@@ -17,15 +17,11 @@ export function useGoalOrganize(onRefresh) {
   const busy = useRef(false);
   const organizeButtonRef = useRef(null);
 
-  const requestOrganize = async ({ providerId, model } = {}) => {
+  const requestOrganize = async (selection = {}) => {
     if (busy.current) return;
     busy.current = true;
     setOrganizing(true);
-    const body = {
-      ...(providerId ? { providerId } : {}),
-      ...(model ? { model } : {}),
-    };
-    const result = await organizeGoals(body, { silent: true }).catch((error) => {
+    const result = await organizeGoals(selection, { silent: true }).catch((error) => {
       if (!error.toasted) toast.error(`Failed to organize goals: ${error.message}`);
       return null;
     });

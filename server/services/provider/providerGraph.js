@@ -32,6 +32,7 @@ import {
   withConnectionOwnedFields,
 } from '../../lib/provider/providerConnections.js';
 import {
+  connectionOwnedSnapshot,
   isDerivedPreset,
   mergeConnectionCredentials,
   planGraphReconciliation,
@@ -58,7 +59,6 @@ import {
   acknowledgeProjection,
   applyReconciliation,
   applyServiceColumnBackfill,
-  commitPendingProjection,
   deleteConnection,
   mergeServiceInstances,
   readGraph,
@@ -128,25 +128,61 @@ function projectionPatch(provider, owned) {
 }
 
 /**
+ * One patch per record that `connections` reach: the snapshot in `ownedById`,
+ * then, for a derived preset, everything else its service derives. The two go
+ * to the file in ONE write, so it holds either all of an edit or none of it.
+ */
+async function connectionPatches(connections, providers, ownedById) {
+  const patches = Object.fromEntries(providers
+    .filter((provider) => ownedById.has(provider.id))
+    .map((provider) => [provider.id, projectionPatch(provider, ownedById.get(provider.id))]));
+  const projected = providers.map((provider) => (patches[provider.id] ? { ...provider, ...patches[provider.id] } : provider));
+  for (const connection of connections) {
+    const derived = await derivedPresetPatches(connection, projected);
+    for (const [id, patch] of Object.entries(derived)) patches[id] = { ...patches[id], ...patch };
+  }
+  return patches;
+}
+
+/**
+ * Finish the connection edits a crash cut short: every route still `pending`
+ * without a conflict. The row already holds the edit, so the retried snapshots
+ * and every preset derived from that row are written again, as the edit itself
+ * would have: a preset can have no route, or keep its endpoint outside the
+ * snapshot (OpenCode's inline config), so a pending route is only the signal.
+ *
+ * @returns {Promise<object[]>} the provider records as they now are
+ */
+async function finishInterruptedEdits(graph, plan, providers) {
+  const unsettled = new Set([...plan.retries, ...plan.acknowledgements].map(({ providerId }) => providerId));
+  if (unsettled.size === 0) return providers;
+  const bindingIds = new Set(graph.routes.filter((route) => unsettled.has(route.providerId)).map((route) => route.bindingId));
+  const connectionIds = new Set(graph.bindings.filter((binding) => bindingIds.has(binding.id)).map((binding) => binding.connectionId));
+  // A conflicted record on the same connection holds someone else's change.
+  const conflicted = new Set(plan.conflicts.map(({ providerId }) => providerId));
+  const patches = await connectionPatches(
+    graph.connections.filter((connection) => connectionIds.has(connection.id)),
+    providers.filter((provider) => !conflicted.has(provider.id)),
+    new Map(plan.retries.map(({ providerId, owned }) => [providerId, owned])),
+  );
+  plan.acknowledgements.push(...plan.retries.map(({ providerId }) => ({ providerId })));
+  if (Object.keys(patches).length === 0) return providers;
+  await providerService().applyProviderPatches(patches);
+  return (await providerService().getAllProviders()).providers;
+}
+
+/**
  * One reconciliation pass: read both stores, plan, apply.
  *
  * Retries are written to the file BEFORE the plan is applied so their rows can
- * be acknowledged in the same transaction -- a retry that could not be written
- * stays pending and is retried on the next pass rather than being marked done.
+ * be acknowledged in the same transaction -- a retry whose write failed rejects
+ * the pass, so it stays pending and is retried rather than being marked done.
  */
 async function reconcilePass(reason) {
   const graph = await readGraph();
-  const { providers, activeProvider } = await providerService().getAllProviders();
-  const plan = planGraphReconciliation(graph, providers, { mintId: randomUUID });
-
-  if (plan.retries.length > 0) {
-    const byId = new Map(providers.map((provider) => [provider.id, provider]));
-    const patches = Object.fromEntries(plan.retries
-      .filter(({ providerId }) => byId.has(providerId))
-      .map(({ providerId, owned }) => [providerId, projectionPatch(byId.get(providerId), owned)]));
-    const written = await providerService().applyProviderPatches(patches);
-    plan.acknowledgements.push(...written.map((providerId) => ({ providerId })));
-  }
+  const { providers: stored, activeProvider } = await providerService().getAllProviders();
+  const plan = planGraphReconciliation(graph, stored, { mintId: randomUUID });
+  const providers = await finishInterruptedEdits(graph, plan, stored);
 
   // Service-instance columns (#7563): a row written before they existed, an
   // imported fragment and a detached clone all arrive with no slug. The fresh
@@ -263,26 +299,24 @@ async function backfillPresets(graph, providers) {
 }
 
 /**
- * Re-derive every DERIVED preset on `connection` from the row as it now is,
- * and write what changed (#7565). The complement of `projectRoutes`: that one
- * carries the endpoint and credential through the pending/projected snapshot
- * protocol, this one re-runs the whole materialization — the inline OpenCode
- * config, the plan-filtered catalog, the bootstrap app — none of which the
- * connection profile owns. Called from inside a serialized pass, after the row
- * is saved; a preset whose derivation is refused (the service lost its
- * endpoint, its bootstrap app was deleted) is left exactly as it was.
+ * The patch that re-derives each DERIVED preset on `connection` from the row
+ * as given (#7565), by provider id; unchanged presets are left out. The
+ * complement of a projected snapshot: that carries the endpoint and credential
+ * the connection profile owns, this re-runs the whole materialization — the
+ * inline OpenCode config, the plan-filtered catalog, the bootstrap app. A
+ * preset whose derivation is refused (the service lost its endpoint, its
+ * bootstrap app was deleted) gets no patch.
  *
- * @param {object} connection - the row as saved
- * @param {{providerIds?: string[]|null}} [options] - the derived presets to re-derive
- *   ONTO this row (a binding that just moved here), instead of the ones already naming it
- * @param {string|null} [options.resetPresetId] preset whose explicit refresh clears its model narrowing (and its mode sibling's)
- * @returns {Promise<string[]>} the preset ids rewritten
+ * @param {object} connection
+ * @param {object[]} providers - current records
+ * @param {{resetPresetId?: string|null}} [options] - the preset whose explicit
+ *   refresh clears its model narrowing (and its mode sibling's)
  */
-export async function rematerializeDerivedPresets(connection, { providerIds = null, resetPresetId = null } = {}) {
+async function derivedPresetPatches(connection, providers, { resetPresetId = null } = {}) {
   const instance = instanceForConnection(connection);
-  if (!instance) return [];
-  const [{ providers }, bootstraps] = await Promise.all([providerService().getAllProviders(), bootstrapApps()]);
-  const onRow = (record) => (providerIds ? providerIds.includes(record.id) : record.serviceId === connection.slug);
+  const records = providers.filter((record) => isDerivedPreset(record) && record.serviceId === connection.slug);
+  if (!instance || records.length === 0) return {};
+  const bootstraps = await bootstrapApps();
   // `catalogNarrowing` is shared by a preset's CLI and TUI modes, and
   // `unifyProviderModes` copies the CLI mode's value onto both on save. Clearing
   // it on the refreshed mode alone was reverted at once, so the next re-derive
@@ -292,14 +326,25 @@ export async function rematerializeDerivedPresets(connection, { providerIds = nu
       .map((record) => record.id)
     : []);
   const patches = {};
-  for (const record of providers) {
-    if (!isDerivedPreset(record) || !onRow(record)) continue;
+  for (const record of records) {
     // A preset refresh explicitly replaces its model list. Service refreshes
     // and other presets on the service retain their declared narrowing.
     const candidate = resetIds.has(record.id) ? { ...record, catalogNarrowing: null } : record;
     const patch = rederivePreset(candidate, { instance, catalog: connection.catalog, bootstraps, stored: record })?.patch;
     if (patch && Object.keys(patch).length > 0) patches[record.id] = patch;
   }
+  return patches;
+}
+
+/**
+ * Write what {@link derivedPresetPatches} changes on `connection`'s presets.
+ * Called from inside a serialized pass, after the row is saved.
+ *
+ * @returns {Promise<string[]>} the preset ids rewritten
+ */
+export async function rematerializeDerivedPresets(connection, options) {
+  const { providers } = await providerService().getAllProviders();
+  const patches = await derivedPresetPatches(connection, providers, options);
   if (Object.keys(patches).length === 0) return [];
   const written = await writeProviderPatches(patches);
   if (written.length > 0) console.log(`🔗 Re-derived ${written.length} preset(s) from service ${connection.slug}`);
@@ -423,26 +468,6 @@ export async function removeConnection(connectionRef) {
 }
 
 /**
- * Stage, write, acknowledge -- the three-step projection the crash-recovery
- * contract depends on. Never call the steps separately.
- */
-async function projectRoutes(providerIds, connection) {
-  const { providers } = await providerService().getAllProviders();
-  const byId = new Map(providers.map((provider) => [provider.id, provider]));
-  const projections = providerIds
-    .filter((providerId) => byId.has(providerId))
-    .map((providerId) => ({ providerId, owned: projectConnectionOwnedFields(byId.get(providerId), connection) }));
-  if (projections.length === 0) return [];
-
-  await commitPendingProjection(projections);
-  const written = await writeProviderPatches(Object.fromEntries(
-    projections.map(({ providerId, owned }) => [providerId, projectionPatch(byId.get(providerId), owned)]),
-  ));
-  await acknowledgeProjection(written);
-  return written;
-}
-
-/**
  * Write `providers.json` from INSIDE a serialized graph pass.
  *
  * The latch is load-bearing, not defensive: the toolkit's post-save hook calls
@@ -525,7 +550,7 @@ export function updateConnectionSettings({
     const { routes } = connectionFanout(graph, connection.id);
     requireSettledRoutes(routes);
 
-    const merged = mergeConnectionCredentials(connection.credentials, credentials);
+    const merged = mergeConnectionCredentials(connection.credentials, credentials, definition?.credential.envVars);
     if (merged.rejected.length > 0) {
       throw new ServerError(
         `Send the real value or null for ${merged.rejected.join(', ')} — a redacted placeholder is not a credential`,
@@ -544,18 +569,30 @@ export function updateConnectionSettings({
       enabled: enabled ?? connection.enabled,
       credentialVia: nextVia,
     };
-    const revision = await saveConnectionSettings(next);
-    const saved = { ...next, revision: revision ?? next.revision };
-    const applied = await projectRoutes(routes.map((route) => route.providerId), next);
-    // The derived presets on this instance follow the whole row, not only the
-    // profile-owned half the projection carried (#7565).
-    const rederived = await rematerializeDerivedPresets(saved);
+    const { providers } = await providerService().getAllProviders();
+    const routed = new Set(routes.map((route) => route.providerId));
+    const affected = providers.filter((provider) => routed.has(provider.id));
+    const patches = await connectionPatches([next], providers, new Map(affected.map((provider) => [
+      provider.id, projectConnectionOwnedFields(provider, next, { previousCredentials: connection.credentials }),
+    ])));
+
+    // Save and stage, write, acknowledge. The row and the snapshot each route
+    // will hold commit together, so a crash at any later point leaves a pending
+    // edit that `finishInterruptedEdits` completes (#26449).
+    const revision = await saveConnectionSettings(next, affected.map((provider) => ({
+      providerId: provider.id, owned: connectionOwnedSnapshot({ ...provider, ...patches[provider.id] }),
+    })));
+    const written = await writeProviderPatches(patches);
+    // Every staged route, not only the ones `written` names: a route the edit
+    // did not change is skipped there but still pending.
+    await acknowledgeProjection(affected.map((provider) => provider.id));
+
     // This connection's still-legacy routes may have just become convertible,
     // or stopped being — keep `presetSkipReason` current rather than leaving
     // it to the next full reconcile pass, which this write never triggers (#8159).
-    await refreshPresetSkipReasonsForConnection(graph, saved);
-    console.log(`🔗 Updated connection ${connection.id} (${applied.length} routes projected, ${rederived.length} presets re-derived)`);
-    return { connectionId: connection.id, revision, affectedRouteIds: [...new Set([...applied, ...rederived])] };
+    await refreshPresetSkipReasonsForConnection(graph, next);
+    console.log(`🔗 Updated connection ${connection.id} (${written.length} providers rewritten)`);
+    return { connectionId: connection.id, revision, affectedRouteIds: written };
   });
 }
 

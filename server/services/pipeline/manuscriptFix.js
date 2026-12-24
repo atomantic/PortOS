@@ -357,13 +357,14 @@ const stripReformatWrapper = (text) => String(text ?? '')
  * caller never persists silently-rewritten prose. Shared by the section
  * endpoint and the importer.
  */
-export async function reformatManuscriptText(text, { stageId = 'prose', providerOverride, modelOverride } = {}) {
+export async function reformatManuscriptText(text, { stageId = 'prose', providerOverride, modelOverride, effortOverride } = {}) {
   const body = typeof text === 'string' ? text : '';
   if (!body.trim()) return { text: body, runId: null, changed: false };
   const format = MANUSCRIPT_FORMAT_LABEL[stageId] || MANUSCRIPT_FORMAT_LABEL.prose;
   const r = await runStagedLLM('manuscript-reformat', { format, body }, {
     providerOverride,
     modelOverride,
+    effortOverride,
     returnsJson: false,
     source: 'pipeline-manuscript-reformat',
   });
@@ -380,14 +381,14 @@ export async function reformatManuscriptText(text, { stageId = 'prose', provider
  * edits and skip the write if the section changed during the call); the
  * importer calls `reformatManuscriptText` directly.
  */
-export async function reformatManuscriptStageText(text, { stageId, providerOverride, modelOverride } = {}) {
+export async function reformatManuscriptStageText(text, { stageId, providerOverride, modelOverride, effortOverride } = {}) {
   if (!MANUSCRIPT_TYPES.includes(stageId)) {
     throw codedError(`Not an editable manuscript stage: ${stageId}`, ERR_VALIDATION);
   }
   if (!(typeof text === 'string' && text.trim())) {
     throw codedError('There is no drafted text to reformat', ERR_VALIDATION);
   }
-  return reformatManuscriptText(text, { stageId, providerOverride, modelOverride });
+  return reformatManuscriptText(text, { stageId, providerOverride, modelOverride, effortOverride });
 }
 
 /**
@@ -417,7 +418,7 @@ function mergeFixes(fixes) {
   return fixFromEdits(edits);
 }
 
-export async function generateManuscriptFix(seriesId, { commentId, providerOverride, providerDefault, modelOverride, modelDefault, effortDefault } = {}) {
+export async function generateManuscriptFix(seriesId, { commentId, providerOverride, providerDefault, modelOverride, modelDefault, effortOverride, effortDefault } = {}) {
   const series = await getSeries(seriesId);
   const comment = await getComment(seriesId, commentId);
   if (!comment) throw codedError(`Comment not found: ${commentId}`, ERR_NOT_FOUND);
@@ -463,6 +464,7 @@ export async function generateManuscriptFix(seriesId, { commentId, providerOverr
     providerDefault,
     modelOverride,
     modelDefault,
+    effortOverride,
     effortDefault,
     returnsJson: true,
     source: 'pipeline-manuscript-fix',

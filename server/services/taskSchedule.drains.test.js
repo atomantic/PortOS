@@ -1,5 +1,5 @@
 import { mockSchedule, PAUSED_SHIPPED_DRAINS, cronDueNow, cronNotDueYet, expectCardAgrees, installScheduleHooks } from './taskSchedule.test.fixture.js';
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, onTestFinished } from 'vitest';
 import {
   updateTaskInterval,
   shouldRunTask,
@@ -44,6 +44,7 @@ import {
 import { getLocalParts } from '../lib/timezone.js'
 import { parseCronToNextRun } from './eventScheduler.js'
 import { addNotification, exists as notificationExists, removeByMetadata } from './notifications.js'
+import { quietStartTasks } from './cos/quietStartState.js'
 
 const idle = { hasActiveTask: () => false };
 
@@ -1672,6 +1673,28 @@ describe('shown times match what the queue path dispatches', () => {
     getActiveApps.mockResolvedValue([])
     getAppTaskTypeOverrides.mockReset().mockResolvedValue({})
     getCosTasks.mockResolvedValue({ tasks: [] })
+  })
+
+  it('shows a task that starts when agents are done with its last and next start, and no recheck', async () => {
+    clock('2026-01-05T12:00:00Z')
+    const nextRunAt = '2026-01-05T12:09:00.000Z'
+    onTestFinished(() => quietStartTasks.clear())
+    quietStartTasks.set('branch-reconcile', { startsAt: Date.parse(nextRunAt) })
+    useApps(['app-1'], { enabled: true }, 'branch-reconcile')
+    const parked = { 'app-1': record({ parkedUntil: '2026-01-06T03:00:00Z', parkReason: 'no-progress' }) }
+    const lastRunAt = '2026-01-04T18:00:00.000Z'
+    drain({ autoStart: false, quietStartMinutes: 15 }, parked, { quietStartedAt: lastRunAt }, 'branch-reconcile')
+    const task = (await getScheduleStatus()).tasks['branch-reconcile']
+    expect(task.quietStart).toEqual({ minutes: 15, lastRunAt, nextRunAt, waitsFor: null })
+    expect(task.status).toEqual({ shouldRun: false, reason: 'when-agents-done' })
+    expect(task.perpetualStatus.nextRecheckAt).toBeNull()
+    expect(await upcomingOf('branch-reconcile')).toBeUndefined()
+
+    useApps(['app-1'], { enabled: false }, 'branch-reconcile')
+    expect((await getScheduleStatus()).tasks['branch-reconcile'].status.reason).toBe('on-demand-only')
+
+    drain({ autoStart: false }, parked, {}, 'branch-reconcile')
+    expect((await getScheduleStatus()).tasks['branch-reconcile']).not.toHaveProperty('quietStart')
   })
 
   it('lists nothing for an app-scoped drain that no app takes', async () => {

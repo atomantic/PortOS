@@ -65,8 +65,10 @@ describe('resolveMusicVideoLlm', () => {
     registry.active = registry.providers[0];
     const { provider, selectedModel, route } = await resolveMusicVideoLlm({ providerId: 'cloud', model: 'big', effort: 'high' });
     expect([provider.id, selectedModel]).toEqual(['cloud', 'big']);
-    // API providers have no effort control, so the effective effort is none.
+    // This API provider has no effort control, so the effective effort is none.
     expect(route).toMatchObject({ source: 'pinned', transport: 'api', effort: null });
+    registry.providers = [{ ...api('ollama'), endpoint: 'http://127.0.0.1:11434/v1' }];
+    expect((await resolveMusicVideoLlm({ providerId: 'ollama', model: 'gpt-oss:20b', effort: 'high' })).route).toMatchObject({ transport: 'api', effort: 'high' });
   });
 
   it('applies the brief pin when the request pins nothing, with effort clamped to the provider ladder', async () => {

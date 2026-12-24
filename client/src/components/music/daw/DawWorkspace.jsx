@@ -28,7 +28,7 @@ import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StudioDeck from '../studio/StudioDeck';
 import { importDawTrack } from '../../../services/apiDaw.js';
-import { createTrack, mergeTrack, uploadTrackAudio } from '../../../services/apiTracks.js';
+import { mergeTrack } from '../../../services/apiTracks.js';
 import { fetchTrackMidiBytes } from '../../../services/apiTrackMidi.js';
 import { DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
 import { repointSessionTrack } from '../../../../../server/lib/daw/dawRepoint.js';
@@ -357,18 +357,14 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     return result;
   };
 
-  const importAudio = async (file, { title, startSec }) => {
-    const track = await createTrack({ title: title.slice(0, 200) }, { silent: true });
-    const form = new FormData();
-    form.append('track', file);
-    await uploadTrackAudio(track.id, form, { silent: true });
-    const next = await importTake({ trackId: track.id });
+  const importAudio = (audio, makeFile, { title, startSec }) => audio.run(title, makeFile, async (trackId) => {
+    const next = await importTake({ trackId });
     const added = next?.lanes?.at(-1);
     if (startSec > 0 && added?.clips[0]) {
       edit((current) => mapClip(current, added.id, added.clips[0].id, (c) => moveClip(c, startSec)));
     }
     if (added) selectAndFocus({ laneId: added.id, clipId: null, synthTrack: null });
-  };
+  });
 
   const addLane = (nextLane, { focusPanel = 'inspector' } = {}) => {
     edit((current) => ({ ...current, lanes: [...current.lanes, nextLane] }));
@@ -434,8 +430,8 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
   const laneEngines = [{
     id: 'record',
     label: 'Record or upload',
-    render: ({ busy, add }) => (
-      <DawRecordUpload busy={busy || laneFull} add={add} decode={(bytes) => engine.decode(bytes)} playhead={() => engine?.position() ?? 0} onAudio={importAudio} />
+    render: ({ busy, add, onHold }) => (
+      <DawRecordUpload busy={busy} full={laneFull} add={add} onHold={onHold} decode={(bytes) => engine.decode(bytes)} playhead={() => engine?.position() ?? 0} onAudio={importAudio} />
     ),
   }, {
     id: 'synth',

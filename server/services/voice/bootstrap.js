@@ -3,6 +3,7 @@
 
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
 import { access } from 'fs/promises';
+import * as fs from 'fs';
 import { execFile } from '../../lib/childProcess.js';
 import { promisify } from 'util';
 import { basename, join } from 'path';
@@ -31,8 +32,113 @@ export const pexec = promisify(execFile);
 
 export { WHISPER_APP };
 
-// Reconcile holds this lock across setup and uses the internal PM2 operations.
-const withVoiceLifecycle = createMutex();
+// Fast mutex guarding PM2 process transitions and runtime state decisions.
+// Never held across `runSetupScript` subprocess awaits so Whisper controls and
+// non-provisioning config saves remain responsive while downloads run.
+const withProcessLifecycle = createMutex();
+
+// Monotonic counter incremented under `withProcessLifecycle` whenever a process
+// lifecycle decision runs (`reconcile`, `startWhisper`, `stopWhisper`), so a
+// reconcile that finishes a long download cannot overwrite a newer stop/disable.
+let lifecycleGeneration = 0;
+
+// Provisioning locks guarding `runSetupScript` executions. Always acquired in
+// strict order: binary -> whisper -> piperVoiceKey (and never nested with
+// `withProcessLifecycle`) so concurrent setup runs cannot deadlock or race on
+// shared binary installs (`PIPER_DIR`, `brew install whisper-cpp`) or the same
+// Piper voice file.
+const withBinaryProvisioning = createMutex();
+const withWhisperProvisioning = createMutex();
+const piperVoiceLocks = new Map();
+
+const withPiperVoiceLock = async (key, fn) => {
+  let entry = piperVoiceLocks.get(key);
+  if (!entry) {
+    entry = { withLock: createMutex(), count: 0 };
+    piperVoiceLocks.set(key, entry);
+  }
+  entry.count += 1;
+  try {
+    return await entry.withLock(fn);
+  } finally {
+    entry.count -= 1;
+    if (entry.count === 0 && piperVoiceLocks.get(key) === entry) {
+      piperVoiceLocks.delete(key);
+    }
+  }
+};
+
+const acquireProvisioningLocks = ({ binary = false, whisper = false, piperVoiceKey = null }, fn) => {
+  let run = fn;
+  if (piperVoiceKey) {
+    const inner = run;
+    run = () => withPiperVoiceLock(piperVoiceKey, inner);
+  }
+  if (whisper) {
+    const inner = run;
+    run = () => withWhisperProvisioning(inner);
+  }
+  if (binary) {
+    const inner = run;
+    run = () => withBinaryProvisioning(inner);
+  }
+  return run();
+};
+
+const withProvisioningLocks = async ({ binary = false, checkBinary = null, whisper = false, piperVoiceKey = null }, fn) => {
+  let holdBinary = binary || Boolean(await checkBinary?.());
+  for (;;) {
+    let retryWithBinary = false;
+    const result = await acquireProvisioningLocks(
+      { binary: holdBinary, whisper, piperVoiceKey },
+      async () => {
+        if (!holdBinary && await checkBinary?.()) {
+          retryWithBinary = true;
+          return undefined;
+        }
+        return fn();
+      },
+    );
+    if (!retryWithBinary) return result;
+    holdBinary = true;
+  }
+};
+
+// Mirrors the setup-voice.sh / setup-voice.ps1 Piper install & companion-lib
+// repair gates so concurrent setup scripts cannot race `promote_dir` on
+// `PIPER_DIR` or `PIPER_DIR/lib` when the binary exists without its shared libs
+// or without execute permission.
+const PIPER_COMPANION_LIBS = ['libpiper_phonemize.1.dylib', 'libpiper_phonemize.so.1'];
+const DEFAULT_SETUP_VOICE_NAME = 'en_GB-alba-medium';
+
+const isRegularFile = (filePath) => {
+  if (typeof fs.statSync === 'function') {
+    try { return fs.statSync(filePath).isFile(); } catch { return false; }
+  }
+  return fs.existsSync(filePath);
+};
+
+const isExecutableFile = (filePath) => {
+  if (!isRegularFile(filePath)) return false;
+  if (IS_WIN) return true;
+  if (typeof fs.accessSync === 'function' && fs.constants?.X_OK !== undefined) {
+    try {
+      fs.accessSync(filePath, fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+};
+
+const hasLocalPiperInstall = () => {
+  const piperDir = join(voiceHome(), 'piper');
+  if (!isExecutableFile(join(piperDir, PIPER_BIN_NAME))) return false;
+  if (IS_WIN) return true;
+  const piperLibDir = join(piperDir, 'lib');
+  return PIPER_COMPANION_LIBS.some((lib) => isRegularFile(join(piperLibDir, lib)));
+};
 
 // Thin re-export of the shared PATH probe so voice callers keep the local name.
 export const which = (bin) => whichFirst(bin);
@@ -86,7 +192,12 @@ export const verifyModels = async (cfg) => {
   return out;
 };
 
-const parseVoiceName = (voicePath) => basename(voicePath).replace(/\.onnx$/, '');
+const parseVoiceName = (voicePath) => basename(voicePath || '').replace(/\.onnx$/, '');
+
+// Lock key derived from the managed output voice name passed to setup-voice
+// (`VOICE_NAME` -> `${VOICES_DIR}/${VOICE_NAME}.onnx`), so callers with
+// different configured paths targeting the same managed voice file serialize.
+const piperVoiceLockKey = (voicePath) => parseVoiceName(expandHome(voicePath || '')) || DEFAULT_SETUP_VOICE_NAME;
 
 export const runSetupScript = async (cfg) => {
   const modelName = basename(expandHome(cfg.stt.modelPath));
@@ -129,29 +240,32 @@ export const runSetupScript = async (cfg) => {
  * the Settings voice-picker so users can audition voices as they browse the
  * catalog rather than waiting for Save & Reconcile.
  */
-export const downloadPiperVoice = (voiceId, currentCfg) => withVoiceLifecycle(async () => {
+export const downloadPiperVoice = async (voiceId, currentCfg) => {
   if (!voiceId || typeof voiceId !== 'string') throw new Error('voiceId required');
   const voicePath = piperVoiceTildePath(voiceId);
   const absVoicePath = expandHome(voicePath);
-  // Only a receipted pair is done. A bare .onnx may be a truncated download
-  // (or lack its .onnx.json), and an unreceipted pair gets its receipt from the
-  // script — so both go through setup instead of being skipped.
-  if ((await inspectVoiceAssetAsync('piper', absVoicePath)).state === 'verified') return { skipped: true, voicePath };
-  // Re-use the existing setup script but force it into Piper-only mode. The
-  // script already short-circuits whisper steps when the model/binary are
-  // present, so this is cheap on repeat invocations.
-  await runSetupScript({
-    ...currentCfg,
-    // Voice auditions provision Piper only; Save & Reconcile owns STT setup.
-    stt: { ...currentCfg.stt, engine: 'web-speech', coreml: false },
-    tts: { engine: 'piper', piper: { voicePath } },
+  const piperVoiceKey = piperVoiceLockKey(voicePath);
+  return withProvisioningLocks({ checkBinary: () => !hasLocalPiperInstall(), piperVoiceKey }, async () => {
+    // Only a receipted pair is done. A bare .onnx may be a truncated download
+    // (or lack its .onnx.json), and an unreceipted pair gets its receipt from the
+    // script — so both go through setup instead of being skipped.
+    if ((await inspectVoiceAssetAsync('piper', absVoicePath)).state === 'verified') return { skipped: true, voicePath };
+    // Re-use the existing setup script but force it into Piper-only mode. The
+    // script already short-circuits whisper steps when the model/binary are
+    // present, so this is cheap on repeat invocations.
+    await runSetupScript({
+      ...currentCfg,
+      // Voice auditions provision Piper only; Save & Reconcile owns STT setup.
+      stt: { ...currentCfg.stt, engine: 'web-speech', coreml: false },
+      tts: { engine: 'piper', piper: { voicePath } },
+    });
+    const after = await inspectVoiceAssetAsync('piper', absVoicePath);
+    if (after.state !== 'verified') {
+      throw new Error(`Piper voice ${voiceId} is still not usable after setup (${after.reason || after.state})`);
+    }
+    return { downloaded: true, voicePath };
   });
-  const after = await inspectVoiceAssetAsync('piper', absVoicePath);
-  if (after.state !== 'verified') {
-    throw new Error(`Piper voice ${voiceId} is still not usable after setup (${after.reason || after.state})`);
-  }
-  return { downloaded: true, voicePath };
-});
+};
 
 // Returns null if the port is free, else a short description of who's there.
 // `port` MUST be coerced to a number — `net.Server.listen(stringPort)` is
@@ -277,8 +391,15 @@ const stopWhisperProcess = async () => {
   return { stopped: true };
 };
 
-export const startWhisper = (cfg) => withVoiceLifecycle(() => startWhisperProcess(cfg));
-export const stopWhisper = () => withVoiceLifecycle(stopWhisperProcess);
+export const startWhisper = (cfg) => withProcessLifecycle(() => {
+  lifecycleGeneration += 1;
+  return startWhisperProcess(cfg);
+});
+
+export const stopWhisper = () => withProcessLifecycle(() => {
+  lifecycleGeneration += 1;
+  return stopWhisperProcess();
+});
 
 /**
  * The first model in `ids` that is fast, non-reasoning and tool-capable.
@@ -455,8 +576,9 @@ const drainModelProvisioning = async () => {
   }
 };
 
-const reconcileVoice = async (cfg, { allowSetup = true, provisionMissing = true } = {}) => {
-  if (!usesInstallSidecars()) return { skipped: 'isolated', reason: ISOLATED_SIDECARS_REASON };
+const planReconcile = async (cfg, { allowSetup = true, provisionMissing = true } = {}) => {
+  const gen = ++lifecycleGeneration;
+  if (!usesInstallSidecars()) return { done: true, result: { skipped: 'isolated', reason: ISOLATED_SIDECARS_REASON } };
   // Disabled voice or a retired-engine boot can supersede a pending pass.
   // An ordinary save that leaves voice enabled keeps a queued warm-up.
   if (!cfg.enabled || (!allowSetup && cfg.tts?.retiredEngine === 'kokoro')) pendingModelConfig = null;
@@ -466,7 +588,7 @@ const reconcileVoice = async (cfg, { allowSetup = true, provisionMissing = true 
       console.warn(`🗣️ voice.realtime.stop failed: ${err.message}`);
     });
   }
-  if (!cfg.enabled) return stopWhisperProcess();
+  if (!cfg.enabled) return { done: true, result: await stopWhisperProcess() };
   // A retired-engine upgrade must wait for the user's Save & Reconcile action.
   // Do not turn a normal restart into a new binary/model download.
   if (!allowSetup && cfg.tts?.retiredEngine === 'kokoro') {
@@ -477,13 +599,13 @@ const reconcileVoice = async (cfg, { allowSetup = true, provisionMissing = true 
       if (cfg.stt?.engine === 'web-speech') {
         await stopWhisperProcess();
       } else if (bins.whisper && models.sttModel && (!cfg.stt.coreml || models.coreml)) {
-        return { ...await startWhisperProcess(cfg), setupRequired: 'piper' };
+        return { done: true, result: { ...await startWhisperProcess(cfg), setupRequired: 'piper' } };
       }
-      return { setupRequired: 'piper' };
+      return { done: true, result: { setupRequired: 'piper' } };
     }
   }
 
-  // Only Save & Reconcile can pull or warm LLM weights. Keep that work off the lifecycle queue.
+  // Only Save & Reconcile can pull or warm LLM weights. Keep that work off both locks.
   if (allowSetup) {
     pendingModelConfig = cfg;
     if (!modelProvisioning) {
@@ -512,9 +634,9 @@ const reconcileVoice = async (cfg, { allowSetup = true, provisionMissing = true 
       if (webSpeech) {
         await stopWhisperProcess();
       } else if (!repair.includes('whisper') && bins.whisper && models.sttModel && !coremlMissing) {
-        return { ...await startWhisperProcess(cfg), setupRequired };
+        return { done: true, result: { ...await startWhisperProcess(cfg), setupRequired } };
       }
-      return { setupRequired };
+      return { done: true, result: { setupRequired } };
     }
   }
 
@@ -526,24 +648,34 @@ const reconcileVoice = async (cfg, { allowSetup = true, provisionMissing = true 
     && isManagedVoiceAsset(expandHome(cfg.stt.modelPath), join(voiceHome(), 'models'));
   const ttsNeedsReceipt = bins.piperRequired && models.ttsVoiceState === 'unverified'
     && isManagedVoiceAsset(expandHome(cfg.tts.piper.voicePath), join(voiceHome(), 'voices'));
-  const adoptReceipts = async () => {
-    if (!allowSetup || !(sttNeedsReceipt || ttsNeedsReceipt)) return;
-    await runSetupScript(cfg).catch((err) => {
-      console.warn(`🎙️  voice: could not record model completion receipts: ${err.message}`);
-    });
-  };
+  const needsReceiptAdoption = allowSetup && (sttNeedsReceipt || ttsNeedsReceipt);
+  const piperVoiceKey = bins.piperRequired ? piperVoiceLockKey(cfg.tts.piper?.voicePath) : null;
+  const checkPiperBinary = bins.piperRequired ? () => !hasLocalPiperInstall() : null;
 
   // Web Speech STT is handled by the browser, not this server — stop any leftover whisper
   // instance and skip STT provisioning. Piper voice provisioning still runs.
   if (webSpeech) {
     if (piperMissing && !provisionMissing) {
       await stopWhisperProcess();
-      return { skipped: 'web-speech', setupRequired: 'piper' };
+      return { done: true, result: { skipped: 'web-speech', setupRequired: 'piper' } };
     }
-    if (piperMissing) await runSetupScript(cfg);
-    else await adoptReceipts();
-    await stopWhisperProcess();
-    return { skipped: 'web-speech', piperProvisioned: piperMissing };
+    if (!piperMissing && !needsReceiptAdoption) {
+      await stopWhisperProcess();
+      return { done: true, result: { skipped: 'web-speech', piperProvisioned: false } };
+    }
+    return {
+      done: false,
+      gen,
+      webSpeech: true,
+      piperMissing,
+      receiptOnly: !piperMissing,
+      locks: {
+        binary: false,
+        checkBinary: checkPiperBinary,
+        whisper: false,
+        piperVoiceKey,
+      },
+    };
   }
 
   const sttMissing = !bins.whisper || !models.sttModel || coremlMissing;
@@ -553,16 +685,55 @@ const reconcileVoice = async (cfg, { allowSetup = true, provisionMissing = true 
     // Never leave a recognizer serving the previous model after the saved
     // selection moved to one that is not installed.
     await stopWhisperProcess();
-    return { setupRequired: piperMissing ? 'whisper,piper' : 'whisper' };
+    return { done: true, result: { setupRequired: piperMissing ? 'whisper,piper' : 'whisper' } };
   }
   if (piperMissing && !provisionMissing) {
-    return { ...await startWhisperProcess(cfg), setupRequired: 'piper' };
+    return { done: true, result: { ...await startWhisperProcess(cfg), setupRequired: 'piper' } };
   }
-  if (piperMissing || sttMissing) await runSetupScript(cfg);
-  else await adoptReceipts();
-
-  return startWhisperProcess(cfg);
+  if (!piperMissing && !sttMissing && !needsReceiptAdoption) {
+    return { done: true, result: await startWhisperProcess(cfg) };
+  }
+  return {
+    done: false,
+    gen,
+    webSpeech: false,
+    piperMissing,
+    receiptOnly: !(piperMissing || sttMissing),
+    locks: {
+      binary: !bins.whisper,
+      checkBinary: checkPiperBinary,
+      whisper: sttMissing || sttNeedsReceipt,
+      piperVoiceKey,
+    },
+  };
 };
 
 /** Reconcile PM2 and model assets from Save & Reconcile or server boot. */
-export const reconcile = (cfg, options) => withVoiceLifecycle(() => reconcileVoice(cfg, options));
+export const reconcile = async (cfg, options) => {
+  const plan = await withProcessLifecycle(() => planReconcile(cfg, options));
+  if (plan.done) return plan.result;
+
+  // Release the process lock across setup-voice so Whisper controls and
+  // non-provisioning config saves remain responsive during long downloads.
+  await withProvisioningLocks(plan.locks, async () => {
+    if (plan.receiptOnly) {
+      await runSetupScript(cfg).catch((err) => {
+        console.warn(`🎙️  voice: could not record model completion receipts: ${err.message}`);
+      });
+    } else {
+      await runSetupScript(cfg);
+    }
+  });
+
+  return withProcessLifecycle(async () => {
+    if (lifecycleGeneration !== plan.gen) {
+      console.log('🎙️  voice: reconcile superseded while setup script was running — skipping process change');
+      return { skipped: 'superseded' };
+    }
+    if (plan.webSpeech) {
+      await stopWhisperProcess();
+      return { skipped: 'web-speech', piperProvisioned: plan.piperMissing };
+    }
+    return startWhisperProcess(cfg);
+  });
+};

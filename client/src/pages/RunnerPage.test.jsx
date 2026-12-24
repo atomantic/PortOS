@@ -158,15 +158,16 @@ describe('RunnerPage list resources (#12171)', () => {
     api.getApps.mockResolvedValue([{ id: 'app-1', name: 'My App', repoPath: '/test' }]);
     api.getAllowedCommands.mockResolvedValue([]);
     api.createRun.mockResolvedValue({ runId: 'run-1' });
-    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
 
     const { unmount } = render(<MemoryRouter><RunnerPage /></MemoryRouter>);
-    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a · high/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('AI prompt'), { target: { value: 'Check status' } });
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     await waitFor(() => expect(api.createRun).toHaveBeenCalledWith(expect.objectContaining({
       providerId: 'llm',
       model: 'model-a',
+      effort: 'high',
       prompt: 'Check status',
     }), { silent: true }));
     unmount();

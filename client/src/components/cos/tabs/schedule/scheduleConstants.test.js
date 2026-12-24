@@ -220,6 +220,24 @@ describe('describeNextRun', () => {
     expect(describeNextRun({ enabled: true, type: 'on-demand' }).text).toBe('Manual trigger only');
   });
 
+  it('tells when a start after a quiet time comes, or what it waits for', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T12:00:00Z'));
+      const nextRunAt = '2026-01-01T12:09:00Z';
+      const config = { enabled: true, type: 'on-demand', perpetual: true, autoStart: false, quietStartMinutes: 15 };
+      expect(describeNextRun({ ...config, quietStart: { nextRunAt, waitsFor: null } }))
+        .toMatchObject({ text: 'runs in 9m if no agent starts', deadline: nextRunAt });
+      expect(describeNextRun({ ...config, quietStart: { nextRunAt: null, waitsFor: '2 CoS agents running' } }).text)
+        .toBe('waiting: 2 CoS agents running');
+      expect(getTaskStatusGroup(config)).toBe('active');
+      expect(getTaskStatusGroup({ ...config, status: { reason: 'on-demand-only' } })).toBe('on-demand');
+      expect(getTaskStatusGroup({ ...config, quietStartMinutes: null })).toBe('on-demand');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports the dependency list with a warn flag when waiting', () => {
     const out = describeNextRun({ enabled: true, status: { reason: 'waiting-on-dependencies', pendingDeps: ['build', 'lint'] } });
     expect(out.text).toBe('waiting on build, lint');

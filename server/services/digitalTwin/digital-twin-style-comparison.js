@@ -35,7 +35,7 @@ const MIN_TRANSCRIPT_CHARS = 100;
  * @param {string} input.providerId
  * @param {string} input.model
  */
-export async function compareSpokenWrittenStyle({ spokenTranscript, writtenSamples, providerId, model }) {
+export async function compareSpokenWrittenStyle({ spokenTranscript, writtenSamples, providerId, model, effort }) {
   if (!spokenTranscript || spokenTranscript.trim().length < MIN_TRANSCRIPT_CHARS) {
     return { error: `Spoken transcript must be at least ${MIN_TRANSCRIPT_CHARS} characters` };
   }
@@ -87,7 +87,7 @@ export async function compareSpokenWrittenStyle({ spokenTranscript, writtenSampl
     return { error: 'Provider not found or disabled' };
   }
 
-  const result = await callProviderAI(provider, model || provider.defaultModel, prompt, { allowModelCorrection: false });
+  const result = await callProviderAI(provider, model || provider.defaultModel, prompt, { effort, allowModelCorrection: false });
   if (result.error || !result.text) {
     return { error: result.error || 'Failed to analyze spoken-vs-written style' };
   }

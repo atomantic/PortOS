@@ -41,7 +41,7 @@ import {
   resolveRepoSyncBlock,
 } from './cosTaskPreStepBlocks.js';
 import { recordPreflightOutcome, preflightReporter, finishPreflightCard } from '../preflightTaskCard.js';
-import { ON_DEMAND_ORIGINS } from '../taskScheduleConstants.js';
+import { ON_DEMAND_ORIGINS, startsWhenAgentsDone } from '../taskScheduleConstants.js';
 import { applyPerpetualWorkGate } from './cosPerpetualDrain.js';
 import { applyPlanIdMetadata } from './cosPlanBinding.js';
 import {
@@ -429,7 +429,9 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
 
   // branch-reconcile: deterministic git/gh pre-step that carries the actionable
   // in-flight set into the prompt via {inFlightBranches}.
-  const branchReconcile = await resolveBranchReconcileBlock(app, taskType, metadata, taskSchedule);
+  const branchReconcile = await resolveBranchReconcileBlock(app, taskType, metadata, taskSchedule, {
+    onlyChanged: startsWhenAgentsDone(appOverride, interval)
+  });
   if (branchReconcile.skip) return skipped('branch-reconcile');
   const inFlightBranchesBlock = branchReconcile.block;
 

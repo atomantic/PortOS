@@ -80,7 +80,11 @@ export function checkPublishedRelease({ repo, tag, runGh = defaultRunGh }) {
   }
 
   if (!isPublishedStableRelease(release)) {
-    return { ok: false, exists: null, reason: `${normalizedTag} already has a release that is not stable and published` };
+    return {
+      ok: false,
+      exists: null,
+      reason: `${normalizedTag} already has a release that is not stable and published (see docs/VERSIONING.md#recovering-from-a-failed-release-upload)`,
+    };
   }
 
   return { ok: true, exists: true, reason: `release ${normalizedTag} is already published` };

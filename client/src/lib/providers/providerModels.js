@@ -19,12 +19,15 @@ import {
   clampEffortToLadder,
   effortLevelsForProvider as serverEffortLevelsForProvider,
   filterSelectableModels,
+  hasModelFlag,
   isConfiguredDefaultModel,
   splitAntigravityModel,
 } from '../../../../server/lib/provider/providerModels.js';
 // Taken from the browser-safe leaf: `localProviderRuntime.js` reaches `zod` (not a client dependency).
 import { collapseSplashModelAliases, SPLASH_INKLING_ALIAS, SPLASH_MODEL } from '../../../../server/lib/splashRuntime.js';
 import { localRuntimeKind, modelPinIsOffered } from '../../../../server/lib/modelPinMembership.js';
+import { isGenerationModel } from '../../../../server/lib/localModelHeuristics.js';
+import { extractBakedModel } from '../../../../server/lib/aiToolkit/internal/bakedModel.js';
 
 export {
   CODEX_CONFIGURED_DEFAULT,
@@ -159,6 +162,48 @@ export const providerModelList = (provider) => {
   if (catalog) return catalog;
   return provider?.models?.length ? provider.models : [provider?.defaultModel];
 };
+
+/**
+ * The models a one-shot text run may name on a provider, by the server's own rule (`resolveEffectiveModel`): no embedding model, no
+ * configured-default placeholder, and none at all where the provider's arguments already name one. `null` is "provider default" (the
+ * request names no model), offered when that is what the provider starts on or when it lists nothing to name. CLIENT-ONLY.
+ * @param {{type?:string, args?:unknown[], models?:string[], defaultModel?:string}|null|undefined} provider
+ * @returns {(string|null)[]}
+ */
+export const providerModelOptions = (provider) => {
+  if (provider?.type !== 'api' && hasModelFlag(provider?.args)) return [null];
+  const models = filterSelectableModels(providerModelList(provider)).filter(isGenerationModel);
+  return models.length && !isConfiguredDefaultModel(provider?.defaultModel) ? models : [null, ...models];
+};
+
+/**
+ * The option a picker over `providerModelOptions` opens on: the provider's own default when it is offered, else the first option.
+ * '' means "provider default". CLIENT-ONLY.
+ */
+export const startingModelFor = (provider) => {
+  const options = providerModelOptions(provider);
+  return (options.includes(provider?.defaultModel) ? provider.defaultModel : options[0]) ?? '';
+};
+
+/** The fields of a selection a request names: only the picked ones, so the server chooses the rest. CLIENT-ONLY. */
+export const pickedSelection = ({ providerId, model, effort }) => ({
+  ...(providerId ? { providerId } : {}),
+  ...(model ? { model } : {}),
+  ...(effort ? { effort } : {}),
+});
+
+/** The `{ providerId, model }` a page holds until the user picks one: the first provider, or null when there is none. CLIENT-ONLY. */
+export const startingSelection = (providers) =>
+  (providers?.[0] ? { providerId: providers[0].id, model: startingModelFor(providers[0]) } : null);
+
+/** The model a provider runs when the request names none, or '' when only its own program knows. CLIENT-ONLY. */
+export const providerOwnModel = (provider) => {
+  const own = (provider?.type !== 'api' && extractBakedModel(provider?.args)) || provider?.defaultModel;
+  return isGenerationModel(own) && !isConfiguredDefaultModel(own) ? own : '';
+};
+
+/** A stored or picked model as the page names it; blank and placeholder ids read "provider default". CLIENT-ONLY. */
+export const modelOrProviderDefault = (model) => (!model || isConfiguredDefaultModel(model) ? 'provider default' : model);
 
 /** Where a picker's option list came from. */
 export const MODEL_SOURCE = Object.freeze({

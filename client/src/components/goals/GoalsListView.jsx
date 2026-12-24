@@ -18,6 +18,7 @@ import SearchField from '../ui/SearchField';
 import useSearchQuery from '../../hooks/useSearchQuery';
 import EmptyState from '../EmptyState';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
+import { pickedSelection } from '../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 
 // Arrow keys step row-to-row through the tree instead of nudging the drag 25px
@@ -369,10 +370,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
     if (await quickAddGoal(quickAdd, DEFAULT_NEW_GOAL)) setQuickAdd('');
   };
 
-  const handleOrganize = () => requestOrganize({
-    ...(selection.providerId ? { providerId: selection.providerId } : {}),
-    ...(selection.model ? { model: selection.model } : {}),
-  });
+  const handleOrganize = () => requestOrganize(pickedSelection(selection));
 
   const handleDragStart = useCallback((event) => {
     setDraggedGoal(event.active.data.current?.goal || null);

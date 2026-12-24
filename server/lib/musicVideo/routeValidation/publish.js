@@ -3,6 +3,7 @@
 import { z } from '../../schema/index.js';
 import { calendarDateSchema } from '../../sharedSchemas.js';
 import { DISTROKID_REMEMBERED_OPTIONS } from '../../distrokidGenres.js';
+import { EFFORT_LEVELS } from '../../provider/providerModels.js';
 import { COVER_DESIGN_OPTIONS } from '../musicVideoCoverOverlay.js';
 import { CROSS_LINK_EDIT_TARGETS } from '../musicVideoCrossLinks.js';
 import { MUSIC_VIDEO_PUBLISH_TARGETS } from '../musicVideoValidation.js';
@@ -52,6 +53,7 @@ export const musicVideoPublishCopyPatchSchema = z.object({
 export const musicVideoPublishCopyDraftSchema = z.object({
   providerId: z.string().max(200).nullable().optional(),
   model: z.string().max(200).nullable().optional(),
+  effort: z.enum(EFFORT_LEVELS).optional(),
   notes: kitText(PUBLISH_COPY_NOTES_MAX).optional(),
   links: z.object({ youtube: z.string().url().max(500), song: z.string().url().max(500) }).partial().strict().optional(),
   // What the draft may use beyond the notes and links; omitted keys keep their defaults (title on, the rest off).
@@ -65,6 +67,7 @@ export const musicVideoPublishCopyDraftSchema = z.object({
 export const musicVideoPromotionPlanSchema = z.object({
   providerId: z.string().max(200).nullable().optional(),
   model: z.string().max(200).nullable().optional(),
+  effort: z.enum(EFFORT_LEVELS).optional(),
   goal: z.string().trim().max(1500).optional(),
   audience: z.string().trim().max(1000).optional(),
   days: z.number().int().min(1).max(30).optional(),

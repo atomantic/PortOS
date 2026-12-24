@@ -14,6 +14,7 @@
 import { useState, useEffect, useRef } from 'react';
 import toast from '../../ui/Toast';
 import useMounted from '../../../hooks/useMounted';
+import { toastRunDone } from '../RunScore';
 
 /**
  * Shared lifecycle for the Digital Twin evaluation-suite panels (M34 P6) —
@@ -125,11 +126,13 @@ export function useTwinEvaluationSuite({
     // The run response already carries each run's history entry — prepend it
     // to the local list instead of refetching (reactive-update convention).
     const fresh = runResults
-      .filter(r => !r.error && r.runId)
+      // A run with no scored test is not in the server's history.
+      .filter(r => !r.error && r.runId && Number.isFinite(r.score))
       .map(r => ({
         runId: r.runId,
         score: r.score,
         total: r.total,
+        notScored: r.notScored,
         timestamp: r.timestamp,
         model: r.model,
         personaName: r.personaName,
@@ -148,7 +151,7 @@ export function useTwinEvaluationSuite({
     } else if (runResults.some(r => r.error)) {
       toast.error('Some runs failed — check provider availability');
     } else {
-      toast.success(successToast);
+      toastRunDone(runResults, successToast);
     }
     onRefresh?.();
   };

@@ -13,7 +13,9 @@ import {
 import BrailleSpinner from '../../BrailleSpinner';
 import PersonaBadge from '../PersonaBadge';
 import { scoreToColor } from '../constants';
+import RunScore from '../RunScore';
 import { timeAgo } from '../../../lib/formatters';
+import { modelOrProviderDefault } from '../../../lib/providers/providerModels.js';
 import { useTwinEvaluationSuite } from './useTwinEvaluationSuite';
 
 /**
@@ -40,7 +42,7 @@ export function SuiteModelResponses({ item, results, resultIcon, resultLabel, la
     return (
       <div key={`${r.providerId}-${r.model}-resp`}>
         <h3 className="text-sm font-medium text-gray-400 mb-1 flex items-center gap-2">
-          {r.model} {label} {resultIcon(tr.result)}
+          {modelOrProviderDefault(r.model)} {label} {resultIcon(tr.result)}
           <span>{resultLabel(tr.result)}</span>
         </h3>
         {body(tr)}
@@ -125,6 +127,7 @@ export default function TwinEvaluationSuitePanel({
     if (result === passResult) return <CheckCircle className="w-5 h-5 text-port-success" aria-hidden="true" />;
     if (result === failResult) return <XCircle className="w-5 h-5 text-port-error" aria-hidden="true" />;
     if (result === 'partial') return <AlertCircle className="w-5 h-5 text-port-warning" aria-hidden="true" />;
+    if (result === 'unscored') return <AlertCircle className="w-5 h-5 text-port-text-muted" aria-hidden="true" />;
     return <Clock className="w-5 h-5 text-gray-400" aria-hidden="true" />;
   };
   const resultLabel = (result) => statusMap[result]?.label || result || 'Pending';
@@ -197,7 +200,7 @@ export default function TwinEvaluationSuitePanel({
                     <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">{itemLabel}</th>
                     {results.map(r => (
                       <th key={`${r.providerId}-${r.model}`} scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">
-                        {r.model}
+                        {modelOrProviderDefault(r.model)}
                       </th>
                     ))}
                   </tr>
@@ -258,14 +261,7 @@ export default function TwinEvaluationSuitePanel({
                         {r.error ? (
                           <span className="text-sm text-port-error">{r.error}</span>
                         ) : (
-                          <>
-                            <span className={`text-lg font-bold ${scoreToColor(r.score || 0)}`}>
-                              {Math.round((r.score || 0) * 100)}%
-                            </span>
-                            <span className="text-sm text-gray-500 ml-2">
-                              ({r[countField] || 0}/{r.total || 0})
-                            </span>
-                          </>
+                          <RunScore run={r} countField={countField} />
                         )}
                       </td>
                     ))}
@@ -291,11 +287,11 @@ export default function TwinEvaluationSuitePanel({
                       </span>
                       <div>
                         <div className="text-sm text-white flex items-center gap-2">
-                          {entry.model}
+                          {modelOrProviderDefault(entry.model)}
                           <PersonaBadge name={entry.personaName} />
                         </div>
                         <div className="text-xs text-gray-500">
-                          {entry[countField]}/{entry.total} {countField} • {timeAgo(entry.timestamp)}
+                          {entry[countField]}/{entry.total} {countField}{entry.notScored > 0 && ` • ${entry.notScored} not scored`} • {timeAgo(entry.timestamp)}
                         </div>
                       </div>
                     </div>

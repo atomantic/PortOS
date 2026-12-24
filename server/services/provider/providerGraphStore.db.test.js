@@ -194,14 +194,15 @@ describe.skipIf(!runDb)('ai_* connection graph store', () => {
     expect(read.routes[0]).toMatchObject({ providerId: 'claude-ollama', bindingId: moved.id });
   });
 
-  it('stages, then acknowledges, a projection', async () => {
+  it('saves the row and stages its projection, then acknowledges it', async () => {
     const conn = connection();
     const bind = binding(conn.id);
     await store.writeGraph({ connections: [conn], bindings: [bind], routes: [route(bind.id, 'claude-ollama')] });
     const owned = { fields: {}, envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:12345' }, hasEnvVars: true };
 
-    await store.commitPendingProjection([{ providerId: 'claude-ollama', owned }]);
+    await store.saveConnectionSettings({ ...conn, label: 'Edited' }, [{ providerId: 'claude-ollama', owned }]);
     let read = await store.readGraph();
+    expect(read.connections[0]).toMatchObject({ label: 'Edited', revision: 2 });
     expect(read.routes[0].pending).toEqual(owned);
     // Staging bumps the binding revision so a concurrent link sees a stale one.
     expect(read.bindings[0].revision).toBe(2);
@@ -211,6 +212,24 @@ describe.skipIf(!runDb)('ai_* connection graph store', () => {
     read = await store.readGraph();
     expect(read.routes[0].pending).toBeNull();
     expect(read.routes[0].projected).toEqual(owned);
+  });
+
+  it('keeps the old row and stages nothing when one projection cannot be staged', async () => {
+    const conn = connection();
+    const bind = binding(conn.id);
+    await store.writeGraph({
+      connections: [conn],
+      bindings: [bind],
+      routes: [route(bind.id, 'claude-ollama'), route(bind.id, 'claude-ollama-tui', { mode: 'tui' })],
+    });
+    const before = await store.readGraph();
+
+    await expect(store.saveConnectionSettings({ ...conn, credentials: {} }, [
+      { providerId: 'claude-ollama', owned: { fields: {}, envVars: {}, hasEnvVars: true } },
+      { providerId: 'claude-ollama-tui', owned: { unstorable: 1n } },
+    ])).rejects.toThrow(/BigInt/);
+
+    expect(await store.readGraph()).toEqual(before);
   });
 
   it('applies a reconciliation plan atomically: remove, clone, re-snapshot, import', async () => {

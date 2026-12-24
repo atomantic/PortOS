@@ -25,7 +25,7 @@ vi.mock('../../../services/socket', async () => {
 // A browser pick, as the sidebar model widget stores it.
 vi.mock('../../../hooks/useDefaultModel', async (importOriginal) => ({
   ...(await importOriginal()),
-  default: () => ({ source: 'browser', providerId: 'pick-provider', providerName: 'Pick', model: 'pick-model', effort: '' }),
+  default: () => ({ source: 'browser', providerId: 'pick-provider', providerName: 'Pick', model: 'pick-model', effort: 'high' }),
 }));
 vi.mock('../../models/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => <span>Runs on pick-model</span> }));
 vi.mock('../../ui/Toast');
@@ -154,7 +154,7 @@ describe('AutobiographyTab model pick and peer sync', () => {
 
     await user.click(await screen.findByText('A question?'));
     expect(screen.getAllByText('Runs on pick-model').length).toBeGreaterThan(0);
-    const selection = expect.objectContaining({ providerId: 'pick-provider', model: 'pick-model' });
+    const selection = { providerId: 'pick-provider', model: 'pick-model', effort: 'high' };
 
     await user.click(screen.getByRole('button', { name: /Score craft/ }));
     expect(evaluateAutobiographyStory).toHaveBeenCalledWith('story-1', selection, { silent: true });
@@ -320,5 +320,22 @@ describe('AutobiographyTab draft guards and story actions', () => {
     getAutobiographyStories.mockResolvedValue([]);
     await user.click(screen.getByRole('button', { name: 'Childhood' }));
     expect(screen.queryByText('Go Deeper')).toBeNull();
+  });
+});
+
+describe('AutobiographyTab prompt interval', () => {
+  it('shows a saved 12 hours as 24 hours and does not offer 12', async () => {
+    vi.clearAllMocks();
+    getAutobiographyStats.mockResolvedValue({ totalStories: 0, totalWords: 0, byTheme: {} });
+    getAutobiographyConfig.mockResolvedValue({ enabled: true, intervalHours: 12 });
+    getAutobiographyStories.mockResolvedValue([]);
+    getAutobiographyThemes.mockResolvedValue([THEME]);
+    getAutobiographySuggestions.mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderTab();
+
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('option', { name: '24 hours' }).selected).toBe(true);
+    expect(screen.queryByRole('option', { name: '12 hours' })).toBeNull();
   });
 });

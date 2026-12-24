@@ -2,10 +2,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { dirname, extname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 const ENTRY = resolve(REPO_ROOT, 'client/src/pages/FableLoomStory.jsx');
 const SOURCE_EXTENSIONS = ['.js', '.jsx', '.ts', '.tsx'];
 const BUILTINS = new Set([

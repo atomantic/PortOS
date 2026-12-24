@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -19,7 +19,7 @@ vi.mock('../TwinProviderPicker.jsx', () => ({
 }));
 
 import ImportTab from './ImportTab';
-import { getDigitalTwinImportSources } from '../../../services/apiDigitalTwin.js';
+import { analyzeDigitalTwinImport, getDigitalTwinImportSources, importDigitalTwinSpotifyBrowser } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 
 const SOURCE = { id: 'spotify', name: 'Spotify', format: 'zip', description: 'Listening history', sends: 'your most played artists' };
@@ -70,5 +70,48 @@ describe('ImportTab failed loads', () => {
     expect(screen.getAllByText(/sends\s+a summary of it to the AI provider you choose/)).toHaveLength(2);
     expect(screen.getByText(/The archive is removed after\s+analysis/)).toBeInTheDocument();
     expect(container).not.toHaveTextContent(/processed\s+locally/);
+  });
+});
+
+describe('ImportTab failed analysis', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinImportSources.mockResolvedValue({ sources: [SOURCE] });
+    getProviders.mockResolvedValue({ providers: [PROVIDER] });
+  });
+
+  it.each([
+    ['an unreadable reply', () => analyzeDigitalTwinImport.mockResolvedValueOnce({ error: 'The reply could not be read' })],
+    ['a failed request', () => analyzeDigitalTwinImport.mockRejectedValueOnce(new Error('The reply could not be read'))],
+  ])('shows %s as a failure, keeps the file, and runs again', async (_name, arrange) => {
+    arrange();
+    analyzeDigitalTwinImport.mockResolvedValue({ itemCount: 1, rawSummary: 'Likes long books.' });
+    const user = userEvent.setup();
+    const { container } = render(<ImportTab />);
+    await user.click(await screen.findByText('Spotify'));
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['[]'], 'history.json')] } });
+    await screen.findByText(/File loaded \(/);
+    await user.click(screen.getByRole('button', { name: 'Analyze Data' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The reply could not be read');
+    expect(screen.queryByText('Analysis Complete')).toBeNull();
+    expect(screen.getByText(/File loaded \(/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Run again' }));
+    expect(await screen.findByText('Analysis Complete')).toBeInTheDocument();
+    expect(analyzeDigitalTwinImport.mock.calls[1][1]).toBe('[]');
+  });
+
+  it('repeats the browser import when that was what failed', async () => {
+    importDigitalTwinSpotifyBrowser.mockResolvedValue({ status: 'error', error: 'The reply could not be read' });
+    const user = userEvent.setup();
+    render(<ImportTab />);
+    await user.click(await screen.findByText('Spotify'));
+    await user.click(screen.getByRole('button', { name: /Request and import history/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The reply could not be read');
+    await user.click(screen.getByRole('button', { name: 'Run again' }));
+    expect(importDigitalTwinSpotifyBrowser).toHaveBeenCalledTimes(2);
+    expect(analyzeDigitalTwinImport).not.toHaveBeenCalled();
   });
 });

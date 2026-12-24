@@ -19,7 +19,7 @@ vi.mock('../cos/cos.js', () => ({
   forceSpawnTask: vi.fn(),
 }));
 vi.mock('../cos/cosTaskGenerator.js', () => ({ evaluateTasks: vi.fn() }));
-vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn(), cosEvents: { emit: vi.fn() } }));
+vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn(), cosEvents: { emit: vi.fn(), on: vi.fn() } }));
 vi.mock('./agentRunTracking.js', () => ({ createAgentRun: async () => ({ runId: 'run-new' }), completeAgentRun: vi.fn() }));
 vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-claim-resume-'),

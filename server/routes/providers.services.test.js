@@ -42,7 +42,6 @@ const store = {
   writeGraph: vi.fn().mockResolvedValue({ connections: 1, bindings: 0, routes: 0 }),
   applyReconciliation: vi.fn().mockResolvedValue(undefined),
   applyServiceColumnBackfill: vi.fn().mockResolvedValue(undefined),
-  commitPendingProjection: vi.fn().mockResolvedValue(undefined),
   acknowledgeProjection: vi.fn().mockResolvedValue(undefined),
   deleteConnection: vi.fn(),
   mergeServiceInstances: vi.fn().mockResolvedValue(undefined),
@@ -270,7 +269,7 @@ describe('PATCH /api/providers/services/:slug', () => {
     expect(res.status).toBe(200);
     expect(store.saveConnectionSettings).toHaveBeenCalledWith(expect.objectContaining({
       id: NIM_FREE, plan: 'paid', enabled: false, credentials: { apiKey: 'example-nim-key' },
-    }));
+    }), []);
   });
 
   it('refuses a stale revision, an unsupported plan and an echoed redaction placeholder', async () => {
@@ -285,7 +284,88 @@ describe('PATCH /api/providers/services/:slug', () => {
 
   it('drops the stored secret when an instance switches to bootstrap', async () => {
     await request(app()).patch('/api/providers/services/opencode-zen').send({ expectedRevision: 1, credentialVia: 'bootstrap' });
-    expect(store.saveConnectionSettings).toHaveBeenCalledWith(expect.objectContaining({ id: ZEN_FREE, credentials: {}, credentialVia: 'bootstrap' }));
+    expect(store.saveConnectionSettings).toHaveBeenCalledWith(expect.objectContaining({ id: ZEN_FREE, credentials: {}, credentialVia: 'bootstrap' }), []);
+  });
+});
+
+describe('PATCH /api/providers/services/:slug key changes', () => {
+  const OLD = 'example-old-key';
+  const NEW = 'example-new-key';
+  const URL_ = 'https://integrate.api.nvidia.com/v1';
+
+  const ordinary = { id: 'example-api', name: 'Example', type: 'api', endpoint: URL_, apiKey: OLD, models: [] };
+  const derived = { id: 'example-derived', name: 'Derived', type: 'api', endpoint: URL_, apiKey: OLD, models: [], harnessId: 'opencode', method: 'api', serviceId: 'nvidia-nim' };
+  const claude = { id: 'example-claude', name: 'Claude', type: 'cli', command: 'claude', envVars: { ANTHROPIC_AUTH_TOKEN: OLD }, models: [] };
+
+  // One service row bound to one route, saved and patched through the doubles.
+  const patchKey = async (record, held, apiKey, body = { credentials: { apiKey } }) => {
+    const fixture = graphFixture();
+    fixture.connections.find((row) => row.id === NIM_FREE).credentials = held;
+    fixture.bindings = [{ ...fixture.bindings[0], connectionId: NIM_FREE, enabled: true }];
+    fixture.routes = [{ providerId: record.id, bindingId: BINDING, pending: null }];
+    store.readGraph.mockResolvedValue(fixture);
+    providerService.getAllProviders.mockResolvedValue({ activeProvider: null, providers: [structuredClone(record)] });
+    const res = await request(app()).patch('/api/providers/services/nvidia-nim').send({ expectedRevision: 1, ...body });
+    expect(res.status).toBe(200);
+    const provider = providerService.applyProviderPatches.mock.calls
+      .reduce((merged, [patches]) => ({ ...merged, ...patches[record.id] }), structuredClone(record));
+    return { row: store.saveConnectionSettings.mock.calls.at(-1)[0].credentials, provider };
+  };
+
+  it.each([
+    ['an ordinary provider', ordinary],
+    ['a derived preset', derived],
+  ])('replaces and clears the key of %s', async (_, record) => {
+    const replaced = await patchKey(record, { apiKey: OLD }, NEW);
+    expect(replaced.row).toEqual({ apiKey: NEW });
+    expect(replaced.provider.apiKey).toBe(NEW);
+
+    const cleared = await patchKey(record, { apiKey: OLD }, null);
+    expect(cleared.row).toEqual({});
+    expect(cleared.provider.apiKey).toBe('');
+  });
+
+  it('replaces and clears a key held under an environment name', async () => {
+    const held = { ANTHROPIC_AUTH_TOKEN: OLD };
+    for (const record of [claude, ordinary]) {
+      const replaced = await patchKey(record, held, NEW);
+      expect(replaced.row).toEqual({ ANTHROPIC_AUTH_TOKEN: NEW });
+      expect(JSON.stringify(replaced.provider)).not.toContain(OLD);
+      expect(replaced.provider.envVars?.ANTHROPIC_AUTH_TOKEN ?? replaced.provider.apiKey).toBe(NEW);
+
+      const cleared = await patchKey(record, held, null);
+      expect(cleared.row).toEqual({});
+      expect(cleared.provider.envVars?.ANTHROPIC_AUTH_TOKEN ?? cleared.provider.apiKey).toBe('');
+    }
+  });
+
+  it('keeps an unrelated second key on replace and drops both on clear', async () => {
+    const held = { ANTHROPIC_AUTH_TOKEN: OLD, OPENAI_API_KEY: 'example-other-key' };
+    const record = { ...claude, envVars: { ...held } };
+
+    const replaced = await patchKey(record, held, NEW);
+    expect(replaced.row).toEqual({ ANTHROPIC_AUTH_TOKEN: NEW, OPENAI_API_KEY: 'example-other-key' });
+    expect(replaced.provider.envVars).toEqual(replaced.row);
+
+    const cleared = await patchKey(record, held, null);
+    expect(cleared.row).toEqual({});
+    expect(cleared.provider.envVars).toEqual({ ANTHROPIC_AUTH_TOKEN: '', OPENAI_API_KEY: '' });
+  });
+
+  it('lets a named variable win over apiKey in either order', async () => {
+    const named = { OPENAI_API_KEY: NEW };
+    for (const credentials of [{ apiKey: null, ...named }, { ...named, apiKey: null }]) {
+      const saved = await patchKey(ordinary, { apiKey: OLD }, undefined, { credentials });
+      expect(saved.row).toEqual(named);
+    }
+  });
+
+  it('changes no stored key on an edit that does not touch it', async () => {
+    const held = { ANTHROPIC_AUTH_TOKEN: OLD };
+    const kept = await patchKey({ ...ordinary, envVars: { ...held } }, held, undefined, { label: 'Renamed' });
+    expect(kept.row).toEqual(held);
+    expect(kept.provider.apiKey).toBe(OLD);
+    expect(kept.provider.envVars).toEqual(held);
   });
 });
 

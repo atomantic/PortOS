@@ -16,6 +16,7 @@ export const askBodySchema = z.object({
   mode: z.enum([...VALID_MODES]).optional().default('ask'),
   providerId: z.string().min(1).max(200).optional(),
   model: z.string().min(1).max(200).optional(),
+  effort: z.string().trim().max(64).optional(),
   maxSources: z.number().int().min(1).max(50).optional().default(12),
   timeWindow: z.object({
     allTime: z.literal(true).optional(),

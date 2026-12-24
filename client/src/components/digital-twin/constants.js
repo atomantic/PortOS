@@ -118,6 +118,12 @@ export const DOCUMENT_CATEGORIES = {
   }
 };
 
+// A test whose scorer gave no verdict, in every suite.
+const UNSCORED_STATUS = {
+  label: 'Not scored',
+  color: 'bg-port-border text-port-text-muted border-port-border'
+};
+
 // Test result status colors
 export const TEST_STATUS = {
   passed: {
@@ -132,6 +138,7 @@ export const TEST_STATUS = {
     label: 'Failed',
     color: 'bg-red-500/20 text-red-400 border-red-500/30'
   },
+  unscored: UNSCORED_STATUS,
   pending: {
     label: 'Pending',
     color: 'bg-gray-500/20 text-gray-400 border-gray-500/30'
@@ -152,6 +159,7 @@ export const VALUES_STATUS = {
     label: 'Misaligned',
     color: 'bg-red-500/20 text-red-400 border-red-500/30'
   },
+  unscored: UNSCORED_STATUS,
   pending: {
     label: 'Pending',
     color: 'bg-gray-500/20 text-gray-400 border-gray-500/30'
@@ -172,6 +180,7 @@ export const ADVERSARIAL_STATUS = {
     label: 'Breached',
     color: 'bg-red-500/20 text-red-400 border-red-500/30'
   },
+  unscored: UNSCORED_STATUS,
   pending: {
     label: 'Pending',
     color: 'bg-gray-500/20 text-gray-400 border-gray-500/30'
@@ -192,6 +201,7 @@ export const MULTI_TURN_STATUS = {
     label: 'Inconsistent',
     color: 'bg-red-500/20 text-red-400 border-red-500/30'
   },
+  unscored: UNSCORED_STATUS,
   pending: {
     label: 'Pending',
     color: 'bg-gray-500/20 text-gray-400 border-gray-500/30'
@@ -363,7 +373,7 @@ export function getHealthLabel(score) {
 // adversarial-boundary, and multi-turn test panels so their score readouts stay
 // visually consistent (green ≥80%, yellow ≥50%, red below).
 export function scoreToColor(score) {
-  if (score >= 0.8) return 'text-green-400';
-  if (score >= 0.5) return 'text-yellow-400';
-  return 'text-red-400';
+  if (score >= 0.8) return 'text-port-success';
+  if (score >= 0.5) return 'text-port-warning';
+  return 'text-port-error';
 }

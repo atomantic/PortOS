@@ -141,11 +141,26 @@ describe('Digital Twin behavioral test routes', () => {
     expect((await request(app).post(base + '/tests').send({ tests: [{ ...fields, failureSignals: ' ' }] })).status).toBe(400);
   });
 
-  it('rejects generation without a model before calling the service', async () => {
-    const response = await request(app).post(base + '/tests/generate').send({ providerId: picker.providerId });
-    expect(response.status).toBe(400);
-    expect(response.body.code).toBe('VALIDATION_ERROR');
-    expect(twin.generateDynamicTests).not.toHaveBeenCalled();
+  it.each([
+    { path: '/tests/run', run: twin.runTests },
+    ...suites.map(({ path, run }) => ({ path: `${path}/run`, run })),
+    { path: '/tests/generate', run: twin.generateDynamicTests },
+  ])('POST $path runs on the provider default when the page names no model', async ({ path, run }) => {
+    run.mockResolvedValueOnce({ model: 'answering-model' });
+    const response = await request(app).post(base + path).send({ providerId: picker.providerId, model: null });
+    expect(response.status).toBe(200);
+    expect(run.mock.calls[0].slice(0, 2)).toEqual([picker.providerId, undefined]);
+  });
+
+  it('POST /tests/run-multi reports the model that answered and refuses an eleventh model', async () => {
+    twin.runTests.mockResolvedValue({ model: 'answering-model', score: 1 });
+    const response = await request(app).post(base + '/tests/run-multi').send({ providers: [{ providerId: 'one', model: null }, { providerId: 'two' }] });
+    expect(response.body).toEqual([
+      { providerId: 'one', model: 'answering-model', score: 1 },
+      { providerId: 'two', model: 'answering-model', score: 1 },
+    ]);
+    const eleven = Array.from({ length: 11 }, (_, i) => ({ providerId: 'one', model: `m${i}` }));
+    expect((await request(app).post(base + '/tests/run-multi').send({ providers: eleven })).status).toBe(400);
   });
 });
 
@@ -278,7 +293,7 @@ describe('Digital Twin taste routes', () => {
     { path: '/taste/music/skip', input: { questionId: ' ' }, services: [taste.skipFollowUp] },
     { path: '/taste/summary', input: { ...picker, section: 'unsupported' }, services: [taste.generateSectionSummary] },
     { path: '/taste/summary', input: picker, services: [taste.generateSectionSummary] },
-    { path: '/taste/music/personalized-question', input: { ...picker, model: '' }, services: [taste.generatePersonalizedTasteQuestion] },
+    { path: '/taste/music/personalized-question', input: { ...picker, model: 1 }, services: [taste.generatePersonalizedTasteQuestion] },
   ])('POST $path rejects an invalid body before calling the service', async ({ path, input, services }) => {
     const response = await request(app).post(base + path).send(input);
     expect(response.status).toBe(400);

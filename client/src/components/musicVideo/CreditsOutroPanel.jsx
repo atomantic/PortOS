@@ -10,6 +10,7 @@ import {
   CREDITS_OUTRO_BG_IMAGE_PATTERN, CREDITS_OUTRO_COLORS, CREDITS_OUTRO_DEFAULTS, CREDITS_OUTRO_LIMITS, CREDITS_OUTRO_ROLES,
   CREDITS_OUTRO_SOCIAL_PLATFORMS, CREDITS_OUTRO_STYLES, normalizeCreditsOutro,
 } from '../../../../server/lib/musicVideo/musicVideoCreditsOutro.js';
+import { commitOnEnter } from '../../lib/a11yKeyboard.js';
 
 const GalleryImagePicker = lazyWithReload(() => import('../imageGen/GalleryImagePicker.jsx'));
 
@@ -52,7 +53,7 @@ function TextField({ id, label, value, placeholder = '', list, onCommit, multili
       <label htmlFor={id} className="mb-0.5 block text-xs text-port-text-muted">{label}</label>
       {multiline ? <LimitedTextarea id={id} {...props} rows={2} limit={CREDITS_OUTRO_LIMITS.blockTextMax} />
         : <input id={id} {...props} type="text" maxLength={maxLength} list={list}
-            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />}
+            onKeyDown={commitOnEnter} />}
     </div>
   );
 }

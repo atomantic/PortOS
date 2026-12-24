@@ -111,7 +111,7 @@
  *   flow may offer (`['tui']` for a shell launcher, `['api']` for a streaming
  *   caller). Defaults to `selectionPolicy.modes`; omit both for no restriction.
  */
-import { displayProviderModelName, effectiveModelFor } from '../lib/providers/providerModels.js';
+import { displayProviderModelName, effectiveModelFor, providerOwnModel } from '../lib/providers/providerModels.js';
 import { useId, useState } from 'react';
 import { COMPOSE_OPTION_VALUE } from '../lib/providers/providerSelection.js';
 import { localToolUseHint, withModelCapabilityOptionLabel } from '../lib/localModelHeuristics.js';
@@ -209,7 +209,7 @@ function ModelEffortFields({ compact, fieldClass, selectClass, modelSelectId, ef
             className={selectClass}
           >
             {modelLoading && <option value={selectedModel}>Loading models…</option>}
-            {!modelLoading && emptyModelOption != null && <option value="">{selectedProvider?.defaultModel ? `${emptyModelOption} — ${displayProviderModelName(selectedProvider, selectedProvider.defaultModel)}` : emptyModelOption}</option>}
+            {!modelLoading && emptyModelOption != null && <option value="">{providerOwnModel(selectedProvider) ? `${emptyModelOption} — ${displayProviderModelName(selectedProvider, providerOwnModel(selectedProvider))}` : emptyModelOption}</option>}
             {!modelLoading && modelOptions.map((m, i) => (
               <ModelOption key={modelOption(m)?.value ?? i} model={m} provider={selectedProvider} modelAllowed={modelAllowed} capability={capability} unlistedModel={unlistedModel} />
             ))}

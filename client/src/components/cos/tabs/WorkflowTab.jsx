@@ -11,6 +11,7 @@ import ScheduleEditor from './workflow/ScheduleEditor';
 import AutomationOptimizerChanges from '../AutomationOptimizerChanges';
 import PerAppOverrideList from './schedule/PerAppOverrideList';
 import { isManualOnlyCadence } from './schedule/scheduleConstants';
+import { quietStartMinutes } from '../../../../../server/lib/cos/quietStart.js';
 import { formatCount, formatWeekdayShort, formatWeekdayTime, formatTimeOfDay, timeAgo } from '../../../lib/formatters';
 
 // The timeline is derived from the schedule, the scheduler's registrations and the apps' own overrides.
@@ -44,6 +45,7 @@ function trackPalette(node) {
 // The cadence the node's OWN row states, ignoring anything its apps pin.
 function describeGlobalSchedule(node) {
   const schedule = node.schedule || {};
+  if (quietStartMinutes(schedule) !== null) return 'when agents are done';
   // A perpetual task's cadence line names its recheck: a scheduled one rechecks
   // on its own cron expression, an on-demand one on `recheckCron`.
   if (schedule.perpetual) {
@@ -161,6 +163,8 @@ function AppOverridePanel({ node, apps, providers, providersLoaded, onUpdateOver
       config={{
         appOverrides: node.appOverrides,
         type: node.schedule?.type,
+        autoStart: node.schedule?.autoStart,
+        quietStartMinutes: node.schedule?.quietStartMinutes,
         taskMetadata: node.taskMetadata,
         managedAgentOptions: node.managedAgentOptions,
         providerId: node.providerId,
@@ -438,8 +442,9 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
     // "no clock time" bucket. That mismatch is what hid app-scheduled tasks
     // from this page entirely. Shares the Schedule card's predicate so the two
     // pages cannot disagree about what "manual only" means.
+    // A start when agents are done has no clock time either, so its quiet time is left out here.
     const isFlexible = node => node.kind === 'task'
-      && isManualOnlyCadence({ ...node.schedule, appSchedules: node.appSchedules, statusReason: node.statusReason });
+      && isManualOnlyCadence({ ...node.schedule, quietStartMinutes: null, appSchedules: node.appSchedules, statusReason: node.statusReason });
     const scheduled = graph.nodes
       .filter(node => node.enabled && !isFlexible(node) && !node.background)
       .sort((a, b) => {
@@ -477,7 +482,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
           return (
             <span key={node.id} className={`inline-flex items-center rounded border text-xs ${isSelected ? 'border-port-accent bg-port-accent/10' : 'border-port-border bg-port-bg/40'}`}>
               <button type="button" onClick={e => selectTrack(node.id, e.currentTarget)} aria-pressed={isSelected} className={`px-2.5 py-1.5 ${isSelected ? 'text-port-accent' : 'text-gray-400 hover:text-white'}`}>
-                {node.label} <span className="text-gray-600">· {node.schedule?.type}</span>
+                {node.label} <span className="text-gray-600">· {quietStartMinutes(node.schedule) !== null ? 'when agents are done' : node.schedule?.type}</span>
                 {canExpand && <span className={`ml-1 ${node.enabledAppCount > 0 ? 'text-port-accent' : 'text-gray-500'}`}>{node.enabledAppCount || 0}/{node.totalAppCount}</span>}
               </button>
               {canExpand && (

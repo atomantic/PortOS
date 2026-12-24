@@ -29,6 +29,8 @@ import { TASK_READINESS_REASON } from '../lib/taskReadinessReasons.js';
 import { isQueuedWithoutApp, requiresInstallWideTarget } from '../lib/taskTargetScope.js';
 import { getTaskDataInputCatalog } from '../lib/taskDataInputCatalog.js';
 import { normalizeSuggestedAfter } from '../lib/scheduleRunOrder.js';
+import { quietStartMinutes } from '../lib/cos/quietStart.js';
+import { getQuietStartView } from './cos/quietStartState.js';
 import { aggregatePerpetualParks, aggregatePerpetualStall } from './taskSchedulePerpetual.js';
 import { createFeatureGate, shouldRunTask, getAvailableOnDemandRequests } from './taskScheduleEvaluator.js';
 
@@ -446,6 +448,12 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
       programmatic: isProgrammaticScheduledTaskType(taskType)
     };
 
+    // "When agents are done": the last start, and the next one or what it waits for.
+    const quietMinutes = quietStartMinutes(interval);
+    if (interval.enabled && quietMinutes !== null) {
+      taskStatus.quietStart = { minutes: quietMinutes, lastRunAt: execution.quietStartedAt ?? null, ...getQuietStartView(taskType) };
+    }
+
     // Include default stage prompts for pipeline tasks so UI can display them
     if (interval.taskMetadata?.pipeline?.stages?.length > 0) {
       taskStatus.hasPipelinePrompts = true;
@@ -466,13 +474,6 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
       if (auditDoWorkRequiresWorktree(taskType)) {
         taskStatus.doWorkRequiresWorktree = true;
       }
-    } else if (taskType === 'user-action-review') {
-      // Not an audit-catalog type (no mode-contract injection — its
-      // alternative to filing issues is queueing CoS tasks, not editing code),
-      // but its deliverable posture is the same fileIssues toggle, so the
-      // schedule UI surfaces the switch the same way.
-      taskStatus.fileIssuesCapable = true;
-      taskStatus.defaultFileIssues = true;
     }
 
     // The global readiness check cannot see per-app parks. Roll up the enabled

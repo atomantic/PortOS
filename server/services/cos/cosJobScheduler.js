@@ -23,7 +23,6 @@
  * (job:spawned/job:spawn-failed → clearSpawningJob + re-register) back to these.
  */
 
-import { releaseClaimWorkflowAuditReservation } from '../autonomousJobs/claimWorkflowAudit.js';
 import { maintenance, isMaintenanceHold } from '../../lib/maintenanceAdmission.js';
 
 import { schedule as scheduleEvent, cancel as cancelEvent, getEvent as getScheduledEvent } from '../eventScheduler.js';
@@ -189,8 +188,7 @@ function isJobFireInFlight(jobId, state) {
     .some((agent) => agent?.status === 'running' && agent?.metadata?.jobId === jobId);
 }
 
-export function clearSpawningJob(jobId, { spawned = false } = {}) {
-  if (spawned) releaseClaimWorkflowAuditReservation(jobId);
+export function clearSpawningJob(jobId) {
   spawningJobIds.delete(jobId);
   const timeout = spawningJobTimeouts.get(jobId);
   if (timeout) {

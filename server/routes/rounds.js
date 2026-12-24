@@ -1,7 +1,7 @@
 /**
  * Rounds API
  *
- *   GET    /api/rounds        → { rounds }
+ *   GET    /api/rounds        → { rounds }  (summary by default; ?view=full for full records)
  *   GET    /api/rounds/:id    → { round }
  *   POST   /api/rounds        → { round }   (body: roundInputSchema)
  *   PATCH  /api/rounds/:id    → { round }   (body: roundInputSchema.partial())
@@ -14,6 +14,7 @@
  */
 
 import {
+  roundListQuerySchema,
   roundInputSchema,
   generateSchema,
   evaluateSchema,
@@ -25,7 +26,7 @@ import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { isPaginationRequested, paginateArray, paginationQuerySchema } from '../lib/queryValidation.js';
+import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import * as svc from '../services/rounds.js';
 import { generateRound, evaluateRound, deriveRoundParts } from '../services/roundsAI.js';
 import {
@@ -49,9 +50,9 @@ const mapRoundError = (err) => {
 const rethrowRoundError = (err) => { throw mapRoundError(err); };
 
 router.get('/', asyncHandler(async (req, res) => {
-  const query = validateRequest(paginationQuerySchema, req.query);
-  const rounds = await svc.listRounds();
-  res.json(isPaginationRequested(query) ? paginateArray(rounds, query, { maxLimit: 500 }) : { rounds });
+  const { view, ...page } = validateRequest(roundListQuerySchema, req.query);
+  const rounds = view === 'full' ? await svc.listRounds() : await svc.listRoundSummaries();
+  res.json(isPaginationRequested(page) ? paginateArray(rounds, page, { maxLimit: 500 }) : { rounds });
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
@@ -168,7 +169,7 @@ router.post('/:id/derive-parts', asyncHandler(async (req, res) => {
   const round = await svc.getRound(req.params.id);
   if (!round) throw new ServerError('Round not found', { status: 404, code: svc.ERR_NOT_FOUND });
   const result = await deriveRoundParts({
-    song: round, partIds: body.partIds, providerId: body.providerId, model: body.model,
+    song: round, partIds: body.partIds, providerId: body.providerId, model: body.model, effort: body.effort,
   });
   res.json(result);
 }));

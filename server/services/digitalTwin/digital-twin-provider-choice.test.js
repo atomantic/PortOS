@@ -15,17 +15,23 @@ const twinDir = join(tempRoot, 'digital-twin');
 vi.mock('../../lib/fileUtils.js', async () => makePathsProxy(await vi.importActual('../../lib/fileUtils.js'), { dataRoot: tempRoot }));
 vi.mock('../promptService.js', () => ({ buildPrompt: vi.fn(async (name) => `STAGE:${name}`) }));
 
-const { apiProvider, ERROR_CATEGORIES, providers, runner, toolkitState } = await import('../fixtures/promptRunner.testFixtures.js');
+const { apiProvider, cliProvider, ERROR_CATEGORIES, providers, runner, toolkitState } = await import('../fixtures/promptRunner.testFixtures.js');
 const { saveMeta, loadMeta, cache } = await import('./digital-twin-meta.js');
-const { analyzeImportedData } = await import('./digital-twin-import.js');
+const { analyzeAssessment, analyzeImportedData } = await import('./digital-twin-import.js');
 const { runTests } = await import('./digital-twin-testing.js');
 const { runValuesAlignmentTests } = await import('./digital-twin-values-testing.js');
 const { runAdversarialTests } = await import('./digital-twin-adversarial-testing.js');
 const { runMultiTurnTests } = await import('./digital-twin-multi-turn-testing.js');
 const { compareSpokenWrittenStyle } = await import('./digital-twin-style-comparison.js');
+const { polishAvatarBio } = await import('./digital-twin-avatar-bio.js');
 
 const chosen = apiProvider({ id: 'chosen-api', name: 'Chosen', endpoint: 'https://chosen.example.com/v1', enabled: true, defaultModel: 'other-model', models: ['other-model'] });
 const second = apiProvider({ id: 'second-api', name: 'Second', endpoint: 'https://second.example.com/v1', enabled: true, defaultModel: 'second-model' });
+// No default model and an empty list, as several shipped command-line providers.
+const unlisted = cliProvider({ id: 'unlisted-cli', name: 'Unlisted', enabled: true, defaultModel: null, models: [], args: ['run'] });
+const pinned = cliProvider({ id: 'pinned-cli', name: 'Pinned', enabled: true, defaultModel: 'listed-model', models: ['listed-model'], args: ['--model', 'pinned-model'] });
+// A local model that takes a thinking level, on a provider with a saved one.
+const thinking = apiProvider({ id: 'ollama', name: 'Thinking', endpoint: 'http://127.0.0.1:11434/v1', enabled: true, defaultModel: 'gpt-oss:20b', models: ['gpt-oss:20b'], effort: 'low' });
 const BOOKS = 'Title,Author,My Rating,Date Read,Bookshelves,My Review\nExample Book,Example Author,5,,fiction,Good';
 
 const SUITES = {
@@ -56,7 +62,7 @@ beforeEach(async () => {
   for (const slot of ['meta', 'tests', 'valuesTests', 'adversarialTests', 'multiTurnTests']) cache[slot] = { data: null, timestamp: 0 };
   await saveMeta({ version: '1.0.0', documents: [], deletedDocuments: [], personas: [], deletedPersonas: [], testHistory: [], settings: {} });
 
-  providers.getProviderById.mockImplementation(async (id) => [chosen, second].find((provider) => provider.id === id) ?? null);
+  providers.getProviderById.mockImplementation(async (id) => [chosen, second, unlisted, pinned, thinking].find((provider) => provider.id === id) ?? null);
   providers.getAllProviders.mockResolvedValue({ activeProvider: chosen.id, providers: [chosen, second] });
   toolkitState.getAIToolkitInstance.mockReturnValue({ services: { providerStatus: {
     isAvailable: vi.fn(() => true),
@@ -66,6 +72,52 @@ beforeEach(async () => {
   } } });
 });
 afterAll(() => rmSync(tempRoot, { recursive: true, force: true }));
+
+describe('the model a test run is stored under', () => {
+  const SUITE_RUNS = [
+    ['testHistory', runTests],
+    ['valuesTestHistory', runValuesAlignmentTests],
+    ['adversarialTestHistory', runAdversarialTests],
+    ['multiTurnTestHistory', runMultiTurnTests],
+  ];
+  const storedAs = async (history, run, providerId, model) => {
+    const result = await run(providerId, model);
+    const [entry] = (await loadMeta())[history];
+    expect(entry.model).toBe(result.model);
+    return result.model;
+  };
+
+  it.each(SUITE_RUNS)('%s: the model that answered, not an embedding model or an empty choice', async (history, run) => {
+    transport(() => 'An example answer, result: partial');
+    expect(await storedAs(history, run, chosen.id, undefined)).toBe('other-model');
+    expect(await storedAs(history, run, chosen.id, 'nomic-embed-text:latest')).toBe('other-model');
+    expect(new Set(calls())).toEqual(new Set(['chosen-api:other-model']));
+  });
+
+  it.each(SUITE_RUNS)('%s: the model the provider arguments name, and none for a provider that lists none', async (history, run) => {
+    runner.executeCliRun.mockImplementation(async ({ onData, onComplete }) => { onData('An example answer, result: partial'); onComplete({ success: true }); });
+    expect(await storedAs(history, run, unlisted.id, undefined)).toBe('');
+    runner.hasModelFlag.mockReturnValue(true);
+    runner.extractBakedModel.mockReturnValue('pinned-model');
+    expect(await storedAs(history, run, pinned.id, 'listed-model')).toBe('pinned-model');
+  });
+});
+
+describe('the effort a run is sent with', () => {
+  const STYLE = { spokenTranscript: 'Well, you know. '.repeat(10), writtenSamples: ['An example letter.'] };
+  it.each([
+    ['avatar bio', (selection) => polishAvatarBio(selection)],
+    ['style comparison', (selection) => compareSpokenWrittenStyle({ ...STYLE, ...selection })],
+    ['assessment', (selection) => analyzeAssessment('An example assessment.', selection)],
+  ])('%s: the picked one, else the one saved on the provider', async (_name, run) => {
+    writeFileSync(join(twinDir, 'SOUL.md'), '# Example person');
+    await saveMeta({ ...await loadMeta(), documents: [{ id: 'd1', filename: 'SOUL.md', title: 'Soul', category: 'core', enabled: true, priority: 1 }] });
+    transport(() => '{"content":"An example","summary":"An example","differences":[]}');
+    await run({ providerId: thinking.id, effort: 'high' });
+    await run({ providerId: thinking.id });
+    expect(runner.executeApiRun.mock.calls.map(([{ effort, provider }]) => effort ?? provider.effort)).toEqual(['high', 'low']);
+  });
+});
 
 describe('when the chosen provider fails', () => {
   it('an import answers with its error and sends the second provider nothing', async () => {

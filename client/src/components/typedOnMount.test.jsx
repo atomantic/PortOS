@@ -43,6 +43,7 @@ import { WorldStyleRow } from './writers-room/StoryboardConfigTab';
 import ShotClipTimingBar from './shotStudio/ShotClipTimingBar';
 import DocumentsTab from './digital-twin/tabs/DocumentsTab';
 import { updatePipelineIssue } from '../services/apiPipeline.js';
+import { updateWritersRoomWork } from '../services/apiWritersRoom';
 import { getDigitalTwinDocument, getDigitalTwinDocuments, updateDigitalTwinDocument } from '../services/apiDigitalTwin.js';
 
 const fieldId = (name) => `field-${name}`;
@@ -84,10 +85,10 @@ const fields = [
   ['glitch time', (save) => <SceneGlitches fieldId={fieldId} scene={{ ...scene('s'), glitches: [{ atSec: 1, style: 'light-leak' }] }} onChange={save} />, /^at /, '2'],
   ['glitch strength', (save) => <SceneGlitches fieldId={fieldId} scene={{ ...scene('s'), glitches: [{ atSec: 1, style: 'light-leak' }] }} onChange={save} />, /strength/, '0.5'],
   ['glitch color', (save) => <SceneGlitches fieldId={fieldId} scene={{ ...scene('s'), glitches: [{ atSec: 1, style: 'light-leak' }] }} onChange={save} />, 'Effect 1 leak color', '#000000'],
-  ['audio layer name', (save) => <TimelineAudioLayerPanel layer={layer} onChange={save} />, 'Audio layer', 'rain'],
-  ['audio layer start', (save) => <TimelineAudioLayerPanel layer={layer} onChange={save} />, 'Starts at (seconds)', '6'],
+  ['audio layer name', (save) => <TimelineAudioLayerPanel layer={layer} onChange={save} />, 'Audio layer', 'rain', { selector: 'input' }],
+  ['audio layer start', (save) => <TimelineAudioLayerPanel layer={layer} onChange={save} />, 'Starts at (seconds)', '6', { selector: 'input' }],
   ['audio layer gain', (save) => <TimelineAudioLayerPanel layer={layer} onChange={save} />, /^Gain/, '6'],
-  ['clip start', (save) => <ShotClipTimingBar startSec={0} onChangeStartSec={save} />, 'Start clip at', '2'],
+  ['clip start', (save) => <ShotClipTimingBar startSec={0} onChangeStartSec={save} />, 'Start clip at', '2', { selector: 'input' }],
   ['Python path', (save) => <LocalSetupPanel pythonPath="/usr/bin/python3" onPythonPathChange={save} />, 'Python path', '/opt/python3'],
   ['volume cover script', () => volumePanel('old'), 'Cover script', 'new', { selector: 'textarea:not([placeholder*="back" i])' }],
   ['severity weight', (save) => <SeriesSeverityConfig series={{ id: 'ser-1' }} onSaveField={save} />, 'High', '20', { selector: 'input[type="number"]' }],
@@ -133,6 +134,21 @@ describe('a value typed right after a field appears', () => {
   });
 });
 
+describe('Enter pressed twice while the save runs', () => {
+  it.each(fields.filter(([name]) => ['panel seconds', 'release link', 'clip sound fade', 'cold open length', 'audio layer name', 'clip start'].includes(name)))('saves once: %s', async (_name, ui, label, text, options) => {
+    const save = vi.fn(never);
+    render(ui(save));
+    const field = screen.getByLabelText(label, options);
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: text } });
+    await act(async () => { fireEvent.keyDown(field, { key: 'Enter' }); });
+    // Focus is in the field, or on the group around it where Space plays; never lost to the page.
+    expect(document.activeElement).toBe(field.closest('[tabindex="-1"]') ?? field);
+    await act(async () => { field.focus(); fireEvent.keyDown(field, { key: 'Enter' }); });
+    expect(save.mock.calls.length + updateWritersRoomWork.mock.calls.length).toBe(1);
+  });
+});
+
 describe('a field that is not being edited', () => {
   it('shows the value saved elsewhere, including after it was cleared and typed again', () => {
     const save = vi.fn();
@@ -146,7 +162,7 @@ describe('a field that is not being edited', () => {
       );
     }
     render(<Host />);
-    const field = screen.getByLabelText('Start clip at');
+    const field = screen.getByRole('spinbutton', { name: 'Start clip at' });
     fireEvent.change(field, { target: { value: '' } });
     expect(field).toHaveValue(null);
     fireEvent.change(field, { target: { value: '12' } });

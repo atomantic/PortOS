@@ -44,6 +44,7 @@ vi.mock('./cos/cosAgentIndex.js', () => ({
 }));
 vi.mock('./git/status.js', () => ({ getBranches: async () => [{ name: 'feature/handoff', tip: runtime.tip, tracking: 'origin/feature/handoff' }], getDefaultBranch: async () => 'main' }));
 vi.mock('./git/branchEvidence.js', () => ({ hasBranchMergeEvidence: async () => runtime.merged }));
+vi.mock('./branchReconcile/checkoutActivity.js', async original => ({ ...await original(), readBranchHandoverHold: async () => null }));
 vi.mock('./worktreeManager.js', () => ({ listWorktrees: async () => [], classifyWorktreeDirt: () => ({ hasRealChanges: false, realChangePaths: [] }) }));
 
 import { spawnReviewLoopFollowUp } from './agent/agentWorktreeCleanup.js';

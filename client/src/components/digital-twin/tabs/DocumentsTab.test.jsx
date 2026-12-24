@@ -252,3 +252,24 @@ describe('DocumentsTab change events and leave guard', () => {
     addSpy.mockRestore();
   });
 });
+
+describe('DocumentsTab behavioral tests', () => {
+  const SUITE = { ...DOC, id: 'doc-9', title: 'Behavior Suite', category: 'behavioral' };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinDocuments.mockResolvedValue([SUITE]);
+    getDigitalTwinDocument.mockResolvedValue(SUITE);
+  });
+
+  it('offers no prompt switch or weight, and no new document of that kind', async () => {
+    const user = userEvent.setup();
+    renderTab(vi.fn(), '/digital-twin/documents?doc=doc-9');
+    expect(await screen.findByLabelText('Soul document')).toHaveValue('original');
+    expect(screen.queryByRole('button', { name: /in Twin prompts/ })).toBeNull();
+    expect(screen.queryByRole('slider')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Create document' }));
+    expect(screen.getByRole('option', { name: 'Core Identity' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Behavioral Tests' })).toBeNull();
+  });
+});

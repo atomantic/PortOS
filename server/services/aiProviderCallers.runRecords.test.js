@@ -28,6 +28,7 @@ const shared = vi.hoisted(() => ({
   moreProviders: [],
   recordSession: vi.fn(async () => {}),
   recordRunUsage: vi.fn(async () => {}),
+  executeTuiRun: vi.fn(),
 }));
 const findProvider = (id) => [shared.provider, ...shared.moreProviders].find(p => p.id === id) || shared.provider;
 
@@ -57,6 +58,7 @@ vi.mock('./notifications.js', async (importOriginal) => ({ ...await importOrigin
 vi.mock('./mortalLoomStore.js', () => ({
   isMortalLoomEnabled: async () => false,
   mlArrayIfEnabled: async () => null,
+  mlGetProfileIfEnabled: async () => null,
 }));
 vi.mock('./digitalTwin/digital-twin-meta.js', async (importOriginal) => ({ ...await importOriginal(), digitalTwinEvents: { emit: () => {} } }));
 vi.mock('./jira.js', () => ({
@@ -76,6 +78,8 @@ vi.mock('./apps.js', () => ({ getActiveApps: async () => [] }));
 vi.mock('./observedContextWindows.js', () => ({ withObservedContextWindows: async (provider) => provider }));
 vi.mock('./modelComparison.js', () => ({ recordPortosModelBenchmark: async () => {} }));
 vi.mock('../lib/cliProviderRun.js', () => ({ runCliProviderPrompt: vi.fn() }));
+// A terminal session needs a PTY, so it is stubbed at the terminal runner's own boundary.
+vi.mock('./tuiPromptRunner.js', () => ({ executeTuiRun: shared.executeTuiRun }));
 vi.mock('./lmStudioManager.js', () => ({ getBaseUrl: vi.fn() }));
 vi.mock('./ollamaManager.js', () => ({ getBaseUrl: vi.fn(), getModelCapabilities: vi.fn() }));
 
@@ -133,6 +137,16 @@ const goal = (id) => ({
   targetDate: '2099-01-01', createdAt: '2026-01-01T00:00:00.000Z', progress: 40,
 });
 
+// A command-line provider whose program is a local script that reads the prompt, so no model is called.
+const cli = (script) => ({
+  id: 'example-cli', name: 'Example CLI', type: 'cli', enabled: true, defaultModel: 'example-model', models: ['example-model'],
+  command: process.execPath, args: ['-e', `process.stdin.resume().on('end', () => { ${script} })`, '--'],
+});
+const storedText = async () => {
+  const entries = await readdir(runsDir, { recursive: true, withFileTypes: true });
+  return (await Promise.all(entries.filter((e) => e.isFile()).map((e) => readFile(join(e.parentPath, e.name), 'utf8')))).join('\n');
+};
+
 let runner;
 beforeEach(async () => {
   shared.provider = { ...defaultProvider };
@@ -157,37 +171,93 @@ afterEach(async () => {
 afterAll(cleanup);
 
 describe('callers of callProviderAISimple leave one run and one usage session per request', () => {
-  it('insightsService: cross-domain narrative, with the aesthetic memory as its taste input', async () => {
-    const { addTasteEntry } = await import('./digitalTwin/tasteMemory.js');
-    await addTasteEntry({ kind: 'like', domain: 'music', text: 'A dry, close vocal.' });
-    vi.stubGlobal('fetch', vi.fn(async () => reply('An example narrative.')));
-    const { refreshCrossDomainNarrative } = await import('./insightsService.js');
+  describe('goals and insights: each action runs on the default provider of any type', () => {
+    const goals = () => import('./identity/goals.js');
+    const actions = [
+      ['goal phases', 'goal-phases', '[{"title":"Example phase","description":"d","targetDate":"2098-01-01","order":0}]',
+        async (selection) => (await goals()).generateGoalPhases('g1', selection), [expect.objectContaining({ title: 'Example phase' })]],
+      ['task breakdown', 'goal-decomposition', '[{"title":"Example phase","order":0,"tasks":[{"title":"Example task","priority":"low","estimateMinutes":30}]}]',
+        async (selection) => (await goals()).decomposeGoal('g1', selection), [expect.objectContaining({ title: 'Example phase' })]],
+      ['Organize', 'goal-organization', '{"organization":[],"apexGoal":{"title":"Example apex"},"analysis":"ok"}',
+        async (selection) => (await goals()).organizeGoals(selection), expect.objectContaining({ analysis: 'ok' })],
+      ['check-in', 'goal-check-in', '{"status":"on-track","assessment":"ok","recommendations":["keep going"]}',
+        async (selection) => (await goals()).checkInGoal('g1', selection), expect.objectContaining({ assessment: 'ok' })],
+      ['cross-domain narrative', 'insights-narrative', 'An example narrative.',
+        async () => (await import('./insightsService.js')).refreshCrossDomainNarrative(), expect.objectContaining({ text: 'An example narrative.' })],
+    ];
 
-    const result = await refreshCrossDomainNarrative();
+    beforeEach(async () => {
+      await seedJson(join(PATHS.digitalTwin, 'goals.json'), {
+        goals: ['g1', 'g2'].map((id) => ({ ...goal(id), title: `Restore a lighthouse ${id}` })),
+      });
+      const { addTasteEntry } = await import('./digitalTwin/tasteMemory.js');
+      await addTasteEntry({ kind: 'like', domain: 'music', text: 'A lighthouse foghorn.' });
+    });
 
-    expect(result.text).toBe('An example narrative.');
-    expect(globalThis.fetch.mock.calls[0][1].body).toContain('- Music: A dry, close vocal.');
-    await expectTrackedRuns({ source: 'insights-narrative' });
-  });
+    it.each(actions)('%s on an API provider', async (_name, source, answer, run, result) => {
+      vi.stubGlobal('fetch', vi.fn(async () => reply(answer)));
 
-  it('identity/goals: check-in', async () => {
-    await seedJson(join(PATHS.digitalTwin, 'goals.json'), { goals: [goal('g1')] });
-    vi.stubGlobal('fetch', vi.fn(async () => reply('{"assessment":"ok","recommendations":["keep going"]}')));
-    const { checkInGoal } = await import('./identity/goals.js');
+      expect(await run()).toEqual(result);
 
-    await checkInGoal('g1');
+      expect(globalThis.fetch.mock.calls[0][1].body).toContain('lighthouse');
+      if (source === 'insights-narrative') expect(globalThis.fetch.mock.calls[0][1].body).toContain('- Music: A lighthouse foghorn.');
+      await expectTrackedRuns({ source });
+      expect(await storedText()).not.toContain('lighthouse');
+    });
 
-    await expectTrackedRuns({ source: 'goal-check-in' });
-  });
+    it.each(actions)('%s on a command-line provider', async (_name, source, answer, run, result) => {
+      shared.provider = cli(`process.stdout.write(${JSON.stringify(answer)})`);
 
-  it('identity/goals: phase generation', async () => {
-    await seedJson(join(PATHS.digitalTwin, 'goals.json'), { goals: [goal('g1')] });
-    vi.stubGlobal('fetch', vi.fn(async () => reply('[{"title":"Example phase","description":"d","targetDate":"2098-01-01","order":0}]')));
-    const { generateGoalPhases } = await import('./identity/goals.js');
+      expect(await run()).toEqual(result);
 
-    await generateGoalPhases('g1');
+      expect(await records()).toMatchObject([{ source, providerId: 'example-cli', success: true }]);
+      expect(await storedText()).not.toContain('lighthouse');
+    });
 
-    await expectTrackedRuns({ source: 'goal-phases' });
+    it.each(actions)('%s on a terminal provider', async (_name, source, answer, run, result) => {
+      shared.provider = { id: 'example-tui', name: 'Example TUI', type: 'tui', enabled: true, command: 'example-tui', args: [], defaultModel: 'example-model', models: ['example-model'] };
+      shared.executeTuiRun.mockImplementation(async ({ onComplete }) => onComplete({ success: true, text: answer }));
+
+      expect(await run()).toEqual(result);
+
+      expect(shared.executeTuiRun.mock.calls).toEqual([[expect.objectContaining({ prompt: expect.stringContaining('lighthouse'), persistContent: false })]]);
+      expect(await records()).toMatchObject([{ source, providerId: 'example-tui' }]);
+      expect(await storedText()).not.toContain('lighthouse');
+    });
+
+    it.each(actions)('%s names the provider that failed and tries no other', async (_name, _source, _answer, run) => {
+      shared.provider = { ...cli('process.stderr.write("lighthouse"); process.exit(1)'), fallbackProvider: 'example-api' };
+      shared.moreProviders = [defaultProvider];
+      vi.stubGlobal('fetch', vi.fn(async () => reply('{}')));
+
+      // The goal actions reject; the narrative reports why it is unavailable.
+      const failure = await run().then((value) => value.reason, (err) => err.message);
+
+      expect(failure).toContain('Example CLI failed: ');
+      expect(await records()).toMatchObject([{ providerId: 'example-cli', success: false }]);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(await storedText()).not.toContain('lighthouse');
+    });
+
+    it('keeps the saved narrative when a command-line provider answers nothing', async () => {
+      const { refreshCrossDomainNarrative, getCrossDomainNarrative } = await import('./insightsService.js');
+      vi.stubGlobal('fetch', vi.fn(async () => reply('A saved narrative.')));
+      await refreshCrossDomainNarrative();
+      shared.provider = cli('');
+
+      expect(await refreshCrossDomainNarrative()).toEqual({ available: false, reason: 'Example CLI failed: Provider returned an empty completion' });
+
+      expect((await getCrossDomainNarrative()).text).toBe('A saved narrative.');
+    });
+
+    it('sends the picked effort on an API provider', async () => {
+      const [, , answer, run] = actions[0];
+      vi.stubGlobal('fetch', vi.fn(async () => reply(answer)));
+
+      await run({ effort: 'high' });
+
+      expect((await records())[0].effort).toBe('high');
+    });
   });
 
   it('taste-questionnaire: section summary', async () => {
@@ -203,16 +273,64 @@ describe('callers of callProviderAISimple leave one run and one usage session pe
     expect(content.split(CREATIVE_LATITUDE_HEADING)).toHaveLength(2);
   });
 
-  it('autobiography: story evaluation', async () => {
-    await seedJson(join(PATHS.digitalTwin, 'autobiography', 'stories.json'), {
-      version: 1, usedPrompts: [], stories: [{ id: 'story-1', promptText: 'An example question?', content: 'An example story.' }],
+  describe('autobiography: each action runs on the default model of any type', () => {
+    const STORY = 'A lighthouse kept by a borrowed cat';
+    const actions = [
+      ['generateFollowUps', 'autobiography-follow-ups', '["Whose cat?","Which lighthouse?","Why borrowed?"]', { followUps: ['Whose cat?', 'Which lighthouse?', 'Why borrowed?'] }],
+      ['weaveChainNarrative', 'autobiography-weave', 'I kept a lighthouse once.', { narrative: 'I kept a lighthouse once.' }],
+      ['evaluateStory', 'autobiography-evaluate', '{"moves":{"curiosity":{"score":3}}}', { evaluation: expect.objectContaining({ overallScore: expect.any(Number) }) }],
+    ];
+    const run = async (action, selection) => (await import('./autobiography.js'))[action]('story-1', selection);
+
+    beforeEach(() => seedJson(join(PATHS.digitalTwin, 'autobiography', 'stories.json'), {
+      version: 1, usedPrompts: [], stories: [{ id: 'story-1', promptText: 'An example question?', content: STORY, themeLabel: 'Childhood' }],
+    }));
+
+    it.each(actions)('%s on an API provider', async (action, source, answer, result) => {
+      vi.stubGlobal('fetch', vi.fn(async () => reply(answer)));
+
+      expect(await run(action)).toMatchObject(result);
+
+      const body = JSON.parse(globalThis.fetch.mock.calls[0][1].body);
+      expect(body.messages[0].content).toContain(STORY);
+      const { CREATIVE_LATITUDE_HEADING } = await import('../lib/creative/creativeLatitude.js');
+      expect(body.messages[0].content.includes(CREATIVE_LATITUDE_HEADING)).toBe(action === 'weaveChainNarrative');
+      expect(body.temperature).toBeGreaterThan(0);
+      await expectTrackedRuns({ source });
+      expect(await storedText()).not.toMatch(/lighthouse|curiosity/);
     });
-    vi.stubGlobal('fetch', vi.fn(async () => reply('{}')));
-    const { evaluateStory } = await import('./autobiography.js');
 
-    await evaluateStory('story-1');
+    it.each(actions)('%s sends the picked effort, else the one saved on the provider', async (action, _source, answer) => {
+      shared.provider = { ...defaultProvider, endpoint: 'http://127.0.0.1:11434/v1', defaultModel: 'gpt-oss:20b', models: ['gpt-oss:20b'], effort: 'low' };
+      vi.stubGlobal('fetch', vi.fn(async () => reply(answer)));
 
-    await expectTrackedRuns({ source: 'autobiography-evaluate' });
+      await run(action, { effort: 'high' });
+      await run(action);
+
+      expect(globalThis.fetch.mock.calls.map(([, { body }]) => JSON.parse(body).reasoning_effort)).toEqual(['high', 'low']);
+      expect((await records()).map((record) => record.effort).sort()).toEqual(['high', 'low']);
+    });
+
+    it.each(actions)('%s on a command-line provider', async (action, source, answer, result) => {
+      shared.provider = cli(`process.stdout.write(${JSON.stringify(answer)})`);
+
+      expect(await run(action)).toMatchObject(result);
+
+      expect(await records()).toMatchObject([{ source, providerId: 'example-cli', success: true }]);
+      expect(await storedText()).not.toMatch(/lighthouse|curiosity/);
+    });
+
+    it.each(actions)('%s names the command-line provider that failed and tries no other', async (action) => {
+      shared.provider = { ...cli('process.stderr.write("lighthouse"); process.exit(1)'), fallbackProvider: 'example-api' };
+      shared.moreProviders = [defaultProvider];
+      vi.stubGlobal('fetch', vi.fn(async () => reply('{}')));
+
+      expect((await run(action)).error).toMatch(/^Example CLI failed: /);
+
+      expect(await records()).toMatchObject([{ providerId: 'example-cli', success: false }]);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(await storedText()).not.toMatch(/lighthouse/);
+    });
   });
 
   it('jiraReports: narrative status summary', async () => {

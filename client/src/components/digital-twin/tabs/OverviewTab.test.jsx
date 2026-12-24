@@ -226,6 +226,24 @@ describe('OverviewTab contradiction context chip', () => {
     expect(screen.getByText(/2 of 5 documents did not fit/)).toBeInTheDocument();
   });
 
+  it('shows only the reason when there was nothing to compare', async () => {
+    await check({ message: 'Need at least 2 documents to detect contradictions' });
+    expect(await screen.findByText('Need at least 2 documents to detect contradictions')).toBeInTheDocument();
+    expect(screen.queryByText('No contradictions detected')).toBeNull();
+  });
+
+  it('shows no success for a reply that could not be read, and runs again', async () => {
+    await check({ error: 'The reply could not be read' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The reply could not be read');
+    expect(screen.queryByText('No contradictions detected')).toBeNull();
+
+    detectDigitalTwinContradictions.mockResolvedValue({ issues: [], summary: 'The documents are consistent.' });
+    fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
+    expect(await screen.findByText('No contradictions detected')).toBeInTheDocument();
+    expect(screen.getByText('The documents are consistent.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('shows no chip when every document was compared', async () => {
     await check({
       issues: [],
@@ -315,5 +333,21 @@ describe('OverviewTab change events and failed re-runs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check for Contradictions' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('provider timed out');
     expect(screen.getByText('Found 1')).toBeInTheDocument();
+  });
+});
+
+describe('OverviewTab first run', () => {
+  it('offers to create the twin when only the behavioral tests exist', async () => {
+    getProviders.mockResolvedValue({ providers: [] });
+    getDigitalTwinTraits.mockResolvedValue({ traits: {} });
+    getDigitalTwinConfidence.mockResolvedValue({ confidence: {} });
+    getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+    getDigitalTwinCompleteness.mockResolvedValue(null);
+    render(
+      <MemoryRouter>
+        <OverviewTab status={{ documentCount: 1, documentsByCategory: { behavioral: 1 } }} settings={{}} onRefresh={() => {}} onSettingsChange={() => {}} />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('heading', { name: 'Create Your Digital Twin' })).toBeInTheDocument();
   });
 });

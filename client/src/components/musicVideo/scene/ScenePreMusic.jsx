@@ -9,6 +9,7 @@ import useListResource from '../../../hooks/useListResource';
 import ListLoadError from '../../ui/ListLoadError';
 import { trackOptionLabels } from '../../../lib/trackOptionLabels.js';
 import { round3 } from '../../../../../server/lib/primitives/roundNumber.js';
+import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 
 // Sliders and times move a frame at a time on the render's 24 fps grid.
 const STEP_SEC = 1 / 24;
@@ -106,7 +107,7 @@ export function PreMusicTiming({ fieldId, scene, onChange, disabled = false, dis
         <label className="flex items-center gap-1">Length
           <input id={fieldId('pre-music-length')} type="number" min={PRE_MUSIC_DURATION_RANGE.min} max={PRE_MUSIC_DURATION_RANGE.max} step={STEP_SEC}
             value={length.value} disabled={disabled} onChange={length.onChange} onBlur={length.onBlur}
-            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+            onKeyDown={commitOnEnter}
             className={`w-20 ${control}`} />
           <span className="text-port-text-muted">s</span>
         </label>

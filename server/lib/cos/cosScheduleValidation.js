@@ -14,6 +14,7 @@ import { normalizeSuggestedAfter, SUGGESTED_AFTER_MAX } from '../scheduleRunOrde
 import { scheduleExecutionFieldsSchema } from '../scheduleExecutionFieldsValidation.js';
 import { findCronExpressionError } from '../cronValidation.js';
 import { decodeIntervalType, isCronExpression, isKnownIntervalType } from './scheduleCadence.js';
+import { QUIET_START_MINUTES_MAX, QUIET_START_MINUTES_MIN } from './quietStart.js';
 import { autopilotGrantInputSchema } from '../musicVideo/routeValidation/autopilot.js';
 import {
   sanitizeTaskMetadata,
@@ -56,6 +57,8 @@ const recheckCronSchema = z.string().trim().superRefine((value, ctx) => {
 const scheduleSettingsSchema = scheduleExecutionFieldsSchema.extend({
   type: z.string().refine(isKnownIntervalType, 'Unknown schedule cadence').optional(),
   autoStart: z.boolean().optional(),
+  // "When agents are done": the quiet minutes before a start. Null chooses another start.
+  quietStartMinutes: z.number().int().min(QUIET_START_MINUTES_MIN).max(QUIET_START_MINUTES_MAX).nullable().optional(),
   enabled: z.boolean().optional(),
   perpetual: z.boolean().optional(),
   weekdaysOnly: z.boolean().optional(),

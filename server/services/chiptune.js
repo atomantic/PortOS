@@ -87,7 +87,7 @@ Rules:
  * When the track already has a score and `fresh` is not set, the current score
  * is included so the LLM revises rather than starting over.
  */
-export async function generateChiptuneScore({ trackId, prompt, providerId, model, fresh = false }) {
+export async function generateChiptuneScore({ trackId, prompt, providerId, model, effort, fresh = false }) {
   const track = await requireTrack(trackId);
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   assertProvider(provider, {
@@ -101,6 +101,7 @@ export async function generateChiptuneScore({ trackId, prompt, providerId, model
     prompt: buildChiptunePrompt({ prompt, currentScore }),
     source: 'chiptune-score',
     model: selectedModel ?? undefined,
+    effort,
     responseSchema: chiptuneScoreSchema,
   });
 
