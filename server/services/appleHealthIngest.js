@@ -9,10 +9,11 @@
  */
 
 import { invalidateMeatspace } from './meatspace/meatspaceEvents.js';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite, PATHS, ensureDir, readJSONFile, unlinkGuarded } from '../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { healthPointKey } from '../lib/appleHealthPoints.js';
+import { healthPointKey, healthPointOrigin } from '../lib/appleHealthPoints.js';
 
 // === Module State ===
 
@@ -51,7 +52,26 @@ export function dedupKey(metricName, dateString) {
   return `${metricName}::${dateString}`;
 }
 
+/**
+ * The day a sleep point belongs to: the day the person wakes up, as in Apple's Health app.
+ * Health Auto Export can date a night by its evening and give its end beside it.
+ */
+const sleepDay = (point) => extractDateStr(point.sleepEnd) ?? extractDateStr(point.inBedEnd) ?? extractDateStr(point.date);
+
 // === File I/O ===
+
+/**
+ * List all available day files in the health data directory.
+ *
+ * @returns {Promise<string[]>} Sorted array of date strings (YYYY-MM-DD)
+ */
+export async function listDayFiles() {
+  const files = await readdir(PATHS.health).catch(() => []);
+  return files
+    .filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
+    .map(f => f.replace('.json', ''))
+    .sort();
+}
 
 /**
  * Read a day file for a given date string.
@@ -171,6 +191,23 @@ export async function mergeIntoDay(dateStr, metricName, newPoints) {
   });
 }
 
+/** Drop nights that an earlier version filed under their evening, once they are stored on the day of waking. */
+async function removeEveningCopies(points) {
+  const moved = Map.groupBy(points.filter(point => extractDateStr(point.date) !== sleepDay(point)), point => extractDateStr(point.date));
+  for (const [dateStr, nights] of moved) {
+    if (!dateStr) continue;
+    const keys = new Set(nights.map(healthPointKey));
+    await queueHealthDayMutation(dateStr, async () => {
+      const dayData = await readDayFile(dateStr);
+      const existing = dayData.metrics.sleep_analysis ?? [];
+      const kept = existing.filter(point => healthPointOrigin(point) !== 'hae' || !keys.has(healthPointKey(point)));
+      if (kept.length === existing.length) return;
+      dayData.metrics.sleep_analysis = kept;
+      await writeDayFile(dateStr, dayData, ['sleep_analysis']);
+    });
+  }
+}
+
 // Health Auto Export uses short names; normalize to match XML import names
 const METRIC_NAME_ALIASES = {
   'heart_rate_variability': 'heart_rate_variability_sdnn',
@@ -205,7 +242,7 @@ export async function ingestHealthData(payload) {
     // Export sends this payload.
     const byDay = new Map();
     for (const point of dataPoints) {
-      const dateStr = extractDateStr(point.date);
+      const dateStr = metricName === 'sleep_analysis' ? sleepDay(point) : extractDateStr(point.date);
       if (!dateStr) {
         recordsSkipped++;
         continue;
@@ -222,6 +259,7 @@ export async function ingestHealthData(payload) {
       recordsSkipped += (points.length - result.added - result.updated);
       if (result.changed) affectedDays.add(dateStr);
     }
+    if (metricName === 'sleep_analysis') await removeEveningCopies([...byDay.values()].flat());
   }
 
   const daysAffected = affectedDays.size;

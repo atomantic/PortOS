@@ -187,10 +187,8 @@ describe('importAppleHealthXml upsert behavior', () => {
     await writeFile(xmlPath, XML_SLEEP, 'utf-8');
     await importAppleHealthXml(xmlPath, null);
 
-    // Should have written two days with sleep analysis
-    expect(writeCalls).toHaveLength(2);
-    // Check that sleep_analysis was aggregated
-    const day15 = writeCalls.find(c => c.dateStr === '2025-01-15');
-    expect(day15.data.metrics.sleep_analysis).toBeDefined();
+    // The whole night is on the day of waking.
+    expect(writeCalls.map(({ dateStr }) => dateStr)).toEqual(['2025-01-15']);
+    expect(writeCalls[0].data.metrics.sleep_analysis).toMatchObject([{ totalSleep: 8, src: 'iPhone' }]);
   });
 });
