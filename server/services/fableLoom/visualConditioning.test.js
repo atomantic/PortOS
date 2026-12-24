@@ -253,6 +253,38 @@ describe('FableLoom visual conditioning compiler', () => {
     await expect(compile()).rejects.toMatchObject({ code: 'FABLELOOM_REACTOR_PROMPT_TOO_LONG' });
   });
 
+  // Catches a hold loop or exit clip being told to play the entry clip's script again.
+  it.each([
+    ['google', (script) => `Shot duration: 6 seconds. Play only this shot's current script, preserving each named speaker's voice: ${script}`],
+    ['reactor', (script) => `Script: ${script}`],
+  ])('gives the script to the entry clip only on %s', async (backend, scriptLine) => {
+    const loom = loomWith(lockedBinding);
+    const current = loom.episodes[0].nodes[1];
+    current.prose = 'Aria grips the bars.\n\nARIA\nLeft or right? Tell me now.';
+    current.shot = { durationSeconds: 6 };
+    const compile = (role, authoredPrompt) => compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot', ...(role ? { role } : {}) },
+      kind: 'video', authoredPrompt, sourceImagePath: '/approved/storyboard.png',
+      capability: fableLoomVideoCapabilities({ backend, model: { supportedModes: ['image'] } }), ...deps(loom),
+    });
+
+    const entry = await compile('entry', 'Rain falls at the gate');
+    expect(entry.prompt).toContain(scriptLine(current.prose));
+    expect((await compile(null, 'Rain falls at the gate')).prompt).toBe(entry.prompt);
+
+    const exit = await compile('exit', 'Aria climbs through the torn hull');
+    expect(exit.prompt).toContain('Aria climbs through the torn hull');
+    expect(exit.prompt).toContain('Shot duration: 6 seconds.');
+    expect(exit.prompt).not.toMatch(/Script:|Play only|Left or right|Nobody speaks/);
+
+    const hold = await compile('hold', 'Rain falls while Aria shifts her weight');
+    expect(hold.prompt).toContain('Shot duration: 6 seconds.');
+    expect(hold.prompt).not.toMatch(/Script:|Play only|Left or right/);
+    expect(hold.promptAdditions.find(({ id }) => id === 'hold-loop')).toMatchObject({ label: 'Hold loop', text: expect.stringContaining('Nobody speaks') });
+    expect(hold.prompt).toContain(hold.promptAdditions.find(({ id }) => id === 'hold-loop').text);
+    expect(hold.visualConditioning.compiledPrompt).toBe(hold.prompt);
+  });
+
   it('reports the Reactor reference error before accumulated locked-canon failures', async () => {
     const loom = loomWith({
       ...lockedBinding,
