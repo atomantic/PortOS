@@ -133,3 +133,15 @@ it.each([
   expect(screen.getByText(note)).toBeInTheDocument();
   expect(screen.queryByRole('option', { name: /Default \(active/ })).not.toBeInTheDocument();
 });
+
+it('offers a task that PortOS runs itself no drain and no agent options', async () => {
+  await renderCard('universe-bible-describe', {});
+  expect(screen.getByRole('button', { name: /^Prompt & dependencies/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Schedule & execution options/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /agent options/ })).not.toBeInTheDocument();
+});
+
+it('keeps a drain that was saved before visible, so it can be turned off', async () => {
+  await renderCard('universe-bible-describe', {}, { perpetual: true, autoStart: false });
+  expect(screen.getByRole('button', { name: /^Schedule & execution options/ })).toBeInTheDocument();
+});
