@@ -239,6 +239,8 @@ export async function estimateDepthLocal({ imagePath, outPath, signal, onStage, 
     if (!run.ok) return failure(run.canceled ? 'depth-map-canceled' : 'depth-map-estimate-failed', { reason: run.reason });
     const result = parseSidecarResult(run.stdout);
     if (!result?.ok) return failure('depth-map-estimate-failed', { reason: 'The depth runner returned no result.' });
+    // Keeps a group of waiting images on one package check, however long the group takes.
+    runtime.markRuntimeVerified();
     const raw = await readFile(rawOut);
     if (raw.length !== width * height * 2) return failure('depth-map-estimate-failed', { reason: 'The depth runner wrote a map of the wrong size.' });
     const samples = new Uint16Array(width * height);
