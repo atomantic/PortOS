@@ -181,7 +181,7 @@ const applySeriesPlanPatch = (currentPlan, raw, explicitClears, episodeIds) => {
       const stored = new Map(asArray(currentPlan?.[key]).map((item) => [item.id, item]));
       value = value.map((item) => (isPlainObject(item) ? { ...stored.get(item.id), ...item } : item));
     }
-    if (key === 'nextSeasonTeaser' && isPlainObject(value)) value = { ...currentPlan?.nextSeasonTeaser, ...value };
+    if (key === 'nextSeasonTeaser' && isPlainObject(value) && collectionHasContent(value)) value = { ...currentPlan?.nextSeasonTeaser, ...value };
     if (!seriesPlanFieldValueIsValid(key, value, episodeIds)) {
       throw aiShapeError(`The model returned an invalid value for seriesPlan.${key}`);
     }
