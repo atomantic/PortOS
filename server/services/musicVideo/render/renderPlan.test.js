@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-vi.mock('node:fs/promises', async (load) => ({ ...await load(), stat: vi.fn(async () => ({ isFile: () => true })) }));
+vi.mock('node:fs/promises', async (load) => ({ ...await load(), stat: vi.fn(async () => ({ isFile: () => true })), access: vi.fn(async () => {}) }));
 vi.mock('node:fs', async (load) => ({ ...await load(), existsSync: () => true }));
 vi.mock('../../../lib/ffmpeg.js', async (load) => ({
   ...await load(),
@@ -10,11 +10,13 @@ vi.mock('../../../lib/ffmpeg.js', async (load) => ({
   probeVideoGeometryResult: vi.fn(),
   hasAudioStream: vi.fn(),
 }));
+vi.mock('../../tracks/index.js', async (load) => ({ ...await load(), getTrack: vi.fn() }));
 vi.mock('../../videoGen/history.js', async (load) => ({ ...await load(), loadHistory: vi.fn() }));
 
 import { hasAudioStream, probeVideoGeometryResult } from '../../../lib/ffmpeg.js';
 import { loadHistory } from '../../videoGen/history.js';
-import { planMusicVideoRender, planMusicVideoRoughCut } from './renderPlan.js';
+import { getTrack } from '../../tracks/index.js';
+import { planMusicVideoRender, planMusicVideoRoughCut, resolveSoundBedPath } from './renderPlan.js';
 
 describe('planMusicVideoRender clip probes', () => {
   beforeEach(() => vi.resetAllMocks());
@@ -132,6 +134,24 @@ describe('planMusicVideoRoughCut keeps timed shots in place and names what is mi
     expect(plan.problems).toEqual([{ sceneId: 'fit', reason: 'missing-frame-fit-image' }]);
     expect(plan.clips[0]).toMatchObject({ sceneId: 'fit', frameFit: 'black' });
   });
+
+  it('keeps a repeated shot that starts after its clip ends as a gap and names it', async () => {
+    const project = { uploadedAudioFilename: 'master.wav', composition: { mode: 'composed' }, scenes: [
+      timed('first', 0, { videoHistoryId: 'clip-a' }), timed('repeat', 1, { sourceTake: { sceneId: 'first', offsetSec: 30 } }),
+    ] };
+    const plan = await planMusicVideoRoughCut(project, null, roughCut(['a.mp4']));
+    expect(plan.problems).toEqual([{ sceneId: 'repeat', reason: 'empty-source-window' }]);
+    expect(plan.clips.map(({ sceneId, layer }) => [sceneId, layer])).toEqual([['first', undefined], ['repeat', 'gap']]);
+  });
+
+  it('names a shot left out because it has no times', async () => {
+    const project = { uploadedAudioFilename: 'master.wav', composition: { mode: 'composed' }, scenes: [
+      timed('first', 0, { videoHistoryId: 'clip-a' }), { sceneId: 'loose', order: 1, videoHistoryId: 'clip-gone' },
+    ] };
+    const plan = await planMusicVideoRoughCut(project, null, roughCut(['a.mp4']));
+    expect(plan.problems).toEqual([{ sceneId: 'loose', reason: 'missing-clip' }, { sceneId: 'loose', reason: 'untimed' }]);
+    expect(plan.clips.map(({ sceneId }) => sceneId)).toEqual(['first']);
+  });
 });
 
 // The render plan refuses a film whose song or media no longer matches what it may cut, before any picture is planned.
@@ -175,5 +195,19 @@ describe('planMusicVideoRender refuses a changed song and media its mode does no
       mediaMode: 'code-only',
       scenes: [{ sceneId: 'shot', videoHistoryId: 'clip', startSec: 0, endSec: 4 }],
     })).rejects.toMatchObject({ code: 'MUSIC_VIDEO_MEDIA_POLICY' });
+  });
+});
+
+describe('resolveSoundBedPath refuses a film whose background sound is missing', () => {
+  it.each([
+    ['its track was deleted', null, true],
+    ['its track has no file', { audioFilename: null }, true],
+    ['its file is gone', { audioFilename: 'bed.wav' }, false],
+  ])('when %s', async (_case, track, onDisk) => {
+    getTrack.mockResolvedValue(track);
+    const { access } = await import('node:fs/promises');
+    if (onDisk) access.mockResolvedValue(); else access.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+    await expect(resolveSoundBedPath({ trackId: 'song', soundBed: { trackId: 'bed', volume: 0.3 } }))
+      .rejects.toMatchObject({ status: 404, code: 'SOUND_BED_MISSING' });
   });
 });
