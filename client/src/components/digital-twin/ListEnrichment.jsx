@@ -12,11 +12,13 @@ import {ArrowLeft,
   RefreshCw} from '../icons';
 import { getEnrichmentListItems, analyzeEnrichmentList, saveEnrichmentList } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
 import { FormField } from '../ui/FormField';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useDraftExit from '../../hooks/useDraftExit.js';
+import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import TwinProviderPicker from './TwinProviderPicker.jsx';
 import RunAgainAlert from './RunAgainAlert';
@@ -78,6 +80,7 @@ export default function ListEnrichment({
   const listDirty = untitled !== -1 || JSON.stringify(savable(items)) !== savedList;
   const documentDirty = documentContent.trim() !== '' && documentContent !== savedDocument;
   const draft = useDraftExit(listDirty || documentDirty);
+  const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   // Expanded sections
   const [showItemAnalysis, setShowItemAnalysis] = useState(false);
@@ -352,7 +355,7 @@ export default function ListEnrichment({
 
           <button
             ref={analyzeRef}
-            onClick={analyzeList}
+            onClick={documentDirty ? () => requestDelete('document') : analyzeList}
             disabled={analyzing || getValidItems().length === 0}
             className="port-btn port-btn-primary min-h-[48px] flex gap-2 sm:self-end px-6 py-3"
           >
@@ -368,6 +371,18 @@ export default function ListEnrichment({
             )}
           </button>
         </div>
+
+        {isConfirming('document') && documentDirty && (
+          <InlineConfirmRow
+            className="mt-3"
+            tone="warning"
+            question="Replace the document below? You did not save it."
+            confirmText="Replace it"
+            cancelText="Keep it"
+            onConfirm={() => confirmDelete(analyzeList)}
+            onCancel={cancelDelete}
+          />
+        )}
 
         <p className="text-xs text-gray-500 mt-3">
           The AI will analyze your selections to identify patterns, themes, and personality insights.
