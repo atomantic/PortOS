@@ -25,6 +25,7 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
+import { startingSelection } from '../../../lib/providers/providerModels.js';
 
 import { ENRICHMENT_CATEGORIES, iconBadgeClasses } from '../constants';
 import ListEnrichment from '../ListEnrichment';
@@ -69,12 +70,12 @@ export default function EnrichTab({ onRefresh }) {
   const [writingSamples, setWritingSamples] = useState(() => [mkSample()]);
   const [analyzingWriting, setAnalyzingWriting] = useState(false);
   const [writingAnalysis, setWritingAnalysis] = useState(null);
+  const [writingError, setWritingError] = useState(null);
   const providerList = useProviderList();
   const providers = useMemo(() => providerList.items.filter(p => p.enabled), [providerList.items]);
   // Until the user picks one, default to the first enabled provider.
   const [pickedProvider, setSelectedProvider] = useState(null);
-  const selectedProvider = pickedProvider
-    ?? (providers[0] ? { providerId: providers[0].id, model: providers[0].defaultModel } : null);
+  const selectedProvider = pickedProvider ?? startingSelection(providers);
   const [savingWritingStyle, setSavingWritingStyle] = useState(false);
 
   // `background` refreshes progress in place, keeping the current view mounted.
@@ -121,6 +122,7 @@ export default function EnrichTab({ onRefresh }) {
     }
 
     setAnalyzingWriting(true);
+    setWritingError(null);
     const result = await analyzeWritingSamples(
       validSamples,
       selectedProvider.providerId,
@@ -129,7 +131,7 @@ export default function EnrichTab({ onRefresh }) {
     ).catch(e => ({ error: e.message }));
 
     if (result.error) {
-      toast.error(result.error);
+      setWritingError(result.error);
     } else {
       setWritingAnalysis(result);
       toast.success('Writing analysis complete');
@@ -711,6 +713,13 @@ export default function EnrichTab({ onRefresh }) {
                 )}
               </button>
             </div>
+
+            {writingError && (
+              <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-port-error text-sm">
+                <span className="min-w-0">{writingError}{writingAnalysis ? ' Below is the previous analysis.' : ''}</span>
+                <button type="button" onClick={analyzeWriting} className="port-btn port-btn-secondary">Run again</button>
+              </div>
+            )}
 
             {/* Analysis Results */}
             {writingAnalysis && (

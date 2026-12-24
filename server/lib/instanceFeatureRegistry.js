@@ -223,7 +223,7 @@ export const NAV_DOMAINS = Object.freeze([
   Object.freeze({
     id: 'cos',
     label: 'Chief of Staff',
-    description: 'Autonomous agent queue, briefings, tasks, schedules, and orchestration diagnostics.',
+    description: 'Autonomous agent queue, tasks, schedules, and orchestration diagnostics.',
     defaultEnabled: true,
   }),
   Object.freeze({

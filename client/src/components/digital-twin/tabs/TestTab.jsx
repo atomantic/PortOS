@@ -35,8 +35,11 @@ import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { TEST_STATUS } from '../constants';
 import TwinContextChip from '../TwinContextChip';
 import { timeAgo } from '../../../lib/formatters';
+import { modelOrProviderDefault, providerModelOptions } from '../../../lib/providers/providerModels.js';
+import { MAX_MODELS_PER_TEST_RUN } from '../../../../../server/lib/digitalTwin/inputLimits.js';
 
-const pairKey = (providerId, model) => `${providerId}:${model}`;
+// No model named (null here, left out of a progress frame) is one choice: the provider's default.
+const pairKey = (providerId, model) => `${providerId}:${model || ''}`;
 
 // Silent: each read below renders its own <ListLoadError>, so a toast would double up.
 const fetchTests = () => getDigitalTwinTests({ silent: true });
@@ -133,13 +136,10 @@ export default function TestTab({ onRefresh }) {
   }, []);
 
   const toggleProvider = (providerId, model) => {
-    const key = `${providerId}:${model}`;
+    const key = pairKey(providerId, model);
     setSelectedProviders(prev => {
-      const exists = prev.some(p => `${p.providerId}:${p.model}` === key);
-      if (exists) {
-        return prev.filter(p => `${p.providerId}:${p.model}` !== key);
-      }
-      return [...prev, { providerId, model }];
+      const others = prev.filter(p => pairKey(p.providerId, p.model) !== key);
+      return others.length < prev.length ? others : [...prev, { providerId, model }];
     });
   };
 
@@ -271,6 +271,7 @@ export default function TestTab({ onRefresh }) {
     )));
   }, { errorMessage: 'Could not add to the suite' });
   const unsavedTests = generatedTests.filter(test => !test.suiteTestId);
+  const atModelLimit = selectedProviders.length >= MAX_MODELS_PER_TEST_RUN;
 
   if (loading) {
     return (
@@ -301,28 +302,34 @@ export default function TestTab({ onRefresh }) {
         {/* Provider Selection */}
         <div className="bg-port-card rounded-lg border border-port-border p-4">
           <h2 className="font-semibold text-white mb-4">Select Providers & Models</h2>
+          {atModelLimit && (
+            <p role="status" className="mb-3 text-sm text-port-warning">
+              Up to {MAX_MODELS_PER_TEST_RUN} models per run. Remove one to pick another.
+            </p>
+          )}
           <div className="space-y-3 max-h-64 overflow-y-auto">
             {providers.map((provider, providerIndex) => (
               <div key={provider.id} className="space-y-2">
                 <div id={`${providerGroupIdPrefix}-${providerIndex}`} className="text-sm font-medium text-gray-400">{provider.name}</div>
                 <div role="group" aria-labelledby={`${providerGroupIdPrefix}-${providerIndex}`} className="flex flex-wrap gap-2">
-                  {(provider.models || [provider.defaultModel]).filter(Boolean).map(model => {
+                  {providerModelOptions(provider).map(model => {
                     const isSelected = selectedProviders.some(
                       p => p.providerId === provider.id && p.model === model
                     );
                     return (
                       <button
                         type="button"
-                        key={model}
+                        key={model ?? ''}
                         aria-pressed={isSelected}
+                        disabled={atModelLimit && !isSelected}
                         onClick={() => toggleProvider(provider.id, model)}
-                        className={`px-3 py-2 min-h-[40px] text-sm rounded-lg border transition-colors ${
+                        className={`px-3 py-2 min-h-[40px] text-sm rounded-lg border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                           isSelected
                             ? 'bg-port-accent/20 border-port-accent text-port-accent'
                             : 'border-port-border text-gray-400 hover:text-white hover:border-gray-500'
                         }`}
                       >
-                        {model}
+                        {modelOrProviderDefault(model)}
                       </button>
                     );
                   })}
@@ -554,7 +561,7 @@ export default function TestTab({ onRefresh }) {
                   <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">Test</th>
                   {results.map(r => (
                     <th key={`${r.providerId}-${r.model}`} scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">
-                      {r.model}
+                      {modelOrProviderDefault(r.model)}
                     </th>
                   ))}
                 </tr>
@@ -625,7 +632,7 @@ export default function TestTab({ onRefresh }) {
                             return (
                               <div key={`${r.providerId}-${r.model}-response`}>
                                 <h3 className="text-sm font-medium text-gray-400 mb-1 flex items-center gap-2">
-                                  {r.model} Response {getResultIcon(testResult.result)}
+                                  {modelOrProviderDefault(r.model)} Response {getResultIcon(testResult.result)}
                                   <span>{getResultLabel(testResult.result)}</span>
                                 </h3>
                                 <div className="bg-port-card p-3 rounded">
@@ -703,7 +710,7 @@ export default function TestTab({ onRefresh }) {
                   </span>
                   <div>
                     <div className="text-sm text-white flex items-center gap-2">
-                      {run.model}
+                      {modelOrProviderDefault(run.model)}
                       <PersonaBadge name={run.personaName} />
                     </div>
                     <div className="text-xs text-gray-500">

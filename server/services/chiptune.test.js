@@ -77,12 +77,13 @@ describe('generateChiptuneScore', () => {
       text: JSON.stringify(validScore()), provider: { id: 'prov-1' }, model: 'model-x',
     });
 
-    const result = await generateChiptuneScore({ trackId: 'track-1', prompt: 'upbeat farm theme', providerId: 'prov-1', model: 'model-x' });
+    const result = await generateChiptuneScore({ trackId: 'track-1', prompt: 'upbeat farm theme', providerId: 'prov-1', model: 'model-x', effort: 'high' });
 
     expect(promptRunner.runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
       provider: { id: 'prov-1', type: 'api' },
       source: 'chiptune-score',
       model: 'model-x',
+      effort: 'high',
       responseSchema: expect.anything(),
     }));
     expect(tracks.updateTrack).toHaveBeenCalledWith('track-1', {

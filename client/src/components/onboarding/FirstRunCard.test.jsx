@@ -55,9 +55,9 @@ const renderCard = async (path = '/', { hostSecurityStatus = 'protected' } = {})
     { path: '/capabilities', element: <div>Capabilities</div> },
   ], { initialEntries: [path] });
   render(
-    <HostSecurityStatus.Provider value={hostSecurityStatus}>
+    <HostSecurityStatus value={hostSecurityStatus}>
       <RouterProvider router={router} />
-    </HostSecurityStatus.Provider>,
+    </HostSecurityStatus>,
   );
   await act(async () => {});
   return router;

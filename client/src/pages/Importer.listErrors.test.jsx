@@ -57,16 +57,16 @@ describe('Importer list reads', () => {
     api.listUniverseSummaries.mockReset().mockResolvedValue([]);
     api.listPipelineSeriesSummaries.mockReset().mockResolvedValue([]);
     importerApi.analyzeImport.mockResolvedValue(null);
-    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
 
     const { unmount } = render(<MemoryRouter><Importer /></MemoryRouter>);
-    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a · high/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Universe Name'), { target: { value: 'Test U' } });
     fireEvent.change(screen.getByLabelText('Series Name'), { target: { value: 'Test S' } });
     fireEvent.change(screen.getByLabelText('Source Text'), { target: { value: 'Once upon a time' } });
     fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
     await waitFor(() => expect(importerApi.analyzeImport).toHaveBeenCalledWith(
-      expect.objectContaining({ providerOverride: 'llm', modelOverride: 'model-a' }),
+      expect.objectContaining({ providerOverride: 'llm', modelOverride: 'model-a', effortOverride: 'high' }),
       { silent: true },
     ));
     unmount();

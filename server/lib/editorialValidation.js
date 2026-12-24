@@ -20,11 +20,12 @@ export const editorialCheckConfigSchema = z.object({
 }).strict();
 
 // POST .../editorial/checks/run — run all enabled checks, or a named subset.
-// providerId/model are optional overrides forwarded to LLM-kind checks.
+// providerId/model/effort are optional overrides forwarded to LLM-kind checks.
 export const editorialChecksRunSchema = z.object({
   checkIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
   providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
+  effort: z.string().trim().max(64).optional(),
 }).strict();
 
 // User-defined editorial check (#1346). The base authored-field shapes carry NO
@@ -70,6 +71,7 @@ export const editorialCustomCheckPreviewSchema = z.object({
   maxFindings: z.number().int().min(1).max(50).optional(),
   providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
+  effort: z.string().trim().max(64).optional(),
 }).strict();
 
 // settings.pipelineEditorialChecks slice (validated on PUT /api/settings when

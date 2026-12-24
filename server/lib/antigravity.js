@@ -9,7 +9,8 @@ import {
   ANTIGRAVITY_PRINT_FLAGS,
   stripAntigravityUnsupportedArgs,
 } from './aiToolkit/internal/antigravity.js';
-import { buildEffortArgs, extractBakedModel, hasModelFlag, resolveCliEffort, resolveCliModel, splitAntigravityModel, stripBrokenModelFlags } from './provider/providerModels.js';
+import { extractBakedModel } from './aiToolkit/internal/bakedModel.js';
+import { buildEffortArgs, hasModelFlag, resolveCliEffort, resolveCliModel, splitAntigravityModel, stripBrokenModelFlags } from './provider/providerModels.js';
 
 export {
   ANTIGRAVITY_CLI_ID,

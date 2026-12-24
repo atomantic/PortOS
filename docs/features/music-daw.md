@@ -39,8 +39,9 @@ project, or import/export project bundles.
 - **Add lane › Record or upload** saves an audio file, or a microphone
   recording, to the music library as a new track and lays it on a new lane. An
   upload starts at bar 1. A recording starts where the playhead was when
-  recording began. Formats the library does not store, such as a browser
-  recording, are saved as WAV.
+  recording began. Until that lane is saved the dialog stays open and leaving
+  the page asks first; **Discard** drops the recording. Formats the library does
+  not store, such as a browser recording, are saved as WAV.
 - **Add lane › PortOS Synth** adds a live Synth lane whose compiled tracks
   expand into individual rows on the timeline (each with mute, solo, level,
   peak meter, waveform, and draggable `.during(...)` bar windows). Edit the

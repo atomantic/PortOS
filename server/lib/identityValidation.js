@@ -112,7 +112,8 @@ export const addMilestoneInputSchema = z.object({
 
 export const aiProviderInputSchema = z.object({
   providerId: z.string().min(1).optional(),
-  model: z.string().min(1).optional()
+  model: z.string().min(1).optional(),
+  effort: z.string().min(1).max(40).optional()
 });
 
 export const generatePhasesInputSchema = aiProviderInputSchema;

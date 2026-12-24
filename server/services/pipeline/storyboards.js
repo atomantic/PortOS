@@ -10,6 +10,7 @@ import { enqueueJob } from '../mediaJobQueue/index.js';
 import { updateStageWithLatest, assertStageUnlocked } from './issues.js';
 import { buildStoryboardsSceneOwner, buildStoryboardsShotOwner } from './owners.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { fitVideoParamsToModel } from '../../lib/video/fitVideoParams.js';
 import { VIDEO_PROMPT_MAX } from '../../lib/video/videoGenValidation.js';
 import { resolveStoryboardTarget } from '../../lib/storyboard/storyboardScenes.js';
 import { matchCharactersInText } from '../../lib/scenePrompt.js';
@@ -139,7 +140,8 @@ export async function enqueueStoryboardSceneVideo(issueId, sceneIndex, options =
       status: 400, code: 'VIDEO_PROMPT_TOO_LONG',
     });
   }
-  if (!getVideoModels().some((m) => m.id === modelId)) {
+  const model = getVideoModels().find((m) => m.id === modelId);
+  if (!model) {
     throw new ServerError(`Unknown video model "${modelId}"`, {
       status: 400, code: 'PIPELINE_UNKNOWN_VIDEO_MODEL',
     });
@@ -148,18 +150,18 @@ export async function enqueueStoryboardSceneVideo(issueId, sceneIndex, options =
 
   const { jobId } = await enqueueJob({
     kind: 'video',
-    params: {
+    params: fitVideoParamsToModel({
       pythonPath,
       prompt,
       negativePrompt,
       modelId,
       width,
       height,
-      mode: 't2v',
+      mode: 'text',
       disableAudio: true,
       tiling: 'auto',
       chunks: 1,
-    },
+    }, model),
     owner: buildStoryboardsSceneOwner({ issueId, sceneIndex: idx, sceneId: scene.id || null }),
   });
 

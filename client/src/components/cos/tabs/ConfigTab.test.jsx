@@ -118,6 +118,19 @@ describe('ConfigTab autosave', () => {
     ));
   });
 
+  it('saves a number once on Enter and keeps focus in the field', async () => {
+    api.updateCosConfig.mockResolvedValue({ ...config, maxTotalProcesses: 64 });
+    renderConfig();
+    const processCount = screen.getByRole('spinbutton', { name: 'Process count alert' });
+    act(() => processCount.focus());
+    fireEvent.change(processCount, { target: { value: '64' } });
+    fireEvent.keyDown(processCount, { key: 'Enter' });
+    expect(document.activeElement).toBe(processCount);
+    await act(async () => { fireEvent.keyDown(processCount, { key: 'Enter' }); });
+    expect(api.updateCosConfig).toHaveBeenCalledOnce();
+    expect(processCount).toHaveValue(64);
+  });
+
   it.each([
     ['Health check interval', 'healthCheckIntervalMs', '4.1', 246_000],
     ['App review cooldown', 'appReviewCooldownMs', '4.1', 246_000],

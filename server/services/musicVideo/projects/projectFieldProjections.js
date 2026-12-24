@@ -39,6 +39,21 @@ export const PROJECTIONS = {
       }))),
     }),
   },
+  // The names and files of each project's audio layers, for the shared music library's names.
+  audioLayerNames: {
+    sql: `jsonb_build_object('id', id, 'layers', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object('filename', layer->'filename', 'label', layer->'label', 'durationSec', layer->'durationSec',
+        'originalFilename', layer->'originalFilename', 'originalDurationSec', layer->'originalDurationSec') ORDER BY n)
+      FROM jsonb_array_elements(${jsonArray("data#>'{audioLayers}'")}) WITH ORDINALITY AS l(layer, n)
+    ), '[]'::jsonb))`,
+    pick: ({ id, audioLayers }) => ({
+      id,
+      layers: (Array.isArray(audioLayers) ? audioLayers : []).map(({ filename, label, durationSec, originalFilename, originalDurationSec }) => ({
+        filename: filename ?? null, label: label ?? null, durationSec: durationSec ?? null,
+        originalFilename: originalFilename ?? null, originalDurationSec: originalDurationSec ?? null,
+      })),
+    }),
+  },
   // Post history per platform: catalog publish history and the Publish stage.
   publishPosts: {
     sql: `jsonb_build_object('id', id, 'name', name, 'publishKit', jsonb_build_object('posts', data#>'{publishKit,posts}'))`,

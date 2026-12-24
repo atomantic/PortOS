@@ -4,6 +4,7 @@ import LlmRouteNote from './LlmRouteNote.jsx';
 import { Sparkles, Wand2, AlertTriangle, Plus, Trash2, RefreshCw } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
+import { pickedSelection } from '../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import { formatTimecode } from '../../lib/formatters.js';
 import MediumPlanSummary from './MediumPlanSummary.jsx';
@@ -200,8 +201,7 @@ export default function TreatmentPanel({ project, treatment: api, storyboardAppr
           <button type="button" disabled={!analyzed || api.compiling}
             onClick={() => api.compile({
               useAi: true,
-              ...(selection.providerId ? { providerId: selection.providerId } : {}),
-              ...(selection.model ? { model: selection.model } : {}),
+              ...pickedSelection(selection),
             })}
             className="port-studio-btn port-studio-btn-primary flex gap-1 min-h-[44px] pointer-fine:sm:min-h-0">
             <Sparkles size={13} /> {api.compiling ? 'Compiling…' : (arc ? 'Recompile with AI' : 'Compile with AI')}

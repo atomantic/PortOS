@@ -18,6 +18,7 @@ import { Loader2, Wand2, Play, Square, Disc3, Gamepad2 } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
+import { pickedSelection } from '../../lib/providers/providerModels';
 import useMounted from '../../hooks/useMounted';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import { buildChiptuneSchedule, createChiptunePlayer, scoreHasIntensityLayers } from '../../lib/chiptunePlayback.js';
@@ -186,8 +187,7 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
     setGenerating(true);
     const res = await generateTrackChiptune(track.id, {
       prompt: prompt.trim(),
-      ...(selection.providerId ? { providerId: selection.providerId } : {}),
-      ...(selection.model ? { model: selection.model } : {}),
+      ...pickedSelection(selection),
       ...(fresh ? { fresh: true } : {}),
     }, { silent: true }).catch((err) => { toast.error(err.message || 'Generation failed'); return null; });
     if (!mountedRef.current) return;

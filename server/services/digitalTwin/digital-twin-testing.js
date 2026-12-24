@@ -1,30 +1,14 @@
-import { readFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
-import { requireEnabledProvider } from './digitalTwinProvider.js';
 import { buildPrompt } from '../promptService.js';
-import { DIGITAL_TWIN_DIR, generateId, now, callProviderAI, parseScorerVerdict, resolveTestPersona, resolveTestConcurrency } from './digital-twin-helpers.js';
-import { loadMeta, mutateMeta, cache, CACHE_TTL_MS } from './digital-twin-meta.js';
+import { callProviderAI, parseScorerVerdict } from './digital-twin-helpers.js';
+import { cache } from './digital-twin-meta.js';
 import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
 import { editDocument } from './digital-twin-documents.js';
+import { createEvaluationSuiteRunner } from './digital-twin-suite-runner.js';
 
 const SUITE_FILENAME = 'BEHAVIORAL_TEST_SUITE.md';
 
-export async function parseTestSuite() {
-  const entry = cache.tests;
-  if (entry.data && (Date.now() - entry.timestamp) < CACHE_TTL_MS) {
-    return entry.data;
-  }
-
-  const testFile = join(DIGITAL_TWIN_DIR, SUITE_FILENAME);
-  if (!existsSync(testFile)) {
-    return [];
-  }
-
-  const content = await readFile(testFile, 'utf-8');
+function parseTestContent(content) {
   const tests = [];
-
   const testPattern = /### Test (\d+): (.+?)\n\n\*\*Prompt\*\*\s*\n([\s\S]*?)\n\n\*\*Expected Behavior\*\*\s*\n([\s\S]*?)\n\n\*\*Failure Signals\*\*\s*\n([\s\S]*?)(?=\n---|\n### Test|\n## |$)/g;
 
   let match;
@@ -38,11 +22,32 @@ export async function parseTestSuite() {
     });
   }
 
-  entry.data = tests;
-  entry.timestamp = Date.now();
-
   return tests;
 }
+
+const runner = createEvaluationSuiteRunner({
+  filename: SUITE_FILENAME,
+  cacheKey: 'tests',
+  historyKey: 'testHistory',
+  verdicts: { positive: 'passed', negative: 'failed' },
+  logPrefix: '🧬 Test run complete',
+  parseContent: parseTestContent,
+  // When a persona is selected the embodied context is flavored with that
+  // persona's instructions, so the suite measures how the twin behaves *as*
+  // that persona (P7 "per-persona testing"); with none it tests the base twin.
+  loadContext: async (personaId) => {
+    const { content } = await getDigitalTwinContextWithDocs({
+      includePrivacyContext: false,
+      ...(personaId ? { personaId } : {})
+    });
+    return content;
+  },
+  runItem: (test, { twinContext, provider, model }) => runSingleTest(test, twinContext, provider, model)
+});
+
+export const parseTestSuite = runner.parseSuite;
+export const runTests = runner.runSuite;
+export const getTestHistory = runner.getHistory;
 
 // A field line that looks like the suite's own structure would end the test early, so it gets a leading space.
 const fieldText = (value) => value.replace(/\r\n?/g, '\n').replace(/^(?=---|##|\*\*(?:Prompt|Expected Behavior|Failure Signals)\*\*)/gm, ' ');
@@ -72,61 +77,6 @@ export async function addTestsToSuite(tests) {
   });
   cache.tests = { data: null, timestamp: 0 };
   return (await parseTestSuite()).filter(test => testIds.includes(test.testId));
-}
-
-export async function runTests(providerId, model, testIds = null, personaId = null, options = {}) {
-  const tests = await parseTestSuite();
-  // When a persona is selected the embodied context is flavored with that
-  // persona's instructions, so the suite measures how the twin behaves *as*
-  // that persona (P7 "per-persona testing"); with none it tests the base twin.
-  const { content: soulContext } = await getDigitalTwinContextWithDocs({ includePrivacyContext: false, ...(personaId ? { personaId } : {}) });
-
-  const provider = await requireEnabledProvider(providerId);
-
-  const testsToRun = testIds
-    ? tests.filter(t => testIds.includes(t.testId))
-    : tests;
-
-  const concurrency = resolveTestConcurrency(provider, options?.concurrency);
-  const results = await mapWithConcurrency(
-    testsToRun,
-    concurrency,
-    (test) => runSingleTest(test, soulContext, provider, model)
-  );
-
-  let passed = 0, failed = 0, partial = 0;
-  for (const result of results) {
-    if (result.result === 'passed') passed++;
-    else if (result.result === 'failed') failed++;
-    else if (result.result === 'partial') partial++;
-  }
-
-  const meta = await loadMeta();
-
-  // Save to history (attributed to the persona it embodied, if any)
-  const historyEntry = {
-    runId: generateId(),
-    providerId,
-    model,
-    ...resolveTestPersona(meta.personas, personaId),
-    score: testsToRun.length > 0 ? (passed + partial * 0.5) / testsToRun.length : 0,
-    passed,
-    failed,
-    partial,
-    total: testsToRun.length,
-    timestamp: now()
-  };
-
-  await mutateMeta((latest) => {
-    latest.testHistory = [historyEntry, ...(latest.testHistory || [])].slice(0, 50); // Keep last 50 runs
-  });
-
-  console.log(`🧬 Test run complete: ${passed}/${testsToRun.length} passed`);
-
-  return {
-    ...historyEntry,
-    results
-  };
 }
 
 async function runSingleTest(test, soulContext, provider, model) {
@@ -184,9 +134,4 @@ async function scoreTestResponse(test, response, provider, model) {
 
   // Default fallback
   return { result: 'partial', reasoning: 'Unable to score - defaulting to partial' };
-}
-
-export async function getTestHistory(limit = 10) {
-  const meta = await loadMeta();
-  return meta.testHistory.slice(0, limit);
 }

@@ -15,6 +15,7 @@ import {
   normalizeSpeedProfileForModel,
   selectedContextFramesForModel,
 } from '../../lib/videoGenParams';
+import { fitVideoParamsToModel } from '../../../../server/lib/video/fitVideoParams.js';
 import { isDefaultVideoStreamingMode, videoStreamingModeFromRecord } from '../../lib/videoStreamingMode';
 
 // Safe-read a Codex job's stored reasoning effort. Mirrors codex.js's server-side
@@ -37,6 +38,7 @@ const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // honor it" — the draft is returned untouched until the catalog entry exists.
 // Used by one effect keyed on the model so a model switch and the initial
 // catalog load go through the same normalization:
+//   - numFrames / fps: the nearest length and rate a model with fixed ones renders;
 //   - contextFrames: clamp to the model's supported window;
 //   - i2vReferenceMode: a model that pins frame one offers only Anchor (#4874),
 //     so a stranded `inspire` would be invisible to the user and rejected on submit;
@@ -45,7 +47,12 @@ export function reconcileModelBoundParams(model, draft) {
   if (!model) return draft;
   const keepReferenceMode = isDefaultI2vReferenceMode(draft.i2vReferenceMode)
     || runtimeSupportsI2vReferenceMode(model.runtime, draft.i2vReferenceMode);
+  const rate = Number(draft.fps) || 24;
+  const fitted = fitVideoParamsToModel({ numFrames: Number(draft.numFrames) || 1, fps: rate }, model);
   return {
+    // A blank field stays the server's own default.
+    numFrames: draft.numFrames === '' ? '' : fitted.numFrames,
+    fps: fitted.fps === rate ? draft.fps : fitted.fps,
     contextFrames: selectedContextFramesForModel(model, draft.contextFrames),
     i2vReferenceMode: keepReferenceMode ? draft.i2vReferenceMode : DEFAULT_I2V_REFERENCE_MODE,
     textEncoderId: normalizeTextEncoderForModel(draft.textEncoderId, model),

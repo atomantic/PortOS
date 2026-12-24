@@ -438,6 +438,7 @@ export const musicVideoTreatmentCompileSchema = z.object({
   useAi: z.boolean().optional(),
   providerId: z.string().max(200).optional(),
   model: z.string().max(200).optional(),
+  effort: z.enum(EFFORT_LEVELS).optional(),
 }).strict();
 
 // #14241: the planned run to render as one timed request, named by its scenes in timeline order.

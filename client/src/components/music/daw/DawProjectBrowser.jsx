@@ -18,7 +18,7 @@ import FilePickerButton from '../../ui/FilePickerButton';
 import LoadFailedState from '../../ui/LoadFailedState';
 import TabPills, { TabPanel } from '../../ui/TabPills';
 import { focusGroup } from '../../../lib/a11yKeyboard';
-import { formatDurationSec, formatTimecode, timeAgo } from '../../../lib/formatters';
+import { formatDurationSec, formatTimecode, libraryAudioName, timeAgo } from '../../../lib/formatters';
 import {
   createDawSession, deleteDawSession, importDawBundle, openDawTrackProject,
 } from '../../../services/apiDaw.js';
@@ -214,8 +214,9 @@ function BrowserBody({
     onClose?.();
   });
 
-  const handleOpenAudioFile = (filename) => runAction(`file:${filename}`, async () => {
-    const created = await createDawSession({ title: filename.slice(0, 200), bpm: 120, source: { libraryFilename: filename } }, { silent: true });
+  const handleOpenAudioFile = (file) => runAction(`file:${file.filename}`, async () => {
+    const { filename } = file;
+    const created = await createDawSession({ title: libraryAudioName(file).slice(0, 200), bpm: 120, source: { libraryFilename: filename } }, { silent: true });
     onOpenSession(created.id, { focusPanel: 'arrangement' });
     onClose?.();
   });
@@ -271,7 +272,7 @@ function BrowserBody({
   )), [query]);
 
   const filteredFiles = useMemo(() => filesState.files.filter((file) => (
-    matchesQuery(file.label, file.filename, file.title, file.artist)
+    matchesQuery(libraryAudioName(file), file.label, file.filename, file.title, file.artist)
   )), [filesState.files, query]);
 
   // On the page the browser sits under the page title; in its dialog, under the dialog's.
@@ -534,7 +535,7 @@ function BrowserBody({
           ) : (
             <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
               {filteredFiles.map((file) => {
-                const name = file.label || file.title || file.filename;
+                const name = libraryAudioName(file);
                 return (
                 <li key={file.filename} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                   <span className="min-w-0 flex-1 truncate text-port-text" title={file.filename}>
@@ -555,7 +556,7 @@ function BrowserBody({
                         <Plus className="h-3 w-3" /> Add lane
                       </button>
                     )}
-                    <button type="button" className="port-studio-btn text-[11px]" aria-label={`Open project from ${name}`} disabled={!!busyKey} onClick={() => handleOpenAudioFile(file.filename)}>
+                    <button type="button" className="port-studio-btn text-[11px]" aria-label={`Open project from ${name}`} disabled={!!busyKey} onClick={() => handleOpenAudioFile(file)}>
                       Open project
                     </button>
                   </div>

@@ -4,7 +4,7 @@ import { useEditorAudio } from '../../../hooks/useEditorMonitor.js';
 import useMounted from '../../../hooks/useMounted.js';
 import { useSingleFlight } from '../../../hooks/useSingleFlight.js';
 import { lazyWithReload } from '../../../lib/lazyWithReload.js';
-import { formatTimecode } from '../../../lib/formatters.js';
+import { formatDurationSec, formatTimecode, libraryAudioName } from '../../../lib/formatters.js';
 import { takeLengthNote } from '../../../lib/filmScript.js';
 import { trackAudioUrl } from '../../../services/apiTracks.js';
 import FilePickerButton from '../../ui/FilePickerButton';
@@ -129,10 +129,12 @@ export default function FilmAudioSources({ target, track = null, workId, title =
         <select aria-label={`Library audio for ${target.label}`} className={`${field} w-full`} value="" onFocus={loadLibrary} onPointerDown={loadLibrary}
           onChange={(event) => {
             const item = library?.find((entry) => entry.filename === event.target.value);
-            if (item) offer({ filename: item.filename, label: item.title || item.label || item.filename, origin: 'library', ...(item.durationSec ? { durationSec: item.durationSec } : {}) });
+            if (item) offer({ filename: item.filename, label: libraryAudioName(item), origin: 'library', ...(item.durationSec ? { durationSec: item.durationSec } : {}) });
           }}>
           <option value="">{library ? 'Choose audio…' : 'Audio library…'}</option>
-          {library?.map((item) => <option key={item.filename} value={item.filename}>{item.title || item.label}</option>)}
+          {library?.map((item) => <option key={item.filename} value={item.filename}>
+              {libraryAudioName(item)}{item.durationSec > 0 ? ` · ${formatDurationSec(item.durationSec)}` : ''}
+            </option>)}
         </select>
       )}
       {source === 'voice' && <FilmVoiceRead key={shot?.sceneId} workId={workId} shot={shot} voices={soundtrack.voices} busy={busy} run={run} />}

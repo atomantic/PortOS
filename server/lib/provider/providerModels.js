@@ -12,7 +12,6 @@ import { CODEX_CLI_ID, CODEX_CONFIGURED_DEFAULT, CODEX_TUI_ID, isCodexCommand } 
 import { commandBasename } from '../aiToolkit/internal/commandBasename.js';
 import { CURSOR_TUI_ID, isCursorCommand } from '../aiToolkit/internal/cursor.js';
 import { isPiCommand } from '../aiToolkit/internal/pi.js';
-import { extractBakedModel } from '../aiToolkit/internal/bakedModel.js';
 import {
   CLAUDE_EFFORT_LEVELS,
   CODEX_EFFORT_LEVELS,
@@ -957,6 +956,3 @@ export function applyLeanClaudeArgs(provider, args, command = provider?.command)
   if (!isOllamaClaudeProvider(provider, command)) return args;
   return [...args, ...LEAN_CLAUDE_ARGS.filter(flag => !args.includes(flag))];
 }
-
-/** Extract the pinned model id from provider.args when a model flag is baked in. */
-export { extractBakedModel };

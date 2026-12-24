@@ -301,15 +301,15 @@ it('organizes with the global default model only after submission, and omits pro
   let finish;
   organizeGoals.mockReturnValue(new Promise(resolve => { finish = resolve; }));
   const { unmount } = await renderTree({ flat: DATA.flat.slice(0, 2) }, undefined, {
-    browserPick: { providerId: 'provider-2', providerName: 'Other Provider', model: 'other-alternate', effort: '' },
+    browserPick: { providerId: 'provider-2', providerName: 'Other Provider', model: 'other-alternate', effort: 'high' },
     activeProvider: { id: 'provider-2', name: 'Other Provider' },
   });
-  expect(await screen.findByRole('button', { name: /Default model: Other Provider · other-alternate/ })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /Default model: Other Provider · other-alternate · high/ })).toBeInTheDocument();
   expect(organizeGoals).not.toHaveBeenCalled();
 
   await user.click(screen.getByRole('button', { name: 'Organize' }));
   expect(organizeGoals).toHaveBeenCalledWith(
-    { providerId: 'provider-2', model: 'other-alternate' }, { silent: true },
+    { providerId: 'provider-2', model: 'other-alternate', effort: 'high' }, { silent: true },
   );
   expect(screen.getByRole('button', { name: 'Analyzing...' })).toBeDisabled();
   await act(async () => { finish({ apexGoal: { existingId: null, suggestedTitle: 'Example apex' }, organization: [], suggestedSubApex: [] }); });

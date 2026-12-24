@@ -1065,9 +1065,9 @@ describe('CmdKSearch bundled navigation and shell', () => {
     const [collapsed, setCollapsed] = useState(false);
     return (
       <ThemeProvider>
-        <SidebarContext.Provider value={{ collapsed, setCollapsed, desktop }}>
+        <SidebarContext value={{ collapsed, setCollapsed, desktop }}>
           {children}
-        </SidebarContext.Provider>
+        </SidebarContext>
       </ThemeProvider>
     );
   }

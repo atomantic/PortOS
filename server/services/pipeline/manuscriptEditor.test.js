@@ -118,11 +118,12 @@ describe('manuscriptFix', () => {
     const seeded = await review.seedReviewFromFindings(s.id, [finding()]);
     const id = seeded.comments[0].id;
 
-    stageRunnerSpy = vi.fn(async (template) => {
+    stageRunnerSpy = vi.fn(async (template, _ctx, options) => {
       expect(template).toBe('pipeline-manuscript-fix');
+      expect(options.effortOverride).toBe('high');
       return { content: { find: 'She left.', replace: 'She left, but paused at the door.' }, runId: 'rf' };
     });
-    const ok = await fixer.generateManuscriptFix(s.id, { commentId: id });
+    const ok = await fixer.generateManuscriptFix(s.id, { commentId: id, effortOverride: 'high' });
     expect(ok.fix).toMatchObject({ find: 'She left.' });
     expect(ok.fix.fuzzy).toBeUndefined();
     expect(ok.comment.fix.replace).toContain('paused');

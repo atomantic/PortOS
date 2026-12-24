@@ -214,9 +214,10 @@ const COMPLETION_ARGS = new Set([
  *   (any other request is refused rather than left running past an abort it never watched).
  *   Aborting stops the in-flight request and finalizes the run as a cancel, as Stop on the Runs page
  *   does; already aborted on entry means no run is created.
- * @param {{ temperature?: number, maxTokens?: number, recover?: (failure: object) => Promise<string|null> }}
+ * @param {{ temperature?: number, maxTokens?: number, effort?: string, recover?: (failure: object) => Promise<string|null> }}
  *   [args.completion] — ask for a BOUNDED completion instead of a streamed run: one non-streaming
- *   `/chat/completions` request whose body is exactly `{ model, messages, temperature, max_tokens }`
+ *   `/chat/completions` request whose body is exactly `{ model, messages, temperature, max_tokens }`,
+ *   and the thinking level when `effort` names one the model takes
  *   (native Ollama `/api/chat` with `options.num_ctx` for an Ollama provider that sets `numCtx`)
  *   with the caller's own sampling, `timeout` as a wall-clock deadline, and the provider's reported
  *   token counts recorded as measured usage. API providers only. It is a pinned, routing-free run

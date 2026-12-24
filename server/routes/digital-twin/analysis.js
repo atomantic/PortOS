@@ -162,8 +162,8 @@ router.get('/gaps', asyncHandler(async (req, res) => {
  * Analyze a pasted personality assessment and update twin profile
  */
 router.post('/interview/analyze', asyncHandler(async (req, res) => {
-  const { content, providerId, model } = validateRequest(analyzeAssessmentInputSchema, req.body);
-  const result = await digitalTwinService.analyzeAssessment(content, providerId, model);
+  const { content, ...selection } = validateRequest(analyzeAssessmentInputSchema, req.body);
+  const result = await digitalTwinService.analyzeAssessment(content, selection);
 
   if (result.error) {
     throw new ServerError(result.error, {

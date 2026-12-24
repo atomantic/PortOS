@@ -97,8 +97,10 @@ export function loadYaml(input) {
 
 /**
  * Parse a YAML document like `loadYaml` and return a `WeakMap` of 1-based source
- * line metadata for every parsed mapping and sequence (including per-line maps
- * for block, quoted, and plain string scalars).
+ * line metadata for every parsed mapping and sequence. For block, quoted, and
+ * plain string scalars, `lineMap[i]` records the 1-based starting physical line
+ * of decoded logical line `i` (a folded logical line spanning multiple physical
+ * lines maps to its starting physical line).
  * @param {string} input
  * @returns {{ value: unknown, locations: WeakMap<object, object> }}
  */

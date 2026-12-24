@@ -289,6 +289,53 @@ describe('TestTab selection state is exposed to assistive tech (#22888)', () => 
   });
 });
 
+describe('TestTab model choice (#26375)', () => {
+  const chips = async (name) => within(await screen.findByRole('group', { name })).getAllByRole('button').map((chip) => chip.textContent);
+
+  it('offers no embedding model and no placeholder name, and "provider default" where nothing else is left', async () => {
+    getProviders.mockResolvedValue({ providers: [
+      { id: 'p1', name: 'Mixed', type: 'api', enabled: true, models: ['alpha', 'nomic-embed-text:latest', 'antigravity-configured-default'], defaultModel: 'alpha' },
+      { id: 'p2', name: 'Placeholder', type: 'cli', enabled: true, models: ['kimi-configured-default'], defaultModel: 'kimi-configured-default' },
+      { id: 'p3', name: 'Empty', type: 'cli', enabled: true, models: [], defaultModel: null },
+      { id: 'p4', name: 'Fixed', type: 'cli', enabled: true, models: ['a', 'b'], defaultModel: 'a', args: ['--model', 'b'] },
+    ] });
+    render(<TestTab onRefresh={vi.fn()} />);
+    expect(await chips('Mixed')).toEqual(['alpha']);
+    expect(await chips('Placeholder')).toEqual(['provider default']);
+    expect(await chips('Empty')).toEqual(['provider default']);
+    expect(await chips('Fixed')).toEqual(['provider default']);
+  });
+
+  it('shows the model that answered a "provider default" run, also as it arrives', async () => {
+    const user = userEvent.setup();
+    getProviders.mockResolvedValue({ providers: [
+      { id: 'p1', name: 'P1', type: 'api', enabled: true, models: ['alpha'], defaultModel: 'alpha' },
+      { id: 'p2', name: 'P2', type: 'cli', enabled: true, models: [], defaultModel: null },
+    ] });
+    render(<TestTab onRefresh={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: 'provider default' }));
+    await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
+    await waitFor(() => expect(runDigitalTwinMultiTests).toHaveBeenCalled());
+    expect(runDigitalTwinMultiTests.mock.calls[0][0]).toEqual([{ providerId: 'p1', model: 'alpha' }, { providerId: 'p2', model: null }]);
+    // JSON leaves the unnamed model out of the frame.
+    act(() => bus.emit(PROGRESS, { requestId: runDigitalTwinMultiTests.mock.calls[0][3], providerId: 'p2', result: passed('answering-model') }));
+    expect(within(await screen.findByRole('table')).getByRole('columnheader', { name: 'answering-model' })).toBeInTheDocument();
+  });
+
+  it('stops at ten models and says why', async () => {
+    const user = userEvent.setup();
+    getProviders.mockResolvedValue({ providers: [{ id: 'p1', name: 'P1', type: 'api', enabled: true, models: Array.from({ length: 11 }, (_, i) => `m${i}`) }] });
+    render(<TestTab onRefresh={vi.fn()} />);
+    await screen.findByRole('group', { name: 'P1' });
+    for (let i = 0; i < 10; i++) await user.click(screen.getByRole('button', { name: `m${i}` }));
+    expect(screen.getByRole('status')).toHaveTextContent('Up to 10 models per run');
+    expect(screen.getByRole('button', { name: 'm10' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'm0' }));
+    expect(screen.getByRole('button', { name: 'm10' })).toBeEnabled();
+  });
+});
+
 describe('TestTab run selection guards (#23986)', () => {
   it('disables Run Selected Tests when no tests are selected and never dispatches an unscoped run', async () => {
     const user = userEvent.setup();

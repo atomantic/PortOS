@@ -8,10 +8,16 @@ vi.mock('../../services/apiPipeline.js', () => ({
   cancelReaderPanel: vi.fn(),
   readerPanelSseUrl: (id) => `/sse/${id}`,
 }));
-vi.mock('../ui/Toast');
+vi.mock('../ui/Toast', () => ({ default: { error: vi.fn() } }));
 vi.mock('../../hooks/usePipelineProgress', () => ({ usePipelineProgress: vi.fn() }));
 
-import { getReaderPanel, getReaderPanelStatus } from '../../services/apiPipeline.js';
+import {
+  getReaderPanel,
+  getReaderPanelStatus,
+  runReaderPanel,
+  cancelReaderPanel,
+} from '../../services/apiPipeline.js';
+import toast from '../ui/Toast';
 import { usePipelineProgress } from '../../hooks/usePipelineProgress';
 import { useReaderPanel } from './useReaderPanel';
 
@@ -23,57 +29,48 @@ beforeEach(() => {
   sse = { latest: null, closed: false };
   usePipelineProgress.mockImplementation(() => sse);
   getReaderPanelStatus.mockResolvedValue({ active: false });
+  runReaderPanel.mockResolvedValue({ started: true });
+  cancelReaderPanel.mockResolvedValue({ canceled: true });
 });
 
-describe('useReaderPanel load failures', () => {
-  it('reports a rejected read as loadError rather than an empty panel', async () => {
-    getReaderPanel.mockRejectedValue(new Error('boom'));
-    const { result } = renderHook(() => useReaderPanel('s1'));
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.loadError.message).toBe('boom');
-    expect(result.current.panel).toBeNull();
-  });
-
-  it('treats a successful empty read as no error', async () => {
-    getReaderPanel.mockResolvedValue(null);
-    const { result } = renderHook(() => useReaderPanel('s1'));
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.loadError).toBeNull();
-    expect(result.current.panel).toBeNull();
-  });
-
-  it('keeps the panel on screen when the reload after the stream closes fails', async () => {
+describe('useReaderPanel wrapper contract', () => {
+  it('maps snapshot and loadError and returns null progressText when idle', async () => {
     getReaderPanel.mockResolvedValueOnce(panel);
+    const { result } = renderHook(() => useReaderPanel('s1'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.panel).toBe(panel);
+    expect(result.current.loadError).toBeNull();
+    expect(result.current.progressText).toBeNull();
+  });
+
+  it('formats progressText from SSE frames while running', async () => {
+    getReaderPanel.mockResolvedValue(panel);
     getReaderPanelStatus.mockResolvedValue({ active: true });
     const { result, rerender } = renderHook(() => useReaderPanel('s1'));
     await waitFor(() => expect(result.current.running).toBe(true));
+    expect(result.current.progressText).toBe('Convening panel…');
 
-    getReaderPanel.mockRejectedValueOnce(new Error('offline'));
-    sse = { latest: null, closed: true };
+    sse = { latest: { label: 'Reading as Critic', done: 2, total: 4 }, closed: false };
     rerender();
-    await waitFor(() => expect(result.current.running).toBe(false));
-    await waitFor(() => expect(result.current.loadError).not.toBeNull());
-    expect(result.current.panel).toBe(panel);
-
-    getReaderPanel.mockResolvedValueOnce(panel);
-    await act(() => result.current.reload());
-    expect(result.current.loadError).toBeNull();
+    expect(result.current.progressText).toBe('Reading as Critic… (2/4)');
   });
-});
 
-describe('useReaderPanel series switch', () => {
-  it('never subscribes the next series to the previous series run', async () => {
+  it('delegates convene with empty payload and fallback error message, and cancel to cancelReaderPanel', async () => {
     getReaderPanel.mockResolvedValue(panel);
-    getReaderPanelStatus.mockResolvedValueOnce({ active: true }).mockResolvedValue({ active: false });
-    const { result, rerender } = renderHook(({ id }) => useReaderPanel(id), { initialProps: { id: 's1' } });
-    await waitFor(() => expect(result.current.running).toBe(true));
-    usePipelineProgress.mockClear();
-
-    rerender({ id: 's2' });
-    expect(result.current.running).toBe(false);
-    const forS2 = usePipelineProgress.mock.calls.filter(([, ids]) => ids[0] === 's2');
-    expect(forS2.length).toBeGreaterThan(0);
-    expect(forS2.every(([, , opts]) => opts.enabled === false)).toBe(true);
+    runReaderPanel.mockRejectedValueOnce(new Error('')).mockResolvedValueOnce({ started: true });
+    const { result } = renderHook(() => useReaderPanel('s1'));
     await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => { result.current.convene(); });
+    await waitFor(() => expect(result.current.starting).toBe(false));
+    expect(runReaderPanel).toHaveBeenCalledWith('s1', {}, { silent: true });
+    expect(toast.error).toHaveBeenCalledWith('Failed to convene panel');
+
+    await act(async () => { result.current.convene(); });
+    await waitFor(() => expect(result.current.running).toBe(true));
+
+    await act(async () => { result.current.cancel(); });
+    expect(cancelReaderPanel).toHaveBeenCalledWith('s1');
+    expect(result.current.running).toBe(false);
   });
 });

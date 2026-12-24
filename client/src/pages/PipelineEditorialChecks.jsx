@@ -28,6 +28,7 @@ import { groupChecksByScope, groupFindingsByCheck, normCategory, canonEntitiesFr
 import useListResource from '../hooks/useListResource';
 import { usePipelineProgress } from '../hooks/usePipelineProgress';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
+import { pickedSelection } from '../lib/providers/providerModels';
 import {
   listPipelineSeries,
   updatePipelineSeries,
@@ -110,8 +111,6 @@ export default function PipelineEditorialChecks() {
 
   const defaultModel = useDefaultModel();
   const selection = defaultModelSelection(defaultModel);
-  const selectedProviderId = selection.providerId;
-  const selectedModel = selection.model;
 
   const checksById = useMemo(
     () => Object.fromEntries(checks.map((c) => [c.id, c])),
@@ -549,15 +548,14 @@ export default function PipelineEditorialChecks() {
   // the preview result (or throws, so the form's own error UI fires). Gated on a
   // selected series by the form via `canPreview`. `{ silent: true }` — the form
   // renders the error inline rather than toasting. Forwards the same AI-pass
-  // provider/model override a real run uses (empty = default), so the preview's
+  // provider/model/effort override a real run uses (empty = default), so the preview's
   // context sizing + model behavior match the run the user would commit to.
   const handlePreviewCustom = useCallback(
     (values) => previewEditorialCustomCheck(seriesId, {
       ...values,
-      ...(selectedProviderId ? { providerId: selectedProviderId } : {}),
-      ...(selectedModel ? { model: selectedModel } : {}),
+      ...pickedSelection(selection),
     }, { silent: true }),
-    [seriesId, selectedProviderId, selectedModel],
+    [seriesId, selection.providerId, selection.model, selection.effort],
   );
 
   const handleDeleteCustom = useCallback((checkId) => {
@@ -590,11 +588,8 @@ export default function PipelineEditorialChecks() {
       ids = enabledIds;
     }
     setRunStarting(true);
-    const runOpts = {};
-    if (ids) runOpts.checkIds = ids;
     // Empty selections fall through to the active/stage provider server-side.
-    if (selectedProviderId) runOpts.providerId = selectedProviderId;
-    if (selectedModel) runOpts.model = selectedModel;
+    const runOpts = { ...(ids ? { checkIds: ids } : {}), ...pickedSelection(selection) };
     startEditorialChecksRun(seriesId, runOpts, { silent: true })
       .then((res) => {
         if (res?.alreadyRunning) toast('A run is already in progress for this series');

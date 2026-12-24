@@ -45,6 +45,7 @@ import useProjectSummarySync from '../components/musicVideo/useProjectSummarySyn
 import { resolveStageParam, compareMusicVideoProjectsNewestFirst } from '../lib/musicVideoStages.js';
 import { matchesMusicVideoLibraryFilter } from '../../../server/lib/musicVideo/musicVideoSummary.js';
 import useRecordTitle from '../hooks/useRecordTitle.js';
+import FilePickerButton from '../components/ui/FilePickerButton';
 
 const BUNDLE_SUPPORT_NOTE = 'Preview, not a full backup. Bundles support footage, code, and document compositions. Blender films, Eidoverse scenes and code shots are not supported; rebuildable outputs are left out. Phone clips keep the place where they were filmed, unless you leave it out when you export.';
 const loadProjectWorkspace = () => import('../components/musicVideo/ProjectWorkspace.jsx');
@@ -575,16 +576,15 @@ export default function MusicVideo() {
         actions={(
           <>
             {selectedId ? null
-              : <label className="port-studio-btn" title={BUNDLE_SUPPORT_NOTE}>{bundleImporting ? 'Importing…' : 'Import project bundle'}
-                <input className="sr-only" type="file" accept=".zip,application/zip" disabled={bundleImporting} onChange={async event => {
-                  const file = event.target.files?.[0]; event.target.value = '';
+              : <FilePickerButton className="port-studio-btn" title={BUNDLE_SUPPORT_NOTE} accept=".zip,application/zip" disabled={bundleImporting} onChange={async event => {
+                  const file = event.target.files?.[0];
                   if (!file || bundleImporting) return;
                   setBundleImporting(true);
                   setBundleImportError(null);
                   try { const result = await importMusicVideoBundle(file, { silent: true }); navigate(`/music-video/${encodeURIComponent(result.project.id)}`); }
                   catch (error) { setBundleImportError(error?.message || 'Could not import Music Video bundle'); }
                   finally { setBundleImporting(false); }
-                }} /></label>}
+                }}>{bundleImporting ? 'Importing…' : 'Import project bundle'}</FilePickerButton>}
             {projectPicker}
             <button
               type="button"

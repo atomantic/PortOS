@@ -283,6 +283,7 @@ export async function analyzeManuscriptCompleteness(seriesId, options = {}) {
     providerDefault: options.providerDefault,
     modelOverride: options.modelOverride,
     modelDefault: options.modelDefault,
+    effortOverride: options.effortOverride,
     effortDefault: options.effortDefault,
     returnsJson: true,
     source: 'pipeline-manuscript-completeness',

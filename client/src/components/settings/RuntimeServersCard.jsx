@@ -8,6 +8,8 @@ import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
 import { formatContextTokens, formatCount } from '../../lib/formatters';
 import { SPLASH_CACHE_DISK_GIB_OPTIONS, SPLASH_CONTEXT, SPLASH_CONTEXT_WINDOWS, SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../../../../server/lib/splashRuntime.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
+import useSingleFlight from '../../hooks/useSingleFlight.js';
+import { commitOnEnter } from '../../lib/a11yKeyboard.js';
 
 /**
  * One control surface for every local LLM server PortOS can run.
@@ -146,6 +148,7 @@ function fleetHostRow({ status, onStop }) {
 function IdleWindowField({ id, value, onSave, busy, note }) {
   const minutes = value ?? 0;
   const { draft, setDraft, save } = useBaselineDraft({ minutes });
+  const saveOnce = useSingleFlight(save, (_send, value) => value);
 
   const commit = () => {
     const next = Number(draft.minutes);
@@ -153,7 +156,7 @@ function IdleWindowField({ id, value, onSave, busy, note }) {
     const clamped = { minutes: Math.min(1440, Math.floor(next)) };
     setDraft(clamped);
     // Holds the entry during the save, then shows whatever the server kept.
-    if (clamped.minutes !== minutes) save(async () => { await onSave(clamped.minutes); return clamped; });
+    if (clamped.minutes !== minutes) saveOnce(async () => { await onSave(clamped.minutes); return clamped; }, clamped.minutes);
   };
 
   const fieldId = `idle-window-${id}`;
@@ -171,7 +174,7 @@ function IdleWindowField({ id, value, onSave, busy, note }) {
         disabled={busy}
         onChange={(e) => setDraft({ minutes: e.target.value })}
         onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        onKeyDown={commitOnEnter}
         className="w-16 px-1.5 py-1 text-xs bg-port-bg border border-port-border rounded text-white disabled:opacity-50"
         title={note}
       />

@@ -184,7 +184,7 @@ describe('undo of timeline edits (#26090)', () => {
   const undoButton = () => screen.getByRole('button', { name: /^Undo/ });
   const pressUndo = () => fireEvent.click(undoButton());
   const setField = (name, value) => {
-    const field = screen.getByLabelText(name);
+    const field = screen.getByRole('spinbutton', { name });
     fireEvent.change(field, { target: { value: String(value) } });
     fireEvent.blur(field);
   };
@@ -271,7 +271,7 @@ describe('undo of timeline edits (#26090)', () => {
     await renderEditor();
     select(CLIP);
     setField('Out (s)', 3);
-    const out = screen.getByLabelText('Out (s)');
+    const out = screen.getByRole('spinbutton', { name: 'Out (s)' });
     expect(fireEvent.keyDown(out, { key: 'z', metaKey: true })).toBe(true);
     expect(out).toHaveValue(3);
     // The playhead slider has the focus after a scrub.
@@ -312,7 +312,7 @@ describe('undo of timeline edits (#26090)', () => {
     await announce({ id: 'p1', updatedAt: 'u3' });
     expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
-    expect(screen.getByLabelText('Out (s)')).toHaveValue(3);
+    expect(screen.getByRole('spinbutton', { name: 'Out (s)' })).toHaveValue(3);
     expect(api.updateTimelineProject).toHaveBeenCalledOnce();
   });
 
@@ -423,7 +423,7 @@ describe('Enter in a field', () => {
     await renderEditor();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /^A dramatic sunrise/ }));
-    const out = screen.getByLabelText('Out (s)');
+    const out = screen.getByRole('spinbutton', { name: 'Out (s)' });
     await user.clear(out);
     await user.type(out, '3{Enter}');
     expect(screen.getByRole('button', { name: 'Undo trim of A dramatic sunrise' })).toBeInTheDocument();
@@ -455,7 +455,7 @@ describe('the length of an added song', () => {
   const addSong = async (name) => {
     fireEvent.click(await screen.findByRole('tab', { name: /Audio/ }));
     fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[name === 'Song' ? 0 : 1]);
-    return screen.getByLabelText('Duration (s)').value;
+    return screen.getByRole('spinbutton', { name: 'Duration (s)' }).value;
   };
 
   it('is the song, cut to what is left of the timeline, and 10 s when it is unknown', async () => {
@@ -473,6 +473,82 @@ describe('the length of an added song', () => {
     await renderEditor();
     expect(await addSong('Song')).toBe('180.00');
     expect(await addSong('Mix')).toBe('600.00');
+  });
+});
+
+describe('where an added entry starts (playhead at the end of the cut)', () => {
+  const seekTo = (seconds) => fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: String(seconds) } });
+  const addSong = async (name) => {
+    fireEvent.click(await screen.findByRole('tab', { name: /Audio/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[name === 'Song' ? 0 : 1]);
+  };
+  const addOverlay = async () => {
+    fireEvent.click(await screen.findByRole('tab', { name: /Stills/ }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Overlay' }))[0]);
+  };
+  const savedEntries = async () => {
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+    return api.updateTimelineProject.mock.lastCall[1];
+  };
+  const cutOf = (seconds) => project({ segments: [{ ...stillSegment, durationSec: seconds }] });
+
+  beforeEach(() => {
+    api.music = { tracks: [{ filename: 'song.mp3', label: 'Song', durationSec: 180 }] };
+  });
+
+  it('a 3:00 song added after the cut has played to its end starts at 0 and fills the cut', async () => {
+    api.project = cutOf(148.63);
+    await renderEditor();
+    seekTo(148.63);
+    await addSong('Song');
+    expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(0);
+    expect(screen.getByRole('spinbutton', { name: 'Duration (s)' })).toHaveValue(148.63);
+  });
+
+  it('a playhead exactly 0.1 s before the end, or closer, still counts as the end', async () => {
+    api.project = cutOf(148.63);
+    await renderEditor();
+    seekTo(148.53);
+    await addSong('Song');
+    expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(0);
+  });
+
+  it('just before the end, the song starts at the playhead', async () => {
+    api.project = cutOf(148.63);
+    await renderEditor();
+    seekTo(148.52);
+    await addSong('Song');
+    expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(148.52);
+  });
+
+  it('an overlay added after the cut has played to its end starts at 0 and shows for 3 s', async () => {
+    api.project = cutOf(3);
+    await renderEditor();
+    seekTo(3);
+    await addOverlay();
+    const { overlays } = await savedEntries();
+    expect(overlays).toHaveLength(1);
+    expect(overlays[0]).toMatchObject({ startSec: 0, durationSec: 3 });
+  });
+
+  it('with the playhead elsewhere, a song and an overlay start at the playhead', async () => {
+    api.project = cutOf(148.63);
+    await renderEditor();
+    seekTo(120);
+    await addSong('Song');
+    expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(120);
+    expect(screen.getByRole('spinbutton', { name: 'Duration (s)' })).toHaveValue(28.63);
+
+    await addOverlay();
+    const { overlays } = await savedEntries();
+    expect(overlays[0]).toMatchObject({ startSec: 120, durationSec: 3 });
+  });
+
+  it('a song in an empty cut starts at 0', async () => {
+    await renderEditor();
+    await addSong('Song');
+    expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(0);
+    expect(screen.getByRole('spinbutton', { name: 'Duration (s)' })).toHaveValue(180);
   });
 });
 
@@ -496,6 +572,17 @@ describe('audio track names', () => {
     const { tracks } = api.updateTimelineProject.mock.lastCall[1].audio;
     expect(tracks.map((entry) => entry.label)).toEqual(['Dialogue', undefined, undefined, 'Slow tide']);
   });
+
+  it('shows when an unnamed file arrived, not its generated name, and saves neither as its label', async () => {
+    api.music = { tracks: [{ filename: 'music-0.mp3', label: 'music-0', updatedAt: '2026-01-02T03:04:00.000Z' }] };
+    api.project = project({ segments: [stillSegment] });
+    await renderEditor();
+    fireEvent.click(await screen.findByRole('tab', { name: /Audio/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('button', { name: /^Audio from / })).toHaveAttribute('title', 'music-0.mp3');
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+    expect(api.updateTimelineProject.mock.lastCall[1].audio.tracks[0].label).toBeUndefined();
+  });
 });
 
 describe('a clip too short for controls on it', () => {
@@ -512,7 +599,7 @@ describe('a clip too short for controls on it', () => {
     position('Clip 2 of 3');
     fireEvent.click(screen.getByRole('button', { name: 'Next clip' }));
     position('Clip 3 of 3');
-    expect(screen.getByLabelText('Hold (s)')).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Hold (s)' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Previous clip' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove from timeline' }));
     await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
@@ -840,14 +927,14 @@ describe('header layout — mobile overflow regression (#5425)', () => {
     await renderEditor();
     // The header must be able to reflow the right-side buttons at narrow widths
     // without allowing the project-name input to preserve its min-content width.
-    const titleInput = screen.getByRole('textbox', { name: 'Project name' });
-    const titleRow = titleInput.parentElement;
+    const titleField = screen.getByRole('group', { name: 'Project name' });
+    const titleRow = titleField.parentElement;
     const headerDiv = titleRow?.parentElement;
     expect(headerDiv).toHaveClass('flex', 'flex-wrap');
     expect(headerDiv).toContainElement(screen.getByRole('button', { name: 'Hide library' }));
     expect(headerDiv).toContainElement(screen.getByRole('button', { name: 'Render' }));
     expect(titleRow).toHaveClass('flex-1', 'min-w-[120px]');
-    expect(titleInput).toHaveClass('flex-1', 'min-w-0');
+    expect(titleField).toHaveClass('flex-1', 'min-w-0');
   });
 
   it('summary span is hidden on small screens (carries hidden sm:inline)', async () => {

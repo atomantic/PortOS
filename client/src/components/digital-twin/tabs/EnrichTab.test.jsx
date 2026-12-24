@@ -222,14 +222,29 @@ describe('EnrichTab writing style save', () => {
     analyzeWritingSamples.mockResolvedValue({ suggestedContent: '# Style', analysis: {} });
   });
 
-  const openAndSave = async (onRefresh) => {
+  const openAndAnalyze = async (onRefresh) => {
     render(<MemoryRouter><EnrichTab onRefresh={onRefresh} /></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: /Analyze Your Writing/i }));
     fireEvent.change(await screen.findByLabelText('Writing sample 1'), { target: { value: 'x'.repeat(60) } });
     await waitFor(() => expect(screen.getByTestId('picker')).toHaveTextContent('example'));
     fireEvent.click(screen.getByRole('button', { name: /Analyze Writing/ }));
+  };
+  const openAndSave = async (onRefresh) => {
+    await openAndAnalyze(onRefresh);
     fireEvent.click(await screen.findByRole('button', { name: /Save to Soul/ }));
   };
+
+  it('shows no success for a reply that could not be read, and runs again', async () => {
+    analyzeWritingSamples.mockResolvedValueOnce({ error: 'The reply could not be read' });
+    await openAndAnalyze();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The reply could not be read');
+    expect(screen.queryByText('Analysis Results')).toBeNull();
+    expect(toast.success).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
+    expect(await screen.findByText('Analysis Results')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 
   it('reports the create error when it fails and no document exists', async () => {
     createDigitalTwinDocument.mockRejectedValue(new Error('disk full'));

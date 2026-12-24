@@ -27,11 +27,11 @@ describe('PreviewDock video shot steps', () => {
     const video = screen.getByLabelText('Draft excerpt preview');
     Object.defineProperty(video, 'readyState', { value: 4, configurable: true });
     video.pause = vi.fn();
-    expect(screen.getByLabelText('Frame').value).toBe('480');
+    expect(screen.getByRole('spinbutton', { name: 'Frame' }).value).toBe('480');
     fireEvent.click(screen.getByRole('button', { name: 'Forward 1 frame' }));
     expect(video.pause).toHaveBeenCalled();
     expect(video.currentTime).toBeCloseTo(1.5 / 24);
-    expect(screen.getByLabelText('Frame').value).toBe('481');
+    expect(screen.getByRole('spinbutton', { name: 'Frame' }).value).toBe('481');
   });
 
   it('pauses the video and opens the shot on screen from Edit shot', () => {
@@ -75,10 +75,10 @@ describe('PreviewDock final render song clock', () => {
     expect(video.currentTime).toBeCloseTo(lead + 4, 5);
     expect(clockRef.current()).toMatchObject({ t: expect.closeTo(4, 5), start: 0, end: 8, unknownSongOffset: false });
     expect(screen.getByText('Shot 2 / 3')).toBeInTheDocument();
-    expect(screen.getByLabelText('Frame')).toHaveValue(120);
+    expect(screen.getByRole('spinbutton', { name: 'Frame' })).toHaveValue(120);
     fireEvent.click(screen.getByRole('button', { name: 'Forward 1 frame' }));
     expect(video.currentTime).toBeCloseTo(lead + 121.5 / 30, 5);
-    expect(screen.getByLabelText('Frame')).toHaveValue(121);
+    expect(screen.getByRole('spinbutton', { name: 'Frame' })).toHaveValue(121);
   });
 
   it('retains native playback for a legacy file with no song clock', () => {

@@ -1,8 +1,9 @@
 import { Suspense } from 'react';
+import { formatDateTime } from '../../../lib/formatters';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
 import {
   bounceDawSession, createDawSession, deleteDawSession, getDawSession, importDawBundle, importDawTrack,
@@ -116,7 +117,12 @@ export default song({ bpm: 120, bars: 4 }, { kick, bass, lead });`;
 
 function LocationDisplay() {
   const location = useLocation();
-  return <div data-testid="location">{`${location.pathname}${location.search}`}</div>;
+  return (
+    <>
+      <div data-testid="location">{`${location.pathname}${location.search}`}</div>
+      <Link to="/music/daw">Go elsewhere</Link>
+    </>
+  );
 }
 
 const renderAt = (path) => render(
@@ -269,17 +275,20 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`));
   });
 
-  it('opens an unattached audio file from the Audio Files browser tab in one request', async () => {
-    listMusicLibrary.mockResolvedValueOnce({ tracks: [{ filename: 'room tone.wav', label: 'Room tone' }] });
+  it('opens an unnamed audio file from the Audio Files browser tab in one request, named by its date', async () => {
+    const updatedAt = '2026-01-02T03:04:00.000Z';
+    const name = `Audio from ${formatDateTime(updatedAt)}`;
+    listMusicLibrary.mockResolvedValueOnce({ tracks: [{ filename: 'room tone.wav', label: 'room tone', updatedAt }] });
     createDawSession.mockResolvedValue(session());
     getDawSession.mockResolvedValue(session());
     renderAt('/music/daw');
 
     fireEvent.click(await screen.findByRole('tab', { name: 'Audio Files' }));
-    expect(await screen.findByText('Room tone')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Open project from / }));
+    expect(await screen.findByText(name)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search DAW projects and tracks'), { target: { value: 'audio from' } });
+    fireEvent.click(screen.getByRole('button', { name: `Open project from ${name}` }));
     await waitFor(() => expect(createDawSession).toHaveBeenCalledWith({
-      title: 'room tone.wav', bpm: 120, source: { libraryFilename: 'room tone.wav' },
+      title: name, bpm: 120, source: { libraryFilename: 'room tone.wav' },
     }, { silent: true }));
     expect(importDawTrack).not.toHaveBeenCalled();
   });
@@ -381,7 +390,7 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(engine.current.setBuffer).toHaveBeenCalledWith('verse.wav', expect.anything()));
     expect(globalThis.fetch).toHaveBeenCalledWith('/data/music/verse.wav');
 
-    const bpm = screen.getByLabelText('BPM');
+    const bpm = screen.getByRole('spinbutton', { name: 'BPM' });
     fireEvent.change(bpm, { target: { value: '96' } });
     fireEvent.blur(bpm);
     await waitFor(() => expect(patchDawSession).toHaveBeenCalledWith(SESSION_ID, expect.objectContaining({ bpm: 96 }), { silent: true }), { timeout: 2000 });
@@ -392,6 +401,22 @@ describe('<DawStudio>', () => {
     expect(await screen.findByText('Saved')).toBeInTheDocument();
   });
 
+  it('keeps its place after Enter in a field: Space plays and Tab returns to the field', async () => {
+    getDawSession.mockResolvedValue(session());
+    renderAt(`/music/daw/${SESSION_ID}`);
+    expect(await screen.findByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
+    const user = userEvent.setup();
+    const bpm = screen.getByRole('spinbutton', { name: 'BPM' });
+    await user.clear(bpm);
+    await user.type(bpm, '96{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'BPM' }));
+    await user.keyboard(' ');
+    await waitFor(() => expect(engine.current.start).toHaveBeenCalledOnce());
+    await user.tab();
+    expect(document.activeElement).toBe(bpm);
+    expect(bpm).toHaveValue(96);
+  });
+
   it('asks before leaving a session whose save failed, and leaving sends the edit again', async () => {
     getDawSession.mockResolvedValue(session());
     listDawSessions.mockResolvedValue([]);
@@ -399,7 +424,7 @@ describe('<DawStudio>', () => {
     await act(async () => { renderAt(`/music/daw/${SESSION_ID}`); });
     expect(await screen.findByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
 
-    const bpm = screen.getByLabelText('BPM');
+    const bpm = screen.getByRole('spinbutton', { name: 'BPM' });
     fireEvent.change(bpm, { target: { value: '96' } });
     fireEvent.blur(bpm);
     expect(bpm).toHaveValue(96);
@@ -453,7 +478,7 @@ describe('<DawStudio>', () => {
     await act(async () => { view = renderAt(`/music/daw/${SESSION_ID}`); });
     expect(await screen.findByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
 
-    const bpm = screen.getByLabelText('BPM');
+    const bpm = screen.getByRole('spinbutton', { name: 'BPM' });
     fireEvent.change(bpm, { target: { value: '96' } });
     fireEvent.blur(bpm);
     expect(bpm).toHaveValue(96);
@@ -487,7 +512,7 @@ describe('<DawStudio>', () => {
     deleteDawSession.mockResolvedValue({});
     renderAt(`/music/daw/${SESSION_ID}`);
 
-    const bpm = await screen.findByLabelText('BPM');
+    const bpm = await screen.findByRole('spinbutton', { name: 'BPM' });
     fireEvent.change(bpm, { target: { value: '108' } });
     fireEvent.blur(bpm);
 
@@ -597,7 +622,7 @@ describe('<DawStudio>', () => {
 
     const fields = await screen.findByRole('group', { name: 'Bars bass plays in' });
     const set = (label, value) => {
-      const field = within(fields).getByLabelText(label);
+      const field = within(fields).getByRole('spinbutton', { name: label });
       act(() => field.focus());
       fireEvent.change(field, { target: { value } });
       fireEvent.keyDown(field, { key: 'Enter' });
@@ -606,7 +631,7 @@ describe('<DawStudio>', () => {
     set('First bar', '2');
     set('Last bar', '3');
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes[0].synthSource).toContain('.gain(0.4).during("1-3");'), { timeout: 2000 });
-    expect(within(fields).getByLabelText('Last bar')).toHaveValue(3);
+    expect(within(fields).getByRole('spinbutton', { name: 'Last bar' })).toHaveValue(3);
   });
 
   it('shows the code of a selected Synth track without taking the keys from the song, and jumps to it on request', async () => {
@@ -702,8 +727,9 @@ describe('<DawStudio>', () => {
     await openSession();
     fireEvent.click(screen.getByRole('button', { name: 'Clip Verse, bar 2' }));
     const set = (label, value) => {
-      fireEvent.change(screen.getByLabelText(label), { target: { value } });
-      fireEvent.blur(screen.getByLabelText(label));
+      const field = screen.getByRole('spinbutton', { name: label });
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
     };
     set('Trim start (s)', '1');
     set('Length (s)', '2');
@@ -768,6 +794,9 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-tone'));
     const codePanel = await screen.findByRole('region', { name: 'DAW code viewer' });
     expect(within(codePanel).getByLabelText('Tone.js code')).toHaveValue('// tone');
+    const take = within(codePanel).getByRole('spinbutton', { name: 'Take (s)' });
+    fireEvent.change(take, { target: { value: '121' } });
+    expect(take).toHaveAccessibleDescription('Use a whole number from 4 to 120 seconds.');
   });
 
   it('reopens the untouched code sketch of a language instead of creating another on every visit', async () => {
@@ -981,7 +1010,7 @@ describe('<DawStudio>', () => {
     await user.click(within(studio).getByText(/Sections · 4 bars/));
     const sections = within(studio).getByText(/Sections · 4 bars/).closest('details');
     const save = within(studio).getByRole('button', { name: 'Apply arrangement' });
-    const bars = within(studio).getByLabelText('Last bar');
+    const bars = within(studio).getByRole('spinbutton', { name: 'Last bar' });
 
     // The next compile waits for `finish`.
     let finish;
@@ -1207,6 +1236,134 @@ describe('<DawStudio>', () => {
     expect(converted.name).toBe('memo.wav');
     expect(converted.type).toBe('audio/wav');
     expect(engine.current.decode).toHaveBeenCalled();
+  });
+
+  describe('a microphone recording', () => {
+    const STAYS = 'Still recording. Stop to keep the take, or discard it.';
+    let microphone;
+    let getUserMedia;
+    beforeEach(() => {
+      microphone = { stop: vi.fn() };
+      getUserMedia = vi.fn(async () => ({ getTracks: () => [microphone] }));
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+      vi.stubGlobal('MediaRecorder', function MediaRecorder(stream) {
+        this.stream = stream;
+        this.state = 'inactive';
+        this.mimeType = 'audio/webm';
+        this.start = () => { this.state = 'recording'; };
+        this.stop = () => {
+          this.state = 'inactive';
+          queueMicrotask(() => act(() => {
+            this.ondataavailable({ data: new Blob(['take']) });
+            this.onstop?.();
+          }));
+        };
+      });
+      createTrack.mockResolvedValue({ id: 'track-mic' });
+      uploadTrackAudio.mockResolvedValue({});
+      importDawTrack.mockResolvedValue(session());
+    });
+    afterEach(() => {
+      cleanup();
+      delete navigator.mediaDevices;
+      vi.unstubAllGlobals();
+    });
+
+    const openRecorder = async (user) => {
+      await openSession();
+      await user.click(screen.getByRole('button', { name: 'Add lane' }));
+      await user.click(await screen.findByRole('tab', { name: 'Record or upload' }));
+      return screen.getByRole('dialog', { name: 'Add a lane' });
+    };
+    const record = async (user) => {
+      const dialog = await openRecorder(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Record microphone' }));
+      await within(dialog).findByRole('button', { name: /^Stop recording/ });
+      return dialog;
+    };
+
+    it('goes on through Escape, a click beside the dialog and another tab, and Stop saves it on a lane', async () => {
+      const user = userEvent.setup();
+      const dialog = await record(user);
+      for (const leave of [
+        () => user.keyboard('{Escape}'),
+        () => user.click(dialog.parentElement),
+        () => user.click(within(dialog).getByRole('tab', { name: 'From Tracks' })),
+      ]) {
+        const before = within(dialog).queryByRole('alert');
+        await leave();
+        const answer = within(dialog).getByRole('alert');
+        expect(answer).toHaveTextContent(STAYS);
+        expect(answer).not.toBe(before);
+        expect(within(dialog).getByRole('button', { name: /^Stop recording/ })).toBeInTheDocument();
+      }
+      expect(microphone.stop).not.toHaveBeenCalled();
+
+      await user.click(within(dialog).getByRole('button', { name: /^Stop recording/ }));
+      await waitFor(() => expect(importDawTrack).toHaveBeenCalledWith(SESSION_ID, { trackId: 'track-mic' }, { silent: true }));
+      expect(microphone.stop).toHaveBeenCalled();
+      expect(uploadTrackAudio.mock.calls[0][1].get('track').name).toMatch(/^recording-.*\.wav$/);
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a lane' })).not.toBeInTheDocument());
+      // The next visit starts free of the last recording.
+      await user.click(screen.getByRole('button', { name: 'Add lane' }));
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog', { name: 'Add a lane' })).not.toBeInTheDocument();
+    });
+
+    it('is dropped by Discard only: the microphone closes, nothing is sent and the dialog can close', async () => {
+      const user = userEvent.setup();
+      const dialog = await record(user);
+      within(dialog).getByRole('button', { name: 'Discard' }).focus();
+      await user.keyboard('{Enter}');
+      expect(microphone.stop).toHaveBeenCalled();
+      expect(within(dialog).getByRole('button', { name: 'Record microphone' })).toHaveFocus();
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog', { name: 'Add a lane' })).not.toBeInTheDocument();
+      expect(createTrack).not.toHaveBeenCalled();
+    });
+
+    it('is kept when saving it failed, and can be saved again', async () => {
+      const user = userEvent.setup();
+      createTrack.mockRejectedValueOnce(new Error('Server unavailable'));
+      const dialog = await record(user);
+      await user.click(within(dialog).getByRole('button', { name: /^Stop recording/ }));
+      const again = await within(dialog).findByRole('button', { name: 'Save the recording again' });
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('Server unavailable');
+      await user.keyboard('{Escape}');
+      expect(within(dialog).getByText('The recording is not saved. Save it again, or discard it.')).toBeInTheDocument();
+      await user.click(again);
+      await waitFor(() => expect(importDawTrack).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    });
+
+    it('asks before the page is left', async () => {
+      const user = userEvent.setup();
+      const dialog = await record(user);
+      const closing = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(closing);
+      expect(closing.defaultPrevented).toBe(true);
+
+      fireEvent.click(screen.getByText('Go elsewhere'));
+      await user.click(await within(dialog).findByRole('button', { name: 'Stay' }));
+      expect(microphone.stop).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('Go elsewhere'));
+      const question = await within(dialog).findByRole('group', { name: 'Discard the microphone recording' });
+      await user.click(within(question).getByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
+      expect(microphone.stop).toHaveBeenCalled();
+    });
+
+    it('does not start when the dialog was closed while the browser asked for the microphone', async () => {
+      const user = userEvent.setup();
+      let allow;
+      getUserMedia.mockImplementation(() => new Promise((resolve) => { allow = resolve; }));
+      const dialog = await openRecorder(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Record microphone' }));
+      await user.keyboard('{Escape}');
+      expect(dialog).not.toBeInTheDocument();
+      await act(async () => allow({ getTracks: () => [microphone] }));
+      expect(microphone.stop).toHaveBeenCalled();
+    });
   });
 
   describe('DAW workspace layout menu', () => {

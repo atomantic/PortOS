@@ -11,6 +11,7 @@ import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { processScreenshotUploads } from '../services/apiMedia';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
+import { pickedSelection } from '../lib/providers/providerModels';
 import useProviderModels from '../hooks/useProviderModels';
 import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import PageHeader from '../components/PageHeader';
@@ -189,8 +190,7 @@ export function RunnerPage() {
     // A continuation sends only the run reference and the new instructions; the
     // server assembles the prompt with the builder the banner previews.
     const result = await createRun({
-      ...(runSelection.providerId ? { providerId: runSelection.providerId } : {}),
-      ...(runSelection.model ? { model: runSelection.model } : {}),
+      ...pickedSelection(runSelection),
       prompt: instructions,
       ...(continueContext?.runId ? { continueFromRunId: continueContext.runId } : {}),
       workspacePath: workspacePath || undefined,

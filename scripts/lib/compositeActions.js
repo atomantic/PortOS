@@ -23,7 +23,11 @@ function parseError(reason, line = 1) {
   return Object.assign(new Error(`${reason} (line ${line})`), { reason, line });
 }
 
-/** Resolve a 0-based line index within a scalar's decoded content to its 1-based YAML source line. */
+/**
+ * Resolve a 0-based logical line index within a scalar's decoded content to its
+ * 1-based starting YAML physical line (for folded scalars that join multiple
+ * physical lines into one logical line, this points to the start of that line).
+ */
 export function resolveSourceLine(lineMap, fallbackLine, contentLineIndex) {
   if (Array.isArray(lineMap) && lineMap.length > 0) {
     const clamped = Math.max(0, Math.min(contentLineIndex, lineMap.length - 1));
@@ -277,7 +281,8 @@ function escapeRegExp(text) {
 
 /**
  * Rewrite temporary file paths and line numbers in `shellcheck` output back to
- * the original composite action path and 1-based line number.
+ * the original composite action path and 1-based starting physical line number
+ * of the corresponding decoded logical line.
  */
 export function remapShellcheckOutput(output, entries) {
   let remapped = String(output ?? '');

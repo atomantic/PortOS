@@ -323,7 +323,7 @@ describe('Digital Twin Routes', () => {
     it('validates the provider before running the browser import', async () => {
       const res = await request(app)
         .post('/api/digital-twin/import/spotify/browser/import')
-        .send({ providerId: 'local' });
+        .send({ model: 'qwen' });
       expect(res.status).toBe(400);
       expect(spotifyBrowserImport.importSpotifyFromBrowser).not.toHaveBeenCalled();
     });

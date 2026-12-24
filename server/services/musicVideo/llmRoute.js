@@ -67,8 +67,8 @@ function describe({ provider, selectedModel, effort, source, requestedProviderId
     providerId: provider.id,
     model: selectedModel || null,
     // The level the run will actually use: clamped to the provider's ladder, and
-    // none for a provider with no effort control (every API provider).
-    effort: provider.type === 'api' ? null : resolveCliEffort(effort, provider, selectedModel) || null,
+    // none for a provider with no effort control (most API providers).
+    effort: resolveCliEffort(effort, provider, selectedModel) || null,
     transport: transportOf(provider),
     source,
     ...(requestedProviderId ? { requestedProviderId } : {}),

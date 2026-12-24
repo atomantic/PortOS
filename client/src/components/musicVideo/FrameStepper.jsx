@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { uploadGalleryImage } from '../../services/apiImageVideo.js';
 import { ChevronLeft, ChevronRight, ImageDown } from '../icons';
 import toast from '../ui/Toast';
-import { shouldIgnoreGlobalKey } from '../../lib/a11yKeyboard.js';
+import { commitOnEnterToGroup, shouldIgnoreGlobalKey } from '../../lib/a11yKeyboard.js';
 
 export const PREVIEW_FPS = 24;
 
@@ -120,26 +120,28 @@ export default function FrameStepper({ time, onSeek, fps = PREVIEW_FPS, maxSec =
       <button type="button" onClick={() => go(frame + stepBy)} disabled={disabled || (lastFrame != null && frame >= lastFrame)} aria-label={`Forward ${stepBy} ${stepBy === 1 ? 'frame' : 'frames'}`} title="Forward (.)" className={buttonCls}>
         <ChevronRight size={14} aria-hidden="true" />
       </button>
-      <label htmlFor={`${ids}-frame`} className="whitespace-nowrap">Frame</label>
-      <input
-        id={`${ids}-frame`}
-        type="number"
-        inputMode="numeric"
-        min={0}
-        value={draft ?? frame}
-        disabled={disabled}
-        onFocus={() => setDraft(String(frame))}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== 'Enter') return;
-          const typed = Math.floor(Number(draft));
-          if (Number.isFinite(typed)) go(typed);
-          setDraft(null);
-          e.currentTarget.blur();
-        }}
-        onBlur={() => setDraft(null)}
-        className={`${inputCls} w-20`}
-      />
+      <div role="group" aria-label="Frame" className="flex items-center gap-1.5">
+        <label htmlFor={`${ids}-frame`} className="whitespace-nowrap">Frame</label>
+        <input
+          id={`${ids}-frame`}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          value={draft ?? frame}
+          disabled={disabled}
+          onFocus={() => setDraft(String(frame))}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            const typed = Math.floor(Number(draft));
+            if (Number.isFinite(typed)) go(typed);
+            // Leaves the field, so it shows the frame the player landed on and , and . step from there.
+            commitOnEnterToGroup(e);
+          }}
+          onBlur={() => setDraft(null)}
+          className={`${inputCls} w-20`}
+        />
+      </div>
       <span className="whitespace-nowrap tabular-nums">{frameTimecode(frame, fps)}</span>
       {capture && (
         <button type="button" onClick={save} disabled={disabled || saving} title="Save this frame to the image gallery" className={`${buttonCls} px-2`}>

@@ -114,6 +114,7 @@ export const chiptuneGenerateSchema = z.object({
   prompt: z.string().trim().min(1, 'prompt is required').max(tracks.PROMPT_MAX),
   providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(120).optional(),
+  effort: z.string().trim().max(64).optional(),
   // true = ignore the track's existing score and compose from scratch
   // (default is to iterate on it when one exists).
   fresh: z.boolean().optional(),

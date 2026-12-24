@@ -6,9 +6,11 @@ import { getTimelineProject, getVideoHistoryByIds, getGalleryImages, updateTimel
 import { listMusicLibrary } from '../services/apiTracks.js';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import { useSocketEvent } from '../hooks/useSocketEvent.js';
+import useSingleFlight from '../hooks/useSingleFlight.js';
 import useUndoStack from '../hooks/useUndoStack.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import { arrayMove } from '../lib/dnd/sortable.js';
+import { libraryAudioName } from '../lib/formatters';
 import { historySourceDuration, laneKey, segmentLabel, timelinePatch, withKeys } from '../lib/videoTimelineModel';
 import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 
@@ -41,6 +43,15 @@ const withLaneEntries = (lanes, lane, next) => {
 };
 
 const hasEntry = (lanes, selection) => !!selection && laneEntries(lanes, selection.lane).some((e) => e._key === selection.key);
+
+// Where an added entry starts. Within 0.1 s of the cut's end (or past it),
+// playback has nothing left to play, so the entry starts at 0 as Play does.
+// The epsilon keeps that boundary inclusive when float subtraction lands just
+// above total - 0.1.
+const ENTRY_END_MARGIN_SEC = 0.1;
+const entryStartSec = (playhead, total) => (
+  !(total > 0) || total - playhead <= ENTRY_END_MARGIN_SEC + 1e-9 ? 0 : playhead
+);
 
 const MUSIC_LOAD_ERROR = "Couldn't load the shared music library.";
 
@@ -209,7 +220,7 @@ export function useTimelineProjectData(projectId) {
   const metaFor = useCallback((clipId) => clipMetadata.get(clipId), [clipMetadata]);
 
   const imageNames = useMemo(() => new Set([...images, ...stills.items].map((i) => i.filename)), [images, stills.items]);
-  const musicTitles = useMemo(() => new Map(musicTracks.map((m) => [m.filename, m.title || m.label])), [musicTracks]);
+  const musicTitles = useMemo(() => new Map(musicTracks.map((m) => [m.filename, libraryAudioName(m)])), [musicTracks]);
 
   // A lane entry is "missing" when its source is gone from the catalogue it
   // came from — the render would 404, so the editor flags it up front.
@@ -492,7 +503,7 @@ export function useTimelineProjectData(projectId) {
       type: 'image',
       assetKind: 'images',
       assetFile: image.filename,
-      startSec: Math.min(playhead, Math.max(0, total - 0.1)),
+      startSec: entryStartSec(playhead, total),
       durationSec: DEFAULT_OVERLAY_SEC,
       x: 0.05,
       y: 0.05,
@@ -504,8 +515,9 @@ export function useTimelineProjectData(projectId) {
   }, [addToLane]);
 
   const addBed = useCallback((track, playhead, total) => {
-    const label = (track.title || track.label || '').trim().slice(0, TRACK_LABEL_MAX);
-    const startSec = Math.min(playhead, Math.max(0, total - 0.1));
+    // An unnamed file keeps no label, so the lane shows the library's current name for it.
+    const label = (track.title || '').trim().slice(0, TRACK_LABEL_MAX);
+    const startSec = entryStartSec(playhead, total);
     const lengthSec = track.durationSec > 0
       ? Math.min(track.durationSec, total ? total - startSec : Infinity, MAX_STILL_SEC)
       : Math.min(DEFAULT_BED_SEC, total || DEFAULT_BED_SEC);
@@ -528,14 +540,13 @@ export function useTimelineProjectData(projectId) {
     [lanes.segments],
   );
 
-  const renameProject = (name) => {
+  const renameProject = useSingleFlight(async (name) => {
       const trimmed = name.trim();
-      if (!trimmed) { setNameDraft(project.name); return; }
-      if (trimmed === project.name) return;
+      if (!trimmed || trimmed === project.name) { setNameDraft(project.name); return; }
       // Through the same tail as the lane saves — see queueWrite. The
       // expectedUpdatedAt read has to happen INSIDE the queued fn, or
       // it captures a value the preceding write has already replaced.
-      queueWrite(async () => {
+      await queueWrite(async () => {
         const updated = await writeProject({ name: trimmed }).catch((err) => {
           toast.error(`Rename failed: ${err.message}`);
           setNameDraft(project.name);
@@ -546,7 +557,7 @@ export function useTimelineProjectData(projectId) {
           setNameDraft(updated.name);
         }
       });
-  };
+  }, (name) => name.trim());
 
   // The Film cut's look (Writers Room → Prepare cut). `null` removes it from this
   // timeline only; undo writes the removed finishing back. Same tail as every save.

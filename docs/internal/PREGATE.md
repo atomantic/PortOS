@@ -36,12 +36,13 @@ repository bare: run `git config --file <repo>/.git/config core.bare false`, the
 
 | Command | Runs |
 | --- | --- |
-| `npm run pregate` | Hidden-content scan and lint (Biome, actionlint, shellcheck) of the committed, staged, unstaged and untracked diff |
+| `npm run pregate` | Hidden-content scan and lint (Biome, actionlint, shellcheck, ruff) of the committed, staged, unstaged and untracked diff |
 | `npm run pregate -- --tests` | The same, plus repository hygiene, structural guards and focused unit tests |
 | `node scripts/pregate.js --guards-only` | Early structural checks |
 | `node scripts/pregate.js --plan-only` | Show the plan without validating dependencies or executing checks; add `--tests` or `--full` to see theirs |
 | `npm run pregate -- --full` | Early checks and CI's planned server, client, smoke, build, browser and database stages locally |
 | `node scripts/run-shellcheck.js` | Standalone shellcheck pass over all tracked POSIX `sh` and `bash` scripts and composite action `run:` blocks (`.github/actions/*/action.yml`) |
+| `node scripts/run-ruff.js` | Standalone pinned ruff (`E9`, `F`) pass over all tracked Python scripts |
 
 The repository hygiene stage fails on unreferenced modules, unreadable source and stale declared loads. A focused run skips it when every changed file is outside `server/`, `client/src/`, `scripts/`, `autofixer/`, `browser/` and `lib/` or is a test that still exists; `--full` always runs it. On macOS it takes the shared slot described below.
 
@@ -93,6 +94,16 @@ finding.
 The note in a hosted CI log means the runner image moved: set the constant to the
 version it names. PortOS reports drift instead of pinning a downloaded release
 because a pin would add a download to CI and still leave local installs different.
+
+### Pinned ruff for Python checks
+
+CI and pregate share the pinned `RUFF_VERSION` in `scripts/lib/ruff.js` and the
+`E9` (syntax) + `F` (Pyflakes) ruleset in `ruff.toml`. Install the exact pinned
+release on `PATH` (for example `pipx install ruff==<version>`) or point
+`RUFF_BIN` at it so local pregate runs `node scripts/run-ruff.js` with full CI
+parity. When the pinned binary is absent locally, pregate lists `ruff` in
+uncovered suites and hosted CI still enforces it. `run-ruff.js` passes
+`--no-cache` so no `.ruff_cache` directory is written to the working tree.
 
 ## Dependencies and working-tree stability
 

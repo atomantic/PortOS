@@ -79,11 +79,11 @@ it('shows how to stop a built-in job without offering deletion', () => {
   expect(screen.getByText('Notepad')).toBeInTheDocument();
 });
 
-it('uses button types for card actions and exposes the briefing toggle state', () => {
+it('uses button types for card actions and keeps them out of the form', () => {
   render(
     <form onSubmit={event => event.preventDefault()}>
       <JobCard
-        job={{ ...SCRIPT_JOB, id: 'job-daily-briefing', config: { dailyJoke: true } }}
+        job={SCRIPT_JOB}
         onToggle={noop} onTrigger={noop} onDelete={noop} onUpdate={noop}
       />
     </form>
@@ -93,10 +93,6 @@ it('uses button types for card actions and exposes the briefing toggle state', (
   fireEvent.click(screen.getByRole('button', { name: 'Details' }));
   expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('type', 'button');
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-  const joke = screen.getByRole('button', { name: /Daily Joke/, pressed: true });
-  expect(joke).toHaveAttribute('type', 'button');
-  fireEvent.click(joke);
-  expect(joke).toHaveAttribute('aria-pressed', 'false');
   for (const name of ['Save', 'Cancel']) {
     expect(screen.getByRole('button', { name })).toHaveAttribute('type', 'button');
   }

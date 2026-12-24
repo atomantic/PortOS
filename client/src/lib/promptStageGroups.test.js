@@ -1,8 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import {
   buildStageGroups,
   stageGroupLabel,
@@ -217,7 +216,7 @@ describe('stageGroupLabelFor / stageGroupKeyFor', () => {
 // with nothing to notice it. Pin the shipped catalog's Other bucket so adding
 // such a stage fails here instead of quietly becoming unfiled in the UI.
 describe('shipped stage catalog', () => {
-  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const repoRoot = resolve(import.meta.dirname, '..', '..', '..');
   const seeded = JSON.parse(
     readFileSync(resolve(repoRoot, 'data.reference', 'prompts', 'stage-config.json'), 'utf8'),
   ).stages;

@@ -160,7 +160,7 @@ describe('analyzeAssessment', () => {
     calculateConfidence.mockResolvedValue({ confidence: { overall: 0.6 } });
     getGapRecommendations.mockResolvedValue(gaps);
 
-    const { analysisResult, gaps: returnedGaps } = await analyzeAssessment('Synthetic assessment', providerId, model);
+    const { analysisResult, gaps: returnedGaps } = await analyzeAssessment('Synthetic assessment', { providerId, model });
 
     expect(updateTraits).toHaveBeenCalledWith(traitsUpdated);
     expect(createDocument.mock.calls.map(([data]) => data.filename)).toEqual(['first.md', 'failed.md', 'last.md']);
@@ -183,10 +183,27 @@ describe('analyzeAssessment', () => {
     expect(digitalTwinEvents.emit).toHaveBeenCalledWith('interview:analyzed', { analysisResult });
   });
 
+  it.each([
+    ['the labels the prompt asks for', ['stress response', 'humor'], ['stress response', 'humor']],
+    ['other shapes in the list', [{ name: 'stress response', traits: [] }, null, ' ', 'humor'], ['humor']],
+    ['null', null, []],
+    ['an object', { name: 'stress response' }, []],
+    ['no field', undefined, []],
+  ])('returns new dimensions as labels for %s', async (_name, newDimensions, expected) => {
+    loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
+    getTwinContext.mockResolvedValue(twinCtx(''));
+    callProviderAI.mockResolvedValue({ text: JSON.stringify({ newDimensions, summary: 'Example summary.' }) });
+    calculateConfidence.mockResolvedValue({ confidence: { overall: 0.4 } });
+    getGapRecommendations.mockResolvedValue([]);
+
+    const { analysisResult } = await analyzeAssessment('Synthetic assessment', { providerId, model });
+    expect(analysisResult.newDimensions).toEqual(expected);
+  });
+
   it('refuses an over-limit assessment before any provider call instead of trimming it', async () => {
     loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
     getTwinContext.mockResolvedValue(twinCtx('Bounded twin context'));
-    await expect(analyzeAssessment('x'.repeat(MAX_ANALYSIS_INPUT_CHARS + 1), providerId, model))
+    await expect(analyzeAssessment('x'.repeat(MAX_ANALYSIS_INPUT_CHARS + 1), { providerId, model }))
       .rejects.toThrow(`${MAX_ANALYSIS_INPUT_CHARS + 1} characters, over the ${MAX_ANALYSIS_INPUT_CHARS}-character`);
     expect(buildPrompt).not.toHaveBeenCalled();
     expect(callProviderAI).not.toHaveBeenCalled();
@@ -201,7 +218,7 @@ describe('analyzeAssessment', () => {
 
     const atLimit = 'x'.repeat(MAX_ANALYSIS_INPUT_CHARS);
 
-    const { analysisResult } = await analyzeAssessment(atLimit, providerId, model);
+    const { analysisResult } = await analyzeAssessment(atLimit, { providerId, model });
     expect(analysisResult.context).toEqual({ truncated: true, chars: 20, limit: 20 });
 
     expect(getTwinContext).toHaveBeenCalledWith({ maxChars: MAX_TWIN_CONTENT_CHARS });

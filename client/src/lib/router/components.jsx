@@ -58,9 +58,9 @@ class RouteErrorBoundary extends Component {
   render() {
     if (this.state.error === undefined) return this.props.children;
     return (
-      <RouteContext.Provider value={this.props.routeContext}>
-        <RouteErrorContext.Provider value={this.state.error}>{this.props.errorElement}</RouteErrorContext.Provider>
-      </RouteContext.Provider>
+      <RouteContext value={this.props.routeContext}>
+        <RouteErrorContext value={this.state.error}>{this.props.errorElement}</RouteErrorContext>
+      </RouteContext>
     );
   }
 }
@@ -96,9 +96,9 @@ function useRenderedRoutes(routes, { errorBoundaries = false } = {}) {
     const match = renderedMatches[index];
     const branch = parentMatches.concat(renderedMatches.slice(0, index + 1));
     let rendered = (
-      <RouteContext.Provider value={{ outlet, matches: branch }}>
+      <RouteContext value={{ outlet, matches: branch }}>
         {match.route.element ? match.route.element : outlet}
-      </RouteContext.Provider>
+      </RouteContext>
     );
     if (errorBoundaries && match.route.errorElement) {
       rendered = (
@@ -171,11 +171,11 @@ export function RouterProvider({ router, children }) {
     [state.location, state.historyAction],
   );
   return (
-    <RouterContext.Provider value={routerContext}>
-      <LocationContext.Provider value={locationContext}>
+    <RouterContext value={routerContext}>
+      <LocationContext value={locationContext}>
         {router.routes ? <RouterRoutes routes={router.routes} /> : children}
-      </LocationContext.Provider>
-    </RouterContext.Provider>
+      </LocationContext>
+    </RouterContext>
   );
 }
 

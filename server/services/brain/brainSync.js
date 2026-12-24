@@ -2,7 +2,8 @@
  * Brain Sync Service
  *
  * Applies remote brain changes from peer PortOS instances.
- * Uses last-writer-wins conflict resolution by updatedAt timestamp.
+ * Uses last-writer-wins conflict resolution by updatedAt timestamp; a Daily Log
+ * day written on two machines independently is merged (dailyLogVersions.js).
  * Writes directly to storage without triggering brainEvents.
  * Logs applied changes to the local sync log so they relay to other peers
  * and sync status counts reflect received data. Echo prevention is handled
@@ -23,11 +24,30 @@
  * it only moves once the relay is on disk.
  */
 
+import { includesDailyLogVersion } from '../../lib/brain/dailyLogVersions.js';
 import * as brainStorage from './brainStorage.js';
 import { brainEvents } from './brainStorage.js';
 import * as brainSyncLog from './brainSyncLog.js';
 
 const { BRAIN_ENTITY_TYPES } = brainStorage;
+
+// Autosave logs a Daily Log day many times. A version that a later one in the
+// batch includes is not applied: merging each of them with an independent local
+// day would make a merge per version, each newer than the one the peer makes.
+function supersededDays(changes) {
+  const superseded = new Set();
+  const later = new Map();
+  for (const change of [...changes].reverse()) {
+    const { op, type, id, record } = change;
+    if (type !== 'journals' || !record) continue;
+    const days = later.get(id) ?? [];
+    // The versions before a delete do not count for the day after it.
+    if (op === 'delete' || record._deleted) later.delete(id);
+    else if (days.some((day) => includesDailyLogVersion(day, record))) superseded.add(change);
+    else later.set(id, [...days, record]);
+  }
+  return superseded;
+}
 
 /**
  * Apply remote changes from a peer instance.
@@ -48,10 +68,11 @@ export async function applyRemoteChanges(changes) {
     relayBatch.push({ op, type, id, record: current, originInstanceId: current.originInstanceId ?? originInstanceId });
   };
 
+  const superseded = supersededDays(changes);
   for (const change of changes) {
     let { op, type, id, record, originInstanceId } = change;
 
-    if (!BRAIN_ENTITY_TYPES.includes(type)) {
+    if (!BRAIN_ENTITY_TYPES.includes(type) || superseded.has(change)) {
       skipped++;
       continue;
     }
@@ -84,7 +105,7 @@ export async function applyRemoteChanges(changes) {
       if (result.applied) {
         if (op === 'create') inserted++;
         else updated++;
-        relayBatch.push({ op, type, id, record, originInstanceId });
+        relayBatch.push({ op, type, id, record: result.record ?? record, originInstanceId });
         appliedRecords.push({ type, id });
       } else {
         skipped++;

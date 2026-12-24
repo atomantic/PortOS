@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import VideoRetryForm from './VideoRetryForm';
 import { VIDEO_GEN_MODE, CLOUD_VIDEO_GEN_MODES } from '../../../../server/lib/generationModes.js';
 
@@ -16,6 +16,7 @@ vi.mock('../../hooks/useModelInputPreview', () => ({ useModelInputPreview: () =>
 const MODELS = [
   { id: 'example-ltx25', name: 'Example LTX 2.5', runtime: 'ltx25', defaultFrames: 121 },
   { id: 'example-pinned', name: 'Example Pinned', runtime: 'mlx_video', defaultFrames: 97 },
+  { id: 'example-fixed', name: 'Example Fixed', runtime: 'minimax_h3', defaultFrames: 124, frameOptions: [107, 124], fpsOptions: [24] },
 ];
 
 const localJob = (params = {}) => ({
@@ -65,6 +66,21 @@ describe('VideoRetryForm', () => {
     fireEvent.change(select, { target: { value: 'example-pinned' } });
     submit();
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ modelId: 'example-pinned' });
+  });
+
+  it('takes the nearest length of a model with fixed ones, for a switch and for a job that asked it for another', async () => {
+    const { onSubmit } = setup(localJob({ numFrames: 97, fps: 24 }));
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Model' }), { target: { value: 'example-fixed' } });
+    submit();
+    expect(onSubmit.mock.lastCall[0]).toMatchObject({ modelId: 'example-fixed', numFrames: 107 });
+    cleanup();
+
+    const refused = setup(localJob({ modelId: 'example-fixed', numFrames: 97, fps: 30 }));
+    await screen.findByRole('combobox', { name: 'Model' });
+    // The list renders first, and an effect then fits the draft to the model.
+    await screen.findByRole('option', { name: /^107 .* @ 24fps/ });
+    submit();
+    expect(refused.onSubmit).toHaveBeenCalledWith({ numFrames: 107, fps: 24 });
   });
 
   it('reconciles a recorded Inspire reference mode onto a model whose runtime cannot honor it', async () => {

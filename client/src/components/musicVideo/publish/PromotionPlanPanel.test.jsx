@@ -57,11 +57,11 @@ describe('PromotionPlanPanel', () => {
     expect(screen.getByRole('button', { name: /Plan again/ })).toBeTruthy();
     view.unmount();
 
-    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'api-1', providerName: 'Example API', model: 'promo-model', effort: '' }));
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'api-1', providerName: 'Example API', model: 'promo-model', effort: 'high' }));
     renderPanel();
-    expect(await screen.findByRole('button', { name: /Default model: Example API · promo-model/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Example API · promo-model · high/ })).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Plan promotion/ })); });
-    expect(planMusicVideoPromotion).toHaveBeenLastCalledWith('mv-1', { providerId: 'api-1', model: 'promo-model', days: 7 });
+    expect(planMusicVideoPromotion).toHaveBeenLastCalledWith('mv-1', { providerId: 'api-1', model: 'promo-model', effort: 'high', days: 7 });
   });
 
   it('shows the steps already scheduled for the release', async () => {

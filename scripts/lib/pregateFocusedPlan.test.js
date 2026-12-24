@@ -500,11 +500,7 @@ describe('focused CLI selection', () => {
       return;
     }
     expect(result.stdout).toContain('tests that name the changed files');
-    if (contractState === 'tracked') {
-      expect(result.stdout).not.toContain('▶️ client/server lint');
-    } else {
-      expect(readFileSync(join(fixture.root, '.cache/lint-mode'), 'utf8')).toBe('files');
-    }
+    expect(readFileSync(join(fixture.root, '.cache/lint-mode'), 'utf8')).toBe('files');
     expect(result.stdout).not.toContain('▶️ client tests');
     expect(selections).toContain(wrapper);
     expect(selections).not.toContain(clientGuard);

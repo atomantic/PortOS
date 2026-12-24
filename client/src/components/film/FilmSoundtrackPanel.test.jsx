@@ -8,6 +8,7 @@ vi.mock('../voice/VoicePicker', () => ({ default: () => null }));
 vi.mock('../../lib/router/index.js', () => ({ Link: ({ children }) => <a>{children}</a> }));
 
 const { default: FilmSoundtrackPanel } = await import('./FilmSoundtrackPanel.jsx');
+const { formatDateTime } = await import('../../lib/formatters.js');
 
 const track = { role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false };
 const make = (extra = {}) => ({
@@ -40,6 +41,22 @@ describe('FilmSoundtrackPanel (#24896)', () => {
     fireEvent.focus(effects());
     await waitFor(() => expect(within(effects()).getByRole('option', { name: 'B' })).toBeTruthy());
     expect(listMusicLibrary).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['Score from audio library', ['score']],
+    ['Cue from audio library at the start of the film', ['score']],
+  ])('%s shows and saves the date of an unnamed file, never its id', async (label) => {
+    const updatedAt = '2026-01-02T03:04:00.000Z';
+    listMusicLibrary.mockResolvedValueOnce({ tracks: [{ filename: 'music-a.wav', label: 'music-a', updatedAt }] });
+    const soundtrack = make({ tracks: [], canAddCue: true });
+    render(ui(soundtrack));
+    const select = screen.getByLabelText(label);
+    fireEvent.focus(select);
+    const name = `Audio from ${formatDateTime(updatedAt)}`;
+    await waitFor(() => expect(within(select).getByRole('option', { name })).toBeTruthy());
+    fireEvent.change(select, { target: { value: 'music-a.wav' } });
+    expect(soundtrack.bind.mock.calls[0].slice(1, 3)).toEqual(['music-a.wav', name]);
   });
 
   describe('cues (#25002)', () => {

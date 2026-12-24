@@ -16,7 +16,6 @@ import {
   selectServerFiles,
   selectSharedFiles,
   touchesLintConfig,
-  touchesServer,
 } from './run-ci-lint.js';
 
 // Full-tree runs also execute the runtime lint fixture from the copied repo root.
@@ -151,11 +150,14 @@ describe('CI lint runner', () => {
     ]);
   });
 
-  it('keeps client/src JavaScript and owned root client/*.js, stripping the workspace prefix', () => {
+  it('keeps client/src, client/public, client/test JavaScript and owned root client/*.js, stripping the workspace prefix', () => {
     expect(selectClientFiles([
       'client/src/pages/Dashboard.jsx',
       'client/src/lib/uuid.js',
       'client/src/components/Deep/Nested.JSX',
+      'client/public/sw.js',
+      'client/test/fixtures/realtimeServer.js',
+      'client/test/helpers/Harness.jsx',
       'server/services/backup.js',
       'client/vite.config.js',
       'client/vite.reactRefreshRuntime.js',
@@ -166,6 +168,9 @@ describe('CI lint runner', () => {
       'src/pages/Dashboard.jsx',
       'src/lib/uuid.js',
       'src/components/Deep/Nested.JSX',
+      'public/sw.js',
+      'test/fixtures/realtimeServer.js',
+      'test/helpers/Harness.jsx',
       'vite.config.js',
     ]);
   });
@@ -191,35 +196,9 @@ describe('CI lint runner', () => {
   // defined` storyboard crash) only fails when a test happens to run that line.
   // scripts/, lib/ and autofixer/ share that rule set (#14509). lib/slashdo is
   // a submodule and stays out, as do dependency trees.
-  it('lints the server rule-set trees and only selects the job for those files or their config', () => {
+  it('lints the server and shared rule-set trees with warnings promoted to errors', () => {
     expect(SERVER_LINT_ARGS).toContain('--error-on-warnings');
     expect(SHARED_LINT_ARGS).toContain('--error-on-warnings');
-    expect(touchesServer(['server/services/a.js', 'docs/x.md'])).toBe(true);
-    expect(touchesServer(['server/biome.jsonc'])).toBe(true);
-    expect(touchesServer(['biome.jsonc'])).toBe(true);
-    expect(touchesServer(['biome.rules.jsonc'])).toBe(true);
-    expect(touchesServer(['lint-no-raw-pm2-jlist.grit'])).toBe(true);
-    expect(touchesServer(['server/lint-glab-list-flags.grit'])).toBe(true);
-    expect(touchesServer(['autofixer/runner.cjs'])).toBe(true);
-    expect(touchesServer(['scripts/ci-test-plan.js'])).toBe(true);
-    expect(touchesServer(['scripts/migrations/shippedPromptHashes.test.js'])).toBe(true);
-    expect(touchesServer(['lib/portosAuthCore.js'])).toBe(true);
-    expect(touchesServer(['lib/certMeta.test.js'])).toBe(true);
-    expect(touchesServer(['browser/server.js'])).toBe(true);
-    expect(touchesServer(['browser/cdpProbe.js'])).toBe(true);
-    expect(touchesServer(['ecosystem.config.cjs'])).toBe(true);
-    expect(touchesServer(['autofixer/server.js'])).toBe(true);
-    expect(touchesServer(['autofixer/shared.test.js'])).toBe(true);
-    expect(touchesServer([
-      'server/node_modules/x/index.js',
-      'client/src/a.js',
-      'server/README.md',
-      'lib/slashdo/lib/example.js',
-      'scripts/node_modules/pkg/index.js',
-      'autofixer/node_modules/pkg/index.js',
-      'client/biome.jsonc',
-      'docs/API.md',
-    ])).toBe(false);
   });
 
   it('splits server sources, shared root sources, and lint config changes', () => {

@@ -41,6 +41,14 @@ describe('cosBridge peer relay', () => {
     expect(peerEvents().map(entry => entry.event)).toEqual(['cos:agent:spawned', 'cos:agent:output']);
   });
 
+  it('keeps host paths out of peer rows, in values and keys, but not out of operator rows', async () => {
+    const metadata = { taskDescription: 'task', workspacePath: '/example/HOST-a', cleanupOutcomes: { '/example/HOST-b': { status: 'removed' } } };
+    cosEvents.emit('agent:updated', agent('a1', metadata));
+    await settle();
+    expect(peerEvents()[0].data.metadata).toEqual({ taskDescription: 'task', cleanupOutcomes: {} });
+    expect(sent.find(entry => entry.room === 'cos').data.metadata).toEqual(metadata);
+  });
+
   it.each([
     ['private security', { analysisType: 'private-security-assessment' }],
     ['machine local', { machineLocal: true }],

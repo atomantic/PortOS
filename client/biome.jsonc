@@ -9,6 +9,9 @@
     "includes": [
       "src/**/*.js",
       "src/**/*.jsx",
+      "public/**/*.js",
+      "test/**/*.js",
+      "test/**/*.jsx",
       "*.js",
       "!vite.reactRefreshRuntime.js",
       "!node_modules",
@@ -55,6 +58,16 @@
       "window"
     ]
   },
+  "overrides": [
+    {
+      // Service Worker scripts under public/ run in ServiceWorkerGlobalScope
+      // alongside `self` and `caches` declared in the top-level globals list.
+      "includes": ["public/**/*.js"],
+      "javascript": {
+        "globals": ["clients", "registration", "skipWaiting", "importScripts"]
+      }
+    }
+  ],
   "linter": {
     // Accepted rules are errors; rejected rules stay off with rationale.
     // noEmptyBlockStatements stays off: empty test callbacks and deliberate
@@ -164,6 +177,10 @@
         "!src/**/*.test.js",
         "!src/**/*.test.jsx"
       ]
+    },
+    {
+      "path": "../lint-no-file-url-to-path-import-meta.grit",
+      "includes": ["**/*.{js,jsx,mjs,cjs}"]
     }
   ]
 }

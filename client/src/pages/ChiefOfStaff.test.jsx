@@ -186,7 +186,7 @@ describe('ChiefOfStaff grouped tab navigation', () => {
 
     const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
     expect(readGroupedTabs(nav)).toEqual([
-      ['Operations', ['Dashboard', 'Briefing', 'Tasks', 'Agents', 'System Tasks']],
+      ['Operations', ['Dashboard', 'Tasks', 'Agents', 'System Tasks']],
       ['Diagnostics', ['Runs', 'Run Events', 'Config']],
       ['Planning', ['Schedule', 'Timeline', 'Digest']],
       ['Intelligence', ['Learning', 'Memory', 'Mind']],
@@ -197,7 +197,7 @@ describe('ChiefOfStaff grouped tab navigation', () => {
     ['System Tasks', 'jobs'],
     ['Timeline', 'schedule/timeline'],
     ['Run Events', 'runs/events'],
-    ['Digest', 'briefing/digest'],
+    ['Digest', 'digest'],
   ])('navigates straight to %s and marks its link current', async (label, path) => {
     function CurrentPath() {
       const { pathname } = useLocation();
@@ -258,7 +258,7 @@ describe('ChiefOfStaff grouped tab navigation', () => {
     for (const [label, path, marker] of [
       ['System Tasks', 'jobs', 'System Tasks'],
       ['Timeline', 'schedule/timeline', 'Timeline'],
-      ['Digest', 'briefing/digest', 'Complete some tasks and generate a digest'],
+      ['Digest', 'digest', 'Complete some tasks and generate a digest'],
     ]) {
       const tab = openGroupedTab(nav, label);
       await act(async () => fireEvent.click(tab));
@@ -690,7 +690,7 @@ describe('ChiefOfStaff route-scoped data', () => {
 // socket listener. Shell data now loads once per visit and each slice (queue +
 // insights, active agents, providers, apps) when it first becomes needed.
 describe('ChiefOfStaff tab switches', () => {
-  const TABS_TO_VISIT = ['briefing', 'config', 'tasks', 'agents', 'mind'];
+  const TABS_TO_VISIT = ['digest', 'config', 'tasks', 'agents', 'mind'];
   function NavProbe() {
     const navigate = useNavigate();
     return TABS_TO_VISIT.map(id => (
@@ -722,7 +722,7 @@ describe('ChiefOfStaff tab switches', () => {
   };
 
   it('reads status, health and learning once and registers listeners once across tabs that need no slice', async () => {
-    await renderWithProbe('briefing');
+    await renderWithProbe('digest');
     expect(shellReads()).toEqual([1, 1, 1]);
     const registrations = { on: hookRegistrations(socketStub.on), off: hookRegistrations(socketStub.off) };
     expect(registrations).toEqual({ on: HOOK_ONLY_EVENTS.length, off: 0 });
@@ -758,7 +758,7 @@ describe('ChiefOfStaff tab switches', () => {
   });
 
   it('reads exactly the queue, agents and insights slices when Tasks is first opened, and no shell data', async () => {
-    await renderWithProbe('briefing');
+    await renderWithProbe('digest');
     const shell = shellReads();
     expect(api.getCosAgents).not.toHaveBeenCalled();
 
@@ -824,7 +824,7 @@ describe('ChiefOfStaff tab switches', () => {
 
   it('still refreshes the queue for an event received just before a tab switch', async () => {
     withFakeTimers();
-    await renderWithProbe('briefing');
+    await renderWithProbe('digest');
     const shell = shellReads();
 
     await act(async () => { getSocketHandler('cos:tasks:changed')({ type: 'internal', action: 'updated' }); });
@@ -845,10 +845,10 @@ describe('ChiefOfStaff tab switches', () => {
   it('drops a slice read that a round trip through another tab has superseded', async () => {
     const task = (description) => ({ user: { tasks: [{ id: 'task-1', description, status: 'pending', metadata: {} }] }, cos: { tasks: [] } });
     let releaseStale;
-    await renderWithProbe('briefing');
+    await renderWithProbe('digest');
     api.getCosTasks.mockReturnValueOnce(new Promise(resolve => { releaseStale = () => resolve(task('STALE first activation')); }));
     await goTo('tasks');
-    await goTo('briefing');
+    await goTo('digest');
     api.getCosTasks.mockResolvedValue(task('FRESH second activation'));
     await goTo('tasks');
     expect(await screen.findByText('FRESH second activation')).toBeInTheDocument();
@@ -873,7 +873,7 @@ describe('ChiefOfStaff tab switches', () => {
   });
 
   it('recovers everything the current tab needs on reconnect, including after a switch', async () => {
-    await renderWithProbe('briefing');
+    await renderWithProbe('digest');
     await goTo('tasks');
     const before = { shell: shellReads(), agents: api.getCosAgents.mock.calls.length, queue: queueReads() };
 
@@ -930,7 +930,7 @@ describe('ChiefOfStaff tab switches', () => {
     await renderWithProbe('config');
     expect(api.getCosLearningDurations).toHaveBeenCalledTimes(1);
 
-    await goTo('briefing');
+    await goTo('digest');
     expect(api.getCosLearningDurations).toHaveBeenCalledTimes(1);
 
     api.getCosLearningDurations.mockResolvedValue({ 'example-task': { avgDurationMs: 60000 } });
@@ -974,7 +974,7 @@ describe('ChiefOfStaff dashboard decisions', () => {
   it('reports a failed insights read as a failure and recovers on retry', async () => {
     api.getCosActionableInsights
       .mockRejectedValueOnce(new Error('insights offline'))
-      .mockResolvedValue({ insights: [{ type: 'briefing', priority: 'low', icon: 'FileText', title: 'Briefing is ready', action: { label: 'Read', route: '/cos/briefing' } }] });
+      .mockResolvedValue({ insights: [{ type: 'learning', priority: 'medium', icon: 'AlertTriangle', title: 'Skipped task types', action: { label: 'Review', route: '/cos/learning' } }] });
     await renderSettledAt('dashboard');
     const decisions = await screen.findByRole('region', { name: /^Decisions/ });
     const alert = await within(decisions).findByRole('alert');
@@ -982,7 +982,7 @@ describe('ChiefOfStaff dashboard decisions', () => {
     expect(within(decisions).queryByText('Checking what needs you…')).not.toBeInTheDocument();
 
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
-    expect(await within(decisions).findByText('Briefing is ready')).toBeInTheDocument();
+    expect(await within(decisions).findByText('Skipped task types')).toBeInTheDocument();
     expect(within(decisions).queryByRole('alert')).not.toBeInTheDocument();
   });
 });

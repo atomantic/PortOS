@@ -57,86 +57,6 @@ Put the report in your final summary; do not write it to a file.`,
     updatedAt: null
   },
   {
-    id: 'job-brain-review',
-    name: 'Brain Review',
-    description: 'Process brain inbox items, review active projects for staleness, surface patterns, and create actionable tasks.',
-    category: 'brain-review',
-    interval: 'daily',
-    intervalMs: DAY,
-    enabled: false,
-    priority: 'MEDIUM',
-    autonomyLevel: 'manager',
-    promptTemplate: `[Autonomous Job] Brain Review
-
-You are acting as my Chief of Staff, reviewing my brain inbox and active projects.
-
-Phase 1 — Inbox Processing:
-1. Call GET /api/brain/inbox?status=needs_review to find items needing review
-2. Call GET /api/brain/summary to understand the current brain state
-3. For items in needs_review status, analyze the content and suggest classifications
-4. Look for patterns across recent brain captures — recurring themes, related ideas
-5. For high-value active ideas (GET /api/brain/ideas?status=active) that could become projects, create CoS tasks to explore them. Skip ideas with status=done — they've already been ingested
-
-Phase 2 — Project Review:
-6. Call GET /api/brain/projects?status=active to get active projects (skip done/archived)
-7. For each active project:
-   - Assess if the next action is still relevant
-   - Check if there are related brain captures since last review
-   - Suggest updated next actions if stale
-8. Identify projects that might be stalled (no activity in 2+ weeks)
-9. Look for connections between projects and recent inbox items
-
-Phase 3 — Actions:
-10. Create CoS tasks for actionable items from both inbox and projects
-11. Generate a summary report covering inbox insights and project health
-
-Focus on surfacing actionable insights and moving projects forward. Don't just classify — think about what these ideas mean and how they connect.`,
-    lastRun: null,
-    runCount: 0,
-    createdAt: null,
-    updatedAt: null
-  },
-  {
-    id: 'job-daily-briefing',
-    name: 'Daily Briefing',
-    description: 'Generate a morning briefing with task priorities, calendar awareness, and proactive suggestions.',
-    category: 'daily-briefing',
-    interval: 'daily',
-    intervalMs: DAY,
-    scheduledTime: '04:00',
-    enabled: false,
-    priority: 'LOW',
-    autonomyLevel: 'assistant',
-    config: {
-      dailyJoke: false,
-      dailyQuote: false,
-      dailyImage: false
-    },
-    promptTemplate: `[Autonomous Job] Daily Briefing
-
-You are acting as my Chief of Staff, preparing a daily briefing.
-
-Tasks to perform:
-1. Review the open user tasks (GET /api/cos/tasks/user) and summarize priorities
-2. Review the open internal CoS tasks (GET /api/cos/tasks/internal) to see what's already queued
-3. Check the latest Brain captures (GET /api/brain/inbox?limit=20) for recent thought patterns
-4. Review CoS learning health (GET /api/cos/learning/summary) for system health
-5. Review today's CoS activity and accomplishments (GET /api/cos/activity/today)
-6. Check Claude Code changelog for new releases (GET /api/cos/claude-changelog). If there are newEntries, include a "Claude Code Updates" section listing each new version with a brief summary. Link to the release page for details.
-7. Suggest 2-3 focus areas for today based on open tasks and recent activity
-8. For each agent-actionable focus area (coding tasks, GitHub maintenance, system fixes — NOT personal activities), create a CoS task via POST /api/cos/tasks if no equivalent task already exists in the tasks arrays from both steps 1-2. Use type "internal", appropriate priority, and include context about why it was flagged.
-
-Write the briefing as markdown in a concise, actionable format, starting with a "# " title line and using "## " sections. Note which tasks were created.
-
-Save the briefing, which is the only way it reaches the Briefing tab: take the date field from step 5's response (the user's local day, YYYY-MM-DD) and run
-curl -sS -X PUT {portosApiUrl}/api/cos/briefings/<date> -H "Content-Type: application/json" -H "Authorization: Bearer \${PORTOS_API_TOKEN:-}" -d '{"content": "<the briefing markdown as a JSON string>"}'
-Build the JSON body with a tool that escapes it (for example a small node or python script writing the file passed to curl with -d @file) rather than hand-escaping. Confirm the response contains the same date. Do not report success until the save succeeded.`,
-    lastRun: null,
-    runCount: 0,
-    createdAt: null,
-    updatedAt: null
-  },
-  {
     id: 'job-datadog-error-monitor',
     name: 'DataDog Error Monitor',
     description: 'Check DataDog for new errors in configured apps, create tasks for new errors, and optionally create JIRA tickets.',
@@ -279,24 +199,6 @@ Phase 4 — Report:
     updatedAt: null
   },
   {
-    id: 'job-goal-check-in',
-    name: 'Goal Check-in',
-    description: 'Weekly check-in on active goals with target dates. Computes progress, determines status, and posts an in-app notification.',
-    category: 'goal-check-in',
-    interval: 'weekly',
-    intervalMs: WEEK,
-    scheduledTime: '00:00',
-    enabled: false,
-    priority: 'MEDIUM',
-    type: 'script',
-    scriptHandler: 'goal-check-in',
-    usesProvider: true,
-    lastRun: null,
-    runCount: 0,
-    createdAt: null,
-    updatedAt: null
-  },
-  {
     id: 'job-self-diagnostics',
     name: 'Self-Diagnostics',
     description: 'Daily scan of CoS task-learning metrics. Surfaces any self-healing category with recorded failures (claim-work, etc.) into a single reusable GitHub summary issue marked `monitoring`, ordered by impact. Deterministic — no AI calls.',
@@ -398,15 +300,6 @@ const RETIRED_JOB_PROMPT_SHA256 = {
     '3af3e4f325ad8f7cdefbac96393382dc0e7acb3cdede15986d205bfa5139697f',
     // Named the retired PR watcher and issue watcher lanes.
     '0c0d90431dc0d16804449074578d81ef2aa300abf6f2a8af5b2cee140721d82f'
-  ],
-  'job-daily-briefing': [
-    'b2ae5d3b7ad6de4a7d2b1e1b20f700b164f5f3b18344488a4d562093989908c3',
-    // Ended "Save it as a CoS report." with no path or API, so the briefing was never saved.
-    'f21c3349683cd7db881ae806a9a40ee584bd5f49f2aa98cabfc74d709040078d',
-    // Read the learning insights route, removed with the advice layer.
-    'b75215a604e14357f8b97e373e7c23c5299f953dff5cf4940df7ccbfddd4ec1d',
-    // Read GET /api/brain/digest/latest, removed with the Brain digest.
-    '152cf36552312fd46a46261d584509fb9edd31a6f1d9e373f3f2ccd0d0239a94'
   ],
   'job-wiki-maintenance': ['d92d0f8526eb9475da7be61ccf94d1652bbf843615c1ffa383bf552c33bd3981'],
   'job-github-repo-maintenance': [
@@ -546,9 +439,13 @@ function mergeWithDefaults(loaded) {
   // Migration: remove jobs moved to the Schedule system.
   // `job-moltworld-exploration` went with the Moltworld integration once
   // moltworld.io stopped accepting connections. `job-skill-curator` went with the
-  // Agent Skills library (#25791).
+  // Agent Skills library (#25791). The notification center took over from the summary
+  // jobs (#25760); two of those had only stored copies left.
   const countBefore = loaded.jobs.length
-  const retiredJobIds = new Set(['job-pr-reviewer', 'job-jira-sprint-manager', 'job-moltworld-exploration', 'job-skill-curator'])
+  const retiredJobIds = new Set([
+    'job-pr-reviewer', 'job-jira-sprint-manager', 'job-moltworld-exploration', 'job-skill-curator',
+    'job-daily-briefing', 'job-brain-review', 'job-goal-check-in', 'job-brain-processing', 'job-project-review'
+  ])
   loaded.jobs = loaded.jobs.filter(j => !retiredJobIds.has(j.id))
   let dirty = loaded.jobs.length !== countBefore
 

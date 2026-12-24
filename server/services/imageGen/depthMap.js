@@ -1,16 +1,13 @@
 /**
- * Depth maps for concept images (World Builder concept stage, #25619).
+ * Local depth estimation and surface map checks for catalog view images.
  *
- * `resolveDepthMap` is the one entry point a stage calls. With the project's
- * source set to `image-model` it first accepts the depth map the image model
- * rendered in the same job, if `checkDepthMap` agrees it lines up with the
- * image; otherwise, or with the source set to `local`, it estimates depth on
- * this machine with Depth Anything V2 Small. Either way the result on disk is a
- * 16-bit grayscale PNG at the image's exact size, near = white.
+ * `catalogSurfaceMaps.js` calls `checkSurfaceMap` to validate candidate depth,
+ * normal, and mask maps against their source image, and `estimateDepthLocal` to
+ * generate a 16-bit grayscale PNG depth map (near = white) at the image's exact
+ * size using Depth Anything V2 Small in a dedicated offline Python venv.
  *
- * The local runtime is optional: it is provisioned by `installDepthMap` (an
- * explicit setup action or the first local estimate), never at boot or by a
- * status read.
+ * The local runtime is optional and provisioned on demand on the first local
+ * depth estimate, never at boot or during status probes.
  */
 
 import { existsSync } from 'node:fs';
@@ -26,7 +23,6 @@ import {
   DEPTH_MAP_REQUIRED_FILES,
   depthMapStageReadiness,
   depthModelInputSize,
-  normalizeDepthMapSource,
 } from '../../lib/image/depthMap.js';
 import { assessSurfaceMap } from '../../lib/image/surfaceMapChecks.js';
 import { PATHS } from '../../lib/fileUtils.js';
@@ -90,7 +86,7 @@ const runtime = createOfflinePythonRuntime({
 });
 
 /** Observational status: imports packages to probe them, loads no model, downloads nothing. */
-export async function getDepthMapStatus({ reuseProbe = false } = {}) {
+async function getDepthMapStatus({ reuseProbe = false } = {}) {
   if (!usesInstallSidecars()) return { ...DEPTH_MAP_MODEL, ready: false, available: false, reason: ISOLATED_SIDECARS_REASON };
   const files = await findCachedRepoFiles(DEPTH_MAP_MODEL.repository, DEPTH_MAP_REQUIRED_FILES, { revision: DEPTH_MAP_MODEL.revision });
   const pythonPath = runtime.availablePython();
@@ -117,15 +113,6 @@ export async function getDepthMapStatus({ reuseProbe = false } = {}) {
   };
 }
 
-export function installDepthMap({ onEvent } = {}) {
-  if (!usesInstallSidecars()) return Promise.resolve(failure('depth-map-unavailable', { reason: ISOLATED_SIDECARS_REASON }));
-  return runtime.install({ onEvent });
-}
-
-export function cancelDepthMapInstall() {
-  runtime.cancelInstall();
-}
-
 async function imageSize(path) {
   const { width, height, autoOrient } = await sharp(path).metadata();
   // EXIF-rotated sources are compared in the orientation they display in.
@@ -137,7 +124,7 @@ async function imageSize(path) {
  * `lib/image/depthMap.js` and `lib/image/surfaceMapChecks.js`. Every value is
  * on the 0-255 scale except the fractions and `unitError`.
  */
-export async function measureSurfaceMap(mapPath) {
+async function measureSurfaceMap(mapPath) {
   const meta = await sharp(mapPath).autoOrient().metadata();
   const { data, info } = await sharp(mapPath).autoOrient().removeAlpha().toColourspace('srgb')
     .resize(CHECK_SAMPLE_PX, CHECK_SAMPLE_PX, { fit: 'inside' }).raw().toBuffer({ resolveWithObject: true });
@@ -209,15 +196,6 @@ export async function checkSurfaceMap({ type, imagePath, mapPath }) {
   return { ...assessSurfaceMap(type, { imageWidth: image.width, imageHeight: image.height, stats, luma }), stats };
 }
 
-/** Does a depth map the image model returned line up with its image? `{ ok, reasons, stats }`. */
-export const checkDepthMap = ({ imagePath, depthPath }) => checkSurfaceMap({ type: 'depth', imagePath, mapPath: depthPath });
-
-/** Write a checked image-model depth map as 16-bit grayscale at the image's exact size. */
-async function writeNormalizedDepth({ depthPath, width, height, outPath }) {
-  await sharp(depthPath).autoOrient().removeAlpha().resize(width, height, { fit: 'fill' })
-    .toColourspace('grey16').png().toFile(outPath);
-}
-
 async function cachedModelDir() {
   const files = await findCachedRepoFiles(DEPTH_MAP_MODEL.repository, DEPTH_MAP_REQUIRED_FILES, { revision: DEPTH_MAP_MODEL.revision });
   return Array.isArray(files) && files[0] ? dirname(files[0]) : null;
@@ -270,39 +248,4 @@ export async function estimateDepthLocal({ imagePath, outPath, signal, onStage, 
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
-}
-
-/**
- * Produce the depth map for one concept image at `outPath`.
- *
- * `candidatePath` is the depth map the image model rendered in the same job,
- * when it rendered one. Returns `{ ok, path, source, provenance }`, where
- * `provenance` records which source won and, after a fallback, why the image
- * model's map was rejected.
- */
-export async function resolveDepthMap({ imagePath, outPath, source, candidatePath, signal, onStage, onEvent }) {
-  const chosen = normalizeDepthMapSource(source);
-  let rejected = null;
-  if (chosen === 'image-model' && candidatePath) {
-    const check = await checkDepthMap({ imagePath, depthPath: candidatePath });
-    if (check.ok) {
-      const { width, height } = await imageSize(imagePath);
-      await writeNormalizedDepth({ depthPath: candidatePath, width, height, outPath });
-      return { ok: true, path: outPath, source: 'image-model', provenance: { source: 'image-model', requested: chosen, check: check.stats } };
-    }
-    rejected = check.reasons;
-  } else if (chosen === 'image-model') {
-    rejected = ['The image model returned no depth map.'];
-  }
-  const local = await estimateDepthLocal({ imagePath, outPath, signal, onStage, onEvent });
-  if (!local.ok) return { ...local, rejected };
-  return {
-    ok: true,
-    path: outPath,
-    source: 'local',
-    provenance: {
-      source: 'local', requested: chosen, model: DEPTH_MAP_MODEL.repository, revision: DEPTH_MAP_MODEL.revision,
-      device: local.device, ...(rejected ? { fallbackReasons: rejected } : {}),
-    },
-  };
 }

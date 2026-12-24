@@ -1,23 +1,17 @@
 /**
  * CoS Reports Module
  *
- * Reports, briefings, and activity tracking extracted from cos.js.
- * Handles daily reports, briefings, activity summaries, and recent tasks.
+ * Agent activity summaries extracted from cos.js: today, since the last visit
+ * and recent tasks.
  */
 
-import { readFile, readdir } from 'fs/promises';
-import { existsSync } from 'fs';
-import { atomicWrite } from '../../lib/fileCore.js';
-import { cosEvents } from './cosEvents.js';
-import { createMutex } from '../../lib/asyncMutex.js';
-import { join } from 'path';
-import { loadState, ensureDirectories, REPORTS_DIR, isDaemonRunning } from './cosState.js';
+import { loadState, isDaemonRunning } from './cosState.js';
 import { readArchivedAgentMetadata, selectArchivedCompletions } from './cosAgentIndex.js';
 import { projectArchivedAgent } from '../../lib/cos/cosAgentCompletionOrder.js';
 import { formatDuration } from '../../lib/fileUtils.js';
 import { isAgentHandoff } from '../../lib/agent/agentOutcome.js';
 import { taskResultLine, taskTopicLabel } from '../../lib/agent/agentTaskLabel.js';
-import { localDayWindowUtc, todayInTimezone } from '../../lib/timezone.js';
+import { localDayWindowUtc } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 
 const UTC_DAY_MS = 86400000;
@@ -48,8 +42,8 @@ function utcBucketsInWindow(startMs, endMs) {
 // outcome statistics — succeeded vs failed, accomplishments vs incidents — and a
 // record `resumeAgent` retired to requeue its own task has no outcome yet: the
 // continuation it handed the task to records that. Counting it booked one failed
-// task per provider swap in the daily report and the "While You Were Away"
-// briefing, which is the failure a user sees for pressing Relaunch.
+// task per provider swap in today's activity and the "While You Were Away"
+// card, which is the failure a user sees for pressing Relaunch.
 async function collectCompletedAgents(dates, state, accept) {
   // One predicate over the projection, both sources: the live and archived arms are the same
   // question asked of two stores, and writing it twice is how they drift.
@@ -91,85 +85,6 @@ async function hydrateEntries(entries) {
 }
 
 const byCompletionDesc = (a, b) => new Date(b.projection.completedAt) - new Date(a.projection.completedAt);
-
-export async function listBriefings() {
-  await ensureDirectories();
-
-  const files = await readdir(REPORTS_DIR);
-  return files
-    .filter(f => f.endsWith('-briefing.md'))
-    .map(f => {
-      const date = f.replace('-briefing.md', '');
-      return { date, filename: f };
-    })
-    .sort((a, b) => b.date.localeCompare(a.date));
-}
-
-const withBriefingWriteLock = createMutex();
-
-// Writes `<date>-briefing.md` inside REPORTS_DIR. `date` is a validated calendar
-// date (cosBriefingDateParamsSchema), so no request text reaches the path.
-export async function saveBriefing(date, content) {
-  await ensureDirectories();
-  await withBriefingWriteLock(() => atomicWrite(join(REPORTS_DIR, `${date}-briefing.md`), content));
-  cosEvents.emit('briefing:saved', { date });
-  return { date, content };
-}
-
-export async function getBriefing(date) {
-  const briefingFile = join(REPORTS_DIR, `${date}-briefing.md`);
-
-  if (!existsSync(briefingFile)) {
-    return null;
-  }
-
-  const content = await readFile(briefingFile, 'utf-8');
-  return { date, content };
-}
-
-/**
- * The briefing a Daily Briefing run saved, in the user's timezone, or null when none with content
- * exists. The agent saves under the day it read when the run STARTED, so a run that crosses local
- * midnight is checked under the start day first, then the finish day. Pass the run's start time.
- * The one check "briefing ready" and the job's incident record both depend on.
- */
-export async function getTodaysBriefing({ startedAt = null, now = new Date() } = {}) {
-  const timezone = await getUserTimezone();
-  const started = startedAt ? new Date(startedAt) : null;
-  const days = [started && !Number.isNaN(started.getTime()) ? todayInTimezone(timezone, started) : null, todayInTimezone(timezone, now)];
-  for (const day of new Set(days.filter(Boolean))) {
-    const briefing = await getBriefing(day);
-    if (briefing?.content?.trim()) return briefing;
-  }
-  return null;
-}
-
-/**
- * The Daily Briefing's generated image (`dailyImage`, #17398) as a structured
- * notification attachment, so Telegram delivers it inline. The briefing agent
- * writes the image-gen result path (`/data/images/<file>.png`) into the report;
- * only that path is surfaced here, and the Telegram forward still jails it
- * before any upload. Best-effort: a missing/unreadable report or no image
- * yields no attachment, never a lost notification.
- *
- * @param {string} date - YYYY-MM-DD
- * @returns {Promise<Array<{ path: string, kind: 'photo', caption: string }>>}
- */
-export async function getBriefingImageAttachments(date) {
-  const briefing = await getBriefing(date).catch((err) => {
-    console.log(`📋 Daily briefing image lookup skipped: ${err.message}`);
-    return null;
-  });
-  const { firstImagePath } = await import('../../lib/telegramDeliverables.js');
-  const imagePath = firstImagePath(briefing?.content);
-  return imagePath ? [{ path: imagePath, kind: 'photo', caption: `Daily Image — ${date}` }] : [];
-}
-
-export async function getLatestBriefing() {
-  const briefings = await listBriefings();
-  if (briefings.length === 0) return null;
-  return getBriefing(briefings[0].date);
-}
 
 export async function getTodayActivity() {
   const [state, timezone] = await Promise.all([loadState(), getUserTimezone()]);
@@ -240,8 +155,8 @@ export async function getTodayActivity() {
   };
 }
 
-// Build a compact accomplishment/incident card for the "While You Were Away"
-// briefing. Pure shaping helper — no I/O — so it's trivially unit-testable.
+// Build a compact accomplishment/incident card for "While You Were Away".
+// Pure shaping helper — no I/O — so it's trivially unit-testable.
 async function summarizeAwayActivity(entries, sinceIso, timeZone) {
   const succeeded = entries.filter(e => e.projection.success);
   const failed = entries.filter(e => !e.projection.success);

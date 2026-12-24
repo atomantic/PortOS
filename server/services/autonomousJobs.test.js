@@ -455,7 +455,7 @@ describe('autonomousJobs', () => {
       expect(jobs.length).toBeGreaterThan(1)
       expect(jobs.find(j => j.id === 'job-custom-only')).toBeDefined()
       expect(jobs.find(j => j.id === 'job-github-repo-maintenance')).toBeDefined()
-      expect(jobs.find(j => j.id === 'job-brain-review')).toBeDefined()
+      expect(jobs.find(j => j.id === 'job-wiki-maintenance')).toBeDefined()
     })
 
     it('drops a stored job whose integration was removed', async () => {
@@ -1468,15 +1468,18 @@ describe('autonomousJobs', () => {
     })
   })
 
-  describe('retired Skill Curator job', () => {
-    it('drops a stored copy, even an enabled one, so the scheduler never fires it', async () => {
+  describe('retired jobs', () => {
+    it('drops stored copies, even enabled ones, so the scheduler never fires them', async () => {
       const { mergeWithDefaults } = await import('./autonomousJobs/defaults.js')
+      const retired = ['job-skill-curator', 'job-daily-briefing', 'job-brain-review', 'job-goal-check-in', 'job-brain-processing', 'job-project-review']
       const { data, dirty } = mergeWithDefaults({
         version: 1,
-        jobs: [{ id: 'job-skill-curator', enabled: true, type: 'script', scriptHandler: 'skill-curator' }],
+        jobs: [...retired, 'job-custom'].map(id => ({ id, enabled: true, type: 'script', scriptHandler: 'gone' })),
       })
       expect(dirty).toBe(true)
-      expect(data.jobs.map(job => job.id)).not.toContain('job-skill-curator')
+      const ids = data.jobs.map(job => job.id)
+      expect(ids).toContain('job-custom')
+      expect(ids.filter(id => retired.includes(id))).toEqual([])
     })
   })
 })

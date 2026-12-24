@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  assessDepthMap, depthMapStageReadiness, depthModelInputSize, detailCorrelation, normalizeDepthMapSource,
+  assessDepthMap, depthMapStageReadiness, depthModelInputSize, detailCorrelation,
 } from './depthMap.js';
 
 const goodStats = { width: 1024, height: 768, colorFraction: 0.01, stdev: 50, min: 10, max: 240, clippedFraction: 0.02 };
@@ -107,13 +107,7 @@ describe('assessDepthMap content comparison', () => {
   });
 });
 
-describe('depth source and readiness', () => {
-  it('falls back to the image model source for an unknown value', () => {
-    expect(normalizeDepthMapSource('local')).toBe('local');
-    expect(normalizeDepthMapSource('cloud')).toBe('image-model');
-    expect(normalizeDepthMapSource(undefined)).toBe('image-model');
-  });
-
+describe('depthMapStageReadiness', () => {
   it('is ready only with importable packages and a cached model', () => {
     expect(depthMapStageReadiness({ pythonAvailable: true, venvReady: true, runtimeReady: true, modelCached: false }).ready).toBe(false);
     const { ready, stages } = depthMapStageReadiness({ pythonAvailable: true, venvReady: true, runtimeReady: true, modelCached: true });

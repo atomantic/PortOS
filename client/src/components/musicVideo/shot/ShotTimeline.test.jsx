@@ -415,6 +415,18 @@ describe('ShotTimeline', () => {
     expect(screen.getByText('Song')).toBeInTheDocument();
   });
 
+  // Uniquely catches the page's own shot actions not reaching the toolbar, or a blocked one staying clickable.
+  it('shows the page\'s shot actions as toolbar buttons', () => {
+    const onSelect = vi.fn();
+    const Icon = () => null;
+    render(<ShotTimeline project={project} shotName={shotName} onOpenShot={() => {}} onSeek={() => {}}
+      shotActions={[{ id: 'go', label: 'Merge with next', icon: Icon, title: 'Merge', disabled: false, onSelect }, { id: 'no', label: 'Remove shot', icon: Icon, title: 'Only shot', disabled: true, tone: 'danger', onSelect }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Merge with next' }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Remove shot' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Remove shot' }).className).toContain('text-port-error');
+  });
+
   // Uniquely catches the sticky left rail dropping the Clip sound label its right-hand row has.
   it('labels the Clip sound row in the left rail, and Undo in the toolbar', () => {
     const onUndoBoardEdit = vi.fn();

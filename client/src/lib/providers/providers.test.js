@@ -27,6 +27,9 @@ import {
   resolveProviderModelOptions,
   codexCatalogModelIds,
   providerModelList,
+  providerModelOptions,
+  providerOwnModel,
+  startingModelFor,
   MODEL_SOURCE,
   effectiveModelFor,
   effortSurvivingModel,
@@ -616,6 +619,24 @@ describe('configuredDefaultIn', () => {
     const sentinel = configuredDefaultIn(models);
     expect(filterGenerationModels(models)).not.toContain(sentinel);
     expect([...filterGenerationModels(models), sentinel].sort()).toEqual([...models].sort());
+  });
+});
+
+describe('the models a one-shot text run may name', () => {
+  // [provider, options (null = "provider default"), the one a picker opens on, what a request without a model runs]
+  it.each([
+    ['its default first', { type: 'api', models: ['gpt-x', 'gpt-y'], defaultModel: 'gpt-y' }, ['gpt-x', 'gpt-y'], 'gpt-y', 'gpt-y'],
+    ['no embedding model', { type: 'api', models: ['nomic-embed-text:latest', 'llama3.1:8b'], defaultModel: 'nomic-embed-text:latest' }, ['llama3.1:8b'], 'llama3.1:8b', ''],
+    ['a default outside an empty list', { type: 'api', models: [], defaultModel: 'gemma' }, ['gemma'], 'gemma', 'gemma'],
+    ['nothing listed', { type: 'cli', models: [], defaultModel: null, args: ['run'] }, [null], '', ''],
+    ['only a placeholder', { type: 'cli', models: [KIMI_CONFIGURED_DEFAULT], defaultModel: KIMI_CONFIGURED_DEFAULT }, [null], '', ''],
+    ['a placeholder beside real models', { type: 'cli', models: [ANTIGRAVITY_CONFIGURED_DEFAULT, 'gemini-x'], defaultModel: 'gemini-x' }, ['gemini-x'], 'gemini-x', 'gemini-x'],
+    ['a placeholder as the default', { type: 'cli', models: [ANTIGRAVITY_CONFIGURED_DEFAULT, 'gemini-x'], defaultModel: ANTIGRAVITY_CONFIGURED_DEFAULT }, [null, 'gemini-x'], '', ''],
+    ['arguments that name the model', { type: 'tui', models: ['claude-x', 'claude-y'], defaultModel: 'claude-x', args: ['--model', 'claude-y'] }, [null], '', 'claude-y'],
+  ])('%s', (_name, provider, options, start, own) => {
+    expect(providerModelOptions(provider)).toEqual(options);
+    expect(startingModelFor(provider)).toBe(start);
+    expect(providerOwnModel(provider)).toBe(own);
   });
 });
 

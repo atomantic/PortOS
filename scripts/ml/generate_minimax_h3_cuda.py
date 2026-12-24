@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _checkpoint_index_guard import validate_checkpoint_indexes  # noqa: E402
 from _runner_common import emit_runtime_fingerprint, establish_process_group, heartbeat  # noqa: E402
 from _minimax_h3_common import (  # noqa: E402
-    FPS, add_h3_common_args, emit_result, enforce_system_memory, load_keyframes,
+    add_h3_common_args, emit_result, enforce_system_memory, load_keyframes,
     resolve_cached_snapshot, validate_h3_output_args, validate_h3_history_args,
 )
 

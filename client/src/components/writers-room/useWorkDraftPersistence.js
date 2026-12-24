@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
+import useSingleFlight from '../../hooks/useSingleFlight';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { getWritersRoomWork, saveWritersRoomDraft, setWritersRoomActiveDraft, snapshotWritersRoomDraft, updateWritersRoomWork } from '../../services/apiWritersRoom';
 import toast from '../ui/Toast';
@@ -163,7 +164,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     if (err.code === 'DRAFT_TEXT_PENDING') publishMetadata({ ...work, activeDraftTextPending: true }, ['activeDraftTextPending'], startOwner);
   };
 
-  const commitTitle = async () => {
+  const commitTitle = useSingleFlight(async () => {
     if (title === work.title) return;
     const startOwner = ownerKeyRef.current;
     const updated = await updateWritersRoomWork(work.id, { title }, { silent: true }).catch((err) => {
@@ -172,7 +173,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     });
     if (!publishMetadata(updated, ['title'], startOwner)) return;
     if (updated.title !== title) setTitle(updated.title);
-  };
+  }, () => `${work.id}:${title}`);
 
   // useCallback + bodyRef: this is a StoryboardPanel prop, and the panel is
   // memoized — a fresh identity per keystroke would defeat the memo boundary.

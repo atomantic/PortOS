@@ -89,6 +89,7 @@ export default function Importer() {
   const modelOverrides = {
     ...(selection.providerId ? { providerOverride: selection.providerId } : {}),
     ...(selection.model ? { modelOverride: selection.model } : {}),
+    ...(selection.effort ? { effortOverride: selection.effort } : {}),
   };
 
   const [canonSelections, setCanonSelections] = useState({ characters: [], places: [], objects: [] });

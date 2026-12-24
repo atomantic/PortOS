@@ -14,10 +14,11 @@ vi.mock('../services/catalog/catalogPhotorealLook.js', () => ({
 vi.mock('../services/photorealTextures.js', () => ({
   installTexture: vi.fn(), listInstalledTextures: vi.fn(), searchTextures: vi.fn(),
 }));
-const { cancelPhotorealRender, openPhotorealBlend, photorealBlendPath, startPhotorealRender } = await import('../services/catalog/catalogPhotoreal.js');
+const { cancelPhotorealRender, getPhotorealStatus, openPhotorealBlend, photorealBlendPath, startPhotorealRender } = await import('../services/catalog/catalogPhotoreal.js');
 const { installTexture, searchTextures } = await import('../services/photorealTextures.js');
 const { savePhotorealLook } = await import('../services/catalog/catalogPhotorealLook.js');
 const router = (await import('./catalog.js')).default;
+const { expectHostDetailsHidden } = await import('../test/helpers/hostControlTestHarness.js');
 const app = express();
 app.use(express.json());
 app.use('/api/catalog', router);
@@ -75,6 +76,16 @@ describe('photoreal routes', () => {
     expect(cancelPhotorealRender).toHaveBeenLastCalledWith('example-place', undefined);
     expect((await request(app).post(`${base}/cancel`).send({ jobId: 123 })).status).toBe(400);
     expect(cancelPhotorealRender).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps host paths and render failure text from another device', async () => {
+    getPhotorealStatus.mockResolvedValue({
+      job: { id: 'pr-1', state: 'failed', error: 'Could not write /example/host/still.png' },
+      blendUrl: null,
+      files: { blend: '/example/host/example-place.blend', renders: '/example/host/images' },
+    });
+    const { device } = await expectHostDetailsHidden(['/api/catalog', router], '/ingredients/example-place/photoreal', /example\/host/);
+    expect(device).toEqual({ job: { id: 'pr-1', state: 'failed', error: null }, blendUrl: null, files: null });
   });
 
   it('answers 404 for a .blend that has not been built', async () => {

@@ -132,7 +132,7 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
         {open && (
           <>
             {sections.map((section, index) => (
-              <span key={`${section.label}-${section.startSec}`} data-section className={`absolute top-0 h-5 truncate border-l border-port-border px-1 text-[10px] leading-5 text-gray-200 ${BAND[index % 2]}`}
+              <span key={`${section.label}-${section.startSec}`} data-section className={`absolute top-0 h-5 truncate border-l border-port-border px-1 text-[10px] leading-5 text-port-text ${BAND[index % 2]}`}
                 style={{ left: px(section.startSec), width: px(section.endSec - section.startSec) }} title={section.label}>{section.label}</span>
             ))}
             {chords.map((chord) => (

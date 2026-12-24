@@ -1,12 +1,11 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { musicVideoFilmApi } from './apiMusicVideo.js';
 import { codeAnimationFilmApi } from './apiCodeAnimation.js';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 const API_REEXPORT = /\bexport\s+\*\s+(?:as\s+\w+\s+)?from\s+['"]\.\/api[A-Za-z0-9_]+(?:\.js)?['"]/g;
 
 const sourceFiles = readdirSync(HERE).filter(

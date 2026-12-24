@@ -202,8 +202,8 @@ export default function PasswordRiskWarning({ children }) {
       : null,
   );
   return (
-    <PasswordRiskBlocksWelcome.Provider value={initialCheckPending ? null : required}>
-      <HostSecurityStatus.Provider value={hostSecurityStatus}>
+    <PasswordRiskBlocksWelcome value={initialCheckPending ? null : required}>
+      <HostSecurityStatus value={hostSecurityStatus}>
         {!coordinated && showCheckError && (
           <div className="shrink-0 px-3 pt-2 print:hidden">
             <Banner tone="warning" icon={CircleAlert} align="center" role="alert" actions={checkErrorActions}>
@@ -222,7 +222,7 @@ export default function PasswordRiskWarning({ children }) {
           </Suspense>
         )}
         {children}
-      </HostSecurityStatus.Provider>
-    </PasswordRiskBlocksWelcome.Provider>
+      </HostSecurityStatus>
+    </PasswordRiskBlocksWelcome>
   );
 }
