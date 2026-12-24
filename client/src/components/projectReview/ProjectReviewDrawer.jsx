@@ -68,7 +68,7 @@ export default function ProjectReviewDrawer({ open, onClose, kind, targetId, tit
           <legend className="sr-only">Mode</legend>
           <div className="inline-flex rounded border border-port-border p-0.5">
             {MODES.map((entry) => (
-              <label key={entry.id} className={`cursor-pointer rounded px-3 py-1.5 text-sm ${mode === entry.id ? 'bg-port-accent/20 text-port-accent' : 'text-gray-400'}`}>
+              <label key={entry.id} className={`cursor-pointer rounded px-3 py-1.5 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-port-accent ${mode === entry.id ? 'bg-port-accent/20 text-port-accent' : 'text-gray-400'}`}>
                 <input type="radio" name={`${ids}-mode`} value={entry.id} checked={mode === entry.id} onChange={() => setMode(entry.id)} className="sr-only" />
                 {entry.label}
               </label>

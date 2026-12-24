@@ -906,6 +906,24 @@ export async function pruneTombstonedWork(id, olderThanMs) {
   });
 }
 
+const soundtrackArray = (value) => `CASE WHEN jsonb_typeof(${value}) = 'array' THEN ${value} ELSE '[]'::jsonb END`;
+const soundtrackAudio = (value) => `'filename', ${value}->'filename', 'label', ${value}->'label', 'durationSec', ${value}->'durationSec'`;
+
+/** The files and labels of every live draft's Film soundtrack tracks, oldest draft first. No draft is loaded whole. */
+export async function listSoundtrackAudioNames() {
+  const { rows } = await query(
+    `SELECT jsonb_build_object(${soundtrackAudio('s.track')}, 'takes', COALESCE((
+         SELECT jsonb_agg(jsonb_build_object(${soundtrackAudio('k.take')}) ORDER BY k.n)
+         FROM jsonb_array_elements(${soundtrackArray("s.track->'takes'")}) WITH ORDINALITY AS k(take, n)
+       ), '[]'::jsonb)) AS track
+       FROM writers_room_draft_versions v
+       JOIN writers_room_works w ON w.id = v.work_id AND w.deleted = FALSE
+       CROSS JOIN LATERAL jsonb_array_elements(${soundtrackArray("v.data#>'{soundtrack,tracks}'")}) WITH ORDINALITY AS s(track, n)
+       ORDER BY v.created_at, v.id, s.n`,
+  );
+  return rows.map(({ track }) => track);
+}
+
 /**
  * Every live draft-version row (work_id + the metadata) for the restore-coherence
  * check — every row's content_file must exist on disk + content_hash must match.

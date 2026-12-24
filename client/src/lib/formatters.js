@@ -553,6 +553,12 @@ export function formatDateTime(value, fallback = 'Unknown time') {
   return _dateTimeFormatter.format(date);
 }
 
+/** A shared-music-library entry's name. The files carry only random ids, so an unnamed one is told apart by when it arrived. */
+export function libraryAudioName({ title, updatedAt, label, filename }) {
+  if (title) return title;
+  return updatedAt ? `Audio from ${formatDateTime(updatedAt)}` : label || filename;
+}
+
 /**
  * Format seconds as M:SS (75 → "1:15"). Returns `'—'` for missing/invalid/negative input; a genuine zero is "0:00".
  */

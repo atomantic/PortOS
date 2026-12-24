@@ -5,7 +5,8 @@
 // contain entire transcripts. Details remain available from GET /agents/:id
 // when the reader expands a card or opens Resume/Relaunch. Project only at the
 // transport boundary: reports and other service callers need the full records.
-import { isPlainObject } from '../objects.js';
+import { win32 } from 'node:path';
+import { isPlainObject, openFields } from '../objects.js';
 import { clampToCharLimit } from '../textUtils.js';
 
 export const AGENT_LIST_DESCRIPTION_CHARS = 2000;
@@ -42,13 +43,48 @@ export const toAgentListItems = (agents) => agents.map(toAgentListItem);
 const HOST_DETAIL_KEY = /(path|cwd|workspace|gitdir)$|^tuiCommand$/i;
 
 /**
- * An agent record without the host paths and the launch line in it, for a caller without host control. It goes by the
- * name of a key at any depth, because spawn, claims, cleanup and recovery each stamp their own path fields.
+ * An agent record without the host paths and the launch line in it, for a verified peer. It goes by the name of a key
+ * at any depth, because spawn, claims, cleanup and recovery each stamp their own path fields. A map keyed by checkout
+ * path (`cleanupOutcomes`) loses those entries: win32.isAbsolute covers POSIX, drive-letter and UNC forms.
  */
 export function withoutHostDetails(value) {
   if (Array.isArray(value)) return value.map(withoutHostDetails);
   if (!isPlainObject(value)) return value;
   return Object.fromEntries(Object.entries(value)
-    .filter(([key]) => !HOST_DETAIL_KEY.test(key))
+    .filter(([key]) => !HOST_DETAIL_KEY.test(key) && !win32.isAbsolute(key))
     .map(([key, entry]) => [key, withoutHostDetails(entry)]));
 }
+
+const openThrough = (access) => (value) => (isPlainObject(value) ? openFields(value, access) : null);
+
+/**
+ * What anyone without host control or a peer credential may read of an agent record. The list is an open read, so on an
+ * install with no password any device on the network gets it: task text, summaries, memory excerpts, tracker tickets
+ * and failure text stay private (#26338). A field with no row is left out, so a new field starts private.
+ */
+const AGENT_READ_ACCESS = Object.freeze({
+  id: 'open',
+  taskId: 'open',
+  status: 'open',
+  startedAt: 'open',
+  completedAt: 'open',
+  deliveryPending: 'open',
+  metadata: openThrough(Object.freeze({
+    taskType: 'open',
+    taskApp: 'open',
+    taskAppName: 'open',
+    workspaceName: 'open',
+    phase: 'open',
+    provider: 'open',
+    providerId: 'open',
+    providerName: 'open',
+    providerType: 'open',
+    model: 'open',
+    modelTier: 'open',
+    effort: 'open',
+    executionMode: 'open',
+  })),
+  result: openThrough(Object.freeze({ success: 'open', duration: 'open', validationPassed: 'open' })),
+});
+
+export const openAgent = (agent) => openFields(agent, AGENT_READ_ACCESS);

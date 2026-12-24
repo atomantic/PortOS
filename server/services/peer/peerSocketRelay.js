@@ -192,13 +192,15 @@ export function peerRealtimeSyncSince(peerId) {
  */
 async function fetchPeerAgents(conn) {
   const { peer } = conn;
-  const url = `${peerBaseUrl(peer)}/api/cos/agents`;
+  // A release older than `active` ignores the query and lists finished runs too.
+  const url = `${peerBaseUrl(peer)}/api/cos/agents?active=1`;
   await withAbortTimeout(CONNECT_TIMEOUT_MS, async (signal) => {
     const res = await peerFetch(url, { signal }, peer);
     if (!res.ok) return;
     const data = await res.json();
-    const listed = data?.running || data?.agents;
-    const agents = Array.isArray(listed) ? listed.map(relayedAgent).filter(Boolean) : [];
+    if (!Array.isArray(data)) return;
+    // A completed run is dropped here as the `cos:agent:completed` handler drops it.
+    const agents = data.map(relayedAgent).filter((agent) => agent && agent.status !== 'completed');
     conn.agents.clear();
     for (const agent of agents) {
       conn.agents.set(agent.id, agent);
