@@ -1,8 +1,3 @@
-import FavoritePhrases from './studio/FavoritePhrases';
-import { BlankScore } from './studio/SectionEditor';
-import SynthEditors from './studio/SynthEditors';
-import { scoreStarter } from './studio/scoreStarters';
-import CodeSongLibrary from './studio/CodeSongLibrary';
 import StudioEditor from './studio/StudioEditor';
 import ScoreStage from './ScoreStage';
 import { GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
@@ -12,7 +7,7 @@ import {
   NON_SIMPLE_STACK_MESSAGE, formatLayerGain,
 } from './codeLayers';
 
-import { LANGUAGES, LANGUAGE_LABELS, LIBRARY_DEMOS } from './codePanelLanguages';
+import { LANGUAGES } from './codePanelLanguages';
 
 const extractErrorLine = (message) => {
   if (typeof message !== 'string') return null;
@@ -26,7 +21,7 @@ const extractErrorLine = (message) => {
 
 const lineStart = (lines, lineNumber) => lines.slice(0, lineNumber - 1).reduce((at, line) => at + line.length + 1, 0);
 
-/** Brings a line of the studio editor into view. Focus and selection stay where they are. */
+/** Brings a line of the code editor into view. Focus and selection stay where they are. */
 export const scrollToLine = (textarea, lineNumber) => {
   const box = textarea.closest('[data-studio-editor]');
   const count = textarea.value.split('\n').length;
@@ -74,7 +69,7 @@ function LayerGains({ frame, disabled }) {
           const value = draftGains[layer.index] ?? layer.gain ?? DEFAULT_LAYER_GAIN;
           return (
             <div key={layer.index} className="flex items-center gap-3 min-w-0">
-              <label htmlFor={sliderId} className="w-28 shrink-0 truncate font-mono text-xs text-gray-300" title={layer.label}>
+              <label htmlFor={sliderId} className="w-28 shrink-0 truncate font-mono text-xs text-port-text" title={layer.label}>
                 {layer.label}
               </label>
               <input
@@ -91,7 +86,7 @@ function LayerGains({ frame, disabled }) {
                 onBlur={() => commitLayerGain(layer.index)}
                 className="min-w-0 flex-1 accent-port-accent"
               />
-              <span className="w-10 shrink-0 text-right font-mono text-xs tabular-nums text-gray-300">
+              <span className="w-10 shrink-0 text-right font-mono text-xs tabular-nums text-port-text">
                 {formatLayerGain(value)}
               </span>
             </div>
@@ -100,63 +95,12 @@ function LayerGains({ frame, disabled }) {
       </div>
     </div>
   ) : (
-    <p className="text-xs text-gray-500">{NON_SIMPLE_STACK_MESSAGE}</p>
+    <p className="text-xs text-port-text-muted">{NON_SIMPLE_STACK_MESSAGE}</p>
   );
 }
 
-function ScoreTools({ score, focus, onFocusLane, code, starter, disabled, loadLibrarySong, children }) {
-  const { scorePlayback, loop, applyStudio } = score;
-  const compiled = scorePlayback?.source === code && !scorePlayback.error;
+export function CodeLanguagePicker({ language, locked, switchLanguage }) {
   return (
-    <>
-      <div className="flex flex-wrap gap-2">
-        {starter && <button type="button" className={PRIMARY_BTN} disabled={disabled} onClick={() => loadLibrarySong(starter)}>Load {starter.title}</button>}
-        <button type="button" className={GHOST_BTN} disabled={disabled}
-          onClick={() => loadLibrarySong(scoreStarter({ kind: 'ambient', seed: Math.floor(Math.random() * 2147483648) }))}>
-          New ambient sketch
-        </button>
-      </div>
-      <BlankScore disabled={disabled} onLoad={loadLibrarySong} />
-      <FavoritePhrases source={code} loop={loop} onLoad={loadLibrarySong}
-        score={scorePlayback?.engineScore} disabled={disabled}
-        canCapture={compiled} />
-      {children}
-      {scorePlayback?.engineScore && (
-        <SynthEditors base={{ source: scorePlayback.source, score: scorePlayback.engineScore, original: scorePlayback.original }}
-          source={code} failed={!!scorePlayback.error} loop={loop} controls={scorePlayback.controls} playing={scorePlayback.playing}
-          disabled={disabled} focusLane={focus?.name} focusPart={focus?.part} onFocusLane={onFocusLane} onChange={applyStudio} />
-      )}
-    </>
-  );
-}
-
-export function CodeLanguagePicker({ studio, language, locked, switchLanguage, loadLibrarySong, startNewTrack, loadedTitle, songLink, renderTrackPicker }) {
-  return studio ? (
-    <div className="relative focus-within:z-30 flex flex-wrap items-start gap-2">
-      <select
-        aria-label="Code language"
-        value={language}
-        onChange={(event) => switchLanguage(event.target.value)}
-        disabled={locked}
-        className="min-h-[40px] min-w-0 rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white"
-      >
-        {Object.entries(LANGUAGES).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
-      </select>
-      {renderTrackPicker ? (
-        <div className="min-w-0 flex-1 basis-64">{renderTrackPicker({
-          demos: LIBRARY_DEMOS, onPickDemo: loadLibrarySong, onNew: startNewTrack, current: loadedTitle, busy: locked,
-        })}</div>
-      ) : <CodeSongLibrary
-        demos={LIBRARY_DEMOS}
-        languages={LANGUAGE_LABELS}
-        onPick={loadLibrarySong}
-        onNew={startNewTrack}
-        current={loadedTitle}
-        disabled={locked}
-      />}
-      {songLink}
-    </div>
-  ) : (
     <div role="group" aria-label="Code language" className="flex gap-2">
       {Object.entries(LANGUAGES).map(([id, { label }]) => (
         <button
@@ -174,31 +118,23 @@ export function CodeLanguagePicker({ studio, language, locked, switchLanguage, l
   );
 }
 
-export function PanelEditor({ studio, synthStudio, languagePicker, focus, onFocusLane, score, code, starter, locked,
-  loadLibrarySong, aiBlock, visual, lang, editorRef, replaceCode, frame, rememberCode, isScoreEngine, language,
-  disabled, setCollapsed }) {
-  const { scorePlayback, variation, shown, laneNames, refreshScore, songKey, scoreRefresh, setScorePlayback } = score;
+export function PanelEditor({ score, code, locked, lang, editorRef, replaceCode, frame, rememberCode, isScoreEngine,
+  language, disabled }) {
+  const { scorePlayback, laneNames, refreshScore, songKey, scoreRefresh, setScorePlayback } = score;
   return (
     <>
-      {studio && languagePicker}
-      {synthStudio ? (
-        <ScoreTools focus={focus} onFocusLane={onFocusLane} score={score} code={code} starter={starter} disabled={locked} loadLibrarySong={loadLibrarySong}>
-          {aiBlock}
-        </ScoreTools>
-      ) : studio && aiBlock}
-      <div hidden={visual}>
-        <label htmlFor="music-code-editor" className={studio ? 'sr-only' : LABEL_CLASS}>{lang.label} code</label>
+      <div>
+        <label htmlFor="music-code-editor" className={LABEL_CLASS}>{lang.label} code</label>
         <StudioEditor
           editorRef={editorRef}
           id="music-code-editor"
-          value={shown}
+          value={code}
           onChange={(event) => replaceCode(event.target.value, { typing: true })}
           onKeyDown={frame.handleEditorKeyDown}
           onBlur={() => { rememberCode(code); refreshScore(); }}
           disabled={locked}
           maxLength={MUSIC_CODE_MAX}
           placeholder={lang.placeholder}
-          tall={studio}
           laneNames={laneNames}
           meter={isScoreEngine ? scorePlayback?.controls?.trackPeaks : null}
           playing={isScoreEngine && !!scorePlayback?.playing}
@@ -217,10 +153,9 @@ export function PanelEditor({ studio, synthStudio, languagePicker, focus, onFocu
         <ScoreStage
           key={`${language}-${songKey}`}
           refreshKey={scoreRefresh}
-          revision={variation?.active ? variation : null}
-          code={shown}
+          code={code}
           disabled={disabled}
-          onErrorLine={(message) => { setCollapsed(false); selectErrorLine(editorRef.current, message); }}
+          onErrorLine={(message) => selectErrorLine(editorRef.current, message)}
           onPlayback={setScorePlayback}
         />
       )}

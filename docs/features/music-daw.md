@@ -69,8 +69,10 @@ projects, create a new project, or import and export project bundles.
 - **AI code editor** in a PortOS Synth, SuperCollider, Tone.js, or Strudel lane
   writes or revises its source through the selected model writer. Review the
   proposed source and choose **Apply to lane** to replace it in one undoable
-  edit. Imported bundles (`importedCodeInert`) stay read-only so untrusted code
-  never executes.
+  edit. A PortOS Synth lane also offers
+  [Reference audio](portos-synth.md#build-from-a-youtube-reference) and
+  [Composer](portos-synth.md#revise-with-composer). Imported bundles
+  (`importedCodeInert`) stay read-only so untrusted code never executes.
 - **Add lane › AI generator** adds a lane filled by a local music generator
   (MusicGen, AudioLDM2, ACE-Step, MiniMax Music 3, and the other diffusion
   engines). Write a prompt in the lane inspector and generate.

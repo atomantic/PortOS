@@ -1,14 +1,12 @@
 import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useRef, useState } from 'react';
 import { Code2, Download, Loader2, Wand2 } from '../icons';
-import { ComposerOptions, Audition } from './studio/ComposerOptions';
 import toast from '../ui/Toast';
 import ModelInputPreview from '../media/ModelInputPreview';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import { formatCount } from '../../lib/formatters';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
-import SynthAudioReference from './studio/SynthAudioReference.jsx';
 import { previewMusicCode, writeMusicCode } from '../../services/apiMusic.js';
 import { getRuns, getRunOutput } from '../../services/apiRuns.js';
 import { MUSIC_CODE_MAX } from '../../../../server/lib/musicCodeLimits.js';
@@ -26,42 +24,19 @@ function WriteButtons({ write, writing, hasCode, disabled, constrained, canRevis
           <span>{writing === 'revise' ? 'Revising…' : 'Revise code'}</span>
         </button>
       )}
+      {constrained && <p className="w-full text-xs text-port-text-muted">A limited revision keeps the rest of the lane, so writing a new score is off.</p>}
     </div>
   );
 }
 
-function Composer({ score, busy, disabled, code, writing, brief, filmTooLong, write }) {
-  const { direction, setDirection, laneNames, loop, instructions, canRevise, variation, scorePlayback, shown,
-    setVariation, refreshScore, replaceSong, history, setHistory } = score;
-  return (
-    <>
-      <ComposerOptions score={scorePlayback?.engineScore} options={direction} onChange={setDirection} names={laneNames ?? []} loop={loop} disabled={busy || disabled} />
-      {instructions.length > 4000 && <p role="alert">Direction exceeds 4,000 characters. Reduce the number of locked tracks.</p>}
-      {!canRevise && !variation && <p role="status">Compile the original song before revising a selection.</p>}
-      {variation && <Audition variation={variation} ready={scorePlayback?.source === shown && !scorePlayback.error}
-        original={code} writing={!!writing}
-        change={(next) => { setVariation(next); refreshScore(); }}
-        again={variation.alternates.length < 4 && brief && !disabled && instructions.length <= 4000 && !filmTooLong
-          ? () => write(variation.mode) : null}
-        accept={() => replaceSong(variation.code)} discard={() => { setVariation(null); refreshScore(); }} />}
-      {!!history.length && !variation && (
-        <button type="button" disabled={busy || disabled} className={GHOST_BTN}
-          onClick={() => { replaceSong(history[0]); setHistory(history.slice(1)); }}>
-          Undo revision ({history.length})
-        </button>
-      )}
-    </>
-  );
-}
-
-function InputPreviews({ description, lyrics, scene, language, fixedLengthSec, score, synthStudio, previewRevision, code, enabled, audioReference }) {
-  const { instructions, originalError, constrained } = score;
+function InputPreviews({ description, lyrics, scene, language, fixedLengthSec, request, compact, code, enabled, audioReference }) {
+  const { instructions, originalError, constrained } = request;
   const freshBody = {
     description: description.trim(), lyrics: lyrics.trim(), scene, guidance: instructions, language,
     ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
     ...(audioReference ? { audioReference } : {}),
   };
-  const separateInputs = (synthStudio || previewRevision) && !!code.trim();
+  const separateInputs = compact && !!code.trim();
   const freshPreview = useModelInputPreview(previewMusicCode, freshBody, { enabled: separateInputs && enabled && !constrained });
   const sentPreview = useModelInputPreview(previewMusicCode, {
     ...freshBody,
@@ -82,9 +57,9 @@ function InputPreviews({ description, lyrics, scene, language, fixedLengthSec, s
 }
 
 export function useCodeWriter({ mountedRef, briefOverLimit, codeOverLimit, brief, description, lyrics, scene,
-  fixedLengthSec, audioReference, code, language, providerId, model, effort, synthStudio, hasCode, replaceCode, score,
+  fixedLengthSec, audioReference, code, language, providerId, model, effort, replaceCode, request,
   writing, setWriting, writeError, setWriteError }) {
-  const { instructions, originalError } = score;
+  const { instructions, originalError } = request;
   const [downloadableSource, setDownloadableSource] = useState(null);
   const [recovering, setRecovering] = useState(false);
   // Synchronous single-flight guard: `writing` state is not updated until the next render, so a
@@ -127,8 +102,7 @@ export function useCodeWriter({ mountedRef, briefOverLimit, codeOverLimit, brief
       return;
     }
     setDownloadableSource(null);
-    if (synthStudio && hasCode) score.audition(mode, res.code);
-    else replaceCode(res.code);
+    replaceCode(res.code);
   };
 
   const recoverLastRun = async () => {
@@ -152,25 +126,11 @@ export function useCodeWriter({ mountedRef, briefOverLimit, codeOverLimit, brief
   return { writeError, downloadableSource, recovering, writing, write, recoverLastRun };
 }
 
-export function CodePanelWriter({ writer, score, studio, synthStudio, previewRevision, briefField, hasCode, locked, serverRendered,
-  referenceKey, audioReference, setReferenceSummary, guidance, setGuidance, disabled, busy, code, brief, filmTooLong,
-  codeOverLimit, briefOverLimit, description, lyrics, scene, language, fixedLengthSec, providerPicker, lengthField }) {
+export function CodePanelWriter({ writer, request, compact, briefField, tools, hasCode, locked,
+  audioReference, guidance, setGuidance, disabled, code, brief, filmTooLong, codeOverLimit, briefOverLimit,
+  description, lyrics, scene, language, fixedLengthSec, providerPicker, lengthField }) {
   const { writeError, downloadableSource, recovering, writing, write, recoverLastRun } = writer;
-  const { constrained, canRevise, instructions } = score;
-  const guidanceField = (
-    <label htmlFor="music-code-guidance" className="block">
-      <span className={LABEL_CLASS}>Code guidance (optional)</span>
-      <input
-        id="music-code-guidance"
-        value={guidance}
-        onChange={(event) => setGuidance(event.target.value)}
-        disabled={disabled}
-        maxLength={4000}
-        placeholder={hasCode ? 'Double the hats and add a filter sweep on the bass…' : 'Four-on-the-floor, a supersaw lead, 124 BPM…'}
-        className={FIELD_CLASS}
-      />
-    </label>
-  );
+  const { constrained = false, canRevise = true, instructions } = request;
   const writeButtons = (
     <WriteButtons write={write} writing={writing} hasCode={hasCode} constrained={constrained} canRevise={canRevise}
       hasAudioReference={!!audioReference} codeOverLimit={codeOverLimit} disabled={locked || briefOverLimit || !brief || filmTooLong || instructions.length > 4000} />
@@ -196,31 +156,42 @@ export function CodePanelWriter({ writer, score, studio, synthStudio, previewRev
   );
   const sentInput = (
     <InputPreviews description={description} lyrics={lyrics} scene={scene} language={language} fixedLengthSec={fixedLengthSec}
-      score={score} synthStudio={synthStudio} previewRevision={previewRevision} code={code} enabled={!!brief && !filmTooLong} audioReference={audioReference} />
+      request={request} compact={compact} code={code} enabled={!!brief && !filmTooLong} audioReference={audioReference} />
   );
-  // The studio keeps the AI in one compact block above the code; the panel spreads it over the top.
-  return  studio ? (
-    <div className="space-y-2">
-      {typeof briefField === 'function' ? briefField({ hasCode, locked, serverRendered }) : briefField}
-      {synthStudio && <SynthAudioReference key={referenceKey} summary={audioReference} onChange={setReferenceSummary} disabled={locked} />}
-      {synthStudio && guidanceField}
-      {synthStudio && <Composer score={score} busy={busy} disabled={disabled} code={code}
-        writing={writing} brief={brief} filmTooLong={filmTooLong} write={write} />}
-      <div className="flex flex-wrap items-center gap-2">
-        {writeButtons}
-        <div className="min-w-0">{providerPicker}</div>
+  // The DAW lane keeps the AI in one compact block; the panel spreads it out and asks for guidance in its own field.
+  if (compact) {
+    return (
+      <div className="space-y-2">
+        {briefField}
+        {tools}
+        <div className="flex flex-wrap items-center gap-2">
+          {writeButtons}
+          <div className="min-w-0">{providerPicker}</div>
+        </div>
+        {writeFeedback}
+        <button type="button" className={GHOST_BTN} onClick={recoverLastRun} disabled={locked || recovering}>
+          <Download className="h-4 w-4" />
+          <span>{recovering ? 'Recovering…' : 'Download latest completed music-code run'}</span>
+        </button>
+        {sentInput}
       </div>
-      {writeFeedback}
-      <button type="button" className={GHOST_BTN} onClick={recoverLastRun} disabled={locked || recovering}>
-        <Download className="h-4 w-4" />
-        <span>{recovering ? 'Recovering…' : 'Download latest completed music-code run'}</span>
-      </button>
-      {sentInput}
-    </div>
-  ) : (
+    );
+  }
+  return (
     <>
       <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-        {guidanceField}
+        <label htmlFor="music-code-guidance" className="block">
+          <span className={LABEL_CLASS}>Code guidance (optional)</span>
+          <input
+            id="music-code-guidance"
+            value={guidance}
+            onChange={(event) => setGuidance(event.target.value)}
+            disabled={disabled}
+            maxLength={4000}
+            placeholder={hasCode ? 'Double the hats and add a filter sweep on the bass…' : 'Four-on-the-floor, a supersaw lead, 124 BPM…'}
+            className={FIELD_CLASS}
+          />
+        </label>
         {lengthField}
       </div>
       <div className="rounded border border-port-border bg-port-bg/60 p-3">
@@ -232,5 +203,4 @@ export function CodePanelWriter({ writer, score, studio, synthStudio, previewRev
       {sentInput}
     </>
   );
-
 }

@@ -41,7 +41,7 @@ const LOG_TAIL = 6;
 const MAX_PART_SECONDS = 152;
 
 export default function SuperColliderStage({
-  code, durationSec, seed, initialTempoBpm = 120, allowParts = false, trackId, description = '', title = '', disabled = false, onRendered, resolveTrackId = null,
+  code, durationSec, allowParts = false, trackId, description = '', title = '', disabled = false, onRendered, resolveTrackId = null,
 }) {
   const mountedRef = useMounted();
   const [status, setStatus] = useState(null); // null = checking
@@ -54,8 +54,8 @@ export default function SuperColliderStage({
   const [renderError, setRenderError] = useState('');
   const [saving, setSaving] = useState(false);
   const tempoId = useId();
-  const [tempoInput, setTempoInput] = useState(null);
-  const tempoBpm = Number(tempoInput ?? initialTempoBpm);
+  const [tempoInput, setTempoInput] = useState('120');
+  const tempoBpm = Number(tempoInput);
   const validTempo = tempoBpm >= 40 && tempoBpm <= 240;
   const [partLength, setPartLength] = useState(null);
   const partSeconds = Number(partLength ?? Math.min(durationSec, 20));
@@ -114,7 +114,7 @@ export default function SuperColliderStage({
     setPreview(null);
     setProgress({ message: '', progress: null });
     handledRef.current = null;
-    const queued = await renderSuperCollider({ code, durationSec: mixParts ? partSeconds : durationSec, tempoBpm, ...(Number.isInteger(seed) ? { seed } : {}), ...(mixParts ? { mixParts } : {}) }, { silent: true })
+    const queued = await renderSuperCollider({ code, durationSec: mixParts ? partSeconds : durationSec, tempoBpm, ...(mixParts ? { mixParts } : {}) }, { silent: true })
       .catch((err) => { toast.error(err?.message || 'Could not start the render'); if (err?.code === 'SUPERCOLLIDER_UNAVAILABLE') refreshStatus(); return null; });
     if (!mountedRef.current || !queued) return;
     setQueuePosition(queued.position ?? null);
@@ -182,20 +182,20 @@ export default function SuperColliderStage({
       </div>
     );
   }
-  if (!status) return <p className="text-xs text-gray-500">Checking SuperCollider…</p>;
+  if (!status) return <p className="text-xs text-port-text-muted">Checking SuperCollider…</p>;
 
   if (!ready) {
     const settingUp = setupLog !== null;
     return (
       <div className="space-y-3 rounded border border-port-border bg-port-bg/60 p-3">
-        <p className="text-sm text-gray-300">SuperCollider is not set up yet: {status.message}</p>
-        {status.action && <p className="text-xs text-gray-500">{status.action}</p>}
-        <p className="text-xs text-gray-500">
+        <p className="text-sm text-port-text">SuperCollider is not set up yet: {status.message}</p>
+        {status.action && <p className="text-xs text-port-text-muted">{status.action}</p>}
+        <p className="text-xs text-port-text-muted">
           SuperCollider code renders offline inside a locked-down Docker container. The first setup compiles the runtime
           (10–30 minutes) and needs Docker running. Nothing is built until you press the button.
         </p>
         {settingUp && (
-          <pre aria-label="Setup log" className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-port-bg p-2 text-[11px] text-gray-400">
+          <pre aria-label="Setup log" className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-port-bg p-2 text-[11px] text-port-text-muted">
             {setupLog.slice(-LOG_TAIL * 4).join('\n')}
           </pre>
         )}
@@ -217,7 +217,7 @@ export default function SuperColliderStage({
         <label htmlFor={tempoId} className="block w-24">
           <span className={LABEL_CLASS}>Tempo (BPM)</span>
           <input id={tempoId} type="number" min={40} max={240} step="any"
-            value={tempoInput ?? initialTempoBpm} onChange={(event) => setTempoInput(event.target.value)}
+            value={tempoInput} onChange={(event) => setTempoInput(event.target.value)}
             disabled={disabled || rendering || saving} className={FIELD_CLASS} />
         </label>
         <button type="button" onClick={() => render()} disabled={disabled || rendering || saving || !hasCode || !validTempo} className={PRIMARY_BTN}>
@@ -252,7 +252,7 @@ export default function SuperColliderStage({
         </div>
       )}
       {rendering && (
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-port-text-muted">
           <JobProgress icon={null} label={queuePosition ? `Queued (position ${queuePosition})…` : progress.message || 'Rendering offline in the contained runtime…'}
             percent={typeof progress.progress === 'number' ? progress.progress * 100 : null} barLabel="Render progress" />
         </p>
@@ -267,20 +267,20 @@ export default function SuperColliderStage({
         <div className="space-y-1">
           <SuperColliderPartDeck key={preview.jobId} url={preview.audioUrl} partCount={preview.partCount} partNames={preview.partNames}
             onBounce={bounce} disabled={disabled || stale || saving} canSave={!!(trackId || resolveTrackId)} bouncing={saving} />
-          <p className="text-xs text-gray-500">Mixer preview at {preview.settings?.tempoBpm ?? 120} BPM.</p>
+          <p className="text-xs text-port-text-muted">Mixer preview at {preview.settings?.tempoBpm ?? 120} BPM.</p>
         </div>
       )}
       {preview && !preview.partCount && (
         <div className="space-y-1">
           <AudioDeck url={preview.audioUrl} label="SuperCollider preview" engineInfo="SuperCollider · rendered offline" />
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-port-text-muted">
             Preview only, not saved. Seed {preview.seed}, {preview.settings?.durationSec}s at {preview.settings?.sampleRate} Hz and {preview.settings?.tempoBpm ?? 120} BPM.
             {' '}Saving keeps this exact render with its source, seed and runtime version.
           </p>
         </div>
       )}
-      <p className="text-xs text-gray-500">
-        Rendering runs the source in a Docker container with no network access. The last expression must be a pattern (for example <code className="text-gray-300">Ppar</code>).
+      <p className="text-xs text-port-text-muted">
+        Rendering runs the source in a Docker container with no network access. The last expression must be a pattern (for example <code className="text-port-text">Ppar</code>).
       </p>
     </div>
   );
