@@ -68,16 +68,21 @@ export function fileResultsFromReport(reportPath) {
 }
 
 /**
- * Files a run proved green: the Vitest process exited 0 and its run-level
- * report (`scripts/vitestRunDiagnostics.js`) ended `passed` with no
- * unhandled error — a late rejection after the last test still marks every
- * file `passed` in the JSON report — then per file: status passed, at least
+ * Files a run proved green. Its run-level report
+ * (`scripts/vitestRunDiagnostics.js`) must show no unhandled error — a late
+ * rejection after the last test still marks every file `passed` in the JSON
+ * report — and either the process exited 0 and the run ended `passed`, or it
+ * exited 1, ended `failed` and is `settled`: the process reached its own exit
+ * with nothing failing it outside the tests (a leak found at teardown also
+ * exits 1, and a failed test would hide it). Then per file: status passed, at least
  * one passed case, no failed case, and every skipped case outside the
  * active browser profile's name pattern. Host capability skips among the
  * selected cases leave coverage incomplete.
  */
 export function passedTestFiles(fileResults, { repoRoot, caseFilter = [], status, runReport }) {
-  if (status !== 0 || !runReport || runReport.reason !== 'passed' || runReport.errorCount !== 0) return [];
+  const green = status === 0 && runReport?.reason === 'passed';
+  const testsFailed = status === 1 && runReport?.reason === 'failed' && runReport.settled === true;
+  if (!(green || testsFailed) || runReport.errorCount !== 0) return [];
   const prefix = '--testNamePattern=';
   const patternArg = caseFilter.find(arg => arg.startsWith(prefix));
   const namePattern = patternArg && new RegExp(patternArg.slice(prefix.length));

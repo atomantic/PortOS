@@ -357,10 +357,13 @@ async function executeTestPasses(passes, {
 }
 
 export function shouldPublishTestMemo({ memoDir, readOnlyMemo, status, written = 0, pruned = null, factsStats = null }) {
-  if (!memoDir || readOnlyMemo || status !== 0) return false;
+  if (!memoDir || readOnlyMemo) return false;
+  // Entries come only from files that passed, so a red run still publishes them.
+  if (written > 0) return true;
+  if (status !== 0) return false;
   const prunedAny = Boolean(pruned && (pruned.removedEntries > 0 || pruned.removedRecords > 0));
   const coldFactsSeeded = Boolean(factsStats && factsStats.hits === 0 && factsStats.misses > 0);
-  return written > 0 || prunedAny || coldFactsSeeded;
+  return prunedAny || coldFactsSeeded;
 }
 
 function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, passed, served, reads }) {
@@ -393,7 +396,7 @@ function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, pass
     // A passed file that stores nothing re-runs on every trusted run; say which and why.
     const refusalLimit = process.env.PORTOS_TEST_MEMO_VERBOSE === '1' ? Infinity : undefined;
     for (const line of memoUnrecordedLines(recorded.unrecorded, refusalLimit)) console.log(line);
-    if (status === 0) pruned = pruneMemo();
+    if (status === 0 || written > 0) pruned = pruneMemo();
   }
   const factsStats = plan?.factsCache?.stats?.() ?? null;
   if (shouldPublishTestMemo({ memoDir, readOnlyMemo, status, written, pruned, factsStats })) {
@@ -497,7 +500,7 @@ async function main() {
     // The DB and browser jobs share state or tools with the run that failed, so the base commit proves nothing there.
     compareWithBase: scope !== 'db' && !input.browserJob && process.platform !== 'win32',
   });
-  if (timingsFile && execution.status === 0 && execution.timings.size > 0) {
+  if (timingsFile && process.exitCode === 0 && execution.timings.size > 0) {
     mkdirSync(dirname(timingsFile), { recursive: true });
     const files = [...execution.timings.entries()]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))

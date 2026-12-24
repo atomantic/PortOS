@@ -526,6 +526,14 @@ describe('planTestMemo and recordTestMemo', () => {
     const passed = passedTestFiles(fileResultsFromReport(reportPath), clean);
     expect(passed).toEqual(['server/lib/a.test.js']);
     expect(passedTestFiles(fileResultsFromReport(reportPath), { ...clean, caseFilter: browserTestProfileArgs('full') })).toEqual(['server/lib/a.test.js']);
+    // Failed tests leave the other files proven, when nothing outside the tests went wrong.
+    const red = { ...clean, status: 1, runReport: { reason: 'failed', errorCount: 0, settled: true } };
+    expect(passedTestFiles(fileResultsFromReport(reportPath), red)).toEqual(['server/lib/a.test.js']);
+    for (const outside of [{ errorCount: 1 }, { settled: false }, { reason: 'interrupted' }, { reason: 'passed' }]) {
+      expect(passedTestFiles(fileResultsFromReport(reportPath), { ...red, runReport: { ...red.runReport, ...outside } })).toEqual([]);
+    }
+    for (const status of [0, 130, 143]) expect(passedTestFiles(fileResultsFromReport(reportPath), { ...red, status })).toEqual([]);
+    expect(passedTestFiles(fileResultsFromReport(reportPath), { ...red, runReport: null })).toEqual([]);
     // A red process, a late unhandled error, or a missing run report proves nothing for any file.
     expect(passedTestFiles(fileResultsFromReport(reportPath), { ...clean, status: 1 })).toEqual([]);
     expect(passedTestFiles(fileResultsFromReport(reportPath), { ...clean, runReport: { reason: 'passed', errorCount: 1 } })).toEqual([]);

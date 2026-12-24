@@ -32,7 +32,9 @@ describe('shouldPublishTestMemo', () => {
     expect(shouldPublishTestMemo({ ...base, pruned: { removedEntries: 0, removedRecords: 2 } })).toBe(true);
     expect(shouldPublishTestMemo({ ...base, factsStats: { hits: 0, misses: 12 } })).toBe(true);
     expect(shouldPublishTestMemo({ ...base, written: 1, readOnlyMemo: true })).toBe(false);
-    expect(shouldPublishTestMemo({ ...base, written: 1, status: 1 })).toBe(false);
+    // A red run publishes the entries of the files that passed, and nothing else.
+    expect(shouldPublishTestMemo({ ...base, written: 1, status: 1 })).toBe(true);
+    expect(shouldPublishTestMemo({ ...base, status: 1, factsStats: { hits: 0, misses: 12 } })).toBe(false);
     expect(shouldPublishTestMemo({ ...base, written: 1, memoDir: null })).toBe(false);
   });
 });

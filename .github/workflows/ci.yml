@@ -399,13 +399,13 @@ jobs:
           if-no-files-found: ignore
           path: ${{ runner.temp }}/server-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}.json
 
-      # Only trusted runs on the default branch seed the memo, and
-      # only from a green test step: the runner writes no entry from a red
-      # process, and a step that never ran has nothing to save. Each shard
-      # saves on its own as soon as its tests pass, so a later failure or
+      # Only trusted runs on the default branch seed the memo. The runner
+      # writes `memo-written` only for files that passed, so a red test step
+      # saves those too; a step that never ran has nothing to save. Each shard
+      # saves on its own as soon as its tests end, so a later failure or
       # cancellation elsewhere in the run does not lose its records.
       - name: Save the test memo
-        if: steps.server-tests.outcome == 'success' && steps.server-tests.outputs.memo-written == 'true'
+        if: ${{ !cancelled() && steps.server-tests.outputs.memo-written == 'true' }}
         uses: ./.github/actions/save-test-memo
         with:
           key: ${{ steps.test-memo.outputs.key }}
@@ -492,7 +492,7 @@ jobs:
           path: ${{ runner.temp }}/client-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}.json
 
       - name: Save the test memo
-        if: steps.client-tests.outcome == 'success' && steps.client-tests.outputs.memo-written == 'true'
+        if: ${{ !cancelled() && steps.client-tests.outputs.memo-written == 'true' }}
         uses: ./.github/actions/save-test-memo
         with:
           key: ${{ steps.test-memo.outputs.key }}
