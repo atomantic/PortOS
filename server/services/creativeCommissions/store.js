@@ -1008,7 +1008,7 @@ export async function mergeCommissionsFromSync(remoteRecords, { source = { via: 
     if (!isStr(id) || !COMMISSION_ID_RE.test(id)) continue;
     const applied = await store.queueRecordWrite(id, async () => {
       const local = await store.readRaw(id, { includeDeleted: true });
-      const { next, inserted, remoteWins, changed: didChange } = mergeCommissionRecord(local, remote, { senderSchemaVersions });
+      const { next, inserted, changed: didChange } = mergeCommissionRecord(local, remote, { senderSchemaVersions });
       if (!next) return false;
       if (!inserted && !didChange) return false;
       if (!inserted) {
