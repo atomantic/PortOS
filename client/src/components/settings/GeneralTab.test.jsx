@@ -339,11 +339,11 @@ describe('GeneralTab unsaved changes', () => {
 function IconShell({ children }) {
   const [icon, setIcon] = useState('jade');
   return (
-    <InstanceAppIconContext.Provider value={{ icon, setIcon }}>
+    <InstanceAppIconContext value={{ icon, setIcon }}>
       <Logo ariaLabel="Header icon" size={22} />
       <Logo ariaLabel="Sidebar icon" size={28} />
       {children}
-    </InstanceAppIconContext.Provider>
+    </InstanceAppIconContext>
   );
 }
 

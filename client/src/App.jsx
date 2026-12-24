@@ -527,8 +527,8 @@ export default function App() {
   useBusyControlFocus();
 
   return (
-    <InstanceAppIconContext.Provider value={appIcon}>
-      <DocumentTitleContext.Provider value={documentTitle}>{routeContent}</DocumentTitleContext.Provider>
-    </InstanceAppIconContext.Provider>
+    <InstanceAppIconContext value={appIcon}>
+      <DocumentTitleContext value={documentTitle}>{routeContent}</DocumentTitleContext>
+    </InstanceAppIconContext>
   );
 }

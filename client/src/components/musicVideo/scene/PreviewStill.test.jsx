@@ -16,7 +16,7 @@ describe('PreviewStill', () => {
 
   it('draws the original when the stage is wider than the derivative', () => {
     const { container } = render(
-      <FullSizeStillsContext.Provider value={true}><PreviewStill projectId="p1" scene={scene} imageId="a.png" alt="" /></FullSizeStillsContext.Provider>,
+      <FullSizeStillsContext value={true}><PreviewStill projectId="p1" scene={scene} imageId="a.png" alt="" /></FullSizeStillsContext>,
     );
     expect(container.querySelector('img').getAttribute('src')).toBe('/data/images/a.png');
   });

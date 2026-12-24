@@ -27,9 +27,11 @@ export function buildMarkers(id) {
 
 // Match the full marker region plus any leading blank line(s) the writer added
 // so a replace/remove doesn't accumulate (or leave) widening gaps. Non-greedy
-// body so two regions can't be swallowed as one.
+// body so two regions can't be swallowed as one, and no second start marker in
+// it: a start marker whose end the user deleted would take their text along.
 function regionRegExp({ start, end }) {
-  return new RegExp(`(?:\\n{1,2})?${escapeRegExp(start)}([\\s\\S]*?)${escapeRegExp(end)}`);
+  const startMarker = escapeRegExp(start);
+  return new RegExp(`(?:\\n{1,2})?${startMarker}((?:(?!${startMarker})[\\s\\S])*?)${escapeRegExp(end)}`);
 }
 
 /** Whether `content` holds a complete region for these markers. */

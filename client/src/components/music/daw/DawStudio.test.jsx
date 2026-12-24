@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { formatDateTime } from '../../../lib/formatters';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -269,17 +270,20 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`));
   });
 
-  it('opens an unattached audio file from the Audio Files browser tab in one request', async () => {
-    listMusicLibrary.mockResolvedValueOnce({ tracks: [{ filename: 'room tone.wav', label: 'Room tone' }] });
+  it('opens an unnamed audio file from the Audio Files browser tab in one request, named by its date', async () => {
+    const updatedAt = '2026-01-02T03:04:00.000Z';
+    const name = `Audio from ${formatDateTime(updatedAt)}`;
+    listMusicLibrary.mockResolvedValueOnce({ tracks: [{ filename: 'room tone.wav', label: 'room tone', updatedAt }] });
     createDawSession.mockResolvedValue(session());
     getDawSession.mockResolvedValue(session());
     renderAt('/music/daw');
 
     fireEvent.click(await screen.findByRole('tab', { name: 'Audio Files' }));
-    expect(await screen.findByText('Room tone')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Open project from / }));
+    expect(await screen.findByText(name)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search DAW projects and tracks'), { target: { value: 'audio from' } });
+    fireEvent.click(screen.getByRole('button', { name: `Open project from ${name}` }));
     await waitFor(() => expect(createDawSession).toHaveBeenCalledWith({
-      title: 'room tone.wav', bpm: 120, source: { libraryFilename: 'room tone.wav' },
+      title: name, bpm: 120, source: { libraryFilename: 'room tone.wav' },
     }, { silent: true }));
     expect(importDawTrack).not.toHaveBeenCalled();
   });

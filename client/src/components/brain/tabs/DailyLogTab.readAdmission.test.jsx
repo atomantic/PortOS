@@ -164,7 +164,8 @@ describe('Daily Log replacement read admission through intercepted transport', (
     fireEvent.blur(editor());
     await settle(() => {});
     expect(writes()).toHaveLength(1);
-    expect(JSON.parse(writes()[0][1].body)).toEqual({ content: 'Invented new day' });
+    // The save names the empty day it was typed into, so it is refused when another machine wrote that day meanwhile.
+    expect(JSON.parse(writes()[0][1].body)).toEqual({ content: 'Invented new day', ifMatchUpdatedAt: 'none' });
   });
 
   it.each([

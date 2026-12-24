@@ -37,6 +37,28 @@ or {
     )
   },
 
+  // --- @eslint-react/no-context-provider -----------------------------------
+  // Flags `<Context.Provider>` / `<Context.Provider />` JSX elements and
+  // `createElement(Context.Provider, ...)` / `React.createElement(Context.Provider, ...)`
+  // calls. React 19 renders `<Context value={...}>` directly.
+  or {
+    JsxOpeningElement(name = JsxMemberName(member = `Provider`)),
+    JsxSelfClosingElement(name = JsxMemberName(member = `Provider`)),
+    JsCallExpression(
+      callee = $callee,
+      arguments = JsCallArguments(args = [$provider, ...])
+    ) where {
+      $callee <: or { `createElement`, `$react.createElement` },
+      $provider <: JsStaticMemberExpression(member = `Provider`)
+    }
+  } as $legacyProvider where {
+    register_diagnostic(
+      span = $legacyProvider,
+      message = "Context.Provider is deprecated in React 19. Render <Context value={...}> directly instead.",
+      severity = "error"
+    )
+  },
+
   // --- @eslint-react/no-direct-mutation-state ------------------------------
   // Flags `this.state.foo = x` (any assignment operator, incl. `??=`), but not
   // `this.state = {...}` in a constructor, where the object is `this` rather

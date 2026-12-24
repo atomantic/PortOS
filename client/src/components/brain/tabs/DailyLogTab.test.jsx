@@ -481,7 +481,7 @@ describe('DailyLogTab autosave', () => {
     expect(api.updateDailyLog).toHaveBeenCalledWith(
       TODAY,
       'my unsaved edit\n\nspoken words',
-      { silent: true, ifMatchUpdatedAt: `${TODAY}T12:01:00Z` },
+      { silent: true, ifMatchUpdatedAt: `${TODAY}T12:00:00Z` },
     );
   });
 
@@ -494,7 +494,7 @@ describe('DailyLogTab autosave', () => {
     expect(api.updateDailyLog).toHaveBeenCalledWith(
       TODAY,
       'my unsaved edit\n\nspoken words',
-      { silent: true, ifMatchUpdatedAt: `${TODAY}T12:01:00Z` },
+      { silent: true, ifMatchUpdatedAt: `${TODAY}T12:00:00Z` },
     );
   });
 
@@ -506,7 +506,7 @@ describe('DailyLogTab autosave', () => {
     expect(api.updateDailyLog).toHaveBeenCalledWith(
       TODAY,
       'my unsaved edit\n\nspoken words',
-      { silent: true, ifMatchUpdatedAt: `${TODAY}T12:01:00Z` },
+      { silent: true, ifMatchUpdatedAt: `${TODAY}T12:00:00Z` },
     );
   });
 
@@ -625,6 +625,51 @@ describe('DailyLogTab autosave', () => {
     ]);
     expect(editor().value).toBe('typed while speaking\n\nspoken-a\n\nspoken-b');
     expect(screen.queryByText(/Couldn’t save daily log/i)).not.toBeInTheDocument();
+  });
+
+  // The server's side of the precondition: a save made against another clock than the stored one is refused.
+  const serveDay = (stored) => {
+    api.updateDailyLog.mockImplementation(async (date, content, { ifMatchUpdatedAt } = {}) => {
+      if (ifMatchUpdatedAt && ifMatchUpdatedAt !== stored.updatedAt) {
+        throw Object.assign(new Error('Changed'), { code: 'STALE_JOURNAL', context: { entry: stored } });
+      }
+      stored = { ...entryFor(date, content), updatedAt: `${date}T13:00:00Z` };
+      return { date, entry: stored };
+    });
+    return () => stored.content;
+  };
+
+  it('keeps text from another machine and a new digest when the open day is saved', async () => {
+    await renderTab();
+    const digest = '<!-- portos:activity-digest:start -->\nTwo meetings\n<!-- portos:activity-digest:end -->';
+    const saved = serveDay({ ...entryFor(TODAY, `existing\n\nTyped elsewhere\n\n${digest}`), updatedAt: `${TODAY}T12:30:00Z` });
+    fireEvent.change(editor(), { target: { value: 'existing\n\nTyped here' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+
+    expect(saved()).toBe(`existing\n\nTyped here\n\nTyped elsewhere\n\n${digest}`);
+    expect(editor().value).toBe(saved());
+  });
+
+  it('keeps a day that another machine started after this one opened it empty', async () => {
+    api.getDailyLog.mockResolvedValue({ date: TODAY, entry: null });
+    await renderTab();
+    const saved = serveDay({ ...entryFor(TODAY, 'Typed elsewhere'), updatedAt: `${TODAY}T12:30:00Z` });
+    fireEvent.change(editor(), { target: { value: 'Typed here' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+
+    expect(saved()).toBe('Typed here\n\nTyped elsewhere');
+    expect(editor().value).toBe(saved());
+  });
+
+  it('does not take a dictated segment for the whole day', async () => {
+    await renderTab();
+    const saved = serveDay({ ...entryFor(TODAY, 'existing\n\nTyped elsewhere\n\nspoken words'), updatedAt: `${TODAY}T12:01:00Z` });
+    await typeThenReceiveVoiceSegment('existing\n\nTyped here', 'spoken words');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+
+    for (const text of ['existing', 'Typed here', 'Typed elsewhere', 'spoken words']) {
+      expect(saved().split(text)).toHaveLength(2);
+    }
   });
 
   it('shows save status in the toolbar', async () => {

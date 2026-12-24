@@ -28,7 +28,6 @@ export const NOTIFICATION_EMOJI = {
   task_approval: '✅',
   code_review: '🔍',
   health_issue: '⚠️',
-  briefing_ready: '📋',
   autobiography_prompt: '📝',
   plan_question: '❓'
 };

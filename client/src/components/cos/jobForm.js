@@ -72,9 +72,6 @@ export function jobToFormValues(job, { showTaskMetadata = false } = {}) {
       : job.taskMetadata || {},
     command: job.command || ''
   };
-  if (job.id === 'job-daily-briefing') {
-    values.config = { dailyJoke: false, dailyQuote: false, dailyImage: false, ...job.config };
-  }
   return values;
 }
 
@@ -105,10 +102,10 @@ export function validateJobForm(form, { providers, activeProviderId, providerRes
 }
 
 // Request body for create and update. `locked` holds the values a surface fixes (e.g. an app's id).
-export function jobFormPayload(form, locked = {}, options) {
+export function jobFormPayload(form, locked = {}) {
   return normalizeJobPayload({
     ...form,
     name: form.name.trim(),
     ...locked
-  }, options);
+  });
 }

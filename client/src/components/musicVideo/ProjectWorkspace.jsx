@@ -337,8 +337,8 @@ export default function ProjectWorkspace({
   );
 
   return (
-    <ResearchRunsScope.Provider value={selectedId}>
-    <MakingOfCaptureContext.Provider value={makingOfContextValue}>
+    <ResearchRunsScope value={selectedId}>
+    <MakingOfCaptureContext value={makingOfContextValue}>
       {preview && (
         <Suspense fallback={null}>
           <MediaPreview preview={preview} setPreview={setPreview} items={previewItems}
@@ -419,7 +419,7 @@ export default function ProjectWorkspace({
           )}
         </MusicVideoLayout>
       </CanvasLensReportProvider>
-    </MakingOfCaptureContext.Provider>
-    </ResearchRunsScope.Provider>
+    </MakingOfCaptureContext>
+    </ResearchRunsScope>
   );
 }

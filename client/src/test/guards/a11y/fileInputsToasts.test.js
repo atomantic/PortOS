@@ -50,6 +50,25 @@ describe('a11y conventions: fileInputsToasts', () => {
     expect(offenders, `Programmatic .click() on a ref — if it targets a file input the picker never opens in WebKit/PWA; use components/ui/FilePickerButton.jsx. A synthesized <a download> click should go through a local variable, not a ref .current:\n${offenders.join('\n')}`).toEqual([]);
   });
 
+  it('keeps the sr-only file input inside FilePickerButton', () => {
+    // FilePickerButton is the only place a visually hidden file input may live:
+    // it puts the focus ring on the visible label (`peer-focus-visible:`). A
+    // hand-rolled `sr-only` input with a plain label has no focus indicator, so
+    // Tab lands on an invisible control. The first test above does not catch
+    // this, since `sr-only` keeps the input focusable.
+    const offenders = [];
+    for (const file of trackedSourceFiles()) {
+      if (file.endsWith('components/ui/FilePickerButton.jsx')) continue;
+      const src = rawSourceOf(file);
+      for (const { tag, index } of forEachOpeningTag(src, 'input')) {
+        if (!/\btype\s*=\s*[{'"]*\s*['"]?file\b/.test(tag)) continue;
+        if (!/\bsr-only\b/.test(tag)) continue;
+        offenders.push(`${file}:${lineOf(src, index)}`);
+      }
+    }
+    expect(offenders, `Visually hidden file input outside components/ui/FilePickerButton.jsx has no focus ring — use FilePickerButton:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
   it('names every never-dismissing toast that cannot name itself', () => {
     // A `duration: Infinity` toast folds into an icon-only pill after
     // COLLAPSE_AFTER_MS so it stops covering the page (components/ui/Toast.jsx).

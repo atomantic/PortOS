@@ -80,10 +80,6 @@ vi.mock('../services/cos/cosAgentArchive.js', () => ({
   clearCompletedAgents: vi.fn()
 }));
 vi.mock('../services/cos/cosReports.js', () => ({
-  listBriefings: vi.fn(),
-  getLatestBriefing: vi.fn(),
-  getBriefing: vi.fn(),
-  saveBriefing: vi.fn(),
   getTodayActivity: vi.fn(),
   getWhileAwayActivity: vi.fn(),
   getRecentTasks: vi.fn()
@@ -100,11 +96,6 @@ vi.mock('../services/agent/agentOrchestrator.js', () => ({
 
 // Mock the appActivity service
 vi.mock('../services/appActivity.js', () => ({
-}));
-
-// Mock the claudeChangelog service
-vi.mock('../services/claudeChangelog.js', () => ({
-  checkChangelog: vi.fn(),
 }));
 
 // Mock the taskEnhancer service
@@ -157,7 +148,7 @@ import { registerCosOrphanRecoveryHandlers } from '../services/bootHookRegistry.
 const cleanupOrphanedAgents = vi.fn();
 import { clearCompletedAgents } from '../services/cos/cosAgentArchive.js';
 import { evaluateTasks } from '../services/cos/cosTaskGenerator.js';
-import { getBriefing, getWhileAwayActivity, listBriefings, } from '../services/cos/cosReports.js';
+import { getWhileAwayActivity } from '../services/cos/cosReports.js';
 import { getCompletedAgentPage } from '../services/cos/cosAgentIndex.js';
 import { submitAgentFeedback } from '../services/cos/cosAgentFeedback.js';
 import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonitor.js';
@@ -1683,54 +1674,6 @@ describe('CoS Routes', () => {
   // ============================================================
   // Report Routes — additional coverage
   // ============================================================
-
-  describe('GET /api/cos/briefings', () => {
-    it('should list all briefings', async () => {
-      listBriefings.mockResolvedValue(['2026-02-25', '2026-02-24']);
-
-      const response = await request(app).get('/api/cos/briefings');
-
-      expect(response.status).toBe(200);
-      expect(response.body).toEqual({ briefings: ['2026-02-25', '2026-02-24'] });
-    });
-
-    it('uses the default page size for an offset-only request and rejects repeated limits', async () => {
-      const dates = Array.from({ length: 70 }, (_, index) => new Date(Date.UTC(2026, 2, 1 - index)).toISOString().slice(0, 10));
-      listBriefings.mockResolvedValueOnce(dates);
-
-      const response = await request(app).get('/api/cos/briefings?offset=3');
-
-      expect(response.status).toBe(200);
-      expect(response.body).toEqual({ items: dates.slice(3, 53), total: 70, limit: 50, offset: 3 });
-      expect((await request(app).get('/api/cos/briefings?limit=1&limit=2')).status).toBe(400);
-    });
-  });
-
-  describe('GET /api/cos/briefings/:date', () => {
-    it('should return briefing by date', async () => {
-      getBriefing.mockResolvedValue({ date: '2026-02-24', content: 'Briefing' });
-
-      const response = await request(app).get('/api/cos/briefings/2026-02-24');
-
-      expect(response.status).toBe(200);
-      expect(getBriefing.mock.calls[0][0]).toBe('2026-02-24');
-    });
-
-    it('should return 404 if briefing not found', async () => {
-      getBriefing.mockResolvedValue(null);
-
-      const response = await request(app).get('/api/cos/briefings/1999-01-01');
-
-      expect(response.status).toBe(404);
-    });
-
-    it('should reject malformed dates before reading the briefing', async () => {
-      const response = await request(app).get('/api/cos/briefings/not-a-date');
-
-      expect(response.status).toBe(400);
-      expect(getBriefing).not.toHaveBeenCalled();
-    });
-  });
 
   describe('GET /api/cos/activity/while-away', () => {
     it('passes a valid ISO since through to the service', async () => {

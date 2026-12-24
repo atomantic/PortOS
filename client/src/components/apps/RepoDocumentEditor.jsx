@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Loader2, Save, X } from '../icons';
+import ChangedSinceOpened from '../ui/ChangedSinceOpened';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 
 /** The open draft of a `useRepoDocumentEditor`: the text, Save & Commit, and the questions a save or an exit can raise. */
@@ -21,13 +22,13 @@ export default function RepoDocumentEditor({ editor }) {
         dismissOnEscape
       />
       {editor.conflict && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded border border-port-warning/40 bg-port-warning/10 px-3 py-2 text-sm text-port-warning">
-          <span className="min-w-0 flex-1 basis-56">
-            {filename} changed after you opened it, so nothing was saved. Your text is still here.
-          </span>
-          <button type="button" onClick={editor.loadNewer} disabled={editor.saving || editor.opening} className="port-btn port-btn-secondary min-h-[40px] pointer-coarse:min-h-11">Load the newer version</button>
-          <button type="button" onClick={editor.saveAnyway} disabled={editor.saving || editor.opening} className="port-btn port-btn-tint min-h-[40px] pointer-coarse:min-h-11">Save mine anyway</button>
-        </div>
+        <ChangedSinceOpened
+          name={filename}
+          onLoadNewer={editor.loadNewer}
+          onSaveMine={editor.saveAnyway}
+          disabled={editor.saving || editor.opening}
+          className="rounded border px-3"
+        />
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-0 break-words text-sm text-port-text-muted">Editing {filename}</span>

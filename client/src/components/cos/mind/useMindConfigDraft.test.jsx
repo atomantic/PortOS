@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import useMindConfigDraft, { MindDraftReportContext, useMindDraftTracker } from './useMindConfigDraft.js';
 
-const wrapperFor = (report) => ({ children }) => <MindDraftReportContext.Provider value={report}>{children}</MindDraftReportContext.Provider>;
+const wrapperFor = (report) => ({ children }) => <MindDraftReportContext value={report}>{children}</MindDraftReportContext>;
 
 describe('useMindConfigDraft', () => {
   it('adopts a new server value only while clean, and surfaces one that moves under a dirty draft', () => {

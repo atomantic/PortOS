@@ -60,7 +60,7 @@ async function probe(bin) {
   if (result.code !== 0) throw unidentifiable(`--version exited ${result.code}`);
   const catalog = grokCatalogFromVersionOutput(`${result.stdout}${result.stderr}`);
   if (!catalog) throw unidentifiable('no version in --version output');
-  return { catalog, version: `${result.stdout}${result.stderr}`.match(VERSION_RE)?.[0] ?? null };
+  return catalog;
 }
 
 const probes = new Map();
@@ -69,12 +69,7 @@ const probes = new Map();
  * The tool catalog of the Grok CLI at `bin`, probed once per process. A failed probe is not
  * cached, so installing or upgrading the CLI takes effect without a PortOS restart.
  */
-export const detectGrokCatalog = ({ bin } = {}) => detectGrokProbe({ bin }).then(({ catalog }) => catalog);
-
-/** The CLI's `x.y.z` version from the same once-per-process probe; null when unreadable. */
-export const detectGrokVersion = ({ bin } = {}) => detectGrokProbe({ bin }).then(({ version }) => version);
-
-function detectGrokProbe({ bin } = {}) {
+export function detectGrokCatalog({ bin } = {}) {
   const key = bin || DEFAULT_BIN;
   if (!probes.has(key)) {
     const pending = probe(key);

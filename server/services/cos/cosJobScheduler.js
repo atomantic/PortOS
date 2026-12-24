@@ -273,26 +273,11 @@ async function scheduleUnreachableRetry(jobId, error, { verifiedUnreachable = fa
   return true;
 }
 
-// True only when the read succeeded and found no briefing: an unreadable reports
-// directory is unknown, not "nothing saved", so it never records a failure.
-async function briefingMissingToday(agent) {
-  const { getTodaysBriefing } = await import('./cosReports.js');
-  return getTodaysBriefing({ startedAt: agent.startedAt }).then(briefing => !briefing, err => {
-    console.log(`📋 Daily briefing check skipped: ${err.message}`);
-    return false;
-  });
-}
-
 /** A finished agent run for a scheduled job feeds the incident ledger: failure dedupes, success resolves. */
 export async function handleJobAgentCompleted(agent) {
   const jobId = agent?.metadata?.jobId;
   if (!jobId || !agent?.metadata?.autonomousJob) return;
   if (agent.result?.success === true) {
-    // A green Daily Briefing run that saved nothing is a failed run for the user.
-    if (jobId === 'job-daily-briefing' && await briefingMissingToday(agent)) {
-      await reportJobFailure(jobId, 'Daily Briefing finished without saving a briefing');
-      return;
-    }
     await resolveJobIncidentsSafely(jobId);
     return;
   }

@@ -271,7 +271,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
  * complete a flow the operator started, admitted by one-use state in a cross-site
  * browser navigation that carries no PortOS session.
  */
-export const OPERATOR_MOUNT_OPEN_READS = Object.freeze([
+const OPERATOR_MOUNT_OPEN_READS = Object.freeze([
   'GET /api/calendar/google/oauth/callback',
   'GET /api/spotify/oauth/callback',
 ]);
@@ -306,7 +306,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/mind/maintainer',
   'GET /api/cos/mind/maintainer/watchdog',
   'GET /api/cos/mind/reflection',
-  // Recipes follow the Mind settings gate; tasks, briefings and job notepads carry prompts and private notes (#23737).
+  // Recipes follow the Mind settings gate; tasks and job notepads carry prompts and private notes (#23737).
   'GET /api/cos/mind/recipes',
   'GET /api/cos/mind/recipes/:recipeId',
   'GET /api/cos/tasks',
@@ -315,9 +315,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/tasks/:id',
   // Saved task text (#26292).
   'GET /api/cos/templates/popular',
-  'GET /api/cos/briefings',
-  'GET /api/cos/briefings/latest',
-  'GET /api/cos/briefings/:date',
   'GET /api/cos/jobs/:id/notepad',
   'GET /api/cos/jobs/:id/notepad/:key',
   // A CoS agent record and its full prompt.txt, including machine-local runs (#23091).
@@ -340,7 +337,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/schedule/branch-reconcile',
   'GET /api/cos/automation-optimizer/inventory',
   'GET /api/cos/activity/while-away',
-  'GET /api/cos/claude-changelog',
   // Job and scheduled-task prompts, with the user's own edits (#26188).
   'GET /api/prompts/skills/jobs',
   'GET /api/prompts/skills/jobs/:name',

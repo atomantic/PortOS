@@ -25,13 +25,14 @@ vi.mock('../settings.js', () => ({ getSettings: vi.fn(), updateSettings: vi.fn()
 vi.mock('./llm.js', () => ({ isToolCapable: vi.fn(), isReasoningModel: vi.fn() }));
 
 const { execFile } = await import('../../lib/childProcess.js');
-const { VOICE_DEFAULTS, expandPath, piperVoiceTildePath } = await import('./config.js');
+const { VOICE_DEFAULTS, piperVoiceTildePath } = await import('./config.js');
+const { expandHome } = await import('../../lib/paths.js');
 const { writeVoiceAssetReceipt, inspectVoiceAsset } = await import('../../lib/voice/modelAssets.js');
 const { verifyModels, downloadPiperVoice, reconcile } = await import('./bootstrap.js');
 
 const VOICE_ID = 'en_US-test-low';
 const CONFIG = JSON.stringify({ audio: { sample_rate: 22050 } });
-const onnxPath = () => expandPath(piperVoiceTildePath(VOICE_ID));
+const onnxPath = () => expandHome(piperVoiceTildePath(VOICE_ID));
 const cfg = (overrides = {}) => ({
   ...VOICE_DEFAULTS, enabled: true,
   stt: { ...VOICE_DEFAULTS.stt, engine: 'web-speech' },

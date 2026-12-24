@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Plus, Save, X } from '../icons';
-import { providerModelList } from '../../lib/providers/providerModels.js';
-import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import toast from '../ui/Toast';
@@ -13,38 +11,7 @@ import { AGENT_OPTIONS, agentOptionButtonClass } from './constants';
 import TaskDataInputs from './TaskDataInputs';
 import { JobFormFieldsEditor, JobFormValueInputs } from './JobFormFields';
 import { blankJobForm, jobToFormValues, jobFormPayload, validateJobForm } from './jobForm';
-import { BRIEFING_CONFIG_OPTIONS, JOB_TYPE_OPTIONS, isAgentJobType } from './jobCardConfig';
-
-function BriefingConfig({ config, onChange }) {
-  return (
-    <div className="space-y-2">
-      <span className="text-xs text-gray-400">Briefing Enrichments</span>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        {BRIEFING_CONFIG_OPTIONS.map(opt => (
-          <button
-            key={opt.key}
-            type="button"
-            onClick={() => onChange(opt.key, !config[opt.key])}
-            aria-pressed={Boolean(config[opt.key])}
-            className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-left text-sm transition-colors ${
-              config[opt.key]
-                ? 'border-port-accent/50 bg-port-accent/10 text-port-text'
-                : 'border-port-border bg-port-bg text-gray-500 hover:text-gray-300'
-            }`}
-          >
-            <span className={`w-3 h-3 rounded-sm border shrink-0 ${
-              config[opt.key] ? 'bg-port-accent border-port-accent' : 'border-gray-600'
-            }`} />
-            <div>
-              <div className="font-medium">{opt.label}</div>
-              <div className="text-xs text-port-text-muted">{opt.desc}</div>
-            </div>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
+import { JOB_TYPE_OPTIONS, isAgentJobType } from './jobCardConfig';
 
 export function TaskMetadataFields({ data, onChange }) {
   const toggle = (field) => {
@@ -106,9 +73,6 @@ export default function JobEditForm({
   useEffect(() => () => onDirtyChange?.(false), []);
   const isAgent = isAgentJobType(editData.type);
   const isScript = job?.type === 'script';
-  const usesProvider = isScript && job.usesProvider === true;
-  const effectiveProviderId = editData.providerId || activeProviderId;
-  const scriptProvider = usesProvider ? providers?.find(provider => provider.id === effectiveProviderId) : undefined;
   const typeLocked = lockedFields.includes('type');
   const appLocked = lockedFields.includes('appId');
 
@@ -120,7 +84,7 @@ export default function JobEditForm({
     }
     const locked = Object.fromEntries(lockedFields.map(key => [key, initial[key]]));
     setSaving(true);
-    const result = await onSubmit(jobFormPayload(editData, locked, { usesProvider }))
+    const result = await onSubmit(jobFormPayload(editData, locked))
       .catch(err => { toast.error(err.message); return null; })
       .finally(() => setSaving(false));
     if (result) onSaved?.(result);
@@ -200,25 +164,6 @@ export default function JobEditForm({
           onChange={patch => setEditData(d => ({ ...d, ...patch }))}
         />
       )}
-      {usesProvider && (
-        <ProviderModelSelector
-          providers={providers}
-          selectedProviderId={editData.providerId}
-          effectiveProviderId={effectiveProviderId}
-          selectedModel={editData.model}
-          availableModels={providerModelList(scriptProvider).filter(Boolean)}
-          onProviderChange={providerId => setEditData(d => ({ ...d, providerId, model: '' }))}
-          onModelChange={model => setEditData(d => ({
-            ...d,
-            model,
-            providerId: d.providerId || (model && activeProviderId) || ''
-          }))}
-          emptyProviderOption="Default (active provider)"
-          emptyModelOption="Default model"
-          alwaysShowModel
-          showExecutionOptions={false}
-        />
-      )}
       {isAgent && (
         <TaskDataInputs
           catalog={dataInputCatalog}
@@ -240,12 +185,6 @@ export default function JobEditForm({
         />
       )}
       {showTaskMetadata && isAgent && <TaskMetadataFields data={editData} onChange={patch => setEditData(d => ({ ...d, ...patch }))} />}
-      {editData.config && (
-        <BriefingConfig
-          config={editData.config}
-          onChange={(key, val) => setEditData(d => ({ ...d, config: { ...d.config, [key]: val } }))}
-        />
-      )}
       {editData.type === 'shell' ? (
         <>
           <textarea

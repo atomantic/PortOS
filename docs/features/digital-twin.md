@@ -2,6 +2,8 @@
 
 Open **Digital Twin** to capture identity and calibrate how a model represents different contexts. Start with Overview and Identity, then add documents, autobiography, values, taste or goals as needed. In Documents, manage soul Markdown such as `SOUL.md` and `VALUES.md`. Use Interview and Enrich to collect more context, then review the resulting documents before exporting them.
 
+A goal or an open milestone with a target date gives one notification on the morning of that day, on the machine where you set the date.
+
 ## Calibrate and test
 
 - **Personality** shows trait scores and confidence. Low confidence and gap recommendations identify where to add observations or feedback. Review the underlying evidence before changing trait weights.

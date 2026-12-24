@@ -60,14 +60,9 @@ async function executeScriptJobAdmitted(job, { manual = false } = {}) {
   const handler = SCRIPT_HANDLERS[job.scriptHandler]
   console.log(`📜 Executing script job: ${job.name}`)
 
-  // A scheduled fire is unattended (`background`); a manual "Run now" trigger is
-  // user-initiated (foreground). Pass that provenance to the handler so fan-out
-  // handlers (goal-check-in) can decide whether their per-provider error toasts
-  // coalesce (scheduled) or report individually (manual). Handlers that don't
-  // fan out ignore the context.
   let result
   try {
-    result = await handler({ background: !manual, providerId: job.providerId, model: job.model })
+    result = await handler()
   } catch (err) {
     if (isMaintenanceHold(err)) throw err
     throw jobExecutionError(err?.message || 'Script job failed', { cause: err, exitCode: err?.exitCode })

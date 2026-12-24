@@ -99,14 +99,14 @@ describe('CoS Job Routes', () => {
       ]);
       autonomousJobs.getJobStats.mockResolvedValue({ total: 2 });
       autonomousJobs.getJobPromptOverride.mockImplementation(async job => (
-        job.id === 'j1' ? { skill: 'daily-briefing', prompt: 'override prompt' } : null
+        job.id === 'j1' ? { skill: 'datadog-error-monitor', prompt: 'override prompt' } : null
       ));
       hasGate.mockReturnValue(false);
       getRegisteredGates.mockReturnValue([]);
 
       const { body } = await request(app).get('/api/cos/jobs');
 
-      expect(body.jobs[0]).toMatchObject({ promptOverride: true, promptOverrideSkill: 'daily-briefing', effectivePrompt: 'override prompt' });
+      expect(body.jobs[0]).toMatchObject({ promptOverride: true, promptOverrideSkill: 'datadog-error-monitor', effectivePrompt: 'override prompt' });
       expect(body.jobs[1].promptOverride).toBe(false);
       expect(body.jobs[1]).not.toHaveProperty('effectivePrompt');
       autonomousJobs.getJobPromptOverride.mockImplementation(async () => null);
@@ -115,13 +115,13 @@ describe('CoS Job Routes', () => {
     it('flags an override with no usable section as unusable and exposes no override prompt', async () => {
       autonomousJobs.getAllJobs.mockResolvedValue([{ id: 'j1', name: 'Overridden', promptTemplate: 'own prompt' }]);
       autonomousJobs.getJobStats.mockResolvedValue({ total: 1 });
-      autonomousJobs.getJobPromptOverride.mockImplementation(async () => ({ skill: 'daily-briefing', prompt: null }));
+      autonomousJobs.getJobPromptOverride.mockImplementation(async () => ({ skill: 'datadog-error-monitor', prompt: null }));
       hasGate.mockReturnValue(false);
       getRegisteredGates.mockReturnValue([]);
 
       const { body } = await request(app).get('/api/cos/jobs');
 
-      expect(body.jobs[0]).toMatchObject({ promptOverride: true, promptOverrideUnusable: true, promptOverrideSkill: 'daily-briefing' });
+      expect(body.jobs[0]).toMatchObject({ promptOverride: true, promptOverrideUnusable: true, promptOverrideSkill: 'datadog-error-monitor' });
       expect(body.jobs[0]).not.toHaveProperty('effectivePrompt');
       autonomousJobs.getJobPromptOverride.mockImplementation(async () => null);
     });
@@ -148,7 +148,7 @@ describe('CoS Job Routes', () => {
         { id: 'j2', name: 'Plain', enabled: false, promptTemplate: 'own prompt' },
       ]);
       autonomousJobs.getJobStats.mockResolvedValue({ total: 2 });
-      autonomousJobs.getJobPromptOverride.mockImplementation(async () => ({ skill: 'daily-briefing', prompt: 'override prompt' }));
+      autonomousJobs.getJobPromptOverride.mockImplementation(async () => ({ skill: 'datadog-error-monitor', prompt: 'override prompt' }));
       hasGate.mockReturnValue(false);
       getRegisteredGates.mockReturnValue([{ id: 'gate' }]);
       listJobIncidents.mockResolvedValueOnce([{ id: 'i1', jobId: 'j1', state: 'alerted', sampleError: 'boom' }]);
@@ -273,14 +273,6 @@ describe('CoS Job Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body.success).toBe(true);
-    });
-
-    it('rejects unknown config keys', async () => {
-      const response = await request(app)
-        .post('/api/cos/jobs')
-        .send({ name: 'Briefing', type: 'agent', promptTemplate: 'x', config: { bogus: true } });
-
-      expect(response.status).toBe(400);
     });
 
     it('should return 400 if name is missing', async () => {
@@ -476,16 +468,10 @@ describe('CoS Job Routes', () => {
       expect(updated.status).toBe(200)
     })
 
-    it('forwards config and executionOptions to updateJob, including null config clear', async () => {
+    it('forwards executionOptions to updateJob', async () => {
       autonomousJobs.updateJob.mockResolvedValue({ id: 'j1' });
-      const config = { dailyJoke: true };
-
-      await request(app).put('/api/cos/jobs/j1').send({ config, executionOptions: { serviceTier: 'standard' } });
-      expect(autonomousJobs.updateJob.mock.calls[0][1]).toMatchObject({ config, executionOptions: { serviceTier: 'standard' } });
-
-      autonomousJobs.updateJob.mockClear();
-      await request(app).put('/api/cos/jobs/j1').send({ config: null });
-      expect(autonomousJobs.updateJob.mock.calls[0][1].config).toBeNull();
+      await request(app).put('/api/cos/jobs/j1').send({ executionOptions: { serviceTier: 'standard' } });
+      expect(autonomousJobs.updateJob.mock.calls[0][1]).toMatchObject({ executionOptions: { serviceTier: 'standard' } });
     });
 
     it('returns 400 when the service refuses a script type conversion', async () => {

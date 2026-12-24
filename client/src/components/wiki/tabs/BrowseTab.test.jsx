@@ -188,13 +188,13 @@ describe('BrowseTab iCloud force save', () => {
     // An ordinary save must never carry `force` — that would make the override
     // the retry default and re-admit the blocking write with no user decision.
     for (const call of updateNote.mock.calls) {
-      expect(call[3]).toEqual({ force: false });
+      expect(call[3].force).toBe(false);
     }
 
     updateNote.mockResolvedValue(sampleNote);
     fireEvent.click(forceAnyway);
     await waitFor(() => expect(updateNote).toHaveBeenLastCalledWith(
-      'v1', 'wiki/sources/example.md', sampleNote.content, { force: true }
+      'v1', 'wiki/sources/example.md', sampleNote.content, expect.objectContaining({ force: true })
     ));
   });
 
@@ -232,6 +232,52 @@ describe('BrowseTab iCloud force save', () => {
   });
 });
 
+describe('BrowseTab page changed outside PortOS', () => {
+  const opened = { ...sampleNote, contentHash: 'opened' };
+  const newer = { ...sampleNote, content: 'Written in Obsidian', contentHash: 'newer' };
+  const changed = () => Object.assign(new Error('Changed'), { code: 'NOTE_CHANGED' });
+  const editor = () => screen.getByRole('textbox', { name: 'Note content' });
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    getNote.mockResolvedValueOnce(opened).mockResolvedValue(newer);
+    updateNote.mockRejectedValueOnce(changed());
+    renderTab();
+    fireEvent.click(screen.getByText('Example Source'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(editor(), { target: { value: 'Typed here' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Example Source changed after you opened it');
+    expect(updateNote).toHaveBeenLastCalledWith('v1', sampleNote.path, 'Typed here', expect.objectContaining({ ifMatch: 'opened' }));
+    expect(editor()).toHaveValue('Typed here');
+  });
+
+  it('saves over it when asked', async () => {
+    updateNote.mockResolvedValueOnce({ ...sampleNote, content: 'Typed here', contentHash: 'mine' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save mine anyway' }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Note content' })).toBeNull());
+    expect(updateNote.mock.lastCall[3].ifMatch).toBeUndefined();
+  });
+
+  it('loads the newer version after the typed text is given up', async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Load the newer version' }));
+    expect(editor()).toHaveValue('Typed here');
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(editor()).toHaveValue('Written in Obsidian'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('holds an exit until the running save is answered, so a refused one still has its text', async () => {
+    let refuse;
+    updateNote.mockReturnValueOnce(new Promise((_, reject) => { refuse = reject; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'linked' }));
+    await act(async () => { refuse(changed()); });
+    expect(screen.getByTestId('location')).toHaveTextContent('example.md');
+    expect(editor()).toHaveValue('Typed here');
+  });
+});
+
 describe('BrowseTab save lifetimes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -257,7 +303,7 @@ describe('BrowseTab save lifetimes', () => {
     updateNote.mockResolvedValueOnce({ ...sampleNote, content: 'Later unsaved body' });
     fireEvent.click(screen.getByRole('button', { name: /Save/ }));
     await waitFor(() => expect(updateNote).toHaveBeenLastCalledWith(
-      'v1', 'wiki/sources/example.md', 'Later unsaved body', { force: false },
+      'v1', 'wiki/sources/example.md', 'Later unsaved body', expect.objectContaining({ force: false }),
     ));
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Note content' })).toBeNull());
   });

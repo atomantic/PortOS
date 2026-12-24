@@ -324,6 +324,31 @@ describe('Tabletop page', () => {
     expect(api.importTabletopDeck).not.toHaveBeenCalled();
   });
 
+  it('renders completion counts from projected summary cards without full component or rulebook arrays', async () => {
+    api.listTabletopGames.mockResolvedValueOnce([{
+      id: 'tabletop-summary',
+      name: 'Projected Harbor',
+      format: 'card',
+      pitch: 'Compact list card',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      completion: {
+        components: 12,
+        approved: 7,
+        withArt: 5,
+        pieces: 54,
+        byKind: { board: 0, card: 12, piece: 0, token: 0, die: 0, box: 0, other: 0 },
+        sections: 4,
+        sectionsApproved: 2,
+      },
+    }]);
+    renderAt('/tabletop');
+    const card = (await screen.findByText('Projected Harbor')).closest('a');
+    expect(within(card).getByText('Card game')).toBeInTheDocument();
+    expect(within(card).getByText('Compact list card')).toBeInTheDocument();
+    expect(within(card).getByText(/12 components · 7 approved · 4 rulebook sections · updated/)).toBeInTheDocument();
+  });
+
   it('starts a card game from the standard 52 + 2 jokers deck or a deck from Decks', async () => {
     renderAt('/tabletop');
     await screen.findByText('Harbor Lights');

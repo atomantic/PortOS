@@ -237,7 +237,7 @@ describe('goal urgency ranks on the re-derived horizons', () => {
   });
 
   it('getGoals refreshes the persisted urgency in memory without writing', async () => {
-    // jobGates / goalCheckIn / telegram all read goals through here, so the
+    // telegram and the goal pages read goals through here, so the
     // refresh has to land before the record leaves this function.
     const data = await getGoals();
 

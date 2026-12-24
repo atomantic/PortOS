@@ -53,6 +53,7 @@ const { asyncNoop, noop, steps, providerCalls, collectionStore } = vi.hoisted(()
       initSyncOrchestrator: vi.fn(),
       startBrainScheduler: vi.fn(),
       fillConversationText: vi.fn(),
+      initGoalDateAlerts: vi.fn(async () => {}),
       startHostedSessions: vi.fn(),
       stopHostedSessions: vi.fn(),
       stopHarnessRecovery: vi.fn(),
@@ -305,6 +306,7 @@ vi.mock('./syncOrchestrator.js', () => ({ initSyncOrchestrator: steps.initSyncOr
 vi.mock('./mediaRemoteDelete.js', () => ({ initMediaRemoteDelete: asyncNoop }));
 vi.mock('./mediaHolders.js', () => ({ initMediaHolders: asyncNoop }));
 vi.mock('./brain/brainScheduler.js', () => ({ startBrainScheduler: steps.startBrainScheduler }));
+vi.mock('./identity/goalDateAlerts.js', () => ({ initGoalDateAlerts: steps.initGoalDateAlerts }));
 vi.mock('./brain/conversationText.js', () => ({ fillConversationText: steps.fillConversationText }));
 vi.mock('./mediaAssetIndex/index.js', () => ({ initMediaAssetIndex: asyncNoop, reconcileMediaAssetIndexAtBoot: steps.reconcileAssetIndex }));
 vi.mock('../scripts/run-db-migrations.js', () => ({ runDbMigrations: steps.migrateDb }));
@@ -502,12 +504,13 @@ describe('boot wiring', () => {
     const gated = [
       steps.initLocalProvider, steps.initAutoFixer, steps.initSpawner, steps.initCos, steps.startHostedSessions,
       steps.initImageQuotaHook, steps.recoverClones, steps.initSharing, steps.relayBrain, steps.startPolling, steps.initSyncOrchestrator, steps.startBrainScheduler,
-      steps.fillConversationText,
+      steps.fillConversationText, steps.initGoalDateAlerts,
     ];
     if (smokeBoot) {
       for (const step of gated) expect(step).not.toHaveBeenCalled();
     } else {
       for (const step of gated) expect(step).toHaveBeenCalledOnce();
+      expect(steps.migrateDb).toHaveBeenCalledBefore(steps.initGoalDateAlerts);
       expect(steps.initMediaQueue).toHaveBeenCalledBefore(steps.initImageQuotaHook);
       expect(steps.initImageQuotaHook).toHaveBeenCalledBefore(steps.resumeMediaCompletions);
       expect(steps.startHostedSessions).toHaveBeenCalledExactlyOnceWith({ io });

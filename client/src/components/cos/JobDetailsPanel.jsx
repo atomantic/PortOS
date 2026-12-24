@@ -4,7 +4,7 @@ import { formatDateNumeric } from '../../lib/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import JobPromptOverrideBanner from './JobPromptOverrideBanner';
 import JobNotepad from './JobNotepad';
-import { BRIEFING_CONFIG_OPTIONS, isAgentJobType } from './jobCardConfig';
+import { isAgentJobType } from './jobCardConfig';
 
 export default function JobDetailsPanel({ job, recordLabel, providers, onDelete, deleteConfirmation }) {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = deleteConfirmation;
@@ -26,14 +26,6 @@ export default function JobDetailsPanel({ job, recordLabel, providers, onDelete,
         )}
         <span>Created: <span className="text-gray-300">{formatDateNumeric(job.createdAt, '—')}</span></span>
       </div>
-      {job.config && BRIEFING_CONFIG_OPTIONS.some(o => job.config[o.key]) && (
-        <div className="flex flex-wrap gap-2 text-xs">
-          <span className="text-gray-500">Enrichments:</span>
-          {BRIEFING_CONFIG_OPTIONS.filter(o => job.config[o.key]).map(o => (
-            <span key={o.key} className="px-2 py-0.5 bg-port-accent/10 text-port-accent rounded">{o.label}</span>
-          ))}
-        </div>
-      )}
       {isShell && job.lastOutput && (
         <details className="group">
           <summary className="text-xs text-gray-500 cursor-pointer hover:text-gray-300 transition-colors">Last output (exit {job.lastExitCode})</summary>
