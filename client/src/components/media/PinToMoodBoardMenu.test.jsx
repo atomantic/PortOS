@@ -84,6 +84,20 @@ describe('PinToMoodBoardMenu', () => {
     );
   });
 
+  it('pins a clip as a video the board can play, and looks it up by its poster', async () => {
+    api.listMoodBoardPins.mockResolvedValue([{ id: 'b1', name: 'Refs', pinnedItemId: null }]);
+    api.addMoodBoardItem.mockResolvedValue({ id: 'mbi-3', type: 'video', mediaKey: 'video:ferry.mp4' });
+    const imageUrl = '/data/video-thumbnails/ferry.jpg';
+
+    render(<PinToMoodBoardMenu item={{ kind: 'video', key: 'video:job-7', id: 'job-7', filename: 'ferry.mp4', previewUrl: imageUrl }} />);
+    fireEvent.click(screen.getByTitle('Pin to mood board'));
+    const row = await screen.findByRole('button', { name: /Refs/ });
+    await act(async () => { fireEvent.click(row); });
+
+    expect(api.listMoodBoardPins).toHaveBeenCalledWith({ mediaKey: null, imageUrl }, { silent: true });
+    expect(api.addMoodBoardItem).toHaveBeenCalledWith('b1', { type: 'video', mediaKey: 'video:ferry.mp4', imageUrl }, { silent: true });
+  });
+
   it('unpins when the board already contains the media-key (toggle)', async () => {
     api.listMoodBoardPins.mockResolvedValue([
       { id: 'b1', name: 'Refs', pinnedItemId: 'mbi-9' },
