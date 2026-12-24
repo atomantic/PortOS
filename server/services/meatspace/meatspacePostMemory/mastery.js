@@ -441,8 +441,8 @@ export function computeOverallMastery(item) {
   }
 
   // For generic items: durable chunks remain at 100%; learning chunks continue
-  // to show their rolling-window accuracy.
-  const chunks = Object.values(item.mastery.chunks);
+  // to show their rolling-window accuracy, and an unpracticed chunk counts as 0.
+  const chunks = (item.content?.chunks || []).map(({ id }) => item.mastery.chunks[id]);
   if (!chunks.length) return 0;
   const avgAccuracy = chunks.reduce(
     (sum, c) => sum + (typeof c?.masteredAt === 'string' ? 1 : windowedAccuracy(c).accuracy),

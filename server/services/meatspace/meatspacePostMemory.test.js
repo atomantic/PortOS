@@ -1213,7 +1213,7 @@ describe('computeOverallMastery — ratchet removed, decay-aware (issue #2096)',
   it('windows generic-item chunk mastery too', () => {
     const item = {
       id: 'custom',
-      content: { chunks: [] },
+      content: { chunks: [{ id: 'a' }, { id: 'b' }] },
       mastery: {
         elements: {},
         chunks: {
@@ -1223,6 +1223,10 @@ describe('computeOverallMastery — ratchet removed, decay-aware (issue #2096)',
       },
     };
     expect(computeOverallMastery(item)).toBe(50); // (0 + 100) / 2
+
+    // Sections not practiced yet belong to the text too.
+    item.content.chunks.push({ id: 'c' }, { id: 'd' });
+    expect(computeOverallMastery(item)).toBe(25);
   });
 });
 
