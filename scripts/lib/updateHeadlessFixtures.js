@@ -140,6 +140,11 @@ async function populateSandbox(sandbox, {
   const optionalCalls = join(scratch, 'optional-calls.log');
   const dependencyCalls = join(scratch, 'dependency-calls.log');
   const daemonEnv = join(scratch, 'pm2-privacy.json');
+  const startPath = join(scratch, 'pm2-start-path');
+  // The PATH of the running server: a folder with tools the updater's own PATH lacks, and a removed one.
+  const serverTools = join(scratch, 'server-tools');
+  const removedTools = join(scratch, 'removed-tools');
+  mkdirSync(serverTools);
   const timeline = join(scratch, 'timeline.log');
   const servedIndex = join(repo, 'client', 'dist', 'index.html');
   // Every faked command appends its name and which client the server would serve at that moment.
@@ -187,8 +192,12 @@ fs.appendFileSync(${JSON.stringify(calls)}, args + '\\n');
 require(${JSON.stringify(timelineModule)}).mark('pm2 ' + args);
 if (args === 'jlist') {
   const status = ${JSON.stringify(browserStatus)};
-  console.log(JSON.stringify(status === 'missing' ? [] : [{ name: 'portos-browser', pm2_env: { status } }]));
+  console.log(JSON.stringify(status === 'missing' ? [] : [
+    { name: 'portos-browser', pm2_env: { status } },
+    { name: 'portos-server', pm2_env: { PATH: ${JSON.stringify([serverTools, removedTools].join(delimiter))} } },
+  ]));
 }
+if (args.startsWith('start ')) fs.writeFileSync(${JSON.stringify(startPath)}, process.env.PATH);
 if (${privacyDrift} && args === 'update') {
   const { PM2_DISABLE_VERSION_CHECK, PM2_DISCRETE_MODE } = process.env;
   fs.writeFileSync(${JSON.stringify(daemonEnv)}, JSON.stringify({
@@ -465,7 +474,7 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   }
 
 
-  return { scratch, repo, bin, calls, npxCalls, withoutPathPm2, optionalCalls, dependencyCalls, timeline, servedIndex, daemonEnv, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
+  return { scratch, repo, bin, calls, npxCalls, withoutPathPm2, optionalCalls, dependencyCalls, timeline, servedIndex, daemonEnv, startPath, serverTools, removedTools, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
 }
 
 function terminatePosixTree(rootPid, killSignal) {
