@@ -238,7 +238,7 @@ export async function getSystemActivity({ includeOllama = false, includeUpdateOw
     jobs: jobs.map(sanitizeJob),
     // `null` survives to the verdict as a blocker; the widget's own
     // `extras?.imageTo3d || []` already reads it as an empty list.
-    extras: { imageTo3d: models === null ? null : models.map((model) => ({ id: model.id, name: model.name || model.id })) },
+    extras: { imageTo3d: models === null ? null : models.map((model) => ({ id: model.id, name: model.name || model.id, ...(model.waitingFor ? { waitingFor: model.waitingFor } : {}) })) },
     agents: agentCounts(agents, cosStatus, pendingTaskIds, shell),
     mind: summarizeMind(mindState),
     // A prompt/stage run holds a provider connection or a CLI/TUI child

@@ -24,6 +24,7 @@ import { runJob } from './execution.js';
 import { TRANSIENT_WAIT_PATTERN, transientRetryHoldUntil, transientRetryLimit, transientRetryMessage } from './transientRetry.js';
 import { gpuReservationActive, gpuReservationEvents } from '../gpuReservation.js';
 import { heavyJobClaimEvents, readHeavyLocalJobHolder } from '../../lib/heavyJobClaim.js';
+import { HEAVY_CLAIM_RECHECK_MS, heavyClaimWaitMessage } from '../../lib/heavyJobClaimWait.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
 import { getUserTimezone } from '../userTimezone.js';
 
@@ -38,10 +39,9 @@ export const MEDIA_QUEUE_SHUTTING_DOWN = 'MEDIA_QUEUE_SHUTTING_DOWN';
 
 // A GPU-lane job waits while another workload (Image-to-3D, an assessment, an
 // HTML Pages bench...) holds the machine-wide accelerator claim. A release in
-// this process wakes the worker at once. A claim file written by another
-// process (a worktree server, a CLI) has no push signal, so a held pass
-// re-reads it on this bounded timer, and only while the hold lasts.
-export const HEAVY_CLAIM_RECHECK_MS = 30_000;
+// this process wakes the worker at once; a held pass also re-reads the claim on
+// a bounded timer (see heavyJobClaimWait.js), and only while the hold lasts.
+export { HEAVY_CLAIM_RECHECK_MS };
 // Set when a kickoff lost the race to a claimant the pre-dispatch read did not
 // see (a recovering trainer has no claim file). Holds the lane until a local
 // release or the next recheck, so a requeued job cannot spin on refusals.
@@ -64,8 +64,8 @@ function readHeavyClaimHold() {
     // still refuses a busy accelerator, and that refusal requeues the job.
     console.log(`⚠️ media-job accelerator claim unreadable, dispatching without a hold: ${err.message}`);
   }
-  if (holder) return { message: `Waiting for ${holder.kind} to finish` };
-  return heavyClaimBackoff.until > Date.now() ? { message: 'Waiting for the local accelerator to free up' } : null;
+  if (holder) return { message: heavyClaimWaitMessage(holder) };
+  return heavyClaimBackoff.until > Date.now() ? { message: heavyClaimWaitMessage(null) } : null;
 }
 
 // Transient (never persisted): the queued job's reason, announced once per change.

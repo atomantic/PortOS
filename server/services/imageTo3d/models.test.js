@@ -50,7 +50,8 @@ vi.mock('./sourceKeying.js', () => ({
 }));
 
 const { claimRelease } = vi.hoisted(() => ({ claimRelease: vi.fn(async () => {}) }));
-vi.mock('../../lib/heavyJobClaim.js', () => ({
+vi.mock('../../lib/heavyJobClaim.js', async () => ({
+  heavyJobClaimEvents: new (await import('node:events')).EventEmitter(),
   claimHeavyLocalJob: vi.fn(async () => ({ ok: true, holder: {}, release: claimRelease })),
 }));
 vi.mock('../localMemory.js', async (importOriginal) => ({
@@ -76,8 +77,9 @@ vi.mock('./db.js', () => ({
 import { ensureDir } from '../../lib/fileUtils.js';
 import { resolveTarget, renderOptionSupportFor } from './targets.js';
 import { isTrellis2Installed, runTrellis2Generate } from './trellis2.js';
-import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
+import { claimHeavyLocalJob, heavyJobClaimEvents } from '../../lib/heavyJobClaim.js';
 import { prepareSourceImage } from './sourceKeying.js';
+import { prepareLocalMemory } from '../localMemory.js';
 import * as store from './db.js';
 import { isPublishedOnDisk } from './lastGoodResult.js';
 import { drainActivityNotesForTests } from '../systemActivityNotify.js';
@@ -410,6 +412,105 @@ describe('image-to-3D model orchestration', () => {
     });
   });
 
+  describe('waiting for the graphics lane', () => {
+    let records;
+    let renders;
+    beforeEach(() => {
+      records = new Map(['one', 'two'].map((id) => [id, { ...draftRecord(), id }]));
+      renders = [];
+      store.getModel.mockImplementation(async (id) => records.get(id));
+      store.mutateModel.mockImplementation(async (id, mutate) => {
+        const next = mutate(records.get(id));
+        if (next) records.set(id, next);
+        return records.get(id);
+      });
+      store.deleteModel.mockImplementation(async (id) => {
+        records.set(id, { ...records.get(id), deleted: true });
+        return { ok: true };
+      });
+      runTrellis2Generate.mockImplementation(({ outputPath }) => {
+        let finish;
+        let fail;
+        const promise = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
+        renders.push({ id: posixPath(outputPath).split('/').at(-2), finish });
+        return { promise, kill: () => fail(new Error('killed')) };
+      });
+    });
+    const started = (count) => vi.waitFor(() => expect(renders).toHaveLength(count));
+
+    it('runs two builds one after the other, in the order they were started', async () => {
+      await startGeneration('one');
+      await startGeneration('two');
+      await started(1);
+      await vi.waitFor(() => expect(records.get('two').waitingFor).toBe('Waiting for another 3D build to finish'));
+      expect(records.get('two')).toMatchObject({ status: 'generating', runs: [{ percent: null }] });
+      expect(claimHeavyLocalJob).toHaveBeenCalledTimes(1);
+
+      renders[0].finish();
+      await started(2);
+      expect(renders.map((render) => render.id)).toEqual(['one', 'two']);
+      expect(records.get('two').waitingFor).toBeNull();
+      renders[1].finish();
+      await waitForRenderSettled();
+      expect([...records.values()].map((record) => record.status)).toEqual(['ready', 'ready']);
+    });
+
+    it('waits for another kind of job and starts when it releases the accelerator', async () => {
+      claimHeavyLocalJob.mockResolvedValueOnce({ ok: false, holder: { kind: 'local video generation' } });
+      await startGeneration('one');
+      await vi.waitFor(() => expect(records.get('one').waitingFor).toBe('Waiting for local video generation to finish'));
+      expect(renders).toHaveLength(0);
+
+      heavyJobClaimEvents.emit('released', {});
+      await started(1);
+      expect(records.get('one').waitingFor).toBeNull();
+      renders[0].finish();
+      await waitForRenderSettled();
+      expect(records.get('one').status).toBe('ready');
+    });
+
+    it.each([
+      ['stopping', (id) => cancelModelGeneration(id)],
+      ['deleting', (id) => deleteModel(id)],
+    ])('%s a build that waits on the accelerator lets the next one start', async (_name, end) => {
+      claimHeavyLocalJob.mockResolvedValueOnce({ ok: false, holder: { kind: 'local image generation' } });
+      await startGeneration('one');
+      await vi.waitFor(() => expect(records.get('one').waitingFor).toBeTruthy());
+      await startGeneration('two');
+      await end('one');
+      await started(1);
+      expect(renders[0].id).toBe('two');
+      renders[0].finish();
+      await waitForRenderSettled();
+      expect(records.get('two').status).toBe('ready');
+    });
+
+    it('stopping a build in line does not let the one behind it jump the running build', async () => {
+      records.set('three', { ...draftRecord(), id: 'three' });
+      await startGeneration('one');
+      await startGeneration('two');
+      await startGeneration('three');
+      await started(1);
+      await cancelModelGeneration('two');
+      await vi.waitFor(() => expect(records.get('two').status).toBe('canceled'));
+      expect(renders).toHaveLength(1);
+      renders[0].finish();
+      await started(2);
+      expect(renders[1].id).toBe('three');
+      renders[1].finish();
+    });
+
+    it('lets the next build start after one is refused for another reason', async () => {
+      prepareLocalMemory.mockResolvedValueOnce({ unloaded: [], blockers: [{ id: 'vllm', label: 'vLLM' }] });
+      await startGeneration('one');
+      await startGeneration('two');
+      await started(1);
+      expect(records.get('one').status).toBe('failed');
+      expect(renders[0].id).toBe('two');
+      renders[0].finish();
+    });
+  });
+
   it('terminates a render whose delete landed before the kill handle was registered', async () => {
     // The pre-registration window: beginRender flips the record to `generating` and
     // schedules executeRender, but the kill handle isn't in activeRenders until the
@@ -444,6 +545,9 @@ describe('image-to-3D model orchestration', () => {
     expect(runTrellis2Generate).not.toHaveBeenCalled(); // spawn hasn't happened yet
 
     // Delete lands in the window — no live handle, so deleteModel can't kill directly.
+    // This delete read the record before the render flipped it to `generating`,
+    // so it has no operation to stop.
+    store.getModel.mockResolvedValueOnce(draftRecord());
     await deleteModel('image3d-example');
     expect(killSpy).not.toHaveBeenCalled();
 

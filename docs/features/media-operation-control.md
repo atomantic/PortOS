@@ -24,6 +24,8 @@ Peers see current availability and the expected eligible time. The scheduling se
 
 Image-to-3D, local-model assessments, the agent benchmark, coding trials and HTML Pages benches take the machine-wide accelerator claim outside the media queue. While one of them holds it, queued local GPU jobs stay queued. The Render Queue shows the reason, for example "Waiting for image-to-3D generation to finish". Cloud and peer jobs keep running. A release in this server starts the next job at once. A claim held by another process, such as a worktree server or a CLI, is checked again every 30 seconds. If another workload takes the accelerator just as a job starts, that job goes back to the front of the queue instead of failing. Its staged uploads are kept.
 
+3D builds wait too. Builds started together run one at a time, in the order they were started, and a build also waits while another kind of job holds the accelerator. Create > 3D, the model's page and the dashboard show what a waiting build waits for in place of a percent. Stop and Delete work while it waits. A restart treats a waiting build like a running one.
+
 ## Busy hosted providers
 
 A hosted render can fail because its provider is busy for a moment: a rate limit (429), a 500, 502, 503 or 504, `resource_exhausted`, or a CLI session or connection that timed out. When the provider rendered nothing, the job goes back to the front of its provider's lane instead of failing. The Render Queue shows "Provider busy: retry 1 of 4 at 9:41 PM PST". The jobs queued behind it on that lane wait as well, and other lanes keep running.

@@ -24,7 +24,7 @@ describe.skipIf(!runDb)('image-to-3D activity projection', () => {
     await connection.close();
   });
 
-  it('returns only live generating id/name rows in update order without hydrating gallery records', async () => {
+  it('returns only live generating id/name/waitingFor rows in update order without hydrating gallery records', async () => {
     expect(await listGeneratingModelSummaries()).toEqual([]);
 
     const completed = Array.from({ length: 1000 }, (_, i) => ({
@@ -37,7 +37,7 @@ describe.skipIf(!runDb)('image-to-3D activity projection', () => {
       { id: 'failed', status: 'failed' },
       { id: 'deleted', status: 'generating', deleted: true },
       { id: 'older', status: 'generating', updatedAt: '2026-01-02T00:00:00Z', name: '' },
-      { id: 'newer', status: 'generating', updatedAt: '2026-01-03T00:00:00Z' },
+      { id: 'newer', status: 'generating', updatedAt: '2026-01-03T00:00:00Z', waitingFor: 'Waiting for example to finish' },
     ].map((record) => ({
       name: 'Example mesh', updatedAt: '2026-01-01T00:00:00Z', deleted: false, ...record,
     }));
@@ -51,12 +51,12 @@ describe.skipIf(!runDb)('image-to-3D activity projection', () => {
 
     const querySpy = vi.spyOn(connection, 'query');
     expect(await listGeneratingModelSummaries()).toEqual([
-      { id: 'newer', name: 'Example mesh' },
-      { id: 'older', name: '' },
+      { id: 'newer', name: 'Example mesh', waitingFor: 'Waiting for example to finish' },
+      { id: 'older', name: '', waitingFor: null },
     ]);
     // A row-shape assertion alone would allow SELECT * followed by JS projection.
     expect(querySpy).toHaveBeenCalledExactlyOnceWith(
-      "SELECT id, name FROM image_to_3d_models WHERE deleted = FALSE AND status = 'generating' ORDER BY updated_at DESC",
+      `SELECT id, name, data->>'waitingFor' AS "waitingFor" FROM image_to_3d_models WHERE deleted = FALSE AND status = 'generating' ORDER BY updated_at DESC`,
     );
     querySpy.mockRestore();
 
