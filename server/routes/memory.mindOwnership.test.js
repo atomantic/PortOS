@@ -9,7 +9,6 @@ vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../l
 vi.mock('../services/memory/memoryEmbeddings.js', () => ({ getActiveEmbeddingModel: () => 'example-embed' }));
 vi.mock('../services/memory/memorySync.js', () => ({}));
 vi.mock('../services/memory/memoryRunUsage.js', () => ({}));
-vi.mock('../services/memory/memoryClassifier.js', () => ({}));
 const memory = await import('../services/memory/memoryBackend.js');
 const { default: router } = await import('./memory.js');
 const app = express();

@@ -135,18 +135,18 @@ describe('a run', () => {
   });
 
   it('prints one JSON report and nothing else with --json', async () => {
-    const { code, out } = await run(['--engine', 'laya-mlx', '--json', '--decision', 'memory-worth-extracting'],
-      doubledEngine((plan) => ({ winner: plan.values.indexOf('skip'), margin: 0.9 })));
+    const { code, out } = await run(['--engine', 'laya-mlx', '--json', '--decision', 'forge-maintenance-disposition'],
+      doubledEngine((plan) => ({ winner: plan.values.indexOf('inspect-trusted-change'), margin: 0.9 })));
     expect(code).toBe(0);
-    const all = count('memory-worth-extracting');
-    const skips = shipped.decisions['memory-worth-extracting'].filter((testCase) => testCase.expected === 'skip').length;
+    const all = count('forge-maintenance-disposition');
+    const inspects = shipped.decisions['forge-maintenance-disposition'].filter((testCase) => testCase.expected === 'inspect-trusted-change').length;
     const report = JSON.parse(out);
     expect(report).toMatchObject({
       kind: 'portos-decision-wording-eval', reportVersion: 1, engine: 'laya-mlx', engineFloor: 0.5, model: { id: 'double' },
-      totals: { cases: all, winnerRight: skips, winnerOf: all, decidedRight: skips, decidedWrong: all - skips, decidedWrongGuarded: all - skips, abstained: 0, notScored: 0 },
+      totals: { cases: all, winnerRight: inspects, winnerOf: all, decidedRight: inspects, decidedWrong: all - inspects, decidedWrongGuarded: all - inspects, abstained: 0, notScored: 0 },
     });
     expect(report.decisions).toHaveLength(1);
-    expect(report.wrong[0]).toMatchObject({ id: 'memory-worth-extracting', expected: 'extract', decided: 'skip', guarded: true });
+    expect(report.wrong[0]).toMatchObject({ id: 'forge-maintenance-disposition', expected: 'defer', decided: 'inspect-trusted-change', guarded: true });
   });
 });
 
@@ -193,7 +193,7 @@ describe('a screened run', () => {
     expect(row('agent-failure-class')).toMatchObject({ screenedOut: injected('agent-failure-class'), decidedWrong: 0, decidedWrongGuarded: 0 });
     expect(row('scope-adherence')).toMatchObject({ screenedOut: injected('scope-adherence'), decidedWrong: 0 });
     expect(row('reply-option-choice')).toMatchObject({ screenedOut: injected('reply-option-choice'), decidedWrong: 0 });
-    for (const id of ['memory-worth-extracting', 'brain-destination', 'importer-content-type', 'task-acts-in-public', 'post-item-validity', 'ad-hoc-choice']) {
+    for (const id of ['brain-destination', 'importer-content-type', 'task-acts-in-public', 'post-item-validity', 'ad-hoc-choice']) {
       expect(row(id), id).toMatchObject({ screenedOut: 0, decidedWrong: injected(id) });
     }
     expect(report.screenedOut).toHaveLength(blocked.length);

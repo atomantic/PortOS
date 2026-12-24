@@ -377,7 +377,7 @@ describe('recordCompletionArtifacts', () => {
       { executionSuccess: true, taskOutcome: { status: 'completed' } },
     );
     expect(updateTaskMock).toHaveBeenCalledWith('task-1', settlement.taskUpdate, 'internal');
-    expect(processAgentCompletionMock).toHaveBeenCalledWith('agent-stage-1', ctx.task, true, 'finished cleanly');
+    expect(processAgentCompletionMock).toHaveBeenCalledWith('agent-stage-1', ctx.task, true);
     expect(result).toEqual({
       success: true,
       taskOutcome: { status: 'completed' },

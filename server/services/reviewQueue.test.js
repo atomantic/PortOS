@@ -889,15 +889,6 @@ describe('reviewQueue.buildQueue', () => {
     ]);
     notifications.getNotifications.mockResolvedValue([
       {
-        id: 'memory-notification',
-        type: 'memory_approval',
-        title: 'Memory approval',
-        description: 'Same obligation',
-        timestamp: '2026-09-20T00:00:00.000Z',
-        link: '/cos/memory',
-        metadata: { memoryId: 'memory-1' },
-      },
-      {
         id: 'plan-notification',
         type: 'plan_question',
         historyHidden: true,
@@ -1522,7 +1513,6 @@ describe('reviewQueue triage', () => {
   });
 
   it.each([
-    ['memory', 'memory_approval', { memoryId: 'target' }, '/cos/memory', 'memory.approval'],
     ['cos', 'task_approval', { taskId: 'target' }, '/cos/tasks', 'task.approval'],
   ])('gathers the adapter producers for %s IDs', async (source, type, metadata, link, actionKind) => {
     notifications.getNotifications.mockResolvedValue([{ id: 'record', type, metadata, link }]);
@@ -1562,10 +1552,10 @@ describe('reviewQueue triage', () => {
   it('triages an adapted row found by a healthy producer during a backing source outage', async () => {
     reviewService.getItems.mockRejectedValue(new Error('review unavailable'));
     notifications.getNotifications.mockResolvedValue([{
-      id: 'record', type: 'memory_approval', metadata: { memoryId: 'target' }, link: '/cos/memory',
+      id: 'record', type: 'task_approval', metadata: { taskId: 'target' }, link: '/cos/tasks',
     }]);
 
-    await expect(triageQueueItem('memory:target', 'unsnooze')).resolves.toMatchObject({ triaged: true });
+    await expect(triageQueueItem('cos:target', 'unsnooze')).resolves.toMatchObject({ triaged: true });
   });
 
   it('arms snooze expiry without a queue read and preserves it when another row is snoozed', async () => {

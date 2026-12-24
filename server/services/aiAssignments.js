@@ -16,8 +16,6 @@ import { isToolFreeOneShotProvider } from '../lib/provider/providerVendors.js';
 import { isAutofixerProvider } from '../lib/provider/providerOneShotArgs.js';
 import { assertAutofixerProvider } from './provider/autofixerProvider.js';
 import { PRIVATE_SECURITY_TASK_TYPE } from '../lib/privateSecurityPolicy.js';
-import { memoryClassifierSettingsSchema } from '../lib/instanceSettingsValidation.js';
-import { validateRequest } from '../lib/validateRequest.js';
 
 const textProviderTypes = ['api', 'cli', 'tui'];
 const cliProviderTypes = ['cli', 'tui'];
@@ -242,38 +240,6 @@ const settingsHandlers = [
       link: '/models/embeddings',
     }),
     update: ({ providerId, model }) => updateSettings({ embeddings: { provider: providerId || 'none', model } }),
-  },
-  {
-    id: 'settings.memoryClassifier',
-    collect: ({ settings, providers }, id) => ({
-      area: 'Memory & Catalog',
-      label: 'Memory extraction model',
-      source: id,
-      providerId: settings.memoryClassifier?.providerId,
-      model: settings.memoryClassifier?.model,
-      providerOptions: [
-        { id: 'none', name: 'Disabled' },
-        ...providers.filter(isToolFreeOneShotProvider).map(p => ({
-          id: p.id, name: p.name, enabled: p.enabled !== false,
-        })),
-      ],
-      providerPlaceholder: 'Not assigned (pattern fallback only)',
-      providerTypes: ['api', 'cli'],
-      notes: 'Classifies agent output using a provider that can run without tools. Leaving this unassigned or set to Disabled skips AI classification and keeps the configured pattern fallback. A decision classifier can skip this call for a routine report: its mode is Agent memory extraction gate under Models > Decision Classifiers > Jev.',
-    }),
-    update: async ({ providerId, model }) => {
-      const assignment = validateRequest(memoryClassifierSettingsSchema, {
-        providerId,
-        model: providerId && providerId !== 'none' ? model : null,
-      });
-      if (assignment.providerId && assignment.providerId !== 'none') {
-        const provider = await getProviderById(assignment.providerId);
-        if (!isToolFreeOneShotProvider(provider) || provider.enabled === false) {
-          throw validationError('Choose an enabled provider that can run without tools');
-        }
-      }
-      await updateSettings({ memoryClassifier: assignment });
-    },
   },
   {
     id: 'settings.tasteMemory',

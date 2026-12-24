@@ -158,8 +158,7 @@ export async function sendMessage(text, opts = { parse_mode: 'HTML' }) {
     return { success: false, error: 'Rate limit exceeded' };
   }
 
-  // Spread the caller's options so parse_mode AND reply_markup (the memory
-  // approve/reject keyboard) reach the API call, not just the text.
+  // Spread the caller's options so parse_mode reaches the API call, not just the text.
   const result = await apiCall('sendMessage', { chat_id: chatId, text, ...opts });
 
   return result

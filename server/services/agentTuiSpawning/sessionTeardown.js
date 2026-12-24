@@ -106,7 +106,7 @@ export function createSessionTeardown({
    * active-run entry, and the PTY session.
    *
    * Called from `finish()`'s `finally`, so it must run even when `finalizeAgent`
-   * threw — a memory-extraction crash would otherwise strand the worktree and
+   * threw — a completion crash would otherwise strand the worktree and
    * the shell session on disk.
    */
   const releaseRunResources = async ({ agentData, cleanupSuccess, prClaimVerified, branchProvenEmpty }) => {
@@ -374,7 +374,7 @@ export function createSessionTeardown({
     // try/finally so a throw from finalizeAgent (e.g. processAgentCompletion
     // hook crash) still runs the local cleanup — sentinel removal, the shared
     // completion dispatch (pipeline, worktree, retry hold), pid unregister,
-    // active-run delete, session kill. Without this, a memory-extraction
+    // active-run delete, session kill. Without this, a completion
     // crash would strand the worktree and the shell session on disk.
     // The verdict finalizeAgent actually persisted. A PR-claim downgrade (#3358)
     // must reach cleanup too — cleaning up as a success removes the worktree and

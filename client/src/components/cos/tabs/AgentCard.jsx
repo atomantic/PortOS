@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { AlertTriangle, Brain, ExternalLink, Skull, Target } from '../../icons';
+import { AlertTriangle, ExternalLink, Skull, Target } from '../../icons';
 import { hydrateCosAgentDescription } from '../../../services/apiAgents.js';
 import { normalizeBrainScanReportPath } from '../../../services/apiBrain.js';
 import MarkdownOutput from '../MarkdownOutput';
@@ -10,7 +10,6 @@ import AgentResultLine, { SecurityScanEvidence } from '../AgentResultLine';
 import DeliveryStatus from '../DeliveryStatus';
 import AuditSourceEvidence from '../AuditSourceEvidence';
 import { isSafeHref } from '../../../lib/isSafeHref.js';
-import { formatDateTime } from '../../../lib/formatters';
 import { AgentProgress, AgentRuntimeStatus } from './AgentRuntimeStatus';
 import AgentMemoriesUsed from './AgentMemoriesUsed';
 import { agentIssueLinkifier } from '../../../lib/issueRefs';
@@ -365,22 +364,6 @@ function AgentCompletionEvidence({ agent, completed, cleanupTracked }) {
                   <p key={i}>{w}</p>
                 ))}
               </div>}
-            </div>
-          )}
-          {/* Memory extraction status */}
-          {agent.result.success && (
-            <div className={`text-sm flex items-center gap-1 ${
-              agent.memoryExtraction?.created > 0 ? 'text-purple-400' :
-              agent.memoryExtraction?.pendingApproval > 0 ? 'text-yellow-400' : 'text-gray-500'
-            }`} title={agent.memoryExtraction?.extractedAt ? `Extracted at ${formatDateTime(agent.memoryExtraction.extractedAt)}` : 'No memories extracted'}>
-              <Brain size={14} aria-hidden="true" />
-              {agent.memoryExtraction?.created > 0 ? (
-                <span>{agent.memoryExtraction.created} memor{agent.memoryExtraction.created === 1 ? 'y' : 'ies'}</span>
-              ) : agent.memoryExtraction?.pendingApproval > 0 ? (
-                <span>{agent.memoryExtraction.pendingApproval} pending</span>
-              ) : (
-                <span>No memories</span>
-              )}
             </div>
           )}
         </div>

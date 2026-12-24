@@ -603,7 +603,7 @@ async function handleAdmittedAgentCompletion(agentId, exitCode, reportedSuccess,
   const { task, runId, model } = agent;
 
   // withRunnerAgentCleanup drops the runnerAgents entry (and its Ollama hold) in a finally even if any
-  // inner completion step throws — otherwise a memory-extraction crash etc.
+  // inner completion step throws — otherwise a completion crash etc.
   // would strand it forever and no future spawn could reclaim the slot. The
   // error still propagates to the caller (agentGuards.js, issue #2548). The
   // already-finalized guard below sits INSIDE it so its early return drops the
