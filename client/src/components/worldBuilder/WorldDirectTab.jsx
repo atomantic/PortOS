@@ -34,6 +34,7 @@ const nextShotId = (shots) => {
   while (shots.some((shot) => shot.id === `shot-${n}`)) n += 1;
   return `shot-${n}`;
 };
+const shotName = (index) => `Shot ${index + 1}`;
 /** What a shot frames, without the fields its framing does not show. */
 const framed = ({ subject, anchor, over, ...shot }) => ({
   ...shot, ...(SUBJECT_FRAMINGS.has(shot.framing) ? { subject, anchor } : {}), ...(shot.framing === 'over_shoulder' ? { over } : {}),
@@ -44,7 +45,7 @@ const clean = (entry) => Object.fromEntries(Object.entries(entry).filter(([, val
 function directionOut(lighting, shots) {
   const out = {};
   if (lighting) out.lighting = { ...clean(lighting), practicals: (lighting.practicals || []).map(clean) };
-  if (shots.length) out.shots = shots.map((shot) => clean(framed(shot)));
+  if (shots.length) out.shots = shots.map((shot, index) => clean({ ...framed(shot), label: shot.label.trim() || shotName(index) }));
   return Object.keys(out).length ? out : null;
 }
 
@@ -233,7 +234,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
           {shots.map((shot, index) => (
             <li key={shot.id} className="grid grid-cols-2 gap-2 rounded border border-port-border p-2 sm:grid-cols-4">
               <FormField label="Name" labelClassName={labelCls}>
-                <input value={shot.label} maxLength={60} className={inputCls} onChange={(event) => setShot(index, { label: event.target.value })} />
+                <input value={shot.label} placeholder={shotName(index)} maxLength={60} className={inputCls} onChange={(event) => setShot(index, { label: event.target.value })} />
               </FormField>
               <NumberField label="Starts at (s)" value={shot.start} min={0} max={3600} step={0.25} onCommit={(value) => setShot(index, { start: value ?? 0 })} />
               <FormField label="Framing" labelClassName={labelCls}>
