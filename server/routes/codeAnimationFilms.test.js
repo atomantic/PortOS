@@ -290,6 +290,23 @@ it('keeps the saved soundtrack unchanged when song context cannot be written', a
   expect(existsSync(join(ROOT(), 'elsewhere.json'))).toBe(false);
 });
 
+it('accepts a final whose film was renamed during assembly', async () => {
+  await create(); await scaffoldAndSync();
+  const finals = await post(api('/render'), { quality: 'final' }); await settled(finals.body.jobs);
+  mkdirSync(join(ROOT(), 'music'), { recursive: true }); writeFileSync(join(ROOT(), 'music', 'example.wav'), 'audio');
+  expect((await post(`${base()}/audio`, { source: 'track', trackId: 'track' })).status).toBe(200);
+  state.blender.control.manifest.shots.at(-1).end = 145 / 24;
+  const sync = await post(api('/sync')); await settled([sync.body.job]);
+  const again = await post(api('/render'), { quality: 'final' }); await settled(again.body.jobs);
+  state.beforeFfmpeg = async () => {
+    state.beforeFfmpeg = null;
+    expect((await request(app).patch(base()).send({ title: 'Renamed film' })).status).toBe(200);
+  };
+  const cut = await post(api('/cut'), { quality: 'final' }); await settled([cut.body.job]);
+  expect(state.projects.get(id)).toMatchObject({ title: 'Renamed film', acceptedOutput: { kind: 'film' } });
+  expect(state.history).toHaveLength(1);
+});
+
 it('refuses to accept a final whose soundtrack changed during assembly', async () => {
   await create(); await scaffoldAndSync();
   const finals = await post(api('/render'), { quality: 'final' }); await settled(finals.body.jobs);

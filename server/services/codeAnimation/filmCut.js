@@ -23,6 +23,9 @@ const digestFile = async (path) => {
   return digest.digest('hex');
 };
 
+// Everything of the song the picture and sound depend on: renaming the film is not a change of them.
+const songInputs = ({ title: _title, ...inputs }) => JSON.stringify(inputs);
+
 async function publishFilm(owner, output, plan, song, signal) {
   const project = await requireFilmProject(owner.id);
   const videoId = randomUUID();
@@ -46,7 +49,7 @@ async function publishFilm(owner, output, plan, song, signal) {
         const snapshot = filmSnapshotOwner(owner, current);
         const currentPlan = planBlenderFinal(await readBlenderFilm(snapshot));
         const currentSong = await getBlenderSong(snapshot, current.film.settings);
-        if (JSON.stringify(currentPlan) !== JSON.stringify(plan) || JSON.stringify(currentSong) !== JSON.stringify(song)) {
+        if (JSON.stringify(currentPlan) !== JSON.stringify(plan) || songInputs(currentSong) !== songInputs(song)) {
           throw blenderRefusal('Film inputs changed during assembly; assemble the final again', 'FILM_INPUTS_CHANGED', 409);
         }
         await mutateVideoHistory(history => {
