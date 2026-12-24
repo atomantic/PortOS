@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
 
 // A tiny in-memory emitter standing in for the shared socket so a test can
 // deliver `digital-twin:test-progress` frames in any order, any number of times.
@@ -488,4 +488,41 @@ it('moves keyboard focus from Add to suite to the text that takes its place', as
   await user.click(screen.getByRole('button', { name: /Generate Tests/ }));
   await pressControl(user, await screen.findByRole('button', { name: 'Add to suite: First' }));
   expect(await screen.findByText('In the suite as test 2')).toHaveFocus();
+});
+
+describe('generated tests that are not in the suite (#26856)', () => {
+  const QUESTION = 'Discard the generated tests that are not in the suite?';
+  const draft = (testName) => ({ testName, prompt: 'p', expectedBehavior: 'e', failureSignals: 'f' });
+  const generate = () => screen.getByRole('button', { name: /Generate Tests/ });
+
+  it('asks before leaving or generating again, keeps them when the run fails, and not once they are added', async () => {
+    const user = userEvent.setup();
+    generateDigitalTwinTests.mockResolvedValueOnce({ tests: [draft('First')] });
+    render(
+      <MemoryRouter initialEntries={['/test']}>
+        <Link to="/other">Leave</Link>
+        <Routes><Route path="/test" element={<TestTab onRefresh={vi.fn()} />} /><Route path="/other" element={<p>Other page</p>} /></Routes>
+      </MemoryRouter>
+    );
+    await addTwinModel(user, 'alpha');
+    await user.click(generate());
+    await screen.findByText('First');
+
+    await user.click(screen.getByRole('link', { name: 'Leave' }));
+    expect(screen.getByText(QUESTION)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep them' }));
+
+    generateDigitalTwinTests.mockRejectedValueOnce(new Error('offline'));
+    await user.click(generate());
+    expect(generateDigitalTwinTests).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(generateDigitalTwinTests).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('First')).toBeInTheDocument();
+
+    addDigitalTwinTests.mockResolvedValue([{ testId: 2, ...draft('First') }]);
+    await user.click(screen.getByRole('button', { name: 'Add all' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add all' })).toHaveAttribute('aria-disabled', 'true'));
+    await user.click(screen.getByRole('link', { name: 'Leave' }));
+    expect(await screen.findByText('Other page')).toBeInTheDocument();
+  });
 });
