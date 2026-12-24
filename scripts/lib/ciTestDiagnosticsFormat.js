@@ -11,12 +11,16 @@ function readCollectionReport(path) {
   } catch { return null; }
 }
 
-/** The run-level report `scripts/vitestRunDiagnostics.js` wrote: `{ reason, errorCount }`, or null. */
+/**
+ * The run-level report `scripts/vitestRunDiagnostics.js` wrote: `{ reason, errorCount, settled }`, or null.
+ * `settled` means the Vitest process reached its own exit, and nothing failed it outside the tests.
+ */
 export function readRunReport(runReportPath) {
   try {
     const run = readCollectionReport(runReportPath);
     return typeof run?.reason === 'string' && Number.isInteger(run.errorCount)
-      ? { reason: run.reason, errorCount: run.errorCount } : null;
+      ? { reason: run.reason, errorCount: run.errorCount,
+        settled: Boolean(run.processExit) && !run.teardownTimeout && !run.outsideTestFailure } : null;
   } catch { return null; }
 }
 

@@ -33,6 +33,7 @@ export default function vitestRunDiagnostics() {
     if (!path) return;
     persistTestDiagnostic(path, { ...diagnostics, ...(workers ? { workers } : {}), activeModules: [...activeModules].slice(0, 100),
       completedModules, moduleResults, suiteErrors, exitCode: snapshotExitCode,
+      ...(process.portosOutsideTestFailure ? { outsideTestFailure: true } : {}),
       ...(processExit ? { processExit } : {}) });
   };
   return {

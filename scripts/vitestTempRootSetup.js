@@ -15,6 +15,12 @@ import { OWNER_FILE, isOwnedByAnotherRun, killTestProcessesUnder, waitForVitestW
 
 const CODE_ROOT = fileURLToPath(new URL('../', import.meta.url));
 
+/** Fail the run for something no test reports; `vitestRunDiagnostics.js` records it, so the memo stores nothing. */
+function failOutsideTests() {
+  process.portosOutsideTestFailure = true;
+  process.exitCode = 1;
+}
+
 /**
  * Whether a run is narrowed to part of the suite and so skips the admission queue. Focused: explicit file filters, `related`,
  * `--changed`, a test-name pattern, a project selection, an explicitly scoped runner selection, or an unreadable config.
@@ -46,12 +52,12 @@ function watchDataFiles(codeRoot, env) {
     } catch (error) {
       // Vitest only logs a rejected close hook, so an unverified tree must fail the run here.
       console.error(`❌ test data leak guard: failing the run with exit code 1 because data/ could not be listed: ${error.message}`);
-      process.exitCode = 1;
+      failOutsideTests();
       return;
     }
     if (!added.length) return;
     console.error(`❌ test data leak guard: failing the run with exit code 1 for ${added.length} new ${added.length === 1 ? 'file' : 'files'} in this checkout's data/: ${added.join(', ')}. Give the suite a temp data root (server/lib/mockPathsDataRoot.js), then delete what it left: the next run ignores files that already exist.`);
-    process.exitCode = 1;
+    failOutsideTests();
   };
 }
 
@@ -284,7 +290,7 @@ function reportLeakedEntries(root, entries) {
   // is the only place a run whose every assertion passed is made to fail.
   // Name it so the nonzero exit never reads as unexplained (#12536).
   console.error(`❌ test temp leak guard: failing the run with exit code 1 for ${entries.length} leaked ${entries.length === 1 ? 'entry' : 'entries'} under the run temp root`);
-  process.exitCode = 1;
+  failOutsideTests();
 }
 
 export function cleanupRunTempRoot(root = process.env.PORTOS_TEST_TEMP_ROOT, options = {}) {
@@ -293,7 +299,7 @@ export function cleanupRunTempRoot(root = process.env.PORTOS_TEST_TEMP_ROOT, opt
   const { contain = killTestProcessesUnder, reportPath, records, platform = process.platform } = options;
   const settlement = containRunProcesses(root, { contain, reportPath, records, platform });
   if (settlement.unsettled) {
-    process.exitCode = 1;
+    failOutsideTests();
     const detail = settlement.inspected ? '' : ` (process inventory ${settlement.inspectionFailure})`;
     console.error(`❌ owned test process settlement unverified${detail}; retaining run temp root`);
     return;

@@ -18,9 +18,9 @@
  * modules each test actually loaded. A passed file gets a memo record (that
  * list) and an entry under its recorded key, plus an entry under its floor
  * key when the static closure is fully resolvable — so the next run can hit
- * either. Entries come only from a run whose process exited 0 and whose
- * run-level report shows no unhandled error, and only when the inputs hash
- * the same after the run as before it. A passed file that gets no entry is
+ * either. Entries come only from a run with no error outside its tests
+ * (`passedTestFiles`), and only when the inputs hash the same after the run
+ * as before it. A passed file that gets no entry is
  * reported with the reason each key was refused (`recordTestMemo`), and a
  * run under a browser profile's name pattern is seeded so Vitest records it
  * at all (`seedVitestDependencies`). A real-Chromium suite's record also

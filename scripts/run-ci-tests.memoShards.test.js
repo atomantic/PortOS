@@ -10,7 +10,7 @@ import { installFakeNpm } from './lib/fakeNpmFixture.js';
 import { mergeTestMemoDirs } from './merge-test-memo.js';
 import { createRunnerSandbox, FAKE_WORKER_READS } from './lib/runCiTestsFixture.js';
 
-it('keeps a green shard\'s memo entries when a later sequential shard fails and skips only that shard on the rerun', async () => {
+it('keeps the passed files of a failed shard, so the rerun runs only the file that failed', async () => {
   const files = ['server/lib/shardA.test.js', 'server/lib/shardB.test.js', 'server/lib/shardC.test.js', 'server/lib/shardD.test.js'];
   const sandbox = await createRunnerSandbox(files);
   const { scratch: fixture, repo: root } = sandbox;
@@ -38,7 +38,7 @@ it('keeps a green shard\'s memo entries when a later sequential shard fails and 
       'const report = args.find(a => a.startsWith("--outputFile.json=")).slice("--outputFile.json=".length);',
       'fs.writeFileSync(report, JSON.stringify({ numPassedTests: selection.include.length - (failed ? 1 : 0), numFailedTests: failed ? 1 : 0,',
       'testResults: selection.include.map(file => ({ name: path.resolve("server", file), status: file === bad ? "failed" : "passed", assertionResults: [{ status: file === bad ? "failed" : "passed" }] })) }));',
-      'fs.writeFileSync(process.env.PORTOS_CI_DIAGNOSTICS_PATH, JSON.stringify({ reason: failed ? "failed" : "passed", errorCount: 0, errors: [] }));',
+      'fs.writeFileSync(process.env.PORTOS_CI_DIAGNOSTICS_PATH, JSON.stringify({ reason: failed ? "failed" : "passed", errorCount: 0, errors: [], processExit: { eventCode: failed ? 1 : 0 } }));',
       'process.stdout.write("RAN " + JSON.stringify(selection.include) + "\\n");',
       'process.exitCode = failed ? 1 : 0;',
     ].join('\n'));
@@ -53,6 +53,8 @@ it('keeps a green shard\'s memo entries when a later sequential shard fails and 
     const slices = [1, 2].map(index => vitestShardSlice(files, { repoRoot: root, scope: 'server', index, count: 2 }));
     // The two shards partition the selection exactly: no omitted or duplicated file.
     expect(slices.flat().sort()).toEqual([...files].sort());
+    // Shard 2 needs a passing file beside the failing one.
+    expect(slices[1].length).toBeGreaterThan(1);
     const failing = toWorkspacePath('server', slices[1][0]);
 
     const first = run(1, failing);
@@ -61,21 +63,113 @@ it('keeps a green shard\'s memo entries when a later sequential shard fails and 
 
     const second = run(2, failing);
     expect(second.status).not.toBe(0);
-    expect(second.stdout).not.toMatch(/recorded \d+ green entries/);
+    expect(second.stdout).toContain(`green entries for ${slices[1].length - 1} passed files`);
 
-    // After the bounded fixture correction, shard 1 is skipped by the memo and shard 2 runs.
+    // After the bounded fixture correction, shard 1 is skipped by the memo and shard 2 runs the file that failed.
     const rerunFirst = run(1);
     expect(rerunFirst.status, rerunFirst.stderr).toBe(0);
     expect(rerunFirst.stdout).toContain(`skipped ${slices[0].length} of ${slices[0].length} selected files`);
     expect(rerunFirst.stdout).not.toContain('RAN ');
     const rerunSecond = run(2);
     expect(rerunSecond.status, rerunSecond.stderr).toBe(0);
-    expect(rerunSecond.stdout).toContain('skipped 0 of');
-    expect(rerunSecond.stdout).toContain('RAN ');
+    expect(rerunSecond.stdout).toContain(`skipped ${slices[1].length - 1} of ${slices[1].length} selected files`);
+    expect(rerunSecond.stdout).toContain(`RAN ${JSON.stringify([failing])}`);
   } finally {
     await destroyGitSandbox(fixture);
   }
 }, 150_000);
+
+it('publishes and times a flaky or red run, and stores nothing after an error outside the tests', async () => {
+  const files = ['server/lib/flakyA.test.js', 'server/lib/flakyB.test.js', 'server/lib/flakyC.test.js'];
+  const sandbox = await createRunnerSandbox(files);
+  const { scratch: fixture, repo: root } = sandbox;
+  try {
+    for (const [file, source] of Object.entries({
+      'server/vitest.config.js': 'export default {};',
+      'server/vitest.setup.js': 'export {};',
+      'scripts/vitestCiPool.js': 'export const vitestCiPool = () => ({});',
+      'server/package.json': '{"name":"server"}',
+      'server/package-lock.json': '{}',
+      'server/node_modules/vitest/package.json': '{"version":"5.0.5"}',
+    })) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), source);
+    }
+    // FAKE_FAIL fails one file: every time, or only in the first run when FAKE_ONCE names a marker.
+    // FAKE_OUTSIDE is what the run report says went wrong outside the tests.
+    installFakeNpm(fixture, [
+      'const fs = require("fs"), path = require("path");',
+      'const args = process.argv.slice(2);',
+      'const selection = JSON.parse(fs.readFileSync(process.env.PORTOS_CI_TEST_SELECTION, "utf8"));',
+      FAKE_WORKER_READS,
+      'const { FAKE_FAIL: bad, FAKE_ONCE: once, FAKE_OUTSIDE: outside } = process.env;',
+      'const failed = selection.include.includes(bad) && !(once && fs.existsSync(once));',
+      'if (failed && once) fs.writeFileSync(once, "");',
+      'const report = args.find(a => a.startsWith("--outputFile.json=")).slice("--outputFile.json=".length);',
+      'fs.writeFileSync(report, JSON.stringify({ testResults: selection.include.map(file => ({ name: path.resolve("server", file), startTime: 0, endTime: 5,',
+      '  status: failed && file === bad ? "failed" : "passed",',
+      '  assertionResults: [{ status: failed && file === bad ? "failed" : "passed", title: "case", fullName: "case", ancestorTitles: [], failureMessages: [] }] })) }));',
+      'const run = { reason: failed ? "failed" : "passed", errorCount: outside === "unhandled" ? 1 : 0, processExit: {} };',
+      'if (outside === "teardown") delete run.processExit;',
+      'if (outside !== "no-report") fs.writeFileSync(process.env.PORTOS_CI_DIAGNOSTICS_PATH, JSON.stringify(run));',
+      'process.stdout.write("RAN " + JSON.stringify(selection.include) + "\\n");',
+      'process.exitCode = failed || outside ? 1 : 0;',
+    ].join('\n'));
+    let runs = 0;
+    const run = (memo, env = {}) => {
+      const output = join(fixture, `output-${runs}`);
+      const timings = join(fixture, `timings-${runs++}.json`);
+      writeFileSync(output, '');
+      const result = spawnSync(process.execPath, [join(root, 'scripts/run-ci-tests.js'), 'server'], {
+        cwd: root, encoding: 'utf8', timeout: 120000,
+        env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, CI: 'true', CI_BASE_SHA: '',
+          CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: '[]', CI_SHARD: '',
+          PORTOS_TEST_MEMO: '', PORTOS_TEST_MEMO_DIR: join(fixture, memo), PORTOS_CI_TIMINGS_FILE: timings,
+          GITHUB_EVENT_NAME: 'push', GITHUB_ACTIONS: 'true', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '', GITHUB_OUTPUT: output, ...env },
+      });
+      const published = readFileSync(output, 'utf8').includes('memo-written');
+      const ran = [...result.stdout.matchAll(/^RAN (.*)$/gm)].map((line) => JSON.parse(line[1]));
+      return { ...result, published, timed: existsSync(timings), ran };
+    };
+    const bad = toWorkspacePath('server', files[1]);
+    const all = files.map((file) => toWorkspacePath('server', file));
+
+    const flaky = run('flaky', { FAKE_FAIL: bad, FAKE_ONCE: join(fixture, 'failed-once') });
+    expect(flaky.status, flaky.stderr).toBe(0);
+    expect(flaky.ran).toEqual([all, [bad]]);
+    expect(flaky).toMatchObject({ published: true, timed: true });
+    // The second run's pass is not a record of the file: only the other two are stored.
+    expect(run('flaky').ran).toEqual([[bad]]);
+
+    // A red run of an edited file keeps what the green run before it stored, through the prune.
+    expect(run('red').status).toBe(0);
+    writeFileSync(join(root, files[1]), '// edited\n');
+    const red = run('red', { FAKE_FAIL: bad });
+    expect(red.status, red.stderr).toBe(1);
+    expect(red).toMatchObject({ published: false, timed: false, ran: [[bad], [bad]] });
+    writeFileSync(join(root, files[1]), '// synthetic runner selection fixture\n');
+    expect(run('red').ran).toEqual([]);
+
+    const cold = run('cold-red', { FAKE_FAIL: bad });
+    expect(cold.status, cold.stderr).toBe(1);
+    expect(cold).toMatchObject({ published: true, timed: false });
+    expect(run('cold-red').ran).toEqual([[bad]]);
+
+    for (const outside of ['unhandled', 'no-report', 'teardown']) {
+      const broken = run(outside, { FAKE_FAIL: bad, FAKE_OUTSIDE: outside });
+      expect(broken.status, outside).toBe(1);
+      expect(broken.published, outside).toBe(false);
+      expect(run(outside).ran, outside).toEqual([all]);
+    }
+
+    const pullRequest = run('pull-request', { FAKE_FAIL: bad, GITHUB_EVENT_NAME: 'pull_request' });
+    expect(pullRequest.status, pullRequest.stderr).toBe(1);
+    expect(pullRequest.published).toBe(false);
+    expect(existsSync(join(fixture, 'pull-request', 'entries'))).toBe(false);
+  } finally {
+    await destroyGitSandbox(fixture);
+  }
+}, 240_000);
 
 it('partitions complete browser profiles before per-shard memo reuse and preserves scoped owners', async () => {
   const sandbox = await createRunnerSandbox(BROWSER_SUITES);
