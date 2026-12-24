@@ -21,12 +21,14 @@ import { getSettings } from '../settings.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { COMMISSION_SEED_REFS_USED } from '../../lib/creative/creativeBriefLimits.js';
 import { commissionSkipReason } from '../../lib/creative/commissionSkipReasons.js';
+import { trimToClause } from '../../lib/textUtils.js';
 import { videoFormatIssue } from '../../lib/video/videoFormats.js';
 import { renderTargetDefaults } from '../imageGen/cloudProviderConfig.js';
 import { resolveVideoMode, VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { listCommissions, getCommission, recordCommissionRun, commissionEvents, ERR_NOT_FOUND } from './store.js';
 import { commissionToCron, commissionToRecurrence } from './directive.js';
 import { buildCommissionDirective, getAbilityAdapter } from './abilityAdapters.js';
+import { deterministicFeedbackId } from './feedbackLogic.js';
 import { buildMusicTasteRecipe, MUSIC_TASTE_RECIPE_MAX_CONTEXT } from './musicTasteRecipe.js';
 import { surfaceCommissionBlocked, surfaceCommissionHistoryLoss } from './surface.js';
 import { registerCommissionProjectReconciler } from './projectControl.js';
@@ -227,6 +229,19 @@ async function resolveCommissionSeeds(commission) {
   return buildCastFromIngredients(found.slice(0, COMMISSION_SEED_REFS_USED));
 }
 
+const RATED_RESULT_MAX = 160;
+
+// Each reaction with what it was about, from the ideas this machine kept of earlier runs.
+async function nameRatedResults(commission) {
+  if (!commission.feedback?.length || !commission.feedbackWindow) return commission;
+  const { listEarlierSketches } = await import('../creativeSketches/store.js');
+  const about = new Map((await listEarlierSketches(commission.id)).flatMap(({ id, run_id: runId, premise }) => {
+    const words = trimToClause(premise, RATED_RESULT_MAX);
+    return words ? [[deterministicFeedbackId(runId), words], [deterministicFeedbackId(id), words]] : [];
+  }));
+  return { ...commission, feedback: commission.feedback.map((entry) => ({ ...entry, about: about.get(entry.id) })) };
+}
+
 // What the user likes and avoids in music, strongest first in whole entries, or null when the taste memory says nothing about it.
 async function readMusicLikes() {
   const [{ readTasteMemory }, { renderTasteMemory }] = await Promise.all([
@@ -416,7 +431,7 @@ async function fireCommission(commission, trigger) {
     // reach the next run.
     const styleSource = await resolveCommissionStyleSource(commission);
     // `renderPrompt` belongs to the run, not to the project's directive.
-    const { renderPrompt, ...directive } = buildCommissionDirective(commission, {
+    const { renderPrompt, ...directive } = buildCommissionDirective(await nameRatedResults(commission), {
       styleSource,
       seeds: await resolveCommissionSeeds(commission),
       tasteRecipe: startedTasteRecipe,

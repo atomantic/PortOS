@@ -58,6 +58,8 @@ vi.mock('../catalog/catalogDB.js', () => ({
 // CD graph + autonomy/budget mocks (dynamic-imported inside the fire handler).
 const createProjectMock = vi.fn(async () => ({ id: 'cd-xyz' }));
 const advanceMock = vi.fn(async () => {});
+const earlierSketchesMock = vi.fn(async () => []);
+vi.mock('../creativeSketches/store.js', () => ({ listEarlierSketches: (...a) => earlierSketchesMock(...a) }));
 vi.mock('../creativeDirector/local.js', () => ({ createProject: (...a) => createProjectMock(...a) }));
 const commissionCollectionMock = vi.fn(async ({ commissionId }) => ({ id: `cdc-${commissionId}` }));
 vi.mock('../mediaCollections.js', () => ({ findOrCreateCommissionCollection: (...a) => commissionCollectionMock(...a) }));
@@ -548,6 +550,21 @@ describe('runScheduledCommission gates', () => {
     it('stays on the questionnaire summary while no entry is about music', async () => {
       expect((await recipeWith([entry('like', 'image', 'example picture')])).statedContext).toBe('Example stated preference');
     });
+  });
+
+  it('tells the planner what the user liked when the reaction has no note', async () => {
+    earlierSketchesMock.mockResolvedValueOnce([
+      { id: 'sketch-a', run_id: 'run-a', premise: 'A paper boat crosses a flooded library.' },
+      { id: 'sketch-b', run_id: 'run-b', premise: 'A neon city in the rain.' },
+    ]);
+    getCommissionMock.mockResolvedValue(videoCommission({ feedback: [
+      { id: 'cfeedback-run-a', runId: 'run-a', rating: 'up', note: '' },
+      { id: 'cfeedback-sketch-b', runId: 'run-b', rating: 'down', note: 'too dark' },
+    ] }));
+    await runScheduledCommission('commission-1');
+    const { goal } = createProjectMock.mock.calls.at(-1)[0].directive;
+    expect(goal).toContain('Recent likes: "A paper boat crosses a flooded library."');
+    expect(goal).toContain('Recent dislikes: "A neon city in the rain.": too dark');
   });
 
   it.each([[0, 25], [1, 35]])('steers a music recipe by the last %s reactions', async (feedbackWindow, explorationPercent) => {
