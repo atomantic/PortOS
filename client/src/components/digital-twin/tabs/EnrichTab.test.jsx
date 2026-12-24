@@ -509,3 +509,24 @@ it('moves keyboard focus from Remove to the writing sample that takes its place'
   await pressControl(user, screen.getByRole('button', { name: 'Remove writing sample 2' }));
   expect(screen.getByLabelText('Writing sample 1')).toHaveFocus();
 });
+
+it('says that a follow-up question was skipped, and asks the model for another one only on a click', async () => {
+  vi.clearAllMocks();
+  getProviders.mockResolvedValue({ providers: [] });
+  getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+  getDigitalTwinEnrichQuestion
+    .mockResolvedValueOnce({ questionId: 'g1', question: 'First follow-up?', isGenerated: true })
+    .mockResolvedValueOnce({ questionId: 'g2', question: 'Second follow-up?', isGenerated: true });
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={['/?category=values']}><EnrichTab /></MemoryRouter>);
+
+  await screen.findByText('First follow-up?');
+  await pressControl(user, screen.getByRole('button', { name: 'Skip' }));
+  expect(screen.getByText('You skipped this question.')).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: 'Question skipped' })).toHaveFocus();
+  expect(screen.queryByText(/have been answered/)).toBeNull();
+  expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(1);
+
+  await user.click(screen.getByRole('button', { name: 'Ask another question' }));
+  expect(await screen.findByText('Second follow-up?')).toBeInTheDocument();
+});
