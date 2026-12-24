@@ -21,6 +21,8 @@ import { timeAgo } from '../components/feature-agents/constants';
 import { formatCount, formatDurationMs } from '../lib/formatters';
 import BrailleSpinner from '../components/BrailleSpinner';
 import { useSocketResource } from '../hooks/useSocketResource';
+import useStickToBottom from '../hooks/useStickToBottom';
+import { entryKey } from '../lib/entryKey';
 import EmptyState from '../components/EmptyState';
 import ListLoadError from '../components/ui/ListLoadError';
 import ProviderModelSelector from '../components/ProviderModelSelector';
@@ -294,11 +296,7 @@ function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onTo
     };
   }, [loop.id]);
 
-  useEffect(() => {
-    if (outputRef.current && expanded) {
-      outputRef.current.scrollTop = outputRef.current.scrollHeight;
-    }
-  }, [liveOutput, expanded]);
+  useStickToBottom(outputRef, { enabled: expanded, revision: liveOutput });
 
   return (
     <div className="bg-port-card border border-port-border rounded-lg overflow-hidden">
@@ -403,9 +401,9 @@ function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onTo
               {liveOutput.length === 0 ? (
                 <div className="text-gray-600 italic">Waiting for output...</div>
               ) : (
-                liveOutput.map((entry, i) => (
+                liveOutput.map(entry => (
                   <div
-                    key={i}
+                    key={entryKey(entry)}
                     className={
                       entry.system
                         ? entry.error ? 'text-port-error' : 'text-gray-500 italic'

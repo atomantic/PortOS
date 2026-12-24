@@ -14,7 +14,8 @@ import CatalogImagePreview from './CatalogImagePreview';
 // `label` captions the tile (a sheet's variant); `contain` shows a wide image
 // (a sheet) whole instead of a square crop. `badge` overlays the top-left
 // corner (a sheet's "Rated bad"), and `pinActions` keeps the action row in view
-// without hover.
+// without hover. An armed detach asks in a full-width row under the image, so
+// it fits however small the tile is.
 export default function CatalogMediaTile({
   m, missing, isPortrait = false, onSetPortrait, onDetach, armedDetach, onArmDetach, extraActions = null, label = null, contain = false,
   badge = null, pinActions = false, extraContent = null,
@@ -65,6 +66,15 @@ export default function CatalogMediaTile({
             </button>}
         </div>
       )}
+      {!m.readOnly && onDetach && armedDetach === tileKey && (
+        <div className="p-2 border-t border-port-border">
+          <ConfirmButtonPair prompt="Detach?" confirmText="Detach" cancelText="Cancel" stacked
+            ariaLabel="Confirm media detach" onConfirm={() => {
+              onArmDetach(null);
+              onDetach(m.mediaKey, m.kind);
+            }} onCancel={() => onArmDetach(null)} largeTouchTargets />
+        </div>
+      )}
       {m.readOnly && <p className="text-xs text-gray-500 p-2 break-words">Read-only provenance · {m.ingredientId || 'retained media'}</p>}
       {!m.readOnly && <div className={`port-media-overlay absolute top-1 right-1 flex gap-1 rounded transition-opacity ${pinActions ? 'opacity-100' : 'opacity-100 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100'}`}>
         {extraActions}
@@ -74,18 +84,12 @@ export default function CatalogMediaTile({
             <Telescope size={12} aria-hidden="true" />
           </ExploreLink>
         )}
-        {onDetach && (armedDetach === tileKey ? (
-          <ConfirmButtonPair prompt="Detach?" confirmText="Detach" cancelText="Cancel"
-            ariaLabel="Confirm media detach" onConfirm={() => {
-              onArmDetach(null);
-              onDetach(m.mediaKey, m.kind);
-            }} onCancel={() => onArmDetach(null)} largeTouchTargets />
-        ) : (
+        {onDetach && armedDetach !== tileKey && (
           <button type="button" onClick={() => onArmDetach(tileKey)} title="Detach" aria-label="Detach"
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-media-overlay-item p-2 sm:p-1 rounded hover:text-port-error">
             <X size={12} aria-hidden="true" />
           </button>
-        ))}
+        )}
       </div>}
     </div>
   );
