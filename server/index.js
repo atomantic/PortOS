@@ -652,6 +652,11 @@ if (!isSmokeBoot()) {
   // Reminders for scheduled human action steps (Brain threads); zero provider calls.
   import('./services/humanActionReminders.js').then(({ initHumanActionReminders }) => initHumanActionReminders())
     .catch((err) => console.error(`❌ Human action reminders could not start: ${err.message}`));
+  // Notifications for captures that need a decision and for goal dates; zero provider calls.
+  import('./services/brain/captureReviewAlert.js').then(({ initCaptureReviewAlert }) => initCaptureReviewAlert())
+    .catch((err) => console.error(`❌ Capture review notification could not start: ${err.message}`));
+  import('./services/identity/goalDateAlerts.js').then(({ initGoalDateAlerts }) => initGoalDateAlerts())
+    .catch((err) => console.error(`❌ Goal date alerts could not start: ${err.message}`));
   // Opt-in (Start with PortOS): replays the saved llama-server launch line; a local process start, no model call.
   import('./services/llamaServerAutoStart.js').then(({ autoStartLlamaServer }) => autoStartLlamaServer())
     .catch((err) => console.error(`❌ llama-server auto-start could not load: ${err.message}`));
