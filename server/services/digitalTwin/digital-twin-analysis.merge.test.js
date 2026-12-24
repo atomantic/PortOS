@@ -26,7 +26,7 @@ vi.mock('./digital-twin-helpers.js', async () => {
 
 const { saveMeta, loadMeta } = await import('./digital-twin-meta.js');
 const { invalidateDigitalTwinCaches } = await import('./digital-twin-cache.js');
-const { analyzeTraits, calculateConfidence, updateTraits, mergeTraits, applyConfidenceDimensions, getGapRecommendations } = await import('./digital-twin-analysis.js');
+const { analyzeTraits, calculateConfidence, refreshLocalConfidence, updateTraits, mergeTraits, applyConfidenceDimensions, getGapRecommendations } = await import('./digital-twin-analysis.js');
 const { SCALE_QUESTIONS } = await import('../../lib/digitalTwin/enrichmentQuestions.js');
 
 const STORED_TRAITS = {
@@ -202,6 +202,32 @@ describe('confidence writes', () => {
     await seedMeta();
     expect((await calculateConfidence()).method).toBe('local');
     expect(mocks.callProviderAI).not.toHaveBeenCalled();
+  });
+
+  it('keeps a model\'s scores through Analyze Traits and an enrichment answer, until Recalculate (#26667)', async () => {
+    await seedMeta();
+    answer({ dimensions: { openness: 0.9, values: 0.8 } });
+    const { confidence } = await calculateConfidence('example-provider', 'example-model');
+    expect(confidence.source).toBe('model');
+
+    answer({ bigFive: { O: 0.2 } });
+    await analyzeTraits('example-provider', 'example-model', true);
+    invalidateDigitalTwinCaches();
+    const meta = structuredClone(await loadMeta());
+    expect(meta.confidence).toEqual(confidence);
+    expect(await refreshLocalConfidence()).toEqual({ confidence });
+    expect(applyConfidenceDimensions(meta, { values: 0.95 }).source).toBe('model');
+
+    expect((await calculateConfidence()).confidence).not.toHaveProperty('source');
+    invalidateDigitalTwinCaches();
+    expect((await loadMeta()).confidence).not.toHaveProperty('source');
+  });
+
+  it('still renews the local estimate after Analyze Traits', async () => {
+    await seedMeta();
+    answer({ bigFive: { O: 0.2 } });
+    await analyzeTraits('example-provider', 'example-model', true);
+    expect((await loadMeta()).confidence.lastCalculated).not.toBe(STORED_CONFIDENCE.lastCalculated);
   });
 
   it('applyConfidenceDimensions leaves meta untouched when nothing valid is supplied', () => {

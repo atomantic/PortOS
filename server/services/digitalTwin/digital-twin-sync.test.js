@@ -688,6 +688,19 @@ describe('mergeConfidence (analyzed personality traits)', () => {
   });
 });
 
+describe('mergeConfidence between a model\'s scores and the local estimate (#26667)', () => {
+  const estimate = { dimensions: { openness: 0.9 }, overall: 0.9, gaps: [], lastCalculated: '2026-01-01' };
+  const scored = { dimensions: { openness: 0.4 }, overall: 0.4, gaps: [], lastCalculated: '2026-01-01', source: 'model' };
+  it.each([
+    ['a newer model result', estimate, { ...scored, lastCalculated: '2026-02-01' }],
+    ['a newer local estimate', scored, { ...estimate, lastCalculated: '2026-02-01' }],
+    ['a model result of the same time', estimate, scored],
+  ])('gives both machines %s, unmixed', (_name, loser, winner) => {
+    expect(mergeConfidence(loser, winner)).toEqual({ merged: winner, changed: true });
+    expect(mergeConfidence(winner, loser)).toEqual({ merged: winner, changed: false });
+  });
+});
+
 describe('mergeMeta wires confidence', () => {
   it('brings over a peer\'s analyzed traits into a fresh local meta', () => {
     const local = { documents: [], confidence: { dimensions: {}, overall: 0, gaps: [], lastCalculated: '' } };

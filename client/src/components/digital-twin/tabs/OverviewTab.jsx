@@ -400,6 +400,8 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         {confidence !== undefined && (
           <ConfidenceGauge
             confidence={confidence}
+            providers={providers}
+            providerList={providerList}
             onRecalculate={loadTraitsAndConfidence}
           />
         )}

@@ -392,10 +392,18 @@ function mergeTraits(local, remote) {
  * takes the newer stamp, and `gaps` are carried from the more-recently-calculated
  * side (advisory only — a local enrichment answer regenerates them). Key-presence
  * guarded: a peer that sends no confidence can't blank the local analysis.
+ * A model's scores and the local estimate (`source`) are different measures, so
+ * those never mix: the newer block wins whole, and the model's wins a tie.
  */
 export function mergeConfidence(local, remote) {
   if (!isPlainObject(remote)) return { merged: local, changed: false };
   if (!isPlainObject(local)) return { merged: remote, changed: true };
+
+  if (local.source !== remote.source) {
+    const remoteWins = compareNewerWins(remote.lastCalculated, local.lastCalculated)
+      || (remote.source === 'model' && !compareNewerWins(local.lastCalculated, remote.lastCalculated));
+    return remoteWins ? { merged: remote, changed: true } : { merged: local, changed: false };
+  }
 
   const lDims = isPlainObject(local.dimensions) ? local.dimensions : {};
   const rDims = isPlainObject(remote.dimensions) ? remote.dimensions : {};

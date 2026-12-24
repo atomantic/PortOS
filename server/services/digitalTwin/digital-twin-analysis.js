@@ -538,7 +538,7 @@ export async function analyzeTraits(providerId, model, forceReanalyze = false) {
   digitalTwinEvents.emit('traits:analyzed', traits);
 
   // Recalculate confidence with updated traits
-  await calculateConfidence();
+  await refreshLocalConfidence();
 
   return { traits, analysisNotes: parsedTraits.analysisNotes, context };
 }
@@ -570,6 +570,15 @@ export function parseTraitsResponse(response, promptToStrip = '') {
 export async function getConfidence() {
   const meta = await loadMeta();
   return meta.confidence || null;
+}
+
+/**
+ * The local estimate after traits or documents changed. Scores the user asked a
+ * model for stay: only Recalculate replaces them.
+ */
+export async function refreshLocalConfidence() {
+  const { confidence } = await loadMeta();
+  return confidence?.source === 'model' ? { confidence } : calculateConfidence();
 }
 
 /**
@@ -605,7 +614,7 @@ export async function calculateConfidence(providerId, model) {
   const parsed = parseConfidenceResponse(result.text || '', prompt);
   let confidence = null;
   if (!parsed.error) {
-    await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions); });
+    await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions, 'model'); });
   }
   if (!confidence) return failed(UNREADABLE_REPLY);
 
@@ -654,7 +663,7 @@ async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
     const answers = answerCountsByDimension(latest.enrichment);
     const supported = Object.fromEntries(Object.entries(dimensions).map(([name, estimate]) =>
       [name, Math.min(1, estimate + (answers[name] ?? 0) * CONFIDENCE_BOOST)]));
-    confidence = applyConfidenceDimensions(latest, supported);
+    confidence = applyConfidenceDimensions(latest, supported, null);
   });
   if (!confidence) return { error: 'Local confidence calculation produced no valid dimensions', method: 'local' };
   digitalTwinEvents.emit('confidence:calculated', confidence);
@@ -666,10 +675,11 @@ async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
  * Apply dimension scores to `meta.confidence`: invalid dimensions (unknown
  * name, non-number, outside 0-1) are dropped and the stored value for them is
  * kept, values are rounded, then `overall`, gaps and the stamp are derived and
- * the result is checked against `confidenceSchema`. Returns the new confidence
- * block, or null (meta untouched) when nothing valid was supplied.
+ * the result is checked against `confidenceSchema`. `source` is 'model' or null
+ * for the local estimate; without it, the stored mark stays. Returns the new
+ * confidence block, or null (meta untouched) when nothing valid was supplied.
  */
-export function applyConfidenceDimensions(meta, dimensions) {
+export function applyConfidenceDimensions(meta, dimensions, source = meta.confidence?.source) {
   const accepted = (source) => {
     const out = {};
     if (!isPlainObject(source)) return out;
@@ -688,7 +698,8 @@ export function applyConfidenceDimensions(meta, dimensions) {
     overall: confidenceOverall(merged),
     dimensions: merged,
     gaps: generateGapRecommendations(merged, answerCountsByDimension(meta.enrichment)),
-    lastCalculated: new Date().toISOString()
+    lastCalculated: new Date().toISOString(),
+    ...(source === 'model' && { source })
   };
   const check = confidenceSchema.safeParse(candidate);
   if (!check.success) {

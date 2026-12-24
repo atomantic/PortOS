@@ -4,7 +4,7 @@ import { buildPrompt } from '../promptService.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { digitalTwinEvents, loadMeta } from './digital-twin-meta.js';
 import { createDocument, updateDocument, findExistingDocument } from './digital-twin-documents.js';
-import { calculateConfidence, getTwinContext, getGapRecommendations, updateTraits } from './digital-twin-analysis.js';
+import { refreshLocalConfidence, getTwinContext, getGapRecommendations, updateTraits } from './digital-twin-analysis.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 import { analyzeAssessment, analyzeImportedData, saveImportAsDocument } from './digital-twin-import.js';
 
@@ -21,7 +21,7 @@ vi.mock('./digital-twin-meta.js', () => ({
 vi.mock('./digital-twin-documents.js', () => ({ createDocument: vi.fn(), updateDocument: vi.fn(), findExistingDocument: vi.fn() }));
 vi.mock('./digital-twin-analysis.js', async original => ({
   ...await original(),
-  calculateConfidence: vi.fn(),
+  refreshLocalConfidence: vi.fn(),
   getTwinContext: vi.fn(),
   getGapRecommendations: vi.fn(),
   updateTraits: vi.fn()
@@ -233,7 +233,7 @@ describe('model-suggested document categories', () => {
       { filename: 'missing.md', content: '# B' },
       { filename: 'known.md', category: 'social', content: '# C' },
     ] }) });
-    calculateConfidence.mockResolvedValue({ confidence: { overall: 0.4 } });
+    refreshLocalConfidence.mockResolvedValue({ confidence: { overall: 0.4 } });
     getGapRecommendations.mockResolvedValue([]);
 
     await analyzeAssessment('Synthetic assessment', { providerId, model });
@@ -268,7 +268,7 @@ describe('analyzeAssessment', () => {
       return data;
     });
     findExistingDocument.mockResolvedValue({ filename: 'existing.md', title: 'Kept title' });
-    calculateConfidence.mockResolvedValue({ confidence: { overall: 0.6 } });
+    refreshLocalConfidence.mockResolvedValue({ confidence: { overall: 0.6 } });
     getGapRecommendations.mockResolvedValue(gaps);
 
     const { analysisResult, gaps: returnedGaps } = await analyzeAssessment('Synthetic assessment', { providerId, model });
@@ -290,8 +290,8 @@ describe('analyzeAssessment', () => {
       ],
       confidenceDelta: { before: 0.2, after: 0.6 }
     });
-    expect(calculateConfidence).toHaveBeenCalledTimes(1);
-    expect(getGapRecommendations).toHaveBeenCalledAfter(calculateConfidence);
+    expect(refreshLocalConfidence).toHaveBeenCalledTimes(1);
+    expect(getGapRecommendations).toHaveBeenCalledAfter(refreshLocalConfidence);
     expect(returnedGaps).toEqual(gaps);
     expect(digitalTwinEvents.emit).toHaveBeenCalledWith('interview:analyzed', { analysisResult });
   });
@@ -306,7 +306,7 @@ describe('analyzeAssessment', () => {
     loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
     getTwinContext.mockResolvedValue(twinCtx(''));
     callProviderAI.mockResolvedValue({ text: JSON.stringify({ newDimensions, summary: 'Example summary.' }) });
-    calculateConfidence.mockResolvedValue({ confidence: { overall: 0.4 } });
+    refreshLocalConfidence.mockResolvedValue({ confidence: { overall: 0.4 } });
     getGapRecommendations.mockResolvedValue([]);
 
     const { analysisResult } = await analyzeAssessment('Synthetic assessment', { providerId, model });
@@ -341,7 +341,7 @@ describe('analyzeAssessment', () => {
     loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
     getTwinContext.mockResolvedValue(twinCtx('Bounded twin context', { truncated: true, limit: 20 }));
     callProviderAI.mockResolvedValue({ text: JSON.stringify({ summary: 'Bounded analysis.' }) });
-    calculateConfidence.mockResolvedValue({ confidence: { overall: 0.5 } });
+    refreshLocalConfidence.mockResolvedValue({ confidence: { overall: 0.5 } });
     getGapRecommendations.mockResolvedValue([]);
 
     const atLimit = 'x'.repeat(MAX_ANALYSIS_INPUT_CHARS);
