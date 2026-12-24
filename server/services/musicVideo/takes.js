@@ -21,7 +21,7 @@
  * `takes`; `ensureSceneTakes` materializes their selected asset as a `legacy`
  * take the first time a take operation touches the scene (no record rewrite).
  */
-import { TAKE_SLOT } from '../../lib/musicVideo/musicVideoLayers.js';
+import { CLIP_OFFSET_FRAMES_RANGE, CLIP_TIMING_FPS, TAKE_SLOT } from '../../lib/musicVideo/musicVideoLayers.js';
 import { currentPlateEvidence, plateFrameRole, plateRequirementBasis } from '../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 
@@ -460,6 +460,22 @@ export function absorbSceneTakes(kept, removed, now = new Date().toISOString()) 
     absorbed.push({ ...take, ...provenance, movedFrom: { sceneId: removed.sceneId, at: now } });
   }
   return absorbed.length ? pruneTakes([...takes, ...absorbed], kept) : takes;
+}
+
+/**
+ * A shot that returned to another shot's clip, now playing that clip as its own from `offsetSec`: used when the
+ * clip's shot leaves the board. `played` is what the return resolved to (musicVideoSourceTake.js). The clip and
+ * the still it was made from join the shot's takes; a source with no clip yet only drops the link.
+ */
+export function adoptReturnedClip(scene, played, offsetSec, now = new Date().toISOString()) {
+  const { sourceTake: _link, ...own } = scene;
+  if (!played.videoHistoryId) return own;
+  const shot = { ...own, videoHistoryId: played.videoHistoryId, referenceImageId: played.referenceImageId || own.referenceImageId || null,
+    offsetFrames: Math.min(CLIP_OFFSET_FRAMES_RANGE.max, Math.round((scene.offsetFrames || 0) + offsetSec * CLIP_TIMING_FPS)) };
+  const takes = ensureSceneTakes(own, now);
+  const brought = ensureSceneTakes(played.source, now).filter((take) => shot[TAKE_SLOT[take.kind]] === take.assetId && take.kind !== 'endImage'
+    && !takes.some((held) => held.kind === take.kind && held.assetId === take.assetId));
+  return { ...shot, takes: pruneTakes([...takes, ...brought], shot) };
 }
 
 /**

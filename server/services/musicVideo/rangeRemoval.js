@@ -10,7 +10,7 @@ import { remapLyricMarkers } from '../../lib/lyricMarkers.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { normalizeAudioLayers, splitAudioLayer } from './audioLayers.js';
 import { remapStoryboardShots } from './songRemap.js';
-import { ensureSceneTakes } from './takes.js';
+import { adoptReturnedClip } from './takes.js';
 
 const isTime = (value) => typeof value === 'number' && Number.isFinite(value);
 // The render's shortest shot (musicVideoClipTrim.js); what a trim leaves below it joins the shot beside it.
@@ -90,13 +90,7 @@ function moveReturn(scene, before, after, cut, now) {
   if (!played) return scene;
   const frontSec = cut.contains(old.startSec) ? cut.endSec - old.startSec : 0;
   const offsetSec = round3(played.offsetSec + frontSec * clipSpeedRate(old));
-  const { sourceTake: _link, ...own } = scene;
-  if (!after.some(({ sceneId }) => sceneId === played.source.sceneId)) {
-    const shot = { ...own, videoHistoryId: played.videoHistoryId,
-      offsetFrames: Math.min(CLIP_OFFSET_FRAMES_RANGE.max, Math.round((scene.offsetFrames || 0) + offsetSec * CLIP_TIMING_FPS)) };
-    const take = (played.source.takes || []).find(({ kind, assetId }) => kind === 'video' && assetId === shot.videoHistoryId);
-    return { ...shot, takes: ensureSceneTakes({ ...shot, takes: [...(scene.takes || []), ...(take ? [take] : [])] }, now) };
-  }
+  if (!after.some(({ sceneId }) => sceneId === played.source.sceneId)) return adoptReturnedClip(scene, played, offsetSec, now);
   const same = Math.abs((resolveSourceTake(scene, after)?.offsetSec ?? -1) - offsetSec) < EPS;
   return same ? scene : { ...scene, sourceTake: { sceneId: played.source.sceneId, offsetSec } };
 }
