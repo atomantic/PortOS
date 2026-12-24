@@ -20,6 +20,7 @@ export const TASK_READINESS_REASON = Object.freeze({
   FAILURE_COOLDOWN: 'failure-cooldown',
   WAITING_ON_DEPENDENCIES: 'waiting-on-dependencies',
   INPUTS_UNCHANGED: 'inputs-unchanged',
+  WHEN_AGENTS_DONE: 'when-agents-done',
 });
 
 export const TASK_READINESS_REASONS = Object.freeze(Object.values(TASK_READINESS_REASON));

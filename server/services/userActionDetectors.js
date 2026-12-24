@@ -18,8 +18,11 @@ import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { getActiveAgentIds } from './agent/agentState.js';
 import { getActiveApps } from './apps.js';
 import { gatherBranchState, classifyBranches } from './branchReconcile.js';
+import { cosEvents } from './cos/cosEvents.js';
 import { dashboardEvents } from './dashboardEvents.js';
 import { getDefaultBranch } from './git/status.js';
+import { quietStartScopes } from './taskScheduleConstants.js';
+import { loadSchedule } from './taskScheduleStore.js';
 import { listUserActions } from './userActions.js';
 
 export const LEFTOVER_BRANCH_LOOKBACK_DAYS = 14;
@@ -45,6 +48,8 @@ function markLeftoverBranchesStale() {
 }
 
 dashboardEvents.on('leftover-branches:stale', markLeftoverBranchesStale);
+// A changed start choice can add or remove apps.
+cosEvents.on('schedule:changed', markLeftoverBranchesStale);
 
 const lastManualReconcile = (events, appId) => {
   const match = (events || []).find((event) => (
@@ -70,12 +75,17 @@ async function computeIdleLeftoverBranches({
   classifyBranches: classify = classifyBranches,
   getDefaultBranch: getDefault = getDefaultBranch,
   listUserActions: listActions = listUserActions,
+  loadSchedule: readSchedule = loadSchedule,
   portosRoot = PATHS.root,
 } = {}) {
   const apps = [...(await getApps())];
   if (!apps.some((app) => app.id === PORTOS_APP_ID)) {
     apps.unshift({ id: PORTOS_APP_ID, name: 'PortOS', repoPath: portosRoot });
   }
+
+  // Those apps reconcile by themselves, so they need no card.
+  const { tasks } = await readSchedule();
+  const automatic = new Set(quietStartScopes('branch-reconcile', tasks['branch-reconcile'], apps));
 
   const from = new Date(now - LEFTOVER_BRANCH_LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const triggers = await listActions({
@@ -87,7 +97,7 @@ async function computeIdleLeftoverBranches({
 
   let failure;
   const findings = await mapWithConcurrency(apps, 4, async (app) => {
-    if (!app.repoPath) return null;
+    if (!app.repoPath || automatic.has(app.id)) return null;
     try {
       const defaultBranch = await getDefault(app.repoPath);
       const inputs = await gather(app.repoPath, { defaultBranch, activeAgentIds: [] });

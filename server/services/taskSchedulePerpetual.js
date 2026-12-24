@@ -192,8 +192,11 @@ const PARK_FIELDS = ['parkedUntil', 'parkReason', 'parkActionableCount', 'parkCo
  * `recordPerpetualDispatch` clears those fields mid-drain on every dispatch, and
  * zeroing the counter there would reset the budget before every dispatch, so the
  * cap could never fire.
+ *
+ * `settledTip` says the sweep looked at every branch in `branchAttempts` while the
+ * default branch was at that commit.
  */
-export async function parkPerpetual(taskType, appId = null, { reason = null, actionableCount = 0, counts = null, skipCauses = null, signature, dispatchCount = 0, notLaterThan = null, branchAttempts } = {}) {
+export async function parkPerpetual(taskType, appId = null, { reason = null, actionableCount = 0, counts = null, skipCauses = null, signature, dispatchCount = 0, notLaterThan = null, branchAttempts, settledTip } = {}) {
   const { record, parkedUntil } = await updateSchedule(async (schedule) => {
     if (taskType === 'branch-reconcile' && (!appId || !await getAppById(appId))) {
       return { result: { record: null }, changed: false };
@@ -219,6 +222,8 @@ export async function parkPerpetual(taskType, appId = null, { reason = null, act
     }
     if (branchAttempts === null) delete record.branchReconcileAttempts;
     else if (branchAttempts !== undefined) record.branchReconcileAttempts = branchAttempts;
+    if (branchAttempts !== undefined) delete record.branchReconcileSettledTip;
+    if (settledTip) record.branchReconcileSettledTip = settledTip;
     record.parkActionableCount = actionableCount;
     // The detector's candidate breakdown ({ open, inFlight, filtered }). Lets the
     // UI explain WHY a non-empty queue yields zero claimable work — "0 of N, M
@@ -374,7 +379,7 @@ export async function isPerpetualParkActive(taskType, appId = null) {
  * signature its last dispatch was handed, and how many times it has dispatched
  * since it last went idle. Read together because they are decided together — two
  * separate getters also left a read-skew window between the two fields.
- * @returns {Promise<{ signature:string|null, dispatchCount:number }>}
+ * @returns {Promise<{ signature:string|null, dispatchCount:number, branchAttempts?:object, settledTip?:string }>}
  */
 export async function getPerpetualDrainState(taskType, appId = null) {
   const schedule = await loadSchedule();
@@ -382,7 +387,8 @@ export async function getPerpetualDrainState(taskType, appId = null) {
   return {
     signature: record?.lastActionableSignature ?? null,
     dispatchCount: record?.perpetualDispatchCount || 0,
-    ...(record?.branchReconcileAttempts && { branchAttempts: record.branchReconcileAttempts })
+    ...(record?.branchReconcileAttempts && { branchAttempts: record.branchReconcileAttempts }),
+    ...(record?.branchReconcileSettledTip && { settledTip: record.branchReconcileSettledTip })
   };
 }
 
@@ -397,6 +403,7 @@ export async function recordPerpetualDispatch(taskType, appId = null, signature,
   return updateSchedule(async (schedule) => {
     const record = ensureExecutionRecord(schedule, taskType, appId);
     for (const field of PARK_FIELDS) delete record[field];
+    delete record.branchReconcileSettledTip;
     if (branchAttempts !== undefined) record.branchReconcileAttempts = branchAttempts;
     // Mirrors parkPerpetual's signature handling, including the churn detector's
     // `signatureRepeatCount`. A dispatch only happens when the set CHANGED (an
@@ -427,7 +434,8 @@ export async function recordPerpetualDispatch(taskType, appId = null, signature,
  * unchanged-since-last-run set even though the user explicitly asked to re-drive.
  *
  * Branch-reconcile retains its attempted revisions: a manual retry must reach
- * the remaining branches before starting another sweep of the blocked prefix.
+ * the remaining branches before starting another sweep of the blocked prefix. A
+ * finished sweep has no remaining branches, so its attempts go.
  *
  * ONLY a human asking for a re-run may call this. An automated re-issue that
  * borrows the on-demand lane (the perpetual drain's own completion refill) must
@@ -443,7 +451,8 @@ export async function resetPerpetualForManualRun(taskType, appId = null) {
     const record = resolveExecutionRecord(schedule, taskType, appId);
     if (!record) return { result: false, changed: false };
     let changed = false;
-    for (const field of [...PARK_FIELDS, 'lastActionableSignature', 'signatureRepeatCount', 'perpetualDispatchCount']) {
+    const sweep = record.branchReconcileSettledTip ? ['branchReconcileSettledTip', 'branchReconcileAttempts'] : [];
+    for (const field of [...PARK_FIELDS, ...sweep, 'lastActionableSignature', 'signatureRepeatCount', 'perpetualDispatchCount']) {
       if (record[field] !== undefined) { delete record[field]; changed = true; }
     }
     return { result: changed, changed };

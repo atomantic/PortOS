@@ -1239,7 +1239,7 @@ describe('perpetualRefillPlan — manual vs scheduled drain lane', () => {
   it('continues a manual branch sweep with recurring dispatch disabled, preserving other one-shot boundaries', () => {
     const oneShot = { tasks: { 'branch-reconcile': { enabled: true, perpetual: false } } };
     const manual = { taskAnalysisType: 'branch-reconcile', taskOnDemand: true, taskApp: 'app-1' };
-    for (const taskOnDemandOrigin of ['user', 'refill']) {
+    for (const taskOnDemandOrigin of ['user', 'agents-done', 'refill']) {
       expect(perpetualRefillPlan(agent({ ...manual, taskOnDemandOrigin }), oneShot))
         .toEqual({ lane: 'onDemand', taskType: 'branch-reconcile', appId: 'app-1' });
     }

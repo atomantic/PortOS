@@ -24,6 +24,7 @@ let io = null;
 let seq = 0;
 let timer = null;
 let pending = null;
+const listeners = new Set();
 const notes = [];
 const captureTestNotes = isTestRunner();
 
@@ -31,9 +32,16 @@ export function bindSystemActivityIo(next) {
   io = next || null;
 }
 
+/** Hear every note in this process, before bursts collapse. The listener must not throw. */
+export function onSystemActivity(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export function noteSystemActivity(source, phase) {
   if (!ACTIVITY_SOURCES.has(source) || typeof phase !== 'string' || !phase) return;
   if (captureTestNotes) notes.push({ source, phase });
+  for (const listener of listeners) listener(source, phase);
   pending = { source, phase };
   if (timer) return;
   timer = setTimeout(flushSystemActivity, SYSTEM_ACTIVITY_COALESCE_MS);

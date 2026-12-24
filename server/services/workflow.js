@@ -170,6 +170,7 @@ export async function getWorkflowGraph({ horizonHours = 24, from = new Date(), c
         type: info.type,
         perpetual: info.perpetual === true,
         autoStart: info.autoStart ?? (info.perpetual === true),
+        quietStartMinutes: info.quietStartMinutes ?? null,
         intervalMs: info.intervalMs ?? null,
         effectiveIntervalMs: info.intervalMs ?? null,
         cronExpression: info.cronExpression ?? null,
