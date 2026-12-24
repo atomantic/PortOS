@@ -25,7 +25,7 @@ const render = () => {
   renderBare(<RouterProvider router={router} />);
   return router;
 };
-describe('Autofixer promotion settings', () => {
+describe('Autofixer settings', () => {
   it('loads saved settings and saves the edited promotion options', async () => {
     getSettings.mockResolvedValue({ autofixer: { autoPromote: true, verifyCommand: 'npm test' } });
     patchSettingsSlice.mockResolvedValue({ autofixer: { autoPromote: false, verifyCommand: '' } });
@@ -36,7 +36,7 @@ describe('Autofixer promotion settings', () => {
     fireEvent.change(screen.getByLabelText('Verify command'), { target: { value: '' } });
     fireEvent.click(screen.getByText('Save Autofixer settings'));
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('autofixer', { autoPromote: false, verifyCommand: '' }, { silent: true }));
-    expect(toast.success).toHaveBeenCalledWith('Autofixer promotion settings saved');
+    expect(toast.success).toHaveBeenCalledWith('Autofixer settings saved');
   });
   it('keeps controls disabled when settings cannot load', async () => {
     getSettings.mockRejectedValue(new Error('unavailable'));

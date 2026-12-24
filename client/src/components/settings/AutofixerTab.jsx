@@ -1,3 +1,4 @@
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { Link } from '../../lib/router/index.js';
 import { Wrench } from '../icons';
 import FeatureProviderPicker from '../FeatureProviderPicker';
@@ -38,7 +39,7 @@ export function AutofixerTab() {
     write: writeForm,
     slicePath: 'autofixer',
     initial: INITIAL_FORM,
-    successMessage: 'Autofixer promotion settings saved',
+    successMessage: 'Autofixer settings saved',
     failureLabel: 'Could not save Autofixer settings',
     guardUnsaved: true,
   });
@@ -53,8 +54,8 @@ export function AutofixerTab() {
           <h2 className="text-lg font-semibold text-white">Autofixer AI provider</h2>
         </div>
         <p className="text-sm text-gray-400 mb-4">
-          When a monitored process crashes, the Autofixer runs this AI provider to read the logs,
-          propose a fix in an isolated checkout. Fixes are staged for review by default; apply or discard
+          When a monitored process crashes, the Autofixer runs this AI provider to read the logs
+          and propose a fix in an isolated checkout. Fixes are staged for review by default; apply or discard
           them in the History tab of Dev Tools → Autofixer. Automatic application and restart require the toggle below.
           Repairs run only on a Claude Code or Codex CLI provider. Claude uses file-editing tools;
           Codex runs commands in a sandbox with network access disabled.
@@ -64,7 +65,7 @@ export function AutofixerTab() {
             featureKey="autofixer"
             value={{ providerId, model }}
             onChange={(next) => { set('providerId', next.providerId); set('model', next.model); }}
-            hint="Defaults to Claude Code when unset. Configure providers under AI Providers."
+            hint={`Defaults to Claude Code when unset. Configure providers under ${PROVIDERS_PAGE_BREADCRUMB}.`}
           />
         )}
         <div className="mt-6 space-y-3">

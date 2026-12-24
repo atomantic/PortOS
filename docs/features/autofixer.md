@@ -1,56 +1,30 @@
-# Autofixer Integration
+# Autofixer
 
-Autonomous crash detection and isolated repair using the configured CLI provider. Validated fixes are staged by default; the live app stays unchanged until the operator applies a patch.
+The Autofixer watches the PM2 processes of your registered apps and asks an AI provider to repair one that crashed. By default it only proposes a patch. Your live app stays unchanged until you apply it.
 
-## Architecture
+It runs as its own process, `portos-autofixer`, so it keeps working when `portos-server` is down. `autofixer/server.js` is the monitor and `autofixer/ui.js` the dashboard.
 
-- **Daemon Process** (`autofixer/server.js`): Monitors PM2 for crashed processes registered in PortOS
-- **UI Server** (`autofixer/ui.js`): Web interface for viewing logs and fix history on port 5560
-- **PM2 Integration**: Runs the monitor and dashboard in `portos-autofixer`, independently of `portos-server`
+## What it does
 
-## Features
+1. Every 15 minutes it looks for registered processes that PM2 reports as `errored`.
+2. It gives the last error log lines to the provider selected in **Settings → Autofixer**, which works in an isolated checkout. Only a Claude Code or Codex CLI provider can run a repair.
+3. It validates the patch and runs your verify command, if you set one.
+4. It stages the patch for review, or applies it if you turned that on.
 
-1. **Crash Detection**: Polls PM2 every 15 minutes for `errored` status on registered apps
-2. **Isolated repair**: Invokes the CLI provider selected in Settings → Autofixer with crash context, validates the patch, and optionally runs the configured verify command
-3. **Session History**: Stores fix attempts with prompts, outputs, and success/failure status
-4. **Cooldown**: 30-minute cooldown per process to prevent repeated fix loops
-5. **Log Streaming**: Real-time SSE log streaming from any PM2 process
-6. **Tailscale Compatible**: Dynamic hostname for remote access
+A process that was just repaired is left alone for 30 minutes, so a failing fix does not loop.
 
-## Data Storage
+## Dashboard
 
-```
-./data/autofixer/
-├── index.json           # Fix session index
-└── sessions/
-    └── {sessionId}/
-        ├── prompt.txt    # Prompt sent to Claude
-        ├── output.txt    # Claude's response
-        └── metadata.json # Session details
-```
+Open **Dev Tools → Autofixer** (port 5560). It lists the processes with their status, streams the logs of the one you select, and can restart or stop it. **History** shows each fix with its patch, and **Apply and restart** or **Discard** for a staged one. Logs and actions need an operator session, or a genuine local connection when no password is set.
 
-## Autofixer UI
+## Settings
 
-Port 5560 provides:
-- Process sidebar with live status indicators
-- SSE-powered log viewer with pause/clear controls
-- History tab showing staged fixes per app, patch diffs, and Apply and restart / Discard actions
-- Apply and Discard require an operator session, or a genuine local connection when no password is configured
-- Links back to PortOS Dashboard
+**Settings → Autofixer** offers **Apply fixes automatically** (off by default) and an optional **Verify command**, run in the isolated checkout before a fix is staged or applied. The command runs in bubblewrap on Linux, or in Docker when **Settings → Features → Docker containment** is on (see [containment](../CONTAINMENT.md)). Without either one the check is refused and the fix is not applied.
 
-## Configuration
+Automatic application applies validated patches to the live checkout and restarts the process. **Apply and restart** checks that the patch still applies and rolls it back if the restart fails. **Discard** retires the proposal and keeps its history.
 
-Settings → Autofixer offers **Apply fixes automatically** (off by default) and an optional **Verify command**, run in the isolated checkout before a fix is staged or applied. The command runs in bubblewrap on Linux, or in Docker when **Settings → Features → Docker containment** is on (see [containment](../CONTAINMENT.md)). Without either one the check is refused and the fix is not applied. Enabling automatic application applies validated patches to the live checkout and restarts the process. Manual application checks that the patch still applies and rolls it back if restart fails. Discard retires the proposal while retaining its history artifact.
+## Stored history
 
+`data/autofixer/index.json` lists the newest 100 fixes. Each has a folder under `data/autofixer/sessions/` with `prompt.txt` (what the provider received), `output.txt` (its reply), `metadata.json` and, when it proposed a change, `fix.patch`.
 
-| Setting | Value |
-|---------|-------|
-| UI Port | 5560 |
-| Check Interval | 15 minutes |
-| Fix Cooldown | 30 minutes |
-| Max History | 100 entries |
-
-## Related Features
-
-- [Chief of Staff](./chief-of-staff.md)
-- [PM2 Configuration](../PM2.md)
+See [Chief of Staff](./chief-of-staff.md) and [PM2 configuration](../PM2.md).
