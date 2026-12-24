@@ -35,6 +35,11 @@ SAMPLES = (-0.5, -0.25, 0.0, 0.25, 0.5)
 STEEPEST_RISE, OFF_THE_GROUND_M = 0.6, 0.3
 # The sides of itself something can tip over toward: the axis it goes round, and which way.
 TIPS = {"front": ("x", 1.0), "back": ("x", -1.0), "left": ("y", 1.0), "right": ("y", -1.0)}
+# Someone tipped farther than this lies.
+LYING_DEG = 45.0
+# What of a body is this near its lowest point, as a share of its height, touches the ground; and farther than this from
+# its middle, as a share of the way to its end, that is at one end of it.
+TOUCHING, AT_ONE_END = 0.02, 0.4
 
 
 def _clamp(value, low=0.0, high=1.0):
@@ -43,6 +48,11 @@ def _clamp(value, low=0.0, high=1.0):
 
 def _ease(p):
     return p * p * (3.0 - 2.0 * p)
+
+
+def lies(tip):
+    """Whether a cast member with this `tip` lies: more than leaning, and not on its head."""
+    return bool(tip) and LYING_DEG < tip["deg"] < 180.0 - LYING_DEG
 
 
 def tipped(size, tip):
@@ -262,6 +272,8 @@ def state_at(data, timeline, t):
         layers = [(action, value) for action, value, playing in acts if not playing]
         if actor["seated"] > 0.0:
             layers.append(("sit", actor["seated"]))
+        if actor["tipped"] > 0.0 and lies(actor["tip"]) and "lie" in can[slug]:
+            layers.append(("lie", actor["tipped"]))
         if actor["walk"] is not None:
             layers.append(("walk", actor["walk"]))
         if actor["reach"] is not None:
@@ -336,6 +348,17 @@ def _seek(root, action_id, value):
         data.action = None
 
 
+def dragging(root):
+    """Whether the cast member under `root` drags one end of it, as it stands without a pose. Moves the root."""
+    points = _points(root)
+    return bool(len(points)) and drags(points.tolist())
+
+
+def lay(root):
+    """Pose the cast member under `root` as it is when it lies, if its rig has a pose for that."""
+    _seek(root, "lie", 1.0)
+
+
 def _rest(root):
     for obj in _descendants(root):
         if obj.type == "ARMATURE" and obj.pose:
@@ -346,15 +369,15 @@ def _rest(root):
                 bone.scale = (1.0, 1.0, 1.0)
 
 
-def _reach(root):
-    """The box round the meshes under `root`, to the vertex and as they are posed, `(low, high)` in world space; None without any."""
+def _points(root):
+    """Every vertex of the meshes under `root` as they are posed, from the root unturned, as an array of `[x, y, z]`."""
     import bpy
     import numpy
-    from mathutils import Vector
 
+    root.location, root.rotation_euler = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
     bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
-    lows, highs = [], []
+    found = [numpy.zeros((0, 3))]
     for obj in _descendants(root):
         posed = obj.evaluated_get(depsgraph) if obj.type == "MESH" else None
         if posed is None or not len(posed.data.vertices):
@@ -362,10 +385,33 @@ def _reach(root):
         points = numpy.empty(3 * len(posed.data.vertices), dtype=numpy.float32)
         posed.data.vertices.foreach_get("co", points)
         matrix = numpy.array(posed.matrix_world)
-        points = points.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
-        lows.append(points.min(axis=0))
-        highs.append(points.max(axis=0))
-    return (Vector(numpy.min(lows, axis=0)), Vector(numpy.max(highs, axis=0))) if lows else None
+        found.append(points.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3])
+    return numpy.concatenate(found)
+
+
+def drags(points):
+    """Whether a body as it stands (every `(x, y, z)` of it, its middle at y 0) touches the ground only near one of its
+    ends, as a seal on its flippers does. Its other end goes down and drags. Standard library only."""
+    low, high = min(z for _x, _y, z in points), max(z for _x, _y, z in points)
+    touching = [y for _x, y, z in points if z <= low + TOUCHING * (high - low)]
+    end = AT_ONE_END * max(abs(y) for _x, y, _z in points)
+    return min(touching) > end or max(touching) < -end
+
+
+def sag(clear):
+    """How far a body that drags goes over about its X, in radians, until the ground carries it at both ends.
+
+    `clear(rise)` is how high even ground that rises this much toward its back can come under its middle: it settles
+    on the ground that comes highest. Standard library only.
+    """
+    low, high = -STEEPEST_RISE, STEEPEST_RISE
+    for _step in range(24):
+        third = (high - low) / 3.0
+        if clear(low + third) < clear(high - third):
+            low += third
+        else:
+            high -= third
+    return -math.atan((low + high) / 2.0)
 
 
 def slope(ground, x, y, heading, size):
@@ -384,45 +430,54 @@ def slope(ground, x, y, heading, size):
     return left / (spread * size["x"] ** 2), back / (spread * size["y"] ** 2), max(0.0, over / len(SAMPLES) ** 2)
 
 
-def put(root, spot, heading, lift, size, tip=None, ground=None, cast=False):
+def put(root, spot, heading, lift, size, tip=None, ground=None, cast=False, dragging=False):
     """Stand a model with the middle of the ground it covers at `spot`, `(x, y, height above the ground there)`, turned
     to `heading` (degrees about Z).
 
     `lift` is its root's height above its lowest point when it is upright, `size` its sizeMeters. One that leans or
     lies (`tip`, as in a placement or a state) rests on whatever of it is lowest then; on the way down or up it is so
     by its `share`, so nobody jumps at either end. What lies on a slope goes with it, and so does a cast member longer
-    than it is tall; everything else stands straight.
+    than it is tall; everything else stands straight. One that is `dragging` (`drags`) rests on both its ends as it is
+    posed, except where something else carries it: in the water, on a bed, in the air.
     """
     from mathutils import Matrix, Vector
 
     x, y, up = spot
     turn = Matrix.Rotation(math.radians(heading), 3, "Z")
     height = up + (ground(x, y) if ground else 0.0)
-    flat = 1.0 if cast and max(size["x"], size["y"]) > size["z"] else min(1.0, tip["deg"] / 90.0) if tip else 0.0
+    fallen = min(1.0, tip["deg"] / 90.0) if tip else 0.0
+    flat = 1.0 if cast and max(size["x"], size["y"]) > size["z"] else fallen
     # Up on a bed or in the air, the slope below is none of its business.
     flat *= _clamp(1.0 - up / OFF_THE_GROUND_M)
     if ground and flat > 0.0:
         left, back, over = slope(ground, x, y, heading, tipped(size, tip)[0] if tip else size)
         height += over * flat
         turn = turn @ Vector((0.0, 0.0, 1.0)).rotation_difference(Vector((-left * flat, -back * flat, 1.0))).to_matrix()
-    rest = Vector((0.0, 0.0, lift))
-    if tip:
-        axis, way = TIPS[tip["toward"]]
-        fallen = Matrix.Rotation(way * math.radians(tip["deg"]), 3, axis.upper())
-        # Measured before it is turned, so it lies the same whichever way it faces.
-        root.location, root.rotation_euler = (0.0, 0.0, 0.0), fallen.to_euler()
-        low, high = _reach(root) or (Vector(), Vector())
-        rest = rest.lerp(Vector((-(low.x + high.x) / 2.0, -(low.y + high.y) / 2.0, -low.z)), tip.get("share", 1.0))
+    rest, own = Vector((0.0, 0.0, lift)), Matrix.Identity(3)
+    settled = _clamp(1.0 - abs(up) / OFF_THE_GROUND_M) * (1.0 - fallen) if dragging else 0.0
+    # Measured before it is turned, so it lies the same whichever way it faces.
+    points = _points(root) if tip or settled else ()
+    if len(points):
+        if settled:
+            own = Matrix.Rotation(settled * sag(lambda rise: float((points[:, 2] - rise * points[:, 1]).min())), 3, "X")
+        if tip:
+            axis, way = TIPS[tip["toward"]]
+            own = Matrix.Rotation(way * math.radians(tip["deg"]), 3, axis.upper()) @ own
+        posed = points @ [list(row) for row in own.transposed()]
+        low, high = Vector(posed.min(axis=0)), Vector(posed.max(axis=0))
+        rest = rest.lerp(Vector((0.0, 0.0, -low.z)), settled)
+        if tip:
+            rest = rest.lerp(Vector((-(low.x + high.x) / 2.0, -(low.y + high.y) / 2.0, -low.z)), tip.get("share", 1.0))
     root.location = Vector((x, y, height)) + turn @ rest
-    root.rotation_euler = (turn @ fallen if tip else turn).to_euler()
+    root.rotation_euler = (turn @ own).to_euler()
 
 
 def apply(state, roots, bases, sizes, ground=None):
     """Pose the scene for `state` in Blender.
 
     `roots` maps a slug to its model's root; `bases` to where the stage stood it, had it been upright, `{"location":
-    (x, y, z), "rotation": degrees about Z, "ground": its root's height above its placement (the grounding)}`; `sizes`
-    to its sizeMeters. `ground(x, y)` is how high the ground is there (level at 0 without it): whoever moves
+    (x, y, z), "rotation": degrees about Z, "ground": its root's height above its placement (the grounding), "dragging":
+    as in `put`}`; `sizes` to its sizeMeters. `ground(x, y)` is how high the ground is there (level at 0 without it): whoever moves
     stays on it. A prop the beats have not moved goes back to its base, so any frame can come first.
     """
     import bpy
@@ -435,7 +490,8 @@ def apply(state, roots, bases, sizes, ground=None):
         _rest(root)
         for action_id, value in actor["layers"]:
             _seek(root, action_id, value)
-        put(root, (*actor["position"], actor["up"]), actor["heading"], bases[slug]["ground"], sizes[slug], actor["tip"], ground, cast=True)
+        put(root, (*actor["position"], actor["up"]), actor["heading"], bases[slug]["ground"], sizes[slug], actor["tip"], ground,
+            cast=True, dragging=bases[slug].get("dragging", False))
     bpy.context.view_layer.update()
     for slug, prop in state["props"].items():
         root = roots.get(slug)

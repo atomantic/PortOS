@@ -21,6 +21,7 @@ export function motionLines(type) {
       '- reach: from standing at t 0 to hand_right reaching forward and down to about knee height at t 1.',
       '- carry: hand_right held in front at waist height with the forearm level, the same pose for every t.',
       'If it has no hands, leave those out, answer "hands": false, and bend it where its own body bends.',
+      'If it can lie down, add lie: as it stands at t 0, and at t 1 its limbs, head and tail limp and folded in close, as when it lies on its side or back. Pose only its parts: the scene turns the whole model over and lays it on the ground.',
       'Add what else it can do in a scene under ids of your own. If its mouth can open, add talk: closed at t 0, open halfway, closed at t 1. An action scenes repeat, like talk, ends as it begins.',
     ];
   }
