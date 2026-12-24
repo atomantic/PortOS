@@ -144,7 +144,7 @@ export default function BranchReconcileOutcome({ outcomes, apps }) {
     setStatus({});
   };
   return (
-    <div className="mx-4 mb-3 space-y-2 text-xs">
+    <div className="mx-4 mb-3 space-y-2 text-xs empty:hidden">
       {Object.entries(outcomes).map(([appId, storedOutcome]) => {
         const loaded = details[appId]?.updatedAt === storedOutcome.updatedAt ? details[appId] : null;
         const outcome = (refreshed.source === outcomes && refreshed.values[appId]) || loaded || storedOutcome;
@@ -154,11 +154,11 @@ export default function BranchReconcileOutcome({ outcomes, apps }) {
         const historical = recorded?.filter(entry => entry.checkoutMissing || entry.branchMissing) || [];
         const remaining = recorded?.filter(entry => !entry.checkoutMissing && !entry.branchMissing && entry.reason !== 'remote-branch-held') ?? null;
         const remote = [...(outcome.remoteInventory?.reported || []), ...(recorded?.filter(entry => entry.reason === 'remote-branch-held') || [])];
-        // Sweep interruptions and retirement can leave an incomplete outcome
-        // with no recorded work. This does not establish a newly drained scan.
         const remainingCount = summaryOnly ? outcome.remainingCount : remaining?.length;
         const historicalCount = summaryOnly ? outcome.historicalCount ?? 0 : historical.length;
-        const incompleteEmptyInventory = outcome.status === 'incomplete' && outcome.observedAt && remainingCount === 0 && historicalCount === 0;
+        // Nothing to reconcile, so no row. A running sweep or an inventory that
+        // was never read is not a known zero and stays listed.
+        if (outcome.observedAt && outcome.status !== 'running' && remainingCount === 0 && historicalCount === 0) return null;
         return (
           <details key={appId} className="rounded border border-port-border p-2"
             onToggle={event => {
@@ -167,7 +167,7 @@ export default function BranchReconcileOutcome({ outcomes, apps }) {
             }}>
             <summary className="cursor-pointer text-gray-300">
               {apps?.find(app => app.id === appId)?.name || (appId === 'null' ? 'Repository' : appId)}
-              {' · '}{incompleteEmptyInventory ? 'No remaining recorded work' : STATUS_LABELS[outcome.status] || 'Outcome unavailable'}
+              {' · '}{STATUS_LABELS[outcome.status] || 'Outcome unavailable'}
               {typeof remainingCount === 'number' && ` · ${formatCount(remainingCount)} remaining`}
               {historicalCount > 0 && ` · ${formatCount(historicalCount)} unresolved missing checkouts`}
             </summary>
@@ -180,7 +180,6 @@ export default function BranchReconcileOutcome({ outcomes, apps }) {
                 <p>Rescan this repository without deleting checkouts or starting an AI agent. Missing-checkout records are retained.</p>
                 {refreshStatus[appId]?.error && <p role="alert" className="break-words text-port-error">{refreshStatus[appId].error}</p>}
               </div>}
-              {incompleteEmptyInventory && <p>Last sweep: Incomplete</p>}
               {outcome.reason && <p className="break-words">Reason: {outcome.reason}</p>}
               {outcome.nextAction && <p>{outcome.nextAction}</p>}
               {remote.length > 0 && (
