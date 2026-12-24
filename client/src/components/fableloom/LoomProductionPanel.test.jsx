@@ -7,7 +7,7 @@ import {
   startLoomEpisodeProductionBatch,
   updateLoom,
 } from '../../services/apiFableLoom.js';
-import { listImageModels } from '../../services/apiImageVideo.js';
+import { getVideoGenModelContext, listImageModels } from '../../services/apiImageVideo.js';
 import socket from '../../services/socket';
 
 vi.mock('../../services/apiFableLoom.js');
@@ -42,6 +42,7 @@ describe('LoomProductionPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getLoomEpisodeProductionBatchStatus.mockResolvedValue({ run: null });
+    getVideoGenModelContext.mockResolvedValue({ models: [], usableBackends: ['local', 'gemini', 'vivix'], defaultBackend: 'vivix' });
     planLoomEpisodeProduction.mockResolvedValue(samplePlan);
     startLoomEpisodeProductionBatch.mockResolvedValue({
       id: 'batch-1', loomId: 'loom-1', episodeId: 'ep-1',
@@ -234,8 +235,22 @@ describe('LoomProductionPanel', () => {
     fireEvent.change(screen.getByLabelText('Production target:'), { target: { value: 'all' } });
     expect(screen.getByText(issue)).toBeInTheDocument();
     expect(screen.getByText('Clips render on Vivix')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Vivix' })).toBeInTheDocument();
     expect(screen.getByText('10 s shot, 8 s clip (longest available)')).toBeInTheDocument();
     expect(screen.getByText('Start Batch Production')).toBeDisabled();
+  });
+
+  it('offers every usable video provider, and keeps a saved one that is not usable now', async () => {
+    render(<LoomProductionPanel loom={{ ...sampleLoom, renderSettings: { videoMode: 'runway' } }} episode={sampleEpisode} onSelectNode={vi.fn()} />);
+
+    fireEvent.change(await screen.findByLabelText('Production target:'), { target: { value: 'all' } });
+    const picker = screen.getByRole('group', { name: 'Video provider' });
+    await waitFor(() => expect(within(picker).getAllByRole('button').map((chip) => chip.textContent))
+      .toEqual(['Auto', 'Local', 'Runway', 'Gemini', 'Vivix']));
+    fireEvent.click(within(picker).getByRole('button', { name: 'Vivix' }));
+    await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenLastCalledWith(
+      'loom-1', 'ep-1', { videoMode: 'vivix' }, { silent: true },
+    ));
   });
 
   it('starts clips on the provider the plan named, whatever the default is by then', async () => {

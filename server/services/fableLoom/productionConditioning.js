@@ -3,10 +3,10 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES, resolveQueueImageMode } from '../imageGen/modes.js';
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
-import { RENDER_TARGET, normalizeRenderPinValue } from '../../lib/renderTargets.js';
+import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { assertVideoBackendUsable } from '../videoGen/backendPin.js';
 import { defaultVideoModelId } from '../videoGen/local.js';
-import { VIDEO_GEN_MODE, VIDEO_GEN_MODES } from '../videoGen/modes.js';
+import { VIDEO_GEN_MODE, VIDEO_GEN_MODES, defaultVideoMode } from '../videoGen/modes.js';
 import { compileFableLoomVisualRequest } from './visualConditioning.js';
 import { getLoom } from './records.js';
 
@@ -112,8 +112,7 @@ export function resolveImageBackend(settings, render) {
 
 /** The video backend a render asks for: its own pick, then local when it names a local model, then the install default. */
 export const requestedVideoBackend = (settings, render) => render.videoMode
-  || (render.videoModel ? VIDEO_GEN_MODE.LOCAL : normalizeRenderPinValue(settings?.videoGen?.mode))
-  || VIDEO_GEN_MODE.LOCAL;
+  || (render.videoModel ? VIDEO_GEN_MODE.LOCAL : defaultVideoMode(settings));
 
 export const requestedLocalVideoModelId = (settings, render) => render.videoModel
   || settings.videoGen?.defaultModelId

@@ -45,7 +45,7 @@ import LoomEpisodeOutline from '../components/fableloom/LoomEpisodeOutline';
 import LoomEpisodeFeedback from '../components/fableloom/LoomEpisodeFeedback';
 import LoomMediaJobWatchers from '../components/fableloom/LoomMediaJobWatchers';
 import LoomNodeEditor from '../components/fableloom/LoomNodeEditor';
-import useSceneClipLabel from '../components/fableloom/useSceneClipLabel';
+import useSceneVideo from '../components/fableloom/useSceneVideo';
 import LoomValidationPanel from '../components/fableloom/LoomValidationPanel';
 import LoomAiRunStatus from '../components/fableloom/LoomAiRunStatus';
 import { lazyWithReload } from '../lib/lazyWithReload.js';
@@ -100,7 +100,7 @@ export default function FableLoomStory({ view = 'graph' }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [loom, setLoom] = useState(null);
-  const clipLabel = useSceneClipLabel(loom);
+  const { backend: videoBackend, clipLabel, retry: retryVideoBackend } = useSceneVideo(loom);
   useRecordTitle(loom && loom.id === loomId ? loom.name : null);
   // The series this loom is soft-linked to, resolved for the header backlink.
   // `seriesId` is a soft ref: deleting the series is allowed and leaves the id
@@ -393,10 +393,15 @@ export default function FableLoomStory({ view = 'graph' }) {
       toast.error(generationDisabledReason || 'Scene style is not ready');
       return null;
     }
+    if (!videoBackend) {
+      retryVideoBackend();
+      toast.error('Still reading which video provider Auto uses. Try again in a moment, or choose a provider in Story settings.');
+      return null;
+    }
 
     setJob(targetNode.id, 'video', { jobId: null, status: 'submitting', progress: 0 });
     const queued = await generateVideo(buildFableLoomVideoRequest({
-      loom, episodeId, node: targetNode,
+      loom, episodeId, node: targetNode, backend: videoBackend,
     }), { silent: true }).catch((err) => {
       setJob(targetNode.id, 'video', {
         jobId: null, status: 'failed', progress: 0, error: err.message || 'Could not start the render',
@@ -417,7 +422,7 @@ export default function FableLoomStory({ view = 'graph' }) {
     });
     toast.success('Scene video queued');
     return queued;
-  }, [episodeId, generationDisabledReason, loom, mediaReadiness.reason, mediaWorkflowBlocked, scopeMediaJob, styleContextLoading, styleContextUnavailable]);
+  }, [episodeId, generationDisabledReason, loom, mediaReadiness.reason, mediaWorkflowBlocked, retryVideoBackend, scopeMediaJob, styleContextLoading, styleContextUnavailable, videoBackend]);
 
   const automateFalSceneVideo = useCallback(async (targetNode) => {
     const targetLoomId = loom.id;
