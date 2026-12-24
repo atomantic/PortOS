@@ -84,7 +84,7 @@ export default function WorldOverviewTab({ project, draft, setDraft, onSaved, on
             <input value={shown.name} maxLength={120} onChange={(event) => edit({ name: event.target.value })} className={inputCls} />
           </FormField>
           <FormField label="Description" labelClassName={labelCls}>
-            <LimitedTextarea value={shown.description} limit={DESCRIPTION_LIMIT} rows={3} onChange={(event) => edit({ description: event.target.value })} className={inputCls} />
+            <LimitedTextarea autoSize value={shown.description} limit={DESCRIPTION_LIMIT} rows={3} onChange={(event) => edit({ description: event.target.value })} className={inputCls} />
           </FormField>
           <button type="submit" className="port-btn port-btn-primary" disabled={!detailsDirty || !detailsValid}>Save details</button>
         </fieldset>

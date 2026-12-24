@@ -124,7 +124,7 @@ export function AddCard({ project, type, hint, draft, setDraft, linked, onSaved 
             onChange={(e) => edit({ name: e.target.value })} />
         </FormField>
         <FormField label="What does it look like?" labelClassName={labelCls}>
-          <LimitedTextarea className={field} value={description} rows={3} limit={2000} readOnly={busy} placeholder="One or two sentences"
+          <LimitedTextarea autoSize className={field} value={description} rows={3} limit={2000} readOnly={busy} placeholder="One or two sentences"
             onChange={(e) => edit({ description: e.target.value })} />
         </FormField>
         <FormField label="Picture (optional)" labelClassName={labelCls} error={error}>

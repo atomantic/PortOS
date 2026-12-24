@@ -77,7 +77,7 @@ export function SceneAsk({ project, scene, kind, label, example, button, icon: I
   return (
     <div className="space-y-2">
       <FormField label={label} labelClassName="mb-1 block text-xs text-port-text-muted">
-        <LimitedTextarea value={brief} limit={BRIEF_LIMIT} rows={2} placeholder={example} onChange={(event) => setBrief(event.target.value)}
+        <LimitedTextarea autoSize value={brief} limit={BRIEF_LIMIT} rows={2} placeholder={example} onChange={(event) => setBrief(event.target.value)}
           className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
       </FormField>
       <div className="flex flex-wrap items-center gap-2">

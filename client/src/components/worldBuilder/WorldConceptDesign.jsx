@@ -68,7 +68,7 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
         {project.style?.styleSnapshot ? 'The AI follows your request and the style saved in Settings.' : 'You can choose a style in Settings.'}
       </p>
       <FormField label="What would you like to add?" labelClassName="block text-xs text-port-text-muted mb-1">
-        <LimitedTextarea value={brief} limit={BRIEF_LIMIT} rows={2} onChange={(event) => edit(setBrief)(event.target.value)}
+        <LimitedTextarea autoSize value={brief} limit={BRIEF_LIMIT} rows={2} onChange={(event) => edit(setBrief)(event.target.value)}
           className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
       </FormField>
       <div className="flex flex-wrap items-end gap-3">
