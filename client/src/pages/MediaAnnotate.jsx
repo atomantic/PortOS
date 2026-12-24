@@ -401,7 +401,7 @@ export default function MediaAnnotate() {
           <button
             type="button"
             onClick={() => setMode('draw')}
-            className={`px-2.5 py-1.5 text-xs flex items-center gap-1 ${mode === 'draw' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:bg-port-border'}`}
+            className={`pointer-coarse:min-h-11 px-2.5 py-1.5 text-xs flex items-center gap-1 ${mode === 'draw' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:bg-port-border'}`}
             aria-pressed={mode === 'draw'}
           >
             <Pencil className="w-3.5 h-3.5" /> Draw
@@ -409,7 +409,7 @@ export default function MediaAnnotate() {
           <button
             type="button"
             onClick={() => setMode('erase')}
-            className={`px-2.5 py-1.5 text-xs flex items-center gap-1 ${mode === 'erase' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:bg-port-border'}`}
+            className={`pointer-coarse:min-h-11 px-2.5 py-1.5 text-xs flex items-center gap-1 ${mode === 'erase' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:bg-port-border'}`}
             aria-pressed={mode === 'erase'}
           >
             <Eraser className="w-3.5 h-3.5" /> Erase
@@ -434,7 +434,7 @@ export default function MediaAnnotate() {
             type="color"
             value={color}
             onChange={(e) => { setColor(e.target.value); setMode('draw'); }}
-            className="w-6 h-6 rounded cursor-pointer bg-transparent border border-port-border"
+            className="w-6 h-6 pointer-coarse:w-11 pointer-coarse:h-11 rounded cursor-pointer bg-transparent border border-port-border"
             title="Custom color"
           />
         </div>
@@ -494,7 +494,7 @@ export default function MediaAnnotate() {
             type="button"
             onClick={handleSave}
             disabled={saving || !dims || !loaded}
-            className="px-3 py-1.5 text-xs bg-port-card border border-port-border text-gray-200 rounded hover:bg-port-border disabled:opacity-40 inline-flex items-center gap-1"
+            className="px-3 py-1.5 text-xs bg-port-card border border-port-border text-gray-200 rounded hover:bg-port-border disabled:opacity-40 inline-flex items-center gap-1 pointer-coarse:min-h-11"
             title={`Save ${noun.toLowerCase()}`}
           >
             <Save className="w-3.5 h-3.5" /> {saving ? 'Saving…' : 'Save'}
@@ -533,7 +533,7 @@ export default function MediaAnnotate() {
                 <button
                   type="button"
                   onClick={retryLoad}
-                  className="px-2.5 py-1 text-xs bg-port-card border border-port-border text-gray-200 rounded hover:bg-port-border inline-flex items-center gap-1"
+                  className="pointer-coarse:min-h-11 px-2.5 py-1 text-xs bg-port-card border border-port-border text-gray-200 rounded hover:bg-port-border inline-flex items-center gap-1"
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> Retry
                 </button>
