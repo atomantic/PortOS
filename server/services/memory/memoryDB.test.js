@@ -70,7 +70,7 @@ it('preserves the complete public memoryDB API across its decomposed modules', (
     'getGraphData', 'getMemories', 'getMemory', 'getMemoryIdsMissingEmbedding',
     'getMemoryVersion', 'getMemoryVersions', 'getStats', 'hybridSearchMemories',
     'invalidateCaches', 'listDailyLogDigestMemories', 'peekMemories', 'peekMemory', 'purgeMemory', 'recordMemoryAccess',
-    'rejectMemory', 'reviewMindMemory', 'searchMemories', 'selectMindMemoryForReview',
+    'rejectMemory', 'removeDigestFromHistory', 'reviewMindMemory', 'searchMemories', 'selectMindMemoryForReview',
     'updateMemory', 'updateMemoryEmbedding', 'upsertBrainMemory',
   ]);
 });

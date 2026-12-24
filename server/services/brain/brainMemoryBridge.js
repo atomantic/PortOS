@@ -296,10 +296,24 @@ export async function syncBrainRecord(brainType, record, {
 }
 
 /**
+ * Bring the memory copy of one Daily Log day in line with its entry at once, for an erase that cannot wait for the
+ * queued resync. Text only: no provider call, and the resync still gets the new vector.
+ */
+export function refreshDailyLogMemory(date, memoryId) {
+  const key = bridgeKey('journals', date);
+  return queueBridgeCommit(key, async () => {
+    const entry = await getJournal(date);
+    if (!entry || entry.archived) return;
+    await memory.upsertBrainMemory(key, brainRecordToMemory('journals', entry), null, memoryId);
+  });
+}
+
+/**
  * Write the memory copy of each Daily Log day with an Activity Digest again, where it differs from what the bridge
  * writes now. A copy from before #26115 still quotes Google Calendar and Gmail, and Ask and agents read it. Only the
- * text changes: no provider call, and the vector stays, so the day can still be found by meaning. A copy that matches
- * is not written, so every start can run this. A day without a live entry is left to the reconcile.
+ * text changes: no provider call, and the vector stays, so the day can still be found by meaning. The digest also goes
+ * from the history of the copy (#26184). What is already right is not written, so every start can run this. The
+ * reconcile handles the text of a day without a live entry.
  */
 export async function refreshDailyLogMemories() {
   await loadBridgeMap(); // Copies the links of an older install into the database, where the list reads them.
@@ -309,7 +323,7 @@ export async function refreshDailyLogMemories() {
     await queueBridgeCommit(key, async () => {
       const entry = await getJournal(date);
       const data = entry && !entry.archived && brainRecordToMemory('journals', entry);
-      if (!data || data.content === content) return;
+      if (!data || data.content === content) return memory.removeDigestFromHistory(id);
       await memory.upsertBrainMemory(key, { ...data, status }, null, id);
       refreshed += 1;
     }).catch((err) => {

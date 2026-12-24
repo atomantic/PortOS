@@ -136,6 +136,11 @@ export async function listDailyLogDigestMemories() {
   return b.listDailyLogDigestMemories ? b.listDailyLogDigestMemories() : [];
 }
 
+export async function removeDigestFromHistory(memoryId) {
+  const b = await getBackend();
+  return b.removeDigestFromHistory?.(memoryId);
+}
+
 export async function peekMemory(id) {
   const b = await getBackend();
   return b.peekMemory(id);
