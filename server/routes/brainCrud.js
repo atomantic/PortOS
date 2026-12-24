@@ -261,7 +261,10 @@ router.get('/memories', asyncHandler(async (req, res) => {
 }));
 
 router.get('/memories/:id', asyncHandler(async (req, res) => {
-  const memory = await brainStorage.getMemoryEntryById(req.params.id);
+  const { id } = req.params;
+  // A link saved before two copies of a conversation were merged names an id that the survivor replaced.
+  const memory = await brainStorage.getMemoryEntryById(id)
+    ?? (await brainStorage.getMemoryEntries()).find((entry) => entry.conversationMerge?.ids?.includes(id));
   if (!memory) {
     throw new ServerError('Memory not found', { status: 404, code: 'NOT_FOUND' });
   }

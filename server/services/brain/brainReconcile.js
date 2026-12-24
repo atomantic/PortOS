@@ -290,8 +290,10 @@ export async function relayUnloggedRecords() {
   let relayed = 0;
   for (const type of BRAIN_ENTITY_TYPES) {
     const records = await brainStorage.getRawRecords(type);
+    // Deletes last: a peer that pulls in batches must get a record that replaced others before their deletes.
     const entries = Object.entries(records)
       .filter(([, record]) => record?.updatedAt)
+      .sort(([, a], [, b]) => Number(!!a._deleted) - Number(!!b._deleted))
       .map(([id, record]) => (record._deleted === true
         // Same wire shape as a local remove(): a delete carries only its clock.
         ? { op: 'delete', type, id, record: { updatedAt: record.updatedAt }, originInstanceId: record.originInstanceId }

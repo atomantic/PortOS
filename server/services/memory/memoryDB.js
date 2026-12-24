@@ -201,6 +201,43 @@ export async function getBrainMemoryLinks(legacyMap = {}, { readOnly = false, re
 }
 
 /**
+ * The record behind `fromKey` became the one behind `toKey`. Without a memory of its own, the survivor takes over the
+ * old memory (`keepId`), with its vector and all links to it. With one, the old memory's tribe and memory links move
+ * to it, and the caller purges the old one (`dropId`). Resolves null when `fromKey` has no memory. Safe to repeat.
+ */
+export async function adoptBrainMemoryLink(fromKey, toKey) {
+  return withTransaction(async client => {
+    const { rows } = await client.query(`
+      SELECT l.bridge_key, l.memory_id FROM brain_memory_links l JOIN memories m ON m.id = l.memory_id
+      WHERE l.bridge_key = ANY($1) FOR UPDATE OF l`, [[fromKey, toKey]]);
+    const idOf = key => rows.find(row => row.bridge_key === key)?.memory_id;
+    const from = idOf(fromKey);
+    const to = idOf(toKey);
+    if (!from) return null;
+    if (!to || to === from) {
+      await client.query('DELETE FROM brain_memory_links WHERE bridge_key = $1', [toKey]);
+      await client.query('UPDATE brain_memory_links SET bridge_key = $2 WHERE bridge_key = $1', [fromKey, toKey]);
+      return { keepId: from, dropId: null };
+    }
+    await client.query(`
+      INSERT INTO tribe_memory_links (person_id, memory_id, note, created_at)
+      SELECT person_id, $2, note, created_at FROM tribe_memory_links WHERE memory_id = $1
+      ON CONFLICT (person_id, memory_id) DO UPDATE SET note = CASE
+        WHEN COALESCE(EXCLUDED.note, '') = '' OR POSITION(EXCLUDED.note IN tribe_memory_links.note) > 0 THEN tribe_memory_links.note
+        WHEN COALESCE(tribe_memory_links.note, '') = '' THEN EXCLUDED.note
+        ELSE tribe_memory_links.note || E'\n' || EXCLUDED.note END`, [from, to]);
+    await client.query(`
+      INSERT INTO memory_links (source_id, target_id, link_type, note, created_by, created_at)
+      SELECT CASE WHEN source_id = $1 THEN $2 ELSE source_id END, CASE WHEN target_id = $1 THEN $2 ELSE target_id END,
+             link_type, note, created_by, created_at
+      FROM memory_links
+      WHERE (source_id = $1 AND target_id <> $2) OR (target_id = $1 AND source_id <> $2)
+      ON CONFLICT DO NOTHING`, [from, to]);
+    return { keepId: to, dropId: from };
+  });
+}
+
+/**
  * The link row is also the per-key transaction lock, including the first insert.
  * No FK: retaining a dangling link lets the next upsert heal a purged memory.
  * All memory/history/feed writes and the link replacement commit together.
