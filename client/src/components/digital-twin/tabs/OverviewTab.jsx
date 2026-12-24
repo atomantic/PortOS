@@ -274,9 +274,10 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
                 cy="64"
                 r="56"
                 stroke="currentColor"
+                strokeOpacity="0.2"
                 strokeWidth="8"
                 fill="none"
-                className="text-port-border"
+                className="text-port-text-muted"
               />
               <circle
                 cx="64"
