@@ -95,7 +95,10 @@ beforeEach(async () => {
   await graph.initProviderGraph();
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe('credential pool routes', () => {
   it('adds a stored key bound to the service origin and never echoes it', async () => {
@@ -165,6 +168,47 @@ describe('credential pool routes', () => {
     const removed = await request(app()).delete(`/api/providers/services/nvidia-nim/credential-pool/keys/${extraId}`);
     expect(removed.body.entries.map((entry) => entry.id)).toEqual(['primary']);
     expect(nimRow().credentials.credentialPool).toMatchObject({ entries: [] });
+  });
+
+  it('stops using a stored or discovered key while it is switched off', async () => {
+    vi.stubEnv('NVIDIA_API_KEY_2', 'example-nim-env-key-0003');
+    const keys = '/api/providers/services/nvidia-nim/credential-pool/keys';
+    const added = await request(app()).post(keys).send({ apiKey: EXTRA });
+    const extraId = added.body.entries.find((entry) => entry.source === 'stored' && entry.id !== 'primary').id;
+    const envId = 'env:NVIDIA_API_KEY_2';
+    await request(app()).patch('/api/providers/services/nvidia-nim/credential-pool').send({ order: [extraId, envId, 'primary'] });
+    const nextKey = async () => (await openCredentialSession(providerOnNim(), 'm')).apiKey;
+    const switchKey = async (id, enabled) => {
+      const res = await request(app()).patch(`${keys}/${id}`).send({ enabled });
+      expect(res.status).toBe(200);
+      return res.body.entries.find((entry) => entry.id === id).withheld;
+    };
+    expect(await nextKey()).toBe(EXTRA);
+    expect(await switchKey(extraId, false)).toBe('disabled');
+    expect(await nextKey()).toBe('example-nim-env-key-0003');
+    expect(await switchKey(envId, false)).toBe('disabled');
+    // Only the primary key is left, so there is nothing to rotate.
+    expect(await openCredentialSession(providerOnNim(), 'm')).toBeNull();
+    expect(await switchKey(envId, true)).toBeNull();
+    expect(await nextKey()).toBe('example-nim-env-key-0003');
+    expect(await switchKey(extraId, true)).toBeNull();
+    expect(await nextKey()).toBe(EXTRA);
+  });
+
+  it('sends the value of a named environment variable, only to the service host and only while switched on', async () => {
+    const pool = '/api/providers/services/nvidia-nim/credential-pool';
+    vi.stubEnv('NVIDIA_API_KEY_9', undefined);
+    const added = await request(app()).post(`${pool}/keys`).send({ envVar: 'NVIDIA_API_KEY_9' });
+    const { id, withheld } = added.body.entries.find((entry) => entry.envVar === 'NVIDIA_API_KEY_9');
+    expect(withheld).toBe('env-missing');
+    await request(app()).patch(pool).send({ order: [id, 'primary'] });
+
+    vi.stubEnv('NVIDIA_API_KEY_9', 'example-nim-env-key-0009');
+    expect((await openCredentialSession(providerOnNim(), 'm')).apiKey).toBe('example-nim-env-key-0009');
+    expect(await openCredentialSession(providerOnNim('https://nim-proxy.example.com/v1'), 'm')).toBeNull();
+    const off = await request(app()).patch(`${pool}/keys/${id}`).send({ enabled: false });
+    expect(off.body.entries.find((entry) => entry.id === id).withheld).toBe('disabled');
+    expect(await openCredentialSession(providerOnNim(), 'm')).toBeNull();
   });
 
   it('peeks without rotating: repeated status reads leave the next pick unchanged', async () => {
