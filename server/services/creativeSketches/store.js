@@ -115,7 +115,7 @@ export async function listSketches({ source = null, sourceId = null, runId = nul
       ${FROM_OTHER_RECORDS}
     FROM creative_sketches
     WHERE instance_id = $1 AND ($2::text IS NULL OR source = $2) AND ($3::text IS NULL OR kind = $3)
-      AND ($4::text[] IS NULL OR status = ANY($4)) AND (NOT $5::boolean OR (status = 'ready' AND rating IS NULL))
+      AND ($4::text[] IS NULL OR status = ANY($4)) AND (NOT $5::boolean OR (status = 'ready' AND rating IS NULL AND note IS NULL))
       AND ($6::uuid IS NULL OR (updated_at, id) < (SELECT updated_at, id FROM creative_sketches WHERE id = $6))
       AND ($8::text IS NULL OR run_id = $8) AND ($9::text IS NULL OR source_id = $9)
     ORDER BY updated_at DESC, id DESC LIMIT $7`, [await owner(), source, kind, statuses, unrated, before, limit, runId, sourceId]);
@@ -123,12 +123,12 @@ export async function listSketches({ source = null, sourceId = null, runId = nul
 }
 
 /**
- * What waits for a first look: the ready sketches of the last week that nobody rated, kept or parked.
+ * What waits for a first look: the ready sketches of the last week without a rating or a note, neither kept nor parked.
  * Older ones stay in the feed and out of the count, so time away never makes it grow.
  */
 export async function readNewSketches() {
   const { rows: [row] } = await query(`SELECT COUNT(*)::int AS count, MAX(updated_at) AS newest_at FROM creative_sketches
-    WHERE instance_id = $1 AND status = 'ready' AND rating IS NULL AND updated_at > NOW() - INTERVAL '7 days'`, [await owner()]);
+    WHERE instance_id = $1 AND status = 'ready' AND rating IS NULL AND note IS NULL AND updated_at > NOW() - INTERVAL '7 days'`, [await owner()]);
   return row;
 }
 

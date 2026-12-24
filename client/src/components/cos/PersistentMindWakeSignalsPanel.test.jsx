@@ -134,7 +134,7 @@ describe('PersistentMindWakeSignalsPanel', () => {
 
     it.each([
       [{ usedToday: 2, hold: 'day-used' }, 'Used 2 of 2 today. That is all for today.'],
-      [{ usedToday: 1, hold: 'awaiting-reaction' }, 'Used 1 of 2 today. Paused while three ideas from the Mind have no like or dislike.'],
+      [{ usedToday: 1, hold: 'awaiting-reaction' }, 'Used 1 of 2 today. Paused while three ideas from the Mind have no like, dislike or note.'],
       [{ usedToday: 0, hold: 'gpu-busy' }, 'The GPU is busy right now.'],
       [{ usedToday: 1, hold: null, total: 1 }, 'Used 1 of 2 today.'],
       [{ hold: 'work-waiting' }, 'Other work waits, so the next wake does that first.'],
