@@ -491,8 +491,12 @@ describe('take decisions', () => {
     const { scene: reviewed, edit: reviewEdit } = await boardEdits.reviewSceneTake(p.id, scene.sceneId, appended[0].takeId, { status: 'rejected' });
     expect(reviewed.takes.find(take => take.takeId === appended[0].takeId).status).toBe('rejected');
     expect(reviewEdit.scenes).toContainEqual(reviewed);
+    const longAgo = '2026-01-01T00:00:00.000Z';
+    await projects.mutateProjectRecord(p.id, current => ({ project: { ...current, updatedAt: longAgo } }));
     const marked = await boardEdits.markMediaPoolAssets(p.id, ['video:clip-a'], 'bad');
     expect(marked.assetMarks).toEqual({ 'video:clip-a': 'bad' });
+    // The newest copy wins on the other machines, so a mark has to move the project's clock.
+    expect((await projects.getProject(p.id)).updatedAt > longAgo).toBe(true);
     const { scene: rejected, edit: rejectEdit, rejected: count } = await boardEdits.rejectUnusedSceneTakes(p.id, scene.sceneId);
     expect(count).toBe(1);
     expect(rejected.takes.find(take => take.takeId === appended[2].takeId).status).toBe('rejected');
