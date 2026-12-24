@@ -4,7 +4,7 @@
  */
 
 import { asArray } from '../../lib/arrayUtils.js';
-import { analyzeSeriesStoryOutlines, analyzeStoryOutline, analyzeStoryOutlineTeleplaySync, fableLoomEpisodeChallenges, sanitizeStoryOutline } from '../../lib/fableLoom/fableLoomOutline.js';
+import { analyzeEpisodeOutline, analyzeSeriesStoryOutlines, analyzeStoryOutlineTeleplaySync, sanitizeStoryOutline } from '../../lib/fableLoom/fableLoomOutline.js';
 import { computeIncomingScenes } from '../../lib/fableLoom/fableLoomGraph.js';
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
 import { isFableLoomPlaybackMode, FABLELOOM_PROTAGONIST_PRESENCE } from '../../lib/fableLoom/fableLoomPlayback.js';
@@ -383,11 +383,7 @@ export function applyFableLoomEditorialPatch(
         participationMode: candidate.participationMode,
       });
       if (!storyOutline) throw aiShapeError(`The model returned an unusable outline for episode ${episode.id}`);
-      const analysis = analyzeStoryOutline(storyOutline, {
-        participationMode: candidate.participationMode,
-        requireAudienceIntroduction: candidate.episodes[0]?.id === episode.id,
-        challenges: fableLoomEpisodeChallenges(candidate, episode.id),
-      });
+      const analysis = analyzeEpisodeOutline(candidate, episode, storyOutline);
       if (analysis.stats.errorCount) {
         throw aiShapeError(`The model returned an invalid outline for episode ${episode.id}: ${analysis.issues.find((issue) => issue.severity === 'error')?.message}`);
       }

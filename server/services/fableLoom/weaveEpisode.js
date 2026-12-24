@@ -5,11 +5,10 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { GRAPH_ISSUE_CODES, analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
 import { fableLoomCameraMovementCatalogForPrompt } from '../../lib/fableLoom/fableLoomCameraMovements.js';
 import {
+  analyzeEpisodeOutline,
   analyzeSeriesStoryOutlines,
-  analyzeStoryOutline,
   analyzeStoryOutlineTeleplaySync,
   describeStoryOutlineForPrompt,
-  fableLoomEpisodeChallenges,
   isStoryOutlineTeleplaySyncIssue,
   sanitizeStoryOutline,
 } from '../../lib/fableLoom/fableLoomOutline.js';
@@ -151,13 +150,7 @@ export async function generateEpisodeOutline(loomId, episodeId, {
 
   const outline = sanitizeStoryOutline(content, { participationMode: loom.participationMode });
   if (!outline?.scenes?.length) throw aiShapeError('The model returned no usable episode outline beats');
-  const validation = analyzeStoryOutline(outline, {
-    participationMode: loom.participationMode,
-    requireAudienceIntroduction: requiresAudienceIntroduction(loom, episode),
-    challenges: fableLoomEpisodeChallenges(loom, episode.id),
-    plotPoints: loom.seriesPlan?.plotPoints,
-    episodeId: episode.id,
-  });
+  const validation = analyzeEpisodeOutline(loom, episode, outline);
   const draft = {
     ...outline,
     validation: {
@@ -221,15 +214,6 @@ export async function weaveEpisode(loomId, episodeId, {
   const loom = await requireLoom(loomId);
   const episode = findEpisode(loom, episodeId);
   const outlineValidation = expandFromOutline ? outlineStructuralAnalysis(loom, episode) : null;
-  const outlineStoryValidation = expandFromOutline
-    ? analyzeStoryOutline(episode.storyOutline, {
-      participationMode: loom.participationMode,
-      requireAudienceIntroduction: requiresAudienceIntroduction(loom, episode),
-      challenges: fableLoomEpisodeChallenges(loom, episode.id),
-      plotPoints: loom.seriesPlan?.plotPoints,
-      episodeId: episode.id,
-    })
-    : null;
   const currentOutlineErrors = expandFromOutline
     ? outlineValidation.issues.filter((issue) => issue.severity !== 'warning')
     : [];
@@ -238,7 +222,6 @@ export async function weaveEpisode(loomId, episodeId, {
     && replace
     && episode.nodes.length
     && episode.storyOutline?.validation?.status === 'invalid'
-    && outlineStoryValidation?.stats?.errorCount === 0
     && currentOutlineErrors.length
     && currentOutlineErrors.every(isStoryOutlineTeleplaySyncIssue),
   );
@@ -311,13 +294,7 @@ export async function weaveEpisode(loomId, episodeId, {
     } : node;
   });
   const remappedOutlineValidation = remappedOutline
-    ? analyzeStoryOutline(remappedOutline, {
-      participationMode: loom.participationMode,
-      requireAudienceIntroduction: requiresAudienceIntroduction(loom, episode),
-      challenges: fableLoomEpisodeChallenges(loom, episode.id),
-      plotPoints: loom.seriesPlan?.plotPoints,
-      episodeId: episode.id,
-    })
+    ? analyzeEpisodeOutline(loom, { ...episode, nodes }, remappedOutline)
     : null;
   const expandedOutline = remappedOutline
     ? {

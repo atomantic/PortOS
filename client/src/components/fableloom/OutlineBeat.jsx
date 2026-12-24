@@ -5,7 +5,7 @@ import { FABLELOOM_CHALLENGE_PHASES, fableLoomPlotPointKind } from '../../../../
 import { asArray } from '../../../../server/lib/arrayUtils.js';
 
 export default function OutlineBeat({
-  scene, index, scenes, plotPoints, onChange, onRemovePath, onAddPath, expanded, onToggle,
+  scene, index, scenes, plotPoints, episodeId, onChange, onRemovePath, onAddPath, expanded, onToggle,
 }) {
   const possibleTargets = scenes.filter((candidate) => candidate.key !== scene.key);
   const selectedPlotPoint = plotPoints.find((item) => item.id === scene.plotPointId) || null;
@@ -68,7 +68,7 @@ export default function OutlineBeat({
                   <option value="">Not mapped</option>
                   {plotPoints.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {fableLoomPlotPointKind(item) === 'challenge' ? 'Challenge: ' : ''}{item.title || 'Untitled plot point'}
+                      {fableLoomPlotPointKind(item) === 'challenge' ? 'Challenge: ' : ''}{item.title || 'Untitled plot point'}{item.episodeId && item.episodeId !== episodeId ? ' (another episode)' : ''}
                     </option>
                   ))}
                 </select>

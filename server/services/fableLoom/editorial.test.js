@@ -413,6 +413,16 @@ describe('applyFableLoomEditorialPatch', () => {
     })).toThrow(/cover every expanded teleplay scene exactly once/i);
   });
 
+  it('rejects an outline that uses a plot point of another episode', () => {
+    const loom = makeLoom();
+    loom.seriesPlan.plotPoints = [{ id: 'plot-later', title: 'Later reveal', episodeId: 'episode-later' }];
+    const storyOutline = completeOutline();
+    storyOutline.scenes[0].plotPointId = 'plot-later';
+    expect(() => applyFableLoomEditorialPatch(loom, {
+      episodes: [{ id: 'episode-example', storyOutline }],
+    })).toThrow(/plot point assigned to another episode/i);
+  });
+
   it('rejects outline-relevant edits without a synchronized validated outline', () => {
     const loom = makeLoom();
     loom.episodes[0].storyOutline = {

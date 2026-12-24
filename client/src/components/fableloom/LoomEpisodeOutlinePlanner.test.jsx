@@ -241,6 +241,31 @@ describe('LoomEpisodeOutlinePlanner', () => {
     expect(onExpand).toHaveBeenCalledTimes(1);
   });
 
+  it('lets a beat drop a plot point that was given to another episode', async () => {
+    const user = userEvent.setup();
+    const mapped = {
+      ...outline,
+      scenes: outline.scenes.map((scene) => (scene.key === 's1' ? { ...scene, plotPointId: 'plot-vault' } : scene)),
+      validation: { status: 'invalid', issues: [{ severity: 'error', code: 'WRONG_EPISODE_PLOT_POINT', message: '"Signal" uses a plot point assigned to another episode.' }] },
+    };
+    render(<LoomEpisodeOutlinePlanner
+      open
+      loom={{ ...loom, seriesPlan: { plotPoints: [
+        { id: 'plot-vault', title: 'Open the vault', episodeId: 'ep-2' },
+        { id: 'plot-other', title: 'Not used here', episodeId: 'ep-2' },
+      ] } }}
+      episode={{ ...episode, storyOutline: mapped }}
+      onLoomUpdate={vi.fn()}
+    />);
+    await user.click(screen.getByRole('button', { name: /Signal/ }));
+    const select = screen.getByRole('combobox', { name: 'Mapped plot point' });
+    expect([...select.options].map((option) => option.textContent)).toEqual(['Not mapped', 'Open the vault (another episode)']);
+    await user.selectOptions(select, 'Not mapped');
+    updateLoomEpisode.mockResolvedValue({ episodes: [] });
+    await user.click(screen.getByRole('button', { name: 'Save outline' }));
+    expect(updateLoomEpisode.mock.calls[0][2].storyOutline.scenes[0].plotPointId).toBeNull();
+  });
+
   it('maps a playable challenge and its production phase onto a concrete beat', async () => {
     const user = userEvent.setup();
     const challengeLoom = {

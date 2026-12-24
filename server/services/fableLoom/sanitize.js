@@ -16,7 +16,7 @@ import { asLoomFormat, isLoomFormat } from './formats.js';
 import { asFableLoomPlaybackMode, FABLELOOM_PROTAGONIST_PRESENCE, isSafeVideoHistoryId, sanitizeInteractionWindow, sanitizePlaybackAssets, sanitizeVisualConditioning } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { asFableLoomAudienceConnection, asFableLoomParticipationMode } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { normalizeFableLoomCameraMovement } from '../../lib/fableLoom/fableLoomCameraMovements.js';
-import { analyzeStoryOutline, analyzeStoryOutlineTeleplaySync, FABLELOOM_CHALLENGE_PHASES, fableLoomEpisodeChallenges, fableLoomPlotPointKind, sanitizeStoryOutline } from '../../lib/fableLoom/fableLoomOutline.js';
+import { analyzeEpisodeOutline, analyzeStoryOutlineTeleplaySync, FABLELOOM_CHALLENGE_PHASES, fableLoomPlotPointKind, sanitizeStoryOutline } from '../../lib/fableLoom/fableLoomOutline.js';
 import { sanitizeFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 
@@ -293,11 +293,7 @@ export function sanitizeLoom(raw) {
   const seriesPlan = sanitizeSeriesPlan(raw.seriesPlan, episodes);
   for (const episode of episodes) {
     if (episode.storyOutline?.validation?.status !== 'valid') continue;
-    const outline = analyzeStoryOutline(episode.storyOutline, {
-      participationMode,
-      requireAudienceIntroduction: episode === episodes[0],
-      challenges: fableLoomEpisodeChallenges({ seriesPlan }, episode.id),
-    });
+    const outline = analyzeEpisodeOutline({ participationMode, seriesPlan, episodes }, episode);
     if (outline.stats.errorCount > 0) {
       episode.storyOutline.validation = { status: 'invalid', issues: outline.issues };
       continue;
