@@ -5,6 +5,7 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getTasteReactions: vi.fn(async () => ({ reactions: [], sources: [] })),
+  getTasteNextQuestion: vi.fn(),
   getTasteProfile: vi.fn(),
   getTasteSectionResponses: vi.fn(),
   submitTasteAnswer: vi.fn(),
@@ -18,7 +19,7 @@ vi.mock('../../cos/MarkdownOutput', () => ({ default: ({ content }) => <div>{con
 vi.mock('../TwinProviderPicker.jsx', () => ({ default: () => null }));
 
 import TasteTab from './TasteTab';
-import { getTasteProfile, getTasteSectionResponses, submitTasteAnswer } from '../../../services/apiDigitalTwin.js';
+import { getTasteNextQuestion, getTasteProfile, getTasteSectionResponses, submitTasteAnswer } from '../../../services/apiDigitalTwin.js';
 
 const profile = (summaryOutdated) => ({
   completedCount: 1,
@@ -84,5 +85,20 @@ describe('TasteTab answer editing', () => {
     await user.keyboard('{Enter}');
     expect(screen.getByText('Example Film')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Edit' })[0]).toHaveFocus();
+  });
+
+  it('goes back to the follow-up question that a corrected answer opened', async () => {
+    getTasteNextQuestion.mockResolvedValue(null);
+    submitTasteAnswer.mockResolvedValue({ nextQuestion: { questionId: 'movies-follow-1', text: 'Why that film?', isFollowUp: true } });
+    const user = userEvent.setup();
+    render(<TasteTab />, { wrapper: MemoryRouter });
+    await user.click(await screen.findByRole('button', { name: /^Movies/ }));
+    await user.click(await screen.findByRole('button', { name: 'Review Responses' }));
+    await user.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+    await user.type(screen.getByRole('textbox', { name: 'Favorite film?' }), ' Two');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(await screen.findByRole('button', { name: /Back/ }));
+    expect(await screen.findByText('Why that film?')).toBeInTheDocument();
+    expect(screen.queryByText(/All questions for this section are complete/)).toBeNull();
   });
 });

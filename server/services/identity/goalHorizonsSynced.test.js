@@ -120,3 +120,10 @@ it('keeps an unreadable goals file when a birth date is saved in MeatSpace', asy
   expect(await readFile(goalsFile(), 'utf8')).toBe('not json');
   expect((await getBirthDate()).birthDate).toBeNull();
 });
+
+it('counts longevity as known once the birth date is, as the card with the years left does', async () => {
+  await local(null);
+  expect((await getIdentityStatus()).sections.longevity.status).toBe('unavailable');
+  await local('1970-03-01');
+  expect((await getIdentityStatus()).sections.longevity).toMatchObject({ status: 'active', adjustedLifeExpectancy: 80 });
+});

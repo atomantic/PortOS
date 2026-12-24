@@ -111,6 +111,18 @@ describe('redactSecrets', () => {
 });
 
 describe('buildBundleFiles', () => {
+  it('prints each taste section that has a summary, also a reopened one, and no empty heading', () => {
+    const sections = [
+      { label: 'Music', status: 'completed', summary: 'Loves jazz.' },
+      { label: 'Film', status: 'completed', summary: null },
+      { label: 'Food', status: 'in_progress', summary: 'Likes it spicy.' },
+    ];
+    const profile = buildBundleFiles({ ...sampleData(), taste: { sections } }).files.find(f => f.name === 'identity/profile.md').data.toString();
+    expect(profile).toContain('### Music\n\n\nLoves jazz.');
+    expect(profile).toContain('### Food\n\n\nLikes it spicy.');
+    expect(profile).not.toContain('Film');
+  });
+
   it('includes every present section with no filter', () => {
     const { files, sections } = buildBundleFiles(sampleData());
     const names = files.map(f => f.name);

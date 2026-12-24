@@ -274,11 +274,14 @@ export default function TasteTab({ onRefresh }) {
   // Rejects with the server's message, which the editor shows beside the typed text.
   const saveReviewAnswer = async (questionId, text) => {
     const request = reviewRequestRef.current;
-    await submitTasteAnswer(reviewSection, questionId, text, {}, { silent: true });
+    const session = questionRequestRef.current;
+    const { nextQuestion } = await submitTasteAnswer(reviewSection, questionId, text, {}, { silent: true });
     toast.success('Response saved');
     if (reviewRequestRef.current === request) {
       setReviewResponses(prev => prev.map(r => r.questionId === questionId ? { ...r, answer: text } : r));
     }
+    // A correction can open a follow-up in the session that Back returns to.
+    if (reviewSection === activeSection && questionRequestRef.current === session) setCurrentQuestion(nextQuestion ?? null);
     await loadProfile();
     onRefresh?.();
   };

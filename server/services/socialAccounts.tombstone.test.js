@@ -137,6 +137,14 @@ describe('social account tombstones (#3532)', () => {
     expect(await accountIds()).toContain('peer-1');
   });
 
+  it('builds a new address for a corrected username, and keeps one the user typed', async () => {
+    const created = await newAccount();
+    const { url } = created;
+    expect(await updateAccount(created.id, { username: 'renamed-user', url })).toMatchObject({ url: 'https://github.com/renamed-user' });
+    expect(await updateAccount(created.id, { username: 'third-user', url: 'https://example.com/me' })).toMatchObject({ url: 'https://example.com/me' });
+    expect(await updateAccount(created.id, { username: 'fourth-user', url: 'https://example.com/me' })).toMatchObject({ url: 'https://example.com/me' });
+  });
+
   it('preserves existing legacy ingestionEnabled flag when updates omit it (#10061)', async () => {
     const created = await createAccount({
       platform: 'github',

@@ -1,6 +1,6 @@
 import { getGenomeSummary } from '../genome.js';
 import { isStatedChronotype, readChronotype } from './chronotype.js';
-import { isStatedLongevity, readStoredLongevity } from './longevity.js';
+import { isStatedLongevity, readLongevity } from './longevity.js';
 import { getTasteProfile } from '../taste-questionnaire.js';
 import {
   IDENTITY_FILE,
@@ -50,7 +50,7 @@ export async function getIdentityStatus() {
   }
 
   // Check longevity status
-  const longevity = await readStoredLongevity();
+  const longevity = await readLongevity();
   if (isStatedLongevity(longevity)) {
     const markerCount = Object.keys(longevity.longevityMarkers).length +
       Object.keys(longevity.cardiovascularMarkers).length;

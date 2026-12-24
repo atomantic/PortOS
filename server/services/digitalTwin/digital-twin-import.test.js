@@ -227,6 +227,7 @@ describe('model-suggested document categories', () => {
     ['literature', 'enrichment'],
     [undefined, 'enrichment'],
     ['creative', 'creative'],
+    ['behavioral', 'enrichment'],
   ])('saves an import document with category %s as %s', async (category, expected) => {
     await saveImportAsDocument('goodreads', { filename: 'A.md', title: 'Example', category, content: '# A' });
     expect(createDocument.mock.calls[0][0].category).toBe(expected);
@@ -246,13 +247,14 @@ describe('model-suggested document categories', () => {
       { filename: 'unknown.md', category: 'literature', content: '# A' },
       { filename: 'missing.md', content: '# B' },
       { filename: 'known.md', category: 'social', content: '# C' },
+      { filename: 'tests.md', category: 'behavioral', content: '# D' },
     ] }) });
     refreshLocalConfidence.mockResolvedValue({ confidence: { overall: 0.4 } });
     getGapRecommendations.mockResolvedValue([]);
 
     await analyzeAssessment('Synthetic assessment', { providerId, model });
 
-    expect(createDocument.mock.calls.map(([data]) => data.category)).toEqual(['enrichment', 'enrichment', 'social']);
+    expect(createDocument.mock.calls.map(([data]) => data.category)).toEqual(['enrichment', 'enrichment', 'social', 'enrichment']);
   });
 });
 
