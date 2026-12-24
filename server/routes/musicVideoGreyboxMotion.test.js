@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { FFMPEG_MISSING_MESSAGE, ffmpegMissingError } from '../lib/ffmpeg/missing.js';
 import { registerLateBoundService } from '../lib/lateBoundServices.js';
 import { greyboxLayoutRevision } from '../lib/greybox/greyboxLayoutRevision.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
@@ -13,6 +14,7 @@ vi.mock('../lib/paths.js', async (original) => makePathsProxy(await original(), 
   dataRoot: () => lazyTempDataRoot('portos-greybox-motion-'),
 }));
 const stub = vi.hoisted(() => ({
+  findFfmpeg: vi.fn(),
   getIngredient: vi.fn(),
   renderGreyboxFrames: vi.fn(),
   encodeGreyboxSequence: vi.fn(),
@@ -21,7 +23,7 @@ const stub = vi.hoisted(() => ({
 }));
 vi.mock('../services/catalogDB/ingredients.js', async (original) => ({ ...await original(), getIngredient: stub.getIngredient }));
 vi.mock('../services/greyboxSequenceEncode.js', async (original) => ({ ...await original(), encodeGreyboxSequence: stub.encodeGreyboxSequence }));
-vi.mock('../lib/ffmpeg.js', async (original) => ({ ...await original(), findFfmpeg: async () => 'fixture-ffmpeg' }));
+vi.mock('../lib/ffmpeg.js', async (original) => ({ ...await original(), findFfmpeg: stub.findFfmpeg }));
 vi.mock('../services/musicVideo/mediaPool.js', async (original) => ({ ...await original(), fileMusicVideoMedia: stub.fileMusicVideoMedia }));
 vi.mock('../services/imageGen/sidecarStore.js', () => ({ refreshImageIndex: vi.fn() }));
 vi.mock('../services/mediaJobQueue/index.js', () => ({ enqueueJob: stub.enqueueJob }));
@@ -69,6 +71,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  stub.findFfmpeg.mockResolvedValue('fixture-ffmpeg');
   stub.getIngredient.mockResolvedValue({ id: 'cat-rink', type: 'place', payload: { greybox: layout } });
   stub.renderGreyboxFrames.mockImplementation(async (frames, onFrame) => {
     let index = 0;
@@ -124,6 +127,15 @@ it('refuses GLB and stale layouts before allocating render work', async () => {
   expect(glb.body.refusal).toMatch(/primitive greybox layouts only/);
   expect(stub.renderGreyboxFrames).not.toHaveBeenCalled();
 });
+
+it('says how to install ffmpeg when the guide cannot be encoded without it', async () => {
+  stub.findFfmpeg.mockRejectedValueOnce(ffmpegMissingError());
+  const started = await request(app).post(route()).send(input);
+  expect(started.status).toBe(202);
+  const events = await request(app).get(`${route()}/${started.body.jobId}/events`);
+  expect(events.text).toContain(FFMPEG_MISSING_MESSAGE);
+  expect(stub.renderGreyboxFrames).not.toHaveBeenCalled();
+}, 10_000);
 
 it('scopes cancellation and progress by shot and leaves no take or history after abort', async () => {
   stub.renderGreyboxFrames.mockImplementationOnce(async (_frames, _onFrame, { signal }) => new Promise((resolve) => {

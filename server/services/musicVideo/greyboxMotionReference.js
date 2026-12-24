@@ -164,7 +164,7 @@ async function runGuide({ job, broadcast, signal: cancelSignal }, plan, frames, 
   } catch (err) {
     // A cancel (the runner frames it) is never a failure.
     if (cancelSignal.aborted) throw err;
-    const expected = err.code === 'GREYBOX_ENCODER_UNAVAILABLE' || isMaintenanceHold(err);
+    const expected = err.code === 'FFMPEG_MISSING' || isMaintenanceHold(err);
     if (!expected) console.error(`❌ Greybox motion guide failed: ${err.message}`);
     throw new Error(job.committing ? 'Could not finish filing the motion guide. Check the shot and Video History before retrying.'
       : timeout.aborted ? 'The motion guide timed out. Try a shorter duration.'
