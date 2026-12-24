@@ -9,7 +9,7 @@ import { dailySketchSetForm, patchFormState, toForm, toPayload, validateForm } f
 const api = vi.hoisted(() => ({
   listMusicEngines: vi.fn(), getProviders: vi.fn(), getSketchWriter: vi.fn(), getSettings: vi.fn(),
   listImageModels: vi.fn(), listVideoModels: vi.fn(), getVideoGenModelContext: vi.fn(),
-  listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(),
+  listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(), getCommissionMusicMood: vi.fn(),
   getCatalogIngredientCards: vi.fn(), listCatalogIngredients: vi.fn(),
 }));
 vi.mock('../ui/Toast');
@@ -19,7 +19,9 @@ vi.mock('../../services/apiCatalog.js', () => ({
   listCatalogIngredientsForRef: vi.fn(async () => []),
 }));
 vi.mock('../../services/apiMusic.js', () => ({ listMusicEngines: api.listMusicEngines }));
-vi.mock('../../services/apiCreativeCommission.js', () => ({ getSketchWriter: api.getSketchWriter }));
+vi.mock('../../services/apiCreativeCommission.js', () => ({
+  getSketchWriter: api.getSketchWriter, getCommissionMusicMood: api.getCommissionMusicMood,
+}));
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
 vi.mock('../../services/apiSystem.js', () => ({ getSettings: api.getSettings }));
 vi.mock('../../services/apiImageVideo.js', () => ({
@@ -232,6 +234,30 @@ describe('CommissionConfigForm music length', () => {
 });
 
 describe('CommissionConfigForm style source', () => {
+  const renderLook = (targetAbility, taste) => render(<CommissionConfigForm
+    form={toForm({
+      targetAbility,
+      brief: { intent: 'x', constraints: { moodBoardId: 'b1' }, musicTaste: taste ? { source: 'digital-twin' } : null },
+    })}
+    patchForm={() => {}} saving={false} onSave={() => {}}
+  />);
+
+  it.each([
+    ['hushed, rain-grey', 'The music prompt adds: “Mood: hushed, rain-grey.”'],
+    ['', 'This look has no text, so it has no effect on the music.'],
+  ])('tells a taste-aware music commission what its look adds (%s)', async (mood, text) => {
+    api.getCommissionMusicMood.mockResolvedValue({ mood });
+    renderLook('music', true);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(api.getCommissionMusicMood).toHaveBeenCalledWith({ universeId: '', moodBoardId: 'b1' }, { silent: true });
+  });
+
+  it.each([['music', false], ['video', true]])('reads no mood words for %s (taste %s)', async (ability, taste) => {
+    renderLook(ability, taste);
+    await act(async () => {});
+    expect(api.getCommissionMusicMood).not.toHaveBeenCalled();
+  });
+
   it('picks a universe, previews its style tags, and picks a mood board', async () => {
     api.listUniverseNames.mockResolvedValue([{ id: 'u1', name: 'Example Universe' }]);
     api.listUniverseStyles.mockResolvedValue([{ id: 'u1', name: 'Example Universe', influences: { embrace: ['ink wash'], avoid: ['neon'] } }]);

@@ -38,7 +38,7 @@ import {
 } from '../../lib/creative/creativeCommissionSpec.js';
 import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from '../../lib/generationModes.js';
 import { buildVideoPromptGuidance } from './videoPromptGuidance.js';
-import { isStr } from '../../lib/textUtils.js';
+import { isStr, trimToClause } from '../../lib/textUtils.js';
 
 // The optional per-type engine/model override, universal across abilities. A free
 // string, so it's handled separately from the typed/bounded spec keys.
@@ -92,8 +92,9 @@ const seedList = (seeds) => seeds.map((s) => (s.summary ? `${s.name} (${s.summar
 
 // The prompt a taste run sends to the music engine: what the user asked for, the
 // recipe and the ratings, with none of the planner's instructions. The brief is
-// what gives way to the length limit, never the recipe or the ratings.
-function composeMusicEnginePrompt(commission, seeds, recipeText, digest) {
+// what gives way to the length limit, never the recipe or the ratings. The look's
+// mood words give way first, so they never cost the user's own words.
+function composeMusicEnginePrompt(commission, seeds, recipeText, digest, mood) {
   const brief = commission?.brief || {};
   const words = [
     String(brief.intent || '').trim(),
@@ -103,7 +104,13 @@ function composeMusicEnginePrompt(commission, seeds, recipeText, digest) {
     seeds.length && `Subjects: ${seedList(seeds)}.`,
   ].filter(Boolean).join(' ');
   const tail = [recipeText, digest].filter(Boolean).join('\n\n');
-  const head = clamp(words, Math.max(0, MAX_RUN_PROMPT_LEN - tail.length - 2));
+  const room = Math.max(0, MAX_RUN_PROMPT_LEN - tail.length - 2);
+  const own = clamp(words, room);
+  const moodRoom = room - (own ? own.length + 1 : 0);
+  const moodText = mood ? `Mood: ${mood}.` : '';
+  // Below this, a cut leaves the label with next to nothing after it.
+  const fitted = moodText.length <= moodRoom ? moodText : moodRoom >= 40 ? trimToClause(moodText, moodRoom) : '';
+  const head = [own, fitted].filter(Boolean).join(' ');
   return clamp([head, tail].filter(Boolean).join('\n\n'), MAX_RUN_PROMPT_LEN);
 }
 
@@ -288,7 +295,7 @@ const musicAdapter = {
     if (tastePrompt) lines.splice(1, 0, tastePrompt);
     const directive = { goal: composeDirectiveGoal(lines, digest), deliverables: [`One ~${secs}s music track matching the brief`], constraints };
     if (!tastePrompt) return directive;
-    const renderPrompt = composeMusicEnginePrompt(commission, options.seeds || [], renderMusicTasteEnginePrompt(tasteRecipe), digest);
+    const renderPrompt = composeMusicEnginePrompt(commission, options.seeds || [], renderMusicTasteEnginePrompt(tasteRecipe), digest, options.styleSource?.mood);
     return { ...directive, renderPrompt };
   },
 };

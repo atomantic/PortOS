@@ -412,7 +412,7 @@ export default function TestTab({ onRefresh }) {
             ))}
           </select>
           <span className="text-xs text-gray-500">
-            Applies to both behavioral and values-alignment runs.
+            Applies to behavioral, values-alignment, adversarial and multi-turn runs.
           </span>
         </div>
       )}
