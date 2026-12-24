@@ -188,7 +188,7 @@ export default function LoomValidationPanel({
         controlsIdPrefix="loom-production-panel"
       />
 
-      <TabPanel prefix="loom-production-panel" tabId={activeTab} className="contents">
+      <TabPanel prefix="loom-production-panel" tabId={activeTab} className="space-y-3 sm:space-y-4">
       {activeTab === 'workflow' ? (
         <LoomWorkflowPanel
           loom={loom}
