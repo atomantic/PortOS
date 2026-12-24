@@ -8,8 +8,8 @@ import BrailleSpinner from '../../BrailleSpinner';
 import { getSubmodules, updateSubmodule } from '../../../services/apiGit.js';
 import { parseRepoUrl, repoBrowseUrl } from '../../../lib/repoUrl';
 
-/** On the newest remote commit, but the repo points at another one: a commit is missing, not an update. (`behind` is null when the remote could not be checked. A checkout with commits of its own is not behind either, but committing it here would first move it to the remote commit.) */
-const isUncommitted = (sub) => sub.outOfSync && sub.behind === 0 && sub.currentCommit === sub.latestCommit && sub.initialized && !sub.conflicted;
+/** A pointer is staged but not committed (a commit that failed leaves it so), or the checkout is on the newest remote commit while the repo points at another one. (`behind` is null when the remote could not be checked. A checkout with commits of its own is not behind either, but committing it here would first move it to the remote commit.) */
+const isUncommitted = (sub) => sub.initialized && !sub.conflicted && (sub.pointerStaged || (sub.outOfSync && sub.behind === 0 && sub.currentCommit === sub.latestCommit));
 
 /** Whether a submodule's checkout differs from what its remote default branch has. */
 const needsUpdate = (sub) => !isUncommitted(sub) && (sub.behind > 0 || sub.outOfSync || !sub.initialized || sub.conflicted);
@@ -36,10 +36,13 @@ function StatusPill({ sub }) {
       </Pill>
     );
   }
+  if (sub.pointerStaged) return <Pill tone="warning" className="shrink-0">Pointer staged, not committed</Pill>;
   if (isUncommitted(sub)) return <Pill tone="warning" className="shrink-0">update not committed</Pill>;
   if (sub.outOfSync) return <Pill tone="warning" className="shrink-0">out of sync</Pill>;
   if (sub.behind > 0) return <Pill tone="warning" className="shrink-0">{sub.behind} behind</Pill>;
   if (sub.fetched === false) return <Pill className="shrink-0">not checked</Pill>;
+  // The remote was reached, but the branch the row compares with is not on it.
+  if (sub.behind === null) return <Pill tone="warning" className="shrink-0">no remote branch</Pill>;
   return <Pill tone="success" icon={Check} className="shrink-0">up to date</Pill>;
 }
 
@@ -107,7 +110,18 @@ export default function SubmodulesTab({ repoPath }) {
       else toast.success(`${subPath}: ${result.commitNote}`);
       setSubmodules(prev => prev.map(s =>
         s.path === subPath
-          ? { ...s, currentCommit: result.newCommit, latestCommit: result.newCommit, behind: 0, fetched: true, outOfSync: result.outOfSync, initialized: true, conflicted: false }
+          ? {
+            ...s,
+            currentCommit: result.newCommit,
+            latestCommit: result.newCommit,
+            behind: 0,
+            fetched: true,
+            outOfSync: result.outOfSync,
+            // A commit, or nothing left to commit, clears the staged pointer; a skipped commit leaves it staged.
+            pointerStaged: (result.committed || result.commitSkipped === 'no-changes') ? false : s.pointerStaged,
+            initialized: true,
+            conflicted: false
+          }
           : s
       ));
     }
@@ -210,6 +224,9 @@ export default function SubmodulesTab({ repoPath }) {
                   <p className="text-sm text-gray-400 font-mono truncate">{sub.path}</p>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-gray-500">
                     <span>Current: <span className="font-mono text-gray-400">{sub.currentCommit}</span></span>
+                    {sub.trackingRef && (
+                      <span>Compared with: <span className="font-mono text-gray-400">{sub.trackingRef}</span></span>
+                    )}
                     {sub.latestCommit && (
                       <span>Latest: <span className="font-mono text-gray-400">{sub.latestCommit}</span></span>
                     )}

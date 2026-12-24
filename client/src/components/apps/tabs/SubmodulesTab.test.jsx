@@ -67,6 +67,38 @@ describe('SubmodulesTab', () => {
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith(expect.stringContaining('not committed — repo is on feature/wip')));
   });
 
+  describe('a pointer staged for commit (#26147)', () => {
+    const STAGED = { ...BEHIND, currentCommit: 'bbbbbbb', latestCommit: 'bbbbbbb', behind: 0, fetched: true, outOfSync: false, pointerStaged: true, trackingRef: 'origin/trunk' };
+
+    it('says it is staged, not up to date, and Commit commits the staged pointer', async () => {
+      mockGetSubmodules.mockResolvedValue({ submodules: [STAGED], defaultBranch: 'trunk' });
+      mockUpdateSubmodule.mockResolvedValueOnce({ success: true, newCommit: 'bbbbbbb', committed: true, outOfSync: false, commitNote: 'committed on trunk' });
+      render(<SubmodulesTab repoPath={REPO} />);
+
+      expect(await screen.findByText('Pointer staged, not committed')).toBeInTheDocument();
+      expect(screen.queryByText('up to date')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Commit' }));
+
+      expect(await screen.findByText('up to date')).toBeInTheDocument();
+      expect(mockUpdateSubmodule).toHaveBeenLastCalledWith('lib/dep', { repoPath: REPO, commit: true });
+    });
+
+    it('names the branch the row compares with', async () => {
+      mockGetSubmodules.mockResolvedValue({ submodules: [{ ...BEHIND, behind: 0, currentCommit: 'bbbbbbb', latestCommit: 'bbbbbbb', fetched: true, trackingRef: 'origin/feature' }], defaultBranch: 'trunk' });
+      render(<SubmodulesTab repoPath={REPO} />);
+
+      expect(await screen.findByText('origin/feature')).toBeInTheDocument();
+    });
+
+    it('does not read a configured branch missing on the remote as up to date', async () => {
+      mockGetSubmodules.mockResolvedValue({ submodules: [{ ...BEHIND, behind: null, fetched: true, latestCommit: null, trackingRef: null, outOfSync: false, currentCommit: 'aaaaaaa' }], defaultBranch: 'trunk' });
+      render(<SubmodulesTab repoPath={REPO} />);
+
+      expect(await screen.findByText('no remote branch')).toBeInTheDocument();
+      expect(screen.queryByText('up to date')).not.toBeInTheDocument();
+    });
+  });
+
   describe('an update that was not committed (#26053)', () => {
     const UPDATED = { ...BEHIND, currentCommit: 'bbbbbbb', behind: 0, fetched: true, outOfSync: true };
 
