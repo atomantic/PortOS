@@ -568,7 +568,7 @@ describe('BlenderFilmPanel: settings', () => {
     expect(await within(disk).findByText(/Renders take 3 GB, of which 2 GB is 2,160 rendered frames\. The film's scripts take 4 KB\./)).toBeInTheDocument();
     fireEvent.click(within(disk).getByRole('button', { name: 'Clear rendered frames (2 GB)' }));
     expect(clearMusicVideoBlenderFrames).not.toHaveBeenCalled();
-    expect(within(disk).getByText(/Remove 2 GB of frames from finished renders\? Every shot video, still and cut stays\. This also removes everything rendered for 1 shot the film no longer lists\./)).toBeInTheDocument();
+    expect(within(disk).getByText(/Remove 2 GB of frames from finished renders\? Every shot video, still and cut stays\. This also removes everything rendered for 1 shot the film no longer lists, with its notes and motion references\./)).toBeInTheDocument();
     fireEvent.click(within(disk).getByRole('button', { name: 'Clear frames' }));
     await waitFor(() => expect(clearMusicVideoBlenderFrames).toHaveBeenCalledWith('mv-test', { silent: true }));
     expect(await within(disk).findByText(/Renders take 1 GB, of which 0 B is 0 rendered frames/)).toBeInTheDocument();

@@ -1199,9 +1199,18 @@ describe('Blender film disk use', () => {
     blender.fake.control.hold = null;
     release();
 
-    // A shot that leaves the film keeps its video (it may come back) but not its frames.
+    // A shot that leaves the film keeps its video, note and motion references (it may come back) but not its frames.
     const base = exampleManifest();
-    await syncFilm({ ...base, shots: base.shots.slice(0, 2) });
+    const reference = { id: 'mr-12345678', filename: 'walk.mp4', inSec: 0, outSec: 1, speed: 1, note: '' };
+    await request(app).put(api('/shots/s030/note')).send({ text: 'Example note', status: 'review' });
+    await projects.mutateProjectRecord(project.id, (current) => ({ project: { ...current, blender: { ...current.blender, motionReferences: { s030: [reference] } } } }));
+    const without = { ...base, shots: base.shots.slice(0, 2) };
+    const gone = await syncFilm(without);
+    expect([gone.body.manifest.shots.length, gone.body.notes, gone.body.motionReferences]).toEqual([2, {}, {}]);
+    const returned = await syncFilm(base);
+    expect(returned.body.notes.s030).toMatchObject({ text: 'Example note', status: 'review' });
+    expect(returned.body.motionReferences.s030).toEqual([expect.objectContaining(reference)]);
+    await syncFilm(without);
     const shotDir = (shot, ...rest) => join(workspace(), 'renders', shot, ...rest);
     expect(existsSync(shotDir('s030', 'final', 'frames'))).toBe(false);
     expect(existsSync(shotDir('s030', 'final', 'shot.mp4'))).toBe(true);
@@ -1219,6 +1228,7 @@ describe('Blender film disk use', () => {
     expect(cleared.body.usage).toMatchObject({ frameFiles: 1, clearableBytes: 0, removedShots: [] });
     expect(existsSync(shotDir('s030'))).toBe(false);
     expect(readdirSync(shotDir('s020', 'final')).sort()).toEqual(['poster.jpg', 'render.json', 'shot.mp4']);
+    expect((await projects.getProject(project.id)).blender).toMatchObject({ notes: {}, motionReferences: {} });
     const after = await state();
     expect(after.renders.s020.final).toMatchObject({ complete: true, stale: false, file: 's020/final/shot.mp4', poster: 's020/final/poster.jpg' });
     expect(after.renders.s010.preview).toMatchObject({ complete: false, partialFrames: 1 });
