@@ -459,12 +459,14 @@ export async function saveImportAsDocument(source, suggestedDoc) {
  * Get list of supported import sources
  */
 export function getImportSources() {
+  // `sends` names what analyzeImportedData puts in the prompt for the source: change them together.
   return [
     {
       id: 'goodreads',
       name: 'Goodreads',
       description: 'Import your reading history to analyze literary preferences and themes',
       format: 'CSV',
+      sends: 'the titles, authors and your ratings of up to 20 books you rated 4 or 5, up to 20 authors, up to 15 shelf names, and the start of up to three reviews',
       instructions: 'Go to My Books > Import/Export > Export Library. Download the CSV file.'
     },
     {
@@ -473,6 +475,7 @@ export function getImportSources() {
       description: 'Import listening history to analyze music preferences and emotional patterns',
       format: 'JSON',
       interactive: true,
+      sends: 'your 15 most played artists with their listening time, and your 15 most played tracks',
       instructions: 'Use the PortOS managed browser to sign in and request Extended Streaming History, or upload the JSON export manually.'
     },
     {
@@ -480,6 +483,7 @@ export function getImportSources() {
       name: 'Letterboxd',
       description: 'Import film diary to analyze viewing preferences and aesthetic tastes',
       format: 'CSV',
+      sends: 'the titles, years and your ratings of up to 20 films you rated 4 or higher, up to 15 tags, and the start of up to three reviews',
       instructions: 'Go to Settings > Import & Export > Export Your Data. Download the diary.csv or films.csv.'
     },
     {
@@ -487,6 +491,7 @@ export function getImportSources() {
       name: 'Calendar (iCal)',
       description: 'Import calendar to analyze routine patterns and time allocation',
       format: 'ICS',
+      sends: 'how many events you have of each kind, your category names, and the titles of up to ten recurring events',
       instructions: 'Export your calendar as .ics file from Google Calendar, Apple Calendar, or Outlook.'
     }
   ];
