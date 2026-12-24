@@ -41,6 +41,7 @@ import {
   stalledProgressions,
   updatePostConfig,
   isRecDrillRunnable,
+  isRecDrillProgressive,
   memoryPracticeDeepLink,
   memoryItemIdFromReview,
   practicedTodayFromActivity,
@@ -285,6 +286,37 @@ describe('isRecDrillRunnable (issue #2100)', () => {
   });
 });
 
+describe('isRecDrillProgressive', () => {
+  it('defaults to true when config or progressive flag is absent', () => {
+    expect(isRecDrillProgressive({}, 'mental-math', 'estimation')).toBe(true);
+    expect(isRecDrillProgressive({ mentalMath: { drillTypes: { estimation: { enabled: true, tolerancePct: 10 } } } }, 'mental-math', 'estimation')).toBe(true);
+    expect(isRecDrillProgressive({}, 'cognitive', 'n-back')).toBe(true);
+    expect(isRecDrillProgressive({}, 'morse', 'morse-copy')).toBe(true);
+  });
+
+  it('returns false only when progressive is explicitly false for that drill', () => {
+    const config = {
+      mentalMath: {
+        drillTypes: {
+          estimation: { enabled: true, progressive: false, tolerancePct: 10 },
+          'doubling-chain': { enabled: true, progressive: true },
+          'applied-numeracy': { enabled: true, progressive: false, difficulty: 2 },
+        },
+      },
+      cognitive: {
+        drillTypes: {
+          'n-back': { enabled: true, progressive: false, n: 2 },
+        },
+      },
+    };
+    expect(isRecDrillProgressive(config, 'mental-math', 'estimation')).toBe(false);
+    expect(isRecDrillProgressive(config, 'mental-math', 'doubling-chain')).toBe(true);
+    expect(isRecDrillProgressive(config, 'mental-math', 'applied-numeracy')).toBe(false);
+    expect(isRecDrillProgressive(config, 'cognitive', 'n-back')).toBe(false);
+    expect(isRecDrillProgressive(config, 'cognitive', 'digit-span')).toBe(true);
+  });
+});
+
 describe('isRecDrillRunnable topic/standalone gating (issue #3252)', () => {
   it('a disabled TOPIC blocks its drills even when the module is allowed', () => {
     const config = { sessionModules: ['cognitive'], topics: { cognitive: { enabled: false } } };
@@ -450,6 +482,41 @@ describe('getPostRecommendations topic/item filtering (issue #3252)', () => {
     const afterTypes = after.recommendations.filter(r => r.kind === 'stalled-progression').map(r => r.drillType);
     expect(afterTypes).not.toContain('doubling-chain');
     expect(afterTypes).not.toContain('applied-numeracy');
+  });
+
+  it('suppresses stalled-progression nudges for previously practiced drills configured with progressive: false', async () => {
+    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+    state.sessions = [{
+      date: yesterday,
+      durationMs: 60000,
+      score: 95,
+      tasks: [
+        { module: 'mental-math', type: 'estimation', config: { level: 0, tolerancePct: 15 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 5 },
+        { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 6 },
+        { module: 'mental-math', type: 'applied-numeracy', config: { difficulty: 1 }, score: 90, accuracy: 0.9, completion: 1 },
+        { module: 'cognitive', type: 'n-back', config: { level: 0, n: 1 }, score: 90, accuracy: 0.9, completion: 1 },
+      ],
+    }];
+    state.config = {
+      mentalMath: {
+        drillTypes: {
+          estimation: { enabled: true, progressive: false, tolerancePct: 10 },
+          'applied-numeracy': { enabled: true, progressive: false, difficulty: 2 },
+        },
+      },
+      cognitive: {
+        drillTypes: {
+          'n-back': { enabled: true, progressive: false, n: 2 },
+        },
+      },
+    };
+
+    const { recommendations } = await getPostRecommendations({ limit: 10 });
+    const stalledTypes = recommendations.filter(r => r.kind === 'stalled-progression').map(r => r.drillType);
+    expect(stalledTypes).toContain('doubling-chain');
+    expect(stalledTypes).not.toContain('estimation');
+    expect(stalledTypes).not.toContain('applied-numeracy');
+    expect(stalledTypes).not.toContain('n-back');
   });
 });
 

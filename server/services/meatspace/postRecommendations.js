@@ -549,3 +549,17 @@ export function isRecDrillRunnable(config, module, type, memoryItemId = null) {
   const dt = mod?.drillTypes?.[type];
   return !dt || dt.enabled !== false;
 }
+
+/**
+ * Whether a laddered drill currently uses progressive difficulty under `config`.
+ * Mirrors `resolveDrillConfig`: progressive ladders default ON (absent means
+ * enabled) and are turned off only by an explicit `progressive: false` on the
+ * drill's config entry. Tracks without a per-drill progressive toggle (such as
+ * Morse) return true. Pure — exported for unit tests.
+ */
+export function isRecDrillProgressive(config, module, type) {
+  const key = MODULE_CONFIG_KEY[module];
+  if (!key) return true;
+  const dt = config?.[key]?.drillTypes?.[type];
+  return !dt || dt.progressive !== false;
+}

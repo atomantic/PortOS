@@ -18,6 +18,7 @@ import {
   weakestSkillsFromStats,
   stalledProgressions,
   isRecDrillRunnable,
+  isRecDrillProgressive,
   memoryItemIdFromReview,
   composePostRecommendations,
   practicedTodayFromActivity,
@@ -115,7 +116,11 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     },
     mathLaddersProgress,
     appliedNumeracyProgress,
-  ).filter((stall) => isRecDrillRunnable(config, recModuleForDrillType(stall.drillType, 'cognitive'), stall.drillType));
+  ).filter((stall) => {
+    const module = recModuleForDrillType(stall.drillType, 'cognitive');
+    return isRecDrillRunnable(config, module, stall.drillType)
+      && isRecDrillProgressive(config, module, stall.drillType);
+  });
   // Every stalled ladder is equally "N reps from the next rung", so this tier
   // has no intrinsic priority — it used to resolve to ladder-construction order
   // and pin one drill. Recency first, then a day rotation across the rest.
