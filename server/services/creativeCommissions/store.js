@@ -92,6 +92,7 @@ import {
 import { deterministicFeedbackId } from './feedbackLogic.js';
 import { isStr } from '../../lib/textUtils.js';
 import { codedError } from '../../lib/codedError.js';
+import { canonicalStringify } from '../../lib/objects.js';
 
 // Emits `commission:changed` on any create/update/delete (not on run-record
 // appends, which don't affect scheduling). The scheduler subscribes to re-sync.
@@ -348,7 +349,7 @@ export function sanitizeCommissionForSync(raw) {
 // whether/when it runs. `feedback` is preserved so a remote brief-win can't wipe a
 // commission's un-migrated legacy inline reactions before the boot backfill runs.
 const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback'];
-// The federated brief fields — a patch touching any of these advances the brief
+// The federated brief fields — a patch changing any of these advances the brief
 // LWW clock (`briefUpdatedAt`); a machine-local-only patch does not.
 const FEDERATED_COMMISSION_FIELDS = ['name', 'targetAbility', 'brief', 'generation', 'feedbackWindow'];
 
@@ -688,21 +689,18 @@ export async function updateCommission(id, patch) {
       id,
       createdAt: current.createdAt,
       updatedAt: nowIso,
-      // Advance the federated BRIEF clock ONLY when a federated field changes —
-      // a machine-local edit (schedule/assignment) must not poison the LWW key or
-      // it could push a stale brief to peers / make a real brief edit lose. When it
-      // DOES advance, it equals `updatedAt` (same `nowIso`); a local-only edit
-      // leaves it at the prior value (< updatedAt).
-      briefUpdatedAt: FEDERATED_COMMISSION_FIELDS.some((k) => k in patch) ? nowIso : current.briefUpdatedAt,
     });
     // Judge the merged result too: a commission synced from another machine has no
     // time, and a patch of only `enabled` would arm nothing.
     if (next.enabled && !commissionRunnable(next.schedule)) {
       throw codedError('Set when this commission runs first.', ERR_VALIDATION);
     }
-    // The editor posts the whole sketch set on every save, so compare the part that syncs.
-    const wireShape = (set) => JSON.stringify(set ? sketchSetWireShape(set) : null);
-    if (wireShape(next.sketchSet) !== wireShape(current.sketchSet)) next.briefUpdatedAt = nowIso;
+    // Advance the federated BRIEF clock ONLY when what syncs has a new VALUE. The editor posts the whole form on
+    // every save, so a schedule edit would otherwise push a stale brief to peers over a newer edit made there.
+    const synced = ({ sketchSet, ...rest }) => canonicalStringify([
+      ...FEDERATED_COMMISSION_FIELDS.map((k) => rest[k]), sketchSet ? sketchSetWireShape(sketchSet) : null,
+    ]);
+    if (synced(next) !== synced(current)) next.briefUpdatedAt = nowIso;
     await store.writeRaw(id, next);
     // The keys whose VALUE actually changed — not the keys the patch mentioned.
     // The commission editor posts the whole form on every save (its `assignment`
