@@ -25,8 +25,8 @@ export const CLIENT_FANOUT_TEST_FILES = 400;
 // planner emits the matrix for scoped plans too. Sizing rationale:
 // docs/internal/GITHUB_ACTIONS.md#full-suite-sharding.
 export const FULL_SUITE_SHARDS = { server: 4, client: 6, browser: FULL_BROWSER_SHARD_COUNT };
-// Pull requests and pushes skip the real-Chromium client suites, and the
-// happy-dom ones fit on two shards (docs/TESTING_STRATEGY.md).
+// Outside the complete matrix the client suite fits on two shards: a pull request leaves the
+// real-Chromium suites out, and `main` runs only those whose files a merge touched (docs/TESTING_STRATEGY.md).
 const PR_CLIENT_SHARDS = 2;
 
 /** Matrix values of `count` runners. */
@@ -89,7 +89,7 @@ export function githubPlanOutput(plan) {
     server_files: plan.server.files,
     client_mode: plan.client.mode,
     client_files: plan.client.files,
-    skip_client_browser: !plan.native,
+    skip_client_browser: plan.skipClientBrowser,
     browser_files: plan.browserFiles,
     windows_files: plan.windowsFiles,
     db: plan.db,

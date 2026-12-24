@@ -153,7 +153,7 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
   if (unrun.length > 0) {
     const why = blocked ?? 'matched by stem or owning page; only edited client browser suites run locally';
     uncovered.push({ suite: 'client browser suites', reason: `${why}: ${unrun.join(', ')}`,
-      remedy: `run \`${clientSuiteCommand(unrun)}\` (needs Chrome); CI runs them on the schedule and for releases` });
+      remedy: `run \`${clientSuiteCommand(unrun)}\` (needs Chrome); \`main\` runs them after the merge` });
   }
   if (plan.native) {
     for (const [suite, reason] of NATIVE_JOBS) uncovered.push({ suite, reason, remedy: UNCOVERED_SUITES[suite] });

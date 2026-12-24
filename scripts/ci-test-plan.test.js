@@ -185,12 +185,13 @@ describe('pull request check', () => {
     const chromium = 'client/src/components/settings/SettingsPanel.browser.test.js';
     const source = 'server/services/weather/forecast.js';
     const changed = [
-      source, 'server/services/weather/removed.js', 'server/routes/weather.test.js',
+      source, 'server/services/weather/removed.js', 'server/routes/weather.test.js', BROWSER_SUITES[1],
       'client/src/components/settings/SettingsPanel.jsx', 'client/src/components/settings/SettingsPanel.test.jsx',
+      'client/src/components/settings/ToolsTab.browser.test.js',
     ];
     const plan = buildCiTestPlan(changed, {
       trackedFiles: [...BROWSER_SUITES, ...own, ...nearest, ...clientGuards, page, chromium, source, ...changed.slice(3)],
-      // Real-Chromium suites wait for the complete tier, however near they are.
+      // Real-Chromium suites wait for `main` or the complete matrix, however near they are. Only an edited client one runs here.
       nearestTests: [page, chromium, BROWSER_SUITES[0], ...nearest],
     });
 
@@ -200,7 +201,9 @@ describe('pull request check', () => {
     expect(plan.server).toEqual({
       mode: 'files', files: [...own, ...nearest.slice(0, MAX_TARGETED_TEST_FILES - own.length)].sort(),
     });
-    expect(plan.client.files).toEqual(['client/src/components/settings/SettingsPanel.test.jsx', page, ...clientGuards]);
+    expect(plan.client.files).toEqual([
+      'client/src/components/settings/SettingsPanel.test.jsx', 'client/src/components/settings/ToolsTab.browser.test.js', page, ...clientGuards,
+    ]);
   });
 
   it.each([
@@ -235,6 +238,11 @@ describe('pull request check', () => {
     expect(client.shards.client).toEqual([1, 2]);
     expect(plan('server/package.json', 'server/package-lock.json', 'server/services/weather.js'))
       .toMatchObject({ full: false, server: full, client: skip, lint: full, build: false, smoke: true, db: false });
+
+    // Only `main` and the complete matrix add the real-Chromium suites to a whole client suite. A selection names its own.
+    const skipsBrowser = (...args) => githubPlanOutput(buildCiTestPlan(...args)).skip_client_browser;
+    expect([githubPlanOutput(client).skip_client_browser, skipsBrowser(['.github/workflows/ci.yml'])]).toEqual([true, true]);
+    expect([skipsBrowser([], { ciTier: 'push' }), skipsBrowser([], { ciTier: 'full' }), skipsBrowser(['client/src/App.jsx'])]).toEqual([false, false, false]);
 
     // The client imports server/lib too, and a change outside the workspace belongs to neither suite alone.
     for (const other of ['server/lib/bufferedSpawn.js', 'client/src/App.jsx', 'package.json']) {

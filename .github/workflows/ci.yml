@@ -484,8 +484,8 @@ jobs:
           PORTOS_TEMP_LEAK_WARN_ONLY: ${{ github.event_name == 'pull_request' && inputs.full != true && !fromJSON(needs.impact.outputs.plan).release_version_changed && '1' || '' }}
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 25
-          # Record per-file durations on complete (non-skipped-browser) main runs so client shard owners reflect full 6-shard timings (#24829).
-          PORTOS_CI_TIMINGS_FILE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).client_mode == 'full' && !fromJSON(needs.impact.outputs.plan).skip_client_browser && format('{0}/client-test-timings-{1}of{2}.json', runner.temp, matrix.shard, strategy.job-total) || '' }}
+          # Record per-file durations on runs of the complete matrix, whose six shards the client shard owners balance (#24829).
+          PORTOS_CI_TIMINGS_FILE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).native && format('{0}/client-test-timings-{1}of{2}.json', runner.temp, matrix.shard, strategy.job-total) || '' }}
         run: node scripts/run-ci-tests.js client
 
       - name: Some tests passed only when run again
@@ -493,7 +493,7 @@ jobs:
         run: echo "The Flaky test warning names them."
 
       - name: Upload client test timings
-        if: steps.client-tests.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).client_mode == 'full' && !fromJSON(needs.impact.outputs.plan).skip_client_browser
+        if: steps.client-tests.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).native
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: client-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}
