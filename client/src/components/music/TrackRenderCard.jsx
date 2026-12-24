@@ -12,6 +12,7 @@
 import { useRef, useState } from 'react';
 import { Maximize2, Sparkles, Download, Trash2, CheckCircle2, Music2, Upload, Film, AudioWaveform } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { focusGroup } from '../../lib/a11yKeyboard';
 import TrackTakeJudgement from './TrackTakeJudgement';
 import { formatTimecode, timeAgo } from '../../lib/formatters';
@@ -31,6 +32,8 @@ export default function TrackRenderCard({
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const deleteRef = useRef(null);
+  // "Use" goes away once the take is active.
+  const cardRef = useSwapFocus(active);
   const { prompt, engine, modelId, durationSec, audioFilename, createdAt } = render;
   // An uploaded take has no engine (the studio cleared the gen metadata on
   // attach) — label it so a generated vs. imported take reads at a glance.
@@ -40,7 +43,7 @@ export default function TrackRenderCard({
   const songHref = sunoRenderHref(render);
 
   return (
-    <div role="group" aria-label={`Take ${createdAt ? timeAgo(createdAt) : audioFilename}`} className={`bg-port-card border rounded-xl p-2.5 space-y-2 ${active ? 'border-port-accent' : 'border-port-border'}`}>
+    <div ref={cardRef} role="group" aria-label={`Take ${createdAt ? timeAgo(createdAt) : audioFilename}`} className={`bg-port-card border rounded-xl p-2.5 space-y-2 ${active ? 'border-port-accent' : 'border-port-border'}`}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           {isUpload

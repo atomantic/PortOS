@@ -413,20 +413,24 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
                 step={1}
                 value={seconds}
                 aria-invalid={!validLength || undefined}
+                aria-describedby={validLength ? undefined : `daw-take-length-${lane.id}`}
                 onChange={(event) => setSeconds(event.target.value)}
                 disabled={saving}
                 className={FIELD_CLASS}
               />
             </label>
-            <button type="button" className={PRIMARY_BTN} disabled={!draft.trim() || !validLength || saving} onClick={record}>
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              {saving ? `Recording ${formatTimecode(recordedSec)}…` : 'Record to lane'}
+            <button type="button" className={PRIMARY_BTN} disabled={!draft.trim() || !validLength} aria-disabled={saving} onClick={record}>
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Record to lane
             </button>
+            {saving && <span className="self-center font-mono text-xs tabular-nums text-port-text-muted">{formatTimecode(recordedSec)}</span>}
           </div>
+          {!validLength && (
+            <p id={`daw-take-length-${lane.id}`} className="text-xs text-port-error">Use a whole number from {TAKE_SEC.MIN} to {TAKE_SEC.MAX} seconds.</p>
+          )}
           <div role="status">
-            {frameState === 'blocked' && (
+            {frameState === 'blocked' ? (
               <p className="text-xs text-port-warning">Click “Enable audio” in the player bar above to unlock audio.</p>
-            )}
+            ) : saving && <p className="text-xs text-port-text-muted">Recording the take…</p>}
           </div>
           <p className="text-[11px] text-port-text-subtle">
             Audition plays in an isolated browser sandbox; Record to lane captures a WAV take and places it on the DAW timeline at bar 1.

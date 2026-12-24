@@ -235,7 +235,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
         <label className="w-32">
           <span className={LABEL_CLASS}>Length (s)</span>
           <input type="number" min={SC_SECONDS.min} max={SC_SECONDS.max} step={1} value={seconds} className={FIELD_CLASS}
-            aria-invalid={!validLength || undefined} onChange={(event) => setSeconds(event.target.value)} />
+            aria-invalid={!validLength || undefined} aria-describedby={validLength ? undefined : `daw-length-${lane.id}`} onChange={(event) => setSeconds(event.target.value)} />
         </label>
         {phase === 'rendering' ? (
           <button type="button" className={GHOST_BTN} onClick={cancel}>Cancel render</button>
@@ -245,6 +245,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
           </button>
         )}
       </div>
+      {!validLength && <p id={`daw-length-${lane.id}`} className="text-xs text-port-error">Use a whole number from {SC_SECONDS.min} to {SC_SECONDS.max} seconds.</p>}
       <p className="text-[11px] text-gray-500">
         Renders at the session tempo ({clamp(session.bpm, SC_TEMPO)} BPM) in the contained SuperCollider runtime and places the take at bar 1.
       </p>

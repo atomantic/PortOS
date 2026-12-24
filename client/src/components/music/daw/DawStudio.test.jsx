@@ -794,6 +794,9 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-tone'));
     const codePanel = await screen.findByRole('region', { name: 'DAW code viewer' });
     expect(within(codePanel).getByLabelText('Tone.js code')).toHaveValue('// tone');
+    const take = within(codePanel).getByRole('spinbutton', { name: 'Take (s)' });
+    fireEvent.change(take, { target: { value: '121' } });
+    expect(take).toHaveAccessibleDescription('Use a whole number from 4 to 120 seconds.');
   });
 
   it('reopens the untouched code sketch of a language instead of creating another on every visit', async () => {
