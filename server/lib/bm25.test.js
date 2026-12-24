@@ -219,6 +219,54 @@ describe('BM25 Algorithm', () => {
       removeDocument(index, 'nonexistent');
       expect(index.totalDocs).toBe(1);
     });
+
+    it('removes only owned terms without scanning unrelated vocabulary', () => {
+      const docs = [
+        { id: 'target', text: 'alpha beta' },
+        { id: 'other1', text: 'beta gamma delta' },
+        { id: 'other2', text: 'epsilon zeta eta' }
+      ];
+      const index = buildInvertedIndex(docs);
+      const accessed = new Set();
+      let enumeratedKeys = false;
+
+      index.terms = new Proxy(index.terms, {
+        get(target, prop, receiver) {
+          accessed.add(String(prop));
+          return Reflect.get(target, prop, receiver);
+        },
+        ownKeys(target) {
+          enumeratedKeys = true;
+          return Reflect.ownKeys(target);
+        }
+      });
+
+      removeDocument(index, 'target');
+
+      expect(enumeratedKeys).toBe(false);
+      expect([...accessed].sort()).toEqual(['alpha', 'beta']);
+      expect(index.terms['alpha']).toBeUndefined();
+      expect(index.terms['beta'].docFreq).toBe(1);
+      expect(index.terms['beta'].postings['target']).toBeUndefined();
+      expect(index.terms['gamma'].docFreq).toBe(1);
+      expect(index.docTerms.has('target')).toBe(false);
+    });
+
+    it('falls back to scanning terms when a custom index lacks docTerms', () => {
+      const index = buildInvertedIndex([
+        { id: 'doc1', text: 'alpha beta' },
+        { id: 'doc2', text: 'beta gamma' }
+      ]);
+      delete index.docTerms;
+
+      removeDocument(index, 'doc1');
+
+      expect(index.totalDocs).toBe(1);
+      expect(index.docIds.has('doc1')).toBe(false);
+      expect(index.terms['alpha']).toBeUndefined();
+      expect(index.terms['beta'].docFreq).toBe(1);
+      expect(index.terms['beta'].postings['doc1']).toBeUndefined();
+    });
   });
 
   describe('score', () => {
@@ -302,6 +350,49 @@ describe('BM25 Algorithm', () => {
 
       expect(search('the and is', index)).toEqual([]);
     });
+
+    it('matches score() exactly across single-term, multi-term, and duplicate-term queries', () => {
+      const docs = [
+        { id: 'doc1', text: 'alpha beta gamma delta' },
+        { id: 'doc2', text: 'alpha alpha beta epsilon zeta eta' },
+        { id: 'doc3', text: 'gamma delta epsilon' },
+        { id: 'doc4', text: 'alpha gamma alpha' },
+        { id: '__proto__', text: 'constructor alpha toString beta' },
+        { id: 'constructor', text: 'toString __proto__ alpha' }
+      ];
+      const index = buildInvertedIndex(docs);
+      const queries = [
+        'alpha',
+        'alpha gamma epsilon',
+        'alpha beta alpha alpha gamma beta',
+        'constructor __proto__ toString constructor'
+      ];
+      const optionSets = [
+        { limit: 20, threshold: 0 },
+        { limit: 20, threshold: 0.2, k1: 1.2, b: 0.6 }
+      ];
+
+      for (const query of queries) {
+        for (const opts of optionSets) {
+          const actual = search(query, index, opts);
+          const expected = docs
+            .map(doc => ({
+              docId: doc.id,
+              score: score(query, doc.id, index, { k1: opts.k1, b: opts.b })
+            }))
+            .filter(row => row.score > opts.threshold)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, opts.limit);
+
+          expect(actual.map(r => r.docId)).toEqual(expected.map(r => r.docId));
+          const maxDiff = actual.reduce(
+            (max, row, i) => Math.max(max, Math.abs(row.score - expected[i].score)),
+            0
+          );
+          expect(maxDiff).toBe(0);
+        }
+      }
+    });
   });
 
   describe('serialization', () => {
@@ -331,6 +422,44 @@ describe('BM25 Algorithm', () => {
       const result = deserializeIndex(null);
       expect(result.totalDocs).toBe(0);
       expect(result.docIds instanceof Set).toBe(true);
+    });
+
+    it('omits docTerms from serialized JSON and restores fast removal on deserialize', () => {
+      const original = buildInvertedIndex([
+        { id: 'doc1', text: 'alpha beta' },
+        { id: 'doc2', text: 'gamma delta' },
+        { id: '__proto__', text: 'constructor epsilon' }
+      ]);
+
+      const serialized = serializeIndex(original);
+      expect('docTerms' in serialized).toBe(false);
+      const json = JSON.stringify(serialized);
+      expect(json).not.toContain('docTerms');
+
+      const restored = deserializeIndex(JSON.parse(json));
+      expect(restored.docTerms instanceof Map).toBe(true);
+
+      const accessed = new Set();
+      let enumeratedKeys = false;
+      restored.terms = new Proxy(restored.terms, {
+        get(target, prop, receiver) {
+          accessed.add(String(prop));
+          return Reflect.get(target, prop, receiver);
+        },
+        ownKeys(target) {
+          enumeratedKeys = true;
+          return Reflect.ownKeys(target);
+        }
+      });
+
+      removeDocument(restored, '__proto__');
+
+      expect(enumeratedKeys).toBe(false);
+      expect([...accessed].sort()).toEqual(['constructor', 'epsilon']);
+      expect(restored.totalDocs).toBe(2);
+      expect(restored.docIds.has('__proto__')).toBe(false);
+      expect(restored.terms['constructor']).toBeUndefined();
+      expect(restored.terms['alpha'].docFreq).toBe(1);
     });
   });
 

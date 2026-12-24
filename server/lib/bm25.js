@@ -59,6 +59,19 @@ function calculateIDF(N, n) {
 }
 
 /**
+ * Count query term multiplicities in first-occurrence order
+ * @param {string[]} queryTerms - Tokenized query terms
+ * @returns {Map<string, number>} - Prototype-safe term -> multiplicity map
+ */
+function countQueryTerms(queryTerms) {
+  const counts = new Map()
+  for (const term of queryTerms) {
+    counts.set(term, (counts.get(term) || 0) + 1)
+  }
+  return counts
+}
+
+/**
  * Build an inverted index from documents
  *
  * @param {Array<{id: string, text: string}>} documents - Documents to index
@@ -71,7 +84,8 @@ function buildInvertedIndex(documents) {
     docLengths: Object.create(null),      // docId -> number of terms
     avgDocLength: 0,     // Average document length
     totalDocs: 0,        // Total number of documents
-    docIds: new Set()    // Set of all document IDs
+    docIds: new Set(),   // Set of all document IDs
+    docTerms: new Map()  // In-memory docId -> unique terms (omitted from serialization)
   }
 
   let totalTerms = 0
@@ -92,8 +106,16 @@ function buildInvertedIndex(documents) {
       termFreqs[term] = (termFreqs[term] || 0) + 1
     }
 
+    const uniqueTerms = Object.keys(termFreqs)
+    const existingTerms = index.docTerms.get(docId)
+    if (existingTerms) {
+      index.docTerms.set(docId, Array.from(new Set([...existingTerms, ...uniqueTerms])))
+    } else {
+      index.docTerms.set(docId, uniqueTerms)
+    }
+
     // Update inverted index
-    for (const [term, freq] of Object.entries(termFreqs)) {
+    for (const term of uniqueTerms) {
       if (!index.terms[term]) {
         index.terms[term] = { docFreq: 0, postings: Object.create(null) }
       }
@@ -101,7 +123,7 @@ function buildInvertedIndex(documents) {
       if (!index.terms[term].postings[docId]) {
         index.terms[term].docFreq++
       }
-      index.terms[term].postings[docId] = freq
+      index.terms[term].postings[docId] = termFreqs[term]
     }
   }
 
@@ -143,8 +165,13 @@ function addDocument(index, docId, text) {
     termFreqs[term] = (termFreqs[term] || 0) + 1
   }
 
+  const uniqueTerms = Object.keys(termFreqs)
+  if (index.docTerms instanceof Map) {
+    index.docTerms.set(docId, uniqueTerms)
+  }
+
   // Update inverted index
-  for (const [term, freq] of Object.entries(termFreqs)) {
+  for (const term of uniqueTerms) {
     if (!index.terms[term]) {
       index.terms[term] = { docFreq: 0, postings: Object.create(null) }
     }
@@ -152,7 +179,7 @@ function addDocument(index, docId, text) {
     if (!index.terms[term].postings[docId]) {
       index.terms[term].docFreq++
     }
-    index.terms[term].postings[docId] = freq
+    index.terms[term].postings[docId] = termFreqs[term]
   }
 
   return index
@@ -183,7 +210,27 @@ function removeDocument(index, docId) {
 
   delete index.docLengths[docId]
 
-  // Remove from inverted index
+  // Remove from inverted index using the doc-term map when available
+  if (index.docTerms instanceof Map) {
+    const ownedTerms = index.docTerms.get(docId)
+    if (ownedTerms) {
+      for (const term of ownedTerms) {
+        const termData = index.terms[term]
+        if (termData?.postings[docId]) {
+          delete termData.postings[docId]
+          termData.docFreq--
+
+          if (termData.docFreq === 0) {
+            delete index.terms[term]
+          }
+        }
+      }
+      index.docTerms.delete(docId)
+    }
+    return index
+  }
+
+  // Fallback for custom index objects that lack docTerms
   for (const term of Object.keys(index.terms)) {
     if (index.terms[term].postings[docId]) {
       delete index.terms[term].postings[docId]
@@ -215,26 +262,32 @@ function score(query, docId, index, options = {}) {
   if (!index.docIds.has(docId)) return 0
 
   const queryTerms = tokenize(query)
+  if (queryTerms.length === 0) return 0
+
+  const termCounts = countQueryTerms(queryTerms)
   const docLength = index.docLengths[docId] || 0
   const avgDocLength = index.avgDocLength || 1
   const N = index.totalDocs
+  const k1Plus1 = k1 + 1
+  const k1OneMinusB = k1 * (1 - b)
+  const k1BOverAvg = (k1 * b) / avgDocLength
 
   let totalScore = 0
 
-  for (const term of queryTerms) {
+  for (const [term, count] of termCounts) {
     const termData = index.terms[term]
     if (!termData) continue
 
     const tf = termData.postings[docId] || 0
     if (tf === 0) continue
 
-    const idf = calculateIDF(N, termData.docFreq)
+    const weightedIdf = calculateIDF(N, termData.docFreq) * count
 
     // BM25 term score formula
-    const numerator = tf * (k1 + 1)
-    const denominator = tf + k1 * (1 - b + b * (docLength / avgDocLength))
+    const numerator = tf * k1Plus1
+    const denominator = tf + k1OneMinusB + k1BOverAvg * docLength
 
-    totalScore += idf * (numerator / denominator)
+    totalScore += weightedIdf * (numerator / denominator)
   }
 
   return totalScore
@@ -258,27 +311,46 @@ function search(query, index, options = {}) {
   const queryTerms = tokenize(query)
   if (queryTerms.length === 0) return []
 
-  // Find candidate documents (those containing at least one query term)
-  const candidates = new Set()
-  for (const term of queryTerms) {
+  const termCounts = countQueryTerms(queryTerms)
+  const N = index.totalDocs
+  const avgDocLength = index.avgDocLength || 1
+  const k1Plus1 = k1 + 1
+  const k1OneMinusB = k1 * (1 - b)
+  const k1BOverAvg = (k1 * b) / avgDocLength
+  const docIds = index.docIds
+  const docLengths = index.docLengths
+
+  // Single-pass postings accumulation across unique query terms
+  const scores = new Map()
+  for (const [term, count] of termCounts) {
     const termData = index.terms[term]
-    if (termData) {
-      for (const docId of Object.keys(termData.postings)) {
-        candidates.add(docId)
-      }
+    if (!termData) continue
+
+    const weightedIdf = calculateIDF(N, termData.docFreq) * count
+    const postings = termData.postings
+
+    for (const docId of Object.keys(postings)) {
+      if (!docIds.has(docId)) continue
+      const tf = postings[docId]
+      if (!tf) continue
+
+      const docLength = docLengths[docId] || 0
+      const numerator = tf * k1Plus1
+      const denominator = tf + k1OneMinusB + k1BOverAvg * docLength
+      const termScore = weightedIdf * (numerator / denominator)
+
+      scores.set(docId, (scores.get(docId) || 0) + termScore)
     }
   }
 
-  // Score all candidates
+  // Filter by threshold, sort by score descending, and apply limit
   const results = []
-  for (const docId of candidates) {
-    const docScore = score(query, docId, index, { k1, b })
+  for (const [docId, docScore] of scores) {
     if (docScore > threshold) {
       results.push({ docId, score: docScore })
     }
   }
 
-  // Sort by score descending and apply limit
   results.sort((a, b) => b.score - a.score)
   return results.slice(0, limit)
 }
@@ -293,43 +365,56 @@ function createEmptyIndex() {
     docLengths: Object.create(null),
     avgDocLength: 0,
     totalDocs: 0,
-    docIds: new Set()
+    docIds: new Set(),
+    docTerms: new Map()
   }
 }
 
 /**
- * Serialize index for persistence (converts Set to Array)
+ * Serialize index for persistence (converts Set to Array, omits in-memory docTerms)
  * @param {Object} index - Index to serialize
  * @returns {Object} - Serializable index
  */
 function serializeIndex(index) {
+  const { docTerms: _docTerms, ...persisted } = index
   return {
-    ...index,
+    ...persisted,
     docIds: Array.from(index.docIds)
   }
 }
 
 /**
- * Deserialize index from storage (converts Array back to Set)
+ * Deserialize index from storage (converts Array back to Set and rebuilds docTerms)
  * @param {Object} data - Serialized index data
  * @returns {Object} - Usable index
  */
 function deserializeIndex(data) {
   if (!data) return createEmptyIndex()
 
+  // JSON restores ordinary objects. Rebuild dictionaries without inherited
+  // keys so terms and document IDs such as constructor stay ordinary data.
+  const terms = Object.create(null)
+  const docTerms = new Map()
+  for (const [term, entry] of Object.entries(data.terms || {})) {
+    const postings = Object.assign(Object.create(null), entry.postings)
+    terms[term] = { ...entry, postings }
+    for (const docId of Object.keys(postings)) {
+      let list = docTerms.get(docId)
+      if (!list) {
+        list = []
+        docTerms.set(docId, list)
+      }
+      list.push(term)
+    }
+  }
+
   return {
-    // JSON restores ordinary objects. Rebuild dictionaries without inherited
-    // keys so terms and document IDs such as constructor stay ordinary data.
-    terms: Object.assign(Object.create(null), Object.fromEntries(
-      Object.entries(data.terms || {}).map(([term, entry]) => [term, {
-        ...entry,
-        postings: Object.assign(Object.create(null), entry.postings),
-      }])
-    )),
+    terms,
     docLengths: Object.assign(Object.create(null), data.docLengths),
     avgDocLength: data.avgDocLength || 0,
     totalDocs: data.totalDocs || 0,
-    docIds: new Set(data.docIds || [])
+    docIds: new Set(data.docIds || []),
+    docTerms
   }
 }
 
