@@ -74,11 +74,10 @@ export function sceneJobSlot(job) {
 
 const SLOT_TAKE_KIND = { start: 'image', end: 'endImage', clip: 'video', upscale: 'video' };
 
-/** Whether a take landed after the job ended: it fills the job's slot already, and re-rendering would pay twice for it. */
-export function hasNewerTake(scene, job) {
-  const endedAt = Date.parse(job.completedAt || job.queuedAt || 0);
-  const kind = SLOT_TAKE_KIND[sceneJobSlot(job)];
-  return (scene?.takes || []).some((take) => take.kind === kind && Date.parse(take.createdAt) > endedAt);
+/** Whether a take landed after a `listFailedSceneJobs` row ended: it fills the job's slot already, and re-rendering would pay twice for it. */
+export function hasNewerTake(scene, { slot, at }) {
+  const endedAt = Date.parse(at || 0);
+  return (scene?.takes || []).some((take) => take.kind === SLOT_TAKE_KIND[slot] && Date.parse(take.createdAt) > endedAt);
 }
 
 /** The `sceneId:slot` render slot a scene and slot name identify. */
@@ -113,4 +112,15 @@ export function listFailedSceneJobs(projectId, isCollectable = () => false) {
     });
   }
   return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+
+/**
+ * The rows of `listFailedSceneJobs` that are still the state of their shot: one per render slot, a collectable clip
+ * before the newest. A shot that was removed or that got a take since has none.
+ */
+export function currentFailedSceneJobs(project, isCollectable) {
+  const scenes = new Map((project.scenes || []).map((scene) => [scene.sceneId, scene]));
+  const slots = Map.groupBy(listFailedSceneJobs(project.id, isCollectable), (row) => sceneSlotKey(row.sceneId, row.slot));
+  return [...slots.values()].map((rows) => rows.find((row) => row.collectable) ?? rows[0])
+    .filter((row) => scenes.has(row.sceneId) && !hasNewerTake(scenes.get(row.sceneId), row));
 }

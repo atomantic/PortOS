@@ -103,6 +103,28 @@ describe('GET /scene-jobs?include=failed', () => {
   });
 });
 
+describe('a failure that is no longer the state of its shot', () => {
+  beforeEach(() => {
+    store.project.scenes[1].takes = [{ takeId: 't1', kind: 'image', createdAt: '2026-12-01T10:30:00.000Z' }];
+    seed('older', {});
+    seed('newest', { completedAt: '2026-12-01T10:20:00.000Z' });
+    seed('has-newer-take', { musicVideo: { sceneId: 's2' } });
+    seed('removed-shot', { musicVideo: { sceneId: 'gone' } });
+  });
+
+  it('is not listed as a failed shot', async () => {
+    const { failed } = (await request(app).get('/api/music-video/p1/scene-jobs?include=failed')).body;
+    expect(failed.map((job) => job.jobId)).toEqual(['newest']);
+  });
+
+  it('is not rendered again after the user canceled its newer render', async () => {
+    Object.assign(store.jobs.get('newest'), { status: 'canceled' });
+    const res = await request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
+    expect(res.body).toMatchObject({ retried: 0, failed: 0 });
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+});
+
 describe('a paid clip that never arrived (#26730)', () => {
   const REQUEST = { remoteRequest: { request: { requestId: 'req-1' }, meta: {} } };
   const paid = (id, sceneId, params = {}, over = {}) => seed(id, { kind: 'video', ...REQUEST, musicVideo: { sceneId },

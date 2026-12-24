@@ -38,6 +38,6 @@ export function isCollectableClip(project, job) {
 export function collectableClip(project, sceneId) {
   return listJobs({ kind: 'video' })
     .filter((job) => job.params?.musicVideo?.projectId === project.id && job.params.musicVideo.sceneId === sceneId
-      && isCollectableClip(project, job) && !hasNewerTake(sceneOf(project, job), job))
+      && isCollectableClip(project, job) && !hasNewerTake(sceneOf(project, job), { slot: 'clip', at: job.completedAt || job.queuedAt }))
     .sort((a, b) => String(b.completedAt || b.queuedAt).localeCompare(String(a.completedAt || a.queuedAt)))[0] ?? null;
 }

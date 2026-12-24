@@ -13,7 +13,7 @@ import { hasNewerTake, isProjectSceneJob, listFailedSceneJobs, sceneJobSlotKeys,
 export const cancelQueuedSceneJobs = (projectId) => cancelQueuedJobs({ match: (job) => isProjectSceneJob(job, projectId) });
 
 /**
- * Re-queue one failed (not canceled) render of each shot slot through the shared retry: a render that its provider
+ * Re-queue one failed render of each shot slot whose newest render was not canceled through the shared retry: a render that its provider
  * accepted and that can still be collected, which costs nothing, or else the newest. Answers
  * `{ retried, skipped, failed, reason? }`: skipped renders are the slot's other failures (an older one without an
  * accepted render leaves the archive), slots already queued or running, shots holding a newer take, or shots that no
@@ -28,18 +28,21 @@ export async function retryFailedSceneJobs(project) {
   const inFlight = new Set(listJobs()
     .filter((job) => (job.status === 'queued' || job.status === 'running') && isProjectSceneJob(job, project.id))
     .flatMap(sceneJobSlotKeys));
-  const slots = Map.groupBy(listFailedSceneJobs(project.id).filter((entry) => entry.status === 'failed'),
-    (entry) => sceneSlotKey(entry.sceneId, entry.slot));
-  for (const [key, [{ sceneId, jobId }, ...older]] of slots) {
-    const newest = getJob(jobId);
-    const collectable = [newest, ...older.map((entry) => getJob(entry.jobId))].find((job) => job && canCheckAgain(job));
-    for (const entry of older) {
-      const job = getJob(entry.jobId);
-      if (job && !canCheckAgain(job)) removeArchivedJob(entry.jobId);
+  const slots = Map.groupBy(listFailedSceneJobs(project.id), (entry) => sceneSlotKey(entry.sceneId, entry.slot));
+  for (const [key, rows] of slots) {
+    const [entry, ...older] = rows.filter((row) => row.status === 'failed');
+    const newest = entry && getJob(entry.jobId);
+    const collectable = [newest, ...older.map((row) => getJob(row.jobId))].find((job) => job && canCheckAgain(job));
+    // The user canceled a newer render of this slot, so an older failure is not paid for again.
+    if (!entry || (rows[0].status === 'canceled' && !collectable)) continue;
+    const { sceneId } = entry;
+    for (const row of older) {
+      const job = getJob(row.jobId);
+      if (job && !canCheckAgain(job)) removeArchivedJob(row.jobId);
     }
     skipped += older.length;
     const scene = scenes.get(sceneId);
-    if (inFlight.has(key) || !newest || !scene || hasNewerTake(scene, newest)) {
+    if (inFlight.has(key) || !newest || !scene || hasNewerTake(scene, entry)) {
       skipped += 1;
       continue;
     }
