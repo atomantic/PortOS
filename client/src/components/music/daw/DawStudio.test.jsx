@@ -974,6 +974,8 @@ describe('<DawStudio>', () => {
     }, { silent: true }));
     expect(useSseProgress).toHaveBeenCalledWith('/api/daw/bounces/job-1/events', { enabled: true });
     const done = await within(dialog).findByText(/Bounced 0:04/);
+    expect(done).toHaveAttribute('role', 'status');
+    expect(within(done).queryAllByRole('link')).toEqual([]);
     const downloads = within(dialog).getAllByRole('link', { name: /Download/ }).map((link) => link.getAttribute('href'));
     expect(downloads).toEqual(['/data/music/mix.flac', '/data/music/vox.flac']);
     expect(within(dialog).getByText('Lane Vocal')).toBeInTheDocument();
