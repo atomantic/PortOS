@@ -39,6 +39,14 @@ TIPS = {"front": ("x", 1.0), "back": ("x", -1.0), "left": ("y", 1.0), "right": (
 LYING_DEG = 45.0
 # What is tipped to within this of flat comes down onto the ground all around its middle.
 SETTLING_DEG = 20.0
+# How much of the way down someone still has the height of their feet.
+LEAVES_ITS_FEET = 0.2
+# Someone who goes limp has folded up by this share of the way down and turns over from this one on, so that no limb still
+# standing out lifts them.
+FOLDED_BY, TURNS_FROM = 0.55, 0.3
+# The smallest parts of a body, together at most this share of it, are its fins, ears and hands: it does not balance on
+# them where it lies, and they lift it by at most this share of its height then.
+LIGHT_SHARE, CARRIES = 0.2, 0.1
 # What of a body is this near its lowest point, as a share of its height, touches the ground; and farther than this from
 # its middle, as a share of the way to its end, that is at one end of it.
 TOUCHING, AT_ONE_END = 0.02, 0.4
@@ -161,9 +169,14 @@ def _go(actor, anchor, up, share):
     actor["up"] += (up - actor["up"]) * share
 
 
-def _lying(p, sits):
-    """How far someone has lain down and how far they sit (0 to 1) at `p` on the way: they sit down first when their rig can."""
-    return (_ease(max(0.0, 2.0 * p - 1.0)), min(2.0 * p, 2.0 - 2.0 * p)) if sits else (_ease(p), 0.0)
+def _lying(p, can):
+    """How far someone has turned over, how far they sit and how limp they are (0 to 1) at `p` on the way to lying down: they
+    sit down first when their rig can, else they fold up first when it has a pose for that."""
+    if "sit" in can:
+        over = _ease(max(0.0, 2.0 * p - 1.0))
+        return over, min(2.0 * p, 2.0 - 2.0 * p), over
+    limp = _ease(min(1.0, p / FOLDED_BY)) if "lie" in can else 0.0
+    return _ease(max(0.0, (p - TURNS_FROM) / (1.0 - TURNS_FROM)) if limp else p), 0.0, limp
 
 
 def _midpoint(beat):
@@ -176,8 +189,8 @@ def state_at(data, timeline, t):
     An actor is `{"position": [x, y], "up": meters above the ground, "heading": deg, "tip": tip or None,
     "layers": [(action id, 0-1)]}`: layers are posed in order, so the arm's carry stays over the legs' sit. What it is
     playing of its own lies over them all; once played it lies under them, so its last pose stands until another beat
-    moves the same parts. Its `tip` is as in a placement, with the `share` of the way it has come while it lies down or
-    gets up. A prop is `{"heldBy": actor or None, "position": [x, y, z] or None (its placement), "heading": deg or None,
+    moves the same parts. Its `tip` is as in a placement, with the `share` of the way it has come and how `limp` it is
+    (0-1) while it lies down or gets up. A prop is `{"heldBy": actor or None, "position": [x, y, z] or None (its placement), "heading": deg or None,
     "tip": tip or None, "actions": {id: 0-1}}`: held upright, and put down the way it lay.
     """
     anchors = {anchor["id"]: anchor for anchor in data.get("anchors") or []}
@@ -192,6 +205,7 @@ def state_at(data, timeline, t):
             x, y, up = (float(value) for value in placement["position"])
             actors[slug] = {"position": [x, y], "up": up, "heading": float(placement.get("rotationDeg") or 0.0), "turn": None,
                             "tip": placement.get("tip"), "tipped": 1.0 if placement.get("tip") else 0.0, "seated": 0.0,
+                            "limp": 1.0 if lies(placement.get("tip")) else 0.0,
                             "reach": None, "walk": None, "holding": None, "reading": False, "acts": {}}
         return actors[slug]
 
@@ -245,12 +259,14 @@ def state_at(data, timeline, t):
             # To a seat they step at once; lying down and getting up take them there.
             _go(actor, anchor, up, 1.0 if kind == "sit" and not lay else _ease(p))
             if kind == "sit":
-                actor["seated"], actor["tipped"] = p, actor["tipped"] * (1.0 - _ease(p))
+                actor["seated"] = p
+                actor["tipped"], actor["limp"] = actor["tipped"] * (1.0 - _ease(p)), actor["limp"] * (1.0 - _ease(p))
             elif kind == "lie":
                 actor["tip"] = {"toward": beat.get("toward") or "back", "deg": 90.0}
-                actor["tipped"], actor["seated"] = (_ease(p), 1.0 - p) if actor["seated"] > 0.0 else _lying(p, "sit" in can[beat["actor"]])
+                actor["tipped"], actor["seated"], actor["limp"] = (
+                    (_ease(p), 1.0 - p, _ease(p)) if actor["seated"] > 0.0 else _lying(p, can[beat["actor"]]))
             else:
-                actor["tipped"], actor["seated"] = _lying(1.0 - p, "sit" in can[beat["actor"]]) if lay else (0.0, 1.0 - p)
+                actor["tipped"], actor["seated"], actor["limp"] = _lying(1.0 - p, can[beat["actor"]]) if lay else (0.0, 1.0 - p, 0.0)
         elif kind in ("pick_up", "place_on"):
             # Reach out over the first half, back over the second; the prop changes hands at the turn.
             actor["reach"] = (p * 2.0 if p < 0.5 else 2.0 - p * 2.0) if running else None
@@ -274,8 +290,9 @@ def state_at(data, timeline, t):
         layers = [(action, value) for action, value, playing in acts if not playing]
         if actor["seated"] > 0.0:
             layers.append(("sit", actor["seated"]))
-        if actor["tipped"] > 0.0 and lies(actor["tip"]) and "lie" in can[slug]:
-            layers.append(("lie", actor["tipped"]))
+        limp = actor["limp"] if "lie" in can[slug] else 0.0
+        if limp > 0.0:
+            layers.append(("lie", limp))
         if actor["walk"] is not None:
             layers.append(("walk", actor["walk"]))
         if actor["reach"] is not None:
@@ -283,7 +300,8 @@ def state_at(data, timeline, t):
         elif actor["holding"]:
             layers.append(("carry", 0.0))
         layers += [(action, value) for action, value, playing in acts if playing]
-        tip = {**actor["tip"], "deg": actor["tip"]["deg"] * actor["tipped"], "share": actor["tipped"]} if actor["tipped"] > 0.0 else None
+        gone = max(actor["tipped"], limp)
+        tip = {**actor["tip"], "deg": actor["tip"]["deg"] * actor["tipped"], "share": gone, "limp": limp} if gone > 0.0 else None
         out[slug] = {"position": actor["position"], "up": actor["up"], "heading": _facing(actor, t), "tip": tip, "layers": layers}
     for prop in props.values():
         if prop["heldBy"]:
@@ -352,8 +370,8 @@ def _seek(root, action_id, value):
 
 def dragging(root):
     """Whether the cast member under `root` drags one end of it, as it stands without a pose. Moves the root."""
-    points = _points(root)
-    return bool(len(points)) and drags(points.tolist())
+    parts = _parts(root)
+    return bool(parts) and drags([point for part in parts for point in part.tolist()])
 
 
 def lay(root):
@@ -371,15 +389,15 @@ def _rest(root):
                 bone.scale = (1.0, 1.0, 1.0)
 
 
-def _points(root):
-    """Every vertex of the meshes under `root` as they are posed, from the root unturned, as an array of `[x, y, z]`."""
+def _parts(root):
+    """The vertices of each mesh under `root` as it is posed, from the root unturned, as arrays of `[x, y, z]`."""
     import bpy
     import numpy
 
     root.location, root.rotation_euler = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
     bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
-    found = [numpy.zeros((0, 3))]
+    found = []
     for obj in _descendants(root):
         posed = obj.evaluated_get(depsgraph) if obj.type == "MESH" else None
         if posed is None or not len(posed.data.vertices):
@@ -388,7 +406,30 @@ def _points(root):
         posed.data.vertices.foreach_get("co", points)
         matrix = numpy.array(posed.matrix_world)
         found.append(points.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3])
-    return numpy.concatenate(found)
+    return found
+
+
+def light(sizes):
+    """Whether each part of a body, by how big it is, is one of those too light to hold it up. Standard library only."""
+    left = LIGHT_SHARE * sum(sizes)
+    for size in sorted(sizes):
+        left -= size
+        if left < 0.0:
+            # Well below the first that is too much, so that both of a pair are light or neither is.
+            return [other < 0.8 * size for other in sizes]
+    return [False] * len(sizes)
+
+
+def _yielding(parts):
+    """1 for each point of these `_parts` that is of a light one, 0 for the others, as one array."""
+    import numpy
+
+    def size(part):
+        # The box round it along its own axes, whichever way it is turned.
+        around = part - part.mean(axis=0)
+        return float(numpy.ptp(around @ numpy.linalg.eigh(around.T @ around)[1], axis=0).prod())
+
+    return numpy.concatenate([numpy.full(len(part), float(yields)) for part, yields in zip(parts, light([size(part) for part in parts]))])
 
 
 def drags(points):
@@ -464,6 +505,56 @@ def slope(ground, x, y, heading, size):
     return left / (spread * size["x"] ** 2), back / (spread * size["y"] ** 2), max(0.0, over / len(SAMPLES) ** 2)
 
 
+def _resting(parts, lift, size, up, tip, cast, dragging):
+    """How a body, these `parts` of it as they are posed, rests on level ground, as `(where its root is from the spot, how
+    it is turned)`. `up` is how high over the ground its spot is; the rest is as in `put`."""
+    from mathutils import Matrix, Quaternion, Vector
+    import numpy
+
+    points, middle = numpy.concatenate(parts), Vector((0.0, 0.0, size["z"] / 2.0))
+    yields = _yielding(parts) if cast and tip else numpy.zeros(len(points))
+    rest, own = Vector((0.0, 0.0, lift)), Matrix.Identity(3)
+    limp = flat = 0.0
+    rolls = True
+
+    def turned(given=0.0):
+        # The body as `own` turns it, its light parts out of the way by this share.
+        posed = points @ [list(row) for row in own.transposed()]
+        posed[:, 2] += given * float(numpy.ptp(posed[:, 2])) * yields
+        return posed
+
+    if tip:
+        axis, way = TIPS[tip["toward"]]
+        own = Matrix.Rotation(way * math.radians(tip["deg"]), 3, axis.upper())
+        limp, rolls = tip.get("limp", 0.0), axis == "y"
+        flat = _clamp(1.0 - abs(90.0 - tip["deg"]) / SETTLING_DEG) * _clamp(1.0 + up / OFF_THE_GROUND_M)
+    # On its side it still has a front end and a back end to rest on.
+    dragged = _clamp(1.0 - abs(up) / OFF_THE_GROUND_M) * (1.0 if rolls else _clamp(1.0 - tip["deg"] / 90.0)) if dragging else 0.0
+    if dragged:
+        posed = turned(limp)
+        own = Matrix.Rotation(dragged * sag(lambda rise: float((posed[:, 2] - rise * posed[:, 1]).min())), 3, "X") @ own
+    if flat > 0.0:
+        own = Quaternion().slerp(_settling(turned(max(flat, limp)), own @ middle), flat).to_matrix() @ own
+    posed = turned()
+    low, high, over = Vector(posed.min(axis=0)), Vector(posed.max(axis=0)), own @ middle
+    # One that is `dragging` turns about its middle, so that stays over its spot.
+    rest = rest.lerp(Vector((-over.x, -over.y, -low.z)), dragged)
+    if tip:
+        heavy = posed[yields == 0.0, 2]
+        height, firm = -low.z, min(-low.z, CARRIES * float(numpy.ptp(heavy)) - float(heavy.min()))
+        if limp:
+            # Evenly down from where it stood, however its limbs fold up under it.
+            stood = middle.z - over.z
+            height = min(height, stood + (firm - stood) * limp)
+        else:
+            height += (firm - height) * flat
+        share = tip.get("share", 1.0)
+        lain = Vector((-(low.x + high.x) / 2.0, -(low.y + high.y) / 2.0, height))
+        # The ground carries whatever is lowest almost from the start: the limbs it stood on fold up as it goes down.
+        rest = Vector((*rest.lerp(lain, share).xy, rest.lerp(lain, min(1.0, share / LEAVES_ITS_FEET)).z))
+    return rest, own
+
+
 def put(root, spot, heading, lift, size, tip=None, ground=None, cast=False, dragging=False):
     """Stand a model with the middle of the ground it covers at `spot`, `(x, y, height above the ground there)`, turned
     to `heading` (degrees about Z).
@@ -471,42 +562,25 @@ def put(root, spot, heading, lift, size, tip=None, ground=None, cast=False, drag
     `lift` is its root's height above its lowest point when it is upright, `size` its sizeMeters. One that leans or
     lies (`tip`, as in a placement or a state) rests on whatever of it is lowest then; on the way down or up it is so
     by its `share`, so nobody jumps at either end. One that lies flat rolls until it rests all around its middle, not on
-    one fin or a handle. What lies on a slope goes with it, and so does a cast member longer than it is tall; everything
-    else stands straight. One that is `dragging` (`drags`) rests on both its ends as it is posed, except where something
-    else carries it: in the water, on a bed, in the air.
+    one knob or a handle, and a cast member's light parts (`light`) do not hold it up. What lies on a slope goes with it,
+    and so does a cast member longer than it is tall; everything else stands straight. One that is `dragging` (`drags`)
+    rests on both its ends as it is posed, except where something else carries it: in the water, on a bed, in the air.
     """
-    from mathutils import Matrix, Quaternion, Vector
+    from mathutils import Matrix, Vector
 
     x, y, up = spot
     turn = Matrix.Rotation(math.radians(heading), 3, "Z")
     height = up + (ground(x, y) if ground else 0.0)
-    fallen = min(1.0, tip["deg"] / 90.0) if tip else 0.0
-    flat = 1.0 if cast and max(size["x"], size["y"]) > size["z"] else fallen
+    flat = 1.0 if cast and max(size["x"], size["y"]) > size["z"] else min(1.0, tip["deg"] / 90.0) if tip else 0.0
     # Up on a bed or in the air, the slope below is none of its business.
     flat *= _clamp(1.0 - up / OFF_THE_GROUND_M)
     if ground and flat > 0.0:
         left, back, over = slope(ground, x, y, heading, tipped(size, tip)[0] if tip else size)
         height += over * flat
         turn = turn @ Vector((0.0, 0.0, 1.0)).rotation_difference(Vector((-left * flat, -back * flat, 1.0))).to_matrix()
-    rest, own = Vector((0.0, 0.0, lift)), Matrix.Identity(3)
-    settled = _clamp(1.0 - abs(up) / OFF_THE_GROUND_M) * (1.0 - fallen) if dragging else 0.0
     # Measured before it is turned, so it lies the same whichever way it faces.
-    points = _points(root) if tip or settled else ()
-    if len(points):
-        if settled:
-            own = Matrix.Rotation(settled * sag(lambda rise: float((points[:, 2] - rise * points[:, 1]).min())), 3, "X")
-        if tip:
-            axis, way = TIPS[tip["toward"]]
-            own = Matrix.Rotation(way * math.radians(tip["deg"]), 3, axis.upper()) @ own
-            flat = _clamp(1.0 - abs(90.0 - tip["deg"]) / SETTLING_DEG) * _clamp(1.0 + up / OFF_THE_GROUND_M)
-            if flat > 0.0:
-                roll = _settling(points @ [list(row) for row in own.transposed()], own @ Vector((0.0, 0.0, size["z"] / 2.0)))
-                own = Quaternion().slerp(roll, flat).to_matrix() @ own
-        posed = points @ [list(row) for row in own.transposed()]
-        low, high = Vector(posed.min(axis=0)), Vector(posed.max(axis=0))
-        rest = rest.lerp(Vector((0.0, 0.0, -low.z)), settled)
-        if tip:
-            rest = rest.lerp(Vector((-(low.x + high.x) / 2.0, -(low.y + high.y) / 2.0, -low.z)), tip.get("share", 1.0))
+    parts = _parts(root) if tip or dragging else ()
+    rest, own = _resting(parts, lift, size, up, tip, cast, dragging) if parts else (Vector((0.0, 0.0, lift)), Matrix.Identity(3))
     root.location = Vector((x, y, height)) + turn @ rest
     root.rotation_euler = (turn @ own).to_euler()
 
