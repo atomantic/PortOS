@@ -356,6 +356,28 @@ describe('applyFableLoomEditorialPatch', () => {
     expect(__testing.diagnosticLines(diagnostics)).not.toContain('"gone"');
   });
 
+  it.each([
+    ['cut', 'left', { playbackMode: 'decision' }],
+    ['ending', 'ending', { isEnding: false }],
+  ])('leaves live conversation on an automatic %s to the author, because the only patch for it breaks the story', async (_label, id, repair) => {
+    const { loom } = applyFableLoomEditorialPatch(makeLoom(), {
+      episodes: [{ id: 'episode-example', storyOutline: completeOutline() }],
+    });
+    Object.assign(loom, { protagonistCharacterId: 'char-1' });
+    const scene = loom.episodes[0].nodes.find((node) => node.id === id);
+    Object.assign(scene, { audienceConnection: 'connected', interactionWindow: { enabled: true, protagonistPresence: 'offscreen' } });
+    loom.episodes[0].storyOutline.scenes.find(({ key }) => key === id).audienceConnection = 'connected';
+    const universe = { id: 'universe-1', characters: [{ id: 'char-1', name: 'Mara', voiceId: 'kokoro:example' }] };
+    const dependencies = { universe, voiceProfiles: [] };
+    expect(() => applyFableLoomEditorialPatch(loom, {
+      episodes: [{ id: 'episode-example', scenes: [{ id, ...repair }] }],
+    }, dependencies)).toThrow(/introduced new/);
+    const diagnostics = await collectFableLoomEditorialDiagnostics(loom, dependencies);
+    expect(diagnostics.episodes[0].continuity.findings).toContainEqual(expect.objectContaining({ code: 'INTERACTION_ON_ENDING_OR_CUT', nodeId: id }));
+    expect(diagnostics.passed).toBe(true);
+    expect(__testing.diagnosticLines(diagnostics)).not.toContain('INTERACTION_ON_ENDING_OR_CUT');
+  });
+
   it('rejects a continuity source that is not a direct incoming predecessor', () => {
     expect(() => applyFableLoomEditorialPatch(makeBoundLoom(), {
       episodes: [{

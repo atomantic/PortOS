@@ -238,6 +238,10 @@ export const playthroughErrorIdentities = (report) => new Set(report.episodes.fl
     ]))
 )));
 
+/**
+ * What a patch must not add. The editor cannot turn live conversation off, but it can make a live scene a cut or
+ * an ending, so that error counts here although only the author can repair it.
+ */
 export const continuityBlockers = (loom, { universe = null, voiceProfiles = [] } = {}) => (
   loom.episodes.flatMap((episode) => analyzeEpisodeContinuity({
     loom,
@@ -245,7 +249,7 @@ export const continuityBlockers = (loom, { universe = null, voiceProfiles = [] }
     universe,
     localVoiceProfiles: voiceProfiles,
   }).findings
-    .filter(editorMustRepair)
+    .filter((finding) => editorMustRepair(finding) || finding.code === CONTINUITY_CODES.INTERACTION_ON_ENDING_OR_CUT)
     .map((finding) => ({ episodeId: episode.id, ...finding })))
 );
 
