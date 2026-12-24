@@ -6,6 +6,8 @@ Open **Brain → Inbox** or use the dashboard's **Quick Capture** widget. Captur
 
 Choose an enabled provider and model under **Brain → Config**. A recognized destination at or above the confidence threshold (initially 0.6) can be filed automatically. **Needs Review** holds uncertain or unclassified captures. The local [decision classifier](../JEV_SETUP.md#integration-policy) gives a second opinion on the destination. By default it is only compared with the chat classifier and changes nothing. Set its mode to **Hold disputed captures for review** to also hold a capture when the two differ and the chat classifier's confidence is under 0.8. Use **Trust** to inspect classification results. The Brain autonomy setting can turn automatic classification off, or use dry run to suggest a destination without filing. The daily budget limits automatic actions. Manual retry stays available.
 
+When the classifier sends a capture to **Needs Review**, one notification shows how many captures wait for your decision. It alerts for the first one, changes silently after that, and goes away with the last. Captures made with classification off do not count.
+
 You can move a filed capture to another destination from the Inbox. Changes you made to the filed record go with it: a value the new destination has no field for is added as a line to its text, and the status starts over. The old record is archived. A bookmark the capture created is deleted after its title, description, note and tags are passed on.
 
 ## One question a day
@@ -43,6 +45,12 @@ The Memory entry of a long conversation holds only its beginning. The complete t
 Importing a newer export keeps the images, voice clips and files that PortOS already has, also when ChatGPT leaves them out of that export. To add them to conversations you imported from `conversations.json`, import the ZIP of the same export.
 
 When you delete an imported conversation on any of your machines, the machine that imported it also removes the archive, and the images, voice clips and files that nothing else links. A file stays when another Brain record, another conversation or a Writers Room draft links it. If PortOS stops before the files are removed, it removes them at the next start. Restoring a backup from before the delete brings the conversation and its files back on that machine. When it next syncs with a machine that has the delete, both go again.
+
+## Write the Daily Log on several machines
+
+You can write in the same Daily Log day on more than one of your machines, also while they are offline. When they sync, the day holds what you wrote on each of them, and every machine ends up with the same text. A line that is on both machines is there once. If you changed the same line on both, both versions stay and you can delete one. Text that you removed stays removed, unless the other machine rewrote it before the sync. The day keeps one Activity Digest and one goal scorecard, the latest. The Obsidian note of the day follows.
+
+If one machine still runs a PortOS from before this, a machine with the current version merges for it.
 
 ## Exchange IdeaLoom lists with Obsidian
 

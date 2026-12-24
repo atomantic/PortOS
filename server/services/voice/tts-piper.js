@@ -5,7 +5,8 @@ import { randomUUID } from 'crypto';
 import { access, readFile, unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { delimiter, join } from 'path';
-import { expandPath, piperVoiceTildePath, voiceHome, IS_WIN, PIPER_BIN_NAME } from './config.js';
+import { piperVoiceTildePath, voiceHome, IS_WIN, PIPER_BIN_NAME } from './config.js';
+import { expandHome } from '../../lib/paths.js';
 import { PIPER_VOICES, findPiperVoice } from './piper-voices.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
@@ -22,7 +23,7 @@ export const synthesizePiper = async (text, cfg, signal) => {
   if (signal?.aborted) throw new Error('piper synthesis aborted');
 
   const voiceId = cfg.piper.voice;
-  const voicePath = expandPath(cfg.piper.voicePath || voicePathFor(voiceId));
+  const voicePath = expandHome(cfg.piper.voicePath || voicePathFor(voiceId));
   const asset = await inspectVoiceAssetAsync('piper', voicePath);
   if (signal?.aborted) throw new Error('piper synthesis aborted');
   if (!isVoiceAssetUsable(asset.state)) {

@@ -98,6 +98,86 @@ describe('tabletop game records', () => {
     expect((await request(app()).get(`/api/tabletop/${game.id}`)).status).toBe(404);
   });
 
+  it('returns projected summary cards without full detail arrays on GET /api/tabletop while keeping GET /:id full', async () => {
+    const game = await createGame({ name: 'Harbor Lights', pitch: 'Guide ships home', format: 'board' });
+    const addedComponents = await request(app()).post(`/api/tabletop/${game.id}/components`).send({
+      components: [
+        { kind: 'card', name: 'Storm Surge', quantity: 3, text: 'Move back 2.' },
+        { kind: 'board', name: 'Harbor Map', quantity: 1 },
+      ],
+    });
+    const [card] = addedComponents.body.components;
+    await request(app()).patch(`/api/tabletop/${game.id}/components/${card.id}`).send({ status: 'approved' });
+    await attachComponentRender({ gameId: game.id, componentId: card.id, filename: 'job-1.png', jobId: 'job-1' });
+    await request(app()).patch(`/api/tabletop/${game.id}/components/${card.id}`).send({ status: 'approved' });
+
+    const addedSections = await request(app()).post(`/api/tabletop/${game.id}/rulebook`).send({
+      sections: [
+        { title: 'Setup', body: 'Long setup markdown.' },
+        { title: 'Scoring', body: 'Long scoring markdown.' },
+      ],
+    });
+    await request(app()).patch(`/api/tabletop/${game.id}/rulebook/${addedSections.body.rulebook[0].id}`).send({ status: 'approved' });
+
+    const fullBefore = (await request(app()).get(`/api/tabletop/${game.id}`)).body;
+    const rules = starterTabletopRules(fullBefore);
+    await request(app()).put(`/api/tabletop/${game.id}/rules`).send({ rules });
+
+    runPromptThroughProvider.mockResolvedValueOnce({
+      text: JSON.stringify({ sections: [{ title: 'Variant', body: 'Optional.' }] }),
+      provider: { id: 'p' },
+      model: 'm',
+    });
+    await request(app()).post(`/api/tabletop/${game.id}/write`).send({ target: 'rulebook', request: 'Add a variant' });
+
+    const listRes = await request(app()).get('/api/tabletop');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body).toHaveLength(1);
+    const [summary] = listRes.body;
+    expect(summary).toEqual({
+      id: game.id,
+      name: 'Harbor Lights',
+      format: 'board',
+      pitch: 'Guide ships home',
+      createdAt: expect.any(String),
+      updatedAt: expect.any(String),
+      completion: {
+        components: 2,
+        approved: 1,
+        withArt: 1,
+        pieces: 4,
+        byKind: { board: 1, card: 1, piece: 0, token: 0, die: 0, box: 0, other: 0 },
+        sections: 2,
+        sectionsApproved: 1,
+      },
+    });
+    expect(summary).not.toHaveProperty('components');
+    expect(summary).not.toHaveProperty('rulebook');
+    expect(summary).not.toHaveProperty('rules');
+    expect(summary).not.toHaveProperty('writerHistory');
+
+    // Pagination returns the same projected summary shape and respects limit/offset.
+    const second = await createGame({ name: 'Anchor Bay', format: 'card' });
+    const paged = await request(app()).get('/api/tabletop?limit=1&offset=0');
+    expect(paged.status).toBe(200);
+    expect(paged.body).toMatchObject({ total: 2, limit: 1, offset: 0 });
+    expect(paged.body.items).toHaveLength(1);
+    expect(paged.body.items[0]).toHaveProperty('completion');
+    expect(paged.body.items[0]).not.toHaveProperty('components');
+    expect(paged.body.items[0]).not.toHaveProperty('rulebook');
+    expect(paged.body.items[0]).not.toHaveProperty('rules');
+    expect(paged.body.items[0]).not.toHaveProperty('writerHistory');
+    expect([game.id, second.id]).toContain(paged.body.items[0].id);
+
+    // Single-game endpoint still returns the complete sanitized record.
+    const detailRes = await request(app()).get(`/api/tabletop/${game.id}`);
+    expect(detailRes.status).toBe(200);
+    expect(detailRes.body.components).toHaveLength(2);
+    expect(detailRes.body.rulebook).toHaveLength(2);
+    expect(detailRes.body.rules).toEqual(rules);
+    expect(detailRes.body.writerHistory).toHaveLength(1);
+  });
+
   it('announces every save, including a render filed by the server, so an open editor can refetch', async () => {
     const game = await createGame();
     expect(emitToOperators).toHaveBeenLastCalledWith('tabletop:changed', { id: game.id });

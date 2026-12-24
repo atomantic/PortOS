@@ -4,7 +4,8 @@ import { invalidateModelObservation } from '../modelObservation.js';
 
 import { access } from 'fs/promises';
 import { join } from 'path';
-import { getVoiceConfig, expandPath, voiceHome, PIPER_BIN_NAME, DEFAULT_VOICE_BACKEND } from './config.js';
+import { getVoiceConfig, voiceHome, PIPER_BIN_NAME, DEFAULT_VOICE_BACKEND } from './config.js';
+import { expandHome } from '../../lib/paths.js';
 import { which } from './bootstrap.js';
 import { whisperBaseUrl } from './whisperEndpoint.js';
 import { resolveLlmEndpoint, authHeaders } from './llm.js';
@@ -69,7 +70,7 @@ export const checkAll = async (cfg) => {
   if (voice.tts.engine === 'piper') {
     // CLI-mode piper has no server to probe — check binary + selected voice.
     const localPiper = join(voiceHome(), 'piper', PIPER_BIN_NAME);
-    const voicePath = expandPath(voice.tts.piper?.voicePath || '');
+    const voicePath = expandHome(voice.tts.piper?.voicePath || '');
     // A voice file that exists may still be a truncated download or lack its
     // .onnx.json sidecar — both fail at synthesis time, so neither is "ready".
     const [hasLocalBin, voiceAsset] = await Promise.all([

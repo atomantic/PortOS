@@ -148,7 +148,6 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.calendar.sync': { aliases: ['calendar-sync'] },
   'nav.calendar.config': { aliases: ['calendar-config'] },
   'nav.cos.dashboard': { aliases: ['cos', 'chief-of-staff', 'cos-dashboard', 'cos-home', 'cos-live'], keywords: ['call', 'decisions', 'approvals', 'overview'] },
-  'nav.cos.briefing': { aliases: ['briefing', 'cos-briefing'] },
   'nav.cos.tasks': { aliases: ['tasks', 'cos-tasks'] },
   'nav.cos.agents': { aliases: ['agents', 'cos-agents'] },
   'nav.cos.jobs': { aliases: ['cos-jobs', 'system-tasks'] },

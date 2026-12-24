@@ -20,7 +20,7 @@ import { createAppLaunchVideo, getAppLaunchVideos, getMotionToolkit, installMoti
 import { listPipelineMusicLibrary } from '../../services/apiPipeline';
 import { uploadFile } from '../../services/apiMedia';
 import { trackAudioUrl } from '../../services/apiTracks';
-import { formatBytes, formatDateTime, formatDurationSec, formatLoudness } from '../../lib/formatters';
+import { formatBytes, formatDateTime, formatDurationSec, formatLoudness, libraryAudioName } from '../../lib/formatters';
 import toast from '../ui/Toast';
 import { LAUNCH_VIDEO_TONE_OPTIONS } from './launchVideoTones.js';
 
@@ -240,7 +240,7 @@ function LaunchVideoForm({ appId, open, onClose, queued, onQueued }) {
       {tracksState === 'ready' && tracks.length > 0 && <ul className="max-h-80 space-y-2 overflow-y-auto">
         {tracks.map((track, index) => {
           const id = `launch-track-${index}`;
-          const name = track.label || track.filename;
+          const name = libraryAudioName(track);
           return <li key={track.filename} className={`rounded border p-2 ${musicTrack === track.filename ? 'border-port-accent' : 'border-port-border'}`}>
             <label htmlFor={id} className="flex cursor-pointer items-start gap-2">
               <input id={id} type="radio" name="launch-track" required value={track.filename} checked={musicTrack === track.filename} onChange={() => setMusicTrack(track.filename)} className="mt-1" />

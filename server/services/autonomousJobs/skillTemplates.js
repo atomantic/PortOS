@@ -2,9 +2,9 @@
  * Autonomous Jobs — skill templates and effective-prompt assembly.
  *
  * Reads/writes the per-job skill template markdown files, assembles a job's
- * effective prompt (skill template + per-job enrichments, including the values
- * set in the job's own configuration form), and turns a due job into a CoS task
- * payload (`generateTaskFromJob`).
+ * effective prompt (skill template + the values set in the job's own
+ * configuration form), and turns a due job into a CoS task payload
+ * (`generateTaskFromJob`).
  */
 
 import { prepareClaimWorkflowAudit } from './claimWorkflowAudit.js';
@@ -48,7 +48,7 @@ function jobSkillTemplatePath(skillName) {
 
 /**
  * Load a job skill template from disk
- * @param {string} skillName - The skill template name (e.g., 'daily-briefing')
+ * @param {string} skillName - The skill template name (e.g., 'datadog-error-monitor')
  * @returns {Promise<string|null>} Template content or null if not found
  */
 async function loadJobSkillTemplate(skillName, { quiet = false } = {}) {
@@ -116,48 +116,6 @@ async function listJobSkillTemplates() {
 }
 
 /**
- * Build additional prompt instructions based on daily briefing config options.
- * @param {Object} config - The briefing config object
- * @returns {string} Additional instructions to append, or empty string
- */
-function buildBriefingConfigInstructions(config) {
-  const parts = []
-
-  if (config.dailyJoke) {
-    parts.push('- Include a "Daily Joke" section with a short, clever joke to start the day on a light note.')
-  }
-  if (config.dailyQuote) {
-    parts.push('- Include a "Daily Quote" section with an inspirational or thought-provoking quote relevant to the day\'s focus areas.')
-  }
-  if (config.dailyImage) {
-    parts.push(
-      '- Generate a "Daily Image" to accompany the briefing by calling POST /api/image-gen/generate with a creative prompt related to today\'s theme or focus areas. Use a cyberpunk or futuristic aesthetic. Include the image in the briefing as a markdown image line, `![Daily Image](<path>)`, using the exact path the generate call returned. If the image gen API is unavailable (GET /api/image-gen/status returns connected: false), skip this section silently.'
-    )
-  }
-
-  if (parts.length === 0) return ''
-  return 'Optional enrichments (include these sections in the briefing):\n' + parts.join('\n')
-}
-
-/**
- * Append briefing config instructions to a prompt if this is the daily briefing job.
- */
-function appendBriefingConfig(job, prompt) {
-  if (job.id !== 'job-daily-briefing' || !job.config) return prompt
-  const extras = buildBriefingConfigInstructions(job.config)
-  return extras ? prompt + '\n\n' + extras : prompt
-}
-
-/**
- * Apply every per-job enrichment that turns a stored template into the prompt a
- * run actually receives. The job's own configuration form goes LAST so its
- * values read as the final word on this run, after any generic enrichment.
- */
-function enrichJobPrompt(job, prompt) {
-  return appendJobFormValues(job, appendBriefingConfig(job, prompt))
-}
-
-/**
  * Get the effective prompt for a job, using skill template if available
  * Extracts the prompt from the skill template's structured format
  * @param {Object} job - The job object
@@ -165,14 +123,14 @@ function enrichJobPrompt(job, prompt) {
  */
 async function getJobEffectivePrompt(job) {
   const skillName = LEGACY_JOB_SKILL_OVERRIDES[job.id]
-  if (!skillName) return enrichJobPrompt(job, job.promptTemplate)
+  if (!skillName) return appendJobFormValues(job, job.promptTemplate)
 
   const template = await loadJobSkillTemplate(skillName)
-  if (!template) return enrichJobPrompt(job, job.promptTemplate)
+  if (!template) return appendJobFormValues(job, job.promptTemplate)
   const overridePrompt = buildOverridePrompt(job, template)
   if (overridePrompt !== null) return overridePrompt
   console.log(`⏭️ Job skill override ${skillName} has no usable prompt section; ${job.id} runs its own prompt`)
-  return enrichJobPrompt(job, job.promptTemplate)
+  return appendJobFormValues(job, job.promptTemplate)
 }
 
 /**
@@ -220,8 +178,6 @@ function buildOverridePrompt(job, template) {
   if (sections.steps.trim()) {
     prompt += '\n\nTasks to perform:\n' + sections.steps.trim()
   }
-
-  prompt = appendBriefingConfig(job, prompt)
 
   if (sections.expectedOutputs.trim()) {
     prompt += '\n\nExpected outputs:\n' + sections.expectedOutputs.trim()
@@ -319,9 +275,6 @@ export {
   saveJobSkillTemplate,
   deleteJobSkillTemplate,
   listJobSkillTemplates,
-  buildBriefingConfigInstructions,
-  appendBriefingConfig,
-  enrichJobPrompt,
   getJobEffectivePrompt,
   getJobPromptOverride,
   generateTaskFromJob

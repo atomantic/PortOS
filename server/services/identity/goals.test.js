@@ -89,7 +89,7 @@ describe('computeGoalVelocity', () => {
   });
 });
 
-describe('goal check-in prompt', () => {
+describe('goal check-in', () => {
   it('gives the date and duration of a reviewed calendar event without its note, and keeps a direct note (#26185)', async () => {
     h.goalsData = { goals: [{ id: 'goal-1', title: 'Example goal', milestones: [], progressLog: [
       { id: 'prog-1', sourceKey: 'calendar-review:2026-01-02:event-a', date: '2026-01-02', note: 'Example Google Event Title', durationMinutes: 30 },
@@ -100,6 +100,39 @@ describe('goal check-in prompt', () => {
     const prompt = callProviderAISimple.mock.lastCall[2];
     expect(prompt).toContain('- 2026-01-02: Calendar event attended (30min)\n- 2026-01-03: Example direct note (15min)');
     expect(prompt).not.toContain('Example Google Event Title');
+  });
+
+  it('judges a companion-app goal by elapsed time, attendance and the user-local day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // 01:30 UTC is still the previous evening in the user's zone.
+    vi.setSystemTime(new Date('2026-07-03T01:30:00Z'));
+    h.goalsData = { goals: [{
+      id: 'goal-1', title: 'Example goal', progress: 40, createdDate: '2026-01-01', targetDate: '2027-01-01',
+      checkIns: [{ date: '2026-03-01', progressPct: 40 }, { date: '2026-02-01', progressPct: 10 }],
+      linkedActivities: [{ requiredFrequency: 2 }],
+      progressLog: [{ date: '2026-06-20', note: 'Example' }, { date: '2026-06-25', note: 'Example' }],
+    }] };
+    h.aiText = JSON.stringify({ status: 'at-risk', assessment: 'Example', recommendations: ['Example'] });
+    const checkIn = await checkInGoal('goal-1');
+    vi.useRealTimers();
+
+    expect(checkIn).toMatchObject({ date: '2026-07-02', status: 'at-risk', expectedProgress: 50, attendanceRate: 25 });
+    expect(h.goalsData.goals[0].checkIns).toContainEqual(checkIn);
+    const prompt = callProviderAISimple.mock.lastCall[2];
+    expect(prompt).toContain('Created: 2026-01-01');
+    expect(prompt).toMatch(/Velocity: \d+(\.\d)?%\/month/);
+    expect(prompt).not.toMatch(/undefined|NaN/);
+  });
+
+  it.each([
+    [{ text: 'not JSON' }, 'AI_PARSE_ERROR'],
+    [{ text: '[]' }, 'AI_PARSE_ERROR'],
+    [{ error: 'Example provider failure' }, 'AI_ERROR'],
+  ])('saves nothing when the model answers %j', async (reply, code) => {
+    h.goalsData = { goals: [{ id: 'goal-1', title: 'Example goal' }] };
+    callProviderAISimple.mockResolvedValueOnce(reply);
+    await expect(checkInGoal('goal-1')).rejects.toMatchObject({ status: 502, code });
+    expect(h.goalsData.goals[0]).toEqual({ id: 'goal-1', title: 'Example goal' });
   });
 });
 

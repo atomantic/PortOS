@@ -45,6 +45,7 @@ const UNAVAILABLE_CODES = new Set(['NOTE_EVICTED']);
 const errorStatus = (code) => {
   if (NOT_FOUND_CODES.has(code)) return 404;
   if (UNAVAILABLE_CODES.has(code)) return 503;
+  if (code === 'NOTE_CHANGED') return 409;
   return 400;
 };
 
@@ -123,8 +124,8 @@ router.post('/vaults/:id/note', vaultHandler(async (req, res) => {
 
 router.put('/vaults/:id/note', vaultHandler(async (req, res) => {
   const { path } = validateRequest(notePathSchema, req.query);
-  const { content, force } = validateRequest(updateNoteSchema, req.body);
-  const result = await obsidian.updateNote(req.params.id, path, content, { force });
+  const { content, ...options } = validateRequest(updateNoteSchema, req.body);
+  const result = await obsidian.updateNote(req.params.id, path, content, options);
   throwOnError(result);
   res.json(result);
 }));

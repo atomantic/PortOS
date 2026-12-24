@@ -9,7 +9,6 @@ import { FAL_IMAGE_DEFAULT_MODEL } from '../../lib/falImageModels.js';
 // Providers with non-default model, duration, or accelerator parameters
 // declare them here. All requests still use the regular Media Gen validation.
 const requestDefaults = {
-  local: { video: { fps: 24, numFrames: 97 } },
   fal: { image: { cloudModel: FAL_IMAGE_DEFAULT_MODEL }, video: { falModelId: FAL_DEFAULT_TEXT_VIDEO_MODEL, falDuration: 6 } },
 };
 
@@ -92,11 +91,11 @@ export async function queueMindMediaDraft({ kind, backend = 'local', prompt, acc
       ...requestDefaults[backend]?.image });
     queued = (await executeImageGenerate(data, {}, { ...options, ...(creativeSketch && { creativeSketch }) })).body;
   } else {
-    const [{ submitVideoGenJob }, { generateBodySchema }] = await Promise.all([
-      import('../videoGen/submitJob.js'), import('../../lib/video/videoGenValidation.js'),
+    const [{ submitVideoGenJob }, { generateBodySchema }, { localDraftClip }] = await Promise.all([
+      import('../videoGen/submitJob.js'), import('../../lib/video/videoGenValidation.js'), import('../videoGen/localDraftClip.js'),
     ]);
     const data = generateBodySchema.parse({ backend, mode: 'text', prompt, width: 768, height: 512,
-      ...requestDefaults[backend]?.video });
+      ...requestDefaults[backend]?.video, ...(backend === 'local' && await localDraftClip()) });
     queued = await submitVideoGenJob({ ...data, ...(creativeSketch && { creativeSketch }) }, {}, options);
   }
   if (!queued?.jobId) throw new ServerError('Media Gen did not return a queue receipt', { status: 502, code: 'MIND_MEDIA_NOT_QUEUED' });

@@ -223,13 +223,13 @@ router.get('/tasks', asyncHandler(async (req, res) => {
   });
 }));
 
-// Compact source summaries for the Daily Briefing. Full records are available through /tasks.
+// Compact source summaries for agent job prompts. Full records are available through /tasks.
 router.get('/tasks/user', asyncHandler(async (_req, res) => {
-  res.json(await getTaskView({ kind: 'briefing', source: 'user' }));
+  res.json(await getTaskView({ kind: 'compact', source: 'user' }));
 }));
 
 router.get('/tasks/internal', asyncHandler(async (_req, res) => {
-  res.json(await getTaskView({ kind: 'briefing', source: 'internal' }));
+  res.json(await getTaskView({ kind: 'compact', source: 'internal' }));
 }));
 
 // GET /api/cos/tasks/:id - One task with the queue it lives in. The Chief of

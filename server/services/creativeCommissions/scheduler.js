@@ -21,6 +21,7 @@ import { getSettings } from '../settings.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { COMMISSION_SEED_REFS_USED } from '../../lib/creative/creativeBriefLimits.js';
 import { commissionSkipReason } from '../../lib/creative/commissionSkipReasons.js';
+import { videoFormatIssue } from '../../lib/video/videoFormats.js';
 import { renderTargetDefaults } from '../imageGen/cloudProviderConfig.js';
 import { resolveVideoMode, VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { listCommissions, getCommission, recordCommissionRun, commissionEvents, ERR_NOT_FOUND } from './store.js';
@@ -401,6 +402,11 @@ async function fireCommission(commission, trigger) {
     const effectiveVideoMode = (commission.targetAbility === 'video' || commission.targetAbility === 'music-video')
       ? resolveVideoMode(requestedVideoMode, settings, { target: RENDER_TARGET.CREATIVE_AGENT })
       : VIDEO_GEN_MODE.LOCAL;
+    // The planner starts every clip from text.
+    const formatIssue = videoFormatIssue(effectiveVideoMode, commission.generation?.aspectRatio || '16:9', {
+      textOnly: true, modelId: effectiveVideoMode === requestedVideoMode ? commission.generation.videoModelId : null,
+    });
+    if (formatIssue) return skipBecause(formatIssue);
     const effectiveVideoModelId = effectiveVideoMode === VIDEO_GEN_MODE.LOCAL
       ? renderTargetDefaults(settings, RENDER_TARGET.CREATIVE_AGENT).videoModel
       : null;

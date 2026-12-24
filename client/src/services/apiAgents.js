@@ -304,12 +304,6 @@ export const sendCosAgentBtw = (id, message, options = {}) => request(`/cos/agen
   ...options
 });
 
-// CoS Briefings
-export const getCosBriefings = (options = {}) => request('/cos/briefings', options);
-export const getCosLatestBriefing = (options = {}) => request('/cos/briefings/latest', options);
-export const getCosBriefing = (date, options = {}) => request(`/cos/briefings/${enc(date)}`, options);
-
-// CoS Activity
 export const getCosTodayActivity = (options) => request('/cos/activity/today', options);
 // "While you were away" — agent runs since the client's last-visit marker.
 // `since` is an ISO-8601 string; omit it to let the server fall back to 24h.

@@ -31,6 +31,7 @@ import useMounted from '../../../hooks/useMounted';
 import { useVisibilityEvent } from '../../../hooks/useVisibilityEvent';
 import { formatDateFull, localDateKey, shiftISODate } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
+import { uniteText } from '../../../../../server/lib/brain/uniteText.js';
 import DailyLogSettingsPanel from './DailyLogSettingsPanel';
 
 // Autosave cadence. The debounce keeps us from PUTting on every keystroke;
@@ -69,8 +70,7 @@ const upsertHistory = (prev, entry) => {
 // the user's configured timezone, so remote/VPN access doesn't desync the
 // day). Replaced on mount via a GET /daily-log/today.
 // Append a dictated/typed segment to free-form journal text. Idempotent when
-// the segment text is already present (socket replay / double-fire). Shared by
-// the live socket path and the 409-retry merge so both stay byte-identical.
+// the segment text is already present (socket replay / double-fire).
 export const appendJournalSegment = (content, text) => {
   if (typeof text !== 'string' || text.length === 0) return content || '';
   const prev = content || '';
@@ -78,29 +78,15 @@ export const appendJournalSegment = (content, text) => {
   return prev ? `${prev.replace(/\s+$/, '')}\n\n${text}` : text;
 };
 
-// Re-apply any voice segments the server holds that the local body is missing
-// — the recovery path after a STALE_JOURNAL 409 (an append landed while a PUT
-// was in flight). Only `source === 'voice'` segments are folded in: concurrent
-// typed/edit segments are already reflected in server content, and replaying
-// them would duplicate free-form edits. When local is empty we fall back to
-// the server body wholesale so a blank client still adopts remote state.
-export const mergeMissingVoiceSegments = (localContent, serverEntry) => {
-  let next = localContent || '';
-  const segs = Array.isArray(serverEntry?.segments) ? serverEntry.segments : [];
-  for (const seg of segs) {
-    if (seg?.source === 'voice' && typeof seg.text === 'string' && seg.text) {
-      next = appendJournalSegment(next, seg.text);
-    }
-  }
-  if (!next && serverEntry?.content) return serverEntry.content;
-  return next;
-};
-
 // Max PUT attempts per save (1 initial + retries). Each STALE_JOURNAL folds in
-// voice segments the concurrent write added and advances the ifMatch clock.
+// what the concurrent write changed and advances the ifMatch clock.
 // Cap is small: voice bursts are short, and the next autosave tick retries
 // whatever is still dirty if we exhaust the budget mid-burst.
 const STALE_JOURNAL_MAX_ATTEMPTS = 3;
+
+// The ifMatch clock of a day that did not exist when it was opened. Without one the server writes over whatever is
+// there; this matches no clock, so a day that another machine or the digest started meanwhile answers 409.
+const NO_DAY_YET = 'none';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -305,7 +291,9 @@ export default function DailyLogTab() {
       const { date: appendedDate, text: appendedText, segment, segmentCount, updatedAt } = payload;
       // Full-entry patch — used for the right-hand editor/preview where
       // `segments[]` and `content` must be present. Safe against either a
-      // summary-only previous state or a full entry.
+      // summary-only previous state or a full entry. It leaves the ifMatch
+      // clock alone: the day can hold text from another machine that this delta
+      // does not carry, and the new clock would let the next save write over it.
       const patchFullEntry = (prev) => {
         if (!prev || prev.date !== appendedDate) {
           return {
@@ -313,7 +301,6 @@ export default function DailyLogTab() {
             content: appendedText,
             segments: segment ? [segment] : [],
             segmentCount: segmentCount ?? (segment ? 1 : 0),
-            updatedAt: updatedAt || prev?.updatedAt,
             obsidianPath: prev?.obsidianPath || null,
           };
         }
@@ -326,7 +313,6 @@ export default function DailyLogTab() {
           content: nextContent,
           segments: nextSegments,
           segmentCount: segmentCount ?? nextSegments.length,
-          updatedAt: updatedAt || prev.updatedAt,
         };
       };
       setHistory((prev) => {
@@ -464,9 +450,11 @@ export default function DailyLogTab() {
     const targetDate = date;
     let body = content;
     // Optimistic concurrency token — the last entry.updatedAt we observed.
-    // Voice appends advance it server-side; a PUT with a stale token 409s so
-    // we can fold the segment in and retry instead of clobbering it.
-    let ifMatch = entry?.updatedAt || null;
+    // Voice appends, the digest and a sync from another machine advance it
+    // server-side; a PUT with a stale token 409s so we can fold their text in
+    // and retry instead of clobbering it.
+    let ifMatch = entry?.updatedAt || NO_DAY_YET;
+    let base = entry?.content || '';
     savingRef.current = true;
     // Anchor the ceiling at attempt time, not on success: resetting it only
     // after a successful PUT would leave `waited` past the ceiling forever
@@ -474,8 +462,8 @@ export default function DailyLogTab() {
     // against an already-unhealthy server.
     firstDirtyAtRef.current = null;
     setSaving(true);
-    // Bounded stale-retry loop: each 409 folds in voice segments the concurrent
-    // write added, advances the ifMatch clock, and re-PUTs. Exhausting the
+    // Bounded stale-retry loop: each 409 unites our text with the server's,
+    // advances the ifMatch clock, and re-PUTs. Exhausting the
     // budget falls through as failure — content stays dirty so the next
     // autosave tick (or explicit Save) retries with a fresh clock.
     let res = null;
@@ -485,16 +473,17 @@ export default function DailyLogTab() {
       if (!res?.stale) break;
       if (attempt === STALE_JOURNAL_MAX_ATTEMPTS - 1) break;
       const serverEntry = res.entry;
-      body = mergeMissingVoiceSegments(body, serverEntry);
-      ifMatch = serverEntry.updatedAt || null;
+      const serverText = serverEntry.content || '';
+      const startedFrom = base;
+      body = uniteText(body, serverText, startedFrom);
+      base = serverText;
+      ifMatch = serverEntry.updatedAt;
       if (successfulReadDateRef.current === targetDate && selectedDateRef.current === targetDate && mountedRef.current) {
         setEntry(serverEntry);
         setHistory((prev) => upsertHistory(prev, serverEntry));
-        // Fold the segment into the live textarea too when the user hasn't
-        // typed past the body we just tried to save.
-        setContent((prev) => (prev === content
-          ? body
-          : mergeMissingVoiceSegments(prev, serverEntry)));
+        // The live textarea too, with whatever the user typed past the body we
+        // just tried to save.
+        setContent((prev) => uniteText(prev, serverText, startedFrom));
       }
     }
     savingRef.current = false;

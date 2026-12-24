@@ -68,7 +68,7 @@ export default function StoryboardAnimatic({ project, audioUrl, seekRequest, col
       {playback.documentVariant && !playback.nativeDrawing && (
         <p className="text-xs text-port-text-muted">The template's beat reactions, cards and HUD show only in the paused frame for now.</p>
       )}
-      <FullSizeStillsContext.Provider value={fullSizeStills}>
+      <FullSizeStillsContext value={fullSizeStills}>
         <AnimaticStage
           project={project}
           playback={playback}
@@ -77,7 +77,7 @@ export default function StoryboardAnimatic({ project, audioUrl, seekRequest, col
           figureRef={figureRef}
           exactRef={exactRef}
         />
-      </FullSizeStillsContext.Provider>
+      </FullSizeStillsContext>
       <AnimaticTransportBar
         project={project}
         audioUrl={audioUrl}

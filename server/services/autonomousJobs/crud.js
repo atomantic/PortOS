@@ -21,7 +21,7 @@ import { deriveScheduleAnchor, isValidScheduleAnchor, needsScheduleAnchor, sched
 export const JOB_UPDATABLE_FIELDS = [
   'name', 'description', 'category', 'type', 'interval', 'intervalMs',
   'scheduledTime', 'scheduleAnchor', 'cronExpression', 'cronSchedule', 'weekdaysOnly', 'enabled', 'maintenance', 'whenDisabled', 'priority', 'autonomyLevel', 'promptTemplate', 'dataInputs',
-  'command', 'triggerAction', 'config', 'appId', 'taskMetadata', 'providerId', 'model', 'effort', 'executionOptions',
+  'command', 'triggerAction', 'appId', 'taskMetadata', 'providerId', 'model', 'effort', 'executionOptions',
   // Separately updatable on purpose: re-aiming a job sends `formValues`
   // alone, which must not have to restate the whole field design to do it.
   'formFields', 'formValues'
@@ -150,7 +150,6 @@ async function createJob(jobData) {
       ...(jobData.executionOptions !== undefined ? { executionOptions: jobData.executionOptions } : {}),
       command: jobData.command || null,
       triggerAction,
-      config: jobData.config || null,
       lastRun: null,
       runCount: 0,
       createdAt: now,

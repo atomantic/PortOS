@@ -13,6 +13,11 @@ import {
 import { request } from '../lib/testHelper.js';
 import { acquireBackupSnapshotCut } from '../lib/backupSnapshotBoundary.js';
 import { compareSpeech } from '../lib/speechMatch.js';
+import * as tracks from '../services/tracks/index.js';
+
+vi.mock('../services/tracks/index.js', async (importOriginal) => ({ ...await importOriginal(), listTracks: vi.fn(async () => []) }));
+vi.mock('../services/writersRoom/store.js', () => ({ writersRoomStore: () => ({ listSoundtrackAudioNames: vi.fn(async () => []) }) }));
+vi.mock('../services/musicVideo/projects/projects.js', async (importOriginal) => ({ ...await importOriginal(), listProjectFields: vi.fn(async () => []) }));
 
 describe('pipeline audio and music routes', () => {
   describe('audio stage routes', () => {
@@ -621,6 +626,19 @@ describe('pipeline audio and music routes', () => {
       expect(r.status).toBe(200);
       expect(r.body.tracks).toHaveLength(1);
       expect(r.body.tracks[0].filename).toBe('music-1.mp3');
+    });
+
+    it('GET /audio/music-library names a file from the track that plays it and leaves other files unnamed', async () => {
+      const app = makeApp();
+      musicLibraryStore.set('music-1.mp3', { filename: 'music-1.mp3', label: 'theme', sizeBytes: 100, updatedAt: '2026-05-15T00:00:00.000Z' });
+      musicLibraryStore.set('music-2.mp3', { filename: 'music-2.mp3', label: 'untitled', sizeBytes: 100, updatedAt: '2026-05-16T00:00:00.000Z' });
+      tracks.listTracks.mockResolvedValueOnce([{ audioFilename: 'music-1.mp3', title: 'Morning Walk', artist: 'Studio Band' }]);
+      const r = await request(app).get('/api/pipeline/audio/music-library');
+      expect(r.status).toBe(200);
+      expect(r.body.tracks).toEqual([
+        { filename: 'music-1.mp3', label: 'theme', sizeBytes: 100, updatedAt: '2026-05-15T00:00:00.000Z', title: 'Morning Walk', artist: 'Studio Band' },
+        { filename: 'music-2.mp3', label: 'untitled', sizeBytes: 100, updatedAt: '2026-05-16T00:00:00.000Z' },
+      ]);
     });
 
     it.each([

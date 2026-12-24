@@ -83,11 +83,11 @@ describe('ThreeCanvas', () => {
     }
     size = { width: 400, height: 0 };
     render(
-      <Outer.Provider value="outer">
+      <Outer value="outer">
         <ThreeCanvas data-testid="wrapper" className="example" style={{ background: 'black' }} camera={{ position: [0, 0, 3], fov: 45 }} gl={{ preserveDrawingBuffer: true }}>
           <Probe />
         </ThreeCanvas>
-      </Outer.Provider>,
+      </Outer>,
     );
     const wrapper = screen.getByTestId('wrapper');
     expect(wrapper).toHaveClass('example');

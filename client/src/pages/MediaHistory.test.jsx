@@ -793,6 +793,49 @@ describe('compare two generations', () => {
     expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
   });
 
+  it('keeps a pick that the search has filtered off screen, so the second pick still pairs with it', async () => {
+    rows = [
+      { kind: 'image', data: { filename: 'a.png', prompt: 'Picture a', createdAt: '2026-01-01' } },
+      { kind: 'image', data: { filename: 'b.png', prompt: 'Picture b', createdAt: '2026-01-01' } },
+    ];
+    open();
+    await screen.findByText('Picture a');
+    fireEvent.click(screen.getByRole('button', { name: 'Select to compare' }));
+    pick('a.png');
+    fireEvent.change(screen.getByLabelText('Search media history'), { target: { value: 'Picture b' } });
+    await waitFor(() => expect(fetchPage).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'Picture b' }), { silent: true }));
+    expect(await screen.findByText('Picture b')).toBeInTheDocument();
+    expect(screen.queryByText('Picture a')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel Compare (1)' })).toBeTruthy();
+    pick('b.png');
+    expect(screen.getByRole('button', { name: 'Cancel Compare (2)' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    expect(await screen.findByRole('region', { name: 'Item A' })).toBeTruthy();
+  });
+
+  it('drops a picked item when it is deleted, and keeps it when the delete fails', async () => {
+    rows = [
+      { kind: 'image', data: { filename: 'a.png', prompt: 'Picture a', createdAt: '2026-01-01' } },
+      { kind: 'image', data: { filename: 'b.png', prompt: 'Picture b', createdAt: '2026-01-01' } },
+      { kind: 'image', data: { filename: 'c.png', prompt: 'Picture c', createdAt: '2026-01-01' } },
+    ];
+    open();
+    // Card actions are hidden while comparing, so the item is deleted from its preview opened before picking.
+    fireEvent.click(await screen.findByRole('button', { name: 'Picture a' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select to compare' }));
+    pick('a.png');
+    pick('b.png');
+    deleteImage.mockRejectedValueOnce(new Error('Delete refused'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete from preview' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Delete refused'));
+    expect(screen.getByRole('button', { name: 'Cancel Compare (2)' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete from preview' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel Compare (1)' })).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
+    pick('c.png');
+    expect(screen.getByRole('button', { name: 'Compare' })).toBeTruthy();
+  });
+
   it('compares two images with only the differing settings, then shows all', async () => {
     rows = [
       { kind: 'image', data: { filename: 'a.png', prompt: 'a red fox', seed: 1, steps: 20, modelId: 'flux', createdAt: '2026-01-01' } },

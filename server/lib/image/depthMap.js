@@ -1,24 +1,14 @@
 /**
- * Static contract for concept-image depth maps (World Builder concept stage, #25619).
+ * Static contract for catalog surface map depth estimation and validation.
  *
- * Two sources produce a depth map for a concept image:
- *  - `image-model`: the project's image renderer (Nano Banana, Codex GPT image,
- *    ...) draws the depth map, in the same job as a new concept view or as an
- *    edit of an existing image (the primary path). Its output is only trusted
- *    after `assessDepthMap` agrees it lines up with the image.
- *  - `local`: Depth Anything V2 Small, run on this machine in a dedicated offline
- *    venv. It is the fallback when the image model's map fails the check, and the
- *    only source when a project picks it. No paid cloud depth endpoint exists.
+ * Defines the pinned Depth Anything V2 Small model metadata, offline Python
+ * runtime requirements, patch-aligned model input sizing, and `assessDepthMap`
+ * plausibility checks used by the catalog surface map workflow.
  *
- * Every depth map PortOS writes is a 16-bit grayscale PNG at the source image's
+ * Local depth maps are written as 16-bit grayscale PNGs at the source image's
  * exact size, with NEAR = WHITE (relative inverse depth, min-max normalized).
  * Pure: no I/O.
  */
-
-export const DEPTH_MAP_SOURCES = Object.freeze(['image-model', 'local']);
-export const DEFAULT_DEPTH_MAP_SOURCE = 'image-model';
-
-export const normalizeDepthMapSource = (value) => (DEPTH_MAP_SOURCES.includes(value) ? value : DEFAULT_DEPTH_MAP_SOURCE);
 
 // Apache-2.0, ungated. The Base/Large/Giant checkpoints are CC-BY-NC-4.0, so
 // they are never offered: PortOS output must stay usable commercially.
@@ -58,7 +48,7 @@ export const DEPTH_MAP_PYTHON_PACKAGES = Object.freeze([
   'huggingface_hub==2.4.0',
 ]);
 
-export const DEPTH_MAP_STAGES = Object.freeze([
+const DEPTH_MAP_STAGES = Object.freeze([
   { id: 'python', label: 'Host Python', description: 'Python 3.11 or newer, with a supported PyTorch wheel for this machine.' },
   { id: 'venv', label: 'Dedicated depth runtime', description: 'A private virtualenv that shares no packages with other PortOS runtimes.' },
   { id: 'packages', label: 'Depth packages', description: 'Pinned torch, transformers, safetensors, and huggingface_hub imports.' },

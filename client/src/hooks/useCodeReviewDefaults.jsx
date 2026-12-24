@@ -78,7 +78,7 @@ export function CodeReviewDefaultsProvider({ children }) {
       .catch(() => {});
     return () => { cancelled = true; };
   }, []);
-  return <CodeReviewDefaultsContext.Provider value={value}>{children}</CodeReviewDefaultsContext.Provider>;
+  return <CodeReviewDefaultsContext value={value}>{children}</CodeReviewDefaultsContext>;
 }
 
 // Hook — reads the resolved defaults. Falls back to the frozen hardcoded

@@ -24,7 +24,6 @@ export const PATHS = {
   memory: join(INSTALL_ROOT, 'data/cos/memory'),
   cosAgents: join(INSTALL_ROOT, 'data/cos/agents'),  // CoS sub-agents
   scripts: join(INSTALL_ROOT, 'data/cos/scripts'),
-  reports: join(INSTALL_ROOT, 'data/cos/reports'),
   meatspace: join(INSTALL_ROOT, 'data/meatspace'),
   calendar: join(INSTALL_ROOT, 'data/calendar'),
   messages: join(INSTALL_ROOT, 'data/messages'),

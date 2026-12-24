@@ -38,10 +38,10 @@ async function readUnfinished() {
   ];
 }
 
-// What the owner has not told the taste questionnaire is what is unknown.
+// What the owner has not told the taste questionnaire is what is unknown. A summary is optional, so it says nothing here.
 async function readTasteGaps() {
   const { getTasteProfile } = await import('../taste-questionnaire.js');
-  return (await getTasteProfile()).sections.filter(({ summary }) => !summary)
+  return (await getTasteProfile()).sections.filter(({ status }) => status === 'pending')
     .map(({ id, label, description }) => ({ kind: 'taste-section', id, label, text: description }));
 }
 

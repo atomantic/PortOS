@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import learningRoutes from './cosLearningRoutes.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 
 vi.mock('../services/taskLearning.js', () => ({
   getAllTaskDurations: vi.fn(),
@@ -64,6 +65,21 @@ describe('CoS Learning Routes', () => {
       });
       expect(loadLearningData).toHaveBeenCalledTimes(1);
       expect(getReviewerVerdictStats).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the failure message from another device and keeps the rest of the failure', async () => {
+      loadLearningData.mockResolvedValue({
+        totals: task,
+        byTaskType: { deploy: task },
+        errorPatterns: {},
+        failureSignatures: { timeout: { recent: [{
+          taskType: 'deploy', recordedAt: '2026-01-02T00:00:00.000Z', messageSnippet: 'Example raw failure', provider: 'example', model: 'example-model',
+        }] } },
+      });
+
+      const { device } = await expectHostDetailsHidden(['/api/cos', learningRoutes], '/learning/dashboard', /Example raw failure/);
+
+      expect(device.tasks[0].lastFailure).toEqual({ category: 'timeout', at: '2026-01-02T00:00:00.000Z', provider: 'example', model: 'example-model' });
     });
 
     it('returns an explicit unavailable verdict section while preserving other analytics', async () => {

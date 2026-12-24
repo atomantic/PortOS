@@ -28,6 +28,8 @@ import { writeStepOutput } from './lib/githubOutput.js';
 // verify-ci-status.test.js asserts that, because a silent rename here would
 // make every release fall back to the full suite forever with no other symptom.
 export const FULL_CI_GATE_CHECK_NAME = 'Full CI Gate';
+export const GITHUB_ACTIONS_APP_SLUG = 'github-actions';
+export const GITHUB_ACTIONS_APP_ID = 15368;
 
 /** Tree SHA and parent SHAs from `git show -s --format=%T%n%P <commit>`. */
 export function parseCommitSummary(showOutput) {
@@ -38,12 +40,13 @@ export function parseCommitSummary(showOutput) {
   };
 }
 
-/** True when a `/check-runs` payload holds a completed, successful full gate. */
+/** True when a `/check-runs` payload holds a completed, successful GitHub Actions full gate. */
 export function hasPassingGate(checkRuns) {
   return Array.isArray(checkRuns) && checkRuns.some((run) => (
     run?.name === FULL_CI_GATE_CHECK_NAME
     && run?.status === 'completed'
     && run?.conclusion === 'success'
+    && run?.app?.slug === GITHUB_ACTIONS_APP_SLUG
   ));
 }
 
@@ -71,6 +74,12 @@ const capture = (command, args) => {
   return result.stdout.trim();
 };
 
+/** Builds the GitHub Checks API endpoint filtered to GitHub Actions' latest Full CI Gate run. */
+export function buildCheckRunsEndpoint(repo, sha) {
+  const query = `check_name=${encodeURIComponent(FULL_CI_GATE_CHECK_NAME)}&app_id=${GITHUB_ACTIONS_APP_ID}&filter=latest`;
+  return `repos/${repo}/commits/${sha}/check-runs?${query}`;
+}
+
 // null = the checks API could not be answered for this sha, [] = it answered
 // with no gate. Both end the release at "unverified", but only the first warns.
 //
@@ -79,8 +88,7 @@ const capture = (command, args) => {
 // release then reports a hard error instead of simply re-testing the tree.
 // A 200 carrying non-JSON (proxy/captive-portal HTML) is the realistic case.
 function fetchCheckRuns(repo, sha) {
-  const query = `check_name=${encodeURIComponent(FULL_CI_GATE_CHECK_NAME)}&filter=latest`;
-  const body = capture('gh', ['api', `repos/${repo}/commits/${sha}/check-runs?${query}`]);
+  const body = capture('gh', ['api', buildCheckRunsEndpoint(repo, sha)]);
   if (body === null) {
     console.warn(`⚠️  Checks API unreachable for ${sha.slice(0, 8)} — treating it as unverified.`);
     return null;

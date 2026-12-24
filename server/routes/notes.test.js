@@ -103,6 +103,16 @@ describe('PUT /api/notes/vaults/:id/note force pass-through', () => {
     expect(obsidian.updateNote).toHaveBeenCalledWith('v1', 'a.md', 'hi', { force: false });
   });
 
+  it('passes the opened version on and answers 409 when the note holds something else', async () => {
+    obsidian.updateNote.mockResolvedValue({ error: 'NOTE_CHANGED', message: 'This note changed' });
+
+    const res = await request(app).put('/api/notes/vaults/v1/note?path=a.md').send({ content: 'hi', ifMatch: 'abc' });
+
+    expect(obsidian.updateNote).toHaveBeenCalledWith('v1', 'a.md', 'hi', { force: false, ifMatch: 'abc' });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('NOTE_CHANGED');
+  });
+
   it('forwards the stalled verdict so only a hopeless refusal can arm the override', async () => {
     obsidian.updateNote.mockResolvedValue({
       error: 'NOTE_EVICTED',

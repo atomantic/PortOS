@@ -42,7 +42,7 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
   const [editing, setEditing] = useState(false);
   const {
     note: selectedNote, setNote: setSelectedNote, loading: loadingNote,
-    error: noteUnavailable, retry: retryNote, prime, sequenceRef: noteSequence,
+    error: noteUnavailable, retry: retryNote, reload: reloadNote, prime, sequenceRef: noteSequence,
   } = useVaultNote(vaultId, noteParam, {
     onReset: () => { setNoteContent(''); setEditing(false); setConfirmDelete(null); },
     onLoad: (note, options) => {
@@ -60,26 +60,29 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
   const mountedRef = useMounted();
   const beginTagsLoad = useLatestRequest();
 
-  // Owns the write plus the iCloud force-save escape hatch (#3717).
-  const { saving, save, forceOffered, dismissForce, bufferChangedSince } = useNoteSave({
+  // Owns the write, the check for a changed file and the iCloud force-save escape hatch (#3717).
+  const { saving, save, noteChanged, forceOffered, dismissForce, bufferChangedSince } = useNoteSave({
     vaultId,
-    notePath: selectedNote?.path || null,
+    note: selectedNote,
     content: noteContent
   });
 
   const isDirty = editing && Boolean(selectedNote) && noteContent !== selectedNote.content;
-  const routeGuard = useUnsavedChangesGuard(isDirty && !saving, { searchParam: GUARDED_PARAMS });
-  const [confirmCancel, setConfirmCancel] = useState(false);
+  // Armed while a save runs too: a refused save still has text to lose, and a good one lets the parked exit go.
+  const routeGuard = useUnsavedChangesGuard(isDirty, { searchParam: GUARDED_PARAMS });
+  // Cancel or "Load the newer version", held until the user agrees to drop the typed text.
+  const [pendingDiscard, setPendingDiscard] = useState(null);
   const discardEdits = () => {
     if (selectedNote) setNoteContent(selectedNote.content);
     setEditing(false);
   };
-  const cancelEdit = () => {
-    if (isDirty) setConfirmCancel(true);
-    else discardEdits();
+  const dropEditsFor = run => {
+    if (isDirty) setPendingDiscard({ run });
+    else run();
   };
-  // The dirty buffer is gone (saved, switched note) so a parked Cancel confirm is stale.
-  if (confirmCancel && !isDirty) setConfirmCancel(false);
+  const cancelEdit = () => dropEditsFor(discardEdits);
+  // The dirty buffer is gone (saved, switched note) so a parked confirm is stale.
+  if (pendingDiscard && !isDirty) setPendingDiscard(null);
 
   const handleSelectNote = notePath => {
     const inFocusedFolder = focusedFolder && notePath.startsWith(`${focusedFolder.key}/`);
@@ -361,7 +364,7 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
           label="Discard unsaved page edits"
           onDiscard={() => { discardEdits(); routeGuard.proceed(); }}
         />
-        {confirmCancel && (
+        {pendingDiscard && (
           <InlineConfirmRow
             className="shrink-0"
             variant="separator"
@@ -369,8 +372,8 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
             question="Discard your unsaved edits to this page?"
             confirmText="Discard"
             cancelText="Keep editing"
-            onConfirm={() => { discardEdits(); setConfirmCancel(false); }}
-            onCancel={() => setConfirmCancel(false)}
+            onConfirm={() => { pendingDiscard.run(); setPendingDiscard(null); }}
+            onCancel={() => setPendingDiscard(null)}
             aria-label="Discard unsaved page edits"
           />
         )}
@@ -383,6 +386,7 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
           confirmingDelete={selectedNote ? confirmDelete === selectedNote.path : false}
           onRequestDelete={setConfirmDelete} onDelete={handleDeleteNote}
           onCancelDelete={() => setConfirmDelete(null)}
+          noteChanged={noteChanged} onLoadNewer={() => dropEditsFor(reloadNote)}
           forceOffered={forceOffered} dismissForce={dismissForce}
           renderPreview={content => (
             <MarkdownOutput content={content} linkifyText={noteLinkify(openWikilink, tag => toggleTag(tag, true))} />

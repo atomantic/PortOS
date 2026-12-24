@@ -94,7 +94,7 @@ describe('buildVideoRetryOverrides', () => {
 });
 
 describe('reconcileModelBoundParams', () => {
-  const draft = { contextFrames: 0, i2vReferenceMode: 'anchor', textEncoderId: 'stock', speedProfileId: DEFAULT_SPEED_PROFILE_ID };
+  const draft = { numFrames: '', fps: '', contextFrames: 0, i2vReferenceMode: 'anchor', textEncoderId: 'stock', speedProfileId: DEFAULT_SPEED_PROFILE_ID };
 
   it('leaves the draft untouched until the model resolves', () => {
     expect(reconcileModelBoundParams(null, draft)).toBe(draft);
