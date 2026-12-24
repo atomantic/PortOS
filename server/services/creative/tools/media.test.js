@@ -1015,6 +1015,13 @@ describe('cloud video pins reach the queue without local model reconciliation', 
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 
+  it('refuses a prompt that is too long for Reactor with its look, so the planner can shorten it', async () => {
+    getSettings.mockResolvedValue({ videoGen: { reactor: { apiKey: 'example-test-key' } } });
+    getProject.mockResolvedValue(cloudProject({ mode: 'reactor' }));
+    await expect(run('media_enqueueVideoJob', { prompt: 'x'.repeat(790), style: 'Ink wash on rice paper.' }, { projectId: 'cd-1' })).rejects.toThrow(/814 characters.*at most 800/);
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
   it('preserves Reactor native continuation parameters', async () => {
     getSettings.mockResolvedValue({ videoGen: { reactor: { apiKey: 'example-test-key' } } });
     getProject.mockResolvedValue(projectWithPin({ video: { mode: 'reactor' } }));
