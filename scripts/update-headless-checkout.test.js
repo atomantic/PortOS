@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, rmSync, symlinkSync, renameSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { SKIP_HEAVY_INTEGRATION } from '../server/lib/gitTestRepo.js';
 import {
   REPO_ROOT, WINDOWS, pm2Calls, productionApps, registerUpdateFixtures, timelineOf, updateOutcome,
@@ -270,6 +270,14 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     }
     expect(pm2Calls(box).filter(line => line.startsWith('start '))).toEqual([`start ecosystem.config.cjs --only ${productionApps}`]);
     expect(pm2Calls(box)).not.toContain('delete portos-browser --silent');
+  });
+
+  it('starts PortOS with the folders its running server had on PATH, so a short updater PATH hides no AI CLI', () => {
+    const { startPath, serverTools, removedTools } = sandboxes.pinned;
+    const folders = readFileSync(startPath, 'utf8').split(delimiter);
+    expect(folders).toContain(serverTools);
+    expect(folders).not.toContain(removedTools);
+    expect(folders).toHaveLength(new Set(folders).size);
   });
 
   it.each(markerCases)('refuses %s before the update touches PM2', (description) => {
