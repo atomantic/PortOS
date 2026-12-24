@@ -198,6 +198,12 @@ export async function cloneRepoInBackground(linkId, url) {
   return claimed;
 }
 
+/** A link's note with another one added below it: the user wrote both, so a later one never replaces the first. */
+export const addToLinkNote = (current, added) => {
+  if (!current || !added) return current || added;
+  return current.includes(added) ? current : `${current.trimEnd()}\n\n${added}`;
+};
+
 /**
  * Create a link from a URL: derives the repository metadata + a readable default
  * title and kicks off the background clone for a repo. Shared by the Links

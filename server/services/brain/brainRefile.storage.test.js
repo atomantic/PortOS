@@ -9,7 +9,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await
 }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'local-instance' }));
 
-import { fixClassification } from './brain.js';
+import { captureThought, fixClassification } from './brain.js';
 import * as storage from './brainStorage.js';
 
 afterAll(cleanupTempDataRoots);
@@ -174,5 +174,13 @@ describe('moving a filed capture (#26258)', () => {
 
     expect(await storage.getProjects()).toHaveLength(before);
     expect((await storage.getInboxLogById(entry.id)).filed.destinationId).toBe(record.id);
+  });
+});
+
+describe('capturing a URL that is already saved', () => {
+  it('adds the new note below the one the bookmark has, once', async () => {
+    const url = 'https://example.com/again';
+    for (const note of ['first reason', 'second reason', 'second reason']) await captureThought(url, undefined, undefined, { note });
+    expect((await storage.getLinkByUrl(url)).note).toBe('first reason\n\nsecond reason');
   });
 });

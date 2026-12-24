@@ -90,7 +90,7 @@ import {
 } from '../lib/youtubeIngestFormat.js';
 import * as obsidian from './obsidian.js';
 import * as brainStorage from './brain/brainStorage.js';
-import { createLinkFromUrl } from './brain/brainLinks.js';
+import { addToLinkNote, createLinkFromUrl } from './brain/brainLinks.js';
 import * as brainJournal from './brain/brainJournal.js';
 import { recordEvents } from './humanActivity.js';
 import { trackedRenderMap } from './renderActivity.js';
@@ -716,6 +716,7 @@ export async function startYoutubeIngest({
           title: refreshText(fresh.title, linkFields.title, [defaultLinkTitle(fresh.url), prior?.title]),
           description: refreshText(fresh.description, linkFields.description, [describeVideo(prior ?? {})]),
           linkType: refreshText(fresh.linkType, linkFields.linkType, ['other']),
+          note: addToLinkNote(fresh.note, linkNote),
           tags: [...new Set([...(fresh.tags || []), ...linkFields.tags])],
         })).catch(() => existingLink)) || existingLink
         : await createLinkFromUrl(url, { ...linkFields, autoClone: false });

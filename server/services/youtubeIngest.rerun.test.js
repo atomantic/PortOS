@@ -93,6 +93,14 @@ describe('a bookmark that already has the video', () => {
     expect(await onlyLink()).toMatchObject({ ...mine, note: 'For the reading group', tags: ['sleep', 'youtube', 'talks'] });
   });
 
+  it('keeps its note when a new one comes with the ingest', async () => {
+    await createLinkFromUrl(VIDEO_URL, { note: 'For the reading group' });
+
+    await ingest({ note: 'Quote minute 12' });
+
+    expect((await onlyLink()).note).toBe('For the reading group\n\nQuote minute 12');
+  });
+
   it('gets the text of the video when it was saved as a bare URL', async () => {
     await createLinkFromUrl(VIDEO_URL);
 
