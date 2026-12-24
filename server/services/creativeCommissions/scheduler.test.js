@@ -455,6 +455,7 @@ describe('runScheduledCommission gates', () => {
     const { goal } = createProjectMock.mock.calls[0][0].directive;
     expect(goal).toContain('Example Lighthouse');
     expect(goal).toContain('A keeper who never sleeps');
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'started', note: '1 catalog entry of this commission no longer exists, so this run was made without it.' }));
   });
 
   it('caps the derived project name so createCollection (80-char limit) never fails', async () => {
