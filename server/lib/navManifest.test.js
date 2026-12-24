@@ -356,6 +356,11 @@ describe('getNavPageForPath', () => {
     expect(getNavPageForPath(pathname)).toMatchObject({ breadcrumb, label, section: 'Models' });
   });
 
+  it('names the section once when the page label repeats it', () => {
+    expect(getNavPageForPath('/cos/config')).toMatchObject({ breadcrumb: 'Chief of Staff → Config', label: 'Chief of Staff Config' });
+    expect(getNavPageForPath('/messages/config').breadcrumb).toBe('Comms → Config');
+  });
+
   it('returns null for a path no command declares, so callers can drop the clause', () => {
     expect(getNavPageForPath('/not-a-nav-path')).toBeNull();
     expect(getNavPageForPath(null)).toBeNull();
@@ -476,6 +481,17 @@ describe('nav contract — instance-feature gating', () => {
 
     expect(NAV_COMMANDS.filter((c) => c.label === 'Config')).toEqual([]);
     expect(NAV_COMMANDS.filter((c) => c.label === 'Timeline')).toEqual([]);
+  });
+
+  it.each([
+    ['chief of staff config', '/cos/config'],
+    ['chief of staff timeline', '/cos/schedule/timeline'],
+    ['memory graph', '/brain/graph'],
+    ['brain timeline', '/timeline'],
+    ['training config', '/post/config'],
+    ['brain training config', '/post/config'],
+  ])('reaches a disambiguated page by saying %j', (spoken, path) => {
+    expect(resolveNavCommand(spoken)?.path).toBe(path);
   });
 
   // Sidebar rows now derive path, label, section and feature directly from this
