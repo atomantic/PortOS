@@ -18,7 +18,7 @@ function moodBoardAddErrorMessage(err) {
   return details.join('; ') || err?.message || 'Failed to add item';
 }
 
-export default function MoodBoardAddPanel({ id, onItemAdded }) {
+export default function MoodBoardAddPanel({ id, items, onItemAdded }) {
   const mountedRef = useMounted();
   const [itemType, setItemType] = useState('image');
   const [imageUrl, setImageUrl] = useState('');
@@ -65,14 +65,15 @@ export default function MoodBoardAddPanel({ id, onItemAdded }) {
     if (!mountedRef.current) return;
     const item = await addMoodBoardItem(id, payload).catch(() => null);
     if (!mountedRef.current) return;
-    if (!item) return;
+    if (!item) return false;
     onItemAdded(item);
+    return true;
   };
 
   const handlePickGalleryImage = (picked) => {
-    if (!picked?.previewUrl && !picked?.key) return;
+    if (!picked?.previewUrl && !picked?.key) return false;
     const promptText = typeof picked.prompt === 'string' && picked.prompt !== '(no prompt)' ? picked.prompt.trim() : '';
-    addPickedItem({
+    return addPickedItem({
       type: 'image',
       mediaKey: typeof picked.key === 'string' && picked.key.startsWith('image:') ? picked.key : null,
       imageUrl: picked.previewUrl || null,
@@ -203,6 +204,8 @@ export default function MoodBoardAddPanel({ id, onItemAdded }) {
         onClose={() => setImagePickerOpen(false)}
         onSelect={handlePickGalleryImage}
         allowUpload
+        multiple
+        excluded={items.map(({ mediaKey }) => mediaKey?.startsWith('image:') && mediaKey.slice('image:'.length)).filter(Boolean)}
       />
       <GalleryVideoPicker
         open={videoPickerOpen}
