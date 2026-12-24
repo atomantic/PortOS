@@ -5,7 +5,7 @@
 
 import { request } from './apiCore.js';
 
-// Prompt stages, variables, and job skills for the Prompt Manager and the
+// Prompt stages and variables for the Prompt Manager and the
 // inline StagePromptModelPicker. The `/api/providers` list these surfaces also
 // need lives in apiProviders.js (`getProviders`) — reuse it rather than
 // re-wrapping the same endpoint here.
@@ -51,17 +51,3 @@ export const deletePromptVariable = (key, options = {}) => request(`/prompts/var
   method: 'DELETE',
   ...options,
 });
-
-// Autonomous job-skill prompt templates
-export const getJobSkills = (options) => request('/prompts/skills/jobs', options);
-export const getJobSkill = (name, options) => request(`/prompts/skills/jobs/${encodeURIComponent(name)}`, options);
-export const saveJobSkill = (name, content, options = {}) => request(`/prompts/skills/jobs/${encodeURIComponent(name)}`, {
-  method: 'PUT',
-  body: JSON.stringify({ content }),
-  ...options,
-});
-export const deleteJobSkill = (name, options = {}) => request(`/prompts/skills/jobs/${encodeURIComponent(name)}`, {
-  method: 'DELETE',
-  ...options,
-});
-export const previewJobSkill = (name, options) => request(`/prompts/skills/jobs/${encodeURIComponent(name)}/preview`, options);

@@ -251,6 +251,11 @@ function awaitClipCompletion(innerJobId, signal) {
     videoGenEvents.on('failed', onFailed);
     signal?.addEventListener('abort', onAbort, { once: true });
   });
+  // The caller only awaits this after generateVideo() returns. A cancel or a
+  // backend 'failed' event can reject it earlier, and with no handler yet Node
+  // reports that as an unhandled rejection. The later `await completion` still
+  // sees the rejection, so this only gives the promise an owner.
+  promise.catch(() => {});
   return { promise, detach };
 }
 

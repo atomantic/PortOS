@@ -13,7 +13,6 @@ import { createMutex } from '../../lib/asyncMutex.js'
 
 export const DATA_DIR = PATHS.cos
 export const JOBS_FILE = join(DATA_DIR, 'autonomous-jobs.json')
-export const JOBS_SKILLS_DIR = PATHS.promptSkillsJobs
 
 // Serializes writes to autonomous-jobs.json so two write paths can't clobber each other.
 export const withLock = createMutex()
@@ -35,7 +34,7 @@ export { DAY, HOUR }
 
 // Fields that are code contracts — always overwrite on restart so runtime
 // stays consistent with the shipped implementation.
-export const JOB_STRUCTURAL_FIELDS = ['type', 'scriptHandler', 'appId', 'portosOnly', 'maintenance', 'whenDisabled']
+export const JOB_STRUCTURAL_FIELDS = ['type', 'scriptHandler', 'appId', 'maintenance', 'whenDisabled']
 
 // Fields that ship with a default but are user-editable via PUT /api/cos/jobs/:id.
 // Only written when the field is absent on the stored job (first-time population).
@@ -53,12 +52,3 @@ export const JOB_ADDITIVE_FIELDS = [
   'command',
   'triggerAction'
 ]
-
-/**
- * Existing operator-authored markdown can still override an inline job prompt.
- * This allowlist keeps those files editable through the job skill routes.
- */
-export const LEGACY_JOB_SKILL_OVERRIDES = {
-  'job-github-repo-maintenance': 'github-repo-maintenance',
-  'job-datadog-error-monitor': 'datadog-error-monitor'
-}

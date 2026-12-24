@@ -1515,11 +1515,13 @@ describe('Integration: organizeGoals', () => {
       getActiveProvider: vi.fn(async () => ({
         id: 'mock-provider',
         name: 'Mock AI',
+        type: 'api',
         defaultModel: 'mock-model'
       })),
       getProviderById: vi.fn(async () => ({
         id: 'mock-provider',
         name: 'Mock AI',
+        type: 'api',
         defaultModel: 'mock-model'
       }))
     }));

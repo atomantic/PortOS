@@ -167,13 +167,3 @@ export function formatLeftoverBranchSnippet(findings) {
     `leftover-branches: app ${finding.appId} has ${finding.leftoverCount} local branches, agents idle, last manual reconcile ${finding.lastUserReconcileAt || 'never'}`
   )).join('\n');
 }
-
-export function formatUserActionDetectorBlock(findings) {
-  const snippet = formatLeftoverBranchSnippet(findings);
-  if (!snippet) return '';
-  return [
-    'Leftover-branch findings are READ-ONLY. They never run reconcile and never trigger a scheduled task. Propose a cadence or a Run Now — never enact.',
-    '',
-    snippet,
-  ].join('\n');
-}

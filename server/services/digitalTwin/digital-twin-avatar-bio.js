@@ -104,12 +104,13 @@ function buildFallbackSourceContext(sectionLines, sourceDocuments) {
 
 /**
  * Pull a single `**Label:** value` line out of a markdown block (the SOUL.md
- * identity list uses this shape). Returns the trimmed value or null.
+ * identity list uses this shape). Returns the trimmed value or null. Files from
+ * an earlier wizard have `**Label**: value`, with "Not specified" for a blank.
  */
 function pullLabeledLine(md, label) {
   if (!md) return null;
-  const m = md.match(new RegExp(`\\*\\*${label}:\\*\\*\\s*(.+)`));
-  return m ? m[1].trim() : null;
+  const value = md.match(new RegExp(`\\*\\*${label}(?::\\*\\*|\\*\\*:)[ \\t]*(.+)`))?.[1].trim();
+  return value && value !== 'Not specified' ? value : null;
 }
 
 /**

@@ -30,6 +30,7 @@ import { isQueuedWithoutApp, requiresInstallWideTarget } from '../lib/taskTarget
 import { getTaskDataInputCatalog } from '../lib/taskDataInputCatalog.js';
 import { normalizeSuggestedAfter } from '../lib/scheduleRunOrder.js';
 import { quietStartMinutes } from '../lib/cos/quietStart.js';
+import { getQuietStartView } from './cos/quietStartState.js';
 import { aggregatePerpetualParks, aggregatePerpetualStall } from './taskSchedulePerpetual.js';
 import { createFeatureGate, shouldRunTask, getAvailableOnDemandRequests } from './taskScheduleEvaluator.js';
 
@@ -450,7 +451,6 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
     // "When agents are done": the last start, and the next one or what it waits for.
     const quietMinutes = quietStartMinutes(interval);
     if (interval.enabled && quietMinutes !== null) {
-      const { getQuietStartView } = await import('./cos/cosQuietStart.js');
       taskStatus.quietStart = { minutes: quietMinutes, lastRunAt: execution.quietStartedAt ?? null, ...getQuietStartView(taskType) };
     }
 
@@ -474,13 +474,6 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
       if (auditDoWorkRequiresWorktree(taskType)) {
         taskStatus.doWorkRequiresWorktree = true;
       }
-    } else if (taskType === 'user-action-review') {
-      // Not an audit-catalog type (no mode-contract injection — its
-      // alternative to filing issues is queueing CoS tasks, not editing code),
-      // but its deliverable posture is the same fileIssues toggle, so the
-      // schedule UI surfaces the switch the same way.
-      taskStatus.fileIssuesCapable = true;
-      taskStatus.defaultFileIssues = true;
     }
 
     // The global readiness check cannot see per-app parks. Roll up the enabled

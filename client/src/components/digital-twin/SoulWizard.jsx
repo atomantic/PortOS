@@ -115,9 +115,10 @@ export default function SoulWizard({ onComplete, onCancel }) {
 
 ## Identity
 
-**Name**: ${identity.name || 'Not specified'}
-**Role**: ${identity.role || 'Not specified'}
-**One-liner**: ${identity.oneLiner || 'Not specified'}
+${[['Name', identity.name], ['Role', identity.role], ['One-liner', identity.oneLiner]]
+    .filter(([, value]) => value?.trim())
+    .map(([label, value]) => `**${label}:** ${value}`)
+    .join('\n')}
 
 ## Core Values
 

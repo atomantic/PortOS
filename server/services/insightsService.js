@@ -23,7 +23,8 @@ import { userLocalToday } from './userTimezone.js';
 import { ymdShift } from '../lib/post/postStreak.js';
 import { renderTasteMemory } from '../lib/digitalTwin/tasteMemory.js';
 import { estimateTokens } from '../lib/contextBudget.js';
-import { stripCodeFences, callProviderAISimple } from './aiProvider.js';
+import { stripCodeFences } from './aiProvider.js';
+import { runPrivatePrompt } from './privatePrompt.js';
 
 const MARKER_BY_RSID = new Map(CURATED_MARKERS.map(m => [m.rsid, m]));
 
@@ -450,11 +451,11 @@ Respond with only the narrative text, no JSON, no headings, no markdown.`;
     throw err;
   }
 
-  const result = await callProviderAISimple(provider, selectedModel, prompt, {
+  const result = await runPrivatePrompt({
+    provider, model: selectedModel, prompt,
     source: 'insights-narrative',
-    persistContent: false,
     temperature: 0.5,
-    max_tokens: 2000
+    maxTokens: 2000
   });
 
   if (result.error) {

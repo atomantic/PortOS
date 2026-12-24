@@ -100,6 +100,8 @@ export default function DocumentsTab({ onRefresh }) {
   // Saving or reverting the edits settles the parked navigation: nothing is left to discard.
   useEffect(() => { if (!dirty) { setPendingSelect(null); setChangedElsewhere(false); } }, [dirty]);
 
+  // Behavioral tests never reach a prompt, so the switch and weight have nothing to change.
+  const inPrompts = selectedDoc?.category !== 'behavioral';
   const selectedWeight = selectedDoc?.weight ?? 5;
   const editingWeight = !!weightEdit && weightEdit.id === selectedDoc?.id;
   const shownWeight = editingWeight ? weightEdit.weight : selectedWeight;
@@ -340,26 +342,30 @@ export default function DocumentsTab({ onRefresh }) {
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-1 sm:gap-2 min-w-0">
-                  {/* Weight Control - hidden on mobile */}
-                  <div className="hidden md:flex items-center gap-2 px-2 py-1 bg-port-bg rounded border border-port-border" title="Document weight (1-10): Higher weight = included first when truncating">
-                    <Scale size={14} className="text-gray-500" />
-                    <input
-                      {...weightInputProps}
-                      aria-label="Document weight"
-                      className="w-16 h-1 accent-port-accent"
-                    />
-                    <span className="text-xs text-gray-400 w-4">{shownWeight}</span>
-                  </div>
-                  <button
-                    onClick={() => handleToggleEnabled(selectedDoc, !selectedDoc.enabled)}
-                    disabled={mutating}
-                    className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center transition-colors disabled:opacity-50 ${
-                      selectedDoc.enabled ? 'text-port-success' : 'text-gray-500'
-                    }`}
-                    title={selectedDoc.enabled ? 'Disable in Twin prompts' : 'Enable in Twin prompts'} aria-label={selectedDoc.enabled ? 'Disable in Twin prompts' : 'Enable in Twin prompts'}
-                  >
-                    {selectedDoc.enabled ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}
-                  </button>
+                  {inPrompts && (
+                    <>
+                      {/* Weight Control - hidden on mobile */}
+                      <div className="hidden md:flex items-center gap-2 px-2 py-1 bg-port-bg rounded border border-port-border" title="Document weight (1-10): Higher weight = included first when truncating">
+                        <Scale size={14} className="text-gray-500" />
+                        <input
+                          {...weightInputProps}
+                          aria-label="Document weight"
+                          className="w-16 h-1 accent-port-accent"
+                        />
+                        <span className="text-xs text-gray-400 w-4">{shownWeight}</span>
+                      </div>
+                      <button
+                        onClick={() => handleToggleEnabled(selectedDoc, !selectedDoc.enabled)}
+                        disabled={mutating}
+                        className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center transition-colors disabled:opacity-50 ${
+                          selectedDoc.enabled ? 'text-port-success' : 'text-gray-500'
+                        }`}
+                        title={selectedDoc.enabled ? 'Disable in Twin prompts' : 'Enable in Twin prompts'} aria-label={selectedDoc.enabled ? 'Disable in Twin prompts' : 'Enable in Twin prompts'}
+                      >
+                        {selectedDoc.enabled ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}
+                      </button>
+                    </>
+                  )}
                   {dirty && (
                     <>
                       <button
@@ -398,16 +404,18 @@ export default function DocumentsTab({ onRefresh }) {
                 </div>
               </div>
               {/* Mobile weight control row */}
-              <div className="flex md:hidden items-center gap-2 mt-2 pt-2 border-t border-port-border">
-                <Scale size={14} className="text-gray-500" />
-                <label htmlFor="document-weight-mobile" className="text-xs text-gray-400">Weight:</label>
-                <input
-                  id="document-weight-mobile"
-                  {...weightInputProps}
-                  className="flex-1 h-1 accent-port-accent"
-                />
-                <span className="text-xs text-gray-400 w-4">{shownWeight}</span>
-              </div>
+              {inPrompts && (
+                <div className="flex md:hidden items-center gap-2 mt-2 pt-2 border-t border-port-border">
+                  <Scale size={14} className="text-gray-500" />
+                  <label htmlFor="document-weight-mobile" className="text-xs text-gray-400">Weight:</label>
+                  <input
+                    id="document-weight-mobile"
+                    {...weightInputProps}
+                    className="flex-1 h-1 accent-port-accent"
+                  />
+                  <span className="text-xs text-gray-400 w-4">{shownWeight}</span>
+                </div>
+              )}
             </div>
 
             {dirty && pendingSelect && (
@@ -495,7 +503,7 @@ export default function DocumentsTab({ onRefresh }) {
               onChange={(e) => setNewDoc({ ...newDoc, category: e.target.value })}
               className="w-full px-3 py-3 min-h-[44px] bg-port-bg border border-port-border rounded-lg text-white"
             >
-              {Object.entries(DOCUMENT_CATEGORIES).map(([key, config]) => (
+              {Object.entries(DOCUMENT_CATEGORIES).filter(([key]) => key !== 'behavioral').map(([key, config]) => (
                 <option key={key} value={key}>{config.label}</option>
               ))}
             </select>

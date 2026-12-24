@@ -614,10 +614,8 @@ describe('programmatic scheduled handlers expose no issues-only toggle', () => {
       // Even a hand-edited schedule cannot switch one on: the catalog gate in
       // `isFileIssuesMode` refuses a type it does not own.
       expect(isFileIssuesMode(taskType, { fileIssues: true }), taskType).toBe(false);
-      // `getScheduleStatus` sets the UI's `fileIssuesCapable` flag for exactly
-      // two shapes — an audit-catalog type (ruled out above) and the
-      // `user-action-review` carve-out — so the toggle cannot render for these.
-      expect(taskType).not.toBe('user-action-review');
+      // `getScheduleStatus` sets the UI's `fileIssuesCapable` flag only for an
+      // audit-catalog type (ruled out above), so the toggle cannot render for these.
     }
   });
 

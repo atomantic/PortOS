@@ -140,7 +140,8 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     setCheckingContradictions(false);
   };
 
-  const isEmpty = !status || status.documentCount === 0;
+  // Every install ships with the behavioral tests, so they do not count as a twin.
+  const isEmpty = !status || status.documentCount === (status.documentsByCategory?.behavioral ?? 0);
   const maxContextTokens = settingsForm.maxContextTokens ?? 4000;
   const tokens = Number(maxContextTokens);
   const validTokens = Number.isInteger(tokens) && tokens >= 1000 && tokens <= 100000;
@@ -179,7 +180,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     }
 
     return (
-      <div className="flex flex-col items-center justify-center h-full max-w-2xl mx-auto text-center p-8">
+      <div className="flex flex-col items-center justify-center min-h-full max-w-2xl mx-auto text-center p-8">
         <Heart className="w-16 h-16 text-pink-500 mb-6" />
         <h2 className="text-2xl font-bold text-white mb-4">Create Your Digital Twin</h2>
         <p className="text-gray-400 mb-8">

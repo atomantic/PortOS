@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { existsSync } from 'node:fs';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
+import { extractJson } from '../../lib/jsonExtract.js';
 import { isLoopbackEndpoint } from '../../lib/localEndpoint.js';
 import { hasLocalRuntimeMarker } from '../../lib/aiToolkit/internal/localRuntimeMarkers.js';
 import { isOllamaBackedProvider } from '../../lib/aiToolkit/internal/ollamaBacked.js';
@@ -40,18 +41,22 @@ export const UNREADABLE_REPLY = "The model's reply could not be read, so there i
 export const unscored = (why) => ({ result: 'unscored', reasoning: why });
 
 /**
- * Parse a JSON-ish scorer response into { result, reasoning }. Tolerates both
- * `"result": "x"` and `result: x` shapes. `verdicts` lists the suite's pass and
- * fail tokens in priority order (first match wins); `partial` is always read.
- * A reply with none of them is unscored, never a half point.
+ * Parse a JSON-ish scorer response into { result, reasoning }. `verdicts` lists
+ * the suite's pass and fail tokens in priority order; `partial` is always read.
+ * A reply that parses as JSON with a `result` answers in that field alone, as a
+ * whole word. Otherwise a `result: x` that opens a line or a field counts. A
+ * reply with neither is unscored, never a half point.
  */
 export function parseScorerVerdict(response, verdicts) {
-  // Anchor on `result:` so a verdict word appearing inside the reasoning
-  // doesn't false-match, but tolerate the whitespace/quote variations LLMs
-  // actually emit — `"result": "held"`, `"result":"held"`, `result: held`,
-  // pretty-printed or compact JSON all parse the same.
-  const result = [...verdicts, 'partial']
-    .find((v) => new RegExp(`result"?\\s*:\\s*"?${v}\\b`, 'i').test(response));
+  const allowed = [...verdicts, 'partial'];
+  const { value: parsed } = extractJson(response, {
+    skipInnerFence: true,
+    shapePredicate: (value) => typeof value?.result === 'string'
+  });
+  // Text such as `expected result: passed` inside the reasoning is not a verdict.
+  const result = typeof parsed?.result === 'string'
+    ? allowed.find((v) => v === parsed.result.trim().toLowerCase())
+    : allowed.find((v) => new RegExp(`(?:^|[\\n{,])[\\s*_-]*"?result"?\\s*:\\s*"?${v}(?![\\w-])`, 'i').test(response));
   if (!result) return unscored("The scorer's reply had no readable verdict.");
   const reasoningMatch = response.match(/"reasoning":\s*"([^"]+)"/);
   return { result, reasoning: reasoningMatch ? reasoningMatch[1] : response.substring(0, 200) };

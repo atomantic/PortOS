@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { AlertTriangle, ExternalLink, Skull, Target } from '../../icons';
 import { hydrateCosAgentDescription } from '../../../services/apiAgents.js';
@@ -195,7 +195,7 @@ function GoalFidelityFollowUp({ followUp }) {
   );
 }
 
-export default function AgentCard({ agent, providers, onPause, onKill, onDelete, onResume, onRelaunch, completed, paused = false, liveOutput, durations, onFeedbackChange, remote, peerName, initiallyExpanded = false }) {
+const AgentCard = memo(function AgentCard({ agent, providers, onPause, onKill, onDelete, onResume, onRelaunch, completed, paused = false, liveOutput, durations, onFeedbackChange, remote, peerName, initiallyExpanded = false }) {
   // Every surface of this card that renders the agent's own prose resolves a
   // bare `#7640` against the run's tracker through the one resolver.
   const linkifyIssues = useMemo(() => agentIssueLinkifier(agent), [agent]);
@@ -290,7 +290,9 @@ export default function AgentCard({ agent, providers, onPause, onKill, onDelete,
       <AgentPromptDrawer prompt={prompt} />
     </div>
   );
-}
+});
+
+export default AgentCard;
 
 function AgentLiveActivity({ inactive, output }) {
   const lastOutput = output.length > 0 ? output[output.length - 1]?.line : null;

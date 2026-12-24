@@ -532,9 +532,9 @@ export async function restoreQueueSnapshot() {
   }
   if (!restoreQuotaCooldowns(data?.quotaCooldowns)) {
     // Same latch as a malformed hold: preserve the file rather than
-    // overwriting it, but boot normally with no cooldown in force.
+    // overwriting it, but boot normally with the readable cooldowns in force.
     persistBlocked = true;
-    console.error('❌ media-job queue: invalid quota cooldowns — snapshot preserved and cooldowns cleared; repair the file and restart');
+    console.error('❌ media-job queue: invalid quota cooldowns — snapshot preserved and unreadable entries ignored; repair the file and restart');
   }
   const holdsReadable = videoHolds.restore(data?.videoHolds);
   if (!holdsReadable) {

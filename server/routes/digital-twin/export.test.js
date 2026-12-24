@@ -88,6 +88,9 @@ describe('POST /api/digital-twin/export', () => {
     expect(content).toContain('- **Openness**: 82/100');
     expect(content).toMatch(/- Curiosity\n- Honesty: Say the true thing\./);
     expect(content).toContain('- Formality: 3/10');
+    // The record the chronotype writer saves keeps its times in `recommendations`.
+    expect(content).toContain('- Wake: 07:00 | Sleep: 23:00');
+    expect(content).toContain('- Peak focus: 09:30–13:00');
     expect(content).toContain('## Taste Profile');
     expect(content).toContain('Prefers slow synth records.');
     expect(content).not.toContain('### Film');

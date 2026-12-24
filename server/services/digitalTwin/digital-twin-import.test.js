@@ -36,7 +36,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getProviderById.mockResolvedValue({ id: providerId, enabled: true });
   buildPrompt.mockResolvedValue('Synthetic prompt');
-  callProviderAI.mockResolvedValue({ text: '{"insights":{"patterns":[]}}' });
+  callProviderAI.mockResolvedValue({ text: '{"insights":{"patterns":["Example pattern"]}}' });
 });
 
 describe('analyzeImportedData', () => {
@@ -141,6 +141,7 @@ describe('reading the import analysis reply', () => {
     ['an empty reply', { text: '' }],
     ['a top-level array', { text: '[{"insights":{"patterns":["Long books"]}}]' }],
     ['an object with nothing in it', { text: '{"insights":{},"suggestedDocuments":[],"rawSummary":""}' }],
+    ['only empty lists and blank text', { text: '{"insights":{"patterns":[],"preferences":[""]},"suggestedDocuments":[{"filename":"A.md","content":" "}],"rawSummary":" "}' }],
   ])('is an error for %s', async (_name, reply) => {
     callProviderAI.mockResolvedValue(reply);
     expect(await run()).toEqual({ error: expect.stringMatching(/could not be read/) });

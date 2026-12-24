@@ -4,7 +4,6 @@ import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
-import JobPromptOverrideBanner from './JobPromptOverrideBanner';
 import { ScheduleFields } from './JobScheduleFields';
 import AgentJobProviderFields from './AgentJobProviderFields';
 import { AGENT_OPTIONS, agentOptionButtonClass } from './constants';
@@ -171,7 +170,7 @@ export default function JobEditForm({
           onChange={dataInputs => setEditData(d => ({ ...d, dataInputs }))}
         />
       )}
-      {isAgent && !job?.portosOnly && (
+      {isAgent && (
         <JobFormFieldsEditor
           fields={editData.formFields}
           onChange={formFields => setEditData(d => ({ ...d, formFields }))}
@@ -203,7 +202,6 @@ export default function JobEditForm({
         </div>
       ) : (
         <>
-          <JobPromptOverrideBanner job={job} />
           <textarea
             aria-label="Prompt template"
             value={editData.promptTemplate}

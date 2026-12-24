@@ -339,11 +339,29 @@ function buildAutobiographyMd(stories) {
   return out.join('\n\n');
 }
 
+// What each Brain type keeps outside the free-text body.
+const BRAIN_TYPE_FIELDS = {
+  people: [['context', 'Context'], ['followUps', 'Follow-ups']],
+  projects: [['status', 'Status'], ['nextAction', 'Next action']],
+  ideas: [['status', 'Status'], ['oneLiner', 'In one line']],
+  links: [['url', 'Address'], ['note', 'Note']],
+};
+
+function brainFieldsMd(type, record) {
+  return (BRAIN_TYPE_FIELDS[type] ?? []).flatMap(([key, label]) => {
+    const items = [record[key]].flat().filter(Boolean).map((v) => redactSecrets(String(v)));
+    if (!items.length) return [];
+    if (key === 'followUps') return [`**${label}**:\n\n${items.map((v) => `- ${v}`).join('\n')}`];
+    // Angle brackets keep an address with parentheses a working Markdown link.
+    return [`**${label}**: ${key === 'url' ? `<${items[0]}>` : items[0]}`];
+  });
+}
+
 function buildBrainTypeMd(type, records) {
   const out = [mdHeader(titleize(type), `${records.length} ${records.length === 1 ? 'entry' : 'entries'} from the Brain`)];
   for (const r of records) {
     const title = r.title || r.name || r.label || r.id;
-    out.push(`## ${redactSecrets(String(title))}`);
+    out.push(`## ${redactSecrets(String(title))}`, ...brainFieldsMd(type, r));
     const body = r.content || r.body || r.text || r.notes || r.description || '';
     if (body) out.push(redactSecrets(String(body)));
     if (Array.isArray(r.tags) && r.tags.length) out.push(`*Tags: ${r.tags.join(', ')}*`);

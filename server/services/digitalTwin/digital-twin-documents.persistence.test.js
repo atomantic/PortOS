@@ -89,6 +89,18 @@ describe('digital twin document metadata before bytes (#14158)', () => {
     expect(statSync(directory).mode & 0o777).toBe(0o700);
   });
 
+  it('replaces a row that has no file, and still refuses a document that has both', async () => {
+    // What installs seeded with a fileless row hold.
+    await saveMeta({ version: '1.0.0', documents: [
+      { id: 'seeded', filename: FILENAME, title: 'Seeded', category: 'core', enabled: true, priority: 1 },
+    ], deletedDocuments: [] });
+
+    const created = await newDoc();
+
+    expect((await loadMeta()).documents.map(d => d.id)).toEqual([created.id]);
+    await expect(newDoc()).rejects.toMatchObject({ status: 409 });
+  });
+
   it('binds local operator authorship to saved content and omits a peer attestation', async () => {
     const local = await newDoc();
     await updateDocument(local.id, { content: CONTENT }, { operatorAuthored: true });

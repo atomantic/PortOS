@@ -36,7 +36,6 @@ export const PATHS = {
   browserDownloads: join(homedir(), 'Downloads'),
   digests: join(INSTALL_ROOT, 'data/cos/digests'),
   promptSkills: join(INSTALL_ROOT, 'data/prompts/skills'),
-  promptSkillsJobs: join(INSTALL_ROOT, 'data/prompts/skills/jobs'),
   decisions: join(INSTALL_ROOT, 'data/cos/decisions'),
   telegram: join(INSTALL_ROOT, 'data/telegram'),
   templates: join(INSTALL_ROOT, 'data/prompts/templates'),

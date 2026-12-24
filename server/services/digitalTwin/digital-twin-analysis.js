@@ -726,7 +726,7 @@ export function generateGapRecommendations(dimensions) {
       ]
     },
     extraversion: {
-      suggestedCategory: 'communication',
+      suggestedCategory: 'personality_assessments',
       questions: [
         'How do you prefer to spend your free time - with others or alone?',
         'In group settings, do you tend to lead conversations or observe?',
@@ -734,7 +734,7 @@ export function generateGapRecommendations(dimensions) {
       ]
     },
     agreeableness: {
-      suggestedCategory: 'values',
+      suggestedCategory: 'personality_assessments',
       questions: [
         'How do you typically handle disagreements with others?',
         'What role does empathy play in your decision-making?',
@@ -823,5 +823,7 @@ export async function getGapRecommendations() {
     return result.confidence?.gaps || [];
   }
 
-  return meta.confidence.gaps || [];
+  // Derived from the stored scores, so a saved list never keeps an outdated category.
+  const { dimensions, gaps } = meta.confidence;
+  return Object.keys(dimensions ?? {}).length ? generateGapRecommendations(dimensions) : gaps || [];
 }

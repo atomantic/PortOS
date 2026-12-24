@@ -234,15 +234,6 @@ describe('taskPromptDefaults integrity snapshot', () => {
     expect(promptMatchesShippedDefault(readFileSync(fixture, 'utf8'), key)).toBe(true);
   });
 
-  it('recognizes shipped user action reviews saved before the URL token', () => {
-    const key = 'user-action-review';
-    expect(DEFAULT_TASK_PROMPTS[key]).toContain('{portosApiUrl}');
-    expect(DEFAULT_TASK_PROMPTS[key]).not.toContain('localhost:5555');
-    const fixture = new URL('../test/fixtures/user-action-review-v3.txt', import.meta.url);
-    const retired = readFileSync(fixture, 'utf8').replaceAll('{portosApiUrl}', 'http://localhost:5555');
-    expect(promptMatchesShippedDefault(retired, key)).toBe(true);
-  });
-
   it('recognizes the actual pre-token Jira claim and preserves a customized copy', () => {
     const key = 'claim-issue-jira';
     const fixture = new URL('../test/fixtures/jira-claim-pre-token.txt', import.meta.url);

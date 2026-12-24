@@ -189,7 +189,6 @@ export const cosJob = open({
   nextRunAt: z.string().nullable().optional(),
 });
 export const cosJobListResponse = open({ jobs: z.array(cosJob), stats: z.record(z.string(), z.unknown()) });
-export const cosJobResponse = cosJob.extend({ builtIn: z.boolean() });
 export const cosJobWriteResponse = open({ success: z.boolean(), job: open({ id: z.string() }) });
 
 // --- Voice (`routes/voicePublic.js`) ----------------------------------------

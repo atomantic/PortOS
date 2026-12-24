@@ -20,7 +20,6 @@ vi.mock('../services/cos/cos.js', () => ({
 vi.mock('../services/autonomousJobs.js', () => ({
   getAllJobs: vi.fn(),
   getJobStats: vi.fn(),
-  getJobPromptOverride: vi.fn(async () => null),
   getJob: vi.fn(),
   createJob: vi.fn(),
   updateJob: vi.fn(),
@@ -92,38 +91,18 @@ describe('CoS Job Routes', () => {
       expect(response.body.dataInputCatalog.map(({ id }) => id)).toContain('project-goals');
     });
 
-    it('flags only the job whose markdown override is active and exposes the prompt that runs', async () => {
-      autonomousJobs.getAllJobs.mockResolvedValue([
-        { id: 'j1', name: 'Overridden', promptTemplate: 'own prompt' },
-        { id: 'j2', name: 'Plain', promptTemplate: 'own prompt' },
-      ]);
+    it('reports the structural fields a built-in job locks, and none for a custom job', async () => {
+      autonomousJobs.getAllJobs.mockResolvedValue([{ id: 'job-system-health-check', type: 'shell' }, { id: 'j1', type: 'agent' }]);
       autonomousJobs.getJobStats.mockResolvedValue({ total: 2 });
-      autonomousJobs.getJobPromptOverride.mockImplementation(async job => (
-        job.id === 'j1' ? { skill: 'datadog-error-monitor', prompt: 'override prompt' } : null
-      ));
       hasGate.mockReturnValue(false);
       getRegisteredGates.mockReturnValue([]);
 
-      const { body } = await request(app).get('/api/cos/jobs');
+      const { jobs: [builtIn, custom] } = (await request(app).get('/api/cos/jobs')).body;
 
-      expect(body.jobs[0]).toMatchObject({ promptOverride: true, promptOverrideSkill: 'datadog-error-monitor', effectivePrompt: 'override prompt' });
-      expect(body.jobs[1].promptOverride).toBe(false);
-      expect(body.jobs[1]).not.toHaveProperty('effectivePrompt');
-      autonomousJobs.getJobPromptOverride.mockImplementation(async () => null);
-    });
-
-    it('flags an override with no usable section as unusable and exposes no override prompt', async () => {
-      autonomousJobs.getAllJobs.mockResolvedValue([{ id: 'j1', name: 'Overridden', promptTemplate: 'own prompt' }]);
-      autonomousJobs.getJobStats.mockResolvedValue({ total: 1 });
-      autonomousJobs.getJobPromptOverride.mockImplementation(async () => ({ skill: 'datadog-error-monitor', prompt: null }));
-      hasGate.mockReturnValue(false);
-      getRegisteredGates.mockReturnValue([]);
-
-      const { body } = await request(app).get('/api/cos/jobs');
-
-      expect(body.jobs[0]).toMatchObject({ promptOverride: true, promptOverrideUnusable: true, promptOverrideSkill: 'datadog-error-monitor' });
-      expect(body.jobs[0]).not.toHaveProperty('effectivePrompt');
-      autonomousJobs.getJobPromptOverride.mockImplementation(async () => null);
+      expect(builtIn.builtIn).toBe(true);
+      expect(builtIn.lockedFields).toEqual(expect.arrayContaining(['type', 'maintenance', 'whenDisabled']));
+      expect(builtIn.lockedFields).not.toContain('appId');
+      expect(custom.lockedFields).toEqual([]);
     });
 
     it('projects the next run for rich recurrence jobs', async () => {
@@ -148,13 +127,12 @@ describe('CoS Job Routes', () => {
         { id: 'j2', name: 'Plain', enabled: false, promptTemplate: 'own prompt' },
       ]);
       autonomousJobs.getJobStats.mockResolvedValue({ total: 2 });
-      autonomousJobs.getJobPromptOverride.mockImplementation(async () => ({ skill: 'datadog-error-monitor', prompt: 'override prompt' }));
       hasGate.mockReturnValue(false);
       getRegisteredGates.mockReturnValue([{ id: 'gate' }]);
       listJobIncidents.mockResolvedValueOnce([{ id: 'i1', jobId: 'j1', state: 'alerted', sampleError: 'boom' }]);
 
       const full = await request(app).get('/api/cos/jobs');
-      expect(full.body.jobs[0]).toMatchObject({ effectivePrompt: 'override prompt', promptTemplate: 'own prompt' });
+      expect(full.body.jobs[0]).toMatchObject({ promptTemplate: 'own prompt' });
       expect(full.body.jobs[0].openIncident.investigation).toBeDefined();
       expect(full.body).toHaveProperty('registeredGates');
 
@@ -168,11 +146,9 @@ describe('CoS Job Routes', () => {
         { id: 'j2', name: 'Plain', enabled: false },
       ]);
       for (const job of body.jobs) {
-        expect(job).not.toHaveProperty('effectivePrompt');
         expect(job).not.toHaveProperty('promptTemplate');
       }
       expect(body.jobs[0].openIncident).toEqual({ id: 'i1', jobId: 'j1', state: 'alerted', sampleError: 'boom' });
-      autonomousJobs.getJobPromptOverride.mockImplementation(async () => null);
     });
 
     it('rejects an unknown list view or query key', async () => {
@@ -229,37 +205,6 @@ describe('CoS Job Routes', () => {
 
       expect(computeNextJobRun).toHaveBeenCalledWith(expect.objectContaining({ id: 'j1' }), 'America/Los_Angeles');
       expect(response.body.jobs.map(j => j.nextRunAt)).toEqual(['2026-11-09T11:00:00.000Z', null]);
-    });
-  });
-
-  describe('GET /api/cos/jobs/:id', () => {
-    it('should return a single job', async () => {
-      autonomousJobs.getJob.mockResolvedValue({ id: 'j1', name: 'Review' });
-
-      const response = await request(app).get('/api/cos/jobs/j1');
-
-      expect(response.status).toBe(200);
-      expect(autonomousJobs.getJob.mock.calls[0][0]).toBe('j1');
-    });
-
-    it('reports the structural fields a built-in job locks, and none for a custom job', async () => {
-      autonomousJobs.getJob.mockResolvedValueOnce({ id: 'job-system-health-check', type: 'shell' });
-      const builtIn = await request(app).get('/api/cos/jobs/job-system-health-check');
-      expect(builtIn.body.builtIn).toBe(true);
-      expect(builtIn.body.lockedFields).toEqual(expect.arrayContaining(['type', 'maintenance', 'whenDisabled']));
-      expect(builtIn.body.lockedFields).not.toContain('appId');
-
-      autonomousJobs.getJob.mockResolvedValueOnce({ id: 'j1', type: 'agent' });
-      const custom = await request(app).get('/api/cos/jobs/j1');
-      expect(custom.body.lockedFields).toEqual([]);
-    });
-
-    it('should return 404 if job not found', async () => {
-      autonomousJobs.getJob.mockResolvedValue(null);
-
-      const response = await request(app).get('/api/cos/jobs/j999');
-
-      expect(response.status).toBe(404);
     });
   });
 

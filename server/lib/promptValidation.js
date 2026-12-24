@@ -26,5 +26,4 @@ export const promptStageCreateBodySchema = z.object({
   template: z.string().default(''),
 });
 export const promptStageUpdateBodySchema = stageConfigUpdateSchema.extend({ template: z.string().optional() });
-export const promptJobSkillBodySchema = z.object({ content: nonEmptyString });
 export const promptPreviewBodySchema = z.object({ testData: z.record(z.string(), z.unknown()).default({}) });

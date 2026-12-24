@@ -21,7 +21,6 @@ const store = {
   writeGraph: vi.fn().mockResolvedValue({ connections: 1, bindings: 0, routes: 0 }),
   applyReconciliation: vi.fn().mockResolvedValue(undefined),
   applyServiceColumnBackfill: vi.fn().mockResolvedValue(undefined),
-  commitPendingProjection: vi.fn().mockResolvedValue(undefined),
   acknowledgeProjection: vi.fn().mockResolvedValue(undefined),
   deleteConnection: vi.fn(),
   mergeServiceInstances: vi.fn().mockResolvedValue(undefined),

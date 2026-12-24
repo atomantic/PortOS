@@ -8,8 +8,9 @@
  * No Spotify password, API credential, or arbitrary URL crosses this service.
  */
 
+import { join } from 'node:path';
 import { isPrivateAddress } from '../lib/safeUrlFetch.js';
-import { sleep } from '../lib/fileUtils.js';
+import { atomicWrite, PATHS, readJSONFile, sleep } from '../lib/fileUtils.js';
 import { analyzeImportedData } from './digitalTwin/digital-twin-import.js';
 import { readSpotifyRecords } from './spotifyImport.js';
 import {
@@ -29,6 +30,11 @@ const SPOTIFY_ACCOUNTS_ORIGIN = 'https://accounts.spotify.com';
 const PAGE_SETTLE_MS = 1200;
 const DOWNLOAD_WAIT_MS = 10000;
 const DOWNLOAD_POLL_MS = 500;
+
+// When the unfinished request began. Spotify takes days, so this outlives a restart,
+// and a file older than it is never taken for the answer to the request.
+const REQUEST_FILE = join(PATHS.data, 'spotify-browser-request.json');
+const saveRequestedAt = (requestedAt) => atomicWrite(REQUEST_FILE, { requestedAt });
 
 const SPOTIFY_PAGE_STATE_EXPRESSION = `(() => {
   const normalize = (value) => String(value || '').replace(/\\s+/g, ' ').trim().toLowerCase();
@@ -251,7 +257,13 @@ async function doImportSpotifyFromBrowser(providerId, model, { waitMs = DOWNLOAD
   const state = await inspectSpotifyPage(page);
   if (state.status !== 'ready') return state;
 
+  // A file that finished between an earlier check and this one answers that request.
+  const { requestedAt } = await readJSONFile(REQUEST_FILE, {});
+  const ready = requestedAt ? await findDownload(new Map(), requestedAt) : null;
+  if (ready) return analyzeDownload(page, ready, providerId, model);
+
   const startedAt = Date.now();
+  if (!requestedAt) await saveRequestedAt(startedAt);
   const before = await downloadSnapshot();
   const action = await evaluateOnPage(page, SPOTIFY_REQUEST_DOWNLOAD_EXPRESSION);
 
@@ -271,14 +283,23 @@ async function doImportSpotifyFromBrowser(providerId, model, { waitMs = DOWNLOAD
     });
   }
 
+  return analyzeDownload(page, found, providerId, model);
+}
+
+// The file is removed only once it was analyzed, so a provider failure can be retried.
+async function analyzeDownload(page, found, providerId, model) {
   const analysis = await analyzeImportedData(
     'spotify',
     JSON.stringify(found.records),
     providerId,
     model,
-  ).finally(() => deleteDownload(found.file.name).catch((err) => {
-    console.error(`⚠️ Spotify browser import cleanup failed: ${err?.message || String(err)}`);
-  }));
+  );
+  if (!analysis.error) {
+    await deleteDownload(found.file.name).catch((err) => {
+      console.error(`⚠️ Spotify browser import cleanup failed: ${err?.message || String(err)}`);
+    });
+    await saveRequestedAt(null);
+  }
   return resultForPage(page, {
     status: analysis.error ? 'error' : 'complete',
     ...analysis,

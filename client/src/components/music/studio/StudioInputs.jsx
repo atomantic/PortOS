@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { barIndex, barTime } from './scoreLanes';
 import { importSample, sampleAudio } from './sampleBank';
 import { isSynthLibraryFilename } from '../../../../../server/lib/songSynth/songSynthSample.js';
@@ -10,6 +10,9 @@ import { Parameters } from './SynthControls';
 import useMounted from '../../../hooks/useMounted';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import LimitedTextarea from '../../ui/LimitedTextarea';
+import Modal from '../../ui/Modal';
+import MicTakeControls from '../MicTakeControls';
+import useMicTake from '../useMicTake.js';
 import toast from '../../ui/Toast';
 
 export function ImportSample({ onReady }) {
@@ -138,57 +141,35 @@ function sampleName(sample) {
   return sample.origin + ' ' + sample.id.slice(0, 10);
 }
 
+// The take is recorded in a dialog: nothing behind it can then close the panel that holds it.
+function SamplerRecorder({ onSaved, onClose }) {
+  const mic = useMicTake({
+    // Leave a little room for container padding in a two-minute sample.
+    maxMs: 119000,
+    save: async ({ blob }) => {
+      onSaved(await importSample(blob));
+      onClose();
+    },
+  });
+  const [refused, setRefused] = useState(0);
+  useEffect(() => { mic.start(); }, []);
+  const close = () => (mic.unsaved ? setRefused((times) => times + 1) : onClose());
+  return <Modal open onClose={close} size="sm" ariaLabel="Record a sample" panelClassName="space-y-2 rounded-lg border border-port-border bg-port-card p-4 text-sm text-gray-300">
+    <h2 className="text-base font-semibold text-white">Record a sample</h2>
+    <MicTakeControls mic={mic} onDiscard={() => { mic.discard(); onClose(); }} />
+    {/* The key makes each try announce it again. */}
+    {refused > 0 && mic.hold && <p key={refused} role="alert" className="text-xs text-port-warning">{mic.hold}</p>}
+    {!mic.unsaved && <button type="button" className={GHOST_BTN} onClick={onClose}>Close</button>}
+  </Modal>;
+}
+
 export function Sampler({ sample, update, bpm, vocoder }) {
-  const recorder = useRef(null);
-  const mounted = useMounted();
-  const [recording, setRecording] = useState(false);
+  const [recorderOpen, setRecorderOpen] = useState(false);
+  const closeRecorder = useCallback(() => setRecorderOpen(false), []);
   const [pickingLibrary, setPickingLibrary] = useState(false);
   const pickRef = useSwapFocus(pickingLibrary);
   const voiceRef = useSwapFocus(sample?.origin);
-  useEffect(() => {
-    if (!recording) return undefined;
-    // Leave a little room for container padding in a two-minute sample.
-    const timeout = setTimeout(() => {
-      if (recorder.current?.state === 'recording') recorder.current.stop();
-    }, 119000);
-    return () => clearTimeout(timeout);
-  }, [recording]);
   const set = (descriptor) => update({ table: undefined, sample: { root: 60, start: 0, end: 1, stretch: 1, grain: 0, ...descriptor } });
-  useEffect(() => () => { recorder.current?.stream.getTracks().forEach((t) => t.stop()); }, []);
-  const capture = async () => {
-    if (recorder.current) {
-      if (recorder.current.state !== 'inactive') recorder.current.stop();
-      return;
-    }
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!mounted.current || recorder.current) { stream.getTracks().forEach((t) => t.stop()); return; }
-      const media = new MediaRecorder(stream);
-      const parts = [];
-      media.ondataavailable = (event) => { parts.push(event.data); };
-      media.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        recorder.current = null;
-        if (!mounted.current) return;
-        setRecording(false);
-        try {
-          const id = await importSample(new Blob(parts, { type: media.mimeType }));
-          if (mounted.current) set({ id, origin: 'recording' });
-        } catch (err) { toast.error(err.message); }
-      };
-      media.onerror = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        if (mounted.current) toast.error('Microphone recording failed.');
-      };
-      media.start();
-      recorder.current = media;
-      setRecording(true);
-    } catch (err) {
-      stream?.getTracks().forEach((t) => t.stop());
-      toast.error(err.message);
-    }
-  };
   return <details className="space-y-2">
     <summary className="cursor-pointer break-all py-2">Sampler · {sampleName(sample)}</summary>
     <button ref={pickRef} type="button" className={GHOST_BTN} aria-expanded={pickingLibrary} onClick={() => setPickingLibrary((value) => !value)}>
@@ -204,7 +185,8 @@ export function Sampler({ sample, update, bpm, vocoder }) {
       </button>}
     <p>Imports and recordings stay in this browser. Use up to two minutes of audio. Rendered takes include the sound.</p>
     <ImportSample onReady={(id) => set({ id, origin: 'import' })} />
-    {navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder && <button type="button" className={GHOST_BTN} onClick={capture}>{recording ? 'Stop recording' : 'Record microphone'}</button>}
+    {navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder && <button type="button" className={GHOST_BTN} onClick={() => setRecorderOpen(true)}>Record microphone</button>}
+    {recorderOpen && <SamplerRecorder onSaved={(id) => set({ id, origin: 'recording' })} onClose={closeRecorder} />}
     {sample && <>
       {sample.origin === 'library' && vocoder}
       <p>Start and end are fractions of the clip. Root is MIDI pitch. Grain sets the window in seconds. Stretch changes duration.</p>

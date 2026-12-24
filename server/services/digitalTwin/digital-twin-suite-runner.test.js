@@ -310,6 +310,8 @@ describe('a test whose scorer gave no verdict', () => {
     ['an empty reply', { text: '' }, /no readable verdict/],
     ['an echo of the prompt and its example verdict', { text: 'SCORER {"result": "passed"}' }, /no readable verdict/],
     ['a failed call', { error: 'Provider timeout' }, /scorer call failed: Provider timeout/],
+    ['a verdict named only inside the reasoning', { text: '{"result":"unknown","reasoning":"expected result: passed"}' }, /no readable verdict/],
+    ['a longer word that starts like a verdict', { text: 'result: partial-ish' }, /no readable verdict/],
   ];
 
   describe.each(SUITES)('%s suite', (_kind, run, historyKey, filename, content) => {

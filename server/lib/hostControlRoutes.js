@@ -324,7 +324,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/agents/:id/stats',
   'GET /api/apps/:id/agents',
   'GET /api/cos/jobs',
-  'GET /api/cos/jobs/:id',
   'GET /api/cos/actionable-insights',
   'GET /api/cos/recent-tasks',
   'GET /api/cos/activity/today',
@@ -337,10 +336,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/schedule/branch-reconcile',
   'GET /api/cos/automation-optimizer/inventory',
   'GET /api/cos/activity/while-away',
-  // Job and scheduled-task prompts, with the user's own edits (#26188).
-  'GET /api/prompts/skills/jobs',
-  'GET /api/prompts/skills/jobs/:name',
-  'GET /api/prompts/skills/jobs/:name/preview',
+  // Scheduled-task prompts, with the user's own edits (#26188).
   'GET /api/cos/schedule/task/:taskType/prompt',
   // Runs host process, forge and runtime probes (#19495).
   'GET /api/commands/processes',

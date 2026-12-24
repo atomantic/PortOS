@@ -12,7 +12,6 @@ import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { getNetworkExposure } from '../services/apiSystem.js';
 import { getBrainParityReports } from '../services/apiBrain.js';
 import UnattendedRenderRouting from '../components/instances/UnattendedRenderRouting';
-import BrainParitySchedule from '../components/instances/BrainParitySchedule';
 import TailnetHelpBanner from '../components/instances/TailnetHelpBanner';
 import TailcatForwardsPanel from '../components/instances/TailcatForwardsPanel';
 import TailcatServePanel from '../components/instances/TailcatServePanel';
@@ -307,7 +306,6 @@ function InstancesContent() {
                   )}
                   <SelfCard self={self} onUpdate={fetchData} syncStatus={syncStatus} tailnetInfo={tailnetInfo}
                     editing={editingSelf} setEditing={setEditingSelf} name={selfName} setName={setSelfName} />
-                  <BrainParitySchedule />
                 </div>
               )}
               {settingsTab === 'network' && <TailnetHelpBanner tailnetInfo={tailnetInfo} networkExposure={networkExposure} />}

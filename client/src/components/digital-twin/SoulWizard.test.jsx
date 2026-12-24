@@ -1,9 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../ui/Toast');
+vi.mock('../../services/apiDigitalTwin.js', () => ({ createDigitalTwinDocument: vi.fn(async () => ({})) }));
 
 import SoulWizard from './SoulWizard';
+import { createDigitalTwinDocument } from '../../services/apiDigitalTwin.js';
 
 const stepDots = () => screen.getAllByRole('button', { name: /^Go to step \d+: / });
 
@@ -57,5 +59,21 @@ describe('SoulWizard step focus', () => {
     expect(labels()[2]).toMatch(/\(completed\)$/);
     expect(labels()[1]).not.toMatch(/completed/);
     expect(labels()[0]).not.toMatch(/completed/);
+  });
+});
+
+describe('SoulWizard document', () => {
+  it('writes the identity lines in the form the avatar bio reads, leaving out blank ones', async () => {
+    const onComplete = vi.fn();
+    render(<SoulWizard onComplete={onComplete} onCancel={vi.fn()} />);
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'Ada Lumen' } });
+    fireEvent.click(stepDots().at(-1));
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'No spam' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Soul' }));
+
+    await waitFor(() => expect(onComplete).toHaveBeenCalled());
+    const { content } = createDigitalTwinDocument.mock.calls[0][0];
+    expect(content).toContain('**Name:** Ada Lumen\n');
+    expect(content).not.toContain('**Role');
   });
 });

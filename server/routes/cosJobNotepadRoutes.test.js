@@ -12,8 +12,7 @@ vi.mock('../services/cos/cosTaskStore.js', () => ({ addTask: vi.fn(), reviveBloc
 vi.mock('../services/cos/cos.js', () => ({ forceSpawnTask: vi.fn() }));
 vi.mock('../services/autonomousJobs.js', async () => {
   const crud = await import('../services/autonomousJobs/crud.js');
-  const { getJobPromptOverride } = await import('../services/autonomousJobs/skillTemplates.js');
-  return { ...crud, getJobPromptOverride, getJob: async (id) => (id === 'job-1' ? { id } : crud.getJob(id)) };
+  return { ...crud, getJob: async (id) => (id === 'job-1' ? { id } : crud.getJob(id)) };
 });
 vi.mock('../services/autonomousJobs/incidents.js', () => ({ listJobIncidents: async () => [] }));
 vi.mock('../services/userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
@@ -85,7 +84,8 @@ describe('job deletion routes', () => {
     await recordJobExecution('job-system-health-check');
     const pad = await request(app).put(`${url}/notepad/cursor`).send({ value: 'Keep this cursor' });
     expect(pad.status).toBe(200);
-    const before = (await request(app).get(url)).body;
+    const storedJob = async () => (await request(app).get('/api/cos/jobs')).body.jobs.find(job => job.id === 'job-system-health-check');
+    const before = await storedJob();
     expect(before).toMatchObject({ enabled: false, interval: 'weekly', scheduledTime: '09:20', runCount: 1, lastRun: expect.any(String) });
 
     const deletion = await request(app).delete(url);
@@ -93,7 +93,7 @@ describe('job deletion routes', () => {
     expect(deletion.status).toBe(400);
     expect(deletion.body.code).toBe('BUILTIN_JOB_NOT_DELETABLE');
     expect(before.builtIn).toBe(true);
-    expect((await request(app).get(url)).body).toEqual(before);
+    expect(await storedJob()).toEqual(before);
     expect((await request(app).get(`${url}/notepad`)).body).toEqual(pad.body);
   });
 

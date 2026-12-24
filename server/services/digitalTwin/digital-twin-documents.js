@@ -122,6 +122,8 @@ async function createDocumentLeased(data, operatorAuthored) {
     createdAt: supersedingTimestamp(deletedAt)
   };
 
+  // A row already under this name has no file (checked above), so it is replaced, not doubled.
+  meta.documents = documentRecords(meta).filter(d => d?.filename !== data.filename);
   meta.documents.push(docMeta);
   meta.documents.sort((a, b) => a.priority - b.priority);
   meta.deletedDocuments = clearTombstone(meta.deletedDocuments, data.filename, 'filename');

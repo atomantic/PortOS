@@ -97,6 +97,23 @@ const enqueueFailOnce = (error = 'render failed') => {
 const succeedLocalQueue = () => enqueueJob.mockImplementation(enqueueSucceedOnce);
 const failLocalQueueOnce = (error = 'render failed') => enqueueJob.mockImplementationOnce(() => enqueueFailOnce(error));
 
+// Runs `fn`, lets Node report any rejection it left unhandled, and returns those
+// reasons. The listener is removed in `finally` so it cannot hide other failures.
+const collectUnhandledRejections = async (fn) => {
+  const seen = [];
+  const onUnhandled = (reason) => { seen.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    await fn();
+    for (let turn = 0; turn < 5; turn++) {
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+    }
+    return seen;
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   queueJobSeq = 0;
@@ -419,6 +436,53 @@ describe('generateContinuousVideoEpisode', () => {
     expect(stitchVideos).not.toHaveBeenCalled();
     expect(writes.join('')).toContain('"type":"canceled"');
     expect(listActiveRenders().filter((r) => r.kind === 'continuous-video')).toHaveLength(0);
+  });
+
+  it('cancels while a hosted clip is still preparing without an unhandled rejection', async () => {
+    let finishGenerate;
+    falGenerate.mockImplementationOnce(({ jobId }) => new Promise((resolve) => {
+      finishGenerate = () => resolve({ jobId });
+    }));
+    const jobId = 'cancel-pending-fal-ep';
+    const promise = generateContinuousVideoEpisode({
+      scenes, bible, framings: [null, 'medium shot'], backend: 'fal', jobId,
+    });
+    await vi.waitFor(() => expect(finishGenerate).toBeDefined());
+
+    const unhandled = await collectUnhandledRejections(async () => {
+      expect(await cancelContinuousVideoEpisode(jobId)).toEqual({ ok: true, jobId, status: 'canceling' });
+      finishGenerate();
+      const result = await promise;
+      expect(result).toMatchObject({ ok: false, canceled: true, jobId, stage: 'canceled' });
+    });
+    expect(unhandled).toEqual([]);
+    expect(stitchVideos).not.toHaveBeenCalled();
+  });
+
+  it('ends the episode with the clip error and stitches nothing when a hosted clip fails after it starts', async () => {
+    let finishGenerate;
+    falGenerate.mockImplementationOnce(({ jobId }) => new Promise((resolve) => {
+      // Emit the backend's terminal failure while generateVideo is still pending.
+      queueMicrotask(() => videoGenEvents.emit('failed', { generationId: jobId, error: 'hosted render exploded' }));
+      finishGenerate = () => resolve({ jobId });
+    }));
+    const jobId = 'fail-after-start-fal-ep';
+    const promise = generateContinuousVideoEpisode({
+      scenes, bible, framings: [null, 'medium shot'], backend: 'fal', jobId,
+    });
+
+    const unhandled = await collectUnhandledRejections(async () => {
+      await vi.waitFor(() => expect(finishGenerate).toBeDefined());
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      finishGenerate();
+      const result = await promise;
+      expect(result).toMatchObject({
+        ok: false, stage: 'generation', error: 'hosted render exploded', failedClipIndex: 0,
+      });
+    });
+    expect(unhandled).toEqual([]);
+    expect(stitchVideos).not.toHaveBeenCalled();
+    expect(falGenerate).toHaveBeenCalledTimes(1);
   });
 
   it('returns NOT_FOUND when canceling an unknown episode id', async () => {

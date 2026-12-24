@@ -13,8 +13,6 @@ import { DAY, PATHS, rmGuarded } from '../../lib/fileUtils.js'
 import { checkAndPrompt as autobiographyCheckAndPrompt } from '../autobiography.js'
 import { getActiveAgentIds } from '../agent/agentState.js'
 import { buildProtectedSentinelAgentIds, sweepStaleDoneSentinels, checkoutDirsOf } from '../agent/agentSentinelSweep.js'
-import { runSelfDiagnostics } from './selfDiagnostics.js'
-import { runBrainParitySweep } from './brainParitySweep.js'
 import { loadLateBoundService } from '../../lib/lateBoundServices.js'
 
 // Loaded lazily to keep the built-in handler registry free of an import cycle:
@@ -221,14 +219,6 @@ async function retireMergedBranches(app, getLiveProtectedIds) {
 const SCRIPT_HANDLERS = {
   'autobiography-prompt': autobiographyCheckAndPrompt,
   'agent-data-cleanup': agentDataCleanup,
-  // Daily self-diagnostics (#2464): reads task-learning per-category metrics and
-  // files a single `monitoring`-labeled GitHub summary of failing self-healing
-  // categories. Deterministic — no LLM calls (cold-bootstrap-safe).
-  'self-diagnostics': runSelfDiagnostics,
-  // Federation brain-parity sweep (#4519): audits every federating peer for
-  // record-level divergence the cursor-based sync cycle cannot see. Default
-  // job ships disabled — deterministic, no LLM calls.
-  'brain-parity-sweep': runBrainParitySweep,
   'eidoverse-projection': eidoverseProjection,
   'github-notifications': githubNotificationsCheck
 }

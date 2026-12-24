@@ -30,10 +30,6 @@ const HOOK_MODULES = {
     load: () => import('./prReviewerPipeline.js'),
     input: false,
   },
-  // buildTaskInput only: skips on an empty ledger; registering exempts the commit criterion.
-  'user-action-review': {
-    load: () => import('./userActionReviewHooks.js')
-  },
   // buildTaskInput only: deterministic triage, always skips (it files separate tasks).
   'error-log-triage': {
     load: () => import('./errorLogTriageHooks.js')

@@ -249,7 +249,6 @@ describe('mockPathsDataRoot', () => {
       expect(proxy.PATHS.data).toBe(TMP);
       expect(proxy.PATHS.cos).toBe(join(TMP, 'cos'));
       expect(proxy.PATHS.cosAgents).toBe(join(TMP, 'cos', 'agents'));
-      expect(proxy.PATHS.promptSkillsJobs).toBe(join(TMP, 'prompts', 'skills', 'jobs'));
       expect(proxy.PATHS.brainSongbook).toBe(join(TMP, 'brain', 'songbook'));
       expect(proxy.PATHS.digitalTwin).toBe(join(TMP, 'digital-twin'));
 

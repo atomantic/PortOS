@@ -296,7 +296,7 @@ export function isFileIssuesMode(taskType, metadata) {
  * audits, so there is no default to consult and opting in is the only way a
  * custom agent task can carry the posture. Deliberately separate from
  * `isFileIssuesMode`, which stays gated on the catalog so a non-audit built-in
- * (`claim-issue`, `user-action-review`) cannot acquire the audit posture from a
+ * (`claim-issue`) cannot acquire the audit posture from a
  * `fileIssues` key it uses to mean something else.
  *
  * @param {Record<string, unknown>} [metadata] - Task metadata object

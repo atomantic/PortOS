@@ -6,16 +6,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPromptsService } from '../lib/aiToolkit/prompts.js';
 
-// The job-skill routes reach into autonomousJobs (PM2 + fs); this suite only
-// covers the stage/system-stage contract, so stub the module out entirely.
-vi.mock('../services/autonomousJobs.js', () => ({
-  listJobSkillTemplates: vi.fn(async () => []),
-  loadJobSkillTemplate: vi.fn(async () => null),
-  saveJobSkillTemplate: vi.fn(async () => {}),
-  getJobEffectivePrompt: vi.fn(async () => ''),
-  getJob: vi.fn(async () => null),
-  LEGACY_JOB_SKILL_OVERRIDES: {},
-}));
 
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { createPortOSPromptsRoutes } from './prompts.js';

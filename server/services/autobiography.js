@@ -31,11 +31,10 @@ import {
   queueAutobiographyStoriesWrite
 } from './autobiographyFileQueues.js';
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from './notifications.js';
-import { isApiProvider } from '../lib/provider/providerTypes.js';
-import { startAIOp } from './aiStatusEvents.js';
-import { callProviderAISimple, parseLLMJSON } from './aiProvider.js';
+import { parseLLMJSON } from './aiProvider.js';
+import { runPrivatePrompt } from './privatePrompt.js';
 import { assertChainFitsWindow } from './digitalTwin/autobiographyChainBudget.js';
-import { resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
+import { resolveProviderAndModel } from './promptRunner.js';
 import { assertTextFitsWindow } from './promptRunner/windowCheck.js';
 import { CUSTOM_PROMPT_ID } from '../lib/autobiographyValidation.js';
 export { CUSTOM_PROMPT_ID } from '../lib/autobiographyValidation.js';
@@ -641,37 +640,6 @@ export function depthGuidanceForChain(depth) {
 }
 
 /**
- * Send one story prompt to the chosen provider, of any type, and to no other. The prompt holds the
- * user's own stories, so the run record keeps neither it nor the answer. An API provider takes the
- * bounded request, the only one that accepts `temperature`. Without an `effort` the provider's saved
- * one applies.
- *
- * @returns {Promise<{ text: string } | { error: string }>} an error names the provider that failed
- */
-async function runStoryPrompt({ provider, model, effort, prompt, source, temperature, op, opLabel }) {
-  const providerName = provider.name || provider.id;
-  const failed = (message) => ({ error: `${providerName} failed: ${message}` });
-
-  if (isApiProvider(provider)) {
-    const { text, error } = await callProviderAISimple(provider, model, prompt, {
-      source, persistContent: false, temperature, max_tokens: STORY_ANSWER_MAX_TOKENS, effort, op, opLabel,
-    });
-    return error ? failed(error) : { text };
-  }
-
-  const status = startAIOp({ op, label: opLabel, providerId: provider.id, providerName, model });
-  return runPromptThroughProvider({
-    provider, model, effort, prompt, source, persistContent: false, allowFallback: false, allowModelCorrection: true,
-  }).then(({ text }) => {
-    status.complete(`${opLabel.replace(/…$/, '')} done`);
-    return { text };
-  }, (err) => {
-    status.error(err.message);
-    return failed(err.message);
-  });
-}
-
-/**
  * Generate LLM-powered follow-up questions for a story.
  * Returns 2-3 deeper questions based on the story content. Questions become
  * progressively more reflective as the chain deepens (see depthGuidanceForChain).
@@ -724,8 +692,9 @@ Rules:
 Return a JSON array of exactly 3 strings, nothing else. Example:
 ["Question 1?", "Question 2?", "Question 3?"]`;
 
-  const result = await runStoryPrompt({
+  const result = await runPrivatePrompt({
     provider, model, effort, prompt,
+    maxTokens: STORY_ANSWER_MAX_TOKENS,
     source: 'autobiography-follow-ups',
     temperature: 0.7,
     op: 'autobiography-follow-ups',
@@ -828,8 +797,9 @@ Rules:
 - Smooth transitions so the deeper follow-up reflections feel like a natural progression
 - Return only the narrative prose, no preamble, headings, or commentary`;
 
-  const result = await runStoryPrompt({
+  const result = await runPrivatePrompt({
     provider, model, effort, prompt,
+    maxTokens: STORY_ANSWER_MAX_TOKENS,
     // A creative source (lib/creativeLatitude.js): first-person memoir prose
     // that can name real works, people, and places — exactly what a model
     // hedges around without the IP-latitude clause.
@@ -969,8 +939,9 @@ export async function evaluateStory(storyId, { providerId, model: modelId, effor
     provider, model, buildStoryCraftEvaluationPrompt({ question: story.promptText, story: story.content }), 'Story scoring prompt'
   );
 
-  const result = await runStoryPrompt({
+  const result = await runPrivatePrompt({
     provider, model, effort, prompt,
+    maxTokens: STORY_ANSWER_MAX_TOKENS,
     source: 'autobiography-evaluate',
     // Low temperature: a rubric score the user will act on should be the same
     // answer twice, not a different reading each time they press the button.
