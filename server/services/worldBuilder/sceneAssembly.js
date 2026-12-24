@@ -310,7 +310,7 @@ const notHeld = (code, noun, { issues: [{ path: [at, ...field], message }] }, be
 });
 
 /**
- * Save the scene's beats (#25622; the Animator writes them) when they parse and play: every actor and
+ * Save the scene's beats (#25622; the Animator writes them, the person edits them) when they parse and play: every actor and
  * prop placed and rigged with the actions its beats need, anchors present,
  * no beat starting before the same actor's last one ends. The film's timeline
  * grows to hold them (one second after the last beat ends), never shrinks; with a soundtrack
@@ -437,16 +437,23 @@ export const applyWorldDirection = (projectId, direction, { expectedRevision, si
   return { saved: true, changed: false, findings, revision: await writeWorldData(owner, next) };
 });
 
-/**
- * The person's edit of the direction on the Direct tab (`applyWorldDirection`), saved onto the world.json
- * `expectedRevision` they read: a newer file refuses it. Returns `{ saved, findings, scene }`.
- */
-export async function saveWorldDirection(projectId, direction, { expectedRevision } = {}) {
-  const result = await applyWorldDirection(projectId, direction, { expectedRevision });
-  if (result.changed) {
+/** The answer to a person's own edit of the scene: `{ saved, findings, scene }`, or a refusal when they made it on an older one. */
+async function answerEdit(projectId, { saved, changed, findings }) {
+  if (changed) {
     throw new ServerError('The scene changed since it was opened. Look at it again and redo the change.', { status: 409, code: 'WORLD_SCENE_CHANGED' });
   }
-  return { saved: result.saved, findings: result.findings, scene: await getWorldScene(projectId) };
+  return { saved, findings, scene: await getWorldScene(projectId) };
+}
+
+/** The person's edit of the direction (`applyWorldDirection`), saved onto the world.json `expectedRevision` they read. */
+export const editWorldDirection = async (projectId, direction, { expectedRevision } = {}) =>
+  answerEdit(projectId, await applyWorldDirection(projectId, direction, { expectedRevision }));
+
+/** The person's edit of what happens (`saveWorldBeats`), saved onto the world.json `expectedRevision` they read. */
+export async function editWorldBeats(projectId, beats, { expectedRevision } = {}) {
+  // An unedited starter from an earlier PortOS may not play every beat yet.
+  await readySceneStarter(projectId);
+  return answerEdit(projectId, await saveWorldBeats(projectId, beats, { expectedRevision }));
 }
 
 /** Set whether the scene is outdoors (world.json's `room.outdoors`); answers the scene. */
@@ -509,7 +516,7 @@ async function sceneOf(project, owner) {
     anchors: data.anchors,
     beats: data.beats ? planBeats(data).beats : [],
     direction: data.direction ?? null,
-    // The world.json this answer read, for an edit to be saved onto (saveWorldDirection).
+    // The world.json this answer read, for an edit to be saved onto.
     revision,
     findings: checkSceneLayout(data),
     shots: sceneShots(data, await sceneSeconds(project)).map(({ label, framing, subject, start, end }) => ({ label, framing, subject, start, end })),

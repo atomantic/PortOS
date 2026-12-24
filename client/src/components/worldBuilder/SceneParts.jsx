@@ -1,10 +1,12 @@
 import { Link } from '../../lib/router/index.js';
-import { Square } from '../icons';
+import { Save, Square } from '../icons';
+import DraftNumber from '../ui/DraftNumber.jsx';
 import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { SCENE_RUN_KINDS, isRunActive, runRoleProblem, sceneRunBlocker, worldProjectPath } from '../../lib/worldBuilder.js';
 import { cancelWorldRun, startWorldRun } from '../../services/apiWorldBuilder.js';
+import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import RoleProblem from './RoleProblem';
 import { sampleText } from './reviewSample.js';
 
@@ -27,6 +29,49 @@ export function SceneSection({ id, title, children }) {
       <h2 id={id} className="text-sm font-semibold text-port-text">{title}</h2>
       {children}
     </section>
+  );
+}
+
+export function NumberField({ label, value, onCommit, min, max, step = 0.1, integer, blankable = true, placeholder }) {
+  return (
+    <DraftNumber value={value} min={min} max={max} integer={integer} blankable={blankable} onCommit={onCommit}>
+      {(field) => (
+        <FormField label={label} labelClassName={labelCls}>
+          <input type="number" step={step} placeholder={placeholder} className={inputCls} {...field} />
+        </FormField>
+      )}
+    </DraftNumber>
+  );
+}
+
+/** Save or undo an edit made by hand (`editing`, useSceneEdit), and what keeps it from being saved. `what` begins the sentence about a newer version: "The shots were". */
+export function SceneEditBar({ editing: { open, findings, conflict, save, keep, discard }, what, locked, dirty = open, tone = 'secondary', undo = 'Undo changes' }) {
+  return (
+    <>
+      {findings.length > 0 && (
+        <div role="status">
+          <p className="text-sm text-port-error">Not saved yet. Fix this first:</p>
+          <ul className="space-y-0.5 text-sm" aria-label="Problems">
+            {findings.map((f) => <li key={`${f.code}-${f.target}`} className={f.severity === 'error' ? 'text-port-error' : 'text-port-warning'}>{f.message}</li>)}
+          </ul>
+        </div>
+      )}
+      {conflict && (
+        <div role="alert" className="space-y-2 rounded border border-port-warning p-2 text-sm">
+          <p className="text-port-warning">{what} changed somewhere else while you were editing. Your changes are not saved yet.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="port-btn port-btn-secondary text-xs" disabled={locked} onClick={keep}>Keep my changes</button>
+            <button type="button" className="port-btn port-btn-secondary text-xs" disabled={locked} onClick={discard}>Use the newer version</button>
+          </div>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={`port-btn port-btn-${tone}`} disabled={locked || !dirty || conflict} onClick={() => save()}>
+          <Save size={14} aria-hidden="true" /> Save
+        </button>
+        <button type="button" className="port-btn port-btn-secondary" disabled={locked || !open} onClick={discard}>{undo}</button>
+      </div>
+    </>
   );
 }
 
@@ -77,7 +122,7 @@ export function SceneAsk({ project, scene, kind, label, example, button, icon: I
   return (
     <div className="space-y-2">
       <FormField label={label} labelClassName="mb-1 block text-xs text-port-text-muted">
-        <LimitedTextarea autoSize value={brief} limit={BRIEF_LIMIT} rows={2} placeholder={example} onChange={(event) => setBrief(event.target.value)}
+        <LimitedTextarea autoSize value={brief} limit={BRIEF_LIMIT} rows={2} placeholder={`For example: ${example}`} onChange={(event) => setBrief(event.target.value)}
           className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
       </FormField>
       <div className="flex flex-wrap items-center gap-2">

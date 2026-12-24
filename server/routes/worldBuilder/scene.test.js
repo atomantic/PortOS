@@ -979,6 +979,28 @@ describe('World Builder scene', () => {
       expect(world.films[0].timeline.durationSec).toBe(Math.ceil(end + 1));
     });
 
+    it('saves the times and parts a person changed onto the scene they read, and clears what happens', async () => {
+      await saveWorldBeats('world-1', beats);
+      const before = await worldJson();
+      const { revision } = (await request(app).get(`${BASE}/scene`)).body;
+      const put = (body) => request(app).put(`${BASE}/scene/beats`).send(body);
+      // The lamp is picked up while they still walk to it.
+      const early = await put({ beats: beats.map((beat, i) => (i === 1 ? { ...beat, start: 0.2 } : beat)), revision });
+      expect(early.status).toBe(200);
+      expect(early.body).toMatchObject({ saved: false, findings: [{ code: 'BEAT_OVERLAP', target: 'beat 2' }], scene: { revision } });
+      expect((await put({ beats: [{ kind: 'dance', actor: 'reader', start: 0 }], revision })).status).toBe(400);
+      expect(await worldJson()).toEqual(before);
+
+      const later = [beats[0], { ...beats[1], start: 4, seconds: 2 }];
+      const saved = await put({ beats: later, revision });
+      expect(saved.body).toMatchObject({ saved: true, findings: [], scene: { beats: [{ index: 0 }, { index: 1, start: 4, end: 6 }] } });
+      expect(await worldJson()).toEqual({ ...before, beats: later });
+      const stale = await put({ beats: [], revision });
+      expect(stale.status).toBe(409);
+      expect(stale.body.code).toBe('WORLD_SCENE_CHANGED');
+      expect((await put({ beats: [], revision: saved.body.scene.revision })).body).toMatchObject({ saved: true, scene: { beats: [] } });
+    });
+
     it('describes each copy as copied: a republished model waiting for Update keeps its old actions', async () => {
       const actionsOf = async (slug) => (await worldJson()).assets.find((a) => a.slug === slug).actions;
       expect(await actionsOf('desk-lamp')).toEqual(['open']);

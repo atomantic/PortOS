@@ -1,0 +1,36 @@
+import { useState } from 'react';
+import useAsyncAction from '../../hooks/useAsyncAction';
+import { getWorldScene } from '../../services/apiWorldBuilder.js';
+
+// Two reads of world.json hold the same part when they print the same: the server writes its fields in one order.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * One part of the scene edited by hand. `stored(scene)` reads that part, `draft` holds the unsaved edits or null:
+ * the page's own fields and `from`, the stored part they started from. `send(draft, revision)` saves them onto the
+ * scene's revision and answers `{ saved, findings, scene }`.
+ */
+export function useSceneEdit({ project, scene, updateData, stored, draft, setDraft, send, errorMessage }) {
+  const [findings, setFindings] = useState([]);
+  // The scene moving on under the edits (another part of it changed) keeps them; the edited part itself changing asks.
+  const conflict = draft !== null && !same(draft.from, stored(scene));
+  const [save, saving] = useAsyncAction(async () => {
+    const result = await send(draft, scene.revision).catch(async (refusal) => {
+      if (refusal?.code !== 'WORLD_SCENE_CHANGED') throw refusal;
+      const now = await getWorldScene(project.id, { silent: true });
+      updateData(now, { reconcilePending: true });
+      return same(draft.from, stored(now)) ? send(draft, now.revision) : null;
+    });
+    if (!result) return;
+    setFindings(result.findings || []);
+    updateData(result.scene, { reconcilePending: true });
+    // Edits made since on a tab opened again meanwhile stay, now started from what was saved.
+    if (result.saved) setDraft((current) => (current === draft ? null : current && { ...current, from: stored(result.scene) }));
+  }, { errorMessage });
+  const change = (next) => { setDraft(next); setFindings([]); };
+  return {
+    open: draft !== null, findings, conflict, save, saving, change,
+    keep: () => setDraft((current) => ({ ...current, from: stored(scene) })),
+    discard: () => change(null),
+  };
+}

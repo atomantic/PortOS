@@ -19,7 +19,7 @@ vi.mock('../services/apiWorldBuilder.js', () => ({
   editWorldItem: vi.fn(), addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
   setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(), buildAllWorldConcepts: vi.fn(),
   saveWorldProposal: vi.fn(), getWorldScene: vi.fn(), createWorldScene: vi.fn(), refreshWorldSceneStarter: vi.fn(), addNewWorldSceneModels: vi.fn(), updateWorldSceneModel: vi.fn(), setWorldSceneOutdoors: vi.fn(),
-  saveWorldDirection: vi.fn(), setWorldConceptModel: vi.fn(),
+  saveWorldBeats: vi.fn(), saveWorldDirection: vi.fn(), setWorldConceptModel: vi.fn(),
 }));
 vi.mock('../services/apiProviders.js', async (original) => ({ ...await original(), getProviderCatalog: vi.fn() }));
 vi.mock('../services/apiBlenderModels.js', () => ({ listBlenderModelSummaries: vi.fn(async () => ({ models: [
@@ -327,6 +327,57 @@ describe('World Project workspace', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'song Night drive' }));
     expect(promoteFilm).toHaveBeenCalledWith('film-9', { trackId: 'track-1' }, { silent: true });
     expect(await screen.findByRole('link', { name: 'Open Reading room in Music Video' })).toHaveAttribute('href', '/music-video/mv-1');
+  });
+
+  it('changes the times of what happens or removes a part by hand, onto the scene the person read', async () => {
+    const walk = { index: 0, kind: 'walk_to', actor: 'fish', anchor: 'shore', start: 0.5, end: 4.5, speedMps: 0.6 };
+    const talk = { index: 2, kind: 'act', actor: 'fish', action: 'talk', repeat: 4, seconds: 1.7, start: 13.3, end: 15 };
+    const blink = { index: 1, kind: 'act', actor: 'fish', action: 'blink', start: 5, end: 6 };
+    const read = { filmId: 'film-9', dataValid: true, revision: 'rev-1', room: null, findings: [], renders: [], beats: [walk, blink, talk],
+      anchors: [{ id: 'shore', label: 'The shore', position: [0, 0, 0], facingDeg: 0, slug: null }],
+      assets: [{ slug: 'fish', catalogId: 'fish', name: 'Fish', type: 'character', actions: ['walk', 'talk', 'blink'] }] };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
+    api.getWorldScene.mockResolvedValue(read);
+    renderAt(`/world-builder/${ID}/scene`);
+    const open = () => userEvent.click(screen.getByRole('button', { name: 'Change times or remove parts' }));
+    await screen.findByRole('list', { name: 'What happens, in order' });
+    await open();
+    const parts = () => within(screen.getByRole('list', { name: 'Times to change' })).getAllByRole('listitem');
+    const set = async (part, field, value) => {
+      const input = within(parts()[part]).getByRole('spinbutton', { name: field });
+      await userEvent.clear(input);
+      await userEvent.type(input, value);
+    };
+    // Open and unchanged, there is nothing to save, and Animate can still start.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(parts()[0]).queryByRole('spinbutton', { name: 'Times' })).toBeNull();
+    // A walk that lasts twice as long goes half as fast; words sung on the beat start on it.
+    await set(0, 'Lasts (s)', '8');
+    await set(2, 'Starts at (s)', '13.75');
+    await set(2, 'Times', '6');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Fish: blink' }));
+    expect(screen.getByText(/Save or cancel your changes above first/)).toBeInTheDocument();
+
+    const { index: _walk, end: _walked, ...walked } = walk;
+    const { index: _talk, end: _talked, ...talked } = talk;
+    const sent = [{ ...walked, speedMps: 0.3 }, { ...talked, start: 13.75, repeat: 6, seconds: expect.closeTo(1.7, 6) }];
+    api.saveWorldBeats.mockResolvedValueOnce({ saved: false, findings: [{ severity: 'error', code: 'BEAT_TOO_FAST', target: 'beat 2', message: 'Beat 2 is too fast to see.' }], scene: read });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(api.saveWorldBeats).toHaveBeenCalledWith(ID, sent, 'rev-1', { silent: true });
+    expect(within(await screen.findByRole('list', { name: 'Problems' })).getByText('Beat 2 is too fast to see.')).toBeInTheDocument();
+    // The part it names counts as second now that one before it is gone.
+    expect(parts()[1]).toHaveTextContent(/^2\s*Fish: talk, 6 times/);
+
+    api.saveWorldBeats.mockResolvedValueOnce({ saved: true, findings: [], scene: { ...read, revision: 'rev-2', beats: [{ ...walk, end: 8.5 }, { ...talk, index: 1, start: 13.75, end: 15.45 }] } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('list', { name: 'What happens, in order' })).textContent).toContain('0.5–8.5 s');
+
+    // With every part gone, nothing happens in the scene.
+    await open();
+    for (const name of ['Remove Fish goes to The shore', 'Remove Fish: talk, 4 times']) await userEvent.click(screen.getByRole('button', { name }));
+    expect(screen.getByText('Nothing happens in the scene once you save this.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(within(screen.getByRole('list', { name: 'What happens, in order' })).getAllByRole('listitem')).toHaveLength(2);
   });
 
   it('arranges the scene as the person asks, shows its pictures and reports the run on the Activity tab', async () => {
