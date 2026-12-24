@@ -171,6 +171,8 @@ describe('GitHub account setup', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in with GitHub' }));
     await waitFor(() => expect(mock.startGitHubSignIn).toHaveBeenCalledWith('github.com', { silent: true }));
+    // The job's stream opens once the kickoff answers; the code it waits for never arrives here.
+    expect(await screen.findByText('Waiting for a code from GitHub')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sync Repos' })).toBeDisabled();
     expect(screen.getByRole('heading', { level: 1, name: 'GitHub' })).toBeInTheDocument();
     expect(screen.getByLabelText('GitHub views')).toBeInTheDocument();
@@ -489,6 +491,8 @@ describe('GitHub accounts tab', () => {
     expect(mock.createGitHubAccount).toHaveBeenCalledWith({ host: 'ghe.example.com', login: 'alice', label: '', trust: 'public', allowedProviders: null, allowAgents: false, trustInstanceUsers: true, trustInstanceBots: true, trustedBots: [] });
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in on ghe.example.com' }));
     await waitFor(() => expect(mock.startGitHubSignIn).toHaveBeenCalledWith('ghe.example.com', { silent: true }));
+    // The job's stream opens once the kickoff answers; the code it waits for never arrives here.
+    expect(await screen.findByText('Waiting for a code from GitHub')).toBeInTheDocument();
   });
 
   it('trusts instance bots by default and switches to an explicit bot list when turned off', async () => {
