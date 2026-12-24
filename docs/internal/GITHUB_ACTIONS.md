@@ -10,10 +10,10 @@ the impact job summary for selection and reasons.
 | Event | Coverage |
 | --- | --- |
 | PR into `main` (`pr` tier) | Light PR gate: combined `Lint & build`, server smoke boot with a sign-in check, guards, contracts, the tests the PR edits and those nearest to its sources, on one runner per suite, and `DB tests` only on direct DB-risk paths. Browser, native, containment and Node-minimum jobs are deferred to `schedule` and `release` (see [testing strategy](../TESTING_STRATEGY.md)). |
-| Push to `main` (`push` tier) | Full primary server (4 shards), happy-dom client (2 shards), combined `Lint & build`, direct-path `DB tests`, and merged server/client test-memo seeding. Browser and native/container jobs run on `schedule` and `release`. |
+| Push to `main` (`push` tier) | Every server test (4 shards) and client test, the real-Chromium ones included (2 shards), combined `Lint & build`, direct-path `DB tests`, and merged server/client test-memo seeding. Browser and native/container jobs run on `schedule` and `release`. |
 | PR into `main` with a root version bump (`full` tier) | Full primary, native, DB and browser coverage |
 | Push to `main` with a root version bump | Release workflow reuses a full gate for the same tree or runs full CI before publishing |
-| Schedule or manual dispatch (`full` tier) | Full CI including all server/client browser suites, DB + live restore, Windows, macOS, containment, SuperCollider, Node minimum and strict guard/temp-leak budgets (scheduled at 09:17 and 21:17 UTC) |
+| Schedule or manual dispatch (`full` tier) | Full CI including all server/client browser suites, DB + live restore, Windows, macOS, containment, SuperCollider, Node minimum and strict guard/temp-leak budgets (scheduled at 09:17 and 21:17 UTC; in the 30 days before December 24, 2026 GitHub started them 6 hours late in the median and up to 12) |
 
 ## Seeded checkout
 
@@ -57,7 +57,7 @@ configuration change needs only its own workspace's suite when the whole diff is
 inside `client/`, or inside `server/` but not `server/lib/`. DB adapter, schema,
 migration and restore paths also select the live restore probe against `portos_test`.
 
-The push to `main` runs every server test and every happy-dom client test.
+The push to `main` runs every server and client test.
 
 When tests fail, the job runs those files a second time (`scripts/lib/ownFailures.js`).
 A failure that does not come back is flaky and does not count. The job then passes
@@ -122,12 +122,13 @@ until one of those saves it.
 ### Full-suite sharding
 
 `FULL_SUITE_SHARDS` in `scripts/lib/ciPlanOutput.js` sets four server and six
-client jobs on `full` runs; ordinary PR and `push` runs exclude the 46 client
-real-Chromium suites (`PORTOS_CI_SKIP_CLIENT_BROWSER=1`) and cap client
-sharding at `PR_CLIENT_SHARDS` (two runners). `CI_SHARD=<index>/<count>`
-partitions test files in `scripts/run-ci-tests.js`, including pins for heavy
-suites and Chromium setup costs. The slices are disjoint and cover the selected
-suite. An empty slice passes. Server smoke boot runs on shard 1 in a disposable,
+client jobs on `full` runs. PR and `push` runs cap client sharding at
+`PR_CLIENT_SHARDS` (two runners). A PR that runs the whole client suite leaves
+out its 48 real-Chromium suites (`PORTOS_CI_SKIP_CLIENT_BROWSER=1`). `main`
+restores the test memo of the run before it, so a median of 3 of them run again.
+`CI_SHARD=<index>/<count>` partitions test files in `scripts/run-ci-tests.js`,
+including pins for heavy suites and Chromium setup costs. The slices are disjoint
+and cover the selected suite. An empty slice passes. Server smoke boot runs on shard 1 in a disposable,
 seeded install with background integrations disabled. It sets a password there and
 checks the answer to the owner, an agent key, another machine and a socket without a
 session. Route suites mount the gates on their own apps, so nothing else fails when

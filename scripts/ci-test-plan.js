@@ -24,7 +24,7 @@ import { nearestTests as selectNearestTests } from './lib/nearestTests.js';
 import { selectShellFiles } from './lib/shellcheck.js';
 import { changedReleaseVersion } from './release-version-change.js';
 
-/** What a run proves: `pr` the tests nearest to the diff, `push` every fast test, `full` every job (docs/TESTING_STRATEGY.md). */
+/** What a run proves: `pr` the tests nearest to the diff, `push` both complete suites, `full` every job (docs/TESTING_STRATEGY.md). */
 const CI_TIERS = ['pr', 'push', 'full'];
 
 const skippedRunner = () => ({ mode: 'skip', files: [] });
@@ -44,7 +44,7 @@ function databaseJob(changedFiles, trackedSet) {
   return { dbLiveRestore, db: dbLiveRestore || resolveDbTestFiles(changedFiles).some((path) => trackedSet.has(path)) };
 }
 
-/** Schedule, dispatch and release: every job, the native, container and real-browser ones included. */
+/** Schedule, dispatch and release: every job, the native, container and server browser ones included. */
 const completePlan = (reason, trackedSet) => ({
   ...everySuite(reason),
   native: true,
@@ -55,7 +55,7 @@ const completePlan = (reason, trackedSet) => ({
 });
 
 /**
- * A push to `main` runs every server and happy-dom client test. One that only refreshes generated data runs nothing:
+ * A push to `main` runs every server and client test. One that only refreshes generated data runs nothing:
  * the last green run is then its first parent (`predecessorGreenSha`, from scripts/ci-base-sha.js) and the two-tree
  * diff against that run lists nothing else. The diff follows no rename, so moving the snapshot lists its new path too.
  */
@@ -85,10 +85,11 @@ function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = 
     // The client imports server/lib too, so such a file belongs to neither.
     const workspace = relevant.length > 0 && !relevant.some(isSharedClientDependency)
       && ['client', 'server'].find((name) => relevant.every((path) => path.startsWith(`${name}/`)));
-    if (!workspace) return { ...everySuite(reason), ...database };
+    // `main` runs the real-Chromium client suites after the merge; here they would add minutes.
+    const suites = { ...everySuite(reason), ...database, skipClientBrowser: true };
+    if (!workspace) return suites;
     return {
-      ...everySuite(reason),
-      ...database,
+      ...suites,
       full: false,
       ...(workspace === 'client' ? { server: skippedRunner(), smoke: false } : { client: skippedRunner(), build: false }),
     };
@@ -96,8 +97,10 @@ function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = 
 
   const alwaysRun = getAlwaysRunTests([...trackedSet]);
   // Vitest exits non-zero for a selector it cannot find, and a structural guard check runs only inside its runner (#16996).
+  // A real-Chromium client suite takes up to a minute, so only its own edit runs it before the merge.
   const selectable = (paths, runner) => uniqueSorted(paths.map((path) => guardRunnerFor(path) ?? path))
-    .filter((path) => trackedSet.has(path) && runnerForTest(path) === runner && !isClientBrowserSuite(path) && !BROWSER_SUITES.includes(path));
+    .filter((path) => trackedSet.has(path) && runnerForTest(path) === runner
+      && !BROWSER_SUITES.includes(path) && (!isClientBrowserSuite(path) || changed.includes(path)));
   if (relevant.length === 0) {
     if (changed.length > 0 && changed.every(isGeneratedData)) return { reason: 'generated data-only change' };
     return {
@@ -157,6 +160,7 @@ export function buildCiTestPlan(changedFiles, options = {}) {
     releaseVersionChanged,
     server: skippedRunner(),
     client: skippedRunner(),
+    skipClientBrowser: false,
     browserFiles: [],
     windowsFiles: [],
     db: false,

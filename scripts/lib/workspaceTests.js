@@ -74,20 +74,13 @@ export function browserOwnerExcludes({ env = process.env } = {}) {
 }
 
 /**
- * Real-Chromium client suites (`src/**\/*.browser.test.{js,jsx}`) run on
- * scheduled, release and local runs. Ordinary PR and push runs set
- * `PORTOS_CI_SKIP_CLIENT_BROWSER=1` so the client matrix stays on fast
- * happy-dom shards (docs/TESTING_STRATEGY.md).
+ * A pull request that runs the complete client suite leaves the real-Chromium ones
+ * (`src/**\/*.browser.test.{js,jsx}`) to `main`, because they take minutes
+ * (`PORTOS_CI_SKIP_CLIENT_BROWSER=1`, docs/TESTING_STRATEGY.md).
  */
 export function clientBrowserExcludes({ env = process.env } = {}) {
   return env.PORTOS_CI_SKIP_CLIENT_BROWSER === '1'
     ? ['src/**/*.browser.test.{js,jsx}'] : [];
-}
-
-/** Explicit client selectors must respect the same browser exclusion as workspace discovery. */
-export function clientTestSelectors(files, env = process.env) {
-  if (env.PORTOS_CI_SKIP_CLIENT_BROWSER !== '1') return files;
-  return files.filter((path) => !/\.browser\.test\.[cm]?[jt]sx?$/i.test(path));
 }
 
 /** Native contracts are collected only on the hosts where their launcher runs. */

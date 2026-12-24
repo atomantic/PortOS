@@ -18,7 +18,7 @@ import { readMemoReads } from './lib/testMemo/readCoverage.js';
 import { loadFactsCache, saveFactsCache } from './lib/testMemo/factsCache.js';
 import { hasMemoEntries, memoDirs, resolveMemoDir } from './lib/testMemoStore.js';
 import { SERVED_FILES_ENV, readServedFiles } from './lib/browserServedFiles.js';
-import { clientTestSelectors, listWorkspaceTests, serverTestSelectors, TEST_SCOPES, toRepoPath, workspaceOf } from './lib/workspaceTests.js';
+import { listWorkspaceTests, serverTestSelectors, TEST_SCOPES, toRepoPath, workspaceOf } from './lib/workspaceTests.js';
 import { CI_GUARD_BUDGET_MS, describeGuardDurations, guardDurations, overBudgetGuards, readGuardLoads } from './lib/guardBudget.js';
 import { getAlwaysRunTests, PROMPT_STAGE_GUARD } from './lib/ciPlanRules.js';
 import { statusOfOwnFailures } from './lib/ownFailures.js';
@@ -152,9 +152,7 @@ function parseLauncherInput(cliArgs, env) {
   // workspace discovery and Vitest.
   const profile = env.PORTOS_BROWSER_TEST_PROFILE;
   const profileFiles = profile !== undefined ? browserTestProfileFiles(profile, inputFiles) : inputFiles;
-  const repoFiles = scope === 'server' ? serverTestSelectors(profileFiles, env)
-    : scope === 'client' ? clientTestSelectors(profileFiles, env)
-      : profileFiles;
+  const repoFiles = scope === 'server' ? serverTestSelectors(profileFiles, env) : profileFiles;
   const selectedFiles = repoFiles.map((path) => toRunnerPath(workspace, path));
 
   if (!['full', 'files'].includes(mode)) {
