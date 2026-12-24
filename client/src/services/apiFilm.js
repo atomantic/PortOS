@@ -56,6 +56,10 @@ export const saveWritersRoomSoundtrack = (id, draftId, { tracks, voices, baseRev
     ...options,
   });
 
+// The file each Follow shots track of a saved version plays, built now if its shots changed → `{ tracks: [{ key, source, layout, filename | error }] }`.
+export const buildFilmFollowShots = (id, draftId, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack/follow-shots`, { method: 'POST', ...options });
+
 // Speak the saved draft's lines with its speaker voices and bind the stem as Dialogue → `{ soundtrack, filename, lineCount, overruns }`.
 export const renderFilmVoiceLines = (id, draftId, { contentHash, baseRevision }, options = {}) =>
   request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack/voice-lines`, {

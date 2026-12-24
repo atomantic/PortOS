@@ -12,7 +12,7 @@ vi.mock('../mortalLoomStore.js', () => ({ mlArrayIfEnabled: vi.fn(async () => nu
 const { cleanupTempDataRoots } = await import('../../lib/mockPathsDataRoot.js');
 const { atomicWrite, PATHS } = await import('../../lib/fileUtils.js');
 const { getGenomeSummary } = await import('../genome.js');
-const { applyDigitalTwinRemote } = await import('./digital-twin-sync.js');
+const { applyDigitalTwinRemote, getDigitalTwinSnapshot } = await import('./digital-twin-sync.js');
 const { deriveChronotype, getChronotype, updateChronotypeBehavioral } = await import('../identity/chronotype.js');
 const { deriveLongevity, getLongevity } = await import('../identity/longevity.js');
 const { CHRONOTYPE_FILE, LONGEVITY_FILE, GOALS_FILE, IDENTITY_FILE } = await import('../identity/store.js');
@@ -215,5 +215,29 @@ describe('derived Digital Twin peer sync', () => {
     await expect(applyDigitalTwinRemote(cleared)).resolves.toEqual({ applied: true, count: 2 });
     expect(await readJSON(tasteFile)).toEqual(cleared.tasteObserved);
     expect(await readJSON(chronoFile)).toEqual(cleared.chronotypeObserved);
+  });
+});
+
+describe('retired Digital Twin feedback key on sync', () => {
+  it('ignores an older peer feedback payload and never writes feedback.json', async () => {
+    const feedbackFile = join(PATHS.digitalTwin, 'feedback.json');
+    await expect(applyDigitalTwinRemote({
+      identity: { name: 'Example Twin', updatedAt: later },
+      feedback: {
+        version: '1.0.0',
+        entries: [{ id: 'fb-peer', contentType: 'test_response', validation: 'sounds_like_me', contentSnippet: 'peer text', createdAt: later }],
+        stats: { totalFeedback: 1, soundsLikeMe: 1, doesntSoundLikeMe: 0 },
+        documentWeightAdjustments: {},
+        lastCalculatedAt: later,
+      },
+    })).resolves.toMatchObject({ applied: true });
+    await expect(stat(feedbackFile)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect((await readJSON(IDENTITY_FILE)).name).toBe('Example Twin');
+  });
+
+  it('never sends feedback in the outbound snapshot', async () => {
+    await writeFile(join(PATHS.digitalTwin, 'feedback.json'), JSON.stringify({ version: '1.0.0', entries: [] }));
+    const { data } = await getDigitalTwinSnapshot();
+    expect(data).not.toHaveProperty('feedback');
   });
 });

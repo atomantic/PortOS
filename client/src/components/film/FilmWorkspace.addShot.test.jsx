@@ -83,3 +83,40 @@ describe('Film Add shot and Split reuse no removed shot id (#24981)', () => {
     expect(pruneShots).toHaveBeenCalledWith(['shot-1', 'shot-2']);
   });
 });
+
+describe('Film Merge shot', () => {
+  beforeEach(() => toastError.mockClear());
+
+  it('folds the next shot into the open one, its takes kept as alternates, as one undoable script edit', () => {
+    const { onReplaceBody } = mount('INT. LAB\n\n[[SHOT a 4s]]\n[[TAKE a.png]]\nOne.\n\n[[SHOT b 6s]]\n[[TAKE b.mp4]]\nTwo.');
+    expect(screen.getByRole('button', { name: 'Merge with previous' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Merge with next' }));
+    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT a 10s]]\n[[TAKE a.png]]\n[[TAKE b.mp4]]\nOne.\n\nTwo.', 'Merge with next shot');
+  });
+
+  it('extends the open shot back over the previous one', () => {
+    const { onReplaceBody } = mount(body, { shotId: 'b' });
+    expect(screen.getByRole('button', { name: 'Merge with next' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Merge with previous' }));
+    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT b 10s]]\n[[TAKE a.png]]\nOne.\n\nTwo.', 'Merge with previous shot');
+  });
+
+  it('is withheld while the script is disabled', () => {
+    mount(body, { disabled: true });
+    expect(screen.queryByRole('button', { name: 'Merge with next' })).toBeNull();
+  });
+});
+
+describe('Film Remove shot', () => {
+  it('deletes the open shot as one undoable script edit and opens the shot that took its place', () => {
+    const { onReplaceBody, onView } = mount(body);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove shot' }));
+    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT b 6s]]\nTwo.', 'Remove shot');
+    expect(onView).toHaveBeenCalledWith('b', expect.anything());
+  });
+
+  it('is disabled for the only shot', () => {
+    mount('INT. LAB\n\n[[SHOT a 4s]]\nOne.');
+    expect(screen.getByRole('button', { name: 'Remove shot' })).toBeDisabled();
+  });
+});

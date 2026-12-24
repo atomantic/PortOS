@@ -62,6 +62,14 @@ export const runSystemResourceReport = (options = {}) => request('/system-resour
   method: 'POST',
   ...options,
 });
+// The last low-space check. Reading it starts no scan; `scanSpaceRecovery` does.
+export const getSpaceRecovery = (options = {}) => request('/system-resources/recovery', options);
+export const scanSpaceRecovery = (options = {}) => request('/system-resources/recovery/scan', { method: 'POST', ...options });
+export const recoverSpace = (ids, options = {}) => request('/system-resources/recovery', {
+  method: 'POST',
+  body: JSON.stringify({ ids }),
+  ...options,
+});
 // Runs one Spotlight index query per code/data folder (macOS), so only on an explicit tap.
 export const checkSpotlightIndexing = (options = {}) => request('/system-resources/spotlight', {
   method: 'POST',

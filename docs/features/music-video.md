@@ -4,6 +4,21 @@ Music Video Studio (`/music-video`) takes a song from setup and analysis through
 art direction, storyboard, proofs, final render and release assets. Start with
 a library track or use **Autonomous** to turn a brief into a song and video.
 
+## Project header and steps
+
+An open project has one header: the project picker, the version, spend, and the
+next action. **Project actions** (the overflow menu) holds **Rename**, **Project
+settings**, **Request review**, **Export project bundle** and, while it is idle,
+**Autopilot**. A running or parked autopilot keeps its own header button.
+
+In the step list a finished step is one line, its check mark and name. Steps that
+are active, waiting or changed since approval also show their state and a fact.
+The docked preview plays the final render; **Final render** keeps its download,
+review export and previous-final controls. On **Publish**, build the kit from the
+header or the **Release assets** card, which also holds **Copy loudness**. On
+**Storyboard**, a video that has shots but no linked board shows a folded **No
+storyboard for this video** section, with link and create inside.
+
 ## Organize the project library
 
 The library sorts by **Sort**: **Last updated** (the default), **Name** or **Created**. The choice is kept in the page address as `?sort=`; Last updated is left out of it. Each project is one card: a fork collapses under its root with a version switcher, and the card shows the version edited last until you step to another one. Click the picture or the title to open the project (middle-click opens it in a new tab). **Review draft** or **Review video** appears when there is a draft or final to review. Rename, Fork and Add to thread are in the card's **More actions** menu.
@@ -76,6 +91,14 @@ install that started them. The lyric reviewer can revise a draft before the
 song is submitted. The **Orchestrator** option
 delegates checkpoints to the selected model and records its decisions and issues
 with the run, within configured revision and spend limits.
+
+**When a step is done.** Steps follow the work, not approvals. Look is done when
+the art direction is written and a visual guide is chosen, or every shot has its
+picture or clip. Shots is done when the footage and composition are ready and,
+once the shot sheet is in use, every shot is marked done. A current final render,
+or the **Complete** library status, finishes Song through Final render. Approvals
+gate unattended production runs and Autopilot only; the header asks for one while
+such a run is stopped on it.
 
 **Project settings > Spend** lists each paid lane's renders, estimated from list
 prices. Higgsfield, Google and Vivix bill every submit and cannot always cancel

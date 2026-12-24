@@ -727,6 +727,10 @@ async function replacePausedTask({ agentId, agent, task, taskType, overrides }) 
   // Validate against the app the replacement will actually run, including a
   // dialog switch, so a snapshot for the previous app is not attached as a grant.
   const overridesPatch = resumeOverrideMetadata(overrides, task?.metadata || agent?.metadata);
+  // `addTask` skips a blank top-level pin, so a cleared one must leave the seed too.
+  for (const key of ['provider', 'model', 'effort']) {
+    if (overridesPatch[key] === '') delete inheritedMetadata[key];
+  }
   inheritPausedCoordinatorContract(inheritedMetadata, agent?.metadata, {
     app: overridesPatch.app || app, taskType,
   });
@@ -753,8 +757,9 @@ async function replacePausedTask({ agentId, agent, task, taskType, overrides }) 
 
 /**
  * The dialog's edits as a task-metadata patch. Every field is "unchanged unless
- * supplied" — the dialog seeds its selects from the paused run, so a blank value
- * is absence rather than an intentional clear (AGENTS.md's absent-vs-empty rule).
+ * supplied": absent and `''` keep what the task has, and an explicit `null` clears
+ * a provider/model/effort pin so the next run uses the default. A cleared pin is
+ * stored as `''`, which every reader treats as unpinned.
  * `context` APPENDS to `existingContext`: the task's own note is what the
  * original run was given, and dropping it would resume with less information than
  * the run that paused. It never touches `metadata.prompt` — the dialog edits the
@@ -766,20 +771,19 @@ function resumeOverrideMetadata({ context, provider, model, effort, executionOpt
   if (context) {
     patch.context = [priorMetadata?.context, context].filter(Boolean).join('\n\n');
   }
-  if (provider) patch.provider = provider;
-  if (model) patch.model = model;
-  if (effort) patch.effort = effort;
+  for (const [key, value] of Object.entries({ provider, model, effort })) {
+    if (value || value === null) patch[key] = value ?? '';
+  }
   if (executionOptions !== undefined) patch.executionOptions = executionOptions;
   if (app) patch.app = app;
   if (screenshots?.length) patch.screenshots = screenshots;
-  // The one place blank does NOT mean unchanged: a provider SWITCH invalidates a
-  // model or effort pinned to the provider being left behind. `selectModelForTask`
+  // The one place blank does NOT mean unchanged: leaving a provider, for another one
+  // or for the default, invalidates a model or effort pinned to it. `selectModelForTask`
   // returns `metadata.model` verbatim as the user's choice, so carrying
   // `claude-opus-5` across to codex hands that CLI a model it does not have and the
-  // requeued run dies on its first spawn. Both dialogs clear their model select when
-  // the provider changes, so blank here is the user seeing "Default model" — clear the
-  // stale pin and let the new provider resolve its own.
-  if (provider && provider !== priorMetadata?.provider) {
+  // requeued run dies on its first spawn. Clear the stale pin and let the new provider
+  // resolve its own.
+  if (provider === null || (provider && provider !== priorMetadata?.provider)) {
     if (!model) patch.model = '';
     if (!effort) patch.effort = '';
     if (executionOptions === undefined) patch.executionOptions = {};

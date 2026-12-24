@@ -1,0 +1,109 @@
+/** Follow shots (#25765): the part of one full-length sound each Film shot keeps, and where those parts play once the plan has changed. */
+
+// Pure and shared by the editor and the server, so the panel, rehearsal and the cut read one layout.
+// A track with `followShots` plays a file built from these parts; its own file is only the source.
+
+import { filmDefaultTake } from '../filmScript.js';
+import { filmShotSourceWindow } from '../retime/shotSourceWindow.js';
+import { round3 } from '../../primitives/roundNumber.js';
+
+/** Most pieces one track keeps, counting those of removed shots. */
+export const FOLLOW_PIECES_MAX = 5000;
+
+// Two parts this close to continuous in the source are one part: saved times are rounded to the millisecond.
+const CONTIGUOUS_SEC = 0.0015;
+const MIN_PART_SEC = 0.001;
+
+/** Only a film-wide score or effects sound can follow its shots; an anchored cue already moves with one. */
+export const canFollowShots = (track) => (track.role === 'score' || track.role === 'effects') && !track.anchorShotId;
+
+const lengthOf = (shot) => shot.endSec - shot.startSec;
+
+// The take second a piece is measured from. A reversed shot plays towards its clip start, so a piece shorter than the shot ends before reaching it.
+const clipAnchor = ({ startSec, rate, reversed }, shotSec, pieceSec) => (reversed ? startSec + (shotSec - pieceSec) * rate : startSec);
+
+/**
+ * The piece of the source each shot of the current plan plays, for turning Follow shots on. `offsetSec` is where the source
+ * starts in the film, `sourceSec` how much of it plays (omit when unknown). A shot past either end of the source gets no piece.
+ */
+export function followShotsPieces(plan, finishing, { offsetSec = 0, sourceSec = Infinity } = {}) {
+  return plan.scenes.flatMap((shot) => {
+    const inSec = shot.startSec - offsetSec;
+    const endSec = Math.min(inSec + lengthOf(shot), sourceSec);
+    if (endSec - Math.max(0, inSec) < MIN_PART_SEC) return [];
+    const take = filmDefaultTake(shot)?.filename;
+    const durationSec = round3(endSec - inSec);
+    const clip = filmShotSourceWindow(shot, finishing?.shots?.[shot.sceneId]);
+    return [{
+      shotId: shot.sceneId, inSec: round3(inSec), durationSec,
+      clipStartSec: Math.max(0, round3(clipAnchor(clip, lengthOf(shot), durationSec))), ...(take ? { take } : {}),
+    }];
+  });
+}
+
+// The film moves inside the source with the picture: a clip that now starts later uses sound from later in its piece.
+function pieceShift(shot, clip, piece) {
+  if (piece.take !== filmDefaultTake(shot)?.filename) return 0;
+  const moved = clipAnchor(clip, lengthOf(shot), piece.durationSec) - piece.clipStartSec;
+  return (clip.reversed ? -moved : moved) / clip.rate;
+}
+
+function shotPart(shot, entry, piece) {
+  if (!piece) return null;
+  const from = piece.inSec + pieceShift(shot, filmShotSourceWindow(shot, entry), piece);
+  // Never past the piece's own ends, where the source holds a neighbouring shot's sound.
+  const inSec = Math.max(from, piece.inSec, 0);
+  const endSec = Math.min(from + lengthOf(shot), piece.inSec + piece.durationSec);
+  return endSec - inSec < MIN_PART_SEC ? null : { atSec: shot.startSec + (inSec - from), inSec, durationSec: endSec - inSec };
+}
+
+/**
+ * Lay the saved pieces out along `plan`: `{ durationSec, parts: [{ atSec, inSec, durationSec }], silentShotIds }`. The film is
+ * silent between parts. Shots that still follow each other as they did in the source share one part, so an untouched run has no join.
+ */
+export function followShotsLayout(plan, finishing, followShots) {
+  const pieces = new Map((followShots?.pieces ?? []).map((piece) => [piece.shotId, piece]));
+  const parts = [];
+  const silentShotIds = [];
+  for (const shot of plan.scenes) {
+    const part = shotPart(shot, finishing?.shots?.[shot.sceneId], pieces.get(shot.sceneId));
+    if (!part) {
+      silentShotIds.push(shot.sceneId);
+      continue;
+    }
+    const run = parts.at(-1);
+    const continues = run && Math.abs(run.atSec + run.durationSec - part.atSec) < CONTIGUOUS_SEC
+      && Math.abs(run.inSec + part.atSec - run.atSec - part.inSec) < CONTIGUOUS_SEC;
+    if (continues) run.durationSec = part.atSec + part.durationSec - run.atSec;
+    else parts.push(part);
+  }
+  return {
+    durationSec: round3(plan.scenes.at(-1)?.endSec ?? 0),
+    parts: parts.map((part) => ({ atSec: round3(part.atSec), inSec: round3(part.inSec), durationSec: round3(part.durationSec) })),
+    silentShotIds,
+  };
+}
+
+/** The track that plays: the built file from the film's start, in place of the source and its own placement. */
+export function followShotsTrack({ followShots: _follow, endSec: _end, fullEndSec: _full, ...track }, filename) {
+  return { ...track, filename, offsetSec: 0 };
+}
+
+/**
+ * Give the second half of a shot split at `firstSec` the rest of its piece, so the sound runs on across the new cut.
+ * `shot` and `entry` are the shot and its finishing before the split. Returns the same object when the shot has no sound there.
+ */
+export function splitFollowPiece(followShots, shot, entry, { toId, firstSec }) {
+  const piece = followShots.pieces?.find((item) => item.shotId === shot.sceneId);
+  if (!piece || followShots.pieces.length >= FOLLOW_PIECES_MAX) return followShots;
+  const clip = filmShotSourceWindow(shot, entry);
+  const secondSec = lengthOf(shot) - firstSec;
+  const inSec = piece.inSec + pieceShift(shot, clip, piece) + firstSec;
+  const durationSec = Math.min(secondSec, piece.inSec + piece.durationSec - inSec);
+  if (durationSec < MIN_PART_SEC) return followShots;
+  // A reversed second half keeps the shot's clip start; a forward one starts after what the first half played.
+  const second = { ...clip, startSec: clip.reversed ? clip.startSec : clip.startSec + firstSec * clip.rate };
+  return { ...followShots, pieces: [...followShots.pieces.filter((item) => item.shotId !== toId), {
+    ...piece, shotId: toId, inSec: round3(inSec), durationSec: round3(durationSec), clipStartSec: Math.max(0, round3(clipAnchor(second, secondSec, durationSec))),
+  }] };
+}

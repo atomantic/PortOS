@@ -3,16 +3,16 @@ import useSingleFlight from '../hooks/useSingleFlight.js';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
-import { Plus, Film, Wand2 } from '../components/icons';
+import { ClipboardCheck, Download, Plus, Film, Wand2 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import PageHeader from '../components/PageHeader';
-import ProjectReviewButton from '../components/projectReview/ProjectReviewButton';
+import { useProjectReviewDrawer } from '../components/projectReview/ProjectReviewButton';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { lazyWithReload } from '../lib/lazyWithReload.js';
 import Banner from '../components/ui/Banner.jsx';
 import ImportedSourceTrust from '../components/musicVideo/bundle/ImportedSourceTrust.jsx';
-import { BundleExportButton, BundleExportNotice, ImportedOmissions, useBundleExport } from '../components/musicVideo/bundle/BundleExport.jsx';
+import { BundleExportNotice, ImportedOmissions, useBundleExport } from '../components/musicVideo/bundle/BundleExport.jsx';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import {
   listMusicVideoProjectSummaries,
@@ -530,9 +530,14 @@ export default function MusicVideo() {
       .finally(() => setCloningId(null));
   });
 
-  const editing = selected && resolveStageParam(routeStage) === 'editor';
-  const bundleExport = selectedId && <BundleExportButton bundle={bundle} compact={editing} />;
-  const reviewButton = selectedId && <ProjectReviewButton kind="music-video" targetId={selectedId} title={selected?.name} compact={editing} />;
+  const review = useProjectReviewDrawer({ kind: 'music-video', targetId: selectedId, title: selected?.name });
+  // The open project's header puts these in its overflow menu, after its own.
+  const headerMenuItems = selected ? [
+    { id: 'review', label: 'Request review', icon: ClipboardCheck, onSelect: review.show },
+    { id: 'export', label: 'Export project bundle (preview)', icon: Download, onSelect: bundle.start, disabled: bundle.checking },
+  ] : [];
+  // Opening another project moves the picker between headers; keyboard focus follows it.
+  const refocusPickerFor = useRef(null);
   const projectPicker = (
     <>
       <label htmlFor="mv-project-picker" className="sr-only">Project</label>
@@ -540,7 +545,15 @@ export default function MusicVideo() {
         id="mv-project-picker"
         title={selected?.name}
         value={selectedId || ''}
-        onChange={(e) => selectProject(e.target.value || null)}
+        ref={(el) => {
+          if (!el || !selected || refocusPickerFor.current !== selected.id) return;
+          refocusPickerFor.current = null;
+          el.focus();
+        }}
+        onChange={(e) => {
+          refocusPickerFor.current = document.activeElement === e.target ? e.target.value : null;
+          selectProject(e.target.value || null);
+        }}
         onFocus={() => setSummariesWanted(true)}
         disabled={loading || youtube.editJob.active}
         className="w-40 min-w-0 max-w-[45vw] sm:w-56 sm:max-w-none bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm disabled:opacity-50"
@@ -558,14 +571,14 @@ export default function MusicVideo() {
     <div id={MUSIC_VIDEO_PAGE_ID} className="flex h-full flex-col max-md:overflow-auto">
       <MidiInstallModal {...midi.installGate} />
       <MidiGatedModal {...midi.gatedGate} />
-      {!editing && <PageHeader
+      {review.drawer}
+      {!selected && <PageHeader
         icon={Film}
         title="Music Video"
-        subtitle={selected ? null : 'Beat-aware music videos — autopilot or hands-on'}
+        subtitle="Beat-aware music videos — autopilot or hands-on"
         actions={(
           <>
-            {reviewButton}
-            {selectedId ? bundleExport
+            {selectedId ? null
               : <label className="port-studio-btn" title={BUNDLE_SUPPORT_NOTE}>{bundleImporting ? 'Importing…' : 'Import project bundle'}
                 <input className="sr-only" type="file" accept=".zip,application/zip" disabled={bundleImporting} onChange={async event => {
                   const file = event.target.files?.[0]; event.target.value = '';
@@ -577,8 +590,6 @@ export default function MusicVideo() {
                   finally { setBundleImporting(false); }
                 }} /></label>}
             {projectPicker}
-            {!selected && (
-              <>
             <button
               type="button"
               onClick={() => setAutonomousOpen(true)}
@@ -594,8 +605,6 @@ export default function MusicVideo() {
             >
               <Plus size={15} /> New project
             </button>
-              </>
-            )}
           </>
         )}
       />}
@@ -736,14 +745,13 @@ export default function MusicVideo() {
               onAnalyze={handleAnalyze}
               onClone={handleClone}
               onTrackImported={onTrackImported}
-              editorControls={editing && (
+              headerControls={(
                 <>
                   <h1 className="shrink-0 text-port-accent"><Film size={18} aria-hidden="true" /><span className="sr-only">Music Video</span></h1>
                   {projectPicker}
-                  {reviewButton}
-                  {bundleExport}
                 </>
               )}
+              headerMenuItems={headerMenuItems}
               onRename={handleRename}
               renameForm={renameForm}
               versionPicker={selectedVersions.length > 1 ? (

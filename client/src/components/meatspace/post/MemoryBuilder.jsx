@@ -5,6 +5,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { FormField } from '../../ui/FormField';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
+import { isMemoryItemDue } from './constants';
 
 const ITEM_TYPES = [
   { id: 'song', label: 'Song' },
@@ -14,21 +15,7 @@ const ITEM_TYPES = [
   { id: 'text', label: 'Text' },
 ];
 
-// An item is due when its spaced-repetition schedule says so. No/invalid
-// schedule = due (matches the server's `isMemoryItemDue`), so legacy items and
-// anything the migration hasn't stamped still surface for review.
-function isItemDue(item) {
-  const retention = item?.mastery?.retention;
-  if (retention?.status === 'attested' || retention?.status === 'mastered') {
-    if (retention.spotCheckCompletedAt) return false;
-    const spotCheckAt = Date.parse(retention.spotCheckAt ?? '');
-    return Number.isFinite(spotCheckAt) && spotCheckAt <= Date.now();
-  }
-  const nr = item?.schedule?.nextReview;
-  if (typeof nr !== 'string') return true;
-  const t = Date.parse(nr);
-  return Number.isNaN(t) || t <= Date.now();
-}
+const isItemDue = (item) => isMemoryItemDue(item);
 
 // Most-overdue first: earliest (or missing/invalid) nextReview leads, so
 // "Review Next" picks the item that's waited longest — matching the server's
