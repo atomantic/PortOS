@@ -6,7 +6,9 @@
  * (white = erase, black = keep) matching `videoWidth × videoHeight`.
  */
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import useKeyCapture from '../../hooks/useKeyCapture.js';
 import { paintMaskShape, useMaskShapes } from '../../hooks/useMaskShapes.js';
+import { modKey } from '../../lib/platform';
 import { Pause, Play, RotateCcw, Trash2 } from '../icons';
 
 const TOOL_BUTTON = 'px-2.5 py-1 text-xs rounded border transition-colors';
@@ -102,6 +104,16 @@ function VideoMaskPainter({
     else if (keypoints.length > 0) setKeypoints((prev) => prev.slice(0, -1));
   }, [tool, shapes.length, keypoints.length, undo]);
 
+  // Claimed even with nothing to undo: the same keys undo edits of the page behind the drawer.
+  useKeyCapture({
+    enabledInDialog: true,
+    onKeyDown: (event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return false;
+      handleUndo();
+      return true;
+    },
+  });
+
   const handleClear = useCallback(() => {
     clear({ hideInProgress: true });
     setKeypoints([]);
@@ -176,7 +188,7 @@ function VideoMaskPainter({
           </div>
         )}
         <div className="ml-auto flex items-center gap-1">
-          <button type="button" onClick={handleUndo} disabled={!canClear} className={`${TOOL_IDLE} disabled:opacity-40 flex items-center gap-1`}>
+          <button type="button" onClick={handleUndo} title={`Undo (${modKey}+Z)`} disabled={!canClear} className={`${TOOL_IDLE} disabled:opacity-40 flex items-center gap-1`}>
             <RotateCcw size={12} aria-hidden="true" /> Undo
           </button>
           <button type="button" onClick={handleClear} disabled={!canClear} className={`${TOOL_IDLE} disabled:opacity-40 flex items-center gap-1`}>
