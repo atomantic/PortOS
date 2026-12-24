@@ -82,7 +82,6 @@ const LEGACY_TAB_BARE_LOADING_TEXT_ALLOWLIST = new Set([
   'cos/tabs/GsdProjectCard.jsx',
   'cos/tabs/MemoryEditModal.jsx',
   'cos/tabs/MemoryHistory.jsx',
-  'cos/tabs/TeachRunSkill.jsx',
   'meatspace/tabs/HealthTab.jsx',
   'meatspace/tabs/PostTab.jsx',
   'wiki/tabs/BrowseTab.jsx',
