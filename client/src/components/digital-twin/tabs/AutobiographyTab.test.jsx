@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { pressControl } from '../../../test/pressControl.js';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -32,6 +33,7 @@ vi.mock('../../ui/Toast');
 vi.mock('../StoryCraftPanel', () => ({ default: ({ stale }) => (stale ? <span>stale score</span> : null) }));
 
 import socket from '../../../services/socket';
+import toast from '../../ui/Toast';
 import AutobiographyTab from './AutobiographyTab';
 import {
   getAutobiographyStats,
@@ -44,6 +46,7 @@ import {
   updateAutobiographyStory,
   generateAutobiographyFollowUps,
   evaluateAutobiographyStory,
+  saveAutobiographyStory,
   weaveAutobiographyNarrative,
 } from '../../../services/apiDigitalTwin.js';
 
@@ -337,5 +340,75 @@ describe('AutobiographyTab prompt interval', () => {
     await user.click(await screen.findByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('option', { name: '24 hours' }).selected).toBe(true);
     expect(screen.queryByRole('option', { name: '12 hours' })).toBeNull();
+  });
+});
+
+describe('AutobiographyTab keyboard focus', () => {
+  const CHILD = { ...STORY, id: 'story-2', parentStoryId: 'story-1', promptText: 'A follow-up?' };
+  const button = (name) => screen.getByRole('button', { name });
+  const open = async (question) => {
+    const user = userEvent.setup();
+    renderTab();
+    if (question) await pressControl(user, await screen.findByRole('button', { name: question }));
+    else await screen.findByText('A question?');
+    return user;
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getAutobiographyStats.mockResolvedValue({ totalStories: 2, totalWords: 8, byTheme: {} });
+    getAutobiographyConfig.mockResolvedValue(null);
+    getAutobiographyStories.mockResolvedValue([STORY, CHILD]);
+    getAutobiographyThemes.mockResolvedValue([THEME]);
+    getAutobiographySuggestions.mockResolvedValue([]);
+    getAutobiographyPrompt.mockResolvedValue({ id: 'p1', themeId: 'childhood', themeLabel: 'Childhood', text: 'First one?' });
+  });
+
+  it('goes into the editor and back to Edit after Cancel, Discard and Save', async () => {
+    updateAutobiographyStory.mockResolvedValue({ ...STORY, content: 'Changed' });
+    const user = await open(/A question/);
+    for (const leave of [['Cancel'], ['Cancel', 'Discard'], ['Save']]) {
+      await pressControl(user, button('Edit'));
+      const editor = screen.getByLabelText('Edit story');
+      expect(editor).toHaveFocus();
+      if (leave.join() !== 'Cancel') await user.type(editor, '!');
+      for (const name of leave) await pressControl(user, button(name));
+      expect(await screen.findByRole('button', { name: 'Edit' })).toHaveFocus();
+    }
+  });
+
+  it('goes to Write a Story when the form closes, and to Go Deeper after a save', async () => {
+    saveAutobiographyStory.mockResolvedValue({ ...STORY, id: 'story-9', wordCount: 1 });
+    const user = await open();
+    await pressControl(user, button('Write a Story'));
+    await pressControl(user, button('Close'));
+    expect(button('Write a Story')).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    await user.type(await screen.findByLabelText('Your story'), 'Hello');
+    await pressControl(user, button('Save Story'));
+    expect(await screen.findByRole('group', { name: 'Go Deeper' })).toHaveFocus();
+    await pressControl(user, button('Close'));
+    expect(button('Write a Story')).toHaveFocus();
+  });
+
+  it('goes to the new follow-up questions, and to the list after a delete', async () => {
+    generateAutobiographyFollowUps.mockResolvedValue({ followUps: ['New question?'], followUpsGeneratedAt: '2026-01-04T00:00:00.000Z' });
+    deleteAutobiographyStory.mockResolvedValue({ success: true });
+    const user = await open(/A question/);
+    await pressControl(user, button('Follow-ups'));
+    expect(await screen.findByRole('group', { name: 'Follow-up questions' })).toHaveFocus();
+    await pressControl(user, button('Delete'));
+    await pressControl(user, screen.getByTitle('Confirm delete'));
+    expect(await screen.findByRole('group', { name: 'Stories' })).toHaveFocus();
+  });
+
+  it('says that the narrative is woven, and goes back to Weave when it is dismissed', async () => {
+    weaveAutobiographyNarrative.mockResolvedValue({ narrative: 'Woven text', storyCount: 2 });
+    const user = await open(/A follow-up/);
+    await pressControl(user, button('Weave'));
+    expect(await screen.findByText('Woven text')).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith('Narrative woven from 2 stories');
+    await pressControl(user, button('Dismiss narrative'));
+    expect(button('Weave')).toHaveFocus();
   });
 });
