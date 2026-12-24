@@ -137,20 +137,20 @@ router.get('/export/mortalloom', asyncHandler(async (req, res) => {
 
   const GOAL_STATUS_MAP = { active: 'active', paused: 'paused', completed: 'completed', abandoned: 'abandoned', archived: 'completed' };
   const goals = (goalsData?.goals || []).map(goal => {
-    const createdDate = goalTimeline(goal).createdAt?.slice(0, 10) ?? null;
-    const rawCheckIns = (goal.checkIns || []).map(ci => ({
+    const { createdAt, points } = goalTimeline(goal);
+    const createdDate = createdAt?.slice(0, 10) ?? null;
+    // PortOS's own check-ins are an assessment without a progress value.
+    const valued = (goal.checkIns || []).filter(ci => Number.isFinite(ci.value ?? ci.progressPct)).map(ci => ({
       id: crypto.randomUUID(),
       date: ci.date?.slice(0, 10) ?? ci.timestamp?.slice(0, 10) ?? createdDate,
-      progressPct: ci.value ?? ci.progressPct ?? 0,
+      progressPct: ci.value ?? ci.progressPct,
       note: ci.note ?? '',
     }));
-    // Fall back to progressHistory entries as check-ins when no explicit checkIns exist
-    const checkIns = rawCheckIns.length ? rawCheckIns : (goal.progressHistory || []).map(ph => ({
-      id: crypto.randomUUID(),
-      date: ph.date ?? ph.timestamp?.slice(0, 10),
-      progressPct: ph.value ?? 0,
-      note: '',
-    }));
+    // The rest of the dated progress; a check-in wins its own day.
+    const valuedDays = new Set(valued.map(ci => ci.date));
+    const recorded = points.map(({ date, value }) => ({ id: crypto.randomUUID(), date: date.slice(0, 10), progressPct: value, note: '' }))
+      .filter(({ date }) => !valuedDays.has(date));
+    const checkIns = [...valued, ...recorded].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
 
     const milestones = (goal.milestones || []).map(ms => ({
       id: crypto.randomUUID(),
