@@ -6,8 +6,7 @@ export const voiceObservation = observeModelResource('voice-readiness', async ()
     import('./voice/config.js'), import('./voice/health.js'), import('./voice/bootstrap.js'),
   ]);
   const cfg = await getVoiceConfig();
-  const [services, bins] = await Promise.all([checkAll(cfg), verifyBinaries(cfg)]);
-  const models = verifyModels(cfg);
+  const [services, bins, models] = await Promise.all([checkAll(cfg), verifyBinaries(cfg), verifyModels(cfg)]);
   return {
     enabled: cfg.enabled,
     sttEngine: cfg.stt.engine,

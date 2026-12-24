@@ -12,7 +12,7 @@ vi.mock('./ollamaManager.js', () => ({ getLoadedModels: probes.models, getLastLo
 vi.mock('./lmStudioManager.js', () => ({ getLoadedModels: async () => [], getLastLoadedModelsError: () => null }));
 vi.mock('./voice/config.js', () => ({ getVoiceConfig: probes.config }));
 vi.mock('./voice/health.js', () => ({ checkAll: async () => ({}) }));
-vi.mock('./voice/bootstrap.js', () => ({ verifyBinaries: async () => ({}), verifyModels: () => ({}) }));
+vi.mock('./voice/bootstrap.js', () => ({ verifyBinaries: async () => ({}), verifyModels: async () => ({}) }));
 
 it('starts each model probe on a socket subscription before any HTTP request', async () => {
   const socket = new EventEmitter();

@@ -648,7 +648,7 @@ describe('Voice Routes', () => {
     it('returns the expected shape', async () => {
       health.checkAll.mockResolvedValue({ whisper: { ok: true } });
       bootstrap.verifyBinaries.mockResolvedValue({ whisper: '/usr/bin/whisper-server', piper: null, piperRequired: false });
-      bootstrap.verifyModels.mockReturnValue({ sttModel: '/p/model.bin', ttsVoice: 'kokoro:x' });
+      bootstrap.verifyModels.mockResolvedValue({ sttModel: '/p/model.bin', ttsVoice: 'kokoro:x' });
 
       const res = await request(buildApp()).get('/api/voice/status');
       expect(res.status).toBe(200);

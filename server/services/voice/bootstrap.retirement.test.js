@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('fs', () => ({ existsSync: vi.fn(() => false) }));
-// These boot-flow tests model "the file is there" through the fs mock; asset
+vi.mock('fs/promises', () => ({ access: vi.fn(async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); }) }));
+// These boot-flow tests model "the file is there" through the fs/promises mock; asset
 // completion has its own coverage in voiceModelAssets.test.js.
 vi.mock('../../lib/voice/modelAssets.js', async (importOriginal) => {
-  const { existsSync: exists } = await import('fs');
+  const { access } = await import('fs/promises');
   return {
     ...(await importOriginal()),
-    inspectVoiceAsset: (_kind, path) => (exists(path) ? { state: 'verified', reason: '' } : { state: 'missing', reason: '' }),
+    inspectVoiceAssetAsync: async (_kind, path) => (
+      await access(path).then(() => true, () => false)
+        ? { state: 'verified', reason: '' }
+        : { state: 'missing', reason: '' }
+    ),
   };
 });
 vi.mock('../../lib/processEnv.js', () => ({ whichFirst: vi.fn(async () => null) }));
@@ -41,7 +45,10 @@ vi.mock('../../lib/childProcess.js', () => ({ execFile: vi.fn() }));
 vi.mock('./realtimeRuntime.js', () => ({ stopRealtimeSidecar: vi.fn(async () => {}) }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(), updateSettings: vi.fn() }));
 
-import { existsSync } from 'fs';
+import { access } from 'fs/promises';
+const mockExists = (fn) => access.mockImplementation(async (path) => {
+  if (!fn(path)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+});
 const { whichFirst } = await import('../../lib/processEnv.js');
 const { clearJlistCache, execPm2, getAppStatusStrict } = await import('../pm2.js');
 const { execFile } = await import('../../lib/childProcess.js');
@@ -79,24 +86,24 @@ it('does not download or preload anything when an upgraded install boots before 
 
 it('stops the realtime sidecar when voice or realtime voice is disabled during reconcile', async () => {
   vi.clearAllMocks();
-  existsSync.mockReturnValue(true);
+  mockExists(() => true);
   await reconcile({ ...VOICE_DEFAULTS, enabled: false, realtime: { ...VOICE_DEFAULTS.realtime, enabled: true } });
   expect(stopRealtimeSidecar).toHaveBeenCalledWith('disabled');
 
   vi.clearAllMocks();
-  existsSync.mockReturnValue(true);
+  mockExists(() => true);
   await reconcile({ ...VOICE_DEFAULTS, enabled: true, realtime: { ...VOICE_DEFAULTS.realtime, enabled: false } }, { allowSetup: false });
   expect(stopRealtimeSidecar).toHaveBeenCalledWith('disabled');
 
   vi.clearAllMocks();
-  existsSync.mockReturnValue(true);
+  mockExists(() => true);
   await reconcile({ ...VOICE_DEFAULTS, enabled: true, realtime: { ...VOICE_DEFAULTS.realtime, enabled: true } }, { allowSetup: false });
   expect(stopRealtimeSidecar).not.toHaveBeenCalled();
 });
 
 it('starts provisioned Whisper while deferring missing Piper setup and LLM preload at upgrade boot', async () => {
   vi.clearAllMocks();
-  existsSync.mockImplementation(path => String(path).endsWith('.bin'));
+  mockExists(path => String(path).endsWith('.bin'));
   whichFirst.mockImplementation(async bin => bin === 'whisper-server' ? '/usr/bin/whisper-server' : null);
   const cfg = { ...VOICE_DEFAULTS, enabled: true,
     stt: { ...VOICE_DEFAULTS.stt, engine: 'whisper' },
@@ -111,7 +118,7 @@ it('starts provisioned Whisper while deferring missing Piper setup and LLM prelo
 describe('Voice reconciliation model provisioning', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    existsSync.mockReturnValue(true);
+    mockExists(() => true);
     whichFirst.mockImplementation(async (bin) => `/usr/bin/${bin}`);
   });
 
@@ -301,7 +308,7 @@ describe('Whisper shutdown', () => {
 
 it('finishes Whisper readiness before overlapping stop and reconcile requests mutate PM2', async () => {
   vi.clearAllMocks();
-  existsSync.mockImplementation(() => true);
+  mockExists(() => true);
   whichFirst.mockResolvedValue('/usr/bin/whisper-server');
   const cfg = toolsOn({
     stt: { ...VOICE_DEFAULTS.stt, engine: 'whisper' },

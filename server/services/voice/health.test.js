@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 
 const mocks = vi.hoisted(() => ({
-  existsSync: vi.fn(() => true),
+  access: vi.fn(async () => undefined),
   getVoiceConfig: vi.fn(),
   expandPath: vi.fn((value) => value),
   voiceHome: vi.fn(() => '/voice'),
@@ -13,10 +13,10 @@ const mocks = vi.hoisted(() => ({
   fetchWithTimeout: vi.fn(async () => ({ ok: true, status: 200 })),
   checkSetup: vi.fn(async () => ({})),
   isInstanceFeatureEnabled: vi.fn(async () => false),
-  inspectVoiceAsset: vi.fn(() => ({ state: 'verified', reason: '' })),
+  inspectVoiceAssetAsync: vi.fn(async () => ({ state: 'verified', reason: '' })),
 }));
 
-vi.mock('fs', () => ({ existsSync: mocks.existsSync }));
+vi.mock('fs/promises', () => ({ access: mocks.access }));
 vi.mock('./config.js', () => ({
   getVoiceConfig: mocks.getVoiceConfig,
   expandPath: mocks.expandPath,
@@ -33,7 +33,7 @@ vi.mock('./facetimeBridge.js', () => ({
 }));
 vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.isInstanceFeatureEnabled }));
 vi.mock('../../lib/voice/modelAssets.js', () => ({
-  inspectVoiceAsset: mocks.inspectVoiceAsset,
+  inspectVoiceAssetAsync: mocks.inspectVoiceAssetAsync,
   isVoiceAssetUsable: (state) => state === 'verified' || state === 'unverified',
 }));
 
@@ -43,8 +43,8 @@ describe('voice health Piper probe', () => {
   beforeEach(() => {
     invalidateHealthCache();
     vi.clearAllMocks();
-    mocks.existsSync.mockReturnValue(true);
-    mocks.inspectVoiceAsset.mockReturnValue({ state: 'verified', reason: '' });
+    mocks.access.mockResolvedValue(undefined);
+    mocks.inspectVoiceAssetAsync.mockResolvedValue({ state: 'verified', reason: '' });
   });
 
   const piperCfg = () => ({
@@ -54,9 +54,9 @@ describe('voice health Piper probe', () => {
   });
 
   it('does not report Piper ready for a voice whose download is incomplete', async () => {
-    mocks.inspectVoiceAsset.mockReturnValue({ state: 'incomplete', reason: 'sidecar config missing' });
+    mocks.inspectVoiceAssetAsync.mockResolvedValue({ state: 'incomplete', reason: 'sidecar config missing' });
     const result = await checkAll(piperCfg());
-    expect(mocks.inspectVoiceAsset).toHaveBeenCalledWith('piper', '/voice/en.onnx');
+    expect(mocks.inspectVoiceAssetAsync).toHaveBeenCalledWith('piper', '/voice/en.onnx');
     expect(result.piper).toEqual({ ok: false, state: 'voice incomplete' });
   });
 
@@ -73,7 +73,7 @@ describe('voice health Piper probe', () => {
       tts: { engine: 'piper', piper: { voicePath: '/voice/en.onnx' } },
     });
 
-    expect(mocks.existsSync).toHaveBeenCalledWith(join('/voice', 'piper', 'piper.exe'));
+    expect(mocks.access).toHaveBeenCalledWith(join('/voice', 'piper', 'piper.exe'));
     expect(result.piper).toEqual({ ok: true, state: 'ready' });
   });
 });
