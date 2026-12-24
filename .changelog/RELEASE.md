@@ -61,11 +61,13 @@ Released: 2026-12-24
 
 - Keep unsaved text, lyrics, clips and direction changes when an AI response, render, refresh or save finishes in the background.
 - Preserve manually placed cuts, transitions, audio cues, source links and storyboard rows through timing edits, new versions, exports and undo.
+- Keep the Film shot list near the top of its panel and mark renders made before the current cut.
 - Keep World Builder edits and approved model sources through interrupted or failed builds, and check scene reviews against current renders.
 - Show failed media jobs with actionable status, preserve provider and seed information for remixes, and cancel external renders at their source.
 - Strip filming locations from shared media exports and offer replacement for older shared files that include them. For a Film or Music Video project bundle you intend to share, select **Leave out filming locations** before downloading it.
 - Keep older unread reminders visible across windows, clear completed reminders, and restore focus after phone and keyboard interactions.
 - Correct calendar time, sleep and health totals, timed practice, and progress for material that has yet to be practiced.
+- Accept full Spotify history imports and preserve valid Voice & Style suggestions when one value is unusable.
 
 ## Removed
 
