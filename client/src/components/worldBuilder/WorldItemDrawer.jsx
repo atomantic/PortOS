@@ -73,7 +73,7 @@ function ModelPictures({ model, locked, refresh, children }) {
 }
 
 function ItemDetails(props) {
-  const { project, subject, busy, act, refresh, draft, setDraft } = props;
+  const { project, subject, busy, act, refresh, draft, setDraft, change } = props;
   const { catalogId, item } = subject;
   const dirty = Object.keys(draft).length > 0;
   const tooLong = isTextOverLimit(draft.description || '', 2000);
@@ -91,7 +91,7 @@ function ItemDetails(props) {
     <div className="@container min-w-0 space-y-5 break-words text-sm">
       <ItemStatus item={item} inDrawer />
       {item.model && <ModelPictures key={item.model.buildId} model={item.model} locked={locked} refresh={refresh}>
-        <WorldModelChange project={project} subject={subject} act={act} locked={locked || dirty} tone={showButton || dirty ? 'secondary' : 'primary'} />
+        <WorldModelChange {...change} project={project} subject={subject} act={act} locked={locked || dirty} tone={showButton || dirty ? 'secondary' : 'primary'} />
       </ModelPictures>}
       {showButton && <div className="space-y-2">
         {item.path.action === 'prepare' && <p className="text-xs text-port-text-muted">Blender uses AI-written code with your permissions. Only build items you trust.</p>}

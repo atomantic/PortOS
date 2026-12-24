@@ -372,11 +372,18 @@ describe('World Project workspace', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect((await screen.findByRole('list', { name: 'What happens, in order' })).textContent).toContain('0.5–8.5 s');
 
-    // With every part gone, nothing happens in the scene.
-    await open();
-    for (const name of ['Remove Fish goes to The shore', 'Remove Fish: talk, 4 times']) await userEvent.click(screen.getByRole('button', { name }));
+    // With every part gone, nothing happens in the scene. The keyboard keeps its place all along.
+    const press = async (name) => {
+      act(() => screen.getByRole('button', { name }).focus());
+      await userEvent.keyboard('{Enter}');
+    };
+    for (const name of ['Change times or remove parts', 'Remove Fish goes to The shore', 'Remove Fish: talk, 4 times']) {
+      await press(name);
+      expect(screen.getByRole('group', { name: 'Change times or remove parts' })).toHaveFocus();
+    }
     expect(screen.getByText('Nothing happens in the scene once you save this.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await press('Cancel');
+    expect(screen.getByRole('button', { name: 'Change times or remove parts' })).toHaveFocus();
     expect(within(screen.getByRole('list', { name: 'What happens, in order' })).getAllByRole('listitem')).toHaveLength(2);
   });
 
@@ -608,9 +615,11 @@ describe('World Project workspace', () => {
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Main light (×)' }), '0.5');
     await userEvent.click(screen.getByRole('button', { name: 'Add a lamp' }));
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Item' }), 'desk-lamp');
-    // Its own shots are what the person starts from.
-    await userEvent.click(screen.getByRole('button', { name: 'Change these shots' }));
+    // Its own shots are what the person starts from, and the keyboard goes to them.
+    act(() => screen.getByRole('button', { name: 'Change these shots' }).focus());
+    await userEvent.keyboard('{Enter}');
     expect(own()).toBeNull();
+    expect(screen.getByRole('list', { name: 'Shots' })).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
     const second = within(screen.getByRole('list', { name: 'Shots' })).getAllByRole('listitem')[1];
     await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Camera' }), 'All of it');
@@ -1112,11 +1121,14 @@ describe('Assets', () => {
     const ready = { model, imageKey: 'sister.png', dimensions: { widthM: 1 } };
     api.getWorldProject.mockResolvedValue(fish(ready));
     renderAt(`/world-builder/${ID}/assets/fish`);
-    const drawer = within(await screen.findByRole('dialog'));
-    const change = drawer.getByRole('button', { name: 'Change the model' });
-    expect(change).toBeDisabled();
+    let drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByRole('button', { name: 'Change the model' })).toBeDisabled();
+    await userEvent.type(drawer.getByLabelText('What should change?'), 'Make the tail red.');
+    // Closing the item keeps what was typed.
+    await userEvent.click(drawer.getByRole('button', { name: 'Close item' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Sister' }));
+    drawer = within(await screen.findByRole('dialog'));
     const words = drawer.getByLabelText('What should change?');
-    await userEvent.type(words, 'Make the tail red.');
     await userEvent.click(drawer.getByRole('button', { name: 'Use the suggestions' }));
     const brief = 'Make the tail red.\nThe fins are short. Lengthen them.';
     expect(words).toHaveValue(brief);
@@ -1124,7 +1136,7 @@ describe('Assets', () => {
 
     const job = { id: 'job', kind: 'build', status: 'running', startedAt: '2026-01-01T00:00:00Z', brief, target: { type: 'concept', catalogId: 'fish' } };
     api.startWorldRun.mockResolvedValue(fish(ready, [job]));
-    await userEvent.click(change);
+    await userEvent.click(drawer.getByRole('button', { name: 'Change the model' }));
     expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'build', target: job.target, brief }, { silent: true });
     expect(await drawer.findByText(/^Changing the model.*You can leave this page\.$/)).toBeInTheDocument();
     expect(words).toBeDisabled();

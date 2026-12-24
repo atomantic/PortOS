@@ -90,7 +90,7 @@ function WorldProjectPage({ id }) {
       <WorldAgentNotice project={project} onSaved={saved} />
       <TabPanel prefix="world-project-panel" tabId={tab} className="min-w-0">
         {tab === 'assets'
-          ? <WorldAssetsTab refresh={refetch} project={project} adding={adding} setAdding={setAdding} itemDrafts={itemDrafts} setItemDrafts={setItemDrafts} {...briefProps('concept')} onSaved={saved} />
+          ? <WorldAssetsTab refresh={refetch} project={project} adding={adding} setAdding={setAdding} itemDrafts={itemDrafts} setItemDrafts={setItemDrafts} {...briefProps('concept')} changeProps={briefProps} onSaved={saved} />
           : tab === 'runs'
             ? <WorldRunsTab project={project} onSaved={saved} />
             : tab === 'scene'

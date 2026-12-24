@@ -17,7 +17,7 @@ const shelves = [
   { type: 'place', title: 'Places', icon: Mountain, hint: 'A room, landscape or building' },
 ];
 
-export default function WorldAssetsTab({ project, adding, setAdding, itemDrafts, setItemDrafts, brief, setBrief, onSaved, refresh }) {
+export default function WorldAssetsTab({ project, adding, setAdding, itemDrafts, setItemDrafts, brief, setBrief, changeProps, onSaved, refresh }) {
   const { catalogId } = useParams();
   const items = project.conceptItems || [];
   const linked = new Set(items.flatMap((c) => [c.catalogId, c.item?.id]));
@@ -83,7 +83,7 @@ export default function WorldAssetsTab({ project, adding, setAdding, itemDrafts,
       </div>
       <WorldConceptDesign project={project} brief={brief} setBrief={setBrief} onSaved={onSaved} />
       {catalogId && <WorldItemDrawer refresh={refresh} key={catalogId} {...props(items.find((c) => c.catalogId === catalogId))}
-        draft={itemDrafts[catalogId] || {}} setDraft={setItemDraft(catalogId)} />}
+        draft={itemDrafts[catalogId] || {}} setDraft={setItemDraft(catalogId)} change={changeProps(catalogId)} />}
     </div>
   );
 }

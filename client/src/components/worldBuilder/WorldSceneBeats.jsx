@@ -1,4 +1,6 @@
 import { Clock, Trash2 } from '../icons';
+import useSwapFocus from '../../hooks/useSwapFocus';
+import { focusGroup } from '../../lib/a11yKeyboard';
 import { actionWords, isRunActive } from '../../lib/worldBuilder.js';
 import { saveWorldBeats } from '../../services/apiWorldBuilder.js';
 import { NumberField, SceneEditBar } from './SceneParts';
@@ -44,6 +46,7 @@ export default function WorldSceneBeats({ project, scene, names, updateData, dra
     project, scene, updateData, draft, setDraft, stored: storedBeats, errorMessage: 'Could not save what happens',
     send: ({ beats }, revision) => saveWorldBeats(project.id, beatsOut(beats), revision, { silent: true }),
   });
+  const swapped = useSwapFocus(draft !== null);
   const locked = editing.saving || (project.runs || []).some((run) => run.kind === 'animate' && isRunActive(run));
   if (!draft) {
     return stored.length > 0 && (
@@ -55,7 +58,7 @@ export default function WorldSceneBeats({ project, scene, names, updateData, dra
             <span className="min-w-0 break-words">{beatText(beat, names)}</span>
           </li>
         ))}</ol>
-        <button type="button" className="port-btn port-btn-secondary text-xs" disabled={locked} onClick={() => setDraft({ from: stored, beats: stored })}>
+        <button ref={swapped} type="button" className="port-btn port-btn-secondary text-xs" disabled={locked} onClick={() => setDraft({ from: stored, beats: stored })}>
           <Clock size={12} aria-hidden="true" /> Change times or remove parts
         </button>
       </>
@@ -67,7 +70,7 @@ export default function WorldSceneBeats({ project, scene, names, updateData, dra
   // The numbers a problem names a part by: its place in the list that is sent.
   const places = draft.beats.map((beat) => beat.index).sort((a, b) => a - b);
   return (
-    <fieldset disabled={locked} className="min-w-0 space-y-3">
+    <fieldset ref={swapped} aria-label="Change times or remove parts" disabled={locked} className="min-w-0 space-y-3">
       {draft.beats.length > 0 ? <ol className="space-y-2" aria-label="Times to change">{draft.beats.map((beat) => {
         const text = beatText(beat, names);
         const way = beat.kind === 'walk_to' && wayOf(beat);
@@ -88,7 +91,7 @@ export default function WorldSceneBeats({ project, scene, names, updateData, dra
               )}
             </div>
             <button type="button" className="port-btn port-btn-secondary col-start-2 row-start-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 sm:col-start-3" aria-label={`Remove ${text}`}
-              onClick={() => edit((beats) => beats.filter(({ index }) => index !== beat.index))}>
+              onClick={(event) => { focusGroup(event.currentTarget.closest('fieldset')); edit((beats) => beats.filter(({ index }) => index !== beat.index)); }}>
               <Trash2 size={14} aria-hidden="true" />
             </button>
           </li>
