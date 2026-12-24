@@ -217,3 +217,44 @@ export function answeredQuestionIndexes(enrichment, category) {
   const answered = Math.max(0, (enrichment.questionsAnswered?.[category] ?? 0) - rated);
   return (ENRICHMENT_CATEGORIES[category]?.questions ?? []).slice(0, answered).map((_, index) => index);
 }
+
+// The confidence dimension each category's text answers raise. List-based categories raise none.
+export const CATEGORY_DIMENSIONS = {
+  personality_assessments: 'openness',
+  daily_routines: 'conscientiousness',
+  communication: 'communication',
+  values: 'values',
+  non_negotiables: 'boundaries',
+  decision_making: 'decision_making',
+  decision_heuristics: 'decision_making',
+  error_intolerance: 'boundaries',
+  core_memories: 'identity',
+  career_skills: 'conscientiousness'
+};
+
+/**
+ * Answered questions per confidence dimension. `questionsAnswered` counts ratings too, so they
+ * are taken out of their category's count; `redirectedAnswers` holds the text answers that
+ * raised a dimension other than the category's own.
+ */
+export function answerCountsByDimension(enrichment = {}) {
+  const ratings = enrichment.scaleQuestionsAnswered ?? {};
+  const counts = {};
+  const add = (dimension, n) => { if (n > 0) counts[dimension] = (counts[dimension] ?? 0) + n; };
+  const rated = {};
+  for (const { id, category, dimension } of SCALE_QUESTIONS) {
+    if (!(id in ratings)) continue;
+    add(dimension, 1);
+    rated[category] = (rated[category] ?? 0) + 1;
+  }
+  for (const [category, ownDimension] of Object.entries(CATEGORY_DIMENSIONS)) {
+    let text = Math.max(0, (enrichment.questionsAnswered?.[category] ?? 0) - (rated[category] ?? 0));
+    for (const [dimension, n] of Object.entries(enrichment.redirectedAnswers?.[category] ?? {})) {
+      const moved = Math.min(n, text);
+      add(dimension, moved);
+      text -= moved;
+    }
+    add(ownDimension, text);
+  }
+  return counts;
+}

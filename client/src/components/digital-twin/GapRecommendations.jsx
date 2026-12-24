@@ -1,6 +1,7 @@
 import { useNavigate } from '../../lib/router/index.js';
 import { Lightbulb, ChevronRight, MessageCircle, ArrowRight } from '../icons';
 import { DIMENSION_LABELS, enrichGapPath } from './constants';
+import { plural } from '../../lib/formatters.js';
 
 const CATEGORY_LABELS = {
   core_memories: 'Core Memories',
@@ -97,7 +98,7 @@ export default function GapRecommendations({ gaps, maxDisplay = 3 }) {
                     </span>
                   </div>
                   <div className="text-xs text-gray-500 mt-1">
-                    {gap.evidenceCount}/{gap.requiredEvidence} evidence points • {Math.round(gap.confidence * 100)}% confidence
+                    {plural(gap.answerCount, 'answer')} • {Math.round(gap.confidence * 100)}% confidence
                   </div>
                 </div>
                 <button

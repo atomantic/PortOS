@@ -177,6 +177,8 @@ export const enrichmentProgressSchema = z.object({
   questionsAnswered: z.partialRecord(enrichmentCategoryEnum, z.number().int().min(0)).optional(),
   // Indexes of the answered text questions, so a skipped one is offered again.
   answeredQuestions: z.partialRecord(enrichmentCategoryEnum, z.array(z.number().int().min(0))).optional(),
+  // Text answers that raised a dimension other than their category's own.
+  redirectedAnswers: z.partialRecord(enrichmentCategoryEnum, z.partialRecord(z.string(), z.number().int().min(0))).optional(),
   scaleQuestionsAnswered: z.record(z.string(), z.number().int().min(1).max(5)).optional(),
   listItems: z.partialRecord(enrichmentCategoryEnum, z.array(listItemSchema)).optional()
 }).passthrough();
@@ -313,8 +315,7 @@ export const confidenceDimensionEnum = z.enum([
 export const gapRecommendationSchema = z.object({
   dimension: confidenceDimensionEnum,
   confidence: z.number().min(0).max(1),
-  evidenceCount: z.number().int().min(0),
-  requiredEvidence: z.number().int().min(1),
+  answerCount: z.number().int().min(0),
   suggestedQuestions: z.array(z.string().max(500)).max(5),
   suggestedCategory: enrichmentCategoryEnum.optional()
 });

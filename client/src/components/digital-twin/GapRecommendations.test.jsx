@@ -18,8 +18,15 @@ import GapRecommendations from './GapRecommendations';
 import NextActionBanner from './NextActionBanner';
 import InterviewTab from './tabs/InterviewTab';
 
-const gaps = [{ dimension: 'neuroticism', confidence: 0.2, evidenceCount: 0, requiredEvidence: 3, suggestedCategory: 'personality_assessments' }];
+const gaps = [{ dimension: 'neuroticism', confidence: 0.2, answerCount: 1, suggestedCategory: 'personality_assessments' }];
 const Address = () => { const { pathname, search } = useLocation(); return <output>{pathname + search}</output>; };
+
+describe('a gap card', () => {
+  it('shows how many questions were answered', () => {
+    render(<MemoryRouter><GapRecommendations gaps={gaps} /></MemoryRouter>);
+    expect(screen.getByText('1 answer • 20% confidence')).toBeInTheDocument();
+  });
+});
 
 describe('the buttons that name a gap', () => {
   it.each([
