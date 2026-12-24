@@ -268,7 +268,7 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
           <span className="min-w-0 break-words">{confirmFrames.length > 0
             ? `Generate ${confirmFrames.length} reference frame${confirmFrames.length === 1 ? '' : 's'}`
             : 'Nothing to generate — every scene has a frame or is already rendering'}</span>
-          {confirmFrames.length > 0 && <button type="button" onClick={() => submit(sceneMedia.generateMissingFrames)} className={`port-btn port-btn-primary ${buttonCls}`}>Generate</button>}
+          {confirmFrames.length > 0 && <button type="button" onClick={() => submit(sceneMedia.generateMissingFrames)} className="port-btn port-btn-primary">Generate</button>}
           <button type="button" onClick={() => setConfirming(null)} className={buttonCls}>Cancel</button>
         </div>
       )}
@@ -276,7 +276,7 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
         <div role="group" aria-label="Confirm clip batch" className="flex w-full min-w-0 flex-wrap items-center gap-2 text-sm">
           <span className="min-w-0 break-words">{[videoPreview?.text, paidClipCount > 0 && paidClipsText(paidClipCount)].filter(Boolean).join('. ')
             || 'Nothing to generate — no waiting scene has a frame, or the lane cannot render them'}</span>
-          {(videoPreview || paidClipCount > 0) && <button type="button" onClick={() => submit(sceneMedia.generateMissingVideos)} className={`port-btn port-btn-primary ${buttonCls}`}>{videoPreview ? 'Generate' : 'Fetch'}</button>}
+          {(videoPreview || paidClipCount > 0) && <button type="button" onClick={() => submit(sceneMedia.generateMissingVideos)} className="port-btn port-btn-primary">{videoPreview ? 'Generate' : 'Fetch'}</button>}
           <button type="button" onClick={() => setConfirming(null)} className={buttonCls}>Cancel</button>
         </div>
       )}
