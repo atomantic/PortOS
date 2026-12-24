@@ -21,6 +21,22 @@ describe('filmChecklist', () => {
     expect(open(done)).toEqual([]);
   });
 
+  it('judges a short clip as the cut does: the shot\'s first usable clip, its start, speed and hold', () => {
+    const scenes = [shot('a', 1, [clip, { ...clip, filename: 'b.mp4' }])];
+    const short = (finishing, delivered = { 'a.mp4': 3 }) => filmChecklist({ scenes }, {
+      revision: { ...revision, finishing: { shots: { a: finishing } } },
+      shortfalls: new Map(Object.entries(delivered).map(([file, sec]) => [file, { seconds: { asked: 5, delivered: sec } }])),
+    }).find((item) => item.id === 'short').shots.map((item) => item.text);
+    expect(short({})).toEqual(['Clip runs 3 s in a 4 s shot']);
+    // Half speed needs 2 s, a held last frame covers the rest, and an alternate take does not play.
+    expect(short({ speedFps: -12 })).toEqual([]);
+    expect(short({ holdLastFrame: true })).toEqual([]);
+    expect(short({}, { 'b.mp4': 1 })).toEqual([]);
+    // 4.5 s covers the shot, but not from 1 s in or at double speed.
+    expect(short({ clipStartSec: 1 }, { 'a.mp4': 4.5 })).toEqual(['Clip runs 3.5 s in a 4 s shot']);
+    expect(short({ speedFps: 24 }, { 'a.mp4': 4.5 })).toEqual(['Clip runs 2.25 s in a 4 s shot']);
+  });
+
   it('asks for clips only once the film has one, and lists provisional lengths', () => {
     const stillsOnly = filmChecklist({ scenes: [shot('a', 1, [still], { estimated: true })] }, {});
     expect(stillsOnly.some((i) => i.id === 'clips')).toBe(false);
