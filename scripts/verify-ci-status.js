@@ -46,6 +46,7 @@ export function hasPassingGate(checkRuns) {
     run?.name === FULL_CI_GATE_CHECK_NAME
     && run?.status === 'completed'
     && run?.conclusion === 'success'
+    && run?.app?.id === GITHUB_ACTIONS_APP_ID
     && run?.app?.slug === GITHUB_ACTIONS_APP_SLUG
   ));
 }

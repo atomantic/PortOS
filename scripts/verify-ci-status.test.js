@@ -67,6 +67,8 @@ describe('hasPassingGate', () => {
 
   it('rejects check runs issued by non-GitHub-Actions apps or missing app metadata', () => {
     expect(hasPassingGate([{ ...passingGate, app: { id: 99999, slug: 'third-party-app' } }])).toBe(false);
+    expect(hasPassingGate([{ ...passingGate, app: { id: 99999, slug: GITHUB_ACTIONS_APP_SLUG } }])).toBe(false);
+    expect(hasPassingGate([{ ...passingGate, app: { id: GITHUB_ACTIONS_APP_ID, slug: 'third-party-app' } }])).toBe(false);
     const { app: _omitted, ...withoutApp } = passingGate;
     expect(hasPassingGate([withoutApp])).toBe(false);
     expect(hasPassingGate([{ ...passingGate, app: null }])).toBe(false);
