@@ -87,7 +87,7 @@ describe('SynthAudioReference focus', () => {
     await act(async () => finish({ summary: 'Estimated key: C major.', audioFilename: 'harmony.wav' }));
   });
 
-  it('keeps the keyboard in the panel when a YouTube import completes while the user is elsewhere', async () => {
+  it('leaves the keyboard where it is when a YouTube import completes while the user is elsewhere', async () => {
     const user = userEvent.setup();
     renderReference();
     await user.click(screen.getByRole('button', { name: 'Elsewhere on the page' }));
