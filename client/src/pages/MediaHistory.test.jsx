@@ -9,7 +9,9 @@ vi.mock('../services/apiMedia', () => ({
   ...verifierApi,
   ...batchApi,
   lookupMediaUsages: vi.fn(async () => ({ items: {} })),
+  ...unusedApi,
 }));
+const unusedApi = vi.hoisted(() => ({ getUnusedMediaSummary: vi.fn(), deleteUnusedMedia: vi.fn() }));
 const batchApi = vi.hoisted(() => ({ importGalleryFile: vi.fn(), assignImportedMedia: vi.fn() }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
@@ -80,6 +82,51 @@ function LocationControls() {
 const open = (url = '/media/history', props = {}) => render(<MemoryRouter initialEntries={[url]}><MediaHistory {...props} /></MemoryRouter>);
 const openTracked = (url, props = {}) => render(<MemoryRouter initialEntries={[url]}><MediaHistory {...props} /><LocationControls /></MemoryRouter>);
 const currentLocation = () => new URL(screen.getByTestId('location').textContent, 'https://example.test');
+
+describe('unused media cleanup', () => {
+  const summary = { replaced: { count: 61, bytes: 6100 }, unlinked: { count: 2, bytes: 0 }, projects: [{ id: 'music-video:mv-1', label: 'Music video', title: 'Example Song', count: 63 }] };
+  beforeEach(() => {
+    unusedApi.getUnusedMediaSummary.mockResolvedValue(summary);
+    unusedApi.deleteUnusedMedia.mockImplementation(async (keys) => {
+      const gone = keys.filter((key) => key !== 'image:7.png');
+      rows = rows.filter((row) => !gone.includes(`image:${row.data.filename}`));
+      return { items: gone.map((key) => ({ key, status: 'deleted', gone: true })), skipped: keys.filter((key) => key === 'image:7.png') };
+    });
+  });
+
+  it('lists one project from its link and sends the filter to the server', async () => {
+    openTracked('/media/history?use=replaced&project=music-video%3Amv-1');
+    expect(await screen.findByRole('button', { name: /^Other takes 61/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('combobox', { name: 'Project' })).toHaveDisplayValue('Music video: Example Song (63)');
+    expect(fetchPage).toHaveBeenLastCalledWith(expect.objectContaining({ use: 'replaced', project: 'music-video:mv-1' }), { silent: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Unused' }));
+    expect(currentLocation().search).toBe('');
+    await screen.findByRole('button', { name: 'Picture 0' });
+    expect(screen.queryByRole('region', { name: 'Unused media' })).not.toBeInTheDocument();
+  });
+
+  it('deletes only the picked files, after a confirm', async () => {
+    open('/media/history?use=unused');
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Pick 3.png for deletion' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete 1' }));
+    expect(unusedApi.deleteUnusedMedia).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Moved 1 file to the Trash. Empty it to free the space.'));
+    expect(unusedApi.deleteUnusedMedia).toHaveBeenCalledExactlyOnceWith(['image:3.png'], { silent: true });
+    expect(screen.queryByRole('checkbox', { name: 'Pick 3.png for deletion' })).not.toBeInTheDocument();
+  });
+
+  it('selects every match, past the loaded ones, deletes in batches and says what was kept', async () => {
+    open('/media/history?use=unused');
+    await screen.findByRole('checkbox', { name: 'Pick 0.png for deletion' });
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete 61' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Moved 60 files to the Trash. Empty it to free the space.'));
+    expect(unusedApi.deleteUnusedMedia.mock.calls.map(([keys]) => keys.length)).toEqual([50, 11]);
+    expect(toast).toHaveBeenCalledWith('1 file kept because something uses it now.');
+  });
+});
 
 describe('URL-backed media filters', () => {
   it.each([

@@ -429,6 +429,17 @@ export const lookupMediaUsages = (keys, options = {}) => request('/media/usages/
   ...options,
 });
 
+// Counts and sizes of the media nothing uses, for one project (`<source>:<id>`) or all of them.
+export const getUnusedMediaSummary = ({ project } = {}, options = {}) =>
+  request(`/media/unused${project ? `?project=${encodeURIComponent(project)}` : ''}`, options);
+
+// Delete unused media (<= 50 keys a call): { items: [{ key, status, gone, error? }], skipped: [key now in use] }.
+export const deleteUnusedMedia = (keys, options = {}) => request('/media/unused/delete', {
+  method: 'POST',
+  body: JSON.stringify({ keys }),
+  ...options,
+});
+
 /** Search the instance's offline footage catalog. Never fetches upstream. */
 export const searchFootageArchive = (params, options = {}) =>
   request(`/media/archive?${new URLSearchParams(params)}`, options);

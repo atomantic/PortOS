@@ -17,6 +17,30 @@ vi.mock('../peer/peerHostedMedia.js', () => ({ resolveMediaLocations }));
 vi.mock('../../lib/db.js', () => ({ query: vi.fn() }));
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
 
+const { unusedMediaScope } = vi.hoisted(() => ({ unusedMediaScope: vi.fn() }));
+vi.mock('../mediaUnused.js', () => ({ unusedMediaScope }));
+
+describe('unused media filter', () => {
+  it('narrows a page to the unused files, adds what is excluded to Unsorted, and notes where each was a take', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('VITEST', undefined);
+    vi.stubEnv('MEMORY_BACKEND', 'db');
+    query.mockImplementation(async sql => sql.includes('COUNT(*)') ? { rows: [{ count: '1' }] } : { rows: [{ kind: 'image', data: { filename: 'old.png' } }] });
+    const describeKey = key => [{ label: key }];
+    listCollections.mockResolvedValue([{ id: 'c', items: [{ kind: 'image', ref: 'filed.png' }] }]);
+    unusedMediaScope.mockResolvedValue({ excludeKeys: new Set(['image:used.png']), describe: describeKey });
+    const page = await listGalleryPage({ kind: 'all', media: true, videoSnapshot: [], use: 'unused', collectionId: 'unsorted' });
+    expect(unusedMediaScope).toHaveBeenCalledWith({ use: 'unused', project: undefined });
+    expect(page.items[0].data.unused).toEqual([{ label: 'image:old.png' }]);
+    expect(query.mock.calls[0][1]).toContainEqual(['image:used.png', 'image:filed.png']);
+    query.mockClear();
+    getCollection.mockResolvedValue({ items: [{ kind: 'image', ref: 'a.png' }, { kind: 'image', ref: 'b.png' }] });
+    unusedMediaScope.mockResolvedValue({ mediaKeys: new Set(['image:b.png', 'image:c.png']), describe: describeKey });
+    await listGalleryPage({ kind: 'all', media: true, videoSnapshot: [], use: 'replaced', project: 'film:1', collectionId: 'c' });
+    expect(query.mock.calls[0][1]).toContainEqual(['image:b.png']);
+  });
+});
+
 describe('indexed gallery page', () => {
   it('projects old CLI input claims accurately in paged gallery results without changing the indexed record', async () => {
     vi.stubEnv('NODE_ENV', 'production');

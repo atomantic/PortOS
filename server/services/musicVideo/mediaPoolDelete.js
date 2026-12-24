@@ -26,7 +26,8 @@ export async function forgetDeletedMusicVideoAssets(keys, { mutateProjectRecord:
     const { getCollection, musicVideoCollectionId, bulkUpdateCollectionItems } = await import('../mediaCollections.js');
     for (const project of await listProjects({ stored: true })) {
       const held = Object.keys(project.assetMarks || {}).some((key) => gone.has(key))
-        || (project.scenes || []).some((scene) => (scene.takes || []).some((take) => gone.has(`${KIND_OF_SLOT[take?.kind]}:${take?.assetId}`)));
+        || (project.scenes || []).some((scene) => (scene.takes || []).some((take) => gone.has(`${KIND_OF_SLOT[take?.kind]}:${take?.assetId}`)))
+        || Object.values(project.castAndSets?.images || {}).some((image) => (image?.history || []).some((id) => gone.has(`image:${id}`)));
       // The take removal files dropped takes into the collection, so the rows go after it.
       if (held) await (admittedMutation || mutateProjectRecord)(project.id, (current) => forgetPoolAssets(current, keys));
       const collection = await getCollection(musicVideoCollectionId(project.id)).catch(() => null);
@@ -59,22 +60,37 @@ const refuseUsed = count => {
  * MEDIA_IN_USE unless `force`. Resolves `{ deleted, items }`,
  * one result per item with its delete status.
  */
-export async function deleteMusicVideoPoolAssets(project, items, { force = false } = {}) {
+export function deleteMusicVideoPoolAssets(project, items, { force = false } = {}) {
+  return deleteAdmittedAssets(async () => {
+    const keys = items.map(assetKey);
+    const current = await requireProject(project.id);
+    const pool = new Set((await getMusicVideoMediaPool(current)).items.map(assetKey));
+    const usedAnywhere = await musicVideoUsedKeys();
+    const refused = keys.filter(key => !pool.has(key) || usedAnywhere.has(key) || isPoolDeletionReserved(key));
+    if (refused.length) refuseUsed(refused.length);
+    // Music-video uses are the usedKeys check above; every other record is the cross-app index.
+    await assertMediaKeysDeletable(keys, { force, ignoreSources: ['music-video'] });
+    return items;
+  });
+}
+
+/** Every still and clip a music video shot uses now. */
+export const musicVideoUsedKeys = async () => new Set((await listProjects({ stored: true })).flatMap(project => [...usedKeys(project)]));
+
+/**
+ * Delete the `{ kind, assetId }` items that `admit()` returns. `admit` runs its in-use checks inside the music video
+ * write queue, and no shot can pick an admitted item until its file is gone. `onError(item, err)` returns the result of
+ * an item that failed, so the rest of the batch goes on; without it the first failure ends the batch.
+ */
+export async function deleteAdmittedAssets(admit, { onError } = {}) {
   const { withBackupAssetPublication } = await import('../../lib/backupSnapshotBoundary.js');
   // Backup admission precedes the project boundary, matching gallery/history
   // deletion; one lease covers physical deletion and project cleanup.
   return withBackupAssetPublication(async () => {
-    const keys = items.map(assetKey);
-    const releases = await withProjectMediaMutation(async () => {
-      const current = await requireProject(project.id);
-      const pool = new Set((await getMusicVideoMediaPool(current)).items.map(assetKey));
-      const usedAnywhere = new Set((await listProjects({ stored: true })).flatMap(other => [...usedKeys(other)]));
-      const refused = keys.filter(key => !pool.has(key) || usedAnywhere.has(key) || isPoolDeletionReserved(key));
-      if (refused.length) refuseUsed(refused.length);
-      // Music-video uses are the usedKeys check above; every other record is the cross-app index.
-      await assertMediaKeysDeletable(keys, { force, ignoreSources: ['music-video'] });
+    const { items, releases } = await withProjectMediaMutation(async () => {
+      const admitted = await admit();
       // Reserve the entire batch before releasing the write queue for physical deletion.
-      return [...new Set(keys)].map(reservePoolDeletion);
+      return { items: admitted, releases: [...new Set(admitted.map(assetKey))].map(reservePoolDeletion) };
     });
     const results = [];
     const forget = [];
@@ -83,9 +99,14 @@ export async function deleteMusicVideoPoolAssets(project, items, { force = false
       for (const item of items) {
         // The owner deletes first; a peer-owned asset is never tombstoned here ahead of it.
         const result = await deleteMediaAnywhere(item.kind, item.assetId, { forgetInMusicVideos: false })
-          .catch((err) => { if (err?.code === 'NOT_FOUND') return { status: 'deleted' }; throw err; });
-        results.push({ kind: item.kind, assetId: item.assetId, ...result });
-        if (poolCopyGone(result)) forget.push(assetKey(item));
+          .catch((err) => {
+            if (err?.code === 'NOT_FOUND') return { status: 'deleted' };
+            if (onError) return onError(item, err);
+            throw err;
+          });
+        const gone = poolCopyGone(result);
+        results.push({ kind: item.kind, assetId: item.assetId, ...result, gone });
+        if (gone) forget.push(assetKey(item));
       }
     } finally {
       // Even when a later deletion fails, forget the completed prefix. Keep the

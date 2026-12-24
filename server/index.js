@@ -147,6 +147,7 @@ const mediaAnnotationsRoutes = createLazyRouter(() => import('./routes/mediaAnno
 const mediaSketchesRoutes = createLazyRouter(() => import('./routes/mediaSketches.js'));
 const mediaHoldersRoutes = createLazyRouter(() => import('./routes/mediaHolders.js'));
 const mediaUsageRoutes = createLazyRouter(() => import('./routes/mediaUsage.js'));
+const mediaUnusedRoutes = createLazyRouter(() => import('./routes/mediaUnused.js'));
 const identityRoutes = createLazyRouter(() => import('./routes/identity.js'));
 // Serves both Health (`/api/meatspace/*`) and POST (`/api/meatspace/post/*`),
 // so warm eagerly while either feature is enabled and skip only when both are off.
@@ -384,6 +385,7 @@ app.use('/api/media/annotations', mediaAnnotationsRoutes);
 app.use('/api/media/sketches', mediaSketchesRoutes);
 app.use('/api/media/holders', mediaHoldersRoutes);
 app.use('/api/media/usages', mediaUsageRoutes);
+app.use('/api/media/unused', mediaUnusedRoutes);
 app.use('/api/attachments', attachmentsRoutes);
 app.use('/api/client-errors', clientErrorsRoutes);
 app.use('/api/autofix', autoFixMetricsRoutes);

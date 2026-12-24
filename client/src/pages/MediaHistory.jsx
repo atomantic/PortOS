@@ -24,6 +24,8 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
 import MediaLibraryGrid from '../components/media/MediaLibraryGrid';
 import MediaPreview from '../components/media/MediaPreview';
+import UnusedMediaBar from '../components/media/unused/UnusedMediaBar';
+import UnusedTileMarks from '../components/media/unused/UnusedTileMarks';
 import VideoUpscaleDrawer from '../components/media/VideoUpscaleDrawer';
 import MediaJobsQueue from '../components/media/MediaJobsQueue';
 import FavoritesFilterChip from '../components/media/FavoritesFilterChip';
@@ -43,6 +45,8 @@ import ListLoadError from '../components/ui/ListLoadError';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import { subscribeSocketEvent, subscribeSocketReconcile, useSocketEvent } from '../hooks/useSocketEvent';
 import useMounted from '../hooks/useMounted';
+import useUnusedMedia from '../hooks/useUnusedMedia';
+import { plural } from '../lib/formatters';
 import { getMediaJob } from '../services/apiMediaJobs';
 import { stitchVideos, listMediaCollectionSummaries, uploadGalleryImage } from '../services/apiImageVideo.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
@@ -75,6 +79,18 @@ const FILTERS = [
   { id: 'video', label: 'Videos' },
 ];
 
+const UNUSED = ['unused', 'replaced', 'unlinked'];
+
+function announceCleanup({ deleted, waiting, skipped, failed, stopped }) {
+  const notes = [
+    waiting && `${plural(waiting, 'file')} on another machine will go when it is reachable`,
+    skipped && `${plural(skipped, 'file')} kept because something uses ${skipped === 1 ? 'it' : 'them'} now`,
+    failed && `${plural(failed, 'file')} could not be deleted`,
+    stopped && 'stopped before the rest',
+  ].filter(Boolean);
+  if (deleted) toast.success(`Moved ${plural(deleted, 'file')} to the Trash. Empty it to free the space.`);
+  if (notes.length) (failed ? toast.error : toast)(`${notes.join('; ')}.`);
+}
 
 export default function MediaHistory() {
   const [searchParams, updateParams] = useUrlParams();
@@ -91,7 +107,10 @@ export default function MediaHistory() {
   const localOnly = searchParams.get('local') === '1';
   const rating = searchParams.get('rating');
   const ratingFilter = rating === 'good' || rating === 'bad' ? rating : null;
-  const hasFilters = filter !== 'all' || Boolean(query || collectionId || favoritesOnly || localOnly || ratingFilter || videoSizeOverBytes);
+  const useParam = searchParams.get('use');
+  const use = UNUSED.includes(useParam) ? useParam : undefined;
+  const project = (use && searchParams.get('project')) || undefined;
+  const hasFilters = filter !== 'all' || Boolean(use || query || collectionId || favoritesOnly || localOnly || ratingFilter || videoSizeOverBytes);
   const setFilters = patch => updateParams(patch, { replace: true });
   const setQuery = value => setFilters({ q: value });
   const [stitchMode, setStitchMode] = useState(false);
@@ -151,17 +170,19 @@ export default function MediaHistory() {
   // negative prompt, settings — is read when a card is opened or handed to a
   // generator, never for the whole page. Search and counts stay server-side
   // over the full metadata.
-  const page = useGalleryPage({
+  const galleryFilters = {
     kind: filter, q: query, collectionId: collectionId || undefined, starred: favoritesOnly, localOnly: localOnly || undefined,
     rating: ratingFilter || undefined, videoSizeOverBytes: videoSizeOverBytes ? Number(videoSizeOverBytes) : undefined,
-    summary: true, hidden: false, compact: true,
-  }, { media: true, preserveLoadedOnRefresh: true, revision: annotationRevision, paused: (favoritesOnly || !!ratingFilter) && annotationSaves > 0 });
+    summary: true, hidden: false, compact: true, use, project,
+  };
+  const page = useGalleryPage(galleryFilters, { media: true, preserveLoadedOnRefresh: true, revision: annotationRevision, paused: (favoritesOnly || !!ratingFilter) && annotationSaves > 0 });
   const { loading, counts, refresh } = page;
   const items = useMemo(() => page.items.map(normalizeMediaRow), [page.items]);
   const dropComparePick = useCallback((item) => setComparePickedItems((picks) => picks.filter((pick) => pick.key !== item.key)), []);
   // This page lists visible items only, so a hidden one leaves the list; a new
   // image copy cannot match a video-size filter.
-  const actions = useMediaLibraryActions({ page, items, listsVisibleOnly: true, prependDerived: !videoSizeOverBytes, onRemoved: dropComparePick });
+  const actions = useMediaLibraryActions({ page, items, listsVisibleOnly: true, prependDerived: !videoSizeOverBytes && !use, onRemoved: dropComparePick });
+  const cleanup = useUnusedMedia({ filters: galleryFilters, page, annotations, onDeleted: announceCleanup });
   const [preview, setPreview, previewMissing] = useHydratedPreviewRoute(items);
   useMediaCompletionRefresh({ onImageCompleted: refresh, onVideoCompleted: refresh, refreshOnHolderChange: localOnly });
 
@@ -297,7 +318,7 @@ export default function MediaHistory() {
       if (saved?.filename) {
         uploadedCount += 1;
         const row = { kind: 'image', data: { ...saved, filename: saved.filename, path: saved.path } };
-        if ((filter === 'all' || filter === 'image') && !query && !collectionId && !favoritesOnly && !ratingFilter && !videoSizeOverBytes) {
+        if ((filter === 'all' || filter === 'image') && !use && !query && !collectionId && !favoritesOnly && !ratingFilter && !videoSizeOverBytes) {
           page.setItems((previous) => [row, ...previous.filter((it) => !(it.kind === 'image' && it.data.filename === saved.filename))]);
         }
       }
@@ -386,6 +407,19 @@ export default function MediaHistory() {
             }`}
           >
             On this machine
+          </button>
+          <button
+            type="button"
+            aria-pressed={Boolean(use)}
+            title="Files no project uses, such as earlier takes, to look through and delete"
+            onClick={() => setFilters({ use: use ? null : 'unused', project: null })}
+            className={`min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 rounded-full border ${
+              use
+                ? 'bg-port-accent/20 border-port-accent text-port-accent'
+                : 'border-port-border text-port-text-muted hover:text-port-text hover:bg-port-border/50'
+            }`}
+          >
+            Unused
           </button>
           <RatingFilterChips value={ratingFilter} onChange={value => setFilters({ rating: value })} />
           <select
@@ -552,6 +586,8 @@ export default function MediaHistory() {
         </div>
       </div>
 
+      {use && <UnusedMediaBar use={use} project={project ?? ''} onChange={setFilters} cleanup={cleanup} />}
+
       {showTools && compareMode && (
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2 text-xs">
           <span>{comparePair ? 'Two selected' : comparePicks.length === 2 ? 'Pick two of the same kind (images or videos) to compare' : 'Pick two images or two videos to compare'}</span>
@@ -577,7 +613,7 @@ export default function MediaHistory() {
       )}
 
       {showTools && <MediaBatchImport onImported={item => {
-        if ((filter === 'all' || filter === item.kind) && !query && !collectionId && !favoritesOnly && !ratingFilter && !videoSizeOverBytes) {
+        if ((filter === 'all' || filter === item.kind) && !use && !query && !collectionId && !favoritesOnly && !ratingFilter && !videoSizeOverBytes) {
           page.setItems(previous => [item, ...previous.filter(row => !(row.kind === item.kind && row.data.filename === item.data.filename))]);
         }
         refresh();
@@ -594,6 +630,8 @@ export default function MediaHistory() {
         <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-gray-500 text-sm">
           {query.trim()
             ? <>No matches for <span className="text-gray-300">"{query}"</span>.</>
+            : use
+              ? 'No unused files here.'
             : collectionId
               ? 'No matching media in this collection.'
             : videoSizeOverBytes
@@ -611,7 +649,7 @@ export default function MediaHistory() {
             <button
               type="button"
               onClick={() => {
-                setFilters({ q: null, kind: null, collection: null, fav: null, local: null, rating: null, minBytes: null });
+                setFilters({ q: null, kind: null, collection: null, fav: null, local: null, rating: null, minBytes: null, use: null, project: null });
                 setSelected([]);
                 setSelectedVerify([]);
               }}
@@ -634,6 +672,9 @@ export default function MediaHistory() {
             onPreview={setPreview}
             getCardProps={getCardProps}
             onToggleStar={toggleStar}
+            renderOverlay={use && !stitchMode && !verifyMode && !compareMode ? (it) => (
+              <UnusedTileMarks item={it} picked={cleanup.selected.has(it.key)} disabled={Boolean(cleanup.progress)} onToggle={cleanup.toggle} showReplacement={galleryView} />
+            ) : undefined}
             itemProps={(it) => {
               const inStitch = stitchMode && it.kind === 'video';
               const inVerify = verifyMode && it.kind === 'image';

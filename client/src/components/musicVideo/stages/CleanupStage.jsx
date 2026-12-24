@@ -5,6 +5,8 @@ import useMounted from '../../../hooks/useMounted.js';
 import { cleanupMusicVideoRenders, getMusicVideoRenderCleanup } from '../../../services/apiMusicVideo.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
 import { formatBytes, formatCount, formatDateTime } from '../../../lib/formatters.js';
+import { unusedMediaPath } from '../../../lib/unusedMediaPath.js';
+import { Link } from '../../../lib/router/index.js';
 
 const ACTION = 'inline-flex min-h-[44px] items-center gap-2 rounded border border-port-border px-3 py-2 text-sm disabled:opacity-50';
 const bytes = files => files.reduce((sum, file) => sum + file.bytes, 0);
@@ -99,7 +101,10 @@ export default function CleanupStage({ board }) {
           <p className="mt-2 text-sm text-port-text-muted">Cleanup permanently removes derived render files. The current and previous finals, current shot renders, and referenced composites stay. Film-look comparisons stay until you remove unused looks below.</p>
           {recoverable.length > 0 && <p className="mt-2 text-sm text-port-text-muted">Cleanup can restore retained upscales ({formatCount(recoverable.length)}) to video history without removing their files.</p>}
         </div>
-        <button type="button" className={ACTION} disabled={busy} onClick={() => refresh.current()}><RefreshCw size={16} />Refresh</button>
+        <div className="flex flex-wrap gap-2">
+          <Link to={unusedMediaPath('music-video', project.id)} className={ACTION}>Unused stills and clips</Link>
+          <button type="button" className={ACTION} disabled={busy} onClick={() => refresh.current()}><RefreshCw size={16} />Refresh</button>
+        </div>
       </div>
       {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
       {!inventory && !error && <p role="status">Inspecting render files…</p>}

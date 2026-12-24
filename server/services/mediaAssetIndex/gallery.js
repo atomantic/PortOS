@@ -15,14 +15,15 @@ const time = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0
 const text = value => typeof value === 'string' && value.trim() ? value : null;
 const readImages = async diskReader => (diskReader || (await import('../imageGen/local.js')).listGallery)();
 
-async function resolveScope({ collectionId, starred, rating, mediaKeys, collectionSnapshot }) {
+async function resolveScope({ collectionId, starred, rating, mediaKeys, collectionSnapshot, unused }) {
   let keys = mediaKeys == null ? undefined : new Set(mediaKeys);
-  let excludeKeys;
+  let excludeKeys = unused?.excludeKeys;
   let orderedKeys;
   if (collectionId) {
     const store = collectionSnapshot ? null : await import('../mediaCollections.js');
     if (collectionId === 'unsorted') {
-      excludeKeys = new Set(collectionItems(collectionSnapshot || await store.listCollections()).map(keyForRef));
+      const filed = new Set(collectionItems(collectionSnapshot || await store.listCollections()).map(keyForRef));
+      excludeKeys = excludeKeys ? excludeKeys.union(filed) : filed;
     } else {
       const collection = collectionSnapshot ? collectionSnapshot.find(item => item.id === collectionId) : await store.getCollection(collectionId);
       orderedKeys = new Set([...(collection?.items || [])]
@@ -36,6 +37,7 @@ async function resolveScope({ collectionId, starred, rating, mediaKeys, collecti
       .filter(([, entry]) => (!starred || entry.own?.starred) && (!rating || entry.own?.rating === rating)).map(([key]) => key));
     keys = keys ? keys.intersection(own) : own;
   }
+  if (unused?.mediaKeys) keys = keys ? keys.intersection(unused.mediaKeys) : unused.mediaKeys;
   return { mediaKeys: keys, excludeKeys, orderedKeys };
 }
 
@@ -84,6 +86,7 @@ async function videosOverSize(videos, threshold) {
 export async function listGalleryPage({
   limit = 60, offset = 0, q = '', hidden, filename, starred = false, rating, summary = false, compact = false, localOnly = false,
   kind = 'image', media = false, cover = false, videoSnapshot, collectionSnapshot, collectionId, universeId, entryCategory, entryKind, mediaKeys, videoSizeOverBytes, excludeTimelineRenders = false,
+  use, project,
 } = {}, diskReader) {
   const sizeFiltered = videoSizeOverBytes !== undefined;
   const viewKind = sizeFiltered ? 'video' : kind;
@@ -113,7 +116,8 @@ export async function listGalleryPage({
     }
     videos = await videosOverSize(videos, videoSizeOverBytes);
   }
-  const scope = await resolveScope({ collectionId, starred, rating, mediaKeys, collectionSnapshot });
+  const unused = use ? await (await import('../mediaUnused.js')).unusedMediaScope({ use, project }) : undefined;
+  const scope = await resolveScope({ collectionId, starred, rating, mediaKeys, collectionSnapshot, unused });
   const filters = { kind: viewKind === 'all' ? undefined : viewKind, q, hidden, filename,
     universeId, entryCategory, entryKind, videos,
     ...(!fileBackend && { mediaKeys: sqlKeys(scope.mediaKeys), excludeKeys: sqlKeys(scope.excludeKeys) }),
@@ -150,7 +154,7 @@ export async function listGalleryPage({
     hiddenTotal = matches.filter(row => !!row.data.hidden).length;
     if (summary && mixed) {
       // Kind-chip counts follow search and collection, before kind/favorites/rating.
-      const countScope = starred || rating ? await resolveScope({ collectionId, mediaKeys, collectionSnapshot }) : scope;
+      const countScope = starred || rating ? await resolveScope({ collectionId, mediaKeys, collectionSnapshot, unused }) : scope;
       const counted = candidates.filter(row => matching(row, { ...filters, kind: undefined }, countScope)
         && (hidden === undefined || !!row.data.hidden === hidden));
       counts = { image: counted.filter(row => row.kind === 'image').length,
@@ -162,7 +166,7 @@ export async function listGalleryPage({
   } else if (summary && mixed) {
     // The DB reader returns compact rows itself: it never sends or buffers full
     // prompts/detail bodies (#9676), with or without a search (#18631).
-    const countScope = starred || rating ? await resolveScope({ collectionId, mediaKeys, collectionSnapshot }) : scope;
+    const countScope = starred || rating ? await resolveScope({ collectionId, mediaKeys, collectionSnapshot, unused }) : scope;
     ({ items, total, hiddenTotal, counts } = await listMixedGalleryPage({
       ...filters, limit, offset, orderedKeys: sqlKeys(scope.orderedKeys), cover, countMediaKeys: sqlKeys(countScope.mediaKeys), compact,
     }));
@@ -178,6 +182,7 @@ export async function listGalleryPage({
     ? item.kind === 'image' ? { ...item, data: projectImageInputProvenance(item.data) } : item
     : projectImageInputProvenance(item));
   if (!sizeFiltered) items = await withMediaFileSizes(items, mixed ? undefined : viewKind);
+  if (unused && mixed) items = items.map(item => ({ ...item, data: { ...item.data, unused: unused.describe(keyFor(item)) } }));
   return { items, total, limit, offset, ...(summary ? { hiddenTotal, ...(counts ? { counts } : {}) } : {}) };
 }
 

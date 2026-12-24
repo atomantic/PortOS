@@ -40,12 +40,12 @@ beforeEach(() => {
 });
 
 describe('listFilmTakeUsageRows', () => {
-  it('lists every take file of the active draft by shot, rejected takes included', async () => {
+  it('lists every take file of the active draft by shot, and marks the takes the shot does not use', async () => {
     await seed({ [active]: script('[[TAKE still-a.png | first]]', '[[TAKE clip-a.mp4 | clip | approved]]', '[[TAKE dud.png | miss | rejected]]') });
     expect(await listFilmTakeUsageRows()).toEqual([{ id: workId, title: 'Example Film', data: { shots: [
       { shotId: 's1', file: 'still-a.png', earlier: false },
       { shotId: 's1', file: 'clip-a.mp4', earlier: false },
-      { shotId: 's1', file: 'dud.png', earlier: false },
+      { shotId: 's1', file: 'dud.png', earlier: false, spare: { by: 'still-a.png' } },
     ] } }]);
   });
 
@@ -57,8 +57,26 @@ describe('listFilmTakeUsageRows', () => {
     const [row] = await listFilmTakeUsageRows();
     expect(row.data.shots).toEqual([
       { shotId: 's1', file: 'still-a.png', earlier: false },
-      { shotId: 's1', file: 'old-take.png', earlier: true },
+      { shotId: 's1', file: 'old-take.png', earlier: true, spare: { by: 'still-a.png' } },
     ]);
+  });
+
+  it('counts a take as used when any saved version uses it, and a rejected take with no replacement as spare', async () => {
+    await seed({
+      [active]: script('[[TAKE new.png]]', '[[TAKE old.png]]', '[[TAKE dud.mp4 | x | rejected]]'),
+      [older]: script('[[TAKE old.png]]'),
+    });
+    expect((await listFilmTakeUsageRows())[0].data.shots).toEqual([
+      { shotId: 's1', file: 'new.png', earlier: false },
+      { shotId: 's1', file: 'old.png', earlier: false },
+      { shotId: 's1', file: 'dud.mp4', earlier: false, spare: { by: null } },
+    ]);
+  });
+
+  it('lists files that finishing or blocking names, so they count as used', async () => {
+    await seed({ [active]: script() });
+    store.works[0].drafts[0].previz = { shots: { s1: { plate: 'plate.png' } } };
+    expect((await listFilmTakeUsageRows())[0].data).toEqual({ shots: [], edits: [{ shots: { s1: { plate: 'plate.png' } } }] });
   });
 
   it('skips works with no take notes, missing draft files and unusable draft ids', async () => {
@@ -123,11 +141,11 @@ describe('listFilmTakeUsageRows', () => {
     expect(rows.map((r) => r.id)).toEqual(works.map((w) => w.id));
     expect(rows[0].data.shots).toEqual([
       { shotId: 's1', file: 'work-0-a.png', earlier: false },
-      { shotId: 's1', file: 'work-0-b.png', earlier: false },
+      { shotId: 's1', file: 'work-0-b.png', earlier: false, spare: { by: 'work-0-a.png' } },
     ]);
     expect(rows[15].data.shots).toEqual([
       { shotId: 's1', file: 'work-15-a.png', earlier: false },
-      { shotId: 's1', file: 'work-15-b.png', earlier: false },
+      { shotId: 's1', file: 'work-15-b.png', earlier: false, spare: { by: 'work-15-a.png' } },
     ]);
   });
 });

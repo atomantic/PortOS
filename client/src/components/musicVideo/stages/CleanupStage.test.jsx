@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render as renderPlain, screen, waitFor, within } from '@testing-library/react';
 import socket from '../../../services/socket';
 import CleanupStage from './CleanupStage.jsx';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import { cleanupMusicVideoRenders, getMusicVideoRenderCleanup } from '../../../services/apiMusicVideo.js';
 import { locator } from '../../../test/locator.js';
 import { alertBox, cancelButton } from '../../../test/musicVideoControls.js';
@@ -12,6 +13,7 @@ const supersededSafeToRemoveText = locator('Text', 'Superseded — safe to remov
 
 vi.mock('../../../services/apiMusicVideo.js', () => ({ getMusicVideoRenderCleanup: vi.fn(), cleanupMusicVideoRenders: vi.fn() }));
 vi.mock('../../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
+const render = (ui) => renderPlain(ui, { wrapper: MemoryRouter });
 const confirmRemoval = () => fireEvent.click(screen.getByRole('button', { name: /^(Remove \d|Recover upscales$)/ }));
 const inventory = () => ({ finals: [
   { id: 'old', bytes: 1000, reason: null }, { id: 'held', bytes: 4000, reason: 'Referenced by saved media or production records' },
@@ -23,6 +25,12 @@ beforeEach(() => {
 });
 
 describe('production cleanup', () => {
+  it('links to the stills and clips this video does not use', async () => {
+    render(<CleanupStage board={{ project: { id: 'example-project' } }} />);
+    await screen.findByText('1 renders · 1000 B');
+    expect(screen.getByRole('link', { name: 'Unused stills and clips' })).toHaveAttribute('href', '/media/history?use=unused&project=music-video%3Aexample-project');
+  });
+
   it('explains missing video files and shows the local bytes that remain', async () => {
     getMusicVideoRenderCleanup.mockResolvedValue({
       finals: [
