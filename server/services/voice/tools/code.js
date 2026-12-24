@@ -113,7 +113,7 @@ export const CODE_TOOLS = [
           return {
             ok: false,
             error: 'no code-capable provider',
-            summary: `Your AI provider can't run a coding agent. Enable a CLI provider like Claude Code, Codex, or Antigravity under ${PROVIDERS_PAGE_BREADCRUMB}, then try again.`,
+            summary: `Your AI provider can't run a coding agent. Enable a CLI provider like Claude Code, Codex, or Antigravity under ${PROVIDERS_PAGE_BREADCRUMB.replaceAll(' → ', ', ')}, then try again.`,
           };
         }
         resolvedProvider = codeProvider.id;
