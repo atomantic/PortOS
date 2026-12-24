@@ -9,11 +9,14 @@ import { trimToClause } from '../../lib/textUtils.js';
 
 const IMAGE_RENDER_TOOL = 'media_enqueueImageJob';
 const MUSIC_RENDER_TOOL = 'media_enqueueAudioJob';
+const VIDEO_RENDER_TOOL = 'media_enqueueVideoJob';
 const TITLE_MAX = 90;
 
-// A render is stored under the id of its job, as creativeDirectorPreview.js on the client reads it.
-const finalVideo = ({ finalVideoId, treatment }) => [{ kind: 'clip', mediaKey: `video:${finalVideoId}`, about: treatment?.logline }];
 const doneSteps = ({ plan }, toolName) => (plan?.steps ?? []).filter((step) => step.toolName === toolName && step.status === 'done');
+// A render is stored under the id of its job, as creativeDirectorPreview.js on the client reads it.
+// Only a project with scenes has a treatment; a planned clip is described by its prompt.
+const finalVideo = (project) => [{ kind: 'clip', mediaKey: `video:${project.finalVideoId}`,
+  about: project.treatment?.logline ?? doneSteps(project, VIDEO_RENDER_TOOL).at(-1)?.args?.params?.prompt }];
 const images = (project) => doneSteps(project, IMAGE_RENDER_TOOL).filter((step) => step.result?.jobId)
   .map((step) => ({ kind: 'image', mediaKey: `image:${step.result.jobId}.png`, about: step.args?.params?.prompt }));
 
