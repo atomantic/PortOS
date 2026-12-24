@@ -145,6 +145,17 @@ describe('social account tombstones (#3532)', () => {
     expect(await updateAccount(created.id, { username: 'fourth-user', url: 'https://example.com/me' })).toMatchObject({ url: 'https://example.com/me' });
   });
 
+  it('lets a name that was the username follow a corrected username, and keeps a typed one', async () => {
+    const created = await createAccount({ platform: 'github', username: 'jdoee' });
+    expect(created.displayName).toBe('jdoee');
+    // The edit form sends every field back.
+    expect(await updateAccount(created.id, { username: 'jdoe', displayName: 'jdoee' })).toMatchObject({ displayName: 'jdoe' });
+    expect(await updateAccount(created.id, { username: 'jdoe2' })).toMatchObject({ displayName: 'jdoe2' });
+    await updateAccount(created.id, { displayName: 'Jane Doe' });
+    expect(await updateAccount(created.id, { username: 'jane', displayName: 'Jane Doe' })).toMatchObject({ displayName: 'Jane Doe' });
+    expect(await updateAccount(created.id, { username: 'jane.doe', displayName: 'jane' })).toMatchObject({ displayName: 'jane' });
+  });
+
   it('preserves existing legacy ingestionEnabled flag when updates omit it (#10061)', async () => {
     const created = await createAccount({
       platform: 'github',

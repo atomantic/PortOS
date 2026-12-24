@@ -211,6 +211,7 @@ export async function updateAccount(id, updates) {
     if (!account) return data;
 
     const generatedUrl = buildUrl(account.platform, account.username);
+    const { username: oldUsername, displayName: oldName } = account;
     const allowed = [
       'platform', 'username', 'displayName', 'url', 'bio', 'contentTypes',
       'ingestionEnabled', 'ingestionStatus', 'lastIngested',
@@ -224,6 +225,8 @@ export async function updateAccount(id, updates) {
     }
     // The edit form sends the old generated address back with a corrected username. An address the user typed stays.
     if (updates.url === '' || updates.url === generatedUrl) account.url = buildUrl(account.platform, account.username);
+    // The same holds for a name that is only the username.
+    if (oldName === oldUsername && account.displayName === oldUsername) account.displayName = account.username;
     account.updatedAt = new Date().toISOString();
     return data;
   });
