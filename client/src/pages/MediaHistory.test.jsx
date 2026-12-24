@@ -166,6 +166,12 @@ describe('unused media cleanup', () => {
 });
 
 describe('URL-backed media filters', () => {
+  it('shows all media when the collection in the address was deleted, as the select says', async () => {
+    openTracked('/media/history?collection=gone');
+    expect(await screen.findByRole('combobox', { name: 'Filter by collection' })).toHaveDisplayValue('All media');
+    await waitFor(() => expect(fetchPage.mock.lastCall[0].collectionId).toBeUndefined());
+  });
+
   it.each([
     ['/media/history', false, 'history'],
     ['/media/history?view=gallery', true, 'gallery'],
