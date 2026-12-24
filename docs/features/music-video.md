@@ -30,7 +30,7 @@ The project's steps are listed in this order. Each one says when it is done.
 4. **Look.** Write the art direction and choose a visual guide.
 5. **Previz** (optional). Rough out shots in grey 3D.
 6. **Shots.** Make a still for each shot, then the clips.
-7. **Final render.** Join the shots with the song.
+7. **Final render.** Join the shots with the song. A successful rerender replaces older final copies. Shot rerenders keep earlier clips and stills. Rebuilding the publish kit replaces the previous kit files.
 8. **Publish.** Build the files and text for each platform.
 
 A step is done when its work is done, not when you approve it. A finished final
@@ -103,7 +103,8 @@ which needs you signed in to the PortOS Browser.
 A composition is the code or layered document that draws the video over your
 footage. Importing or regenerating one makes a new version and leaves the current
 one in place until you accept it. Finishing applies the grade, film look, timed
-effects and titles. Draft excerpts may hold or skip missing shots. A final render
+effects and titles. Draft excerpts may hold or skip missing shots. A later excerpt
+of the same cut replaces an earlier one unless review still names it. A final render
 refuses a clip shorter than its shot.
 
 See [HTML compositions](../HTML_COMPOSITIONS.md).

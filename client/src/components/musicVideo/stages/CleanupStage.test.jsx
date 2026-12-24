@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render as renderPlain, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render as renderPlain, screen, waitFor } from '@testing-library/react';
 import socket from '../../../services/socket';
 import CleanupStage from './CleanupStage.jsx';
 import { MemoryRouter } from '../../../lib/router/index.js';
@@ -174,21 +174,17 @@ describe('production cleanup', () => {
     expect(cleanupMusicVideoRenders).not.toHaveBeenCalled();
   });
 
-  it('lists the previous final under its own heading and removes it only through its own confirmed action', async () => {
+  it('lists an earlier final with the other superseded renders', async () => {
     getMusicVideoRenderCleanup.mockResolvedValue({ finals: [
-      { id: 'prev', previous: true, bytes: 5000, createdAt: '2026-01-02T03:04:05Z', reason: 'Previous final kept so you can switch back to it' },
+      { id: 'prev', previous: true, bytes: 5000, createdAt: '2026-01-02T03:04:05Z', reason: null },
       { id: 'old', bytes: 1000, reason: null },
     ], segments: { stale: [], unusedLooks: [] } });
     render(<CleanupStage board={{ project: { id: 'example-project' } }} />);
-    const section = await screen.findByRole('region', { name: 'Previous final' });
-    expect(within(section).getByRole('heading', { name: 'Previous final' })).toBeInTheDocument();
-    // The ordinary removal counts only the older final.
+    expect(await screen.findByText('2 renders · 5.9 KB')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Previous final' })).not.toBeInTheDocument();
     removeSupersededRendersButton.click();
-    expect(screen.getByRole('button', { name: 'Remove 1 file' })).toBeInTheDocument();
-    cancelButton.click();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove previous final' }));
-    expect(cleanupMusicVideoRenders).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove 1 file' }));
-    await waitFor(() => expect(cleanupMusicVideoRenders).toHaveBeenCalledWith('example-project', { unusedLooks: false, previousFinal: true }, { silent: true }));
+    expect(screen.getByRole('button', { name: 'Remove 2 files' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 2 files' }));
+    await waitFor(() => expect(cleanupMusicVideoRenders).toHaveBeenCalledWith('example-project', { unusedLooks: false }, { silent: true }));
   });
 });

@@ -7,6 +7,7 @@ import {
   updateExcerptNote,
   removeExcerptNote,
   projectExcerpts,
+  supersededExcerptIds,
   windowProblems,
 } from './excerpt.js';
 
@@ -56,6 +57,40 @@ describe('applyExcerptPatch', () => {
 
   it('404s on an unknown excerpt id', () => {
     expect(() => applyExcerptPatch(project({ excerpts: [] }), 'nope', { status: 'error' })).toThrow(/not found/i);
+  });
+});
+
+describe('supersededExcerptIds', () => {
+  const complete = (id, over = {}) => ({ id, startSec: 0, endSec: 4.5, status: 'complete', notes: [], ...over });
+
+  it('replaces an earlier composite of the same cut and keeps notes, proof, prototype, other frames, and review records', () => {
+    const project = {
+      excerpts: [
+        complete('old'),
+        complete('noted', { notes: [{ id: 'n1' }] }),
+        complete('proof'),
+        complete('prototype'),
+        complete('reviewed'),
+        complete('social', { aspect: '9:16' }),
+        complete('faded', { fade: true }),
+        complete('other-window', { startSec: 8, endSec: 12 }),
+        complete('fresh', { aspect: '16:9' }),
+      ],
+      productionReview: { proof: { excerptId: 'proof' }, prototype: { excerptId: 'prototype' } },
+      autoReviews: [{ attempts: [{ excerptId: 'reviewed' }] }],
+    };
+    expect(supersededExcerptIds(project, 'fresh')).toEqual(['old']);
+  });
+
+  it('replaces an earlier social cut of the same window and frame', () => {
+    const project = {
+      excerpts: [
+        complete('old-social', { aspect: '9:16' }),
+        complete('draft', { aspect: '16:9' }),
+        complete('fresh-social', { aspect: '9:16' }),
+      ],
+    };
+    expect(supersededExcerptIds(project, 'fresh-social')).toEqual(['old-social']);
   });
 });
 

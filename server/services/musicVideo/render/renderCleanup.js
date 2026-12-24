@@ -77,6 +77,15 @@ const remove = async path => {
   if (!path) return;
   await unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
 };
+async function unfileRetiredFinals(projectId, ids) {
+  if (!ids.length) return;
+  const { bulkUpdateCollectionItems, musicVideoCollectionId } = await import('../../mediaCollections.js');
+  await bulkUpdateCollectionItems(musicVideoCollectionId(projectId), { remove: ids.map(id => `video:${id}`) }).catch(error => {
+    if (error?.code === 'NOT_FOUND' || error?.status === 404) return;
+    console.error(`❌ Music-video render cleanup could not unfile retired finals for ${projectId.slice(0, 8)}: ${error.message}`);
+  });
+}
+
 const renderFiles = entry => [safeUnder(PATHS.videos, entry.filename),
   safeUnder(PATHS.videoThumbnails, entry.thumbnail),
   safeUnder(PATHS.videoThumbnails, entry.filename?.replace(/\.mp4$/, '-proof.png')),
@@ -117,8 +126,6 @@ const isUsedElsewhere = async (entry) => {
   });
 };
 
-const PREVIOUS_FINAL_REASON = 'Previous final kept so you can switch back to it';
-
 // The newest master final other than the current one (history is newest-first). Journaled retirements are
 // already decided, and festival variants are not masters, so neither ever holds the slot.
 function previousFinalId(project, history, pending, files) {
@@ -128,9 +135,9 @@ function previousFinalId(project, history, pending, files) {
     && files.get(entry.id)?.inventory.videoStatus === 'present')?.id ?? null;
 }
 
-async function finalInventory(project, history, pending, observed, boardOwners = null, loomOwners = null, { includePrevious = false } = {}) {
+async function finalInventory(project, history, pending, observed, boardOwners = null, loomOwners = null, { includePrevious = true } = {}) {
   const projectId = project.id;
-  const [{ listCollections }, timeline, director, { listBoards }, { isPublishKitBuildActive }, { isDcpActive }, { listJobs }, looms] = await Promise.all([
+  const [{ listCollections, musicVideoCollectionId }, timeline, director, { listBoards }, { isPublishKitBuildActive }, { isDcpActive }, { listJobs }, looms] = await Promise.all([
     import('../../mediaCollections.js'), import('../../videoTimeline/local.js'), import('../../creativeDirector/local.js'),
     import('../../moodBoard/db.js'),
     import('../publishKit.js'), import('../dcp.js'), import('../../mediaJobQueue/index.js'),
@@ -145,8 +152,14 @@ async function finalInventory(project, history, pending, observed, boardOwners =
       autonomousRun: autonomousRun?.status === 'completed' ? null : autonomousRun,
     }));
     const { listCutEdits } = await import('../cuts/cutStore.js');
+    // The project's own collection is filled by the render itself, so membership there is not a keep.
+    // A deleted project's leftover auto collection is the same kind of filing, not a user keep.
+    const ownCollectionId = musicVideoCollectionId(projectId);
+    const liveMusicVideoCollections = new Set(projects.map(record => musicVideoCollectionId(record.id)));
+    const collections = (await listCollections()).filter(collection => collection.id !== ownCollectionId
+      && !(String(collection.id).startsWith('mvc-') && !liveMusicVideoCollections.has(collection.id)));
     return [projects, (await listCutEdits()).map(({ data }) => data), listJobs().filter(job => ['queued', 'running'].includes(job.status)),
-      ...(await Promise.all([listCollections(), timeline.listProjects(), director.listProjects(), boardOwners ?? listBoards(),
+      ...(await Promise.all([collections, timeline.listProjects(), director.listProjects(), boardOwners ?? listBoards(),
         loomOwners ?? looms.listRaw().then(records => records.filter(record => record?.deleted !== true))]))].flat();
   })();
   const isReferenced = async (entry, ids) => [...history, ...pending].some(other => other.id !== entry.id && references(other, ids))
@@ -185,7 +198,7 @@ async function finalInventory(project, history, pending, observed, boardOwners =
         : kitActive ? 'In use by a publishing-kit or cinema-package build' : null;
     // Owner reads are needed only for candidates no earlier rule has already decided.
     const reason = decided ?? (await isReferenced(entry, ids) ? 'Referenced by saved media or production records'
-      : entry.id === previousId && !includePrevious ? PREVIOUS_FINAL_REASON : null);
+      : entry.id === previousId && !includePrevious ? 'Previous final kept so you can switch back to it' : null);
     finals.push({ id: entry.id, pending: pendingIds.has(entry.id), filename: entry.filename, createdAt: entry.createdAt, ...fileInventory, reason,
       ...(entry.id === previousId && { previous: true }) });
   }
@@ -202,8 +215,8 @@ const liveProject = projectId => requireProject(projectId).catch(error => {
   throw error;
 });
 
-/** Called only after the replacement has been published. Failed writes keep old renders. The previous final stays unless `includePrevious`. */
-export async function cleanupSupersededFinals(projectId, { replacementId = null, reserved = false, includePrevious = false } = {}) {
+/** Called only after the replacement has been published. Failed writes keep old renders. Older finals, including the previous one, are retired unless `includePrevious` is false. */
+export async function cleanupSupersededFinals(projectId, { replacementId = null, reserved = false, includePrevious = true } = {}) {
   // One writer owns the shared journal across history commits and file retirement.
   const retire = () => cleanupWrites(() => withBackupAssetPublication(async () => {
     const [project, snapshot, journal] = await Promise.all([liveProject(projectId), loadHistory(), readPending()]);
@@ -251,6 +264,7 @@ export async function cleanupSupersededFinals(projectId, { replacementId = null,
           pending = pending.filter(other => other !== entry);
           removed += 1;
         }
+        await unfileRetiredFinals(projectId, retiring.map(entry => entry.id));
       } finally {
         await savePending(pending);
       }
@@ -266,11 +280,11 @@ export async function getRenderCleanup(projectId, options) {
   const [project, history, pending] = await Promise.all([requireProject(projectId), loadHistory(), readPending()]);
   const observed = await inspectFinalFiles(project, history, pending);
   const finals = await finalInventory(project, history, pending, observed);
-const { getSegmentCleanup } = await import('./shotSegmentCleanup.js');
+  const { getSegmentCleanup } = await import('./shotSegmentCleanup.js');
   return { finals, segments: await getSegmentCleanup(projectId, options) };
 }
 
-/** The kept previous final, or null: `{ id, createdAt }` for the "Use previous final" control. A cheap read, without the ownership scan. */
+/** A leftover earlier final, or null: `{ id, createdAt }` for the "Use previous final" control. A cheap read, without the ownership scan. */
 export async function getPreviousFinal(projectId) {
   const [project, history, pending] = await Promise.all([requireProject(projectId), loadHistory(), readPending()]);
   const { files } = await inspectFinalFiles(project, history, pending);
@@ -279,14 +293,14 @@ export async function getPreviousFinal(projectId) {
   return entry ? { id, createdAt: entry.createdAt ?? null } : null;
 }
 
-export async function cleanupRenders(projectId, { unusedLooks = false, previousFinal = false } = {}, options) {
+export async function cleanupRenders(projectId, { unusedLooks = false, previousFinal = true } = {}, options) {
   return withRenderCleanupReservation(projectId, async () => {
     const { isProjectRenderActive } = await import('./renderActivityState.js');
-const { cleanupShotSegments } = await import('./shotSegmentCleanup.js');
+    const { cleanupShotSegments } = await import('./shotSegmentCleanup.js');
     const { assertSegmentCleanupIdle } = await import('./shotSegmentActivity.js');
     if (isProjectRenderActive(projectId)) throw new ServerError('Wait for the final render to finish before cleanup.', { status: 409, code: 'RENDER_IN_PROGRESS' });
     assertSegmentCleanupIdle(projectId);
-    await cleanupSupersededFinals(projectId, { reserved: true, includePrevious: previousFinal });
+    await cleanupSupersededFinals(projectId, { reserved: true, includePrevious: previousFinal !== false });
     await cleanupShotSegments(projectId, { unusedLooks, reserved: true }, options);
     musicVideoEvents.emit('render-cleanup', { projectId });
     return getRenderCleanup(projectId, options);

@@ -16,8 +16,9 @@ import { sharingCopyDownload } from '../services/musicVideo/sharingCopy.js';
 
 vi.mock('../services/musicVideo/render/finalRenderFile.js', () => ({
   resolveRenderVideoFile: vi.fn(),
+  associateAdoptedFinal: vi.fn(async () => {}),
 }));
-import { resolveRenderVideoFile } from '../services/musicVideo/render/finalRenderFile.js';
+import { associateAdoptedFinal, resolveRenderVideoFile } from '../services/musicVideo/render/finalRenderFile.js';
 
 vi.mock('../services/musicVideo/projects/projects.js', () => ({
   listProjects: vi.fn(async () => [{ id: 'mv-1', name: 'A' }]),
@@ -604,6 +605,7 @@ describe('musicVideo routes', () => {
       const r = await request(app).patch('/api/music-video/mv-1').send({ renderHistoryId: 'valid-id' });
       expect(r.status).toBe(200);
       expect(svc.updateProject).toHaveBeenCalledWith('mv-1', { renderHistoryId: 'valid-id', renderDependencies: null });
+      expect(associateAdoptedFinal).toHaveBeenCalledWith('mv-1', 'valid-id');
     });
 
     it('swaps in the render evidence recorded with the chosen final so staleness is judged against it', async () => {

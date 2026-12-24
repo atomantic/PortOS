@@ -39,7 +39,11 @@ vi.mock('../projects/projects.js', async original => ({
   ...await original(),
   getProject: vi.fn(async () => state.project), listProjects: vi.fn(async () => [state.project, ...state.others]),
 }));
-vi.mock('../../mediaCollections.js', () => ({ listCollections: async () => state.collections }));
+vi.mock('../../mediaCollections.js', () => ({
+  listCollections: async () => state.collections,
+  musicVideoCollectionId: (id) => `mvc-${id}`,
+  bulkUpdateCollectionItems: vi.fn(async () => ({})),
+}));
 vi.mock('../../videoTimeline/local.js', () => ({ listProjects: async () => state.timelines }));
 vi.mock('../../creativeDirector/local.js', () => ({ listProjects: async () => state.director }));
 vi.mock('../../moodBoard/db.js', () => {
@@ -57,7 +61,7 @@ vi.mock('./shotSegmentCleanup.js', () => ({
 
 const renderCleanup = await import('./renderCleanup.js');
 const { getRenderCleanup, assertRenderCleanupIdle } = renderCleanup;
-// Retirement mechanics are exercised with the previous-final keep switched off; its own suite below keeps it on.
+// Retirement mechanics include the previous final; the suite below covers that replacement policy.
 const cleanupSupersededFinals = (id, options) => renderCleanup.cleanupSupersededFinals(id, { includePrevious: true, ...options });
 const cleanupRenders = (id, input, options) => renderCleanup.cleanupRenders(id, { previousFinal: true, ...input }, options);
 const { withRenderCleanupReservation } = await import('./renderCleanupActivity.js');
@@ -320,13 +324,14 @@ describe('derived render retention', () => {
     await insertCut({ id: 'cut-1', projectId: 'example-project', label: 'Released', note: null, createdAt: '2026-01-01T00:00:00.000Z', data: { scenes: [], renderHistoryId: 'cut' } });
     writeFileSync(join(PATHS.videoThumbnails, 'old-proof.png'), 'proof');
     const inventory = await getRenderCleanup('example-project');
-    expect(inventory.finals.filter(item => !item.reason).map(item => item.id)).toEqual(['old']);
-    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+    expect(inventory.finals.filter(item => !item.reason).map(item => item.id)).toEqual(['previous', 'old']);
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(2);
     expect((await loadHistory()).map(item => item.id)).not.toContain('old');
+    expect((await loadHistory()).map(item => item.id)).not.toContain('previous');
     expect(unindexVideo).toHaveBeenCalledWith('old', { strict: true });
-    for (const file of ['old.mp4']) expect(existsSync(join(PATHS.videos, file))).toBe(false);
+    for (const file of ['old.mp4', 'previous.mp4']) expect(existsSync(join(PATHS.videos, file))).toBe(false);
     for (const file of ['old.jpg', 'old-proof.png']) expect(existsSync(join(PATHS.videoThumbnails, file))).toBe(false);
-    for (const id of [...ids.filter(id => id !== 'old'), 'source', 'other']) expect(existsSync(join(PATHS.videos, `${id}.mp4`))).toBe(true);
+    for (const id of [...ids.filter(id => id !== 'old' && id !== 'previous'), 'source', 'other']) expect(existsSync(join(PATHS.videos, `${id}.mp4`))).toBe(true);
   });
 
   it('preserves canonical render URLs during automatic and explicit cleanup', async () => {
@@ -537,24 +542,24 @@ describe('previous final retention', () => {
   const finalIds = async () => (await loadHistory()).map(item => item.id);
   const onDisk = id => existsSync(join(PATHS.videos, `${id}.mp4`));
 
-  it('keeps the newest earlier final and retires only the older ones', async () => {
+  it('retires every earlier final, including the previous one', async () => {
     await seed([entry('current'), entry('previous'), entry('oldest')]);
     const inventory = await getRenderCleanup('example-project');
     expect(inventory.finals).toEqual([
-      expect.objectContaining({ id: 'previous', previous: true, reason: expect.stringMatching(/Previous final kept/) }),
+      expect.objectContaining({ id: 'previous', previous: true, reason: null }),
       expect.objectContaining({ id: 'oldest', reason: null }),
     ]);
-    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
-    expect(await finalIds()).toEqual(['current', 'previous']);
-    expect(onDisk('previous')).toBe(true);
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(2);
+    expect(await finalIds()).toEqual(['current']);
+    expect(onDisk('previous')).toBe(false);
     expect(onDisk('oldest')).toBe(false);
   });
 
-  it('keeps both finals after two renders and a lone earlier final behaves as a held previous', async () => {
+  it('retires the earlier final after a replacement render', async () => {
     await seed([entry('current'), entry('previous')]);
-    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(0);
-    expect(await finalIds()).toEqual(['current', 'previous']);
-    expect(onDisk('previous')).toBe(true);
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+    expect(await finalIds()).toEqual(['current']);
+    expect(onDisk('previous')).toBe(false);
   });
 
   it('a project with one final has nothing to retire or hold', async () => {
@@ -563,43 +568,41 @@ describe('previous final retention', () => {
     expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(0);
   });
 
-  it('after switching back, the swapped-out final becomes the kept previous', async () => {
+  it('after switching back, cleanup retires the swapped-out finals', async () => {
     await seed([entry('newer'), entry('older'), entry('oldest')]);
     state.project = { id: 'example-project', renderHistoryId: 'older' };
     await renderCleanup.cleanupSupersededFinals('example-project');
-    expect(await finalIds()).toEqual(['newer', 'older']);
+    expect(await finalIds()).toEqual(['older']);
   });
 
-  it('removes the previous final only on the explicit request', async () => {
+  it('removes earlier finals on an ordinary cleanup', async () => {
     await seed([entry('current'), entry('previous'), entry('oldest')]);
-    await renderCleanup.cleanupRenders('example-project');
-    expect(await finalIds()).toEqual(['current', 'previous']);
-    const after = await renderCleanup.cleanupRenders('example-project', { previousFinal: true });
+    const after = await renderCleanup.cleanupRenders('example-project');
     expect(await finalIds()).toEqual(['current']);
     expect(onDisk('previous')).toBe(false);
     expect(after.finals).toEqual([]);
   });
 
-  it('never holds the previous slot for a final whose video is gone', async () => {
+  it('retires a missing earlier final and the previous one together', async () => {
     await seed([entry('current'), entry('lost'), entry('previous')]);
     rmSync(join(PATHS.videos, 'lost.mp4'));
-    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
-    expect(await finalIds()).toEqual(['current', 'previous']);
-    expect(onDisk('previous')).toBe(true);
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(2);
+    expect(await finalIds()).toEqual(['current']);
+    expect(onDisk('previous')).toBe(false);
   });
 
   it('never lets a finished retirement or an upscale occupy the previous slot', async () => {
     await seed([entry('current'), entry('upscaled', { upscaledFrom: 'current' }), entry('previous')]);
-    expect((await getRenderCleanup('example-project')).finals).toEqual([expect.objectContaining({ id: 'previous', previous: true })]);
+    expect((await getRenderCleanup('example-project')).finals).toEqual([expect.objectContaining({ id: 'previous', previous: true, reason: null })]);
   });
 
-  it('never offers a festival variant render as the previous master, so cleanup keeps the real one', async () => {
+  it('never offers a festival variant render as the previous master, and keeps the variant', async () => {
     state.project = { id: 'example-project', renderHistoryId: 'current', festivalVariants: [{ id: 'variant-1', render: { historyId: 'festival' } }] };
     await seed([entry('festival', { festivalVariantId: 'variant-1' }), entry('current'), entry('previous')]);
     expect((await renderCleanup.getPreviousFinal('example-project')).id).toBe('previous');
-    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(0);
-    expect(await finalIds()).toEqual(['festival', 'current', 'previous']);
-    expect(onDisk('previous')).toBe(true);
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+    expect(await finalIds()).toEqual(['festival', 'current']);
+    expect(onDisk('previous')).toBe(false);
     expect(onDisk('festival')).toBe(true);
   });
 
@@ -608,6 +611,34 @@ describe('previous final retention', () => {
     expect(await renderCleanup.getPreviousFinal('example-project')).toEqual({ id: 'previous', createdAt: '2026-01-02T00:00:00Z' });
     await seed([entry('current')]);
     expect(await renderCleanup.getPreviousFinal('example-project')).toBeNull();
+  });
+
+  it('retires a final filed only in the project collection and leaves one filed elsewhere', async () => {
+    await seed([entry('current'), entry('own'), entry('kept')]);
+    state.collections = [
+      { id: 'mvc-example-project', items: [{ kind: 'video', ref: 'own' }] },
+      { id: 'user-collection', items: [{ kind: 'video', ref: 'kept' }] },
+    ];
+    expect((await getRenderCleanup('example-project')).finals.map(item => [item.id, item.reason])).toEqual([
+      ['own', null],
+      ['kept', 'Referenced by saved media or production records'],
+    ]);
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+    expect(await finalIds()).toEqual(['current', 'kept']);
+    const { bulkUpdateCollectionItems } = await import('../../mediaCollections.js');
+    expect(bulkUpdateCollectionItems).toHaveBeenCalledWith('mvc-example-project', { remove: ['video:own'] });
+  });
+
+  it('retires a final filed only in a deleted project collection', async () => {
+    await seed([entry('current'), entry('orphan')]);
+    state.collections = [
+      { id: 'mvc-gone-project', items: [{ kind: 'video', ref: 'orphan' }] },
+    ];
+    expect((await getRenderCleanup('example-project')).finals).toEqual([
+      expect.objectContaining({ id: 'orphan', reason: null }),
+    ]);
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+    expect(await finalIds()).toEqual(['current']);
   });
 });
 
@@ -620,17 +651,18 @@ describe('seeked mode final renders', () => {
   });
 
   it.each(Object.values(SEEKED_RENDERERS).map(renderer => renderer.modelId))(
-    '%s keeps the previous final and retires older superseded finals',
+    '%s retires every superseded final, including the previous one',
     async (modelId) => {
       await seed([entry('current', { modelId }), entry('previous', { modelId }), entry('oldest', { modelId })]);
       expect((await getRenderCleanup('example-project')).finals).toEqual([
-        expect.objectContaining({ id: 'previous', previous: true }),
+        expect.objectContaining({ id: 'previous', previous: true, reason: null }),
         expect.objectContaining({ id: 'oldest', reason: null }),
       ]);
-      expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
-      expect(await finalIds()).toEqual(['current', 'previous']);
+      expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(2);
+      expect(await finalIds()).toEqual(['current']);
+      expect(onDisk('previous')).toBe(false);
       expect(onDisk('oldest')).toBe(false);
-      expect((await renderCleanup.getPreviousFinal('example-project'))?.id).toBe('previous');
+      expect(await renderCleanup.getPreviousFinal('example-project')).toBeNull();
     },
   );
 });

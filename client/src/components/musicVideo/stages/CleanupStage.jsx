@@ -18,7 +18,7 @@ export default function CleanupStage({ board }) {
   const [mutationError, setMutationError] = useState(null);
   const error = mutationError || loadError;
   const [busy, setBusy] = useState(false);
-  // Which removal is waiting on its confirm row: 'renders', 'looks' or 'previous'. Nothing is removed before the confirm.
+  // Which removal is waiting on its confirm row: 'renders' or 'looks'. Nothing is removed before the confirm.
   const [confirming, setConfirming] = useState(null);
   const generation = useRef(0);
   const identityGeneration = useRef(0);
@@ -67,7 +67,7 @@ export default function CleanupStage({ board }) {
     if (previous.id === project.id && previous.version !== version) refresh.current();
   }, [project.id, version]);
 
-  const clean = (unusedLooks, previousFinal = false) => {
+  const clean = (unusedLooks) => {
     setConfirming(null);
     const identity = identityGeneration.current;
     if (cleaning.current === identity) return;
@@ -75,7 +75,7 @@ export default function CleanupStage({ board }) {
     setBusy(true);
     setMutationError(null);
     const ticket = ++generation.current;
-    cleanupMusicVideoRenders(project.id, { unusedLooks, ...(previousFinal && { previousFinal }) }, { silent: true }).then(next => {
+    cleanupMusicVideoRenders(project.id, { unusedLooks }, { silent: true }).then(next => {
       if (ticket === generation.current) { setInventory(next); setLoadError(null); }
     }).catch(err => { if (identity === identityGeneration.current) setMutationError(err.message); })
       .finally(() => {
@@ -85,9 +85,7 @@ export default function CleanupStage({ board }) {
         if (refreshQueued.current) { refreshQueued.current = false; refresh.current(); }
       });
   };
-  const allFinals = inventory?.finals || [];
-  const previousFinal = allFinals.find(file => file.previous);
-  const finals = allFinals.filter(file => !file.previous);
+  const finals = inventory?.finals || [];
   const eligible = finals.filter(file => !file.reason);
   const recoverable = finals.filter(file => file.recoverable);
   const stale = inventory?.segments.stale || [];
@@ -97,8 +95,8 @@ export default function CleanupStage({ board }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 max-w-2xl">
           <h3 className="font-semibold">Production cleanup</h3>
-          <p className="text-sm text-port-text-muted">Successful rerenders keep the previous final video and replace older finals and superseded shot segments. Source takes, stills, and cutting-room content stay in Assets.</p>
-          <p className="mt-2 text-sm text-port-text-muted">Cleanup permanently removes derived render files. The current and previous finals, current shot renders, and referenced composites stay. Film-look comparisons stay until you remove unused looks below.</p>
+          <p className="text-sm text-port-text-muted">A successful final rerender replaces older final copies and superseded shot segments. Source takes, stills, and cutting-room content stay in Assets.</p>
+          <p className="mt-2 text-sm text-port-text-muted">Cleanup permanently removes derived render files. The current final, current shot renders, and referenced composites stay. Film-look comparisons stay until you remove unused looks below.</p>
           {recoverable.length > 0 && <p className="mt-2 text-sm text-port-text-muted">Cleanup can restore retained upscales ({formatCount(recoverable.length)}) to video history without removing their files.</p>}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -123,15 +121,6 @@ export default function CleanupStage({ board }) {
         {confirming === 'looks' && <ConfirmRow count={eligible.length + stale.length + looks.length} onCancel={() => setConfirming(null)} onConfirm={() => clean(true)} />}
         {busy && <p role="status" className="text-sm">Cleaning render files…</p>}
         <CleanupFinalList key={project.id} files={finals} />
-        {previousFinal && <section aria-label="Previous final" className="space-y-2">
-          <h4 className="text-sm text-port-text-muted">Previous final</h4>
-          <article className="break-words rounded border border-port-border p-3 text-sm">
-            <p>{previousFinal.createdAt ? formatDateTime(previousFinal.createdAt) : 'Previous final'} · {formatBytes(previousFinal.bytes)}</p>
-            <p className="text-port-text-muted">Kept so you can switch back to it from the final render panel. Removing it is permanent.</p>
-          </article>
-          <button type="button" className={ACTION} disabled={busy} onClick={() => setConfirming('previous')}><Trash2 size={16} />Remove previous final</button>
-          {confirming === 'previous' && <ConfirmRow count={1} onCancel={() => setConfirming(null)} onConfirm={() => clean(false, true)} />}
-        </section>}
       </>}
     </section>
   );
