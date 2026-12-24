@@ -55,6 +55,10 @@ export async function deleteUnusedMedia(keys) {
       throw new ServerError(`A saved version of "${unused.unreadFilmTitles[0] || 'Untitled'}" is not on this machine yet, so PortOS cannot tell which files it uses.`,
         { status: 409, code: 'MEDIA_USE_UNKNOWN' });
     }
+    if (unused?.unreadableTitles.length) {
+      throw new ServerError(`A saved file of "${unused.unreadableTitles[0] || 'Untitled'}" cannot be read, so PortOS cannot tell which files it uses.`,
+        { status: 409, code: 'MEDIA_USE_UNKNOWN' });
+    }
     const onShots = await musicVideoUsedKeys();
     const admitted = wanted.filter((key) => unused && !unused.usedKeys.has(key) && !onShots.has(key) && !isPoolDeletionReserved(key));
     if (admitted.length) await assertMediaKeysDeletable(admitted, { ignoreSpare: true });

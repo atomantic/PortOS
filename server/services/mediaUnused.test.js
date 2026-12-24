@@ -1,7 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { musicVideoLinkedReferenceId } from '../lib/musicVideo/musicVideoConditioning.js';
 
 const state = vi.hoisted(() => ({ tables: {}, catalog: [], videos: [], collections: [], works: [], jobs: [], images: [], deleted: [], failing: new Set(), elsewhere: new Set(), beforeDelete: null, stamp: 0 }));
+const dataRoot = createTempDataRoot('media-unused-');
+vi.mock('../lib/fileUtils.js', async (orig) => makePathsProxy(await orig(), { dataRoot }));
 vi.mock('../lib/db.js', () => ({ query: async (sql) => {
   if (sql.includes('UNION ALL')) return { rows: [{ i: 0, f: `s-${state.stamp}` }] };
   if (sql.includes('FROM catalog_ingredient_media m')) return { rows: state.catalog };
@@ -39,6 +44,8 @@ vi.mock('./writersRoom/workManifest.js', () => ({ getWork: async () => ({ active
 
 const { summarizeUnusedMedia, unusedMediaScope } = await import('./mediaUnused.js');
 const { deleteUnusedMedia } = await import('./mediaUnusedDelete.js');
+const { saveAnalysis } = await import('./writersRoom/analysisSnapshots.js');
+afterAll(() => rmSync(dataRoot, { recursive: true, force: true }));
 
 const musicVideo = (data) => ({ id: 'mv-1', title: 'Example Song', data });
 const listed = async (use, project) => {
@@ -50,6 +57,8 @@ const listed = async (use, project) => {
 beforeEach(() => {
   Object.assign(state, { tables: {}, catalog: [], videos: [], collections: [], works: [], jobs: [], images: [], deleted: [], failing: new Set(), elsewhere: new Set(), beforeDelete: null, stamp: state.stamp + 1 });
   vi.clearAllMocks();
+  rmSync(join(dataRoot, 'settings.json'), { force: true });
+  rmSync(join(dataRoot, 'writers-room'), { recursive: true, force: true });
 });
 
 describe('unused media', () => {
@@ -108,7 +117,7 @@ describe('unused media', () => {
     expect(await listed('unused', 'music-video:mv-1')).toEqual(['image:before.png', 'image:filed.png']);
     expect(await listed('unlinked', 'music-video:mv-1')).toEqual(['image:filed.png']);
     expect(await summarizeUnusedMedia({ project: 'music-video:mv-1' })).toEqual({
-      replaced: { count: 1, bytes: 0 }, unlinked: { count: 1, bytes: 0 }, unread: [],
+      replaced: { count: 1, bytes: 0 }, unlinked: { count: 1, bytes: 0 }, unread: [], unreadable: [],
       projects: [{ id: 'music-video:mv-1', label: 'Music video', title: 'Example Song', count: 2 }],
     });
     expect((await summarizeUnusedMedia()).unlinked.count).toBe(2);
@@ -179,5 +188,42 @@ describe('deleteUnusedMedia', () => {
     await expect(deleteUnusedMedia(['image:stray.png'])).rejects.toMatchObject({ status: 409, code: 'MEDIA_USE_UNKNOWN' });
     expect(state.deleted).toEqual([]);
     expect((await summarizeUnusedMedia()).unread).toEqual(['Late Film']);
+  });
+});
+
+describe('media kept outside a database row', () => {
+  const WORK = 'wr-work-a1';
+  const attach = (filename) => saveAnalysis(WORK, { id: 'script', sceneImages: { 'scene-1': { filename } } });
+  const pickSheet = (picks) => writeFileSync(join(dataRoot, 'settings.json'), JSON.stringify({ musicVideoCharacterStyles: picks }));
+  beforeEach(() => { state.works = [{ id: WORK, title: 'Example Story' }]; });
+
+  it('leaves out and skips a scene picture and a style sheet, until the sheet is cleared', async () => {
+    state.images = ['scene.png', 'sheet.png', 'stray.png'];
+    await attach('scene.png');
+    pickSheet({ 'example-style': { referenceImageId: 'sheet.png' } });
+    expect(await listed('unused')).toEqual(['image:stray.png']);
+    expect((await deleteUnusedMedia(state.images.map((ref) => `image:${ref}`))).skipped).toEqual(['image:scene.png', 'image:sheet.png']);
+    expect(state.deleted).toEqual(['image:stray.png']);
+    pickSheet({});
+    expect(await listed('unused')).toEqual(['image:sheet.png', 'image:stray.png']);
+  });
+
+  it('keeps a picture attached while an earlier file of the batch was being deleted', async () => {
+    state.images = ['one.png', 'two.png'];
+    state.beforeDelete = (id) => (id === 'one.png' ? attach('two.png') : undefined);
+    expect((await deleteUnusedMedia(['image:one.png', 'image:two.png'])).skipped).toEqual(['image:two.png']);
+    expect(state.deleted).toEqual(['image:one.png']);
+  });
+
+  it('deletes nothing while an analysis file cannot be read, and names the work', async () => {
+    state.images = ['stray.png'];
+    const dir = join(dataRoot, 'writers-room', 'works', WORK, 'analysis');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'script.json'), 'not json');
+    await expect(deleteUnusedMedia(['image:stray.png'])).rejects.toMatchObject({
+      status: 409, code: 'MEDIA_USE_UNKNOWN', message: expect.stringContaining('"Example Story"'),
+    });
+    expect(state.deleted).toEqual([]);
+    expect((await summarizeUnusedMedia()).unreadable).toEqual(['Example Story']);
   });
 });

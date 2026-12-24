@@ -1,4 +1,7 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const db = vi.hoisted(() => ({ query: vi.fn(), stamp: 'a' }));
 const fsStamps = vi.hoisted(() => new Map());
@@ -18,6 +21,10 @@ const timeline = vi.hoisted(() => ({
   projects: [{ id: 'tl-1', name: 'Cut A', segments: [{ videoId: 'vid-2' }] }],
   listProjects: vi.fn(),
 }));
+const dataRoot = createTempDataRoot('media-usage-');
+const works = vi.hoisted(() => ({ rows: [] }));
+vi.mock('../lib/fileUtils.js', async (orig) => makePathsProxy(await orig(), { dataRoot }));
+vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorks: async () => works.rows }) }));
 vi.mock('node:fs/promises', async (orig) => {
   const actual = await orig();
   return {
@@ -36,7 +43,8 @@ vi.mock('./videoGen/history.js', () => ({ loadHistory: (...args) => videoHistory
 vi.mock('./writersRoom/filmTakeUsage.js', () => ({ listFilmTakeUsageRows: (...args) => film.listFilmTakeUsageRows(...args) }));
 vi.mock('./videoTimeline/local.js', () => ({ listProjects: (...args) => timeline.listProjects(...args) }));
 
-const { getMediaUsageIndex, assertMediaDeletable, assertMediaKeysDeletable, invalidateMediaUsageCache } = await import('./mediaUsage.js');
+const { getMediaUsageIndex, assertMediaDeletable, assertMediaKeysDeletable, invalidateMediaUsageCache, readUsage, usageStamp } = await import('./mediaUsage.js');
+const { saveAnalysis } = await import('./writersRoom/analysisSnapshots.js');
 const { writersRoomEvents } = await import('./writersRoomEvents.js');
 
 const tables = {
@@ -76,8 +84,17 @@ function fakeQuery(sql) {
   return { rows: tables[name] || [] };
 }
 
+const fullStamps = () => Array.from({ length: 33 }, (_, i) => `s${i}-v1`);
+const queryWithStamps = (stamps) => (sql) => {
+  if (sql.includes('UNION ALL')) return { rows: stamps.map((f, i) => ({ i, f })) };
+  return fakeQuery(sql);
+};
+
 let run = 0;
 beforeEach(() => {
+  works.rows = [];
+  rmSync(join(dataRoot, 'settings.json'), { force: true });
+  rmSync(join(dataRoot, 'writers-room'), { recursive: true, force: true });
   // A fresh fingerprint per test, so no test reads another's cached index.
   db.stamp = `t-${++run}`;
   fsStamps.clear();
@@ -270,12 +287,70 @@ describe('a synced script whose text is still on its way', () => {
   });
 });
 
+const WORK = 'wr-work-a1';
+const attach = (filename) => saveAnalysis(WORK, { id: 'script', sceneImages: { 'scene-1': { filename } } });
+const writeSettings = (content) => writeFileSync(join(dataRoot, 'settings.json'), content);
+const styleSettings = (picks) => JSON.stringify({ musicVideoCharacterStyles: picks });
+afterAll(() => rmSync(dataRoot, { recursive: true, force: true }));
+
+describe('Writers Room scene pictures', () => {
+  beforeEach(() => { works.rows = [{ id: WORK, title: 'Example Story' }]; });
+
+  it('protects a picture attached after the index was built, and asks before a single delete', async () => {
+    await expect(assertMediaDeletable('image:scene one.png')).resolves.toBeUndefined();
+    await attach('scene one.png');
+    expect((await getMediaUsageIndex())['image:scene one.png']).toEqual([{
+      source: 'writers-room-scene', label: 'Writers Room storyboard', id: WORK, title: 'Example Story',
+      role: 'Scene picture', href: `/writers-room/works/${WORK}`,
+    }]);
+    await expect(assertMediaDeletable('image:scene one.png')).rejects.toMatchObject({
+      status: 409, code: 'MEDIA_IN_USE', message: expect.stringContaining('Writers Room storyboard "Example Story"'),
+    });
+    // A delete batch already under way reads the stamp to know whether to look again.
+    const stamps = fullStamps();
+    db.query.mockImplementation(async (sql) => queryWithStamps(stamps)(sql));
+    const settled = await usageStamp();
+    await attach('scene-two.png');
+    expect(settled).not.toBeNull();
+    expect(await usageStamp()).not.toBe(settled);
+  });
+
+  it('names a work whose analysis cannot be parsed, until the file is readable again', async () => {
+    const dir = join(dataRoot, 'writers-room', 'works', WORK, 'analysis');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'script.json'), '{"sceneImages":');
+    expect((await readUsage()).unreadableTitles).toEqual(['Example Story']);
+    // Repaired by hand: no announcement and no fingerprint change.
+    writeFileSync(join(dir, 'script.json'), JSON.stringify({ sceneImages: { s: { filename: 'kept.png' } } }));
+    const usage = await readUsage();
+    expect(usage.unreadableTitles).toEqual([]);
+    expect(usage.index['image:kept.png']).toHaveLength(1);
+  });
+});
+
+describe('Music Video character style sheets', () => {
+  it('protects a picked sheet and lets go of it once cleared', async () => {
+    writeSettings(styleSettings({ 'example-style': { referenceImageId: 'sheet.png' } }));
+    expect((await getMediaUsageIndex())['image:sheet.png']).toEqual([{
+      source: 'music-video-style', label: 'Music Video character style', id: 'example-style', title: 'example-style',
+      role: 'Character sheet', href: '/music-video',
+    }]);
+    await expect(assertMediaDeletable('image:sheet.png')).rejects.toMatchObject({
+      code: 'MEDIA_IN_USE', message: expect.stringContaining('Music Video character style "example-style"'),
+    });
+    // The same size and time on disk must not keep the old answer.
+    fsStamps.set('settings.json', { size: 1, mtimeMs: 1 });
+    writeSettings(styleSettings({}));
+    expect((await getMediaUsageIndex())['image:sheet.png']).toBeUndefined();
+  });
+
+  it('does not read a corrupt settings file as no styles', async () => {
+    writeSettings('{"musicVideoCharacterStyles":');
+    expect((await readUsage()).unreadableTitles).toEqual(['Music Video character styles']);
+  });
+});
+
 describe('partitioned source cache and bounded-parallel rebuilds', () => {
-  const fullStamps = () => Array.from({ length: 32 }, (_, i) => `s${i}-v1`);
-  const queryWithStamps = (stamps) => (sql) => {
-    if (sql.includes('UNION ALL')) return { rows: stamps.map((f, i) => ({ i, f })) };
-    return fakeQuery(sql);
-  };
 
   afterEach(() => {
     tables.storyboards = tables.storyboards.filter((s) => s.id !== 'sb-edited');
