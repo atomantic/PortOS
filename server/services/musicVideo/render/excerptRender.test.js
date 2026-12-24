@@ -409,9 +409,9 @@ describe('composed excerpt from shot segments (#21616)', () => {
     expect(excerptBoundaryTimes).toHaveBeenCalledWith(plan.sections, plan.cues, 1.25, 1.75, { fps: 24 });
     expect(encodeFileContactSheetAtTimes).toHaveBeenCalledWith(output, expect.any(String), [0], { width: 64, height: 64, fps: 24 });
     expect(excerpt(id, excerptId)).toMatchObject({ status: 'complete', filename: excerpt(id, excerptId).filename, width: 64, height: 64, partialFilename: null });
-    // The settled job holds no maintenance admission.
+    // The settled job holds no maintenance admission. It is released just after the terminal frame.
     const update = maintenance.deferredUpdate.request();
-    try { expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true); }
+    try { await vi.waitFor(() => expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true)); }
     finally { maintenance.deferredUpdate.finish(update.id, false); }
   });
 
