@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { MAX_TWIN_CONTENT_CHARS } from '../lib/digitalTwin/inputLimits.js';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
@@ -820,5 +821,138 @@ describe('resetting a section (#26505)', () => {
 
     await taste.submitAnswer('movies', 'movies-core-1', 'Example Film One');
     expect((await taste.readTasteSections()).movies.responses[0].answeredAt > second).toBe(true);
+  });
+});
+
+describe('answers from two machines in AESTHETICS.md after a sync (#26521)', () => {
+  const twinDir = () => join(tempRoot, 'digital-twin');
+  const docPath = () => join(twinDir(), 'AESTHETICS.md');
+  const readDoc = () => readFile(docPath(), 'utf-8');
+  const stampOf = async () => JSON.parse(await readFile(join(twinDir(), 'meta.json'), 'utf-8'))
+    .documents.find((doc) => doc.filename === 'AESTHETICS.md').updatedAt;
+
+  beforeEach(() => Promise.all([twinDir(), join(tempRoot, 'machine-a'), join(tempRoot, 'machine-b')]
+    .map((dir) => rm(dir, { recursive: true, force: true }))));
+
+  const load = async () => ({
+    taste: await import('./taste-questionnaire.js'),
+    sync: await import('./digitalTwin/digital-twin-sync.js'),
+  });
+
+  // Both machines share one temp tree, so each one's twin directory is swapped out while the other runs.
+  const machines = () => {
+    const parked = (name) => join(tempRoot, `machine-${name}`);
+    let active = 'a';
+    return async (name) => {
+      if (name !== active) {
+        await rename(twinDir(), parked(active));
+        if (existsSync(parked(name))) await rename(parked(name), twinDir());
+        active = name;
+      }
+      vi.resetModules();
+      return load();
+    };
+  };
+
+  it.each([['a', 'b'], ['b', 'a']])('keeps both answers on both machines when %s syncs first, then settles', async (first, second) => {
+    const use = machines();
+    const answers = { a: ['movies-core-1', 'Example Film One'], b: ['movies-core-2', 'Slow and quiet'] };
+    for (const name of ['a', 'b']) {
+      const { taste } = await use(name);
+      await taste.submitAnswer('movies', ...answers[name]);
+    }
+    const pull = async (to, from) => {
+      const { data } = await (await use(from)).sync.getDigitalTwinSnapshot();
+      await (await use(to)).sync.applyDigitalTwinRemote(data);
+      return { body: await readDoc(), stamp: await stampOf() };
+    };
+
+    await pull(first, second);
+    await pull(second, first);
+    const settled = { [first]: await pull(first, second), [second]: await pull(second, first) };
+
+    for (const name of ['a', 'b']) {
+      expect(settled[name].body).toContain('Example Film One');
+      expect(settled[name].body).toContain('Slow and quiet');
+      expect(settled[name].body.match(/^### /gm)).toHaveLength(2);
+    }
+    expect(await pull(first, second)).toEqual(settled[first]);
+    expect(await pull(second, first)).toEqual(settled[second]);
+  });
+
+  const FUTURE = '2999-01-01T00:00:00.000Z';
+  const same = { source: 'personalized', generatedQuestion: 'Why that example?' };
+  // A newer peer copy of this machine's data whose document is `body`.
+  const peerWith = async (sync, body) => {
+    const { data } = await sync.getDigitalTwinSnapshot();
+    const peer = structuredClone(data);
+    for (const doc of peer.meta.documents) doc.updatedAt = FUTURE;
+    peer.documents['AESTHETICS.md'] = body;
+    return peer;
+  };
+
+  it('adds only the missing blocks, in their own sections, and keeps peer text', async () => {
+    const { taste, sync } = await load();
+    await taste.submitAnswer('movies', 'movies-p25-x', 'Example Film Two', same);
+    await taste.submitAnswer('food', 'food-p25-x', 'Example Dish', same);
+    await taste.applyTasteProfileMerge((local) => ({
+      merged: { ...local, sections: { ...local.sections, future_section: { responses: [{ questionId: 'future-1', answer: 'Example Later', answeredAt: FUTURE }] } } },
+      changed: true,
+    }));
+    const { label } = taste.TASTE_SECTIONS.food;
+    // The last line is open, and the movies answer with the same question is absent.
+    const peerBody = `# Aesthetic Preferences\n\n## ${label}\n\n### Why that example?\n\nPeer wording of the dish.\n\n## Peer heading\n\nPeer text.`;
+
+    await sync.applyDigitalTwinRemote(await peerWith(sync, peerBody));
+
+    const body = await readDoc();
+    expect(body.startsWith(peerBody)).toBe(true);
+    expect(body).toContain(`## ${taste.TASTE_SECTIONS.movies.label}\n\n### Why that example?\n\nExample Film Two\n`);
+    expect(body).toContain('## future_section\n\n### future-1\n\nExample Later\n');
+    expect(body).not.toContain('Example Dish');
+  });
+
+  it('leaves the bytes and stamp alone when nothing is missing, and a hand-removed block out when nothing arrived', async () => {
+    const { taste, sync } = await load();
+    await taste.submitAnswer('movies', 'movies-core-1', 'Example Film One\n\n## Notes inside an answer');
+    await taste.submitAnswer('movies', 'movies-core-2', 'Slow and quiet');
+    const complete = await readDoc();
+    const stamp = await stampOf();
+    const { data } = await sync.getDigitalTwinSnapshot();
+    const peer = { ...data, taste: { ...data.taste, updatedAt: FUTURE, lastSessionAt: FUTURE } };
+
+    await sync.applyDigitalTwinRemote(peer);
+    expect(await readDoc()).toBe(complete);
+    expect(await stampOf()).toBe(stamp);
+
+    const trimmed = '# Aesthetic Preferences\n\nOnly my own words.\n';
+    await writeFile(docPath(), trimmed);
+    await sync.applyDigitalTwinRemote({ meta: { ...data.meta, documents: [] }, documents: { 'OTHER.md': 'Other\n' } });
+    expect(await readDoc()).toBe(trimmed);
+  });
+
+  it('does not bring back a reset answer or a deleted document', async () => {
+    const { taste, sync } = await load();
+    await taste.submitAnswer('movies', 'movies-core-1', 'Example Film One');
+    await taste.submitAnswer('food', 'food-core-1', 'Example Dish');
+    const { data: before } = await sync.getDigitalTwinSnapshot();
+    await taste.resetSection('movies');
+    await taste.submitAnswer('movies', 'movies-core-2', 'Example Later Answer');
+
+    await sync.applyDigitalTwinRemote(await peerWith(sync, '# Aesthetic Preferences\n'));
+    const body = await readDoc();
+    expect(body).toContain('Example Dish');
+    expect(body).toContain('Example Later Answer');
+    expect(body).not.toContain('Example Film');
+
+    await rm(docPath());
+    const peerAnswer = { questionId: 'food-core-2', answer: 'Example Method', answeredAt: FUTURE };
+    const taste2 = structuredClone(before.taste);
+    taste2.sections.food.responses.push(peerAnswer);
+    const meta = structuredClone(before.meta);
+    meta.documents = [];
+    meta.deletedDocuments = [{ filename: 'AESTHETICS.md', deletedAt: FUTURE }];
+    await sync.applyDigitalTwinRemote({ taste: taste2, meta, documents: {} });
+    expect(existsSync(docPath())).toBe(false);
   });
 });
