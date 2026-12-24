@@ -17,6 +17,7 @@ import { callProviderAI } from './digital-twin-helpers.js';
 import { getTwinContext } from './digital-twin-analysis.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 import { joinWrittenSamples } from '../../lib/digitalTwin/inputLimits.js';
+import { updateTraitsInputSchema } from '../../lib/digitalTwinValidation.js';
 
 const LONG_TRANSCRIPT = 'So, um, I was thinking about this, you know, the whole thing kind of just, like, came together. '.repeat(3);
 
@@ -63,6 +64,41 @@ describe('parseStyleComparison', () => {
   it('returns an error with rawResponse on invalid JSON', () => {
     const r = parseStyleComparison('{ not valid json ');
     expect(r.error).toMatch(/invalid JSON|no JSON found/);
+  });
+});
+
+describe('parseStyleComparison with values in the wrong form (#26609)', () => {
+  const parse = (reply) => parseStyleComparison(JSON.stringify(reply));
+  const suggested = (profile) => parse({ suggestedCommunicationProfile: profile }).suggestedCommunicationProfile;
+
+  it('leaves a well-formed answer as it is', () => {
+    expect(parseStyleComparison(VALID_JSON)).toEqual(JSON.parse(VALID_JSON));
+  });
+
+  it.each([
+    [{ formality: 6.5, verbosity: '7', emojiUsage: 'Rare' }, { formality: 7, verbosity: 7, emojiUsage: 'rare' }],
+    [{ formality: '7/10', verbosity: 14, emojiUsage: 'Occasionally' }, { formality: 7, verbosity: 10, emojiUsage: 'occasional' }],
+    [{ formality: 0, verbosity: 'high', emojiUsage: 'sometimes', preferredTone: '  warm ' }, { formality: 1, preferredTone: 'warm' }],
+    [{ formality: 4, verbosity: null, preferredTone: 'x'.repeat(101) }, { formality: 4 }],
+  ])('makes the suggested profile %j one that Apply can save', (profile, expected) => {
+    expect(suggested(profile)).toEqual(expected);
+    expect(updateTraitsInputSchema.safeParse({ communicationProfile: expected }).success).toBe(true);
+  });
+
+  it.each([[{ verbosity: 'high', emojiUsage: 3 }], [{}], [['formal']], ['formal']])('offers no profile for %j', (profile) => {
+    expect(suggested(profile)).toBeNull();
+  });
+
+  it('keeps only text and numbers in what the page prints', () => {
+    expect(parse({
+      spokenProfile: { formality: '3', directness: { value: 6 }, avgSentenceLength: [12], fillerWords: ['um', { word: 'x' }, 'like'], distinctiveMarkers: ['you know', { a: 1 }, null] },
+      writtenProfile: { fillerWords: { count: 2 } },
+      differences: [{ dimension: ['tone'], spoken: { value: 3 }, written: 7, note: 'looser' }, 'formality', { spoken: [] }],
+    })).toMatchObject({
+      spokenProfile: { formality: 3, fillerWords: 'um, like', distinctiveMarkers: ['you know'] },
+      writtenProfile: null,
+      differences: [{ written: 7, note: 'looser' }],
+    });
   });
 });
 
