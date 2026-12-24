@@ -30,6 +30,7 @@ import { isHttpUrl, normalizeUrl } from '../../../lib/urlNormalize';
 import LoadFailedState from '../../ui/LoadFailedState';
 import ListLoadError from '../../ui/ListLoadError';
 import useLatestRequest from '../../../hooks/useLatestRequest.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 export default function FeedsTab({ onRefresh }) {
   const [watchSourceId, setWatchSourceId] = useState(null);
@@ -37,8 +38,10 @@ export default function FeedsTab({ onRefresh }) {
   const [inputUrl, setInputUrl] = useState('');
   const [adding, setAdding] = useState(false);
   const [feeds, setFeeds] = useState([]);
+  const feedsRef = useSwapFocus(feeds.length);
   const watchSource = feeds.find(source => source.id === watchSourceId);
   const [items, setItems] = useState([]);
+  const markedReadRef = useSwapFocus(items.some(i => !i.read));
   const [feedsLoading, setFeedsLoading] = useState(true);
   const [initialItemsLoading, setInitialItemsLoading] = useState(true);
   const [feedsFailed, setFeedsFailed] = useState(false);
@@ -231,6 +234,7 @@ export default function FeedsTab({ onRefresh }) {
       <div className="flex items-center justify-between mb-4 gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <button
+            ref={markedReadRef}
             onClick={() => setSelectedFeedId(null)}
             className={`px-3 py-1.5 text-sm rounded-lg transition-colors min-h-[44px] pointer-fine:sm:min-h-[36px] ${
               !selectedFeedId
@@ -291,7 +295,7 @@ export default function FeedsTab({ onRefresh }) {
       ) : (
         <div className="flex flex-col md:flex-row gap-4 flex-1 min-h-0">
           {/* Feed sidebar */}
-          <div className="w-full md:w-64 shrink-0 space-y-1 overflow-y-auto">
+          <div ref={feedsRef} role="group" aria-label="Subscribed feeds" className="w-full md:w-64 shrink-0 space-y-1 overflow-y-auto">
             {feeds.map(feed => (
               <div key={feed.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1">
                 <button

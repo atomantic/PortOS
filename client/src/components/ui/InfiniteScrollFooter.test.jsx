@@ -70,3 +70,13 @@ it('retries a failed head refresh rather than skipping to an older page', async 
   await screen.findByText('new');
   expect(fetchPage.mock.calls.at(-1)[1].cursor).toBeNull();
 });
+
+it('keeps the keyboard at the end of the list while a page loads and after it', () => {
+  const footer = (props) => <InfiniteScrollFooter autoLoad={false} onLoadMore={() => {}} {...props} />;
+  const { rerender } = render(footer({ hasMore: true }));
+  screen.getByRole('button', { name: 'Load more' }).focus();
+  rerender(footer({ hasMore: true, loading: true }));
+  expect(screen.getAllByRole('status')[0]).toHaveFocus();
+  rerender(footer({ hasMore: true }));
+  expect(screen.getByRole('button', { name: 'Load more' })).toHaveFocus();
+});

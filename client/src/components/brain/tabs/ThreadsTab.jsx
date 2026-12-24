@@ -19,6 +19,7 @@ import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import useCoalescedRead from '../../../hooks/useCoalescedRead';
 import useLatestRequest from '../../../hooks/useLatestRequest';
 import useMounted from '../../../hooks/useMounted';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard.js';
 import {
   getThread,
@@ -198,6 +199,7 @@ export default function ThreadsTab() {
   const statusParam = searchParams.get('status');
   const statusView = STATUS_IDS.includes(statusParam) ? statusParam : 'all';
   const tag = searchParams.get('tag') || '';
+  const tagRef = useSwapFocus(tag);
   const q = searchParams.get('q') || '';
   const selectedId = searchParams.get('thread');
   const selectedIdRef = useRef(selectedId);
@@ -470,14 +472,14 @@ export default function ThreadsTab() {
             />
           </div>
           {tag && (
-            <button type="button" onClick={() => setTag(tag)} className="inline-flex items-center gap-1 text-xs text-port-accent">
+            <button ref={tagRef} type="button" onClick={() => setTag(tag)} className="inline-flex items-center gap-1 text-xs text-port-accent">
               #{tag} <X size={12} aria-label={`Clear tag ${tag}`} />
             </button>
           )}
         </div>
       </div>
 
-      <div id={`brain-threads-${statusView}`} role="tabpanel" aria-labelledby={tabButtonId('brain-threads', statusView)} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-5">
+      <div ref={tag ? undefined : tagRef} id={`brain-threads-${statusView}`} role="tabpanel" aria-labelledby={tabButtonId('brain-threads', statusView)} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-5">
         {loading && (!hasCurrentList || threads.length === 0) && <p className="text-sm text-gray-500">Loading threads…</p>}
         {listError && (
           <UnavailableState

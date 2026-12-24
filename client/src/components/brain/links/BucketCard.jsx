@@ -37,6 +37,7 @@ export default function BucketCard({
   const formFromBucket = () => ({ name: bucket.name, color: bucket.color, icon: bucket.icon || '' });
   const [editing, setEditing] = useState(false);
   const editRef = useSwapFocus(editing);
+  const cardRef = useSwapFocus(links.length);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [form, setForm] = useState(formFromBucket);
   const [addUrl, setAddUrl] = useState('');
@@ -85,7 +86,9 @@ export default function BucketCard({
 
   return (
     <div
-      ref={setCardDropRef}
+      ref={(node) => { setCardDropRef(node); cardRef.current = node; }}
+      role="group"
+      aria-label={bucket.name}
       className={`flex flex-col bg-port-card border rounded-lg overflow-hidden transition-colors ${
         isBucketOver ? 'border-port-accent ring-1 ring-port-accent' : 'border-port-border'
       } ${isBucketDragging ? 'opacity-30' : ''}`}

@@ -28,6 +28,7 @@ import OverflowMenu from '../../ui/OverflowMenu';
 import { onVoiceEvent, sendText, setDictation as setVoiceDictation } from '../../../services/voiceClient';
 import BrailleSpinner from '../../BrailleSpinner';
 import useMounted from '../../../hooks/useMounted';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { useVisibilityEvent } from '../../../hooks/useVisibilityEvent';
 import { formatDateFull, localDateKey, shiftISODate } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
@@ -155,7 +156,8 @@ export default function DailyLogTab() {
     if (wasMobileHistoryOpen.current && !mobileHistoryOpen) showHistoryRef.current?.focus({ preventScroll: true });
     wasMobileHistoryOpen.current = mobileHistoryOpen;
   }, [mobileHistoryOpen]);
-  const editorRef = useRef(null);
+  // After a delete the button that asked for it is disabled, so the keyboard goes to the empty entry.
+  const editorRef = useSwapFocus(Boolean(entry));
   const mountedRef = useMounted();
   // Single-flight gate. `saving` state lags re-renders, so the debounce timer
   // and a blur flush can otherwise both fire a PUT for the same content.

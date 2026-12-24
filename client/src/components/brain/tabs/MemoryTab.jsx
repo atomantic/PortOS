@@ -14,6 +14,7 @@ import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import useMounted from '../../../hooks/useMounted';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { listThreads } from '../../../services/apiBrainThreads.js';
@@ -106,6 +107,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     return () => { editSession.current = null; };
   }, [activeType, cancelEdit]);
   const [showAdd, setShowAdd] = useState(false);
+  const addRef = useSwapFocus(showAdd);
   const [addForm, setAddForm] = useState({});
   const pendingDoneIds = useRef(new Set());
   // Add-form fields are type-specific; never carry them across type tabs.
@@ -377,27 +379,24 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
   const { data: ideaMatches } = useSocketResource(fetchIdeaMatches, { events: IDEA_MATCH_EVENTS, matchesEvent: changesIdeaMatches, enabled: activeType === 'ideas' });
 
   const renderRecord = (record) => (
-    editingId === record.id && recordId !== record.id
-      ? <MemoryRecordEditPanel key={record.id} type={activeType} record={record} edit={editState} />
-      : (
-        <MemoryRecordCard
-          key={record.id}
-          type={activeType}
-          record={record}
-          isSelected={recordId === record.id}
-          basePath={basePath}
-          search={listSearch}
-          confirmingDelete={isConfirming(record.id)}
-          onMarkDone={handleMarkDone}
-          onSendToCatalog={handleSendToCatalog}
-          onEdit={startEdit}
-          onRequestDelete={requestDelete}
-          onCancelDelete={cancelDelete}
-          onDelete={handleDelete}
-          developedThreads={ideaThreads?.get(record.id)}
-          ideaMatch={ideaMatches?.get(record.id)}
-        />
-      )
+    <MemoryRecordCard
+      key={record.id}
+      type={activeType}
+      record={record}
+      edit={editingId === record.id && recordId !== record.id ? editState : null}
+      isSelected={recordId === record.id}
+      basePath={basePath}
+      search={listSearch}
+      confirmingDelete={isConfirming(record.id)}
+      onMarkDone={handleMarkDone}
+      onSendToCatalog={handleSendToCatalog}
+      onEdit={startEdit}
+      onRequestDelete={requestDelete}
+      onCancelDelete={cancelDelete}
+      onDelete={handleDelete}
+      developedThreads={ideaThreads?.get(record.id)}
+      ideaMatch={ideaMatches?.get(record.id)}
+    />
   );
 
   return (
@@ -449,7 +448,9 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
 
         {/* Add button */}
         <button
-          onClick={() => { setShowAdd(true); setAddForm({}); }}
+          ref={addRef}
+          onClick={() => setShowAdd(true)}
+          aria-expanded={showAdd}
           className="port-btn port-btn-tint flex items-center gap-1 px-3 py-2 rounded-lg text-sm"
         >
           <Plus size={16} />

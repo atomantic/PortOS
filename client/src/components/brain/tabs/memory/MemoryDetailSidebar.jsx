@@ -1,6 +1,7 @@
 import Banner from '../../../ui/Banner';
 import BrailleSpinner from '../../../BrailleSpinner';
 import ConversationViewer from '../../ConversationViewer';
+import useSwapFocus from '../../../../hooks/useSwapFocus.js';
 
 const STATE_ASIDE = 'bg-port-card border border-port-border rounded-lg p-4 flex flex-col w-full shadow-lg lg:sticky lg:top-4';
 
@@ -9,6 +10,7 @@ export default function MemoryDetailSidebar({
   fixedType, viewerLoading, viewerRecord, editPanel, detailError,
   onClose, onEdit, onSendToCatalog, onRetry,
 }) {
+  const swapRef = useSwapFocus(Boolean(editPanel));
   let body;
   if (viewerLoading) {
     body = (
@@ -59,7 +61,7 @@ export default function MemoryDetailSidebar({
     );
   }
   return (
-    <div className={`w-full lg:w-[480px] xl:w-[560px] 2xl:w-[640px] shrink-0 ${fixedType ? '' : 'h-full min-h-0 overflow-y-auto'}`}>
+    <div ref={swapRef} role="group" aria-label="Open entry" className={`w-full lg:w-[480px] xl:w-[560px] 2xl:w-[640px] shrink-0 ${fixedType ? '' : 'h-full min-h-0 overflow-y-auto'}`}>
       {body}
     </div>
   );
