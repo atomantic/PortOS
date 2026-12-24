@@ -157,7 +157,7 @@ function ThreadRow({ thread, onOpen, onDone, onTag }) {
   const nextLine = threadNextLine(thread);
   const refCount = Array.isArray(thread.refs) ? thread.refs.length : 0;
   return (
-    <li className="flex items-start gap-2 px-3 py-2 rounded-lg border border-port-border bg-port-card hover:border-port-accent/50">
+    <li className="flex flex-wrap items-start gap-2 sm:flex-nowrap px-3 py-2 rounded-lg border border-port-border bg-port-card hover:border-port-accent/50">
       {!isTerminalThreadStatus(thread.status) && (
         <button
           type="button"
@@ -171,10 +171,10 @@ function ThreadRow({ thread, onOpen, onDone, onTag }) {
           </span>
         </button>
       )}
-      <button type="button" onClick={() => onOpen(thread)} className="flex-1 min-w-0 text-left">
-        <div className="flex items-center gap-2 min-w-0">
+      <button type="button" onClick={() => onOpen(thread)} className="flex-1 min-w-0 text-left pointer-coarse:min-h-11">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 sm:flex-nowrap">
           {thread.pinned && <Pin size={12} className="shrink-0 text-port-accent" aria-label="Pinned" />}
-          <span className="truncate text-sm text-white">{thread.title}</span>
+          <span className="min-w-0 max-w-full break-words line-clamp-3 text-sm text-white sm:block sm:truncate">{thread.title}</span>
           {thread.priority && thread.priority !== 'normal' && (
             <Pill tone={PRIORITY_TONE[thread.priority] || 'muted'} size="xs">{thread.priority}</Pill>
           )}
@@ -182,13 +182,13 @@ function ThreadRow({ thread, onOpen, onDone, onTag }) {
         </div>
         {nextLine && <div className="text-xs text-gray-400 truncate">{nextLine}</div>}
       </button>
-      <div className="shrink-0 flex flex-wrap items-center justify-end gap-1 max-w-[40%]">
+      <div className="flex w-full flex-wrap items-center gap-1 pointer-coarse:gap-2 sm:w-auto sm:max-w-[40%] sm:shrink-0 sm:justify-end empty:hidden">
         {thread.dueAt && (
           <Pill tone={isThreadOverdue(thread) ? 'error' : 'muted'} size="xs">{formatDateShort(thread.dueAt)}</Pill>
         )}
         {refCount > 0 && <Pill tone="muted" size="xs" icon={Link2}>{formatCount(refCount)}</Pill>}
         {(thread.tags || []).slice(0, 3).map((tag) => (
-          <button key={tag} type="button" onClick={() => onTag(tag)} className="text-xs text-gray-500 hover:text-port-accent">#{tag}</button>
+          <button key={tag} type="button" onClick={() => onTag(tag)} className="inline-flex items-center text-xs text-port-text-muted hover:text-port-accent pointer-coarse:min-h-11 pointer-coarse:px-2">#{tag}</button>
         ))}
       </div>
     </li>

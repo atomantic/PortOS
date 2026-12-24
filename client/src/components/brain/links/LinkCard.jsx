@@ -313,7 +313,7 @@ export default function LinkCard({
             id={`link-bucket-${link.id}`}
             value={link.bucketId || ''}
             onChange={(e) => onAssignLink(link, e.target.value || null)}
-            className="px-1.5 py-1 pointer-coarse:min-h-11 text-xs rounded border border-port-border bg-port-bg text-gray-300 focus:outline-hidden focus:border-port-accent"
+            className="min-w-0 max-w-full px-1.5 py-1 pointer-coarse:min-h-11 text-xs rounded border border-port-border bg-port-bg text-gray-300 focus:outline-hidden focus:border-port-accent"
             title="Assign to a bucket"
           >
             <option value="">＋ Bucket…</option>

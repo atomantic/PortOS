@@ -153,7 +153,7 @@ export default function MemoryRecordCard({
           {type === 'memories' && (
             <>
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-medium text-white"><button className="text-left hover:text-port-accent" onClick={readMemory}>{record.title}</button></h2>
+                <h2 className="min-w-0 break-words font-medium text-white"><button className="max-w-full text-left hover:text-port-accent" onClick={readMemory}>{record.title}</button></h2>
                 {record.mood && (
                   <span className="px-2 py-0.5 text-xs rounded border bg-pink-500/20 text-pink-400 border-pink-500/30">
                     {record.mood}
