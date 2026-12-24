@@ -11,6 +11,8 @@ description: PortOS conventions for filing GitHub issues and capturing deferred 
 
 - **Check [the audit ledger](../../../docs/internal/AUDIT_LEDGER.md) before filing a structural proposal**, and add a row when you measure one and decide against it.
 
+- **The tracker is public, and audits often run on a live install.** Leave out what you read in its data: titles, names, ids and also counts of its records. Describe the case with a made-up example ("an install with many collections"). GitHub keeps the edit history, so a later edit does not remove it.
+
 - **A deadline miss seen only under local load is not a test defect.** If a test timed out while other worktrees' suites or gates were running, re-run it alone first (no sibling gate, `PORTOS_TEST_MEMO=off`, `--retry=0`). File it only when it fails there or in hosted CI, cite that run, and write the acceptance against that environment, not "the full macOS suite". Unfiltered local runs already queue for a shared slot ([PREGATE](../../../docs/internal/PREGATE.md#shared-local-test-slots)), so a miss that survives a quiet re-run is real.
 
 - **Severity is never a deferral reason**: follow the root [Don't leave trash on the floor](../../../AGENTS.md#dont-leave-trash-on-the-floor) rule.
