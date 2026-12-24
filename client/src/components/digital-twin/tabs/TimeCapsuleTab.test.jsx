@@ -1,6 +1,9 @@
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { cleanup, render as renderView, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
+
+const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
 vi.mock('../../../services/apiDigitalTwin.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -77,6 +80,40 @@ describe('TimeCapsuleTab failed reads stay distinct from an empty archive (#1278
     finish({ id: 's1', label: 'Example', createdAt: '2026-01-01T00:00:00.000Z', sizeBytes: 10, summary: {} });
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
   });
+});
+
+it('asks before a link drops the text of a new snapshot, and not after it is created', async () => {
+  const user = userEvent.setup();
+  listTimeCapsuleSnapshots.mockResolvedValue([]);
+  createTimeCapsuleSnapshot.mockResolvedValue({ id: 's1', label: 'Example', createdAt: '2026-01-01T00:00:00.000Z', sizeBytes: 10, summary: {} });
+  const open = async () => {
+    renderView(
+      <MemoryRouter initialEntries={['/digital-twin/time-capsule']}>
+        <Link to="/other">Leave</Link>
+        <Routes>
+          <Route path="/digital-twin/time-capsule" element={<TimeCapsuleTab />} />
+          <Route path="/other" element={<p>Other page</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole('button', { name: /New Snapshot/ }));
+    await user.type(screen.getByLabelText('Notes'), 'A long note');
+  };
+  await open();
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+  expect(screen.getByLabelText('Notes')).toHaveValue('A long note');
+  await user.type(screen.getByLabelText('Snapshot label'), 'Example');
+  await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+  await waitFor(() => expect(screen.queryByLabelText('Notes')).toBeNull());
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
+  cleanup();
+
+  await open();
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
 });
 
 describe('TimeCapsuleTab personality traits (#26132)', () => {

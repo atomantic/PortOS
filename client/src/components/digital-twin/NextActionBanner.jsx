@@ -17,7 +17,9 @@ import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import useCopied from '../../hooks/useCopied';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
+import useDraftExit from '../../hooks/useDraftExit.js';
 import InlineStatus from '../ui/InlineStatus';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import { DIMENSION_LABELS, ENRICHMENT_CATEGORIES, enrichGapPath } from './constants';
 import ScaleInput from './ScaleInput';
 import { modKey } from '../../lib/platform';
@@ -185,12 +187,15 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     if (idx == null) {
       const next = nextGapDimension(gaps, activeCategory, activeDimension);
       setCurrentDimension(next);
+      setAnswer('');
       setQuestion(next === activeDimension ? { category: activeCategory, exhausted: true } : null);
       return;
     }
     skippedRef.current[activeCategory] = [...(skippedRef.current[activeCategory] ?? []), idx];
     loadQuestion(activeCategory, activeDimension);
   };
+
+  const draft = useDraftExit(!!question && !loading && !submitting && answer.trim() !== '');
 
   const handleKeyDown = (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -372,7 +377,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
                     Submit
                   </button>
                   <button
-                    onClick={handleSkip}
+                    onClick={() => draft.leave(handleSkip)}
                     disabled={submitting}
                     className="px-3 py-1.5 text-gray-400 hover:text-white text-sm flex items-center gap-1.5 disabled:opacity-50"
                   >
@@ -387,6 +392,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
                   Full enrichment →
                 </button>
               </div>
+              <UnsavedChangesConfirm guard={draft.exit} question="Discard the answer you typed?" label="Discard the typed answer" onDiscard={draft.discard} className="mt-3" variant="box" />
               {question.questionType !== 'scale' && (
                 <div className="text-xs text-gray-600 mt-1">{modKey}+Enter to submit</div>
               )}

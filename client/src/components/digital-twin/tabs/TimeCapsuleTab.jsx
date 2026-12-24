@@ -24,8 +24,10 @@ import toast from '../../ui/Toast';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import FormField from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useListResource from '../../../hooks/useListResource';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
+import useDraftExit from '../../../hooks/useDraftExit.js';
 import CapsuleContents from '../CapsuleContents';
 import { formatBytes, formatDateTime, plural, timeAgo } from '../../../lib/formatters';
 import { traitRows } from '../../../../../server/lib/digitalTwin/identityPortraitMarkdown.js';
@@ -42,6 +44,8 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
   const [showForm, setShowForm] = useState(false);
   const [label, setLabel] = useState('');
   const [description, setDescription] = useState('');
+
+  const draft = useDraftExit(showForm && !creating && (label.trim() !== '' || description.trim() !== ''));
 
   // Detail view
   const [viewingSnapshot, setViewingSnapshot] = useState(null);
@@ -221,6 +225,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                 {creating ? 'Creating...' : 'Create Snapshot'}
               </button>
             </div>
+            <UnsavedChangesConfirm guard={draft.exit} question="Discard the snapshot you started?" label="Discard the new snapshot" onDiscard={draft.discard} variant="box" />
           </div>
         </div>
       )}

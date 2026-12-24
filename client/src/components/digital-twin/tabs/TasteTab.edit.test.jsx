@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getTasteReactions: vi.fn(async () => ({ reactions: [], sources: [] })),
@@ -85,6 +85,49 @@ describe('TasteTab answer editing', () => {
     await user.keyboard('{Enter}');
     expect(screen.getByText('Example Film')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Edit' })[0]).toHaveFocus();
+  });
+
+  it('asks before Back to sections or a link drops a changed answer, and not after Cancel', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/digital-twin/taste']}>
+        <Link to="/other">Leave</Link>
+        <Routes>
+          <Route path="/digital-twin/taste" element={<TasteTab />} />
+          <Route path="/other" element={<p>Other page</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const back = () => screen.getByRole('button', { name: 'Back to sections' });
+    const link = () => screen.getByRole('link', { name: 'Leave' });
+    const edit = async () => {
+      await user.click(await screen.findByRole('button', { name: /Review/ }));
+      await user.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+      return screen.getByRole('textbox', { name: 'Favorite film?' });
+    };
+
+    await edit();
+    await user.click(back());
+    let editor = await edit();
+    await user.type(editor, ' Two');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(back());
+
+    editor = await edit();
+    await user.type(editor, ' Two');
+    for (const control of [back, link]) {
+      await user.click(control());
+      await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+      expect(editor).toHaveValue('Example Film Two');
+    }
+    await user.click(back());
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+
+    await user.type(await edit(), ' Two');
+    await user.click(link());
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Other page')).toBeInTheDocument();
+    expect(submitTasteAnswer).not.toHaveBeenCalled();
   });
 
   it('goes back to the follow-up question that a corrected answer opened', async () => {
