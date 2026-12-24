@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Loader2, Sparkles, Square } from '../icons';
+import CollapsibleSection from '../ui/CollapsibleSection';
 import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import RoleProblem from './RoleProblem';
@@ -49,6 +50,11 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
   const conceptRuns = (project.runs || []).filter((run) => run.kind === 'concept');
   const runs = conceptRuns.filter((run, i) => i >= conceptRuns.length - SHOWN_RUNS || run.proposals?.some((p) => !p.catalogId)).reverse();
 
+  const designing = conceptRuns.some((run) => run.status === 'running');
+  const unsavedCount = conceptRuns.reduce((n, run) => n + (run.proposals?.filter((p) => !p.catalogId).length || 0), 0);
+  // Folded on a world that already has concepts, so they are not a screen of form away; open when something here is unfinished.
+  const [open, setOpen] = useState(() => Boolean(!project.conceptItems?.length || brief.trim() || designing || unsavedCount));
+
   const [act, busy] = useAsyncAction(async (call) => onSaved(await call()), { errorMessage: 'Could not complete that' });
   const [compose, composing] = useAsyncAction(async () => setPreview(await composeWorldRun(project.id, body(), { silent: true })),
     { errorMessage: 'Could not build the prompt' });
@@ -56,8 +62,9 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
   const edit = (apply) => (value) => { apply(value); setPreview(null); };
 
   return (
-    <section aria-labelledby="world-design" className="space-y-2 rounded border border-port-border p-3">
-      <h2 id="world-design" className="text-sm font-semibold text-port-text flex items-center gap-1.5"><Sparkles size={14} aria-hidden="true" /> Design new concepts</h2>
+    <CollapsibleSection icon={Sparkles} label="Design new concepts" size="lg" id="world-design" open={open} onOpenChange={setOpen}
+      summary={designing ? 'Designing' : unsavedCount ? `${unsavedCount} to save` : ''}
+      className="rounded border border-port-border" buttonClassName="min-h-11 px-3 font-semibold" bodyClassName="space-y-2 px-3 pb-3">
       <p className="text-xs text-port-text-muted">
         {project.style?.styleSnapshot ? 'The concept agent follows the brief and the style saved on the Overview tab.' : 'No style saved yet; save one on the Overview tab to have the concept agent follow it.'}
       </p>
@@ -73,7 +80,7 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
             {['character', 'object', 'place'].map((t) => <option key={t} value={t}>{libraryForType(t).label}</option>)}
           </select>
         </FormField>
-        <div className="min-w-64">
+        <div className="min-w-[min(100%,16rem)]">
           <WorldAgentPicker label="Agent for this run" value={override} emptyLabel="Concept role's agent" capability="authoringOneShot" disabled={busy}
             onChange={edit(setOverride)} />
         </div>
@@ -108,6 +115,6 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
           )}
         </div>
       ))}
-    </section>
+    </CollapsibleSection>
   );
 }

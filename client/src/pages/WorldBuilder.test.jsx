@@ -809,6 +809,24 @@ describe('World Project workspace', () => {
     expect(screen.getByText('Brief: Brief 5')).toBeInTheDocument();
   });
 
+  it('folds the design form once the world has concepts, unless a proposal is left to save', async () => {
+    const lamp = { catalogId: 'lamp', type: 'object', approved: false, modelBuildId: null };
+    const item = { id: 'lamp', name: 'Desk lamp', type: 'object', imageKey: null, views: [], passingMaps: {}, models: 0, staleModels: 0, dimensions: null };
+    const base = { concepts: [lamp], conceptItems: [{ ...lamp, item }], roles: {} };
+    api.getWorldProject.mockResolvedValue(project({ ...base, runs: [] }));
+    const first = renderAt(`/world-builder/${ID}/concepts`);
+    const toggle = await screen.findByRole('button', { name: 'Design new concepts' });
+    expect(screen.queryByLabelText('Brief')).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(screen.getByLabelText('Brief')).toBeInTheDocument();
+    first.unmount();
+
+    api.getWorldProject.mockResolvedValue(project({ ...base, runs: [{ id: 'run-c', kind: 'concept', status: 'complete', agent: null, startedAt: null, target: null, brief: 'Seats',
+      proposals: [{ type: 'object', name: 'Stool', description: 'A stool.', record: {}, catalogId: null }] }] }));
+    renderAt(`/world-builder/${ID}/concepts`);
+    expect(await screen.findByRole('button', { name: 'Save to catalog' })).toBeInTheDocument();
+  });
+
   describe('when the active provider cannot do a job', () => {
     const preset = (id, name, imageReview, authoringOneShot) => ({ id, name, type: 'cli', enabled: true, imageReview, authoringOneShot });
     const world = project({ concepts: [], conceptItems: [], roles: {}, runs: [] });

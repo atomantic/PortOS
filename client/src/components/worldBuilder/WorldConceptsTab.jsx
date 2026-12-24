@@ -30,6 +30,11 @@ function readiness(item) {
   return parts.join(' · ');
 }
 
+// Stacked, the actions share the full width under the item; beside it once the list is wide enough.
+const ACTION = 'grow px-2 text-xs @3xl:grow-0 @3xl:px-3';
+// Phones drop the action icons so every action fits on one line.
+const ACTION_ICON = 'hidden @md:block';
+
 function ConceptRow({ concept, busy, building, buildBlocker, rigBlocker, published, onApprove, onBuild, onRig, onUseModel, onRemove }) {
   // `building` is null or the build or rig run on it: `{ kind, status }`, status 'queued' or 'running'.
   const [confirming, setConfirming] = useState(false);
@@ -44,47 +49,47 @@ function ConceptRow({ concept, busy, building, buildBlocker, rigBlocker, publish
     );
   }
   return (
-    <li className="flex flex-wrap items-center gap-3 rounded border border-port-border p-2">
+    <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded border border-port-border p-2 @3xl:flex @3xl:items-center">
       {item.imageKey
         ? <img src={`/data/images/${encodeURIComponent(item.imageKey)}`} alt="" className="h-14 w-14 shrink-0 rounded object-cover" loading="lazy" />
         : <div className="h-14 w-14 shrink-0 rounded bg-port-bg" aria-hidden="true" />}
       <div className="min-w-0 flex-1">
-        <Link to={detailTabPath(library, item.id, '3d')} className="text-sm font-medium text-port-text hover:underline">{item.name}</Link>
+        <Link to={detailTabPath(library, item.id, '3d')} className="break-words text-sm font-medium text-port-text hover:underline">{item.name}</Link>
         <p className="text-xs text-port-text-muted">{library?.singular} · {readiness(item)}{concept.rigActions?.length ? ` · rigged: ${concept.rigActions.join(', ')}` : ''}</p>
         {concept.blenderModelId && (
           <Link to={`/3d/blender/${encodeURIComponent(concept.blenderModelId)}`} className="text-xs text-port-accent hover:underline">Open its Blender model</Link>
         )}
         {published.length > 0 && (
           <select value="" disabled={busy || Boolean(building)} aria-label={`Use an existing 3D model for ${item.name}`}
-            className="mt-1 block max-w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text"
+            className="mt-1 block w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs pointer-coarse:min-h-11 @3xl:w-auto @3xl:max-w-full text-port-text"
             onChange={(event) => { if (event.target.value) onUseModel(event.target.value); }}>
             <option value="">Use an existing 3D model…</option>
             {published.filter((model) => model.id !== concept.blenderModelId).map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
           </select>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="col-span-2 flex flex-wrap items-center gap-1">
         <button type="button" aria-pressed={concept.approved} disabled={busy} onClick={() => onApprove(!concept.approved)}
-          className={`port-btn ${concept.approved ? 'port-btn-tint' : 'port-btn-secondary'} text-xs`}>
-          {concept.approved && <Check size={12} aria-hidden="true" />}{concept.approved ? 'Approved' : 'Approve'}
+          className={`port-btn ${concept.approved ? 'port-btn-tint' : 'port-btn-secondary'} ${ACTION}`}>
+          {concept.approved && <Check size={12} className={ACTION_ICON} aria-hidden="true" />}{concept.approved ? 'Approved' : 'Approve'}
         </button>
         {concept.approved && (
           <button type="button" disabled={busy || Boolean(building) || Boolean(buildBlocker)} onClick={onBuild} title={buildBlocker || 'The modeler builds it in Blender and saves the model on the item'}
-            className="port-btn port-btn-secondary text-xs">
-            <Box size={12} aria-hidden="true" />{building?.kind === 'build' ? (building.status === 'queued' ? 'Queued' : 'Building') : item.models ? 'Rebuild model' : 'Build model'}
+            className={`port-btn port-btn-secondary ${ACTION}`}>
+            <Box size={12} className={ACTION_ICON} aria-hidden="true" />{building?.kind === 'build' ? (building.status === 'queued' ? 'Queued' : 'Building') : item.models ? 'Rebuild model' : 'Build model'}
           </button>
         )}
         {concept.type !== 'place' && concept.blenderModelId && item.models > 0 && (
           <button type="button" disabled={busy || Boolean(building) || Boolean(rigBlocker)} onClick={onRig}
             title={rigBlocker || 'The rigger gives the model joints and the actions scenes use, then it is built and checked again'}
-            className="port-btn port-btn-secondary text-xs">
-            <Bone size={12} aria-hidden="true" />{building?.kind === 'rig' ? (building.status === 'queued' ? 'Queued' : 'Rigging') : concept.rigActions?.length ? 'Rig again' : 'Rig'}
+            className={`port-btn port-btn-secondary ${ACTION}`}>
+            <Bone size={12} className={ACTION_ICON} aria-hidden="true" />{building?.kind === 'rig' ? (building.status === 'queued' ? 'Queued' : 'Rigging') : concept.rigActions?.length ? 'Rig again' : 'Rig'}
           </button>
         )}
         {confirming
-          ? <InlineConfirmRow question="Remove from this world?" confirmText="Remove" confirmDisabled={busy} onConfirm={onRemove} onCancel={() => setConfirming(false)} />
+          ? <InlineConfirmRow className="w-full @3xl:w-auto" question="Remove from this world?" confirmText="Remove" confirmDisabled={busy} onConfirm={onRemove} onCancel={() => setConfirming(false)} />
           : <button type="button" aria-label={`Remove ${item.name} from this world`} title="Remove from this world" disabled={busy} onClick={() => setConfirming(true)}
-              className="port-btn port-btn-secondary min-w-11 pointer-fine:sm:min-w-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5"><Trash2 size={14} aria-hidden="true" /></button>}
+              className="port-btn port-btn-secondary ml-auto min-w-11 pointer-fine:sm:min-w-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5"><Trash2 size={14} aria-hidden="true" /></button>}
       </div>
     </li>
   );
@@ -138,10 +143,10 @@ export default function WorldConceptsTab({ project, brief, setBrief, onSaved }) 
         <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => setPicking(true)}>
           <Search size={14} aria-hidden="true" /> Add from {library.label}
         </button>
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (name.trim() && !busy) create(); }}>
-          <FormField label={`New ${library.singular}`} labelClassName="block text-xs text-port-text-muted mb-1">
+        <form className="flex min-w-0 grow items-end gap-2 sm:grow-0" onSubmit={(event) => { event.preventDefault(); if (name.trim() && !busy) create(); }}>
+          <FormField label={`New ${library.singular}`} className="min-w-0 grow" labelClassName="block text-xs text-port-text-muted mb-1">
             <input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} placeholder="Name"
-              className="rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
+              className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text pointer-coarse:min-h-11" />
           </FormField>
           <button type="submit" className="port-btn port-btn-primary" disabled={busy || !name.trim()}>
             <Plus size={14} aria-hidden="true" /> Create
@@ -172,12 +177,13 @@ export default function WorldConceptsTab({ project, brief, setBrief, onSaved }) 
             </div>
           )}
           {items.some((c) => c.approved) && (
-            <p className="text-xs text-port-text-muted">
+            <details className="text-xs text-port-text-muted">
+              <summary className="cursor-pointer pointer-coarse:min-h-11 content-center">Builds run AI-written Python on this computer with your permissions. Build only concepts you trust.</summary>
               Build model has the modeler write a Python script from the concept's images, and Rig has the rigger add joints and actions to it; either then runs that script in Blender on this computer with your permissions (Trusted local). It is asked not to touch files or the network, but nothing stops it, so build only concepts whose images and text you trust.
-            </p>
+            </details>
           )}
           {roleBlockers.map((reason) => <RoleProblem key={reason} projectId={project.id} reason={reason} />)}
-          <ul className="space-y-2" aria-label="Concepts">
+          <ul className="@container space-y-2" aria-label="Concepts">
             {items.map((concept) => (
               <ConceptRow key={concept.catalogId} concept={concept} busy={busy} building={buildState.get(concept.catalogId) || null} buildBlocker={buildBlocker} rigBlocker={rigBlocker}
                 onApprove={(approved) => run(() => updateWorldConcept(project.id, concept.catalogId, { approved }, { silent: true }))}
