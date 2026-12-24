@@ -263,7 +263,10 @@ async function buildContinuityRenderParams({ project, scene, settings, videoPin,
 
 /** Listen to a render that outlived the process that queued it (boot recovery), so it is neither lost nor paid for twice. */
 export function adoptSceneRender(project, scene, jobId) {
-  attachRenderJobListeners({ projectId: project.id, sceneId: scene.sceneId, jobId, replaySettled: true });
+  attachRenderJobListeners({
+    projectId: project.id, sceneId: scene.sceneId, jobId, replaySettled: true,
+    workRevision: project.workspace === 'video' ? scene.workRevision || 0 : undefined,
+  });
 }
 
 function attachRenderJobListeners({

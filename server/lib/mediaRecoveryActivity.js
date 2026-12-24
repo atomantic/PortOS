@@ -20,7 +20,7 @@ export const isValidPersistedMediaJob = job => isPlainObject(job) && typeof job.
 /** A queued or terminal-looking job can still own an interrupted provider. */
 export function remoteMediaRecoveryPending(job) {
   return (job.status === 'queued' && (job.params?.remoteMedia?.reconcile === true
-      || job.params?.reattach === true || job.params?.topazRecovery === true))
+      || job.params?.reattach === true || job.params?.topazRecovery === true || Boolean(job.remoteRequest)))
     || job.params?.remotePeerReservation === true
     || job.result?.topazUncertain === true;
 }
