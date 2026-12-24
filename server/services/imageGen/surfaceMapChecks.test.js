@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -31,6 +31,7 @@ const sphere = (x, y) => {
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'surface-map-checks-'));
   paths.image = join(dir, 'image.png');
+  paths.copy = join(dir, 'copy.png');
   paths.depth = join(dir, 'depth.png');
   paths.normals = join(dir, 'normals.png');
   paths.mask = join(dir, 'mask.png');
@@ -87,6 +88,22 @@ describe('surface map checks', () => {
     const small = await check('depth', 'smallDepth');
     expect(small.stats.clippedFraction).toBe(0);
     expect(small.ok, small.reasons.join(' ')).toBe(true);
+  });
+
+  it('refuses a larger grayscale copy of the source as depth and as normals', async () => {
+    const copy = join(dir, 'copy.png');
+    await sharp(paths.image).resize(W * 2, H * 2).greyscale().png().toFile(copy);
+    const depth = await check('depth', 'copy');
+    expect(depth.reasons).toEqual([expect.stringMatching(/copies the image's surface detail/)]);
+    // Normals need no content comparison: a gray image is already not one.
+    expect((await checkSurfaceMap({ type: 'normals', imagePath: paths.image, mapPath: copy })).ok).toBe(false);
+  });
+
+  it('still judges a map by its pixels when the source pixels will not decode', async () => {
+    const truncated = join(dir, 'truncated.png');
+    const bytes = await readFile(paths.image);
+    await writeFile(truncated, bytes.subarray(0, Math.floor(bytes.length / 2)));
+    await expect(checkSurfaceMap({ type: 'depth', imagePath: truncated, mapPath: paths.depth })).resolves.toMatchObject({ ok: true });
   });
 
   it('names a different framing', async () => {
