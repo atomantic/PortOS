@@ -324,6 +324,28 @@ describe('Film stills batch', () => {
     expect(state.enqueue).not.toHaveBeenCalled();
   });
 
+  it('refuses a renderer that is off or takes no batch with its own code, and queues nothing', async () => {
+    const { workId, snapshot } = await screenplay();
+    const send = (mode) => request(app).post(`/api/writers-room/works/${workId}/film/stills`).send({ ...snapshot, mode });
+    const off = await send('grok');
+    expect([off.status, off.body.code]).toEqual([400, 'GROK_IMAGEGEN_DISABLED']);
+    state.settings = { imageGen: { mode: 'external', external: { sdapiUrl: 'http://192.0.2.10:7860' } } };
+    const external = await send(undefined);
+    expect([external.status, external.body.code, external.body.error]).toEqual([400, 'FILM_STILLS_RENDERER', 'Choose a queueable image renderer for Film stills']);
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the queue fills', Object.assign(new Error('Media queue is full'), { status: 429, code: 'MEDIA_QUEUE_FULL' }), 429, 'Media queue is full'],
+    ['a later still fails', new Error('disk exploded'), 503, 'disk exploded'],
+  ])('reports the stills it queued when %s part-way', async (_when, error, status, reason) => {
+    const { workId, snapshot } = await screenplay();
+    state.enqueue.mockResolvedValueOnce({ jobId: 'first' }).mockRejectedValueOnce(error);
+    const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send(snapshot);
+    expect([res.status, res.body.error]).toEqual([status, `Queued 1 of 3 stills — ${reason}`]);
+    expect(res.body.context.jobs).toEqual([{ jobId: 'first', shotId: 'A2' }]);
+  });
+
   it('renders hand-picked shots, adding another take to a shot that already has a picture', async () => {
     const { workId, snapshot } = await screenplay();
     const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send({ ...snapshot, shotIds: ['A1', 'A4'] });
