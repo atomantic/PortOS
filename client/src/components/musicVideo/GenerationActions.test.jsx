@@ -64,6 +64,17 @@ describe('GenerationActions batch confirm (#10153)', () => {
     expect(screen.getByRole('button', { name: /^Frames/ })).toBeDisabled();
   });
 
+  // The background of the plain buttons hid the white label of the primary one in light themes.
+  it('gives the button that starts a batch one background', () => {
+    setup({ scenes: [scene(0, { referenceImageId: 'a.png' }), scene(1)] });
+    for (const batch of [/^Videos/, /^Frames/]) {
+      fireEvent.click(screen.getByRole('button', { name: batch }));
+      const { classList } = screen.getByRole('button', { name: 'Generate' });
+      expect([...classList]).toContain('port-btn-primary');
+      expect([...classList]).not.toContain('bg-port-bg');
+    }
+  });
+
   it('keeps Videos disabled when no scene has a frame yet', () => {
     setup({ scenes: [scene(0), scene(1)] });
     expect(screen.getByRole('button', { name: /^Videos 0\/2/ }).disabled).toBe(true);
