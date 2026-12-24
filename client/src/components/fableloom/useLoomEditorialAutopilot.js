@@ -22,7 +22,7 @@ const routePayload = (route) => ({
   ...(route.effort ? { effort: route.effort } : {}),
 });
 
-export default function useLoomEditorialAutopilot({ loom, onLoomUpdate }) {
+export default function useLoomEditorialAutopilot({ loom, onLoomUpdate, onStoryRefresh }) {
   const [route, setRoute] = useState({ providerId: '', model: '', effort: '' });
   const [mode, setMode] = useState(() => loom.episodes.some((episode) => episode.nodes?.length) ? 'series' : 'planning');
   const [maxRounds, setMaxRounds] = useState(3);
@@ -37,7 +37,7 @@ export default function useLoomEditorialAutopilot({ loom, onLoomUpdate }) {
     onTerminal: (run, isCurrent) => {
       setResult({ type: 'autopilot', run });
       getLoom(loom.id, { silent: true }).then(updated => {
-        if (isCurrent()) onLoomUpdate(updated);
+        if (isCurrent()) onStoryRefresh(updated);
       }).catch(() => {});
     },
   });

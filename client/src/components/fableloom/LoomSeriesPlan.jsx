@@ -4,7 +4,7 @@
  * and editing its copy cannot race as independent PATCH requests.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import TabPills, { tabButtonId } from '../ui/TabPills';
 import useDrawerTab from '../../hooks/useDrawerTab';
@@ -28,6 +28,7 @@ import {
   validateLoomSeriesOutlines,
 } from '../../services/apiFableLoom.js';
 import { uuidv4 } from '../../lib/uuid.js';
+import useRecordForm, { sameValues } from './useRecordForm';
 import { fieldClass, labelClass } from './fieldStyles';
 import LoomAiRunStatus from './LoomAiRunStatus';
 import LoomEditorialAutomation from './LoomEditorialAutomation';
@@ -114,41 +115,14 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
   }, [requestedSection]);
   const sectionMounted = (id) => requestedSection === id || visitedSections.has(id);
   const contentRef = useRef(null);
-  const [plan, setPlan] = useState(() => normalizePlan(loom.seriesPlan));
-  const [dirty, setDirty] = useState(false);
-  const revisionRef = useRef(0);
-  const savedRevisionRef = useRef(0);
-  const loomIdRef = useRef(loom.id);
+  const savedPlan = normalizePlan(loom.seriesPlan);
+  const [plan, changePlan, settle] = useRecordForm(loom.id, savedPlan);
+  const dirty = !sameValues(plan, savedPlan);
   const routeGuard = useUnsavedChangesGuard(dirty);
 
   useEffect(() => {
     contentRef.current?.scrollTo?.({ top: 0 });
   }, [requestedSection]);
-
-  useEffect(() => {
-    if (loomIdRef.current !== loom.id) {
-      loomIdRef.current = loom.id;
-      revisionRef.current = 0;
-      savedRevisionRef.current = 0;
-      setPlan(normalizePlan(loom.seriesPlan));
-      setDirty(false);
-      return;
-    }
-    // A save response may arrive after the author has continued typing. Keep
-    // that newer draft instead of replacing it with the just-saved snapshot.
-    if (revisionRef.current > savedRevisionRef.current) {
-      setDirty(true);
-      return;
-    }
-    setPlan(normalizePlan(loom.seriesPlan));
-    setDirty(false);
-  }, [loom.id, loom.seriesPlan]);
-
-  const changePlan = (updater) => {
-    setPlan((current) => (typeof updater === 'function' ? updater(current) : updater));
-    revisionRef.current += 1;
-    setDirty(true);
-  };
 
   const updateItem = (collection, id, patch) => changePlan((current) => ({
     ...current,
@@ -171,23 +145,20 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
   const overLimit = plan.characterEvolutions.some(({ evolution }) => evolutionTextOverLimit(evolution));
   const [save, saving] = useAsyncAction(async () => {
     if (overLimit) return;
-    const submittedRevision = revisionRef.current;
     const updated = await updateLoom(loom.id, { seriesPlan: planSavePayload(plan) }, { silent: true });
-    savedRevisionRef.current = submittedRevision;
+    settle(plan, normalizePlan(updated.seriesPlan));
     onLoomUpdate(updated);
-    setDirty(revisionRef.current > submittedRevision);
     toast.success('Series plan saved');
   }, { errorMessage: 'Could not save series plan' });
 
   // AI generation/feedback replaces the saved series plan as one server-owned
   // result. Make that response authoritative over any typing that happened
-  // while the provider call was in flight; otherwise the revision guard would
-  // keep the stale local plan on screen and a later Save would undo the AI run.
-  const adoptServerPlan = useCallback((updated) => {
-    revisionRef.current = 0;
-    savedRevisionRef.current = 0;
+  // while the provider call was in flight; otherwise a later Save would undo
+  // the AI run. An autopilot that ends on its own only refreshes the story.
+  const adoptServerPlan = (updated) => {
+    changePlan(normalizePlan(updated.seriesPlan));
     onLoomUpdate(updated);
-  }, [onLoomUpdate]);
+  };
 
   const episodeOptions = loom.episodes.map((episode) => ({
     id: episode.id,
@@ -195,8 +166,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
   }));
 
   const discardAndExit = () => {
-    setPlan(normalizePlan(loom.seriesPlan));
-    setDirty(false);
+    changePlan(savedPlan);
     routeGuard.proceed();
   };
 
@@ -300,7 +270,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
           <div hidden={requestedSection !== 'editorial'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'editorial')} id="series-section-editorial" tabIndex={-1} className="focus:outline-none">
             {sectionMounted('editorial') && (
               <>
-                <LoomEditorialAutomation loom={loom} dirty={dirty || saving} onLoomUpdate={adoptServerPlan} />
+                <LoomEditorialAutomation loom={loom} dirty={dirty || saving} onLoomUpdate={adoptServerPlan} onStoryRefresh={onLoomUpdate} />
                 <details className="mt-4 rounded border border-port-border p-3"><summary className="min-h-11 cursor-pointer">Manual AI plan tools</summary>
                   <SeriesAiEditor loom={loom} dirty={dirty || saving} onLoomUpdate={adoptServerPlan} />
                 </details>
