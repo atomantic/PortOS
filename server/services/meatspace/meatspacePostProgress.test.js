@@ -465,6 +465,201 @@ describe('getPostProgress — protocol-scoped benchmark series', () => {
     const p = await getPostProgress({ days: 90 });
     expect(p.series.benchmark.byDay).toEqual([{ date: d, score: 70, sessions: 2 }]);
   });
+
+  it('retains compatible benchmark baselines and legacy exclusions older than the 30-day window and splits by protocol domain', async () => {
+    const baselineDay = daysAgo(45);
+    const retestDay = daysAgo(1);
+    const legacyDay = daysAgo(60);
+    const doublingTask = (score) => ({
+      module: 'mental-math',
+      type: 'doubling-chain',
+      score,
+      accuracy: score / 100,
+      avgResponseMs: 1200,
+    });
+    const switchingTask = (score) => ({
+      module: 'cognitive',
+      type: 'task-switching',
+      score,
+      accuracy: score / 100,
+      avgResponseMs: 900,
+    });
+    const nonProtocolTask = {
+      module: 'private-custom-domain',
+      type: 'custom-secret',
+      score: 99,
+    };
+
+    state.sessions = [
+      {
+        date: legacyDay,
+        durationMs: 60000,
+        score: 50,
+        tasks: [doublingTask(50), switchingTask(50)],
+        benchmark: { ...currentBenchmark(), scorerVersion: 'post-deterministic-v1' },
+      },
+      {
+        date: baselineDay,
+        durationMs: 60000,
+        score: 70,
+        tasks: [doublingTask(68), switchingTask(72), nonProtocolTask],
+        benchmark: currentBenchmark(),
+      },
+      {
+        date: retestDay,
+        durationMs: 60000,
+        score: 86,
+        tasks: [doublingTask(84), switchingTask(88)],
+        benchmark: currentBenchmark(),
+      },
+    ];
+
+    const p = await getPostProgress({ days: 30 });
+    // Windowed series still clips to 30 days.
+    expect(p.series.byDay).toHaveLength(1);
+    expect(p.series.byDay[0].date).toBe(retestDay);
+
+    // Benchmark series preserves all-time history across the 45-day span.
+    expect(p.series.benchmark.byDay).toEqual([
+      { date: baselineDay, score: 70, sessions: 1 },
+      { date: retestDay, score: 86, sessions: 1 },
+    ]);
+    expect(p.series.benchmark.excludedCount).toBe(1);
+    expect(p.series.benchmark.byDomain['mental-math']).toEqual([
+      { date: baselineDay, score: 68, accuracy: 0.68, avgResponseMs: 1200, sessions: 1 },
+      { date: retestDay, score: 84, accuracy: 0.84, avgResponseMs: 1200, sessions: 1 },
+    ]);
+    expect(p.series.benchmark.byDomain.cognitive).toEqual([
+      { date: baselineDay, score: 72, accuracy: 0.72, avgResponseMs: 900, sessions: 1 },
+      { date: retestDay, score: 88, accuracy: 0.88, avgResponseMs: 900, sessions: 1 },
+    ]);
+    expect(p.series.benchmark.byDomain['private-custom-domain']).toBeUndefined();
+    // Benchmark-only history: zero non-benchmark training exposure over the interval.
+    expect(p.series.benchmark.trainingExposure).toEqual({
+      fromDate: baselineDay,
+      toDate: retestDay,
+      byDomain: {},
+    });
+  });
+
+  it('aggregates multiple same-domain tasks within a single compatible benchmark session as one session', async () => {
+    const d = daysAgo(2);
+    state.sessions = [
+      {
+        date: d,
+        durationMs: 90000,
+        score: 76,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 60, accuracy: 0.6, avgResponseMs: 1400 },
+          { module: 'mental-math', type: 'estimation', score: 80, accuracy: 0.8, avgResponseMs: 1000 },
+          { module: 'cognitive', type: 'task-switching', score: 88, accuracy: 0.88, avgResponseMs: 900 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+    ];
+
+    const p = await getPostProgress({ days: 30 });
+    expect(p.series.benchmark.byDay).toEqual([{ date: d, score: 76, sessions: 1 }]);
+    expect(p.series.benchmark.byDomain['mental-math']).toEqual([
+      { date: d, score: 70, accuracy: 0.7, avgResponseMs: 1200, sessions: 1 },
+    ]);
+    expect(p.series.benchmark.byDomain.cognitive).toEqual([
+      { date: d, score: 88, accuracy: 0.88, avgResponseMs: 900, sessions: 1 },
+    ]);
+    // Fewer than two comparable benchmark days -> training exposure interval cannot be established.
+    expect(p.series.benchmark.trainingExposure).toBeNull();
+  });
+
+  it('derives non-benchmark training exposure over the baseline-to-retest interval without conflating benchmarks or clipping to days', async () => {
+    const beforeBaseline = daysAgo(50);
+    const baselineDay = daysAgo(45);
+    const oldPracticeDay = daysAgo(40);
+    const oldTrainingDay = daysAgo(35);
+    const legacyBenchmarkDay = daysAgo(20);
+    const retestDay = daysAgo(2);
+    const afterRetest = daysAgo(1);
+
+    state.sessions = [
+      // Pre-baseline cognitive training (outside [baselineDay, retestDay] -> excluded).
+      {
+        date: beforeBaseline,
+        durationMs: 60000,
+        score: 75,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 75 }],
+      },
+      // Compatible baseline benchmark (both domains -> must NOT count as training).
+      {
+        date: baselineDay,
+        durationMs: 60000,
+        score: 70,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 68 },
+          { module: 'cognitive', type: 'task-switching', score: 72 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Non-benchmark mental-math practice >30 days ago, inside interval -> counted.
+      {
+        date: oldPracticeDay,
+        durationMs: 60000,
+        score: 82,
+        tasks: [
+          { module: 'mental-math', type: 'multiplication', score: 80 },
+          { module: 'mental-math', type: 'powers', score: 84 },
+        ],
+      },
+      // Legacy benchmark inside interval -> must NOT count as training.
+      {
+        date: legacyBenchmarkDay,
+        durationMs: 60000,
+        score: 74,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 74 },
+          { module: 'cognitive', type: 'task-switching', score: 74 },
+        ],
+        benchmark: { ...currentBenchmark(), scorerVersion: 'post-deterministic-v1' },
+      },
+      // Compatible retest benchmark (both domains -> must NOT count as training).
+      {
+        date: retestDay,
+        durationMs: 60000,
+        score: 86,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 84 },
+          { module: 'cognitive', type: 'task-switching', score: 88 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Post-retest cognitive training (outside [baselineDay, retestDay] -> excluded).
+      {
+        date: afterRetest,
+        durationMs: 60000,
+        score: 90,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 90 }],
+      },
+    ];
+    state.training = [
+      // Training-log entry >30 days ago, inside interval -> counted.
+      {
+        id: 'morse-1',
+        date: oldTrainingDay,
+        module: 'morse',
+        drillType: 'morse-rx',
+        totalMs: 30000,
+        score: 85,
+      },
+    ];
+
+    const p = await getPostProgress({ days: 30 });
+    // Even though the 30-day series.byDomain includes cognitive (from the retest and post-retest),
+    // actual non-benchmark training exposure between baseline and retest only saw mental-math and morse.
+    expect(p.series.byDomain.cognitive).toBeDefined();
+    expect(p.series.benchmark.trainingExposure).toEqual({
+      fromDate: baselineDay,
+      toDate: retestDay,
+      byDomain: { 'mental-math': 1, morse: 1 },
+    });
+  });
 });
 
 describe('practice of a memorized text', () => {

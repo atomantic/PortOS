@@ -175,9 +175,15 @@ it('renders drill difficulty, recall horizons, and benchmark trends when data is
         protocolVersion: 1,
         scorerVersion: 'post-deterministic-v2',
         sessions: 3,
+        firstDate: '2026-07-15',
+        latestDate: '2026-08-30',
         latestScore: 88,
         deltaFromFirst: 12,
         excludedCount: 2,
+        byDomain: {
+          'mental-math': { sessions: 3, latestScore: 90, deltaFromFirst: 14 },
+          cognitive: { sessions: 3, latestScore: 86, deltaFromFirst: null },
+        },
       },
     },
   }));
@@ -198,6 +204,11 @@ it('renders drill difficulty, recall horizons, and benchmark trends when data is
   expect(screen.getByText('Benchmark trend')).toBeTruthy();
   expect(screen.getByText('post-foundation-battery · v1 · post-deterministic-v2')).toBeTruthy();
   expect(screen.getByText('+12')).toBeTruthy();
+  expect(screen.getByText('mental-math')).toBeTruthy();
+  expect(screen.getByText('+14')).toBeTruthy();
+  const cognitiveRow = screen.getByText('cognitive').closest('li');
+  expect(cognitiveRow?.textContent).toContain('86');
+  expect(cognitiveRow?.textContent).toContain('—');
 });
 
 it('renders unavailable warnings and null dashes cleanly for recall horizons and empty benchmarks', async () => {
@@ -222,9 +233,15 @@ it('renders unavailable warnings and null dashes cleanly for recall horizons and
         protocolVersion: 1,
         scorerVersion: 'post-deterministic-v2',
         sessions: 0,
+        firstDate: null,
+        latestDate: null,
         latestScore: null,
         deltaFromFirst: null,
         excludedCount: 0,
+        byDomain: {
+          'mental-math': { sessions: 0, latestScore: null, deltaFromFirst: null },
+          cognitive: { sessions: 0, latestScore: null, deltaFromFirst: null },
+        },
       },
     },
   }));
@@ -234,6 +251,8 @@ it('renders unavailable warnings and null dashes cleanly for recall horizons and
   expect(screen.getByText(/Memory recall checks could not be read \(memory-items-read-failed\)/)).toBeTruthy();
   expect(screen.getByText('Latest benchmark').nextSibling.textContent).toBe('—');
   expect(screen.getByText('Delta from first').nextSibling.textContent).toBe('—');
+  expect(screen.queryByText('mental-math')).toBeNull();
+  expect(screen.queryByText('cognitive')).toBeNull();
 });
 
 it('shows unavailable memory and skill retention as dashes instead of zero', async () => {
