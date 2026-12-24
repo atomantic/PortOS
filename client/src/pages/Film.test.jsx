@@ -226,7 +226,7 @@ describe('Film', () => {
 
   describe('renders in flight when the version changes (#24684)', () => {
     const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
-    const drafts = [baseDraft, { id: 'two', label: 'Unrelated' }, { id: 'three', label: 'Made from one', createdFromVersionId: 'one' }];
+    const drafts = [{ ...baseDraft, label: 'Original' }, { id: 'two', label: 'Unrelated' }, { id: 'three', label: 'Made from one', createdFromVersionId: 'one' }];
     const work = { ...draft, activeDraftVersionId: 'one', drafts };
 
     beforeEach(() => {
@@ -242,12 +242,12 @@ describe('Film', () => {
       await waitFor(activeVersion);
       await waitFor(() => expect(listFilmStills).toHaveBeenCalled());
       await act(async () => {});
-      switchVersion('two');
+      switchVersion('Unrelated');
       const confirm = await screen.findByRole('alertdialog', { name: 'Switch version with renders in flight' });
       expect(confirm).toHaveTextContent('2 renders in flight');
       fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-      expect(activeVersion()).toHaveValue('one');
+      expect(activeVersion()).toHaveTextContent('Original');
       expect(setWritersRoomActiveDraft).not.toHaveBeenCalled();
     });
 
@@ -256,7 +256,7 @@ describe('Film', () => {
       await waitFor(activeVersion);
       await act(async () => {});
       setWritersRoomActiveDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'three' });
-      switchVersion('three');
+      switchVersion('Made from one');
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       await waitFor(() => expect(setWritersRoomActiveDraft).toHaveBeenCalledWith('example', 'three', { silent: true }));
     });
@@ -264,7 +264,7 @@ describe('Film', () => {
 
   it('keeps a local audition in the gallery as a TAKE note and carries auditions and narration through New version but not a version switch', async () => {
     const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
-    const work = { ...draft, status: 'drafting', activeDraftVersionId: 'one', drafts: [baseDraft, { id: 'two', label: 'Second' }] };
+    const work = { ...draft, status: 'drafting', activeDraftVersionId: 'one', drafts: [{ ...baseDraft, label: 'First' }, { id: 'two', label: 'Second' }] };
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:local', revokeObjectURL: () => {} }));
     open('/film/example/shot/pier', work);
     const clip = new File(['x'], 'rehearsal.mp4', { type: 'video/mp4' });
@@ -281,13 +281,13 @@ describe('Film', () => {
     expect(saveWritersRoomDraft).toHaveBeenLastCalledWith('example', kept, { silent: true, baseDraft });
     await waitFor(savedStatus);
     await waitFor(() => tryClip(new File(['y'], 'later.mp4', { type: 'video/mp4' })));
-    snapshotWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'three', drafts: [baseDraft, { id: 'three', label: 'Draft 3' }] });
+    snapshotWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'three', drafts: [{ ...baseDraft, label: 'First' }, { id: 'three', label: 'Draft 3' }] });
     fireEvent.click(newVersionButton());
-    await waitFor(() => expect(activeVersion()).toHaveValue('three'));
+    await waitFor(() => expect(activeVersion()).toHaveTextContent('Draft 3'));
     expect(shotTakes().getByRole('button', { name: /later\.mp4/ })).toBeInTheDocument();
     expect(removeNarrationButton()).toBeInTheDocument();
     setWritersRoomActiveDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'one' });
-    switchVersion('one');
+    switchVersion('First');
     await waitFor(() => expect(removeNarrationButton()).not.toBeInTheDocument());
     expect(shotTakes().queryByRole('button', { name: /later\.mp4/ })).not.toBeInTheDocument();
     vi.unstubAllGlobals();
@@ -391,9 +391,9 @@ describe('Film', () => {
     fireEvent.change(screen.getByLabelText('Project status'), { target: { value: 'revision' } });
     await waitFor(() => expect(updateWritersRoomWork).toHaveBeenLastCalledWith('example', { status: 'revision' }, { silent: true }));
     expect(boatLine(screenplay())).toBeInTheDocument();
-    switchVersion('v1');
+    switchVersion('First');
     await waitFor(() => expect(screenplay().getByText('The first draft.')).toBeInTheDocument());
-    expect(activeVersion()).toHaveValue('v1');
+    expect(activeVersion()).toHaveTextContent('First');
   });
 
   it('saves the picture style from Film Look apart from the grade', async () => {
@@ -728,7 +728,7 @@ describe('Film', () => {
     expect(promptTools()).toBeInTheDocument();
     snapshotWritersRoomDraft.mockResolvedValueOnce({ ...draft, activeDraftVersionId: 'two', drafts: [{ id: 'two', label: 'Draft 2' }] });
     fireEvent.click(newVersionButton());
-    await waitFor(() => expect(activeVersion()).toHaveValue('two'));
+    await waitFor(() => expect(activeVersion()).toHaveTextContent('Draft 2'));
     expect(snapshotWritersRoomDraft).toHaveBeenCalledWith('example', undefined, { silent: true, baseDraft: next });
     expect(screen.getByText('We came back.', { selector: 'blockquote' })).toBeInTheDocument();
   });
