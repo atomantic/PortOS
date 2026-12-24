@@ -301,6 +301,17 @@ describe('mediaJobQueue', () => {
     expect(saved.submitRefused).toBe(submitRefused);
   });
 
+  it('does not call an accepted render refused when it fails later with a 4xx answer', async () => {
+    stubs.generateVideo.mockImplementation(() => new Promise(() => {}));
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: {} });
+    await waitFor(() => stubs.generateVideo.mock.calls.length === 1);
+    videoGenEvents.emit('submitted', { generationId: jobId, remoteSubmittedAt: '2026-11-16T00:00:00.000Z' });
+    videoGenEvents.emit('failed', { generationId: jobId, error: 'Render failed', upstreamStatus: 422 });
+    await waitFor(() => mediaJobQueue.getJob(jobId).status === 'failed');
+    expect(mediaJobQueue.getJob(jobId)).toMatchObject({ remoteSubmittedAt: '2026-11-16T00:00:00.000Z' });
+    expect(mediaJobQueue.getJob(jobId)).not.toHaveProperty('submitRefused');
+  });
+
   it('cancelQueuedJobs({ match }) cancels only the jobs the predicate selects', async () => {
     let resolveBlocker;
     stubs.generateVideo.mockImplementation(() => new Promise((r) => { resolveBlocker = r; }));
