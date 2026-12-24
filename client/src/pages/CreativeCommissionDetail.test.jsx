@@ -551,6 +551,18 @@ describe('CreativeCommissionDetail Run now gating', () => {
     expect(updateCommission.mock.calls[0][1].name).toBe('Edited name');
   });
 
+  it('keeps unsaved edits when another machine turns the commission into a sketch set', async () => {
+    updateCommission.mockResolvedValue({});
+    await renderPage();
+    fireEvent.click(screen.getByText('edit-name'));
+    getCommission.mockResolvedValue({ ...COMMISSION, sketchSet: { counts: { text: 1 }, notes: [] } });
+    await fireSocket('commission:changed', {});
+    await screen.findByRole('heading', { name: 'Sketches' });
+    fireEvent.click(screen.getByText('save-config'));
+    await waitFor(() => expect(updateCommission).toHaveBeenCalled());
+    expect(updateCommission.mock.calls[0][1].name).toBe('Edited name');
+  });
+
   it('asks before an unsaved edit is left behind, but not after a delete', async () => {
     deleteCommission.mockResolvedValue({});
     const open = async () => {

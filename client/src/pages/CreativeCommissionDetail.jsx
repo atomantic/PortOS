@@ -161,10 +161,10 @@ function CommissionDetail({ id }) {
     const latestNotes = commission.sketchSet?.notes;
     const saved = JSON.parse(savedSnapshot);
     const previousNotes = saved.sketchSet?.notes;
-    if (!latestNotes || latestNotes.join('\n') === previousNotes?.join('\n')) return;
-    const used = (previousNotes ?? []).filter((note) => !latestNotes.includes(note));
-    const displayedNotes = form.sketchSet?.notes;
-    const notes = displayedNotes === previousNotes?.join('\n') ? latestNotes.join('\n')
+    if (!latestNotes || !previousNotes || latestNotes.join('\n') === previousNotes.join('\n')) return;
+    const used = previousNotes.filter((note) => !latestNotes.includes(note));
+    const displayedNotes = form.sketchSet.notes;
+    const notes = displayedNotes === previousNotes.join('\n') ? latestNotes.join('\n')
       : displayedNotes.split('\n').filter((line) => !used.includes(line.trim())).join('\n');
     setForm((prev) => ({ ...prev, sketchSet: { ...prev.sketchSet, notes } }));
     setSavedSnapshot(JSON.stringify({ ...saved, sketchSet: { ...saved.sketchSet, notes: latestNotes } }));
