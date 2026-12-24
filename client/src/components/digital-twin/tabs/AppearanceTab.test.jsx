@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { pressControl } from '../../../test/pressControl.js';
 
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: vi.fn(), getProviderCatalog: vi.fn(), createProviderPreset: vi.fn() }));
 vi.mock('../../../services/apiLocalLlm', () => ({ getVisionModels: vi.fn(), getToolUseModels: vi.fn() }));
@@ -81,9 +82,14 @@ describe('AppearanceTab saving the identity document (#26622)', () => {
   it('saves a first document without that notice, then asks with Replace', async () => {
     await analyzed();
     expect(screen.queryByText(NOTICE)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Save as identity document' }));
+    const user = userEvent.setup();
+    await pressControl(user, screen.getByRole('button', { name: 'Save as identity document' }));
 
-    expect(await screen.findByRole('button', { name: 'Saved' })).toBeDisabled();
+    const save = await screen.findByRole('button', { name: 'Saved' });
+    await waitFor(() => expect(save).toHaveFocus());
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    expect(saveIdentityImageDocument).toHaveBeenCalledTimes(1);
     fireEvent.change(screen.getByLabelText('Identity document'), { target: { value: '# Edited' } });
     expect(screen.getByText(NOTICE)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Replace' })).toBeEnabled();

@@ -510,9 +510,11 @@ export default function PersonalityTab() {
           >
             {savingSettings ? 'Saving...' : 'Save Options'}
           </button>
+          {/* aria-disabled: the press leaves nothing to do, and `disabled` would drop the keyboard focus. */}
           <button
             onClick={revertOptions}
-            disabled={!optionsDirty || savingSettings}
+            disabled={savingSettings}
+            aria-disabled={!optionsDirty || undefined}
             className="ml-2 px-4 py-2 min-h-[40px] text-sm text-gray-300 border border-port-border rounded-lg hover:text-white hover:border-gray-500 disabled:opacity-50"
           >
             Revert

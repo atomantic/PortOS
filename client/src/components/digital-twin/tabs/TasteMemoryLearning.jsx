@@ -7,6 +7,7 @@ import ProviderModelSelector from '../../ProviderModelSelector';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import useAsyncAction from '../../../hooks/useAsyncAction';
+import toast from '../../ui/Toast';
 import useProviderList from '../../../hooks/useProviderList';
 import { supportsStrictToolFreeOneShot } from '../../../lib/providers/providerSelection';
 import { providerModelOptions, startingModelFor } from '../../../lib/providers/providerModels.js';
@@ -16,11 +17,14 @@ import { patchSettingsSlice } from '../../../services/apiSystem.js';
 
 function LearningSettings({ settings, onSaved }) {
   const providers = useProviderList();
-  const [draft, setDraft] = useState(settings);
-  const change = (patch) => setDraft((current) => ({ ...current, ...patch }));
+  const [changes, setChanges] = useState(null);
+  const draft = { ...settings, ...changes };
+  const change = (patch) => setChanges((current) => ({ ...current, ...patch }));
   const [save, saving] = useAsyncAction(async () => {
     await patchSettingsSlice('tasteMemory', draft, { silent: true });
     onSaved(draft);
+    setChanges(null);
+    toast.success('Learning settings saved');
   });
   const usable = providers.items.filter(supportsStrictToolFreeOneShot);
   const chosen = usable.find(({ id }) => id === draft.providerId);
@@ -44,7 +48,8 @@ function LearningSettings({ settings, onSaved }) {
       <p className="text-xs leading-relaxed text-port-text-muted">
         A run sends this model up to 80 of your choices with their prompts and notes, and what you listened to and watched most.
       </p>
-      <button type="button" className="port-btn port-btn-tint min-h-[44px]" onClick={save} disabled={saving || draft === settings}>Save</button>
+      {/* aria-disabled: the press leaves nothing to do, and `disabled` would drop the keyboard focus. */}
+      <button type="button" className="port-btn port-btn-tint min-h-[44px]" onClick={() => { if (changes) save(); }} disabled={saving} aria-disabled={!changes || undefined}>Save</button>
     </div>
   );
 }
@@ -58,7 +63,7 @@ export default function TasteMemoryLearning({ data: { settings, lastRun }, selec
         ? <p className="text-xs text-port-text-muted">Learn now runs on {providerModelLabel(providers.items, settings.providerId, settings.model)}</p>
         : <DefaultModelRunsOn label="Learn now runs on" />}
       <CollapsibleSection size="bar" label="Schedule and model" summary={settings.enabled ? describeRecurrence(settings.recurrence) : 'Off'}>
-        <LearningSettings key={JSON.stringify(settings)} settings={settings} onSaved={onSaved} />
+        <LearningSettings settings={settings} onSaved={onSaved} />
       </CollapsibleSection>
       {lastRun?.sentPrompt && (
         <CollapsibleSection size="bar" label="What the last run sent" summary={[lastRun.providerName, lastRun.model].filter(Boolean).join(' · ')}>
