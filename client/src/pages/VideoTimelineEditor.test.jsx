@@ -229,6 +229,28 @@ describe('undo of timeline edits (#26090)', () => {
     expect(lanesOf(saved())).toEqual(lanesOf(api.project));
   });
 
+  it('splits and trims at the picture on screen, saves it, and one Undo takes each back (#26653)', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment] });
+    await renderEditor();
+    const seekTo = (seconds) => fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: String(seconds) } });
+
+    for (const [button, label, seconds] of [
+      ['Split', 'split', [[0, 1], [1, 4]]],
+      ['End here', 'end change', [[0, 1 + 1 / 24]]],
+      ['Start here', 'start change', [[1, 4]]],
+    ]) {
+      api.updateTimelineProject.mockClear();
+      seekTo(1);
+      select(button);
+      expect(undoButton()).toHaveAccessibleName(`Undo ${label} of A dramatic sunrise`);
+      await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+      expect(saved().segments.slice(0, -1).map((segment) => [segment.inSec, segment.outSec])).toEqual(seconds);
+      pressUndo();
+      expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
+      await waitFor(() => expect(lanesOf(saved())).toEqual(lanesOf(api.project)));
+    }
+  });
+
   it('makes no step and no save of an edit that ends where it began', async () => {
     const { volume: _default, ...plainClip } = clipSegment;
     api.project = project({ segments: [plainClip] });

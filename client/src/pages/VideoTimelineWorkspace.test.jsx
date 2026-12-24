@@ -20,7 +20,7 @@ function fixture() {
     visible: true, lanes: { segments: [still, clip], overlays: [overlay], audio: { clipVolume: 0.8, tracks: [bed] } },
     playSegments: [still, clip], playTracks: [bed], total: 4, canvasAspect: 0.75, playheadRef: { current: 0 },
     reportBedDuration: vi.fn(), metaFor: () => meta, imageFor: (filename) => ({ filename }), selection: null, setSelection: vi.fn(),
-    removeFromLane: vi.fn(), updateLanes: vi.fn(), isSegmentMissing: present, isOverlayMissing: present, isBedMissing: present, bedName: (track) => track.assetFile,
+    removeFromLane: vi.fn(), cutSegment: vi.fn(), isSegmentMissing: present, isOverlayMissing: present, isBedMissing: present, bedName: (track) => track.assetFile,
   };
 }
 
@@ -234,4 +234,32 @@ it('does not start a clip whose metadata loads while the playhead is in its held
   fireEvent.loadedMetadata(video);
   expect(video.currentTime).toBe(2);
   expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
+});
+
+it('cuts the clip in the preview at the picture on screen, and says why a button is off', () => {
+  const props = fixture();
+  render(<VideoTimelineWorkspace {...props} />);
+  const button = (name) => screen.getByRole('button', { name });
+  const slider = screen.getByRole('slider', { name: 'Playhead position' });
+
+  // On the still's first frame.
+  expect(button('Split')).toHaveAttribute('aria-disabled', 'true');
+  expect(button('Split')).toHaveAttribute('title', expect.stringMatching(/past the start/));
+  fireEvent.click(button('Split'));
+  expect(props.cutSegment).not.toHaveBeenCalled();
+
+  // One second into the clip, which starts at 2 s and plays its source from 3 s.
+  seekTo(3);
+  fireEvent.click(button('End here'));
+  expect(props.cutSegment).toHaveBeenLastCalledWith('clip', [expect.objectContaining({ inSec: 3, outSec: 3 + 25 / 24 })], 'end change');
+  expect(slider).toHaveValue('3');
+
+  fireEvent.click(button('Split'));
+  const [key, parts, what] = props.cutSegment.mock.lastCall;
+  expect([key, what, parts.map((part) => [part.inSec, part.outSec])]).toEqual(['clip', 'split', [[3, 4], [4, 5]]]);
+
+  // The playhead follows the picture to the clip's new start.
+  fireEvent.click(button('Start here'));
+  expect(props.cutSegment).toHaveBeenLastCalledWith('clip', [expect.objectContaining({ inSec: 4, outSec: 5 })], 'start change');
+  expect(slider).toHaveValue('2');
 });
