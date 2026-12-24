@@ -632,7 +632,7 @@ export async function calculateConfidence(providerId, model) {
   const parsed = parseConfidenceResponse(result.text || '', prompt);
   let confidence = null;
   if (!parsed.error) {
-    await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions, 'model'); });
+    await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions, 'model', new Date().toISOString()); });
   }
   if (!confidence) return failed(UNREADABLE_REPLY);
 
@@ -694,10 +694,10 @@ async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
  * name, non-number, outside 0-1) are dropped and the stored value for them is
  * kept, values are rounded, then `overall`, gaps and the stamp are derived and
  * the result is checked against `confidenceSchema`. `source` is 'model' or null
- * for the local estimate; without it, the stored mark stays. Returns the new
- * confidence block, or null (meta untouched) when nothing valid was supplied.
+ * for the local estimate; without it, the stored mark and `scoredAt`, the time of
+ * that model run, stay. Returns the new confidence block, or null (meta untouched) when nothing valid was supplied.
  */
-export function applyConfidenceDimensions(meta, dimensions, source = meta.confidence?.source) {
+export function applyConfidenceDimensions(meta, dimensions, source = meta.confidence?.source, scoredAt = meta.confidence?.scoredAt) {
   const accepted = (source) => {
     const out = {};
     if (!isPlainObject(source)) return out;
@@ -717,7 +717,7 @@ export function applyConfidenceDimensions(meta, dimensions, source = meta.confid
     dimensions: merged,
     gaps: generateGapRecommendations(merged, answerCountsByDimension(meta.enrichment)),
     lastCalculated: new Date().toISOString(),
-    ...(source === 'model' && { source })
+    ...(source === 'model' && { source, ...(scoredAt && { scoredAt }) })
   };
   const check = confidenceSchema.safeParse(candidate);
   if (!check.success) {

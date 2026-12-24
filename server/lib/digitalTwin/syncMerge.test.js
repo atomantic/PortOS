@@ -230,4 +230,21 @@ describe('mergeTaste summary time', () => {
     expect(mergeTaste(profile({ summary: 'ours' }), theirs).changed).toBe(false);
     expect(mergeTaste(profile({ summary: 'theirs' }), theirs).merged.sections.s.summaryAt).toBe('2026-01-02');
   });
+
+  // Machine B kept its old text and went on asking for a new one (#26708).
+  it('takes the newer of two summaries with its time, in both directions', () => {
+    const answer = { questionId: 'q', answer: 'new', answeredAt: '2026-02-01' };
+    const old = profile({ summary: 'old', summaryAt: '2026-01-02', responses: [answer] });
+    const fresh = profile({ summary: 'fresh', summaryAt: '2026-02-02', responses: [answer] });
+
+    expect(mergeTaste(old, fresh).merged.sections.s).toMatchObject({ summary: 'fresh', summaryAt: '2026-02-02' });
+    expect(mergeTaste(fresh, old).changed).toBe(false);
+    expect(mergeTaste(mergeTaste(old, fresh).merged, fresh).changed).toBe(false);
+  });
+
+  it('keeps the local summary when only one has a time', () => {
+    const timed = profile({ summary: 'timed', summaryAt: '2026-02-02' });
+    expect(mergeTaste(timed, profile({ summary: 'untimed' })).changed).toBe(false);
+    expect(mergeTaste(profile({ summary: 'untimed' }), timed).changed).toBe(false);
+  });
 });
