@@ -1,5 +1,6 @@
 import { qualityAuditBatchSchema } from '../../lib/cos/cosTaskMetadata.js';
 import { QUALITY_BATCH_SELECTIONS, selectQualityCategories } from '../../lib/auditDomains.js';
+import { pluralize } from '../../lib/textUtils.js';
 
 async function plan(params, job) {
   const settings = qualityAuditBatchSchema.parse(params?.qualityAuditBatch ?? {});
@@ -16,15 +17,16 @@ async function plan(params, job) {
     const taskTypes = selectQualityCategories(app.quality, settings.selection).map(category => category.id);
     return taskTypes.length ? [{ appId: app.id, taskTypes }] : [];
   });
+  const unavailable = enriched.filter(app => app.quality?.unavailable).length;
   const reason = !apps.length ? 'No matching active repository'
     : !eligible.length ? 'A quality batch is already running for each selected repository'
-    : enriched.some(app => app.quality?.unavailable) ? 'Quality evidence unavailable for one or more repositories'
+    : unavailable ? 'Quality evidence unavailable for one or more repositories'
     : 'No quality checks match the selection';
-  return { settings, batches, reason };
+  return { settings, batches, unavailable, reason };
 }
 
 export async function run({ params, job } = {}) {
-  const { batches, settings, reason } = await plan(params, job);
+  const { batches, settings, unavailable, reason } = await plan(params, job);
   if (!batches.length) return { dispatched: false, reason };
   const { startMaintenanceRun } = await import('../maintenanceRun.js');
   const results = await Promise.allSettled(batches.map(batch => startMaintenanceRun({
@@ -42,6 +44,6 @@ export async function run({ params, job } = {}) {
   }
   return {
     dispatched: true,
-    summary: `Started ${started.length} quality ${started.length === 1 ? 'batch' : 'batches'}${failures.length ? `; ${failures.length} could not start: ${failures.join(', ')}` : ''}`,
+    summary: `Started ${started.length} quality ${started.length === 1 ? 'batch' : 'batches'}${failures.length ? `; ${failures.length} could not start: ${failures.join(', ')}` : ''}${unavailable ? `; quality evidence unavailable for ${pluralize(unavailable, 'repository', 'repositories')}` : ''}`,
   };
 }

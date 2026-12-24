@@ -65,6 +65,11 @@ describe('scheduled quality batch', () => {
     expect(await start('all')).toEqual({ dispatched: true, summary: 'Started 1 quality batch; 1 could not start: Provider "codex" is switched off.' });
   });
 
+  it('names how many repositories were left out for want of evidence', async () => {
+    mocks.enrichAppsWithQuality.mockResolvedValue([{ ...apps[0], quality: { score: 78, categories } }, { ...apps[1], quality: { unavailable: true } }]);
+    expect(await run({ job, params: { qualityAuditBatch: { appId: 'all' } } })).toEqual({ dispatched: true, summary: 'Started 1 quality batch; quality evidence unavailable for 1 repository' });
+  });
+
   it('does not dispatch when evidence or provider selection is unavailable', async () => {
     mocks.enrichAppsWithQuality.mockResolvedValue([{ ...apps[0], quality: { unavailable: true, categories } }]);
     expect(await run({ job, params: { qualityAuditBatch: { appId: 'app-1' } } })).toMatchObject({ dispatched: false, reason: expect.stringContaining('unavailable') });
