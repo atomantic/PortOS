@@ -308,7 +308,7 @@ module.exports = {
       // from pm2's parent-tree kill is the spawn side (double-fork / reparent to
       // launchd so it leaves the ppid tree), NOT disabling treekill server-wide.
       // Raising max_memory_restart (above) already removes the most common
-      // restart trigger; full isolation is tracked in PLAN.
+      // restart trigger.
     },
     {
       name: 'portos-cos',
@@ -412,8 +412,8 @@ module.exports = {
       interpreter: NODE_INTERPRETER,
       log_date_format: LOG_DATE_FORMAT,
       windowsHide: IS_WIN,
-      // Security: CDP binds to 127.0.0.1 by default (set CDP_HOST=0.0.0.0 to expose)
-      // Remote access should go through portos-server proxy with authentication
+      // Security: CDP gives full control of the signed-in browser, so it always binds to
+      // loopback. Never expose it; other devices use the Browser page of portos-server.
       env: {
         ...BASE_ENV,
         CDP_PORT: PORTS.CDP,
