@@ -24,6 +24,7 @@ import {
   bigFiveSchema,
   valuedTraitSchema,
   communicationProfileSchema,
+  suiteTestSchema,
 } from './digitalTwinSchemas.js';
 
 export * from './digitalTwinSchemas.js';
@@ -173,15 +174,9 @@ export const generateTestsInputSchema = z.object({
   model: optionalModelSchema
 });
 
-// Tests to append to the behavioral suite; the four fields its document holds.
-const suiteTestText = z.string().trim().min(1).max(4000);
+// Tests to append to the behavioral suite
 export const addTestsInputSchema = z.object({
-  tests: z.array(z.object({
-    testName: z.string().trim().min(1).max(200),
-    prompt: suiteTestText,
-    expectedBehavior: suiteTestText,
-    failureSignals: suiteTestText
-  })).min(1).max(50)
+  tests: z.array(suiteTestSchema).min(1).max(50)
 });
 
 // Writing sample analysis input

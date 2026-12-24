@@ -12,6 +12,7 @@ import {
   confidenceSchema,
   confidenceDimensionEnum,
   confidenceOverall,
+  suiteTestSchema,
 } from '../../lib/digitalTwinSchemas.js';
 import { isPlainObject, canonicalStringify } from '../../lib/objects.js';
 import { DIGITAL_TWIN_DIR, callProviderAI, UNREADABLE_REPLY } from './digital-twin-helpers.js';
@@ -242,7 +243,7 @@ export async function generateDynamicTests(providerId, model) {
   return { tests: [], error: result.error || 'Failed to generate tests' };
 }
 
-function parseGeneratedTests(response, promptToStrip = '') {
+function readGeneratedList(response, promptToStrip) {
   const source = promptToStrip && typeof response === 'string' && response.includes(promptToStrip)
     ? response.replace(promptToStrip, '')
     : response;
@@ -250,16 +251,15 @@ function parseGeneratedTests(response, promptToStrip = '') {
   // the first test item rather than the collection.
   if (typeof source === 'string' && /^\s*(?:```(?:json)?\s*)?\[/.test(source)) {
     const arrayResult = extractJson(source, { blockType: 'array', skipInnerFence: true });
-    if (Array.isArray(arrayResult.value)) return { tests: arrayResult.value };
+    if (Array.isArray(arrayResult.value)) return arrayResult.value;
   }
   const { value: parsed } = extractJson(source, {
     skipInnerFence: true,
     shapePredicate: (value) => Array.isArray(value)
       || (value && typeof value === 'object' && Array.isArray(value.tests)),
   });
-  if (parsed && typeof parsed === 'object') {
-    return { tests: parsed.tests || parsed || [] };
-  }
+  const list = Array.isArray(parsed) ? parsed : parsed?.tests;
+  if (Array.isArray(list)) return list;
   // `extractJson` defaults to object blocks. Preserve the old direct-array
   // response contract for providers that return a top-level list.
   const arrayResult = extractJson(source, {
@@ -267,8 +267,26 @@ function parseGeneratedTests(response, promptToStrip = '') {
     skipInnerFence: true,
     shapePredicate: Array.isArray,
   });
-  if (Array.isArray(arrayResult.value)) return { tests: arrayResult.value };
-  return { tests: [], rawResponse: response };
+  return Array.isArray(arrayResult.value) ? arrayResult.value : [];
+}
+
+const asLines = (value) => (Array.isArray(value) && value.every((item) => typeof item === 'string') ? value.join('\n') : value);
+
+// The page shows only tests that the suite takes, so one bad test cannot block "Add all".
+function parseGeneratedTests(response, promptToStrip = '') {
+  const tests = readGeneratedList(response, promptToStrip).flatMap((item) => {
+    if (!isPlainObject(item)) return [];
+    const { success, data } = suiteTestSchema.safeParse({
+      ...item,
+      prompt: asLines(item.prompt),
+      expectedBehavior: asLines(item.expectedBehavior),
+      failureSignals: asLines(item.failureSignals),
+    });
+    if (!success) return [];
+    const notes = Object.entries({ category: item.category, rationale: item.rationale }).filter(([, text]) => typeof text === 'string');
+    return [{ ...data, ...Object.fromEntries(notes) }];
+  });
+  return tests.length ? { tests } : { tests, error: UNREADABLE_REPLY };
 }
 
 export async function analyzeWritingSamples(samples, providerId, model) {

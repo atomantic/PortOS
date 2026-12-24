@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 import { joinWritingSamples } from '../../lib/digitalTwin/inputLimits.js';
+import { addTestsInputSchema } from '../../lib/digitalTwinValidation.js';
 
 const tempRoot = createTempDataRoot('portos-dt-analysis-budget-');
 const twinDir = join(tempRoot, 'digital-twin');
@@ -35,6 +36,7 @@ const {
   calculateConfidence,
   analyzeWritingSamples,
   detectContradictions,
+  generateDynamicTests,
   validateCompleteness,
 } = await import('./digital-twin-analysis.js');
 
@@ -248,6 +250,36 @@ describe('analyzeWritingSamples reading the reply', () => {
     ['only a markdown document', 'Here it is:\n```markdown\n# Writing Style\n```', { analysis: {}, suggestedContent: '# Writing Style' }],
   ])('reads %s', async (_name, reply, expected) => {
     expect(await run(reply)).toEqual(expected);
+  });
+});
+
+describe('generateDynamicTests reading the reply (#26665)', () => {
+  const good = { testName: 'Says no', category: 'values', prompt: 'Can you do it today?', expectedBehavior: 'Declines', failureSignals: 'Agrees', rationale: 'Values' };
+  const generate = async (tests) => {
+    await seedDocs([{ filename: 'SOUL.md', title: 'Soul', content: 'An example line about values.\n'.repeat(10) }]);
+    mocks.callProviderAI.mockResolvedValue({ text: JSON.stringify({ tests }) });
+    return generateDynamicTests('example-provider', 'example-model');
+  };
+
+  it('joins a list of texts into lines that the suite takes', async () => {
+    const { tests, error } = await generate([{ ...good, expectedBehavior: ['Declines', 'Says why'], failureSignals: ['Agrees', 'Invents a story'] }]);
+    expect(error).toBeUndefined();
+    expect(tests).toEqual([{ ...good, expectedBehavior: 'Declines\nSays why', failureSignals: 'Agrees\nInvents a story' }]);
+    expect(addTestsInputSchema.safeParse({ tests }).success).toBe(true);
+  });
+
+  it('leaves out unusable tests, and a category or rationale that is not text', async () => {
+    const { tests } = await generate([
+      { ...good, prompt: '' }, { ...good, expectedBehavior: [{ text: 'Declines' }] }, { ...good, failureSignals: [] }, 'Says no', null,
+      { ...good, category: ['values'], rationale: { from: 'Values' } },
+    ]);
+    const { category: _category, rationale: _rationale, ...fields } = good;
+    expect(tests).toEqual([fields]);
+    expect(addTestsInputSchema.safeParse({ tests }).success).toBe(true);
+  });
+
+  it.each([['no usable test', [{ ...good, testName: ' ' }]], ['an empty list', []]])('is an error for %s', async (_name, reply) => {
+    expect(await generate(reply)).toMatchObject({ tests: [], error: expect.stringMatching(/could not be read/) });
   });
 });
 
