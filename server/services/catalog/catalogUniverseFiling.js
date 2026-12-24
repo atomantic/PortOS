@@ -6,8 +6,9 @@
  * concept universe, a storyboard's or a Pipeline series' universe, including a
  * storyboard whose panels use the record). Every portrait and reference image
  * on such a record (not its surface maps, role `map:<type>`) goes into that
- * universe's "Universe: <name>" collection, so a reference remixed or generated from the record page lands beside the
- * universe's other renders and not only in whichever music video it came from.
+ * universe's "Universe: <name>" collection, so a reference remixed or generated
+ * from the record page lands beside the universe's other renders and not only in
+ * whichever music video it came from.
  *
  * Independently of universes, every image also goes into its record type's
  * library-wide collection (Cast, Environments, Objects) via

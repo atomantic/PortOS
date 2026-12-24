@@ -25,9 +25,9 @@ export async function up(client) {
     const { metadata } = await readImageSidecar(filename);
     if (Object.hasOwn(metadata, 'hidden')) continue;
     hidden += await setImageHidden(filename, true).then(() => 1, (error) => {
-      // Gone from this machine (404), or a key that is no gallery filename (400).
-      if (error.status === 404 || error.status === 400) return 0;
-      throw error;
+      // Often gone from this machine (404). Whatever the cause, a map left visible must not stop the boot.
+      if (error.status !== 404) console.log(`⚠️ Surface map ${filename} left visible: ${error.message}`);
+      return 0;
     });
   }
 
