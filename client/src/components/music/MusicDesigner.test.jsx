@@ -556,9 +556,30 @@ describe('<MusicDesigner>', () => {
       fireEvent.change(box, { target: { value: 'My own words.' } });
       expect(box).toHaveValue('My own words.');
       await waitFor(() => expect(updateTrack).toHaveBeenCalledWith(
-        'track-draft', expect.objectContaining({ concept: 'a rainy downtempo loop', prompt: 'Lush pads over a broken beat.' }),
-        { silent: true },
+        'track-draft', { prompt: 'Lush pads over a broken beat.' }, { silent: true },
       ));
+    });
+
+    it('closes the description while the AI rewrites it and does not store an older concept over a newer one', async () => {
+      getTrack.mockResolvedValue({ id: 'track-1', title: 'Song', concept: 'first idea', prompt: 'My words.', lyrics: '' });
+      let answer;
+      describeMusic.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+      renderAt('/music/generate/description?trackId=track-1');
+      const box = await findEnabledByLabelText(/music description/i);
+      fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+      await waitFor(() => expect(answer).toBeTruthy());
+      expect(box).toBeDisabled();
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Concept' }));
+      const concept = screen.getByLabelText(/what do you want to hear/i);
+      fireEvent.change(concept, { target: { value: 'second idea' } });
+      fireEvent.blur(concept);
+      await act(async () => { answer({ description: 'AI words.' }); });
+      await waitFor(() => expect(updateTrack.mock.calls.at(-1)[1]).toHaveProperty('prompt', 'AI words.'));
+      const stored = Object.assign({}, ...updateTrack.mock.calls.map(([, patch]) => patch));
+      expect(stored).toMatchObject({ concept: 'second idea', prompt: 'AI words.' });
+      fireEvent.click(screen.getByRole('tab', { name: 'Description' }));
+      expect(await findEnabledByLabelText(/music description/i)).toHaveValue('AI words.');
     });
 
     // Uniquely catches the designer's instructions and policy clause staying
