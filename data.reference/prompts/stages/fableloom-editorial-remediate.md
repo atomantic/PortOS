@@ -101,6 +101,9 @@ Optional patch keys are:
 - scene: `id`, `title`, `prose`, `plotPointId`, `challengePhase`, `imagePrompt`, `videoPrompt`, `cameraMovement`, `playbackMode`, `audienceConnection`, `protagonistPresence`, `isEnding`, `endingLabel`, `visualCanon`, `transitions`
 - transition: `id`, `targetNodeId`, `intent`, `triggers`, `description`
 - plot point: `id`, `kind` (`"beat"` for a fixed tentpole or `"challenge"` for a blockade the viewer helps solve), `title`, `description`, `episodeId`
-- side quest: `id`, `title`, `description`, `status`, `startEpisodeId`, `endEpisodeId`
+- side quest: `id`, `title`, `description`, `status` (`idea`, `planned`, `active`, or `resolved`), `startEpisodeId`, `endEpisodeId`
+- `deliveryOptions`: `overnightVoicemails` and `nextSeasonTeaser`, both `true` or `false`
+- overnight voicemail in `interEpisodeVoicemails`: `id`, `fromEpisodeId`, `toEpisodeId` (the next episode), `title`, `transcript` (the words the protagonist says)
+- `nextSeasonTeaser`: `title`, `transcript`
 
-A returned `plotPoints` or `sideQuests` list replaces the stored list, so include every item that stays. An item with an existing `id` keeps the fields you omit.
+A returned `plotPoints`, `sideQuests` or `interEpisodeVoicemails` list replaces the stored list, so include every item that stays. An item with an existing `id` keeps the fields you omit. Give a new item every field except `id`, with an exact episode id or `null` in each episode field.

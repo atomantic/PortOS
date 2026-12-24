@@ -594,6 +594,27 @@ describe('applyFableLoomEditorialPatch', () => {
     });
   });
 
+  it('keeps the fields that an edit to an existing viewer handoff omits', () => {
+    const loom = makeLoom();
+    Object.assign(loom.seriesPlan, {
+      deliveryOptions: { overnightVoicemails: true, nextSeasonTeaser: true },
+      interEpisodeVoicemails: [{
+        id: 'voicemail-example', fromEpisodeId: 'episode-example', toEpisodeId: null, title: 'First night', transcript: '',
+      }],
+      nextSeasonTeaser: { title: 'Beyond', transcript: '' },
+    });
+
+    const { seriesPlan } = applyFableLoomEditorialPatch(loom, { seriesPlan: {
+      interEpisodeVoicemails: [{ id: 'voicemail-example', transcript: 'Stay awake.' }],
+      nextSeasonTeaser: { transcript: 'The signal answers.' },
+    } }).loom;
+
+    expect(seriesPlan.interEpisodeVoicemails).toEqual([{
+      id: 'voicemail-example', fromEpisodeId: 'episode-example', toEpisodeId: null, title: 'First night', transcript: 'Stay awake.',
+    }]);
+    expect(seriesPlan.nextSeasonTeaser).toEqual({ title: 'Beyond', transcript: 'The signal answers.' });
+  });
+
   it('rejects instructional exemplar text copied into story fields', () => {
     expect(() => applyFableLoomEditorialPatch(makeLoom(), {
       seriesPlan: { storyArc: 'complete replacement only when changed' },
