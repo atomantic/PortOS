@@ -3,9 +3,9 @@ import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
-const f = vi.hoisted(() => ({ queue: vi.fn(), listProviders: vi.fn(), session: vi.fn() }));
+const f = vi.hoisted(() => ({ queue: vi.fn(), listProviders: vi.fn(), session: vi.fn(), hold: vi.fn() }));
 vi.mock('../services/brain/ideaWorkbench.js', () => ({
-  queueBrainIdeaDraft: f.queue, listIdeaDraftProviders: f.listProviders,
+  queueBrainIdeaDraft: f.queue, listIdeaDraftProviders: f.listProviders, getIdeaDraftHold: f.hold,
 }));
 vi.mock('../services/auth.js', () => ({ verifyRequestSessionIdentity: f.session }));
 
@@ -33,6 +33,13 @@ describe('Brain idea Workbench API', () => {
     expect(f.queue).toHaveBeenCalledExactlyOnceWith('idea-1', { ...input, direction: '' });
     expect((await request(app).post('/api/brain/workbench/ideas/idea-1').send({ ...input, tools: ['media.render'] })).status).toBe(400);
     expect(f.queue).toHaveBeenCalledTimes(1);
+  });
+
+  it('states what a queued draft waits for, and fails rather than answering nothing', async () => {
+    f.session.mockResolvedValue({ kind: 'session', label: null });
+    f.hold.mockResolvedValueOnce('off').mockRejectedValueOnce(new Error('ledger unreadable'));
+    expect((await request(app).get('/api/brain/workbench/waiting')).body).toEqual({ waitingFor: 'off' });
+    expect((await request(app).get('/api/brain/workbench/waiting')).status).toBe(500);
   });
 
   it('rejects the delegated agent principal for both reads and future sends', async () => {

@@ -65,7 +65,6 @@ import {
   createMemoizedDualStore,
   createSoftDeleteFileOverrides,
 } from '../../lib/dualCollectionStore.js';
-import { isValidCron, isValidRecurrence } from '../eventScheduler.js';
 import { preserveLegacyRenderPins } from '../../lib/schemaVersions/creativeMedia.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
@@ -78,7 +77,8 @@ import {
   maybeJournalBeforeOverwrite,
 } from '../../lib/conflictJournal.js';
 import { emitRecordUpdated, emitRecordDeleted, emitRecordInvalidated, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
-import { commissionToCron, clamp, MAX_RUN_PROMPT_LEN } from './directive.js';
+import { commissionToRecurrence, clamp, MAX_RUN_PROMPT_LEN } from './directive.js';
+import { commissionRunnable } from './commissionSchedule.js';
 import { getAbilityAdapter } from './abilityAdapters.js';
 import { normalizeMusicTasteConfig, sanitizeMusicTasteRecipe, renderMusicTasteRecipePrompt } from './musicTasteRecipe.js';
 import {
@@ -468,18 +468,14 @@ export function commissionStore() {
  * schema — so the validation modules stay free of the eventScheduler import.
  */
 export function assertValidSchedule(schedule) {
-  const recurrence = schedule?.kind === 'RECURRENCE' ? schedule.recurrence : null;
-  if (recurrence) {
-    if (!isValidRecurrence(recurrence)) {
-      throw codedError('Invalid schedule: could not derive a valid recurrence', ERR_VALIDATION);
-    }
-    return recurrence;
-  }
-  const cron = commissionToCron(schedule);
-  if (!cron || !isValidCron(cron)) {
-    throw codedError('Invalid schedule: could not derive a valid cron expression', ERR_VALIDATION);
-  }
-  return cron;
+  const runnable = commissionRunnable(schedule);
+  if (runnable) return runnable.recurrence ?? runnable.cron;
+  throw codedError(
+    commissionToRecurrence(schedule)
+      ? 'Invalid schedule: could not derive a valid recurrence'
+      : 'Invalid schedule: could not derive a valid cron expression',
+    ERR_VALIDATION,
+  );
 }
 
 /**
@@ -699,6 +695,11 @@ export async function updateCommission(id, patch) {
       // leaves it at the prior value (< updatedAt).
       briefUpdatedAt: FEDERATED_COMMISSION_FIELDS.some((k) => k in patch) ? nowIso : current.briefUpdatedAt,
     });
+    // Judge the merged result too: a commission synced from another machine has no
+    // time, and a patch of only `enabled` would arm nothing.
+    if (next.enabled && !commissionRunnable(next.schedule)) {
+      throw codedError('Set when this commission runs first.', ERR_VALIDATION);
+    }
     // The editor posts the whole sketch set on every save, so compare the part that syncs.
     const wireShape = (set) => JSON.stringify(set ? sketchSetWireShape(set) : null);
     if (wireShape(next.sketchSet) !== wireShape(current.sketchSet)) next.briefUpdatedAt = nowIso;

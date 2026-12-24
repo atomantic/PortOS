@@ -141,7 +141,9 @@ export async function observeAgentChurn(agent, task, {
   const appId = appIdOf(task);
   // A coordinator looping fast enough to be parked is a workflow fault; a burst
   // of quick user tasks is just a busy hour and nothing acts on it.
-  const looping = NON_COMMITTING_COORDINATOR_TASK_TYPES.has(analysisType);
+  // pr-reviewer is exempt: a review is bound to its head commit, so it cannot repeat.
+  const looping = NON_COMMITTING_COORDINATOR_TASK_TYPES.has(analysisType)
+    && analysisType !== 'pr-reviewer';
   const summary = `CoS churn: ${taskType} ${churn.reason} (${churn.windowCompleted} runs in ${formatWindow(churn.windowMs)})`;
   if (looping) console.warn(`⚠️ agent churn: ${summary}`);
   else console.log(`🔁 ${summary}`);

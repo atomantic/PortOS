@@ -427,6 +427,18 @@ export function useTimelineProjectData(projectId) {
     updateLanes((prev) => ({ ...prev, segments: arrayMove(prev.segments, from, to) }), `move of ${entryName('segment', segments[from])}`, options);
   }, [updateLanes, entryName]);
 
+  // Puts `clips` (from `cutClip`) in the place of one segment and selects the last, the one under the playhead.
+  const cutSegment = useCallback((key, clips, what) => {
+    const entry = lanesRef.current.segments.find((e) => e._key === key);
+    if (!entry) return;
+    updateLanes(
+      (prev) => ({ ...prev, segments: prev.segments.flatMap((e) => (e === entry ? clips : [e])) }),
+      `${what} of ${entryName('segment', entry)}`,
+      { select: { lane: 'segment', key, inPlace: true } },
+    );
+    setSelection({ lane: 'segment', key: clips.at(-1)._key, inPlace: true });
+  }, [updateLanes, entryName]);
+
   // A clip or still goes after the selected clip, so a run of adds keeps its order. Anything else goes to the end of its lane.
   // An over-limit addition would block every subsequent debounced save.
   const addToLane = useCallback((lane, entry, name = entryName(lane, entry)) => {
@@ -605,6 +617,7 @@ export function useTimelineProjectData(projectId) {
     updateLanes,
     patchLane,
     moveSegment,
+    cutSegment,
     removeFromLane,
     undoList: { count: undoCount, label: undoLabel, undo },
     nameDraft,

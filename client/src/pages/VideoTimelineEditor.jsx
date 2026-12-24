@@ -38,7 +38,7 @@ function TimelineProjectEditor({ projectId }) {
   const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; });
   const {
     project, loading, error, refresh, lanes, selection, selected, metaFor, imageFor, library,
-    setSelection, updateLanes, patchLane, moveSegment, removeFromLane, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
+    setSelection, updateLanes, patchLane, moveSegment, cutSegment, removeFromLane, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
     isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save,
   } = useTimelineProjectData(projectId);
   useRecordTitle(project && project.id === projectId ? project.name : undefined);
@@ -336,6 +336,7 @@ function TimelineProjectEditor({ projectId }) {
             setSelection={setSelection}
             removeFromLane={removeFromLane}
             moveSegment={moveSegment}
+            cutSegment={cutSegment}
             isSegmentMissing={isSegmentMissing}
             isOverlayMissing={isOverlayMissing}
             isBedMissing={isBedMissing}

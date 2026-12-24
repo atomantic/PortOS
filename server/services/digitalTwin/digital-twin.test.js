@@ -75,7 +75,8 @@ vi.mock('../identity/chronotype.js', () => ({
 }));
 
 vi.mock('../identity/longevity.js', () => ({
-  getLongevity: vi.fn(async () => null)
+  getLongevity: vi.fn(async () => null),
+  isStatedLongevity: () => false
 }));
 
 vi.mock('../identity/goals.js', () => ({

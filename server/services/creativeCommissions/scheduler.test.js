@@ -165,6 +165,17 @@ describe('activeCommissions', () => {
     expect(active.map((e) => e.id)).toEqual(['c']);
   });
 
+  it('arms a commission once its time is saved, and a CUSTOM cron needs no time', () => {
+    const active = activeCommissions([
+      videoCommission({ id: 'resumed', schedule: { kind: 'DAILY', atLocalTime: '03:00' } }),
+      videoCommission({ id: 'custom', schedule: { kind: 'CUSTOM', cron: '0 4 * * *' } }),
+    ]);
+    expect(active).toEqual([
+      { id: 'resumed', cron: '0 3 * * *', timezone: null },
+      { id: 'custom', cron: '0 4 * * *', timezone: null },
+    ]);
+  });
+
   it('keeps rich recurrence for the event scheduler instead of flattening intervals', () => {
     const recurrence = { frequency: 'weekly', interval: 2, weekdays: [1], time: '02:00', anchorDate: '2026-08-31' };
     expect(activeCommissions([videoCommission({ schedule: { kind: 'RECURRENCE', recurrence } })])).toEqual([{

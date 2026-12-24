@@ -14,7 +14,6 @@
  * Machine-local commission writes and the global timezone both affect registration.
  */
 
-import { isValidCron, isValidRecurrence } from '../eventScheduler.js';
 import { createSettingsGatedScheduler } from '../createSettingsGatedScheduler.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { getSettings } from '../settings.js';
@@ -26,7 +25,7 @@ import { videoFormatIssue } from '../../lib/video/videoFormats.js';
 import { renderTargetDefaults } from '../imageGen/cloudProviderConfig.js';
 import { resolveVideoMode, VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { listCommissions, getCommission, recordCommissionRun, commissionEvents, ERR_NOT_FOUND } from './store.js';
-import { commissionToCron, commissionToRecurrence } from './directive.js';
+import { commissionRunnable } from './commissionSchedule.js';
 import { buildCommissionDirective, getAbilityAdapter } from './abilityAdapters.js';
 import { deterministicFeedbackId } from './feedbackLogic.js';
 import { buildMusicTasteRecipe, MUSIC_TASTE_RECIPE_MAX_CONTEXT } from './musicTasteRecipe.js';
@@ -41,15 +40,9 @@ export function activeCommissions(commissions) {
   const out = [];
   for (const c of commissions || []) {
     if (!c || c.enabled === false || !c.id) continue;
-    const recurrence = commissionToRecurrence(c.schedule);
-    if (recurrence) {
-      if (!isValidRecurrence(recurrence)) continue;
-      out.push({ id: c.id, recurrence, timezone: c.schedule?.timezone || null });
-      continue;
-    }
-    const cron = commissionToCron(c.schedule);
-    if (!cron || !isValidCron(cron)) continue;
-    out.push({ id: c.id, cron, timezone: c.schedule?.timezone || null });
+    const runnable = commissionRunnable(c.schedule);
+    if (!runnable) continue;
+    out.push({ id: c.id, ...runnable, timezone: c.schedule?.timezone || null });
   }
   return out;
 }
@@ -191,9 +184,7 @@ export async function runScheduledCommission(commissionId) {
   }
   if (commission.enabled === false) return; // paused — quiet no-op
 
-  const recurrence = commissionToRecurrence(commission.schedule);
-  const cron = commissionToCron(commission.schedule);
-  if (recurrence ? !isValidRecurrence(recurrence) : (!cron || !isValidCron(cron))) return; // schedule became invalid since registration
+  if (!commissionRunnable(commission.schedule)) return; // schedule became invalid since registration
 
   await fireCommission(commission, 'schedule');
 }

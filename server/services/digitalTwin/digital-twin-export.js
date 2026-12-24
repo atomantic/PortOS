@@ -3,7 +3,7 @@ import { getStories } from '../autobiography.js';
 import { getGenomeSummary } from '../genome.js';
 import { getTasteProfile } from '../taste-questionnaire.js';
 import { getChronotype, isStatedChronotype } from '../identity/chronotype.js';
-import { getLongevity } from '../identity/longevity.js';
+import { getLongevity, isStatedLongevity } from '../identity/longevity.js';
 import { getGoals } from '../identity/goals.js';
 import { getAllAccounts as getAllSocialAccounts } from '../socialAccounts.js';
 import { DIGITAL_TWIN_DIR, now } from './digital-twin-helpers.js';
@@ -213,7 +213,7 @@ async function exportAsLegacyPortrait(docs) {
   }
 
   // --- Longevity ---
-  const longevityBlocks = longevityMd(longevity);
+  const longevityBlocks = isStatedLongevity(longevity) ? longevityMd(longevity) : [];
   if (longevityBlocks.length > 0) {
     sections.push('---\n\n## Longevity\n', ...longevityBlocks);
   }

@@ -82,6 +82,9 @@ tool access, browsing, media generation, or publishing.
 The Workbench attempts at most one queued draft during the 10:00–10:15 p.m. window in the instance’s
 configured timezone, if Brain autonomy is set to Execute and its budget allows
 it. It does not catch up on a missed slot or retry a failed attempt automatically.
+When Brain automation is Off or on Dry-run, or its daily budget will still be used at the
+next window, the Workbench drawer and an open queued idea say so and link to
+**Chief of Staff → Config**. A draft that was interrupted is still marked as failed then.
 Ready drafts appear in **Ideas → Workbench** and, with the pictures, clips and
 tunes that commissions and Mind made, at the top of **Create → Creative
 Commissions**. Like or dislike a draft there, or open it to add a note, see the

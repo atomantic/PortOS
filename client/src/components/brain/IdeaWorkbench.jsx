@@ -6,6 +6,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import Drawer from '../Drawer';
 import { FormField } from '../ui/FormField';
 import IdeaFeed from '../ideas/IdeaFeed';
+import IdeaDraftHold from '../ideas/IdeaDraftHold';
 import { getIdeaWorkbenchProviders, queueIdeaWorkbenchDraft } from '../../services/apiBrain.js';
 
 const DIRECTION_LIMIT = 5000;
@@ -44,6 +45,7 @@ function DevelopIdeaDrawer({ idea, onClose, onQueued }) {
   return <Drawer open onClose={onClose} title="Develop this idea" subtitle={idea.title}>
     <form className="space-y-4" onSubmit={submit}>
       <p className="text-sm text-port-text-muted">Queues one text draft. PortOS tries between 10:00 and 10:15 p.m. in your configured timezone, at most one draft per night. The chosen provider receives this idea’s title, one-liner, notes, and the direction you enter below. It cannot run tools or render media.</p>
+      <IdeaDraftHold />
       {loading ? <p className="text-sm text-port-text-muted">Loading eligible providers…</p>
         : error ? <div className="space-y-2">
           <p role="status" className="text-sm text-port-text-muted">Could not load providers.</p>
