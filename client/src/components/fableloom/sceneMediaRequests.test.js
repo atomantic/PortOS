@@ -12,8 +12,10 @@ describe('FableLoom scene media request composition', () => {
     expect(buildFableLoomImageRequest({
       loom,
       episodeId: 'ep-1',
+      backend: 'codex',
       node: { id: 'node-1', imagePrompt: 'a scout wakes in alien grass' },
     })).toEqual({
+      mode: 'codex',
       prompt: 'a scout wakes in alien grass\n\nStyle: cool rim light',
       promptAdditions: [{ id: 'loom-style', label: 'Loom style', text: 'Style: cool rim light' }],
       width: 1024,
@@ -96,14 +98,15 @@ describe('FableLoom scene media request composition', () => {
       .toMatchObject({ width: 576, height: 1024 });
   });
 
-  it('carries the saved image renderer and Codex effort into a scene request', () => {
+  it('carries the named image provider and the saved Codex effort into a scene request', () => {
     const preferredLoom = {
       ...loom,
-      renderSettings: { formatId: 'landscape-16-9', imageMode: 'codex', effort: 'high' },
+      renderSettings: { formatId: 'landscape-16-9', effort: 'high' },
     };
     expect(buildFableLoomImageRequest({
       loom: preferredLoom,
       episodeId: 'ep-1',
+      backend: 'codex',
       node: { id: 'node-1', imagePrompt: 'a lantern in the fog' },
     })).toMatchObject({ mode: 'codex', effort: 'high' });
   });

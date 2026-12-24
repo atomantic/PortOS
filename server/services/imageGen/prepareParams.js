@@ -56,6 +56,7 @@ import { CLOUD_IMAGE_GEN_MODES } from '../../lib/generationModes.js';
 import { getProject as getMusicVideoProject } from '../musicVideo/projects/projects.js';
 import { withFilmHouseRules, withMusicVideoHouseRules } from '../productionRules/houseRules.js';
 import { getUniverseRenderPin, getUniverseVisualProfile } from '../universeBuilder/crud.js';
+import { fableLoomImageMode } from '../../lib/fableLoom/fableLoomImageMode.js';
 import { getImageModels, isEditOnly } from '../../lib/mediaModels.js';
 import { hardwareUnavailableReason, isHardwareCompatible } from '../../lib/systemCapabilities.js';
 import { usesTorchVenv } from '../../lib/image/imageRuntimeRemedies.js';
@@ -367,7 +368,8 @@ async function resolveRecordRenderPin(data, settings, { needsInputImages }) {
   // An unset `settings.imageGen.mode` resolves the same way every other
   // surface resolves it (#21639): `resolveDefaultImageMode` — not a flat
   // `external` default — so preparation and execution agree on the backend.
-  let mode = data.mode || resolveDefaultImageMode(settings);
+  let mode = data.mode || (data.fableLoom
+    ? fableLoomImageMode(settings, { imageModel: data.modelId }) : resolveDefaultImageMode(settings));
   let musicVideoProject;
   // #3231 Phase 4 — a render tagged with the record that owns it resolves
   // through the render-target ladder: that record's pin

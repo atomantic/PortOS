@@ -29,15 +29,14 @@ function sceneText(loom, node, role) {
   return { prompt, ...(promptAdditions.length ? { promptAdditions } : {}) };
 }
 
-export function buildFableLoomImageRequest({ loom, episodeId, node }) {
+/** `backend` is the provider the scene names on screen (useSceneImage.js). */
+export function buildFableLoomImageRequest({ loom, episodeId, node, backend }) {
   const composed = sceneText(loom, node, 'image');
   const render = asFableLoomRenderSettings(loom?.renderSettings);
   const preferences = asFableLoomRenderPreferences(loom?.renderSettings);
   return {
     ...composed,
-    ...((preferences.imageMode || preferences.imageModel)
-      ? { mode: preferences.imageMode || 'local' }
-      : {}),
+    mode: backend,
     ...(preferences.imageModel ? { modelId: preferences.imageModel } : {}),
     ...(preferences.effort ? { effort: preferences.effort } : {}),
     width: render.width,

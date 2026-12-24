@@ -515,6 +515,9 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
                 titlePrefix="Use for story images"
               />
             </div>
+            {!imageMode && !imageModel && imageBackends.autoLabel && (
+              <p className="text-[11px] text-port-text-muted">Auto renders on {imageBackends.autoLabel}, as set up in Media Gen Settings.</p>
+            )}
             {imageBackends.error && (
               <ListLoadError what="image providers" error={imageBackends.error} onRetry={imageBackends.retry} />
             )}

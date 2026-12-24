@@ -138,7 +138,8 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     const requestedIdentity = productionIdentity;
     const res = await startLoomEpisodeProductionBatch(loom.id, episode.id, {
       ...renderOptions(),
-      // The provider on screen: a default changed since this plan must not send paid clips elsewhere.
+      // The providers on screen: a default changed since this plan must not send paid renders elsewhere.
+      imageMode: plan.renderOptions?.imageMode,
       ...(selectedAssetTypes ? { assetTypes: selectedAssetTypes } : { videoMode: plan.renderOptions?.videoMode }),
     }, { silent: true });
     if (productionIdentityRef.current === requestedIdentity) setActiveBatchRun(res);
@@ -248,7 +249,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
             />
             <LoomRenderFormatControls
               assetScope={assetScope}
-              image={{ mode: imageMode, setMode: setImageMode, model: imageModel, setModel: setImageModel, modelList: imageModelList }}
+              image={{ mode: imageMode, setMode: setImageMode, model: imageModel, setModel: setImageModel, modelList: imageModelList, plannedMode: plan.renderOptions?.imageMode }}
               video={{ mode: videoMode, setMode: setVideoMode, model: videoModel, setModel: setVideoModel, modelList: videoModelList, plannedMode: plan.renderOptions?.videoMode }}
               effort={effort}
               setEffort={setEffort}

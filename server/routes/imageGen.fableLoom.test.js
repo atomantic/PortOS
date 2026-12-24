@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import {
   fileUtils,
   writeFile,
@@ -111,6 +111,22 @@ describe('Image Gen Routes', () => {
         if (text) expect(params.prompt.split(text)).toHaveLength(2);
       }
       if (!expectedProfile) expect(params.prompt).not.toContain(canonUniverse.visualProfile.generation.lighting);
+    });
+
+    it.each([
+      ['External is the default', { mode: 'external', external: { sdapiUrl: 'http://127.0.0.1:7860' }, codex: { enabled: true } }, 'codex'],
+      ['the default provider is switched off', { mode: 'grok', grok: { enabled: false }, codex: { enabled: true } }, 'codex'],
+      ['the default provider can run', { mode: 'grok', grok: { enabled: true }, codex: { enabled: true } }, 'grok'],
+    ])('renders an Auto scene where a batch does when %s', async (_when, imageGen, mode) => {
+      const { resolveImageBackend } = await import('../services/fableLoom/productionConditioning.js');
+      expect(resolveImageBackend({ imageGen }, {})).toBe(mode);
+      getSettings.mockResolvedValue({ imageGen });
+      onTestFinished(() => getSettings.mockReset());
+      mediaJobQueue.enqueueJob.mockReturnValueOnce({ jobId: 'example-job', status: 'queued' });
+      const sent = await request(app).post('/api/image-gen/generate').send({
+        prompt: 'The scout arrives', fableLoom: { loomId: canonLoom.id, episodeId: 'ep-1', nodeId: 'node-1' },
+      });
+      expect(sent.body).toMatchObject({ mode });
     });
 
     it('preserves authored references and adapters in the preview and queued request', async () => {

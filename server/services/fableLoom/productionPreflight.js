@@ -25,6 +25,7 @@ import {
   holdClipsForApproval,
   inspectEpisodeProductionOrder,
 } from '../../lib/fableLoom/fableLoomProduction.js';
+import { fableLoomImageMode } from '../../lib/fableLoom/fableLoomImageMode.js';
 import { analyzeEpisodeContinuity } from '../../lib/fableLoom/fableLoomContinuity.js';
 import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { findLoomUniverse } from './linkedRecords.js';
@@ -37,7 +38,6 @@ import {
   normalizedRenderOptions,
   requestedLocalVideoModelId,
   requestedVideoBackend,
-  resolveImageBackend,
 } from './productionConditioning.js';
 
 const aspectMismatch = (width, height, expectedWidth, expectedHeight) => {
@@ -130,7 +130,7 @@ async function flagRenderFormatMismatches(plan, episode, render) {
 
 /** Why this machine cannot render new images for the plan. A local job runs `resolveLocalImageModel` again. */
 function imageEnvironmentIssues(render, settings) {
-  if (render.imageMode && render.imageMode !== IMAGE_GEN_MODE.LOCAL) {
+  if (render.imageMode !== IMAGE_GEN_MODE.LOCAL) {
     const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
       mode: render.imageMode, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
     });
@@ -140,7 +140,7 @@ function imageEnvironmentIssues(render, settings) {
     return [`Image model "${render.imageModel}" is not available on this machine.`];
   }
   const provider = imageProvider(render, settings);
-  if (provider?.mode !== IMAGE_GEN_MODE.LOCAL) return [];
+  if (!provider) return [];
   try {
     resolveLocalImageModel(settings, { modelId: render.imageModel || undefined, width: render.width, height: render.height });
     return [];
@@ -153,7 +153,7 @@ function imageEnvironmentIssues(render, settings) {
 
 /** The run's image provider as `{ mode, name, capability }`, or null when no local model is there to ask. */
 function imageProvider(render, settings) {
-  const mode = resolveImageBackend(settings, render);
+  const mode = render.imageMode;
   const localModel = mode === IMAGE_GEN_MODE.LOCAL
     ? selectLocalImageModelFromSettings(settings, render.imageModel || undefined)
     : null;
@@ -215,7 +215,8 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
     ...asFableLoomRenderSettings(loom.renderSettings),
   };
   const settings = await getSettings();
-  // Named here, not at each clip, so a changed default cannot move a started batch to another provider.
+  // Named here, not at each render, so a changed default cannot move a started batch to another provider.
+  render.imageMode = fableLoomImageMode(settings, render);
   render.videoMode = requestedVideoBackend(settings, render);
   await flagRenderFormatMismatches(plan, episode, render);
   const makesImages = plan.plannedAssets.some(({ type, status }) => type === 'image' && status === 'ready');

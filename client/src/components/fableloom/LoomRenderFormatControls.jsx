@@ -72,6 +72,9 @@ export default function LoomRenderFormatControls({
               ))}
             </select>
           )}
+          {image.plannedMode && (
+            <span className="text-[11px] text-port-text-muted">Images render on {GENERATION_MODE_LABELS[image.plannedMode] || image.plannedMode}</span>
+          )}
           {imageBackends.error && (
             <ListLoadError className="basis-full" what="image providers" error={imageBackends.error} onRetry={imageBackends.retry} />
           )}
