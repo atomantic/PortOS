@@ -515,6 +515,24 @@ describe('LoomNodeEditor scene media', () => {
     ));
   });
 
+  it('switches live answers of a protagonist decision scene without changing its playback', async () => {
+    const user = userEvent.setup();
+    updateLoomNode.mockResolvedValue({ id: 'loom-1' });
+    renderEditor();
+
+    const answers = screen.getByLabelText('Typed and spoken answers');
+    expect(answers).toHaveDisplayValue('Off');
+    await user.selectOptions(answers, 'On');
+    await waitFor(() => expect(updateLoomNode).toHaveBeenCalledWith(
+      'loom-1', 'ep-1', 'n1', { audienceConnection: 'connected' }, { silent: true },
+    ));
+    await user.selectOptions(answers, 'Off');
+    expect(screen.getByLabelText('Playback behavior')).toHaveValue('decision');
+
+    await user.selectOptions(screen.getByLabelText('Playback behavior'), 'cut');
+    expect(screen.queryByLabelText('Typed and spoken answers')).not.toBeInTheDocument();
+  });
+
   it('reflects the decision mode applied when AI adds branches', async () => {
     const user = userEvent.setup();
     const nodes = makeNodes([existingPath]);

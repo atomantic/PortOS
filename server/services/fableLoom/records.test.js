@@ -32,7 +32,8 @@ const {
   mutateLoom, updateNode, updateNodeTransition,
 } = await import('./records.js');
 const { fableLoomEvolutionEvidenceRefs } = await import('./records.js');
-const { resolvePlaybackPhaseAsset } = await import('../../lib/fableLoom/fableLoomPlayback.js');
+const { evaluateFableLoomLiveInput, resolvePlaybackPhaseAsset } = await import('../../lib/fableLoom/fableLoomPlayback.js');
+const { liveInputAllowed } = await import('./static-player/runtime.js');
 const { fableLoomExportAssetRequests } = await import('../../lib/fableLoom/fableLoomExport.js');
 const { buildEpisodeProductionPlan } = await import('../../lib/fableLoom/fableLoomProduction.js');
 const { evolutionEvidenceStatus } = await import('../../lib/characterEvolution.js');
@@ -937,6 +938,29 @@ describe('audience participation round-trip', () => {
 
     await expect(updateLoom(loom.id, { audienceCommunicationMedium: '' }))
       .rejects.toMatchObject({ code: 'AUDIENCE_MEDIUM_REQUIRED' });
+  });
+});
+
+describe('live answers in a protagonist story', () => {
+  const answers = (node) => [
+    evaluateFableLoomLiveInput({ node, phase: 'hold' }).allowed, liveInputAllowed(node, 'hold').allowed,
+  ];
+
+  it('are accepted on a decision scene added by hand, and on a cut or ending that becomes one', async () => {
+    const { id, episodes: [{ id: episodeId }] } = await addEpisode((await makeLoom()).id, {});
+    const add = async (fields) => (await addNode(id, episodeId, fields)).episodes[0].nodes.at(-1);
+    const patch = async (nodeId, fields) => (await updateNode(id, episodeId, nodeId, fields)).episodes[0].nodes.find((node) => node.id === nodeId);
+
+    expect(answers(await add({}))).toEqual([true, true]);
+    expect((await add({ audienceConnection: 'disconnected' })).audienceConnection).toBe('disconnected');
+    for (const passive of [{ playbackMode: 'cut' }, { isEnding: true }]) {
+      const scene = await add(passive);
+      expect(scene.audienceConnection).toBe('disconnected');
+      expect(answers(await patch(scene.id, { playbackMode: 'decision', isEnding: false }))).toEqual([true, true]);
+      // The author's own choice stays on later edits.
+      await patch(scene.id, { audienceConnection: 'disconnected' });
+      expect(answers(await patch(scene.id, { title: 'Gate', playbackMode: 'decision' }))).toEqual([false, false]);
+    }
   });
 });
 

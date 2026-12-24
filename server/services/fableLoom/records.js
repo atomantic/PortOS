@@ -18,7 +18,7 @@ import { autoSubscribeRecordToAllPeers, emitRecordDeleted, emitRecordUpdated } f
 import { isValidLoomId, listRaw, listSummaries, queueLoomWrite, readRaw, writeRaw } from './store.js';
 import { LOOM_LIMITS } from './limits.js';
 import { isSafeVideoHistoryId } from '../../lib/fableLoom/fableLoomPlayback.js';
-import { resolveSceneClips, sceneRenderChanged, withFiledRenderRecord, withMainClip, withPlaybackClip, withSettledMainClip } from '../../lib/fableLoom/fableLoomClips.js';
+import { resolveSceneClips, sceneRenderChanged, sceneTakesChoice, withFiledRenderRecord, withMainClip, withPlaybackClip, withSettledMainClip } from '../../lib/fableLoom/fableLoomClips.js';
 import { FABLELOOM_LEGACY_PARTICIPATION_MODE, asFableLoomAudienceConnection, asFableLoomParticipationMode } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { matchingOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { mergeFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
@@ -340,6 +340,13 @@ const NODE_PATCH_FIELDS = [
   'isEnding', 'endingLabel', 'pos', 'transitions',
 ];
 
+/**
+ * True when a scene of a protagonist story became a decision scene and the request did not say whether it
+ * takes live answers. It then does: hosted play and the exported player accept them only on `connected` scenes.
+ */
+const opensLiveAnswers = (loom, node, request) => asFableLoomParticipationMode(loom.participationMode) === 'protagonist'
+  && sceneTakesChoice(node) && request.audienceConnection === undefined;
+
 export function addNode(loomId, episodeId, fields = {}) {
   return mutateLoom(loomId, (loom) => {
     const episode = findEpisode(loom, episodeId);
@@ -352,6 +359,7 @@ export function addNode(loomId, episodeId, fields = {}) {
       && !('playbackMode' in fields)) {
       node.playbackMode = 'cut';
     }
+    if (opensLiveAnswers(loom, node, fields)) node.audienceConnection = 'connected';
     episode.nodes.push(node);
     if (!episode.startNodeId) episode.startNodeId = node.id;
     // Optionally wire the new node in as a branch of an existing one. The
@@ -372,9 +380,11 @@ export function updateNode(loomId, episodeId, nodeId, patch = {}) {
     const episode = findEpisode(loom, episodeId);
     const node = findNode(episode, nodeId);
     const previousClip = resolveSceneClips(node).entry;
+    const tookChoice = sceneTakesChoice(node);
     for (const key of NODE_PATCH_FIELDS) {
       if (key in patch) node[key] = patch[key];
     }
+    if (!tookChoice && opensLiveAnswers(loom, node, patch)) node.audienceConnection = 'connected';
     const clip = patch.playbackAssets?.entryVideoHistoryId || patch.videoHistoryId;
     if (clip !== undefined && clip !== previousClip) Object.assign(node, withMainClip(node, clip));
     episode.updatedAt = new Date().toISOString();
