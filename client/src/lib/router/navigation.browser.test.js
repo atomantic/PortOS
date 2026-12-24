@@ -154,6 +154,10 @@ const fixtureModule = `
         h('button', { onClick: () => navigate('?preview=1', { preserveScroll: true }) }, 'Open an overlay'),
         h('button', { onClick: () => navigate('?', { replace: true }) }, 'Close the overlay'),
         h('button', { onClick: () => navigate('/scroll-detail', { preserveScroll: true }) }, 'Leave with the overlay option'),
+        h('button', { onClick: () => {
+          navigate('?', { replace: true, stepBack: true });
+          navigate('/scroll-detail');
+        } }, 'Close the overlay and leave'),
         pathname === '/scroll-document' && h('a', { href: '#document-anchor' }, 'Anchor')),
       h(Outlet));
   }
@@ -603,6 +607,19 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       await button('Leave with the overlay option').click();
       await page.getByRole('heading', { name: 'Detail' }).waitFor();
       await expectScroll(page, paddedBody, 0);
+    }, { showScroll: true });
+  }, 30000);
+
+  it('closes an overlay by going back, and a navigation asked for with it lands after that', async () => {
+    await withPage(async page => {
+      const button = (name) => page.getByRole('button', { name, exact: true });
+      await button('Open an overlay').click();
+      await page.waitForURL(url => url.search === '?preview=1');
+      await button('Close the overlay and leave').click();
+      await page.getByRole('heading', { name: 'Detail' }).waitFor();
+      await page.goBack();
+      await page.getByRole('heading', { name: '/apps', exact: true }).waitFor();
+      expect(new URL(page.url()).search).toBe('');
     }, { showScroll: true });
   }, 30000);
 
