@@ -11,6 +11,7 @@ import testRoutes from './tests.js';
 
 vi.mock('../../services/socketIo.js', () => ({ emitToOperatorsOn: vi.fn() }));
 vi.mock('../../services/digitalTwin/digital-twin.js', () => ({
+  refreshLocalConfidence: async () => ({}),
   runTests: vi.fn(),
   addTestsToSuite: vi.fn(),
   getPersonaById: vi.fn(),

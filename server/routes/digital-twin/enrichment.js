@@ -14,6 +14,7 @@ import {
   saveListDocumentInputSchema,
   getListItemsInputSchema,
 } from '../../lib/digitalTwinValidation.js';
+import { refreshEstimate } from './shared.js';
 
 const router = Router();
 
@@ -63,6 +64,7 @@ router.post('/enrich/analyze-list', asyncHandler(async (req, res) => {
 router.post('/enrich/save-list', asyncHandler(async (req, res) => {
   const { category, content, items } = validateRequest(saveListDocumentInputSchema, req.body);
   const result = await digitalTwinService.saveEnrichmentListDocument(category, content, items);
+  await refreshEstimate();
   res.json(result);
 }));
 
