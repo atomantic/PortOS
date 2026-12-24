@@ -71,6 +71,13 @@ describe('GoalsTab', () => {
     expect(await screen.findByText(/No goals yet/)).toBeInTheDocument();
   });
 
+  it('does not say that there are no goals when none is active', async () => {
+    getGoals.mockResolvedValueOnce({ goals: [{ id: 'g1', title: 'Example', category: 'health', status: 'abandoned' }] });
+    renderTab();
+    expect(await screen.findByRole('link', { name: 'All goals' })).toHaveAttribute('href', '/goals/list');
+    expect(screen.queryByText(/No goals yet/)).not.toBeInTheDocument();
+  });
+
   it('the longevity card still loads and saves a birth date', async () => {
     getGoals.mockResolvedValueOnce({ goals: [] }).mockResolvedValue({ birthDate: '1990-01-01', goals: [] });
     setBirthDate.mockResolvedValueOnce({});

@@ -13,7 +13,7 @@ import {
 } from '../../../services/apiGoals.js';
 import toast from '../../ui/Toast';
 import LoadFailedState from '../../ui/LoadFailedState';
-import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOALS_NEW_PATH, goalDetailPath } from '../../goals/goalConstants';
+import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOALS_LIST_PATH, GOALS_NEW_PATH, goalDetailPath } from '../../goals/goalConstants';
 import { urgencyColor } from './urgencyColor';
 
 function urgencyLabel(urgency) {
@@ -269,7 +269,11 @@ export default function GoalsTab({ onRefresh }) {
           </Link>
         </div>
 
-        {activeGoals.length === 0 ? (
+        {activeGoals.length === 0 && goalsData?.goals?.length > 0 ? (
+          <p className="text-sm text-port-text-muted py-4 text-center">
+            No goal is active right now. <Link to={GOALS_LIST_PATH} className="text-port-accent hover:underline">All goals</Link>
+          </p>
+        ) : activeGoals.length === 0 ? (
           <p className="text-sm text-gray-500 py-4 text-center">
             No goals yet. Add your first goal to start tracking with mortality-aware urgency scoring.
           </p>
