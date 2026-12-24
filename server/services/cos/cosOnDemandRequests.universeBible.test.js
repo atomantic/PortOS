@@ -28,12 +28,12 @@ const emit = vi.spyOn(cosEvents, 'emit');
 const cosDir = join(TEST_DATA_ROOT, 'cos');
 
 /** One click on Run: a queued request, drained. Returns the outcome the page is told. */
-async function clickRun(taskType, taskMetadata) {
+async function clickRun(taskType, taskMetadata, pins = {}) {
   const id = `demand-${Math.random()}`;
   await drainProgrammaticOnDemandRequests({
     taskScheduleMod: { clearOnDemandRequest: async () => ({ id }), recordExecution: async () => {} },
     requests: [{ id, taskType }],
-    schedule: { tasks: { [taskType]: { enabled: true, taskMetadata } } },
+    schedule: { tasks: { [taskType]: { enabled: true, taskMetadata, ...pins } } },
     state: { config: { improvementEnabled: true } },
   });
   return emit.mock.calls.find(([event, payload]) => event === 'schedule:on-demand-handled' && payload.requestId === id)[1];
@@ -70,6 +70,11 @@ describe('universe-bible-images', () => {
       reason: '4 entries were started in the last 6 hours. Run again later, or render one from its universe page',
     });
     expect(renderUniverseJobs).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends no AI model of the schedule row to the image backend', async () => {
+    await clickRun('universe-bible-images', { maxEntries: 2 }, { providerId: 'example', model: 'example-llm' });
+    expect(JSON.stringify(renderUniverseJobs.mock.calls)).not.toContain('example-llm');
   });
 
   it('gives overlapping Runs different batches', async () => {

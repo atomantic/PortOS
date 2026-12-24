@@ -124,3 +124,12 @@ describe('benchmark settings', () => {
     expect(screen.getByText(/The saved brief no longer exists/)).toBeInTheDocument();
   });
 });
+
+it.each([
+  ['universe-bible-images', 'Renders on the image backend of the universe, or the one in Media Gen Settings.'],
+  ['music-video-autopilot', 'Provider and model are set in Video settings.'],
+])('says where %s gets its model from and offers no picker a run would ignore', async (taskType, note) => {
+  await renderCard(taskType, {});
+  expect(screen.getByText(note)).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: /Default \(active/ })).not.toBeInTheDocument();
+});

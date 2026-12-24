@@ -1,7 +1,7 @@
 /**
  * Target-scope vocabulary for scheduled task types: does a type act on ONE managed app, the whole install, or either?
  *
- * (`INSTALL_WIDE_TASK_TYPES`, `MANAGED_APP_TARGET_TASK_TYPES`, `PROGRAMMATIC_SCHEDULED_TASK_TYPES`, `isProgrammaticScheduledTaskType`, `requiresManagedAppTarget`, `requiresInstallWideTarget`, `requiresModelChoice`.)
+ * (`INSTALL_WIDE_TASK_TYPES`, `MANAGED_APP_TARGET_TASK_TYPES`, `PROGRAMMATIC_SCHEDULED_TASK_TYPES`, `isProgrammaticScheduledTaskType`, `requiresManagedAppTarget`, `requiresInstallWideTarget`, `requiresModelChoice`, `choosesOwnModel`.)
  *
  * Pure data + two predicates in `lib/` because two tiers need one answer and only one is a service: `services/taskScheduleRegistry.js` re-exports it (the on-demand request gate and global generator keep one contract), and `lib/onDemandEligibility.js` resolves a step's reference against it;
  * `server/lib` can't import upward into `server/services` (`server/test/guards/modules/libLayering.test.js`).
@@ -57,3 +57,9 @@ export function requiresInstallWideTarget(taskType) {
 const MODEL_CHOICE_REQUIRED_TASK_TYPES = new Set(['quality-audit-batch']);
 
 export const requiresModelChoice = (taskType) => MODEL_CHOICE_REQUIRED_TASK_TYPES.has(taskType);
+
+// These never use the provider and model of their schedule row: one has its own
+// settings, the other renders on an image backend. The schedule UI offers no pin.
+const OWN_MODEL_TASK_TYPES = new Set(['music-video-autopilot', 'universe-bible-images']);
+
+export const choosesOwnModel = (taskType) => OWN_MODEL_TASK_TYPES.has(taskType);

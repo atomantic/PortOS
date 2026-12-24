@@ -3,7 +3,8 @@ import { memo } from 'react';
 import { Clock, AlertTriangle, SlidersHorizontal, GitMerge, PauseCircle, PlayCircle } from '../../../icons';
 import { timeAgo } from '../../../../lib/formatters';
 import useTaskModelPins from '../../../../hooks/useTaskModelPins';
-import { coverageTone, describeNextRun, failureParkScope, pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE, MODEL_CHOICE_TITLE, MODEL_CHOICE_SCHEDULE_HINT } from './scheduleConstants';
+import { coverageTone, describeNextRun, failureParkScope, pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE, MODEL_CHOICE_TITLE, MODEL_CHOICE_SCHEDULE_HINT, OWN_MODEL_NOTES } from './scheduleConstants';
+import { choosesOwnModel } from '../../../../../../server/lib/taskTargetScope.js';
 import TaskHeader from './TaskHeader';
 import RunTaskButton from './RunTaskButton';
 import TaskModelQuickControls from './TaskModelQuickControls';
@@ -158,6 +159,8 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
           <GitMerge size={12} className="shrink-0" />
           Provider/model is set per stage ({stageCount})
         </div>
+      ) : choosesOwnModel(taskType) ? (
+        <p className="px-4 py-2.5 text-xs text-port-text-muted border-t border-port-border">{OWN_MODEL_NOTES[taskType]}</p>
       ) : (
         <TaskModelQuickControls pins={pins} providers={providers} loading={!providersLoaded} deferred />
       ))}

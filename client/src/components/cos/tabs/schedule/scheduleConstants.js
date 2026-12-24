@@ -56,6 +56,11 @@ export const IMPROVEMENT_DISABLED_TITLE = 'Improvement is disabled — enable it
 
 export const SAVING_TITLE = 'Saving provider/model settings — the run will use them once saved';
 export const MODEL_CHOICE_TITLE = 'Choose a provider and model first.';
+/** Where the provider and model of a `choosesOwnModel` task come from, shown in place of the pickers. */
+export const OWN_MODEL_NOTES = {
+  'music-video-autopilot': 'Provider and model are set in Video settings.',
+  'universe-bible-images': 'Renders on the image backend of the universe, or the one in Media Gen Settings.',
+};
 export const MODEL_CHOICE_SCHEDULE_HINT = 'Scheduled runs do not start until you choose a provider and a model.';
 
 // The task's pipeline stages (always an array). A non-empty one means its
