@@ -30,6 +30,7 @@ const libraryKeyboardCoordinates = createFreeDroppableKeyboardCoordinates();
 export default function LibraryPane({
   folders, works, activeWorkId, onSelectWork, onRefresh, onCollapse,
   creatingWork, onCreatingWorkChange, paging,
+  attachedUniverseId = null, attachedUniverseName = null, onClearAttachedUniverse,
 }) {
   const deletingWorks = useRef(new Set());
   const [removingWorks, setRemovingWorks] = useState(new Set());
@@ -82,7 +83,13 @@ export default function LibraryPane({
     e.preventDefault();
     if (!workTitle.trim()) return;
     const folderId = creatingWork === 'unfiled' ? null : creatingWork;
-    const work = await createWritersRoomWork({ title: workTitle.trim(), kind: workKind, folderId }, { silent: true }).catch((err) => {
+    const payload = {
+      title: workTitle.trim(),
+      kind: workKind,
+      folderId,
+      ...(attachedUniverseId ? { universeId: attachedUniverseId } : {}),
+    };
+    const work = await createWritersRoomWork(payload, { silent: true }).catch((err) => {
       toast.error(`Failed to create work: ${err.message}`);
       return null;
     });
@@ -293,6 +300,20 @@ export default function LibraryPane({
           >
             {Object.entries(KIND_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
+          {attachedUniverseId && (
+            <div className="flex items-center justify-between gap-1 rounded border border-port-accent/40 bg-port-accent/10 px-2 py-1 text-[11px] text-port-text">
+              <span className="truncate">Universe: {attachedUniverseName || attachedUniverseId}</span>
+              {onClearAttachedUniverse && (
+                <button
+                  type="button"
+                  onClick={onClearAttachedUniverse}
+                  className="shrink-0 text-port-text-muted hover:text-port-text underline"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
           <div className="flex items-center gap-1">
             <button type="submit" className="port-studio-btn port-studio-btn-primary flex-1 min-h-[44px]">Create</button>
             <button type="button" onClick={() => onCreatingWorkChange(null)} className="text-xs px-2 py-1 text-gray-400 min-w-[44px] min-h-[44px]">Cancel</button>

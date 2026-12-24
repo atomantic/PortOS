@@ -13,8 +13,7 @@ const fetchUniverses = () => listUniverseNames({ silent: true });
 // unchanged — Story Builder (idea), Importer (existing work), Writers Room
 // (prose). It also asks the universe question up front: start fresh, or attach
 // the new story to an existing universe. The chosen universe is forwarded to
-// the engines that already accept it (?universeId=…). Writers Room drafts
-// do not take one: promoting a draft makes its own universe.
+// all three engines via `?universeId=…`.
 const MODES = [
   {
     id: 'idea',
@@ -38,7 +37,7 @@ const MODES = [
     icon: NotebookPen,
     desc: 'Open the Writers Room and draft freely, then promote into the production pipeline when you’re ready.',
     to: '/writers-room',
-    consumesUniverse: false,
+    consumesUniverse: true,
   },
 ];
 
@@ -143,9 +142,6 @@ export default function StartStory() {
                   <p className="text-sm text-gray-400">{mode.desc}</p>
                   {attaches && (
                     <p className="text-xs text-port-success">Will attach to the selected universe.</p>
-                  )}
-                  {attachUniverseId && !attaches && (
-                    <p className="text-xs text-gray-500">Starts without this universe. Promoting the draft makes its own.</p>
                   )}
                 </button>
               );

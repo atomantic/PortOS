@@ -11,8 +11,8 @@ describe('Runway Creative remix routing', () => {
   });
 
   it('builds a path from the history id or filename and refuses items it cannot address', () => {
-    expect(runwayCreativeRemixPath({ kind: 'video', id: 'v1', modelId: 'runway-creative:m' })).toBe('/media/runway?remix=video:v1');
-    expect(runwayCreativeRemixPath({ kind: 'image', filename: 'a b.png', modelId: 'runway-creative:m' })).toBe('/media/runway?remix=image:a%20b.png');
+    expect(runwayCreativeRemixPath({ kind: 'video', id: 'v1', modelId: 'runway-creative:m' })).toBe('/media/video?backend=runway&remix=video:v1');
+    expect(runwayCreativeRemixPath({ kind: 'image', filename: 'a b.png', modelId: 'runway-creative:m' })).toBe('/media/video?backend=runway&remix=image:a%20b.png');
     expect(runwayCreativeRemixPath({ kind: 'video', modelId: 'runway-creative:m' })).toBeNull();
     expect(runwayCreativeRemixPath({ kind: 'video', id: 'v1', modelId: 'ltx2' })).toBeNull();
   });

@@ -30,6 +30,7 @@ import { GEMINI_WEB_CLIP_REFERENCE_LIMIT } from '../../../../server/lib/geminiWe
 import { GROK_CLIP_REFERENCE_LIMIT } from '../../lib/grokVideoClip.js';
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
 import { RUNWAY_SPECIAL_VIDEO_MODELS, getRunwaySpecialVideoModel, RUNWAY_SPECIAL_VIDEO_MODES } from '../../../../server/lib/runwaySpecialVideoModels.js';
+import { parseRunwayCreativeRemix } from '../../lib/runwayCreativeRemix.js';
 import { HOSTED_VIDEO_BACKENDS, useVideoGenBackendCaps } from './useVideoGenBackendCaps.js';
 import { useVideoGenFieldState } from './useVideoGenFieldState.js';
 import { useVideoGenRemixResume } from './useVideoGenRemixResume.js';
@@ -69,6 +70,13 @@ import { useVideoGenValidation } from './useVideoGenValidation.js';
  *     so the page doesn't need its own copy of that gate to build the payload —
  *     only to decide whether to show the control at all.
  */
+const isRunwayQuery = (params) => (
+  params.get('backend') === 'runway'
+  || (params.has('code') && params.has('state'))
+  || params.has('error')
+  || Boolean(parseRunwayCreativeRemix(params.get('remix')))
+);
+
 export function useVideoGenForm({
   models, modelContext, availableLoras, grokEnabled, falEnabled = false, reactorEnabled = false, runwayEnabled = false, geminiEnabled = false, higgsfieldEnabled = false, googleEnabled = false, vivixEnabled = false,
   remoteSubmissionFields = null, displaySleepEnabled = false,
@@ -115,14 +123,20 @@ export function useVideoGenForm({
     referenceVideoIds, setReferenceVideoIds, referenceAudioFiles, setReferenceAudioFiles,
   } = fields.conditioning;
 
+  const wantsRunway = isRunwayQuery(searchParams);
   const caps = useVideoGenBackendCaps({
     enabled: { grok: grokEnabled, fal: falEnabled, reactor: reactorEnabled, runway: runwayEnabled, gemini: geminiEnabled, higgsfield: higgsfieldEnabled, google: googleEnabled, vivix: vivixEnabled },
     mode,
+    initialBackend: wantsRunway ? 'runway' : 'local',
   });
   const {
     backend, setBackend, hostedLane, applyResumedLane,
     isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle, isVivix,
   } = caps;
+
+  useEffect(() => {
+    if (wantsRunway && backend !== 'runway') setBackend('runway');
+  }, [wantsRunway, backend, setBackend]);
   const { vivixModel, vivixAvatar } = caps.vivix;
   const { falModel } = caps.fal;
   const { runwayClip: { modelId: runwayModelId }, setRunwayClip, setRunwayInputs } = caps.runway;
@@ -768,6 +782,13 @@ export function useVideoGenForm({
   // clip survives the switch and reappears if the user flips back.
   const handleBackendChange = (id) => {
     setBackend(id);
+    if (id !== 'runway' && searchParams.get('backend') === 'runway') {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('backend');
+        return next;
+      }, { replace: true });
+    }
     if (id !== 'runway' && RUNWAY_SPECIAL_VIDEO_MODES.includes(mode)) handleModeChange('text');
     if (HOSTED_VIDEO_BACKENDS.has(id) && mode !== 'text' && mode !== 'image') {
       handleModeChange((sourceImageFile || sourceImageUpload) ? 'image' : 'text');

@@ -271,4 +271,16 @@ describe('promoteWorkToPipeline', () => {
     expect(issue.stages.storyboards.scenes[0].heading).toBe('Scene 1 — Vault');
     expect(issue.stages.storyboards.scenes[0].dialogue[0]).toEqual({ character: 'ALICE', line: 'Quiet.' });
   });
+
+  promotionTest('reuses an attached universeId on the work instead of creating a new universe', async () => {
+    const existingUniverse = await universeSvc.createUniverse({ name: 'Existing Realm', description: 'Shared canon' });
+    const work = await wrLocal.createWork({ title: 'Realm Chapter', kind: 'short-story', universeId: existingUniverse.id });
+    await wrLocal.saveDraftBody(work.id, 'The spires rose above the salt flat.');
+
+    const { series } = await promoteWorkToPipeline(work.id);
+
+    expect(series.universeId).toBe(existingUniverse.id);
+    const allUniverses = await universeSvc.listUniverses();
+    expect(allUniverses.map((u) => u.id)).toEqual([existingUniverse.id]);
+  });
 });

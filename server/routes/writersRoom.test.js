@@ -188,6 +188,12 @@ describe('writersRoom routes', () => {
       expect(svc.createWork).toHaveBeenCalledWith({ title: 'Untitled', kind: 'short-story' });
     });
 
+    it('POST /works accepts and forwards an attached universeId', async () => {
+      const r = await request(app).post('/api/writers-room/works').send({ title: 'In Realm', universeId: 'uni-abc123' });
+      expect(r.status).toBe(201);
+      expect(svc.createWork).toHaveBeenCalledWith({ title: 'In Realm', kind: 'short-story', universeId: 'uni-abc123' });
+    });
+
     it('GET /works/:id and the version switch answer the work as an editor opens it', async () => {
       const opened = { id: 'wr-work-1', title: 'A', activeDraftBody: 'prose' };
       expect((await request(app).get('/api/writers-room/works/wr-work-1')).body).toEqual(opened);

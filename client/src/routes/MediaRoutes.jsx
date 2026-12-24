@@ -8,7 +8,6 @@ const NotFound = lazyWithReload(() => import('../pages/NotFound'));
 const MediaGen = lazyWithReload(() => import('../pages/MediaGen'));
 const ImageGen = lazyWithReload(() => import('../pages/ImageGen'));
 const VideoGen = lazyWithReload(() => import('../pages/VideoGen'));
-const RunwayCreative = lazyWithReload(() => import('../pages/RunwayCreative'));
 const AvatarStudio = lazyWithReload(() => import('../pages/AvatarStudio'));
 const GifGen = lazyWithReload(() => import('../pages/GifGen'));
 const PromptFromMediaPage = lazyWithReload(() => import('../pages/PromptFromMediaPage'));
@@ -32,14 +31,12 @@ export default function MediaRoutes() {
           <Route index element={<RedirectWithSearch to="/media/image" />} />
           <Route path="image" element={<ImageGen />} />
           <Route path="video" element={<VideoGen />} />
-          <Route path="runway" element={<RunwayCreative />} />
           <Route path="avatar-studio" element={<AvatarStudio />} />
           <Route path="gif" element={<GifGen />} />
           <Route path="gif/:videoId" element={<GifGen />} />
           <Route path="prompt" element={<PromptFromMediaPage />} />
           <Route path="prompt/:examinationId" element={<PromptFromMediaPage />} />
-          <Route path="gallery" element={<MediaHistory key="gallery" galleryRoute />} />
-          <Route path="history" element={<MediaHistory key="history" />} />
+          <Route path="history" element={<MediaHistory />} />
           <Route path="annotate" element={<MediaAnnotate />} />
           <Route path="annotate/:mediaKey" element={<MediaAnnotate />} />
           <Route path="archive" element={<FootageArchive />} />

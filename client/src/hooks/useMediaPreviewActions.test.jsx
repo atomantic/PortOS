@@ -166,13 +166,13 @@ describe('useMediaPreviewActions.handleRemix for Runway Creative results', () =>
   it('sends a Runway Creative clip to Runway Creative by history id', () => {
     const { result } = renderHook(() => useMediaPreviewActions());
     result.current.handleRemix({ kind: 'video', id: 'upload-ab12cd34', modelId: 'runway-creative:gen-4.5', prompt: 'dawn' });
-    expect(navigate).toHaveBeenCalledExactlyOnceWith('/media/runway?remix=video:upload-ab12cd34');
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/media/video?backend=runway&remix=video:upload-ab12cd34');
   });
 
   it('sends a Runway Creative image to Runway Creative by filename', () => {
     const { result } = renderHook(() => useMediaPreviewActions());
     result.current.handleRemix({ kind: 'image', filename: 'upload-ab12cd34.png', modelId: 'runway-creative:gen4_image', prompt: 'dawn' });
-    expect(navigate).toHaveBeenCalledExactlyOnceWith('/media/runway?remix=image:upload-ab12cd34.png');
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/media/video?backend=runway&remix=image:upload-ab12cd34.png');
   });
 
   it('still sends an ordinary clip to Video Gen and an ordinary image to Image Gen', () => {

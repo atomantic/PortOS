@@ -33,7 +33,7 @@ function FramePicker({ label, frame, disabled, onChoose, onClear }) {
   );
 }
 
-export default function RunwayCreative() {
+export default function RunwayCreative({ embedded = false } = {}) {
   const [connected, setConnected] = useState(null);
   const [models, setModels] = useState(null);
   const [catalogStatus, setCatalogStatus] = useState(null);
@@ -110,7 +110,13 @@ export default function RunwayCreative() {
       const state = currentUrl.searchParams.get('state');
       const refused = currentUrl.searchParams.has('error');
       const remixParam = currentUrl.searchParams.get('remix');
-      if (code || state || refused || remixParam !== null) window.history.replaceState(window.history.state, '', currentUrl.pathname);
+      if (code || state || refused || remixParam !== null) {
+        currentUrl.searchParams.delete('code');
+        currentUrl.searchParams.delete('state');
+        currentUrl.searchParams.delete('error');
+        currentUrl.searchParams.delete('remix');
+        window.history.replaceState(window.history.state, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+      }
       // Read once; an OAuth return in progress owns the URL, so a remix beside it is ignored.
       const remix = code || state || refused ? null : parseRunwayCreativeRemix(remixParam);
       if (remix) {
@@ -299,7 +305,12 @@ export default function RunwayCreative() {
   };
 
   return (
-    <section className="mx-auto flex max-w-3xl flex-col gap-4">
+    <section
+      aria-label="Runway Creative workspace"
+      className={embedded
+        ? 'bg-port-card border border-port-border rounded-xl p-4 flex flex-col gap-4'
+        : 'mx-auto flex max-w-3xl flex-col gap-4'}
+    >
       <div>
         <h2 className="text-xl font-semibold">Runway Creative</h2>
         <p className="text-sm text-port-muted">Generate images, video, or audio with your Runway workspace credits. This never uses the separate Runway Dev balance. Every generation here uses Credits Mode.</p>

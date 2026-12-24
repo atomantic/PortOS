@@ -4,6 +4,10 @@ import { Link, MemoryRouter, Route, Routes, useNavigate } from '../lib/router/in
 
 vi.mock('../components/threads/AddToThreadButton.jsx', () => ({ default: ({ kind, id }) => <button type="button" data-testid="thread-add" data-kind={kind} data-id={id}>Add to thread</button> }));
 vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: vi.fn(async () => ({ threads: [] })) }));
+vi.mock('../services/apiUniverseBuilder.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  listUniverseNames: vi.fn(async () => [{ id: 'u1', name: 'Alpha' }]),
+}));
 vi.mock('../services/apiWritersRoom', async (importOriginal) => ({
   ...await importOriginal(),
   listWritersRoomFolders: vi.fn(async () => []),
@@ -17,7 +21,7 @@ vi.mock('../components/writers-room/WorkEditor', () => ({ default: ({ work }) =>
 vi.mock('../components/CatalogCastPanel', () => ({ default: () => null }));
 
 import WritersRoom from './WritersRoom';
-import { listWritersRoomFolders, listWritersRoomWorks, getWritersRoomWork } from '../services/apiWritersRoom';
+import { listWritersRoomFolders, listWritersRoomWorks, getWritersRoomWork, createWritersRoomWork } from '../services/apiWritersRoom';
 import { listThreads } from '../services/apiBrainThreads.js';
 import { getRecordTitles } from '../lib/recordTitles.js';
 
@@ -201,5 +205,23 @@ describe('WritersRoom library opening', () => {
     expect(await screen.findByText("Couldn't load your works")).toBeInTheDocument();
     expect(screen.queryByText('No work selected')).toBeNull();
     expect(getWritersRoomWork).not.toHaveBeenCalled();
+  });
+
+  it('keeps ?universeId= on the library, opens the new work form attached to that universe, and forwards universeId on create', async () => {
+    listWritersRoomWorks.mockResolvedValueOnce({ items: [{ id: 'existing', title: 'Existing' }], total: 1, nextCursor: null });
+    createWritersRoomWork.mockResolvedValueOnce({ id: 'work-u1', title: 'Alpha Story', universeId: 'u1' });
+    getWritersRoomWork.mockResolvedValueOnce({ id: 'work-u1', title: 'Alpha Story', universeId: 'u1', drafts: [], activeDraftVersionId: null });
+    renderAt(['/writers-room?universeId=u1']);
+    expect(await screen.findByRole('textbox', { name: 'Work title' })).toBeInTheDocument();
+    expect(await screen.findByText(/New draft in Alpha/)).toBeInTheDocument();
+    expect(getWritersRoomWork).not.toHaveBeenCalledWith('existing', expect.anything());
+    fireEvent.change(screen.getByRole('textbox', { name: 'Work title' }), { target: { value: 'Alpha Story' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(createWritersRoomWork).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Alpha Story',
+      universeId: 'u1',
+    }), expect.objectContaining({ silent: true })));
+    const universeLink = await screen.findByRole('link', { name: /Alpha/ });
+    expect(universeLink).toHaveAttribute('href', '/universes/u1');
   });
 });
