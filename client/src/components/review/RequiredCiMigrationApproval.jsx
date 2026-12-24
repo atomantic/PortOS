@@ -56,12 +56,11 @@ export default function RequiredCiMigrationApproval({ notificationId, onApplied 
             I’ve reviewed this change to the workflow and required checks.
           </label>
           <FormField
-            id={`${id}-password`}
             label="Confirm your PortOS instance password"
             labelClassName="block text-sm mb-1"
             error={error || undefined}
           >
-            <input type="password" autoComplete="current-password" disabled={working} value={password}
+            <input id={`${id}-password`} type="password" autoComplete="current-password" disabled={working} value={password}
               onChange={event => setPassword(event.target.value)} className="w-full rounded border border-port-border bg-port-bg px-3 py-2" />
           </FormField>
           <button type="submit" disabled={!reviewed || !password || working}
