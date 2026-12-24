@@ -9,7 +9,7 @@ import { AUDIO_LAYER_ACCEPT } from './ShotTimelineAudioLayers.jsx';
 const zoomButtonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-port-border bg-port-bg text-port-text hover:border-port-accent disabled:opacity-40 pointer-fine:sm:min-h-[28px] pointer-fine:sm:min-w-[28px]';
 
 export default function ShotTimelineToolbar({
-  playhead, effects, recording, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot,
+  playhead, effects, recording, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot, shotActions = null,
   onNavigateShot, previousShot, nextShot, currentShotNumber, onArrangeTracks,
   effectOptions, onEditShot, onAddAudioLayer, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax, fitLabel = 'Fit the whole song',
 }) {
@@ -53,6 +53,11 @@ export default function ShotTimelineToolbar({
           <Scissors size={14} aria-hidden="true" />
         </button>
       )}
+      {shotActions?.map(({ id, label, icon: Icon, title, disabled, onSelect }) => (
+        <button key={id} type="button" className={`${zoomButtonCls} gap-1 px-2 text-xs`} onClick={onSelect} disabled={disabled} title={title}>
+          <Icon size={14} aria-hidden="true" />{label}
+        </button>
+      ))}
       {onUndoBoardEdit && boardUndo?.count > 0 && (
         <button type="button" className={`${zoomButtonCls} gap-1 px-2`} onClick={() => onUndoBoardEdit()} disabled={undoingBoard}
           aria-label={`Undo ${boardUndo.label}`} title={`Undo ${boardUndo.label} (⌘Z)`}>

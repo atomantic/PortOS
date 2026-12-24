@@ -130,7 +130,8 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * it jumps back, so a style swap is seen on the next pass.
  *
  * With `onSplitShot(sceneId, atSec)` the toolbar's scissors cut the shot under
- * the playhead in two there (on a frame). The song's loudness, when analyzed,
+ * the playhead in two there (on a frame). `shotActions` (`[{ id, label, icon, title, disabled, onSelect }]`, the OverflowMenu item shape)
+ * adds the page's own buttons for its selected shot beside the scissors. The song's loudness, when analyzed,
  * draws as a waveform row at the bottom.
  *
  * Each audio layer (`project.audioLayers`: a file placed over the song, mixed
@@ -148,7 +149,7 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * whose styles add at the playhead, and a selected effect's controls take its
  * place there until closed; without it the controls show under the timeline.
  */
-export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, onNavigateShot = null, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, rangeRemoval = null, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false, soundtrack = false, monitorRows = [] }) {
+export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, onNavigateShot = null, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, shotActions = null, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, rangeRemoval = null, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false, soundtrack = false, monitorRows = [] }) {
   // Stepping prev/next on the timeline moves the playhead instead of auto-opening a shot editor drawer.
   const navigateShot = onNavigateShot ?? (onSeek ? (scene) => onSeek(scene.startSec) : onOpenShot);
   const editor = useEditorAudio();
@@ -573,7 +574,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
           onTogglePlay={onPreview && togglePlay} onReorder={onReorder} activeIndex={activeIndex} savedShots={savedShots}
           onNavigateShot={navigateShot} previousShot={previousShot?.scene} nextShot={nextShot?.scene}
           currentShotNumber={savedShots[viewedIndex]?.number} onArrangeTracks={stack.rows.length > 1 ? stack.open : null}
-          onSplitShot={onSplitShot} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}
+          onSplitShot={onSplitShot} shotActions={shotActions} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}
           boardUndo={boardUndo} onUndoBoardEdit={onUndoBoardEdit} undoingBoard={undoingBoard}
           addingLayer={addingLayer || !!editor?.voice.take} addLayer={addLayer} zoomBy={zoomBy} zoomTo={zoomTo} atFit={atFit} atMax={atMax} />
         {onRangeChange && <div inert={recording || undefined}><TimelineRangeControls range={range} valid={validRange} limit={rangeLimit} rangeMessage={rangeMessage}

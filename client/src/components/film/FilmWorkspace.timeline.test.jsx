@@ -70,6 +70,16 @@ describe('Film timeline editing (#24805)', () => {
     expect(onReplaceBody.mock.calls[0][0]).toContain('[[SHOT b-2 3s]]');
   });
 
+  it('offers the selected shot\'s merge and remove actions in the toolbar', () => {
+    const { onReplaceBody } = mount(body);
+    const actions = Object.fromEntries(timeline.props.shotActions.map((action) => [action.label, action]));
+    expect(actions['Merge with previous'].disabled).toBe(true);
+    actions['Merge with next'].onSelect();
+    expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT a 10s]]\nOne.\n\nTwo.', 'Merge with next shot');
+    actions['Remove shot'].onSelect();
+    expect(onReplaceBody).toHaveBeenLastCalledWith('[[SHOT b 6s]]\nTwo.', 'Remove shot');
+  });
+
   it('carries the picture, the fade and the blocking onto the second half', () => {
     const withTake = '[[SHOT a 4s]]\nOne.\n[[TAKE a.mp4 | Wide]]\n\n[[SHOT b 6s]]\nTwo.';
     const splitShot = vi.fn();
