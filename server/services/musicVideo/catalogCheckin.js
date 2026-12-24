@@ -10,6 +10,7 @@ import { resolveGalleryImage, resolveImageRef } from '../../lib/pathSafety.js';
 import { musicVideoCatalogPickPlans, musicVideoCatalogReferenceId } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { shotNumbers } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { musicVideoShotReferenceChecks } from './shots/shotReferenceCheck.js';
+import { songTakeRef } from '../../lib/musicVideo/musicVideoSongSource.js';
 
 export const isCatalogCheckin = project => project?.castAndSets?.source === 'catalog';
 const TYPES = new Set(['character', 'place', 'object']);
@@ -161,7 +162,7 @@ export async function resolveCatalogCheckin(project, {
   // `retiredImages`, `pickableImages` and `angles` stay out of the basis: they widen or label the choice list for
   // explicit shot picks without changing the Auto set, so adding an image never stales an approval.
   const basis = createHash('sha256').update(JSON.stringify({ items: items.map(({ retiredImages: _retired, pickableImages: _pickable, angles: _angles, ...item }) => item), problems, concept: project?.concept?.prompt || '',
-    song: [project?.trackId || null, project?.uploadedAudioFilename || null] })).digest('hex');
+    song: [project?.trackId || null, project?.uploadedAudioFilename || null, ...Object.values(songTakeRef(project))] })).digest('hex');
   const report = shotReferenceReport(project, items, problems);
   if (includeShotChecks && isCatalogCheckin(project) && allowsImages) {
     const resolved = { ...project, castAndSets: { ...project.castAndSets, catalogCheckin: { items, problems } } };

@@ -25,6 +25,7 @@ const effects = vi.hoisted(() => {
     analyzeAudioFileManual: resolves({ bpm: 120, sections: [], durationSec: 10 }),
     applyAudioTiming: resolves({ project }),
     previewAudioTiming: resolves({ preview: [] }),
+    removeSongRange: resolves({ project }),
     approveCastAndSets: resolves({ status: 'approved' }),
     skipCastAndSets: resolves({ status: 'skipped' }),
     acceptMixedMediaDocument: resolves({ project }),
@@ -99,6 +100,7 @@ vi.mock('../services/musicVideo/audioTiming.js', async (importOriginal) => ({
   ...await importOriginal(),
   applyAudioTiming: effects.applyAudioTiming,
   previewAudioTiming: effects.previewAudioTiming,
+  removeSongRange: effects.removeSongRange,
 }));
 vi.mock('../services/musicVideo/cast/castAndSetsService.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -200,6 +202,7 @@ const operations = [
   ['post', `${PROJECT}/audio-timing/preview`, {
     targetTrackId: 'example-track', intervals: [{ oldStartSec: 0, oldEndSec: 10, newStartSec: 0 }],
   }, effects.previewAudioTiming, 200],
+  ['post', `${PROJECT}/audio-timing/remove-range`, { startSec: 1, endSec: 2 }, effects.removeSongRange, 200],
   ['post', `${PROJECT}/cast-and-sets/approve`, {}, effects.approveCastAndSets, 200],
   ['post', `${PROJECT}/cast-and-sets/skip`, {}, effects.skipCastAndSets, 200],
   ['post', `${PROJECT}/cuts`, { label: 'Example cut' }, effects.saveCut, 201],

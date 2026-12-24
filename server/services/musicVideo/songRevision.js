@@ -238,7 +238,7 @@ function applyRevisedMaster(project, { trackId = null, uploadedAudioFilename = n
     ? { cues: (project.lyricCues || []).map(({ text }) => ({ text })), markers: project.lyricMarkers || [] }
     : parseLyricCues(instrumental ? '' : lyrics);
   const diff = diffLyricLines(project.lyricCues || [], cues);
-  const next = applyProjectPatch(project, { trackId, uploadedAudioFilename, lyricCues: diff.cues, lyricMarkers: markers, phrases: [] });
+  const next = applyProjectPatch(project, { trackId, ...(project.trackRenderId ? { trackRenderId: null } : {}), uploadedAudioFilename, lyricCues: diff.cues, lyricMarkers: markers, phrases: [] });
   if (next.productionReview) next.productionReview = { ...next.productionReview,
     draft: { ...next.productionReview.draft, timingStatus: 'provisional' }, alignmentBasis: null,
     ...(keepApprovals ? {} : { approvals: next.productionReview.approvals?.art ? { art: next.productionReview.approvals.art } : {}, proof: null }),
@@ -281,7 +281,7 @@ export async function reviseSongFromTrack(projectId, { trackId }) {
   const out = await mutate(projectId, async (project, { storedProject, client }) => {
     const blocker = songWorkBlocker(project);
     if (blocker) fail(blocker);
-    if (track.id === project.trackId) fail('That is already this version\'s song', 'SONG_REVISION_SAME_TRACK');
+    if (track.id === project.trackId && !project.trackRenderId) fail('That is already this version\'s song', 'SONG_REVISION_SAME_TRACK');
     const applied = applyRevisedMaster(project, { trackId: track.id, lyrics: lyrics.trim() ? lyrics : null, keepApprovals: true });
     const now = new Date().toISOString();
     // The new song brings its own Suno style for the planners to design from.

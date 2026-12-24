@@ -31,10 +31,10 @@ export async function getTrackUsage(trackId) {
 
 const named = (kind, records) => records.map(({ id, name }) => ({ kind, id, name: name || id }));
 
-async function musicVideoBlockers(trackId) {
+// The Music Videos whose edit, or a saved cut of it, `plays`.
+async function musicVideosWhere(plays) {
   const { listProjects } = await import('../musicVideo/projects/projects.js');
   const [projects, cuts] = await Promise.all([listProjects({ stored: true }), listCutEdits()]);
-  const plays = (edit) => edit.trackId === trackId || edit.soundBed?.trackId === trackId;
   // Restoring a cut plays its track again, so a cut holds the track as its project does.
   const inCut = new Set(cuts.filter(({ data }) => plays(data)).map(({ projectId }) => projectId));
   return [
@@ -42,6 +42,9 @@ async function musicVideoBlockers(trackId) {
     ...named('saved cut of Music Video', projects.filter((project) => inCut.has(project.id) && !plays(project))),
   ];
 }
+
+/** The Music Videos and saved cuts made on take `renderId` itself, which deleting it would leave without a song. */
+export const listTakeUsers = (trackId, renderId) => musicVideosWhere((edit) => edit.trackId === trackId && edit.trackRenderId === renderId);
 
 async function videoProjectBlockers(trackId) {
   const { listProjects } = await import('../creativeDirector/local.js');
@@ -62,7 +65,7 @@ async function codeAnimationBlockers(trackId) {
 export async function listTrackMergeBlockers(trackId) {
   const { listJobs } = await import('../mediaJobQueue/index.js');
   const [videos, games, videoProjects, animations] = await Promise.all([
-    musicVideoBlockers(trackId), listGames(), videoProjectBlockers(trackId), codeAnimationBlockers(trackId),
+    musicVideosWhere((edit) => edit.trackId === trackId || edit.soundBed?.trackId === trackId), listGames(), videoProjectBlockers(trackId), codeAnimationBlockers(trackId),
   ]);
   const generating = listJobs({ kind: 'audio' }).filter((job) => (job.status === 'queued' || job.status === 'running')
     && job.params?.musicStudio?.trackId === trackId);

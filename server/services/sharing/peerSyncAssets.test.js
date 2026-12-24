@@ -131,6 +131,14 @@ describe('buildMusicVideoAssetManifest — master audio', () => {
     expect(manifest).toContainEqual({ filename: 'track-1.wav', kind: 'music', sha256: sha(bytes) });
   });
 
+  it('bundles the take a video plays beside the one its track plays', async () => {
+    writeMusic('active.wav', Buffer.from('active'));
+    writeMusic('edit.flac', Buffer.from('edit'));
+    vi.mocked(getTrack).mockResolvedValue({ id: 'trk-1', audioFilename: 'active.wav', renders: [{ id: 'render-edit', audioFilename: 'edit.flac' }] });
+    const manifest = await buildMusicVideoAssetManifest({ trackId: 'trk-1', trackRenderId: 'render-edit', scenes: [] });
+    expect(manifest.map(({ filename }) => filename)).toEqual(['active.wav', 'edit.flac']);
+  });
+
   // Uniquely catches a shot's Research and seed photo staying behind when the project syncs to a peer.
   it('bundles a photo used only by a shot\'s research references (#14822)', async () => {
     const bytes = Buffer.from('research-photo');

@@ -45,6 +45,7 @@ import { importUploadedTrack, statMusicTrack } from '../pipeline/musicLibrary.js
 import { getProject, updateProject } from './projects/projects.js';
 import { CLEARED_VOCAL_STEM } from './projects/projectsLogic.js';
 import { requireProject } from './requireProject.js';
+import { songSourceKey } from '../../lib/musicVideo/musicVideoSongSource.js';
 
 // A same-session bounce differs from the master by encoder padding at most
 // (an MP3 frame is ~26ms); a tenth of a second admits that and nothing that
@@ -105,7 +106,6 @@ export function resolveVocalStemPath(project) {
 
 const songChanged = () => new ServerError('The project\'s song changed while the vocal stem was being made. Make or upload it again.', { status: 409, code: 'MUSIC_VIDEO_AUDIO_CHANGED' });
 
-const audioSourceKey = (project) => `${project?.trackId ?? ''}\u0000${project?.uploadedAudioFilename ?? ''}`;
 
 /**
  * Attach an uploaded vocal stem to a project after checking its timebase
@@ -132,7 +132,7 @@ export async function attachVocalStem(projectId, { tempPath, originalName, sourc
       // checked against the old master must not land on the new one.
       // A linked track's audio can also be replaced in place, under the same trackId.
       const current = await getProject(projectId);
-      const currentMaster = current && audioSourceKey(current) === audioSourceKey(project)
+      const currentMaster = current && songSourceKey(current) === songSourceKey(project)
         ? await resolveMasterAudioPath(current).catch(() => null) : null;
       if (!currentMaster || basename(currentMaster) !== basename(masterPath)) {
         await unlink(join(PATHS.music, filename)).catch(() => {});

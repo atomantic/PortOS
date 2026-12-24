@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { CUT_LABEL_MAX } from '../../../lib/musicVideo/routeValidation/cuts.js';
+import { sameSongSource } from '../../../lib/musicVideo/musicVideoSongSource.js';
 import { TAKE_SLOT } from '../../../lib/musicVideo/musicVideoLayers.js';
 import { projectAudioLayers } from '../audioLayers.js';
 import { musicVideoEvents } from '../events.js';
 import { missingMediaSelections, KIND_OF_SLOT } from '../mediaPool.js';
 import { getStoredProjectRecord, mutateProjectRecord, withProjectMediaMutation } from '../projects/projects.js';
-import { cutChangesSong, cutDataOf, restoreCutRecord } from './cutRecord.js';
+import { cutDataOf, restoreCutRecord } from './cutRecord.js';
 import { cutSummary, getCut, insertCut, listCutRows, removeCut } from './cutStore.js';
 
 const notFound = (what) => new ServerError(`${what} not found`, { status: 404, code: 'NOT_FOUND' });
@@ -79,13 +80,13 @@ async function withoutMissingMedia(stored, data) {
 export async function restoreCut(projectId, cutId) {
   const cut = await requireCut(projectId, cutId);
   const { songWorkBlocker } = await import('../songRevision.js');
-  const { before, missing, songChanged, storyboardSyncStopped } = await mutateProjectRecord(projectId, async (_current, { storedProject, client = null }) => {
+  const { before, missing, needsAnalysis, storyboardSyncStopped } = await mutateProjectRecord(projectId, async (_current, { storedProject, client = null }) => {
     const blocker = songWorkBlocker(storedProject);
     if (blocker) throw new ServerError(blocker, { status: 409, code: 'MUSIC_VIDEO_CUT_BUSY' });
     const { data, renderDependencies, missing } = await withoutMissingMedia(storedProject, cut.data);
     const project = restoreCutRecord(storedProject, data, { renderDependencies });
     return {
-      project, missing, songChanged: cutChangesSong(storedProject, data),
+      project, missing, needsAnalysis: !project.audioAnalysis && !sameSongSource(storedProject, project),
       storyboardSyncStopped: storedProject.storyboardSync === true && project.storyboardSync !== true,
       before: await saveCutOf(storedProject, { label: `Before restoring ${cut.label}` }, { client }),
     };
@@ -94,7 +95,7 @@ export async function restoreCut(projectId, cutId) {
   clearBoardUndo(projectId);
   musicVideoEvents.emit('cuts', { projectId });
   console.log(`🎬 Music Video ${projectId.slice(0, 11)}: restored cut ${cut.id}, previous edit kept as ${before.id}`);
-  const analysisError = songChanged ? await analyzeRestoredSong(projectId) : null;
+  const analysisError = needsAnalysis ? await analyzeRestoredSong(projectId) : null;
   return { before, missing, storyboardSyncStopped, analysisError };
 }
 

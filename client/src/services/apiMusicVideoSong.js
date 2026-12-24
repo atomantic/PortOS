@@ -165,6 +165,11 @@ export const applyMusicVideoAudioTiming = (id, data, options = {}) => request(`/
   method: 'POST', body: JSON.stringify(data), ...options,
 });
 
+// Take `{ startSec, endSec }` out of the song and the edit. `preview: true` answers what would change and the `basis` to apply with.
+export const removeMusicVideoSongRange = (id, data, options = {}) => request(`/music-video/${encodeURIComponent(id)}/audio-timing/remove-range`, {
+  method: 'POST', body: JSON.stringify(data), ...options,
+});
+
 // Drafting is free; generation and candidate selection are separate explicit actions.
 export const saveMusicVideoSongRevision = (id, fields, options = {}) => request(`/music-video/${encodeURIComponent(id)}/song-revision`, { method: 'POST', body: JSON.stringify(fields), ...options });
 export const actOnMusicVideoSongRevision = (id, action, data, options = {}) => {

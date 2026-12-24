@@ -29,6 +29,7 @@ import {
   readVideoHistoryRows,
   sha256FileCached
 } from './peerSyncAssetMetadata.js';
+import { songSourceFilename } from '../../lib/musicVideo/musicVideoSongSource.js';
 
 // Bound file hashing to avoid starving unrelated filesystem work when a
 // large record (especially a deck) advertises hundreds of images.
@@ -489,6 +490,9 @@ export async function referenceMusicVideoAssetManifest(project, { linkedTrack } 
       ? linkedTrack
       : await getTrack(project.trackId).catch(() => null);
     if (isStr(track?.audioFilename)) audioNames.push(track.audioFilename);
+    // The take this video plays can be another than the track's (`trackRenderId`).
+    const own = songSourceFilename(project, track);
+    if (own) audioNames.push(own);
   }
   // MuScriptor MIDI transcription of the master audio — lands under PATHS.music
   // precisely so it rides this manifest; without it a subscribed peer receives
