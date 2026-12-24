@@ -80,6 +80,33 @@ const REQUIRED_SECTIONS = [
   }
 ];
 
+// Two Enrich categories ask about decisions, and each writes its own document.
+const sectionFilenames = ({ id, suggestedDoc }) => [
+  suggestedDoc, ...(id === 'decision_making' ? [ENRICHMENT_CATEGORIES.decision_making.targetDoc] : [])
+].map((name) => name.toLowerCase());
+
+/** The Markdown headings with text below them, also under a smaller heading. A `---` line ends what a heading covers. */
+function headingsWithText(content) {
+  const headings = [];
+  let open = [];
+  for (const line of content.split('\n')) {
+    const level = line.match(/^#{1,6}(?=\s)/)?.[0].length;
+    if (level) {
+      const heading = { level, text: line, filled: false };
+      headings.push(heading);
+      open = [...open.filter((above) => above.level < level), heading];
+    } else if (/^\s*-{3,}\s*$/.test(line)) {
+      open = [];
+    } else if (line.trim()) {
+      for (const heading of open) heading.filled = true;
+    }
+  }
+  return headings.filter(({ filled }) => filled).map(({ text }) => text);
+}
+
+// From the start of a word: "tone" must not find "Milestones".
+const namesSection = (text, { keywords }) => keywords.some((keyword) => new RegExp(`(?<!\\w)${keyword}`).test(text));
+
 const CONTRADICTION_MAX_CHARS = 15000;
 
 const enabledNonBehavioralDocs = (meta) => (Array.isArray(meta.documents) ? meta.documents : [])
@@ -96,24 +123,21 @@ export async function validateCompleteness() {
   const loaded = await Promise.all(
     candidateDocs.map(async (doc) => {
       const entry = await readTwinDoc(join(DIGITAL_TWIN_DIR, doc.filename));
-      return entry === null ? null : { doc, content: entry.content.toLowerCase() };
+      if (!entry?.content.trim()) return null;
+      return { filename: doc.filename.toLowerCase(), title: doc.title.toLowerCase(), headings: headingsWithText(entry.content.toLowerCase()) };
     })
   );
-  const contents = loaded.filter(Boolean);
-  const enabledDocs = contents.map(c => c.doc);
-
-  const allContent = contents.map(c => c.content).join('\n');
+  const docs = loaded.filter(Boolean);
   const found = [];
   const missing = [];
 
   for (const section of REQUIRED_SECTIONS) {
-    const hasKeywords = section.keywords.some(kw => allContent.includes(kw.toLowerCase()));
-    const hasDoc = enabledDocs.some(d =>
-      d.filename.toLowerCase().includes(section.id.replace('_', '')) ||
-      d.title.toLowerCase().includes(section.label.toLowerCase())
-    );
+    const filenames = sectionFilenames(section);
+    const present = docs.some(({ filename, title, headings }) => filenames.includes(filename)
+      || title.includes(section.label.toLowerCase())
+      || headings.some((heading) => namesSection(heading, section)));
 
-    if (hasKeywords || hasDoc) {
+    if (present) {
       found.push(section.id);
     } else {
       missing.push({
