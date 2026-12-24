@@ -61,6 +61,14 @@ describe('VoiceStyleTab', () => {
     ));
   });
 
+  it('says that the reply could not be read', async () => {
+    compareSpokenWrittenStyle.mockResolvedValue({ error: 'Failed to parse', rawResponse: 'not JSON' });
+    render(<VoiceStyleTab />);
+    fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The model response could not be parsed');
+  });
+
   it('applies the voice profile once and keeps the keyboard on the button', async () => {
     // `App` mounts the hook for every page.
     const Page = () => { useBusyControlFocus(); return <VoiceStyleTab />; };

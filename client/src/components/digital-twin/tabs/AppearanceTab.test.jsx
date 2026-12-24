@@ -72,6 +72,14 @@ describe('AppearanceTab saving the identity document (#26622)', () => {
 
   beforeEach(() => vi.clearAllMocks());
 
+  it('says that the reply could not be read', async () => {
+    analyzeIdentityImage.mockResolvedValue({ error: 'Failed to parse', rawResponse: 'not JSON' });
+    await show([CLOUD]);
+    await waitFor(() => expect(analyze()).toBeEnabled());
+    fireEvent.click(analyze());
+    expect(await screen.findByRole('alert')).toHaveTextContent('The model response could not be parsed');
+  });
+
   it('says that the document exists and offers Replace', async () => {
     await analyzed({ replaces: true });
     expect(screen.getByText(NOTICE)).toBeInTheDocument();
