@@ -318,6 +318,7 @@ describe('resolveSwarmBlock', () => {
       expect(phaseD).toContain('Ship every child left out in Phase C on its own');
       expect(phaseD).toContain(leaveOpen ? 'left open for handoff once its configured review and CI pass' : 'merged once its configured review and CI pass');
       expect(phaseD).toContain('stays bound with its claim markers');
+      expect(block).toContain('If no child ends up merged, publish nothing for the combined branch');
     });
 
     it('always records a local review for the combined PR, even after clean merges', () => {
