@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { createRoot } from 'react-dom/client';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useParams } from '../../lib/router/index.js';
@@ -136,6 +137,23 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
     const metrics = screen.getByRole('link', { name: 'Metrics', current: 'page' });
     expect(metrics.closest('[role="group"]')).toHaveAccessibleName('Ops');
     expect(metrics).toHaveFocus();
+  });
+
+  it('opens a group that is clicked as soon as the header appears', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    onTestFinished(() => { root.unmount(); host.remove(); vi.unstubAllGlobals(); });
+    const appeared = new Promise((resolve) => { new MutationObserver(resolve).observe(host, { childList: true }); });
+    root.render(
+      <MemoryRouter initialEntries={['/hub/overview']}>
+        <GroupedRouteTabsHeader ariaLabel="Hub sections" groups={buildPageNavGroups(sampleTabs, () => true)} activeTab="overview" />
+      </MemoryRouter>,
+    );
+    await appeared;
+    const opsTrigger = within(host).getByRole('button', { name: 'Ops' });
+    opsTrigger.click();
+    await vi.waitFor(() => expect(opsTrigger).toHaveAttribute('aria-expanded', 'true'));
   });
 
   afterEach(() => vi.restoreAllMocks());
