@@ -199,12 +199,9 @@ export async function countPending({ params, family } = {}) {
 
 /**
  * Enqueue the next batch. The render backend resolves as `params.mode` → the
- * burning family's own image mode (a burn with a family that has one) →
- * whatever the universe-bible render-target ladder decides (an ordinary
- * scheduled run). Pinning to the family by default is the point of a BURN: a
- * `codex` burn should spend CODEX's image quota, not silently fall through to
- * the install default and burn a different provider's — a family with no image
- * mode is refused rather than redirected. See `resolveRenderMode`.
+ * step's own family's image mode → whatever the universe-bible render-target
+ * ladder decides (an ordinary scheduled run). A family with no image mode is
+ * refused rather than redirected to another provider. See `resolveRenderMode`.
  */
 export async function run({ params, job, family, context, force = false } = {}) {
   const { mode, reason } = resolveRenderMode({ params, family });
