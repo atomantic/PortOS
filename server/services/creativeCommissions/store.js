@@ -76,7 +76,7 @@ import {
   maybeJournalBeforeOverwrite,
 } from '../../lib/conflictJournal.js';
 import { emitRecordUpdated, emitRecordDeleted, emitRecordInvalidated, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
-import { commissionToCron } from './directive.js';
+import { commissionToCron, clamp, MAX_RUN_PROMPT_LEN } from './directive.js';
 import { getAbilityAdapter } from './abilityAdapters.js';
 import { normalizeMusicTasteConfig, sanitizeMusicTasteRecipe, renderMusicTasteRecipePrompt } from './musicTasteRecipe.js';
 import {
@@ -98,21 +98,14 @@ export const commissionEvents = new EventEmitter();
 export const TYPE = 'creative-commissions';
 export const COMMISSIONS_SCHEMA_VERSION = 1;
 export const MAX_PERSISTED_RUNS = 50;
-// A run's `promptUsed` is an EXCERPT of the directive goal, not a copy of it.
-// Two things read it, and neither wants the whole brief: the run ledger keeps
-// MAX_PERSISTED_RUNS of them in a record that is rewritten whole on every
-// mutation and shipped entire by the list route, and
-// `getCommissionMusicContextForProject` hands it to the audio enqueue as the
-// authoritative music PROMPT. Since the goal now carries a full instruction set
-// (COMMISSION_INTENT_MAX), an uncapped copy would put a planning brief into a
-// render payload. 4000 keeps both at roughly their pre-instruction-set size.
-export const MAX_RUN_PROMPT_LEN = 4000;
-const clampRunPrompt = (value) => (typeof value === 'string' && value.length > MAX_RUN_PROMPT_LEN
-  ? `${value.slice(0, MAX_RUN_PROMPT_LEN - 1)}…`
-  : value);
+// `promptUsed` (the directive goal, shown in the run history) and `renderPrompt`
+// (what a taste run sends to the music engine) are both stored as excerpts.
+export { MAX_RUN_PROMPT_LEN };
+const clampRunPrompt = (value) => clamp(value, MAX_RUN_PROMPT_LEN);
 
 /**
- * The authoritative audio prompt for a taste-enabled music run.
+ * The authoritative audio prompt for a taste-enabled music run: its stored
+ * `renderPrompt`. A run saved before that field existed (#26503) falls back to the goal:
  *
  * `promptUsed` is a HEAD excerpt of the directive goal, and the music adapter
  * composes that goal as lead + intent, THEN the taste recipe — so once the intent
@@ -123,6 +116,7 @@ const clampRunPrompt = (value) => (typeof value === 'string' && value.length > M
  * part is never what truncation eats.
  */
 function composeMusicRunPrompt(run) {
+  if (isStr(run?.renderPrompt) && run.renderPrompt) return run.renderPrompt;
   const brief = isStr(run?.promptUsed) ? run.promptUsed : '';
   const taste = renderMusicTasteRecipePrompt(run?.tasteRecipe);
   // Short goals still carry the recipe verbatim in the excerpt — don't say it twice.
@@ -198,6 +192,7 @@ function sanitizeRunHistoryEntry(raw) {
   // Also on READ, so a ledger written before the cap (or by a peer) shrinks the
   // first time it is loaded instead of riding along forever.
   if (isStr(raw.promptUsed)) next.promptUsed = clampRunPrompt(raw.promptUsed);
+  if (isStr(raw.renderPrompt)) next.renderPrompt = clampRunPrompt(raw.renderPrompt);
   if ('tasteRecipe' in raw) {
     const tasteRecipe = sanitizeMusicTasteRecipe(raw.tasteRecipe);
     if (tasteRecipe) next.tasteRecipe = tasteRecipe;
@@ -770,6 +765,7 @@ export async function recordCommissionRun(id, runEntry) {
       trigger: runEntry.trigger === 'manual' ? 'manual' : 'schedule',
       projectId: runEntry.projectId || null,
       promptUsed: isStr(runEntry.promptUsed) ? clampRunPrompt(runEntry.promptUsed) : null,
+      ...(isStr(runEntry.renderPrompt) ? { renderPrompt: clampRunPrompt(runEntry.renderPrompt) } : {}),
       reason: isStr(runEntry.reason) ? runEntry.reason : null,
       error: isStr(runEntry.error) ? runEntry.error : null,
       ...(runEntry.status === 'skipped' ? { skippedCount: 1 } : {}),

@@ -29,8 +29,8 @@
  * stays ability-agnostic and never imports back).
  */
 
-import { renderFeedbackDigest, composeDirectiveGoal } from './directive.js';
-import { renderMusicTasteRecipePrompt } from './musicTasteRecipe.js';
+import { renderFeedbackDigest, composeDirectiveGoal, clamp, MAX_RUN_PROMPT_LEN } from './directive.js';
+import { renderMusicTasteEnginePrompt, renderMusicTasteRecipePrompt } from './musicTasteRecipe.js';
 import {
   ABILITY_GENERATION_SPEC, GENERATION_KEY_DEFS, CREATIVE_COMMISSION_ABILITIES,
   COMMISSION_RENDER_BACKEND_AUTO,
@@ -87,6 +87,26 @@ function sanitizeGenerationFor(ability, raw) {
   return out;
 }
 
+// The catalog entries a commission builds from, as `name (summary)`.
+const seedList = (seeds) => seeds.map((s) => (s.summary ? `${s.name} (${s.summary})` : s.name)).join('; ');
+
+// The prompt a taste run sends to the music engine: what the user asked for, the
+// recipe and the ratings, with none of the planner's instructions. The brief is
+// what gives way to the length limit, never the recipe or the ratings.
+function composeMusicEnginePrompt(commission, seeds, recipeText, digest) {
+  const brief = commission?.brief || {};
+  const words = [
+    String(brief.intent || '').trim(),
+    brief.genre && `Genre: ${brief.genre}.`,
+    brief.category && `Category: ${brief.category}.`,
+    brief.styleSpec && `Style: ${brief.styleSpec}.`,
+    seeds.length && `Subjects: ${seedList(seeds)}.`,
+  ].filter(Boolean).join(' ');
+  const tail = [recipeText, digest].filter(Boolean).join('\n\n');
+  const head = clamp(words, Math.max(0, MAX_RUN_PROMPT_LEN - tail.length - 2));
+  return clamp([head, tail].filter(Boolean).join('\n\n'), MAX_RUN_PROMPT_LEN);
+}
+
 // Build the common brief lines (intent + genre/category/style) shared by every
 // adapter's directive, with a type-specific lead sentence prepended by the
 // caller. Returns { lines, digest, constraints } — the adapter assembles the goal
@@ -101,7 +121,7 @@ function briefContext(commission, leadSentence, { styleSource, seeds = [] } = {}
   if (styleSource?.text) lines.push(styleSource.text);
   if (brief.styleSpec) lines.push(`Style: ${brief.styleSpec}.`);
   if (seeds.length) {
-    lines.push(`Build from these catalog entries: ${seeds.map((s) => (s.summary ? `${s.name} (${s.summary})` : s.name)).join('; ')}.`);
+    lines.push(`Build from these catalog entries: ${seedList(seeds)}.`);
   }
   const digest = renderFeedbackDigest(commission?.feedback, commission?.feedbackWindow ?? 5);
   // Preserve the user's structured form choices alongside the prose brief.
@@ -266,7 +286,10 @@ const musicAdapter = {
     // the tail, so appending this would leave the authoritative taste prompt last
     // in line behind them if anything ever overran the goal budget.
     if (tastePrompt) lines.splice(1, 0, tastePrompt);
-    return { goal: composeDirectiveGoal(lines, digest), deliverables: [`One ~${secs}s music track matching the brief`], constraints };
+    const directive = { goal: composeDirectiveGoal(lines, digest), deliverables: [`One ~${secs}s music track matching the brief`], constraints };
+    if (!tastePrompt) return directive;
+    const renderPrompt = composeMusicEnginePrompt(commission, options.seeds || [], renderMusicTasteEnginePrompt(tasteRecipe), digest);
+    return { ...directive, renderPrompt };
   },
 };
 
