@@ -19,6 +19,7 @@ import { asArray } from '../arrayUtils.js';
 import { computeTopologicalNodeOrder, isLockedCanon } from './fableLoomProduction.js';
 import { resolveContinuitySources } from './fableLoomGraph.js';
 import {
+  liveCharacterId,
   resolveFableLoomProtagonistPresence,
   selectLiveVoice,
   validateAudioOccupancy,
@@ -323,9 +324,9 @@ function evaluatePredecessorWardrobeContinuity({ node, visualCanon, continuityBy
 }
 
 /** The character a live conversation speaks as: chosen, in the Universe, and with a voice for live use. */
-function evaluateLiveCharacter({ node, universe, localVoiceProfiles, interaction, push }) {
+function evaluateLiveCharacter({ node, loom, universe, localVoiceProfiles, push }) {
   const scene = `scene "${node.title || node.id}"`;
-  const charId = interaction.protagonistCharacterId;
+  const charId = liveCharacterId(node, loom);
   if (!charId) {
     push({
       category: 'voice',
@@ -378,9 +379,9 @@ function evaluateLiveCharacter({ node, universe, localVoiceProfiles, interaction
 
 /** Voice Lab approval for live interaction, and pronunciation anchors in prose. */
 function evaluateNodeVoiceContinuity({
-  node, universe, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
+  node, loom, universe, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
 }) {
-  if (interaction.enabled) evaluateLiveCharacter({ node, universe, localVoiceProfiles, interaction, push });
+  if (interaction.enabled) evaluateLiveCharacter({ node, loom, universe, localVoiceProfiles, push });
 
   const sceneText = `${node.prose || ''} ${node.title || ''}`.toLowerCase();
   for (const term of universeTerms) {
@@ -555,7 +556,7 @@ export function analyzeEpisodeContinuity({
     }
     evaluatePredecessorWardrobeContinuity({ node, visualCanon, continuityByNodeId, push });
     evaluateNodeVoiceContinuity({
-      node, universe, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
+      node, loom, universe, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
     });
     evaluateNodePlaybackContinuity({ node, loom, interaction, assets, push });
   }

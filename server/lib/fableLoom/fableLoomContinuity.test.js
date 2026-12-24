@@ -4,6 +4,7 @@ import {
   CONTINUITY_CODES,
   analyzeEpisodeContinuity,
 } from './fableLoomContinuity.js';
+import { inspectNodeProductionReadiness } from './fableLoomPlayback.js';
 import { buildEpisodeProductionPlan } from './fableLoomProduction.js';
 
 describe('fableLoomContinuity', () => {
@@ -305,6 +306,19 @@ describe('fableLoomContinuity', () => {
       expect(review.passed).toBe(false);
       expect(review.findings).toMatchObject([{ code, severity: 'error', nodeId: 'a', message: expect.stringContaining('"Gate"') }]);
       expect(AUTHOR_ONLY_CONTINUITY_CODES).toContain(code);
+    });
+
+    it('takes the protagonist of the story for a live scene without its own character, as hosted play does', () => {
+      const universe = { ...linked, characters: [{ ...graphUniverse.characters[0], voiceId: 'kokoro:example' }] };
+      const input = {
+        loom: { protagonistCharacterId: 'char-elena' }, universe,
+        episode: { id: 'ep-1', startNodeId: 'a', nodes: [{ id: 'a', title: 'Gate', prose: 'A gate.', transitions: [], ...live(null) }] },
+      };
+      expect(analyzeEpisodeContinuity(input).findings.filter(({ severity }) => severity === 'error')).toEqual([]);
+      const plan = buildEpisodeProductionPlan(input);
+      expect(plan.blockedAssetsCount).toBe(0);
+      expect(plan.plannedAssets.at(-1)).toMatchObject({ type: 'dialogue', characterId: 'char-elena' });
+      expect(inspectNodeProductionReadiness(input.episode.nodes[0], input).ready).toBe(true);
     });
 
     it('reports canonical protagonist resolution and identity-pack readiness', () => {

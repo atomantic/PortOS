@@ -9,7 +9,7 @@
 import { analyzeEpisodeShots } from './fableLoomShots.js';
 import { computeGraphLayers, computeIncomingScenes, resolveContinuitySources } from './fableLoomGraph.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
-import { isAssetSafeForLiveVoice, selectLiveVoice } from './fableLoomPlayback.js';
+import { isAssetSafeForLiveVoice, liveCharacterId, selectLiveVoice } from './fableLoomPlayback.js';
 import { productionAssetId, resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
 import { composeFableLoomPrompt } from './fableLoomPromptAdditions.js';
 import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../generationModes.js';
@@ -346,10 +346,10 @@ function evaluateNodeVisualAndConvergence({
 }
 
 function collectLiveInteractionBlockers({
-  node, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
+  loom, node, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
 }) {
   const blockers = [];
-  const interactionCharacterId = node.interactionWindow.protagonistCharacterId;
+  const interactionCharacterId = liveCharacterId(node, loom);
   const interactionCharacter = characterById.get(interactionCharacterId);
   if (!interactionCharacterId) {
     blockers.push('Live interaction is enabled without a protagonist character binding.');
@@ -461,8 +461,8 @@ function buildNodePlannedAssets({
   }
 
   // 3. Dialogue assets if character interaction is configured
-  if (node.interactionWindow?.enabled && node.interactionWindow?.protagonistCharacterId) {
-    const charId = node.interactionWindow.protagonistCharacterId;
+  const charId = node.interactionWindow?.enabled && liveCharacterId(node, loom);
+  if (charId) {
     // Protagonist and voice-binding blockers are already in nodeBlockers.
     const dialogueBlocked = nodeBlockers.length > 0;
     planned.push({
@@ -560,7 +560,7 @@ export function buildEpisodeProductionPlan({
 
     if (node.interactionWindow?.enabled) {
       nodeBlockers.push(...collectLiveInteractionBlockers({
-        node, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
+        loom, node, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
       }));
     }
 
