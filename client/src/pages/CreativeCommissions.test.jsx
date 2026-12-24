@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 
 const socketHandlers = vi.hoisted(() => ({}));
 vi.mock('../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn((event, handler) => { socketHandlers[event] = handler; }) }));
-import { MemoryRouter } from '../lib/router/index.js';
+import { MemoryRouter, useLocation } from '../lib/router/index.js';
 
 vi.mock('../services/apiCreativeCommission.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -29,10 +29,12 @@ vi.mock('../components/ui/Toast');
 import CreativeCommissions from './CreativeCommissions';
 import { createCommission, listCommissions, runCommissionNow } from '../services/apiCreativeCommission.js';
 
+let where;
+const Where = () => { where = useLocation(); return null; };
 const renderPage = async (path = '/creative-commission') => {
   const result = render(
     <MemoryRouter initialEntries={[path]}>
-      <CreativeCommissions />
+      <Where /><CreativeCommissions />
     </MemoryRouter>
   );
   await act(async () => {});
@@ -144,7 +146,7 @@ describe('New Commission preset flow', () => {
     listCommissions.mockResolvedValue([]);
   });
 
-  it('opens the chooser from New Commission and saves a daily sketch set paused', async () => {
+  it('opens the chooser from New Commission, saves a daily sketch set paused, and goes to it', async () => {
     createCommission.mockImplementation(async (payload) => ({ ...payload, id: 'new-sketches' }));
     await renderPage();
 
@@ -160,7 +162,7 @@ describe('New Commission preset flow', () => {
     expect(createCommission).not.toHaveBeenCalled();
     fireEvent.click(drawer.getByRole('button', { name: 'Create' }));
 
-    expect(await screen.findByRole('button', { name: /Morning sketches.*Paused/i })).toBeInTheDocument();
+    await waitFor(() => expect(where.pathname).toBe('/creative-commission/new-sketches'));
     expect(createCommission).toHaveBeenCalledWith(expect.objectContaining({
       name: 'Morning sketches',
       enabled: false,
