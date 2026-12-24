@@ -122,7 +122,7 @@ export default function WritersRoom() {
   }, [refreshWorks, mountedRef]);
   useEffect(() => () => clearTimeout(libraryTimer.current), []);
   useSocketEvent('writers-room:work-changed', (payload) => {
-    if (payload?.part !== 'take-skipped') scheduleLibraryRefresh();
+    if (payload?.part !== 'take-skipped' && payload?.part !== 'analysis') scheduleLibraryRefresh();
   }, { reconcile: scheduleLibraryRefresh });
 
   const refreshLibrary = useCallback(() => foldersResource.retry(), [foldersResource.retry]);

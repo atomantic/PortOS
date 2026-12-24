@@ -14,6 +14,7 @@ takes and per-draft slots of the script-driven Film suite. The separate
 | `filmVoiceLines.js` | Dialogue stem rendering. |
 | `filmChapterCut.js`, `filmOtioExport.js` | Editable timeline handoff and export. |
 | `filmBundle*.js`, `filmTakeUsage.js` | Film bundle portability and take references. |
+| `sceneImageUsage.js` | Storyboard scene pictures held in analysis files. |
 
 Tests live alongside their modules. See the [Film implementation map](../../../docs/internal/film-implementation.md)
 for the draft and rendering contracts.
