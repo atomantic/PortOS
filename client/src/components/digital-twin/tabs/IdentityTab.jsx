@@ -77,6 +77,24 @@ function ReadFailedNote({ what }) {
   return <p className="text-sm text-port-error">Could not load {what}.</p>;
 }
 
+const hasMarkers = (...groups) => groups.some((markers) => Object.keys(markers || {}).length > 0);
+
+// Records are created on first read, usually before any genome, and only this rebuilds them.
+function GenomeUpdate({ used, busy, onUpdate }) {
+  return (
+    <div className="mt-3 space-y-2">
+      {!used && <p className="text-sm text-port-text-muted">Your genome is not used here yet.</p>}
+      <button
+        onClick={onUpdate}
+        disabled={busy}
+        className="port-btn port-btn-tint text-xs px-3 py-1.5 rounded disabled:opacity-50"
+      >
+        {busy ? 'Updating...' : 'Update from genome'}
+      </button>
+    </div>
+  );
+}
+
 export default function IdentityTab({ onRefresh }) {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
@@ -151,6 +169,7 @@ export default function IdentityTab({ onRefresh }) {
   const activeCount = sectionKeys.filter(k => sections[k]?.status === 'active').length;
   const percentage = Math.round((activeCount / sectionKeys.length) * 100);
   const readFailed = (what) => failedReads.includes(what);
+  const genomeActive = sections.genome?.status === 'active';
 
   return (
     <div className="space-y-6">
@@ -263,7 +282,7 @@ export default function IdentityTab({ onRefresh }) {
             )}
           </div>
 
-          {chronotype?.type ? (
+          {chronotype ? (
             <div className="space-y-3">
               <div className="flex items-center gap-2">
                 {chronotype.type.toLowerCase().includes('evening') || chronotype.type.toLowerCase().includes('owl')
@@ -314,23 +333,17 @@ export default function IdentityTab({ onRefresh }) {
                 </div>
               )}
             </div>
-          ) : readFailed('chronotype') ? (
-            <ReadFailedNote what="chronotype" />
           ) : (
-            <div className="space-y-2">
-              <p className="text-sm text-gray-500">
-                Derive your chronotype from genome sleep and caffeine markers.
-              </p>
-              <button
-                onClick={handleDeriveChronotype}
-                disabled={derivingChronotype || sections.genome?.status !== 'active'}
-                className="port-btn port-btn-tint text-xs px-3 py-1.5 rounded disabled:opacity-50"
-              >
-                {derivingChronotype ? 'Deriving...' : 'Derive Chronotype'}
-              </button>
-            </div>
+            <ReadFailedNote what="chronotype" />
           )}
-          {!readFailed('chronotype') && (
+          {genomeActive && chronotype && (
+            <GenomeUpdate
+              used={hasMarkers(chronotype.geneticMarkers, chronotype.caffeineMarkers)}
+              busy={derivingChronotype}
+              onUpdate={handleDeriveChronotype}
+            />
+          )}
+          {chronotype && (
             <div className="mt-3">
               <ChronotypeScheduleEditor
                 chronotype={chronotype}
@@ -358,7 +371,7 @@ export default function IdentityTab({ onRefresh }) {
             )}
           </div>
 
-          {longevity?.derivedAt ? (
+          {longevity ? (
             <div className="space-y-3">
               <div className="grid grid-cols-3 gap-2">
                 <div className="bg-port-bg rounded-lg p-2 text-center">
@@ -392,21 +405,15 @@ export default function IdentityTab({ onRefresh }) {
                 </span>
               </div>
             </div>
-          ) : readFailed('longevity') ? (
-            <ReadFailedNote what="longevity" />
           ) : (
-            <div className="space-y-2">
-              <p className="text-sm text-gray-500">
-                Derive life expectancy from genome longevity and cardiovascular markers.
-              </p>
-              <button
-                onClick={handleDeriveLongevity}
-                disabled={derivingLongevity || sections.genome?.status !== 'active'}
-                className="port-btn port-btn-tint text-xs px-3 py-1.5 rounded disabled:opacity-50"
-              >
-                {derivingLongevity ? 'Deriving...' : 'Derive Longevity'}
-              </button>
-            </div>
+            <ReadFailedNote what="longevity" />
+          )}
+          {genomeActive && longevity && (
+            <GenomeUpdate
+              used={hasMarkers(longevity.longevityMarkers, longevity.cardiovascularMarkers)}
+              busy={derivingLongevity}
+              onUpdate={handleDeriveLongevity}
+            />
           )}
 
           <button

@@ -24,10 +24,19 @@ import {
   getGoals,
   getCrossInsights,
   updateChronotypeSchedule,
+  deriveChronotype,
+  deriveLongevity,
 } from '../../../services/apiGoals.js';
 import toast from '../../ui/Toast';
 import { getTasteProfile } from '../../../services/apiDigitalTwin.js';
 import IdentityTab from './IdentityTab';
+
+// What the server returns with nothing set up: the first read creates both records.
+const EMPTY_CHRONOTYPE = {
+  type: 'intermediate', confidence: 0, geneticMarkers: {}, caffeineMarkers: {},
+  behavioralData: {}, recommendations: {}, derivedAt: '2026-01-01T00:00:00.000Z',
+};
+const EMPTY_LONGEVITY = { longevityMarkers: {}, cardiovascularMarkers: {}, derivedAt: '2026-01-01T00:00:00.000Z' };
 
 const renderTab = () => render(<MemoryRouter><IdentityTab /></MemoryRouter>);
 
@@ -35,8 +44,8 @@ describe('IdentityTab load failures', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getIdentityStatus.mockResolvedValue({ sections: { genome: { status: 'active' }, goals: { status: 'active' } } });
-    getChronotype.mockResolvedValue(null);
-    getLongevity.mockResolvedValue(null);
+    getChronotype.mockResolvedValue(EMPTY_CHRONOTYPE);
+    getLongevity.mockResolvedValue(EMPTY_LONGEVITY);
     getTasteProfile.mockResolvedValue(null);
     getGoals.mockResolvedValue({ goals: [] });
     getCrossInsights.mockResolvedValue(null);
@@ -61,9 +70,47 @@ describe('IdentityTab load failures', () => {
 
   it('keeps the setup copy when every read succeeds with nothing set up', async () => {
     renderTab();
-    expect(await screen.findByText(/Derive your chronotype/)).toBeInTheDocument();
-    expect(screen.getByText(/Complete the taste questionnaire/)).toBeInTheDocument();
+    expect(await screen.findByText(/Complete the taste questionnaire/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('IdentityTab update from genome', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getIdentityStatus.mockResolvedValue({ sections: { genome: { status: 'active' } } });
+    getChronotype.mockResolvedValue(EMPTY_CHRONOTYPE);
+    getLongevity.mockResolvedValue(EMPTY_LONGEVITY);
+    getTasteProfile.mockResolvedValue(null);
+    getGoals.mockResolvedValue({ goals: [] });
+    getCrossInsights.mockResolvedValue(null);
+    deriveChronotype.mockResolvedValue({});
+    deriveLongevity.mockResolvedValue({});
+  });
+
+  it('offers it on both cards over existing records, and shows the markers it brings in', async () => {
+    renderTab();
+    const [chronoButton, longevityButton] = await screen.findAllByRole('button', { name: 'Update from genome' });
+    expect(screen.getAllByText('Your genome is not used here yet.')).toHaveLength(2);
+
+    getChronotype.mockResolvedValue({
+      ...EMPTY_CHRONOTYPE, geneticMarkers: { clock: { signal: 1, status: 'concern' } },
+    });
+    fireEvent.click(chronoButton);
+
+    expect(await screen.findByText('clock: concern')).toBeInTheDocument();
+    expect(deriveChronotype).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText('Your genome is not used here yet.')).toHaveLength(1);
+    fireEvent.click(longevityButton);
+    await waitFor(() => expect(deriveLongevity).toHaveBeenCalledTimes(1));
+  });
+
+  it('is not offered without a genome', async () => {
+    getIdentityStatus.mockResolvedValue({ sections: { genome: { status: 'unavailable' } } });
+    renderTab();
+    expect(await screen.findByText(/Complete the taste questionnaire/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update from genome' })).toBeNull();
+    expect(screen.queryByText('Your genome is not used here yet.')).toBeNull();
   });
 });
 
@@ -77,8 +124,8 @@ describe('IdentityTab aesthetic taste sections', () => {
   it('shows each section by name with its state and count', async () => {
     vi.clearAllMocks();
     getIdentityStatus.mockResolvedValue({ sections: {} });
-    getChronotype.mockResolvedValue(null);
-    getLongevity.mockResolvedValue(null);
+    getChronotype.mockResolvedValue(EMPTY_CHRONOTYPE);
+    getLongevity.mockResolvedValue(EMPTY_LONGEVITY);
     getGoals.mockResolvedValue({ goals: [] });
     getCrossInsights.mockResolvedValue(null);
     getTasteProfile.mockResolvedValue({
@@ -109,7 +156,7 @@ describe('IdentityTab chronotype sleep schedule', () => {
     vi.clearAllMocks();
     getIdentityStatus.mockResolvedValue({ sections: {} });
     getChronotype.mockResolvedValue(CHRONOTYPE);
-    getLongevity.mockResolvedValue(null);
+    getLongevity.mockResolvedValue(EMPTY_LONGEVITY);
     getTasteProfile.mockResolvedValue(null);
     getGoals.mockResolvedValue({ goals: [] });
     getCrossInsights.mockResolvedValue(null);
@@ -168,7 +215,7 @@ describe('IdentityTab chronotype sleep schedule clear', () => {
       type: 'Intermediate', confidence: 0.3, geneticMarkers: {}, caffeineMarkers: {},
       behavioralData: { preferredWakeTime: '07:00', preferredSleepTime: '23:00' }, recommendations: {},
     });
-    getLongevity.mockResolvedValue(null);
+    getLongevity.mockResolvedValue(EMPTY_LONGEVITY);
     getTasteProfile.mockResolvedValue(null);
     getGoals.mockResolvedValue({ goals: [] });
     getCrossInsights.mockResolvedValue(null);
