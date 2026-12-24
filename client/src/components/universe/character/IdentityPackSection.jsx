@@ -1,4 +1,5 @@
-import { IDENTITY_ASSET_ROLES, IDENTITY_PACK_REQUIRED_ROLES } from '../../../../../server/lib/story/storyBibleRoles.js';
+import { characterIdentityPackReadiness } from '../../../../../server/lib/story/storyBibleIdentityPack.js';
+import { IDENTITY_ASSET_ROLES } from '../../../../../server/lib/story/storyBibleRoles.js';
 import { Plus, Trash2, Images } from '../../icons';
 import { BIBLE_LIMITS as L } from '../../../lib/bibleLimits';
 import { REL_SELECT_CLASS } from './editorClasses';
@@ -7,12 +8,7 @@ import BoxedSection from './BoxedSection';
 export default function IdentityPackSection({ entry, onPatch, disabled }) {
   const pack = entry.identityPack || {};
   const assets = Array.isArray(pack.assets) ? pack.assets : [];
-  const approved = assets.filter((asset) => asset?.approved === true);
-  const counts = new Map();
-  for (const asset of approved) counts.set(asset.role, (counts.get(asset.role) || 0) + 1);
-  const missing = IDENTITY_PACK_REQUIRED_ROLES.filter((role) => !counts.get(role));
-  const ambiguous = IDENTITY_PACK_REQUIRED_ROLES.filter((role) => (counts.get(role) || 0) > 1);
-  const status = ambiguous.length ? 'ambiguous' : missing.length ? 'missing' : 'ready';
+  const { status, missing, ambiguous } = characterIdentityPackReadiness(entry);
   const commit = (patch) => onPatch?.({ identityPack: { ...pack, ...patch } });
   const add = () => {
     const imageRef = entry.imageRefs?.[0];

@@ -130,7 +130,7 @@ const renderHelperEditor = () => {
   );
 };
 
-const renderCanonicalEditor = (presence = 'onscreen') => {
+const renderCanonicalEditor = (presence = 'onscreen', character = {}) => {
   const nodes = makeNodes([]);
   nodes[0].protagonistPresence = presence;
   nodes[0].visualCanon = {
@@ -156,7 +156,7 @@ const renderCanonicalEditor = (presence = 'onscreen') => {
         node={nodes[0]}
         universe={{
           id: 'universe-1',
-          characters: [{ id: 'char-1', name: 'Aria', wardrobes: [{ id: 'coat', name: 'Travel coat' }] }],
+          characters: [{ id: 'char-1', name: 'Aria', wardrobes: [{ id: 'coat', name: 'Travel coat' }], ...character }],
           places: [],
           objects: [],
         }}
@@ -283,6 +283,18 @@ describe('LoomNodeEditor scene media', () => {
     expect(screen.getByRole('link', { name: 'Open Universe character sheets' })).toHaveAttribute(
       'href', '/universes/universe-1?tab=cast',
     );
+  });
+
+  it('does not call a pack ready in the canon or live section while a role has two approved images', async () => {
+    const user = userEvent.setup();
+    updateLoomNode.mockResolvedValue({ id: 'loom-1' });
+    const assets = ['neutral', 'neutral', 'profile', 'full-body']
+      .map((role, index) => ({ role, imageRef: `image-${index}.png`, approved: true }));
+    renderCanonicalEditor('onscreen', { identityPack: { assets } });
+    await user.click(screen.getByLabelText('Live conversation window (off-screen voice)'));
+
+    expect(screen.getAllByText('More than one approved image for neutral. Keep one.')).toHaveLength(2);
+    expect(screen.queryByText('Identity pack ready')).not.toBeInTheDocument();
   });
 
   it('persists structured canon bindings and explicit storyboard approval', async () => {

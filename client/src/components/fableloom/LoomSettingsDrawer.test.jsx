@@ -254,6 +254,23 @@ describe('LoomSettingsDrawer character continuity', () => {
   });
 });
 
+describe('LoomSettingsDrawer identity pack', () => {
+  const asset = (role, imageRef) => ({ role, imageRef, approved: true });
+  const complete = ['neutral', 'profile', 'full-body'].map((role) => asset(role, `${role}.png`));
+
+  it.each([
+    ['a complete pack', complete, 'Identity pack ready'],
+    ['two approved neutral images', [...complete, asset('neutral', 'old.png')], 'More than one approved image for neutral. Keep one.'],
+    ['two neutral images and no profile', [asset('neutral', 'old.png'), complete[0], complete[2]],
+      'Identity pack missing profile. More than one approved image for neutral. Keep one.'],
+  ])('names what the renderer would say about %s', async (_label, assets, text) => {
+    await renderDrawer({ ...makeLoom([]), universeId: 'universe-1', protagonistCharacterId: 'char-1' }, {
+      universe: { id: 'universe-1', characters: [{ id: 'char-1', name: 'Aria', identityPack: { assets } }] },
+    });
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+});
+
 describe('LoomSettingsDrawer model catalogs', () => {
   it('shows a load error with Retry when the video model read fails, instead of an empty model picker', async () => {
     listVideoModels.mockRejectedValueOnce(new Error('Models unavailable'));
