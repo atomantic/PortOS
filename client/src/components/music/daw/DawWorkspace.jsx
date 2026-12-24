@@ -792,7 +792,8 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             </span>
             {daw.save.status === 'error' && <button type="button" className="port-studio-btn" onClick={daw.retrySave}>Retry save</button>}
           </div>
-          <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={session.lanes.length >= 32} onClick={() => setAdding(true)}>
+          {/* Not `disabled`: the dialog that adds the last lane gives the keyboard back to this button. */}
+          <button type="button" className="port-studio-btn port-studio-btn-primary" aria-disabled={laneFull} onClick={laneFull ? undefined : () => setAdding(true)}>
             <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add lane
           </button>
           <button type="button" className="port-studio-btn" disabled={!session.lanes.length} onClick={() => setBouncing(true)}>
