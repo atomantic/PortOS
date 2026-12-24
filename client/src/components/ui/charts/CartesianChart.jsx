@@ -67,7 +67,12 @@ export default function CartesianChart({ title, desc, data = [], layout, margin,
   const span = vertical ? bottom - top : right - left;
   const band = span / Math.max(1, data.length);
   const category = i => (vertical ? top : left) + (bars.length || data.length <= 1 ? band * (i + 0.5) : span * i / (data.length - 1));
-  const stride = Number.isInteger(categoryAxis.interval) ? categoryAxis.interval + 1 : Math.max(1, Math.ceil((vertical ? 12 : 45 + (categoryAxis.minTickGap ?? 4)) / band));
+  // A tick needs room for the longest label, so a requested interval widens when the chart is too narrow for it.
+  // The first and last label stand beside their tick, not centered on it, and reach half a label further.
+  const longest = Math.max(0, ...data.map(row => String(categoryAxis.tickFormatter?.(chartValue(row, categoryAxis.dataKey)) ?? chartValue(row, categoryAxis.dataKey) ?? '').length));
+  const labelWidth = categoryAxis.tickAngle ? 12 : longest * (categoryAxis.tick?.fontSize ?? 11) * 0.62;
+  const room = vertical ? 12 : labelWidth * (categoryAxis.tickAngle ? 1 : 1.5) + (categoryAxis.minTickGap ?? 4);
+  const stride = Math.max(Number.isInteger(categoryAxis.interval) ? categoryAxis.interval + 1 : 1, Math.ceil(room / band));
   const last = data.length - 1;
   const categoryTicks = data.flatMap((row, i) => {
     const preserveEnds = categoryAxis.interval === 'preserveStartEnd';
