@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import CodePanel from './CodePanel';
 import {
   writeMusicCode, previewMusicCode, getSuperColliderStatus, renderSuperCollider,
@@ -982,11 +983,14 @@ describe('strudelFrame controller', () => {
     expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMO_SONG);
     expect(screen.getByTitle(/PortOS Synth .* compiler/)).toBeInTheDocument();
     expect(screen.getByText(/built-in sounds/)).toBeInTheDocument();
-    // Each shipped demo has its own button; the loaded one is off.
-    expect(screen.getByRole('button', { name: 'Demo: Neon Arcade' })).toBeDisabled();
+    // Each shipped demo has its own button; the loaded one is off, and a press does nothing.
+    const loaded = screen.getByRole('button', { name: 'Demo: Neon Arcade' });
+    expect(loaded).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(loaded);
+    expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMO_SONG);
     fireEvent.click(screen.getByRole('button', { name: 'Demo: Black Glass' }));
     expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMOS[1].song);
-    expect(screen.getByRole('button', { name: 'Demo: Neon Arcade' })).toBeEnabled();
+    expect(loaded).not.toHaveAttribute('aria-disabled');
     await act(async () => { toast.dismiss(); });
     expect(screen.queryByRole('button', { name: /Set up/ })).toBeNull();
   });
@@ -998,8 +1002,21 @@ describe('strudelFrame controller', () => {
     expect(screen.getByRole('button', { name: 'PortOS Synth' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMO_SONG);
     expect(onDemoLoaded).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Demo: Neon Arcade' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Demo: Neon Arcade' })).toHaveAttribute('aria-disabled', 'true');
     expect(writeMusicCode).not.toHaveBeenCalled();
+  });
+
+  it('keeps the keyboard on the demo button that was pressed, which turns off', async () => {
+    const user = userEvent.setup();
+    renderPanel({ initialLanguage: 'synth', loadDemo: true });
+    await act(async () => {});
+    const pressed = screen.getByRole('button', { name: 'Demo: Black Glass' });
+    act(() => pressed.focus());
+    await user.keyboard('{Enter}');
+    expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMOS[1].song);
+    expect(pressed).toHaveAttribute('aria-disabled', 'true');
+    expect(document.activeElement).toBe(pressed);
+    await act(async () => { toast.dismiss(); });
   });
 
   it('a demo link over a Strudel draft offers Undo that restores the Strudel code and language', async () => {
