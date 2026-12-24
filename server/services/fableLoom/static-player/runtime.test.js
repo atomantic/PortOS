@@ -306,21 +306,21 @@ describe('static reference player runtime', () => {
     expect(session.snapshot().media.url).not.toBe(first);
   });
 
-  it('makes every hold reachable when shuffle has seventeen assets', () => {
+  it('plays every hold in order, also for a story saved with the removed shuffle setting', () => {
     const manifest = story();
     const gate = gateOf(manifest);
     gate.interactionWindow = { enabled: true, holdLoopRotation: 'shuffle' };
-    gate.playbackAssets.holds = Array.from({ length: 17 }, (_, index) => ({
+    gate.playbackAssets.holds = Array.from({ length: 3 }, (_, index) => ({
       ...clip(), file: `media/${index.toString(16).padStart(64, '0')}.mp4`,
     }));
     const session = atGate(manifest);
-    const visited = new Set();
-    for (let index = 0; index < 17; index++) {
+    const played = Array.from({ length: 4 }, () => {
       const { media } = session.snapshot();
-      visited.add(media.url);
       session.onMediaEnded(media.generation);
-    }
-    expect(visited.size).toBe(17);
+      return media.url;
+    });
+    const inOrder = gate.playbackAssets.holds.map(({ file }) => `../${file}`);
+    expect(played).toEqual([...inOrder, inOrder[0]]);
   });
 
   it('rejects an unsupported package and an unsafe media path', () => {
