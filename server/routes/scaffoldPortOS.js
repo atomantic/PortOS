@@ -23,6 +23,9 @@ export async function scaffoldPortOS({ repoPath, name, dirName, uiPort, apiPort,
     private: true,
     description: `${name} - built with PortOS Stack`,
     type: 'module',
+    engines: {
+      node: '>=20.11.0'
+    },
     scripts: {
       'dev': 'node scripts/dev.js',
       'dev:server': 'cd server && npm run dev',
@@ -258,6 +261,9 @@ export default function AIProvidersPage() {
     version: '0.1.0',
     private: true,
     type: 'module',
+    engines: {
+      node: '>=20.11.0'
+    },
     scripts: {
       'dev': 'node --watch index.js',
       'start': 'node index.js',
@@ -629,6 +635,8 @@ Provider data is stored in \`./data/providers.json\`.
 Built with PortOS Stack.
 
 ## Quick Start
+
+Requires Node.js 20.11+.
 
 \`\`\`bash
 npm run install:all

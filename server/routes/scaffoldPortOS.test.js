@@ -34,6 +34,13 @@ describe('scaffoldPortOS generated app', () => {
     const seeded = JSON.parse(await readFile(join(dataDir, 'providers.json'), 'utf8'));
     expect(seeded.activeProvider).toBe('claude-code');
     expect(seeded.providers['claude-code'].enabled).toBe(true);
+
+    const rootPkg = JSON.parse(await readFile(join(appDir, 'package.json'), 'utf8'));
+    const serverPkg = JSON.parse(await readFile(join(appDir, 'server', 'package.json'), 'utf8'));
+    expect(rootPkg.engines?.node).toBe('>=20.11.0');
+    expect(serverPkg.engines?.node).toBe('>=20.11.0');
+    const readme = await readFile(join(appDir, 'README.md'), 'utf8');
+    expect(readme).toContain('Node.js 20.11+');
   });
 
   it('lets the generated CI pass before the app has any tests', async () => {
