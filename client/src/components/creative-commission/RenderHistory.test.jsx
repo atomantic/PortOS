@@ -125,6 +125,15 @@ describe('RenderHistory render state', () => {
     expect(screen.getAllByRole('button', { name: 'Like this result' })).toHaveLength(3);
   });
 
+  it('still shows what a run made after its project is deleted', () => {
+    const picture = { id: 's-1', run_id: 'run-removed', kind: 'image', status: 'ready', title: 'Salt on glass', media_key: 'image:i-1.png', rating: null, note: null };
+    mount({ sketchesByRun: new Map([['run-removed', [picture]]]) });
+    expect(screen.queryByText(/no longer available/)).toBeNull();
+    expect(screen.getByText('Project deleted')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Salt on glass' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Like Salt on glass' })).toBeInTheDocument();
+  });
+
   it.each([
     ['auto', 10, 42.4, 'Length: 42 seconds, chosen by the Creative Director'],
     ['manual', 10, 10.04, 'Length: 10 seconds'],
