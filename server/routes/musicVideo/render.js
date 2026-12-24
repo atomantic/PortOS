@@ -18,7 +18,7 @@ import { validateRequest } from '../../lib/validateRequest.js';
 import { appendTakesAcrossScenes, getProject } from '../../services/musicVideo/projects/projects.js';
 import { requireProject } from '../../services/musicVideo/requireProject.js';
 import { buildHandoffManifest, buildHandoffBundle, matchSceneByFileTag } from '../../services/musicVideo/handoff.js';
-import { listInFlightSceneJobs, listFailedSceneJobs } from '../../services/musicVideo/sceneJobs.js';
+import { currentFailedSceneJobs, listInFlightSceneJobs } from '../../services/musicVideo/sceneJobs.js';
 import { collectableClip } from '../../services/musicVideo/collectableClips.js';
 import { cancelQueuedSceneJobs, retryFailedSceneJobs } from '../../services/musicVideo/sceneJobBatch.js';
 import { renderMusicVideo, attachRenderSseClient, cancelRender, getActiveRenderJobId } from '../../services/musicVideo/render/render.js';
@@ -62,8 +62,8 @@ router.post('/:id/render-cleanup', asyncHandler(async (req, res) => {
 router.get('/:id/scene-jobs', asyncHandler(async (req, res) => {
   const { include } = validateRequest(musicVideoSceneJobsQuerySchema, req.query);
   const project = include === 'failed' ? await getProject(req.params.id) : null;
-  const isCollectable = (job) => Boolean(project) && collectableClip(project, job.params.musicVideo.sceneId)?.id === job.id;
-  res.json({ jobs: listInFlightSceneJobs(req.params.id), ...(include === 'failed' ? { failed: listFailedSceneJobs(req.params.id, isCollectable) } : {}) });
+  const isCollectable = (job) => collectableClip(project, job.params.musicVideo.sceneId)?.id === job.id;
+  res.json({ jobs: listInFlightSceneJobs(req.params.id), ...(include === 'failed' ? { failed: project ? currentFailedSceneJobs(project, isCollectable) : [] } : {}) });
 }));
 
 // Cancel only this project's queued renders (running ones finish); the Render Queue's bulk cancel is per kind across projects.
