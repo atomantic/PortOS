@@ -152,6 +152,16 @@ describe('Media Gen Runway Creative', () => {
     expect(window.location.search).toBe('');
     expect(api.mock.calls[0][0]).toBe(`${root}/callback`);
   });
+
+  it('preserves backend=runway when stripping OAuth params while embedded in Video Gen', async () => {
+    window.history.replaceState(null, '', '/media/video?backend=runway&code=synthetic&state=nonce');
+    api.mockResolvedValue({ connected: true });
+    render(<MemoryRouter><RunwayCreative embedded /></MemoryRouter>);
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    expect(window.location.pathname).toBe('/media/video');
+    expect(window.location.search).toBe('?backend=runway');
+    expect(api.mock.calls[0][0]).toBe(`${root}/callback`);
+  });
 });
 
 describe('Runway Creative video frames and shot settings', () => {

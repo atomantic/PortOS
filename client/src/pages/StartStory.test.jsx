@@ -71,13 +71,14 @@ describe('StartStory onramp', () => {
     expect(navigateMock).toHaveBeenCalledWith('/importer?universeId=u2');
   });
 
-  it('does not forward a universe to prose mode (no universe link yet)', async () => {
+  it('forwards the chosen universe to prose mode in Writers Room', async () => {
     render(<StartStory />);
     const select = await openExistingUniversePicker();
     fireEvent.change(select, { target: { value: 'u1' } });
 
+    expect(screen.queryByText(/does not attach a universe yet/i)).toBeNull();
     fireEvent.click(screen.getByText('From writing prose'));
-    expect(navigateMock).toHaveBeenCalledWith('/writers-room');
+    expect(navigateMock).toHaveBeenCalledWith('/writers-room?universeId=u1');
   });
 
   it('blocks the cards until a universe is picked when using an existing one', async () => {

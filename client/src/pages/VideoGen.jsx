@@ -39,8 +39,10 @@ import { continuityFields, continuityShotOf } from '../lib/continuityHandoff.js'
  * the queue for the work it receives.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from '../lib/router/index.js';
+import PageLoader from '../components/PageLoader';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import MediaOptionsDisclosure from '../components/media/MediaOptionsDisclosure';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import RuntimeInstallModal from '../components/install/RuntimeInstallModal';
@@ -84,6 +86,7 @@ import { defaultResolutionForModel } from '../lib/videoGenResolutions';
 
 // Stable fetcher for useListResource — the hook re-runs on identity change.
 const loadLoraLibrary = () => listLorasFull({ silent: true });
+const RunwayCreative = lazyWithReload(() => import('./RunwayCreative'));
 
 export default function VideoGen() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -304,6 +307,8 @@ export default function VideoGen() {
   };
 
   const runwayPerformance = runway.runwayPerformance;
+  const runwaySelected = lane.backend === 'runway';
+  const runwayCreativeOnly = runwaySelected && !laneEnabled.runway;
   const defaultRes = defaultResolutionForModel(currentModel);
   const hostedDisclosure = buildHostedVideoDisclosure({
     lane,
@@ -353,8 +358,10 @@ export default function VideoGen() {
         onOpenSettings={openSettings}
       />
 
-      <VideoGenBackendSwitch loading={lanesLoading} laneEnabled={laneEnabled} backend={lane.backend} onBackendChange={lane.handleBackendChange} />
+      <VideoGenBackendSwitch loading={lanesLoading} laneEnabled={laneEnabled} backend={lane.backend} onBackendChange={lane.handleBackendChange} showRunway />
 
+      {!runwayCreativeOnly && (
+        <>
       <VideoGenModeSwitch mode={mode} isRunway={lane.isRunway} rendersOffMachine={rendersOffMachine} ltx2Available={modelContext?.ltx2Available} onSelectMode={selectMode} />
 
       <form onSubmit={handleGenerate} className="@container/video-form min-w-0">
@@ -445,6 +452,14 @@ export default function VideoGen() {
         </div>
 
       </form>
+        </>
+      )}
+
+      {runwaySelected && (
+        <Suspense fallback={<PageLoader />}>
+          <RunwayCreative embedded />
+        </Suspense>
+      )}
 
       <RenderStatusCard
         generating={run.generating}

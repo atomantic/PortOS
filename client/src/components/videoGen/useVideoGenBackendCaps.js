@@ -73,8 +73,8 @@ function useHostedClips() {
  * Each lane stays gated on its own flag, so a persisted backend that is no
  * longer configured resolves to the local lane (`hostedLane === null`).
  */
-export function useVideoGenBackendCaps({ enabled, mode }) {
-  const [backend, setBackend] = useState('local');
+export function useVideoGenBackendCaps({ enabled, mode, initialBackend = 'local' }) {
+  const [backend, setBackend] = useState(initialBackend);
   const [grokDuration, setGrokDuration] = useState(GROK_VIDEO_DEFAULT_DURATION);
   const { clips, setters, restoreClip } = useHostedClips();
   const [runwayInputs, setRunwayInputs] = useState({});

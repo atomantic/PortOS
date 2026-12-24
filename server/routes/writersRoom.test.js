@@ -59,6 +59,7 @@ vi.mock('../services/mediaCollections.js', () => ({
 
 vi.mock('../services/writersRoom/promoteToPipeline.js', () => ({
   ERR_NO_DRAFT_BODY: 'WR_PROMOTE_NO_DRAFT_BODY',
+  ERR_ATTACHED_UNIVERSE_MISSING: 'WR_PROMOTE_UNIVERSE_MISSING',
   promoteWorkToPipeline: vi.fn(),
 }));
 
@@ -186,6 +187,12 @@ describe('writersRoom routes', () => {
       const r = await request(app).post('/api/writers-room/works').send({ title: 'Untitled' });
       expect(r.status).toBe(201);
       expect(svc.createWork).toHaveBeenCalledWith({ title: 'Untitled', kind: 'short-story' });
+    });
+
+    it('POST /works accepts and forwards an attached universeId', async () => {
+      const r = await request(app).post('/api/writers-room/works').send({ title: 'In Realm', universeId: 'uni-abc123' });
+      expect(r.status).toBe(201);
+      expect(svc.createWork).toHaveBeenCalledWith({ title: 'In Realm', kind: 'short-story', universeId: 'uni-abc123' });
     });
 
     it('GET /works/:id and the version switch answer the work as an editor opens it', async () => {
@@ -498,6 +505,22 @@ describe('writersRoom routes', () => {
         .send({});
       expect(r.status).toBe(400);
       expect(r.body.error || r.body.message).toMatch(/no prose/i);
+    });
+
+    it('POST /works/:id/promote-to-pipeline surfaces missing attached universe as 409', async () => {
+      const promoter = await import('../services/writersRoom/promoteToPipeline.js');
+      promoter.promoteWorkToPipeline.mockRejectedValue(
+        Object.assign(new Error('Cannot promote — the attached universe (u-missing) was not found.'), {
+          code: 'WR_PROMOTE_UNIVERSE_MISSING',
+          status: 409,
+        }),
+      );
+
+      const r = await request(app)
+        .post('/api/writers-room/works/wr-work-1/promote-to-pipeline')
+        .send({});
+      expect(r.status).toBe(409);
+      expect(r.body.error || r.body.message).toMatch(/attached universe/i);
     });
   });
 

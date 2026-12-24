@@ -92,16 +92,19 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.media.image', path: '/media/image', parentPath: '/media', label: 'Image', section: 'Create', tabGroup: 'media', tabId: 'image', navGroup: 'Generate', previousPaths: ['/image-gen'] },
   { id: 'nav.media.video', path: '/media/video', parentPath: '/media', label: 'Generate Video', tabLabel: 'Video', section: 'Create', tabGroup: 'media', tabId: 'video', navGroup: 'Generate', previousPaths: ['/video-gen', '/video/generate'] },
   { id: 'nav.media.avatar-studio', path: '/media/avatar-studio', parentPath: '/media', label: 'Avatar Studio', tabLabel: 'Avatar', section: 'Create', tabGroup: 'media', tabId: 'avatar-studio', navGroup: 'Generate' },
-  { id: 'nav.media.runway', path: '/media/runway', parentPath: '/media', label: 'Runway Creative', tabLabel: 'Runway', section: 'Create', tabGroup: 'media', tabId: 'runway', navGroup: 'Generate' },
+  // Retired as a standalone Media Gen tab; Runway now lives inside Video Gen's Runway backend lane.
+  { id: 'nav.media.runway', path: '/media/video?backend=runway', label: 'Runway Creative', section: 'Create', previousPaths: ['/media/runway'] },
   { id: 'nav.media.gif', path: '/media/gif', parentPath: '/media', label: 'Animated GIF', tabLabel: 'GIF', section: 'Create', tabGroup: 'media', tabId: 'gif', navGroup: 'Generate' },
-  { id: 'nav.media.prompt', path: '/media/prompt', parentPath: '/media', label: 'Prompt from Media', tabLabel: 'Prompt', section: 'Create', tabGroup: 'media', tabId: 'prompt', navGroup: 'Tools' },
+  // PromptFromMedia is embedded inline in Image Gen; keep the command and /media/prompt/:examinationId deep link without a primary tab.
+  { id: 'nav.media.prompt', path: '/media/prompt', label: 'Prompt from Media', section: 'Create' },
   { id: 'nav.media.pages', path: '/html-pages', label: 'HTML Pages', section: 'Create', navGroup: 'Production', previousPaths: ['/media/pages'], tabGroup: 'html-pages', tabId: 'create', tabLabel: 'Create' },
   { id: 'nav.media.pages.runs', path: '/html-pages/runs', label: 'HTML Pages Runs', section: 'Create', parentPath: '/html-pages', tabGroup: 'html-pages', tabId: 'runs', tabLabel: 'Runs' },
   { id: 'nav.media.pages.gallery', path: '/html-pages/gallery', label: 'HTML Pages Gallery', section: 'Create', parentPath: '/html-pages', tabGroup: 'html-pages', tabId: 'gallery', tabLabel: 'Gallery' },
   { id: 'nav.media.annotate', path: '/media/annotate', parentPath: '/media', label: 'Annotate', section: 'Create', tabGroup: 'media', tabId: 'annotate', navGroup: 'Tools', previousPaths: ['/annotate', '/annotate/:mediaKey'] },
   { id: 'nav.media.timeline', path: '/media/timeline', parentPath: '/media', label: 'Media Timeline', tabLabel: 'Timeline', section: 'Create', tabGroup: 'media', tabId: 'timeline', navGroup: 'Tools' },
-  { id: 'nav.media.gallery', path: '/media/gallery', parentPath: '/media', label: 'Media Gallery', section: 'Create', tabGroup: 'media', tabId: 'gallery', tabLabel: 'Gallery', navGroup: 'Library' },
-  { id: 'nav.media.history', path: '/media/history', parentPath: '/media', label: 'Media History', section: 'Create', tabGroup: 'media', tabId: 'history', tabLabel: 'History', navGroup: 'Library', previousPaths: ['/media-history'] },
+  // Consolidated with Media Library (/media/history) via its persisted Grid/Timeline toggle.
+  { id: 'nav.media.gallery', path: '/media/history?view=gallery', label: 'Media Gallery', section: 'Create', previousPaths: ['/media/gallery'] },
+  { id: 'nav.media.history', path: '/media/history', parentPath: '/media', label: 'Media History', section: 'Create', tabGroup: 'media', tabId: 'history', tabLabel: 'Library', navGroup: 'Library', previousPaths: ['/media-history'] },
   { id: 'nav.media.archive', path: '/media/archive', parentPath: '/media', label: 'Footage Archive', section: 'Create', tabGroup: 'media', tabId: 'archive', tabLabel: 'Archive', navGroup: 'Library' },
   { id: 'nav.media.collections', path: '/media/collections', parentPath: '/media', label: 'Collections', section: 'Create', tabGroup: 'media', tabId: 'collections', navGroup: 'Library' },
   // Hub row: `/code-animation` redirects to Run (CodeAnimation.jsx), so the sidebar nests Run, Gallery and Production under it.
@@ -109,13 +112,13 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.code-animation.run', path: '/code-animation/run', label: 'Code Animation Run', section: 'Create', parentPath: '/code-animation', tabGroup: 'code-animation', tabId: 'run', tabLabel: 'Run' },
   { id: 'nav.create.code-animation.gallery', path: '/code-animation/gallery', label: 'Code Animation Gallery', section: 'Create', parentPath: '/code-animation', tabGroup: 'code-animation', tabId: 'gallery', tabLabel: 'Gallery' },
   { id: 'nav.create.code-animation.production', path: '/code-animation/production', label: 'Code Animation Production', section: 'Create', parentPath: '/code-animation', tabGroup: 'code-animation', tabId: 'production', tabLabel: 'Production' },
-  { id: 'nav.create.creative-director', path: '/creative-director', label: 'Creative Director', section: 'Create', parentPath: '/media', previousPaths: ['/video', '/video/:id', '/video/:id/:tab', '/video/:id/:tab/:sceneId', '/media/creative-director', '/media/creative-director/:id', '/media/creative-director/:id/:tab', '/media/creative-director/:id/:tab/:sceneId'] },
-  { id: 'nav.create.creative-commission', path: '/creative-commission', label: 'Creative Commissions', section: 'Create', parentPath: '/media' },
+  { id: 'nav.create.creative-director', path: '/creative-director', label: 'Creative Director', section: 'Create', navGroup: 'Production', previousPaths: ['/video', '/video/:id', '/video/:id/:tab', '/video/:id/:tab/:sceneId', '/media/creative-director', '/media/creative-director/:id', '/media/creative-director/:id/:tab', '/media/creative-director/:id/:tab/:sceneId'] },
+  { id: 'nav.create.creative-commission', path: '/creative-commission', label: 'Creative Commissions', section: 'Create', navGroup: 'Production' },
   { id: 'nav.create.creative-commission.new', path: '/creative-commission/new', label: 'New Creative Commission', section: 'Create' },
   { id: 'nav.create.film', path: '/film', label: 'Film', section: 'Create', navGroup: 'Production' },
   { id: 'nav.create.fableloom', path: '/fableloom', label: 'FableLoom', section: 'Create', parentPath: '/writers-room' },
   { id: 'nav.create.game', path: '/game', label: 'Game', section: 'Create', navGroup: 'Production' },
-  { id: 'nav.create.music-video', path: '/music-video', label: 'Music Video', section: 'Create', navGroup: 'Production', parentPath: '/media', previousPaths: ['/media/music-video', '/media/music-video/:projectId', '/media/music-video/*'] },
+  { id: 'nav.create.music-video', path: '/music-video', label: 'Music Video', section: 'Create', navGroup: 'Production', previousPaths: ['/media/music-video', '/media/music-video/:projectId', '/media/music-video/*'] },
   { id: 'nav.create.music-video.new', path: '/music-video?new=project', label: 'New Music Video', section: 'Create' },
   { id: 'nav.create.music-video.setup', path: '/music-video/setup', label: 'Music Video Song', section: 'Create' },
   { id: 'nav.create.music-video.cast-sets', path: '/music-video/cast-sets', label: 'Music Video Look', section: 'Create' },
@@ -132,7 +135,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.explorer', path: '/explorer', label: 'Explorer', section: 'Create', navGroup: 'Production' },
   { id: 'nav.create.tabletop', path: '/tabletop', label: 'Board & Card Games', section: 'Create', navGroup: 'Production' },
   { id: 'nav.create.mood-boards', path: '/mood-boards', label: 'Mood Boards', section: 'Create', navGroup: 'Media' },
-  { id: 'nav.create.storyboards', path: '/storyboards', label: 'Storyboards', section: 'Create', parentPath: '/media' },
+  { id: 'nav.create.storyboards', path: '/storyboards', label: 'Storyboards', section: 'Create', navGroup: 'Production' },
   // Promoted out of the Media Gen tabs to a top-level Create page (#2930).
   // The id stays `nav.media.sprites` — it's opaque and stored in palette
   // history, so renaming it would orphan those entries.
@@ -175,6 +178,10 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.music-code-supercollider', path: '/music/daw/code/supercollider', label: 'SuperCollider Music Code', section: 'Create' },
   { id: 'nav.create.music-artists', path: '/music/artists', parentPath: '/music', label: 'Music Artists', section: 'Create', tabGroup: 'music', tabId: 'artists', tabLabel: 'Artists' },
   { id: 'nav.create.music-albums', path: '/music/albums', parentPath: '/music', label: 'Music Albums', section: 'Create', tabGroup: 'music', tabId: 'albums', tabLabel: 'Albums' },
+  // Moved from Brain to Create alongside Music; ids stay stable for palette history and pins.
+  // No 'songs'/'song' aliases — those already resolve to nav.create.rounds (first-declared wins).
+  { id: 'nav.brain.songbook', path: '/songbook', label: 'SongBook', section: 'Create', navGroup: 'Media', previousPaths: ['/brain/songbook'] },
+  { id: 'nav.brain.songbook.import', path: '/songbook/import', label: 'Import SongBook', section: 'Create', previousPaths: ['/brain/songbook/import'] },
   { id: 'nav.media.settings', path: '/media/image?settings=1', label: 'Media Gen Settings', section: 'Create' },
   { id: 'nav.writers-room', path: '/writers-room', label: 'Writers Room', section: 'Create', navGroup: 'Writing', previousPaths: ['/create/story'] },
   { id: 'nav.writers-room.guide', path: '/writers-room/guide', label: 'Writers Room Guide', section: 'Create' },
@@ -217,9 +224,6 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.brain.config', path: '/brain/config', label: 'Brain Config', tabLabel: 'Config', section: 'Brain', tabGroup: 'brain', tabId: 'config', navGroup: 'System' },
   { id: 'nav.brain.idealoom', path: '/brain/ideas?view=lists', label: 'IdeaLoom Lists', section: 'Brain' },
   { id: 'nav.rapid-reader', path: '/rapid-reader', label: 'Rapid Reader', section: 'Brain' },
-  // No 'songs'/'song' aliases — those already resolve to nav.create.rounds (first-declared wins).
-  { id: 'nav.brain.songbook', path: '/songbook', label: 'SongBook', section: 'Brain' },
-  { id: 'nav.brain.songbook.import', path: '/songbook/import', label: 'Import SongBook', section: 'Brain' },
 
   { id: 'nav.calendar.agenda', path: '/calendar/agenda', label: 'Agenda', section: 'Calendar', tabGroup: 'calendar', tabId: 'agenda' },
   { id: 'nav.calendar.day', path: '/calendar/day', label: 'Day', section: 'Calendar', tabGroup: 'calendar', tabId: 'day' },

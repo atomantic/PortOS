@@ -11,7 +11,7 @@
 
 import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link } from '../lib/router/index.js';
-import { Combine, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw, Columns } from '../components/icons';
+import { Combine, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw, Columns, History as HistoryIcon } from '../components/icons';
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import MediaCompareDialog from '../components/media/MediaCompareDialog';
 import { comparablePair } from '../lib/mediaSettingsDiff';
@@ -76,10 +76,9 @@ const FILTERS = [
 ];
 
 
-export default function MediaHistory({ galleryRoute = false }) {
-  const isGalleryRoute = galleryRoute;
-  const pageLabel = isGalleryRoute ? 'media gallery' : 'media history';
+export default function MediaHistory() {
   const [searchParams, updateParams] = useUrlParams();
+  const viewParam = searchParams.get('view');
   const kind = searchParams.get('kind');
   const filter = FILTERS.some(f => f.id === kind) ? kind : 'all';
   // Keep the location current even when navigation beats the existing 250ms
@@ -97,9 +96,18 @@ export default function MediaHistory({ galleryRoute = false }) {
   const setQuery = value => setFilters({ q: value });
   const [stitchMode, setStitchMode] = useState(false);
   const [showHosting, setShowHosting] = useState(false);
-  // The /media/gallery route opens in gallery view; /media/history restores the
-  // stored preference. App.jsx passes `galleryRoute` and keys the two routes apart so each remounts.
-  const [galleryView, setGalleryView] = useState(() => isGalleryRoute || safeReadStorage(HISTORY_GALLERY_KEY) === '1');
+  // `?view=gallery` (including redirects from /media/gallery) opens Grid mode;
+  // `?view=timeline` opens Timeline mode; otherwise restore the stored preference.
+  const [galleryView, setGalleryView] = useState(() => (
+    viewParam === 'gallery' ? true
+      : viewParam === 'timeline' ? false
+        : safeReadStorage(HISTORY_GALLERY_KEY) === '1'
+  ));
+  useEffect(() => {
+    if (viewParam === 'gallery') setGalleryView(true);
+    else if (viewParam === 'timeline') setGalleryView(false);
+  }, [viewParam]);
+  const pageLabel = galleryView ? 'media gallery' : 'media history';
   const [densityId, setDensityId] = useState(readInitialDensity);
   const density = DENSITIES.find((d) => d.id === densityId) || DENSITIES[1];
   const handleDensityChange = useCallback((id) => {
@@ -116,8 +124,8 @@ export default function MediaHistory({ galleryRoute = false }) {
     const rows = await loadCollections().catch(() => null);
     if (Array.isArray(rows)) setCollections(rows);
   }, [setCollections]));
-  // History-only tools are hidden in the full-bleed Gallery-route view.
-  const showTools = !(isGalleryRoute && galleryView);
+  // History-only tools are shown in Timeline mode and hidden in full-bleed Grid mode.
+  const showTools = !galleryView;
   const [showFiltersAndTools, setShowFiltersAndTools] = useState(false);
   const filtersAndToolsId = useId();
   const [selected, setSelected] = useState([]); // video ids
@@ -193,12 +201,17 @@ export default function MediaHistory({ galleryRoute = false }) {
     setVerifyMode(false);
   };
 
-  // Only History shows this toggle; the Gallery route is always in gallery view.
-  const toggleGalleryView = useCallback(() => {
-    const next = !galleryView;
-    safeWriteStorage(HISTORY_GALLERY_KEY, next ? '1' : '0');
-    setGalleryView(next);
-  }, [galleryView]);
+  const setLibraryView = useCallback((nextGallery) => {
+    safeWriteStorage(HISTORY_GALLERY_KEY, nextGallery ? '1' : '0');
+    setGalleryView(nextGallery);
+    if (nextGallery) {
+      setStitchMode(false);
+      setSelected([]);
+      exitCompare();
+      if (verifyMode) handleCancelVerify();
+    }
+    updateParams({ view: nextGallery ? 'gallery' : null }, { replace: true });
+  }, [exitCompare, handleCancelVerify, updateParams, verifyMode]);
 
   const visibleImages = useMemo(() => items.filter((it) => it.kind === 'image' && it.filename), [items]);
 
@@ -480,21 +493,34 @@ export default function MediaHistory({ galleryRoute = false }) {
           </button>
             </>
           )}
-          {!isGalleryRoute && (
+          <div role="group" aria-label="Library view" className="min-h-[44px] pointer-fine:sm:min-h-0 inline-flex items-center rounded-lg border border-port-border overflow-hidden">
+            <button
+              type="button"
+              aria-pressed={!galleryView}
+              onClick={() => setLibraryView(false)}
+              title="Timeline view with History tools and card metadata"
+              className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1 px-2 py-1 text-xs font-medium transition-colors ${
+                !galleryView
+                  ? 'bg-port-accent/25 text-port-accent'
+                  : 'bg-port-card text-gray-400 hover:text-white hover:bg-port-border/50'
+              }`}
+            >
+              <HistoryIcon className="w-3.5 h-3.5" /> Timeline
+            </button>
             <button
               type="button"
               aria-pressed={galleryView}
-              onClick={toggleGalleryView}
-              title={galleryView ? 'Show card metadata and actions' : 'Hide metadata and show full-bleed thumbnail grid'}
-              className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
+              onClick={() => setLibraryView(true)}
+              title="Full-bleed Gallery grid view"
+              className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1 px-2 py-1 text-xs font-medium transition-colors ${
                 galleryView
-                  ? 'bg-port-accent/20 border-port-accent text-port-accent'
-                  : 'border-port-border text-gray-300 hover:text-white hover:bg-port-border/50'
+                  ? 'bg-port-accent/25 text-port-accent'
+                  : 'bg-port-card text-gray-400 hover:text-white hover:bg-port-border/50'
               }`}
             >
-              <LayoutGrid className="w-3.5 h-3.5" /> Gallery
+              <LayoutGrid className="w-3.5 h-3.5" /> Grid
             </button>
-          )}
+          </div>
           {showTools && (
             <>
           <button

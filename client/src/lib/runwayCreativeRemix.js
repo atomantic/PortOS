@@ -6,7 +6,7 @@ import { normalizeImage } from '../components/media/normalize.js';
 // Runway Creative saves clips with `modelId: runway-creative:<model>` and stamps
 // the same id on its images (beside `model`), so one prefix marks both kinds.
 const MODEL_PREFIX = 'runway-creative:';
-export const RUNWAY_CREATIVE_PATH = '/media/runway';
+export const RUNWAY_CREATIVE_PATH = '/media/video?backend=runway';
 const REMIX_KINDS = new Set(['video', 'image']);
 
 /** The Runway Creative model id a media item was made with, or null for any other item. */
@@ -15,11 +15,11 @@ export function runwayCreativeModelOf(item) {
   return typeof id === 'string' && id.startsWith(MODEL_PREFIX) && id.length > MODEL_PREFIX.length ? id.slice(MODEL_PREFIX.length) : null;
 }
 
-/** `/media/runway?remix=<kind>:<ref>` for a Runway Creative video (by history id) or image (by filename); null otherwise. */
+/** `/media/video?backend=runway&remix=<kind>:<ref>` for a Runway Creative video (by history id) or image (by filename); null otherwise. */
 export function runwayCreativeRemixPath(item) {
   if (!runwayCreativeModelOf(item) || !REMIX_KINDS.has(item.kind)) return null;
   const ref = item.kind === 'video' ? item.id : item.filename;
-  return ref ? `${RUNWAY_CREATIVE_PATH}?remix=${item.kind}:${encodeURIComponent(ref)}` : null;
+  return ref ? `${RUNWAY_CREATIVE_PATH}&remix=${item.kind}:${encodeURIComponent(ref)}` : null;
 }
 
 /** Parses a `remix` param into `{ kind, ref }`, or null when it is absent or malformed. */

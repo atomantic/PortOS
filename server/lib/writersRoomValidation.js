@@ -55,7 +55,8 @@ export const writersRoomFolderCreateSchema = z.object({
 export const writersRoomWorkCreateSchema = z.object({
   title: z.string().trim().min(1).max(300),
   kind: writersRoomWorkKindSchema.optional().default('short-story'),
-  folderId: wrIdNullable.optional()
+  folderId: wrIdNullable.optional(),
+  universeId: wrIdNullable.optional(),
 }).strict();
 
 export const writersRoomImageStyleSchema = z.object({

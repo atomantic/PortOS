@@ -84,10 +84,10 @@ const currentLocation = () => new URL(screen.getByTestId('location').textContent
 describe('URL-backed media filters', () => {
   it.each([
     ['/media/history', false, 'history'],
-    ['/media/gallery', true, 'gallery'],
-  ])('stores filters on %s and restores them through navigation and remount', async (path, galleryRoute, label) => {
-    const { unmount } = openTracked(path, { galleryRoute });
-    await screen.findByRole('button', { name: galleryRoute ? 'Preview image: Picture 0' : 'Picture 0' });
+    ['/media/history?view=gallery', true, 'gallery'],
+  ])('stores filters on %s and restores them through navigation and remount', async (path, galleryView, label) => {
+    const { unmount } = openTracked(path);
+    await screen.findByRole('button', { name: galleryView ? 'Preview image: Picture 0' : 'Picture 0' });
     fireEvent.change(screen.getByRole('searchbox', { name: `Search media ${label}` }), { target: { value: 'Picture 6' } });
     fireEvent.change(await screen.findByRole('combobox', { name: 'Filter by collection' }), { target: { value: 'col-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
@@ -96,6 +96,7 @@ describe('URL-backed media filters', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Video file size' }), { target: { value: String(100 * 1024 ** 2) } });
     const location = currentLocation();
     expect(Object.fromEntries(location.searchParams)).toEqual({
+      ...(galleryView ? { view: 'gallery' } : {}),
       q: 'Picture 6', collection: 'col-1', fav: '1', local: '1',
       rating: 'good', minBytes: String(100 * 1024 ** 2), kind: 'video',
     });
@@ -106,7 +107,7 @@ describe('URL-backed media filters', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Browser forward' }));
     expect(currentLocation().pathname).toBe('/media/image');
     unmount();
-    openTracked(location.pathname + location.search, { galleryRoute });
+    openTracked(location.pathname + location.search);
     const search = screen.getByRole('searchbox', { name: `Search media ${label}` });
     expect(search).toHaveValue('Picture 6');
     expect(screen.getByRole('button', { name: 'Good' })).toHaveAttribute('aria-pressed', 'true');
@@ -665,57 +666,62 @@ describe('remote image delete', () => {
   });
 });
 
-describe('gallery route and view', () => {
-  const GALLERY_ROUTE = '/media/gallery';
+describe('Library Grid and Timeline views', () => {
+  const GALLERY_VIEW_URL = '/media/history?view=gallery';
 
-  it('opens in a full-bleed tile grid on /media/gallery without History-only tools, and tiles open the preview', async () => {
+  it('opens in a full-bleed tile grid on /media/history?view=gallery without Timeline-only tools, and tiles open the preview', async () => {
     rows = rows.slice(0, 2);
-    open(GALLERY_ROUTE, { galleryRoute: true });
+    open(GALLERY_VIEW_URL);
     const tile = await screen.findByRole('button', { name: 'Preview image: Picture 0' });
     expect(screen.getByTestId('grid')).toHaveAttribute('data-estimate-extra', '0');
     for (const name of ['Stitch', 'Verify Images', 'Hosting']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(screen.queryByText(/import/i)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Gallery' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Grid', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Timeline', pressed: false })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'On this machine' })).toBeInTheDocument();
     fireEvent.click(tile);
     expect(await screen.findByRole('dialog')).toHaveTextContent('Picture 0');
   });
 
-  it('restores the stored preference on /media/history and keeps History tools there', async () => {
+  it('defaults to Timeline view on /media/history with Timeline tools', async () => {
     rows = rows.slice(0, 2);
     open();
     await screen.findByRole('button', { name: 'Picture 0' });
-    expect(screen.getByRole('button', { name: 'Gallery', pressed: false })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Timeline', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Grid', pressed: false })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^(Image|Video)$/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Stitch' })).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Grid density' })).toBeNull();
   });
 
-  it('reads the stored gallery preference on /media/history while keeping History tools', async () => {
+  it('restores the stored Grid view preference on /media/history and hides Timeline-only tools', async () => {
     rows = rows.slice(0, 2);
     localStorage.setItem('portos:mediaHistoryGalleryView', '1');
     open();
     await screen.findByRole('button', { name: 'Preview image: Picture 0' });
-    expect(screen.getByRole('button', { name: 'Gallery', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Grid', pressed: true })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Grid density' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Stitch' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stitch' })).toBeNull();
   });
 
-  it('leaves the History view preference alone on the Gallery route', async () => {
+  it('persists toggling between Timeline and Grid in localStorage', async () => {
     rows = rows.slice(0, 2);
-    localStorage.setItem('portos:mediaHistoryGalleryView', '1');
-    open('/media/gallery', { galleryRoute: true });
+    open();
+    await screen.findByRole('button', { name: 'Picture 0' });
+    fireEvent.click(screen.getByRole('button', { name: 'Grid', pressed: false }));
     await screen.findByRole('button', { name: 'Preview image: Picture 0' });
-    expect(screen.queryByRole('button', { name: 'Gallery' })).toBeNull();
     expect(localStorage.getItem('portos:mediaHistoryGalleryView')).toBe('1');
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline', pressed: false }));
+    await screen.findByRole('button', { name: 'Picture 0' });
+    expect(localStorage.getItem('portos:mediaHistoryGalleryView')).toBe('0');
   });
 
-  it('queues a peer delete from the Gallery-route preview, shows it on the tile and cancels it', async () => {
+  it('queues a peer delete from the Grid-view preview, shows it on the tile and cancels it', async () => {
     rows = [{ kind: 'image', data: { filename: 'a.png', prompt: 'Picture A', createdAt: '2026-01-01' } }];
     deleteApi.getInstances.mockResolvedValue({ peers: [{ id: 'rec-peer', name: 'Example Peer' }] });
     deleteImage.mockResolvedValue({ ok: true, status: 'pending', pendingDelete: { peerId: 'rec-peer', queuedAt: '2026-01-03T00:00:00.000Z' }, peerName: 'Example Peer' });
     deleteApi.cancelImagePendingDelete.mockResolvedValue({ ok: true, cancelled: true });
-    open('/media/gallery', { galleryRoute: true });
+    open(GALLERY_VIEW_URL);
     fireEvent.click(await screen.findByRole('button', { name: 'Preview image: Picture A' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete from preview' }));
     expect((await screen.findByText('Delete pending on Example Peer')).closest('[role="status"]')).not.toBeNull();
@@ -735,11 +741,11 @@ describe('gallery route and view', () => {
     expect(await screen.findByRole('option', { name: 'Added Elsewhere' })).toBeInTheDocument();
   });
 
-  it('offers density and the collection filter in gallery view on History, and persists density', async () => {
+  it('offers density and the collection filter in Grid view, and persists density', async () => {
     rows = rows.slice(0, 2);
     open();
     await screen.findByRole('button', { name: 'Picture 0' });
-    fireEvent.click(screen.getByRole('button', { name: 'Gallery', pressed: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Grid', pressed: false }));
     fireEvent.click(await screen.findByRole('button', { name: 'S' }));
     expect(screen.getByRole('button', { name: 'S' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('grid')).toHaveAttribute('data-gap', '6');
@@ -749,10 +755,10 @@ describe('gallery route and view', () => {
     await waitFor(() => expect(fetchPage).toHaveBeenCalledWith(expect.objectContaining({ collectionId: 'col-1' }), expect.any(Object)));
   });
 
-  it('uploads images to the gallery from the /media/gallery toolbar', async () => {
+  it('uploads images to the gallery from the Grid view toolbar', async () => {
     rows = rows.slice(0, 1);
     uploadGalleryImage.mockResolvedValue({ filename: 'uploaded-char.png', path: '/data/images/uploaded-char.png' });
-    const { container } = open(GALLERY_ROUTE, { galleryRoute: true });
+    const { container } = open(GALLERY_VIEW_URL);
     await screen.findByRole('button', { name: 'Preview image: Picture 0' });
     const input = container.querySelector('input[type="file"]');
     const file = new File(['png'], 'hero.png', { type: 'image/png' });

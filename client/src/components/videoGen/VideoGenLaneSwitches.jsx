@@ -27,20 +27,22 @@ const BACKEND_TITLES = {
 
 /**
  * Backend switch — shown only when the user enabled Grok in Settings → Image
- * Gen and/or configured a hosted provider. Every cloud backend's
+ * Gen and/or configured a hosted provider. Video Gen also keeps Runway visible
+ * so Creative connects independently of the Dev API. Every cloud backend's
  * image-to-video only supports text (image-first) and image modes, so
  * switching to one snaps an unsupported mode back to the nearest one.
  * `laneEnabled` maps each hosted lane id to whether it is usable here.
  */
-export function VideoGenBackendSwitch({ laneEnabled, backend, onBackendChange, loading = false }) {
-  const hasHostedBackend = Object.values(laneEnabled).some(Boolean);
+export function VideoGenBackendSwitch({ laneEnabled, backend, onBackendChange, loading = false, showRunway = false }) {
+  const runwayVisible = Boolean(laneEnabled.runway || showRunway || backend === 'runway');
+  const hasHostedBackend = Object.values(laneEnabled).some(Boolean) || runwayVisible;
   if (!hasHostedBackend && !loading) return null;
   const lanes = [
     { id: 'local', label: 'Local' },
     ...(laneEnabled.grok ? [{ id: 'grok', label: 'Grok' }] : []),
     ...(laneEnabled.fal ? [{ id: 'fal', label: 'fal.ai' }] : []),
     ...(laneEnabled.reactor ? [{ id: 'reactor', label: 'Reactor.inc' }] : []),
-    ...(laneEnabled.runway ? [{ id: 'runway', label: 'Runway' }] : []),
+    ...(runwayVisible ? [{ id: 'runway', label: 'Runway' }] : []),
     ...(laneEnabled.gemini ? [{ id: 'gemini', label: GEMINI_OMNI_WEB_MODEL.label }] : []),
     ...(laneEnabled.higgsfield ? [{ id: 'higgsfield', label: 'Higgsfield' }] : []),
     ...(laneEnabled.google ? [{ id: 'google', label: 'Google' }] : []),

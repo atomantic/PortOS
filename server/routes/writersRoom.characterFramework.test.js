@@ -42,7 +42,9 @@ vi.mock('../services/writersRoom/liveDirector.js', () => ({
   suggestCdBridge: vi.fn(), sendToCreativeDirector: vi.fn(),
 }));
 vi.mock('../services/writersRoom/promoteToPipeline.js', () => ({
-  promoteWorkToPipeline: vi.fn(), ERR_NO_DRAFT_BODY: 'WR_PROMOTE_NO_DRAFT_BODY',
+  promoteWorkToPipeline: vi.fn(),
+  ERR_NO_DRAFT_BODY: 'WR_PROMOTE_NO_DRAFT_BODY',
+  ERR_ATTACHED_UNIVERSE_MISSING: 'WR_PROMOTE_UNIVERSE_MISSING',
 }));
 vi.mock('../services/catalog/catalogExtraction.js', () => ({
   scanProseForIngredientRefs: vi.fn(async () => []),

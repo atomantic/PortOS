@@ -164,6 +164,42 @@ describe('navManifest — shape invariants', () => {
     expect(environments?.parentPath).toBe('/catalog');
     expect(objects?.parentPath).toBe('/catalog');
   });
+
+  it('keeps every /media child inside the media tabGroup and redirects retired media routes', () => {
+    const mediaChildren = NAV_COMMANDS.filter((c) => c.parentPath === '/media');
+    expect(mediaChildren.length).toBeGreaterThan(0);
+    for (const child of mediaChildren) {
+      expect(child.tabGroup, `${child.id} should be a media tab`).toBe('media');
+    }
+
+    for (const promotedId of [
+      'nav.create.creative-director',
+      'nav.create.creative-commission',
+      'nav.create.music-video',
+      'nav.create.storyboards',
+    ]) {
+      const cmd = NAV_COMMANDS.find((c) => c.id === promotedId);
+      expect(cmd?.parentPath, `${promotedId} should be a top-level Create tool`).toBeUndefined();
+    }
+
+    const runway = NAV_COMMANDS.find((c) => c.id === 'nav.media.runway');
+    expect(runway?.path).toBe('/media/video?backend=runway');
+    expect(runway?.previousPaths).toContain('/media/runway');
+
+    const gallery = NAV_COMMANDS.find((c) => c.id === 'nav.media.gallery');
+    expect(gallery?.path).toBe('/media/history?view=gallery');
+    expect(gallery?.previousPaths).toContain('/media/gallery');
+
+    const history = NAV_COMMANDS.find((c) => c.id === 'nav.media.history');
+    expect(history?.tabLabel).toBe('Library');
+
+    const songbook = NAV_COMMANDS.find((c) => c.id === 'nav.brain.songbook');
+    expect(songbook?.section).toBe('Create');
+    expect(songbook?.previousPaths).toContain('/brain/songbook');
+    const songbookImport = NAV_COMMANDS.find((c) => c.id === 'nav.brain.songbook.import');
+    expect(songbookImport?.section).toBe('Create');
+    expect(songbookImport?.previousPaths).toContain('/brain/songbook/import');
+  });
 });
 
 describe('navManifest — persistent mind dashboard', () => {

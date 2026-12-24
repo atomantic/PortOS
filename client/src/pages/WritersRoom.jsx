@@ -1,8 +1,8 @@
 import { Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import AddToThreadButton from '../components/threads/AddToThreadButton.jsx';
 import DevelopedFromLinks from '../components/threads/DevelopedFromLinks.jsx';
-import { useParams, useNavigate, Link } from '../lib/router/index.js';
-import { NotebookPen, PanelLeftOpen, BookOpen, ChevronUp, ChevronDown } from '../components/icons';
+import { useParams, useNavigate, useSearchParams, Link } from '../lib/router/index.js';
+import { NotebookPen, PanelLeftOpen, BookOpen, ChevronUp, ChevronDown, Globe } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import LibraryPane from '../components/writers-room/LibraryPane';
 import EmptyState from '../components/EmptyState';
@@ -10,6 +10,7 @@ import {
   listWritersRoomFolders,
   getWritersRoomWork,
 } from '../services/apiWritersRoom';
+import { listUniverseNames } from '../services/apiUniverseBuilder.js';
 import { useLocalStorageBool } from '../hooks/useLocalStorageBool';
 import useWritingLibrary from '../hooks/useWritingLibrary';
 import useListResource from '../hooks/useListResource';
@@ -30,12 +31,42 @@ const LIBRARY_COLLAPSED_KEY = 'wr.libraryCollapsed';
 export default function WritersRoom() {
   const { workId } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const incomingUniverseId = (searchParams.get('universeId') || '').trim();
+  const clearIncomingUniverse = useCallback(() => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('universeId');
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+  const [universes, setUniverses] = useState([]);
+  const universesLoadedRef = useRef(false);
+  const universeNameOf = useCallback((id) => {
+    if (!id) return null;
+    const match = universes.find((u) => u.id === id);
+    return (match?.name || '').trim() || id;
+  }, [universes]);
   const fetchFolders = useCallback(() => listWritersRoomFolders({ silent: true }), []);
   const foldersResource = useListResource(fetchFolders, { retainOnRetry: true });
   const { items: folders, setItems: setFolders } = foldersResource;
   const worksPage = useWritingLibrary();
   const { items: works, setItems: setWorks, replaceFirst: refreshWorks } = worksPage;
   const [activeWork, setActiveWork] = useState(null);
+  const neededUniverseId = incomingUniverseId || activeWork?.universeId || '';
+  useEffect(() => {
+    if (!neededUniverseId || universesLoadedRef.current) return;
+    let cancelled = false;
+    listUniverseNames({ silent: true })
+      .then((rows) => {
+        if (!cancelled && Array.isArray(rows)) {
+          universesLoadedRef.current = true;
+          setUniverses(rows);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [neededUniverseId]);
   // Hold the title back until the loaded work is the one in the URL so a switch never labels the new path with the old name.
   useRecordTitle(activeWork && activeWork.id === workId ? activeWork.title : null);
   const [creatingWork, setCreatingWork] = useState(null);
@@ -127,19 +158,22 @@ export default function WritersRoom() {
 
   // Whenever no work is open (initial load, after deselect, or after the active
   // work is deleted) show the library — never strand the user on a hidden
-  // library with nothing to edit.
+  // library with nothing to edit. When arriving with ?universeId= from Start a
+  // Story, open the new-work form pre-attached to that universe.
   useEffect(() => {
     if (!workId) setLibraryCollapsed(false);
-  }, [workId, setLibraryCollapsed]);
+    if (!workId && incomingUniverseId) setCreatingWork((prev) => prev || 'unfiled');
+  }, [workId, incomingUniverseId, setLibraryCollapsed]);
 
   // The library's first page is sorted by last edit, so with no work in the URL
   // open that one. Replace the entry so Back never returns to this redirect. A
-  // failed or unfinished list load is not "no works", so it waits.
+  // failed or unfinished list load is not "no works", so it waits. Skip when
+  // arriving with ?universeId= so the user creates a draft in that universe.
   const firstWorkId = works[0]?.id;
   useEffect(() => {
-    if (workId || !worksPage.loaded || worksPage.error || !firstWorkId) return;
+    if (workId || incomingUniverseId || !worksPage.loaded || worksPage.error || !firstWorkId) return;
     navigate(`/writers-room/works/${encodeURIComponent(firstWorkId)}`, { replace: true });
-  }, [workId, worksPage.loaded, worksPage.error, firstWorkId, navigate]);
+  }, [workId, incomingUniverseId, worksPage.loaded, worksPage.error, firstWorkId, navigate]);
 
   const handleWorkChange = (updated, patch) => {
     // Draft operations replace the owned record; metadata responses merge only
@@ -159,6 +193,7 @@ export default function WritersRoom() {
       const summary = (idx >= 0 && fields) || {
         id: updated.id,
         folderId: updated.folderId,
+        universeId: updated.universeId ?? null,
         title: updated.title,
         kind: updated.kind,
         status: updated.status,
@@ -271,6 +306,9 @@ export default function WritersRoom() {
               onCollapse={toggleLibrary}
               creatingWork={creatingWork}
               onCreatingWorkChange={setCreatingWork}
+              attachedUniverseId={incomingUniverseId || null}
+              attachedUniverseName={incomingUniverseId ? universeNameOf(incomingUniverseId) : null}
+              onClearAttachedUniverse={clearIncomingUniverse}
             />
           </aside>
         )}
@@ -305,7 +343,18 @@ export default function WritersRoom() {
               />
             </div>
           )}
-          {!loadingWork && !activeWork && !workError && !workId && worksPage.loaded && !worksPage.error && works.length === 0 && (
+          {!loadingWork && !activeWork && !workError && !workId && incomingUniverseId && (
+            <div className="flex-1 flex items-center justify-center p-8">
+              <EmptyState
+                icon={Globe}
+                title={`New draft in ${universeNameOf(incomingUniverseId)}`}
+                message="Name your new prose draft in the library panel on the left. When you promote it to the pipeline, it will link directly to this universe."
+                actionLabel="Start fresh instead"
+                onAction={clearIncomingUniverse}
+              />
+            </div>
+          )}
+          {!loadingWork && !activeWork && !workError && !workId && !incomingUniverseId && worksPage.loaded && !worksPage.error && works.length === 0 && (
             <div className="flex-1 flex items-center justify-center p-8">
               <EmptyState
                 icon={NotebookPen}
@@ -322,6 +371,18 @@ export default function WritersRoom() {
           {!loadingWork && activeWork && (
             <>
               <div className={headerCollapsed ? 'hidden' : 'px-3 pt-3 space-y-2'}>
+                {activeWork.universeId && (
+                  <div className="flex items-center gap-2 text-xs text-port-text-muted">
+                    <Globe size={13} className="text-port-accent shrink-0" aria-hidden="true" />
+                    <span>Universe:</span>
+                    <Link
+                      to={`/universes/${encodeURIComponent(activeWork.universeId)}`}
+                      className="text-port-accent hover:underline font-medium"
+                    >
+                      {universeNameOf(activeWork.universeId)}
+                    </Link>
+                  </div>
+                )}
                 <DevelopedFromLinks kind="work" id={activeWork.id} />
                 <Suspense fallback={<PageLoader />}>
                   <CatalogCastPanel

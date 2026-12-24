@@ -53,7 +53,11 @@ import {
 import {
   listObjects, createObject, updateObject, deleteObject,
 } from '../services/writersRoom/objects.js';
-import { promoteWorkToPipeline, ERR_NO_DRAFT_BODY } from '../services/writersRoom/promoteToPipeline.js';
+import {
+  promoteWorkToPipeline,
+  ERR_NO_DRAFT_BODY,
+  ERR_ATTACHED_UNIVERSE_MISSING,
+} from '../services/writersRoom/promoteToPipeline.js';
 import { scanProseForIngredientRefs } from '../services/catalog/catalogExtraction.js';
 import filmBundleRoutes from './filmBundle.js';
 import filmDevelopmentRoutes from './film/filmDevelopment.js';
@@ -119,6 +123,9 @@ router.post('/works/:id/promote-to-pipeline', asyncHandler(async (req, res) => {
   const result = await promoteWorkToPipeline(req.params.id, body).catch((err) => {
     if (err?.code === ERR_NO_DRAFT_BODY) {
       throw new ServerError(err.message, { status: 400, code: ERR_NO_DRAFT_BODY });
+    }
+    if (err?.code === ERR_ATTACHED_UNIVERSE_MISSING) {
+      throw new ServerError(err.message, { status: 409, code: ERR_ATTACHED_UNIVERSE_MISSING });
     }
     throw err;
   });

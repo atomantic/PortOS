@@ -11,9 +11,9 @@
  * creating duplicates. Pass `force: true` to make a fresh series anyway
  * (useful for re-syncing after a destructive pipeline-side edit).
  *
- * `force: true` mints a brand-new universe alongside the fresh series — it
- * does NOT delete the previously-linked universe. That's intentional: when
- * canon has accumulated across crossover series sharing a universe, a
+ * `force: true` mints a fresh series, reusing an explicitly attached universe
+ * or creating a new one if none is attached. It never deletes prior canon.
+ * When canon has accumulated across crossover series sharing a universe, a
  * destructive force-rebuild of one series shouldn't take its siblings' shared
  * universe with it. The orphaned link is dropped from the work's manifest;
  * the user can delete the stale universe explicitly if desired.
@@ -24,6 +24,9 @@
  * action will be a separate explicit endpoint.
  */
 
+import { isDeepStrictEqual } from 'node:util';
+import { BIBLE_KEYS, BIBLE_LIMITS, normalizeBibleName, normalizeSlugline } from '../../lib/story/storyBible.js';
+import { ServerError } from '../../lib/errorHandler.js';
 import * as wrLocal from './local.js';
 import { listCharacters } from './characters.js';
 import { listPlaces } from './places.js';
@@ -31,9 +34,10 @@ import { listObjects } from './objects.js';
 import { getAnalysis } from './evaluator.js';
 import * as seriesSvc from '../pipeline/series.js';
 import * as issuesSvc from '../pipeline/issues.js';
-import { createUniverse, deleteUniverse } from '../universeBuilder.js';
+import { createUniverse, deleteUniverse, getUniverse, updateUniverse } from '../universeBuilder.js';
 
 export const ERR_NO_DRAFT_BODY = 'WR_PROMOTE_NO_DRAFT_BODY';
+export const ERR_ATTACHED_UNIVERSE_MISSING = 'WR_PROMOTE_UNIVERSE_MISSING';
 
 /**
  * Pull the latest script-analysis scenes for the work, if any.
@@ -63,6 +67,59 @@ function buildStoryboardScenes(canonicalScenes) {
     imageJobId: null,
     prompt: null,
   }));
+}
+
+// Merge inside the universe's write queue, retaining established canon (and
+// its identity) for matches. Places without names still match by slugline.
+function appendWriterCanon(current, incoming, addedIds) {
+  const patch = {};
+  const characterIds = new Map();
+  for (const key of BIBLE_KEYS) {
+    const next = [...(current[key] || [])];
+    const added = [];
+    for (const entry of incoming[key]) {
+      const name = normalizeBibleName(entry.name);
+      const slugline = key === 'places' && normalizeSlugline(entry.slugline);
+      const existing = next.find((item) => item.id === entry.id
+        || (name && normalizeBibleName(item.name) === name)
+        || (slugline && normalizeSlugline(item.slugline) === slugline));
+      if (key === 'characters') characterIds.set(entry.id, existing?.id || entry.id);
+      if (existing) continue;
+      added.push(entry);
+      next.push(entry);
+    }
+    if (!added.length) continue;
+    if (next.length > BIBLE_LIMITS.ENTRIES_PER_BIBLE_MAX) {
+      throw new ServerError(`Cannot promote — attached universe has too many ${key}. Remove or consolidate entries first.`, { status: 409, code: 'WR_PROMOTE_CANON_LIMIT' });
+    }
+    addedIds[key] = new Set(added.map((entry) => entry.id));
+    patch[key] = next;
+  }
+  // Relationships authored against a matched Writers Room character must now
+  // refer to the existing universe character's ID, not the skipped draft ID.
+  if (patch.characters) {
+    patch.characters = patch.characters.map((entry) => addedIds.characters.has(entry.id)
+      ? { ...entry, relationshipLinks: (entry.relationshipLinks || []).map((link) => ({
+        ...link, targetCharacterId: characterIds.get(link.targetCharacterId) || link.targetCharacterId,
+      })) }
+      : entry);
+  }
+  return Object.keys(patch).length ? patch : null;
+}
+
+// Compensate only unchanged entries added by this promotion. A concurrent
+// edit or render result makes an entry shared work; leave it intact.
+async function rollbackWriterCanon(universeId, saved, addedIds) {
+  await updateUniverse(universeId, (current) => {
+    const patch = {};
+    for (const key of BIBLE_KEYS) {
+      if (!addedIds[key]) continue;
+      const added = new Map(saved[key].filter((entry) => addedIds[key].has(entry.id)).map((entry) => [entry.id, entry]));
+      const next = current[key].filter((entry) => !isDeepStrictEqual(added.get(entry.id), entry));
+      if (next.length !== current[key].length) patch[key] = next;
+    }
+    return Object.keys(patch).length ? patch : null;
+  });
 }
 
 export async function promoteWorkToPipeline(workId, { force = false } = {}) {
@@ -99,19 +156,36 @@ export async function promoteWorkToPipeline(workId, { force = false } = {}) {
     loadScriptScenes(workId),
   ]);
 
-  // Phase B.4: canon now lives on the universe, never on the series. Mint a
-  // dedicated universe for this promoted work and seed it with the writers-
-  // room bibles. Naming follows the work title — the user can rename or
-  // re-link later via the Series page if they want to share an existing
-  // universe across crossover series. A fresh universe per work keeps the
-  // initial state predictable and avoids touching unrelated canon if the
-  // user re-promotes after destructive edits.
-  const universe = await createUniverse({
-    name: manifest.title,
-    characters,
-    places,
-    objects,
-  });
+  // Phase B.4: canon lives on the universe, never on the series. When the work
+  // is explicitly attached to a universe (e.g. from Start a Story), that
+  // universe is the user's destination — never silently mint a different one on
+  // lookup failure or a stale/deleted id. Only create a new universe when no
+  // destination universe was attached.
+  let universe = null;
+  let createdUniverse = false;
+  if (manifest.universeId) {
+    try {
+      universe = await getUniverse(manifest.universeId);
+    } catch (err) {
+      if (err?.code === 'NOT_FOUND' || err?.status === 404) {
+        const missing = new Error(
+          `Cannot promote — the attached universe (${manifest.universeId}) was not found. Clear or re-select a universe before promoting.`,
+        );
+        missing.code = ERR_ATTACHED_UNIVERSE_MISSING;
+        missing.status = 409;
+        throw missing;
+      }
+      throw err;
+    }
+  } else {
+    universe = await createUniverse({
+      name: manifest.title,
+      characters,
+      places,
+      objects,
+    });
+    createdUniverse = true;
+  }
 
   // Roll back the universe + (partial) series + issue if ANY downstream
   // write fails — otherwise a series/issue/link error would leave an orphan
@@ -125,6 +199,8 @@ export async function promoteWorkToPipeline(workId, { force = false } = {}) {
   // failure: a universe + series + issue with no manifest link.
   let series = null;
   let issue = null;
+  let mergedCanon = null;
+  const addedIds = {};
   try {
     series = await seriesSvc.createSeries({
       name: manifest.title,
@@ -150,6 +226,10 @@ export async function promoteWorkToPipeline(workId, { force = false } = {}) {
       },
     });
 
+    if (!createdUniverse) {
+      mergedCanon = await updateUniverse(universe.id, (current) =>
+        appendWriterCanon(current, { characters, places, objects }, addedIds));
+    }
     await wrLocal.linkToPipeline(workId, { seriesId: series.id, issueId: issue.id });
   } catch (err) {
     // Best-effort cleanup; swallow cleanup errors so the original cause
@@ -159,7 +239,8 @@ export async function promoteWorkToPipeline(workId, { force = false } = {}) {
     // universe.
     if (issue) await issuesSvc.deleteIssue(issue.id).catch(() => {});
     if (series) await seriesSvc.deleteSeries(series.id).catch(() => {});
-    await deleteUniverse(universe.id).catch(() => {});
+    if (createdUniverse) await deleteUniverse(universe.id).catch(() => {});
+    else if (mergedCanon && Object.keys(addedIds).length) await rollbackWriterCanon(universe.id, mergedCanon, addedIds).catch(() => {});
     throw err;
   }
 
