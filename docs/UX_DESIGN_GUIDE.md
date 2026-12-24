@@ -124,6 +124,10 @@ by a confirm), put the ref from `useSwapFocus(state)` on what each state shows.
 Keyboard focus follows the swap. A mouse press leaves nothing focused, and
 focus the user moved elsewhere stays there.
 
+When a link or Back opens another route and the pressed control leaves with the
+old page, `Layout` moves focus to `#main-content`. A page that focuses its own
+field when it opens keeps that focus.
+
 ## List deletion and reading position
 
 Keep the populated list and scroll container mounted. After server

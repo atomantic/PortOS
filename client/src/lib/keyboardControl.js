@@ -98,6 +98,9 @@ export function keepKeyboardControl() {
   };
 }
 
+/** True while a disabled control still holds the keyboard's place, so focus returns to it when it is enabled again. */
+export const awaitsKeyboardControl = () => Boolean(control?.isConnected && isDisabled(control));
+
 function closeGap() {
   // It can sit lower than the control it replaces, below the edge of a short panel.
   if (gap?.target && document.activeElement === gap.target && !scrolled) gap.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
