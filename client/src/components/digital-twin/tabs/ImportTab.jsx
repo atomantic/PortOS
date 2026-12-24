@@ -30,6 +30,7 @@ import { pluralize } from '../../../lib/textUtils';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useProviderList from '../../../hooks/useProviderList';
+import { MAX_IMPORT_DATA_CHARS } from '../../../../../server/lib/digitalTwin/inputLimits.js';
 
 const SOURCE_ICONS = {
   goodreads: BookOpen,
@@ -69,6 +70,11 @@ export default function ImportTab() {
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    // A text never has more characters than its file has bytes.
+    if (file.size > MAX_IMPORT_DATA_CHARS) {
+      toast.error(`${file.name} has ${formatBytes(file.size)}. A file can have at most ${formatBytes(MAX_IMPORT_DATA_CHARS)}.`);
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {

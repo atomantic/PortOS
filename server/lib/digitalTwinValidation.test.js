@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MAX_ANALYSIS_INPUT_CHARS, joinWritingSamples, joinWrittenSamples } from './digitalTwin/inputLimits.js';
+import { MAX_ANALYSIS_INPUT_CHARS, MAX_IMPORT_DATA_CHARS, joinWritingSamples, joinWrittenSamples } from './digitalTwin/inputLimits.js';
 import {
   runTestsInputSchema,
   runMultiTestsInputSchema,
@@ -239,6 +239,12 @@ describe('importDataInputSchema source enum', () => {
     for (const source of ['goodreads', 'spotify', 'letterboxd', 'ical']) {
       expect(importDataInputSchema.safeParse({ ...base, source }).success).toBe(true);
     }
+  });
+  it('accepts a full Spotify history file and refuses one over the shared limit (#26623)', () => {
+    const accepts = (chars) => importDataInputSchema.safeParse({ ...base, source: 'spotify', data: 'x'.repeat(chars) }).success;
+    expect(accepts(10_600_000)).toBe(true);
+    expect(accepts(MAX_IMPORT_DATA_CHARS)).toBe(true);
+    expect(accepts(MAX_IMPORT_DATA_CHARS + 1)).toBe(false);
   });
   it('rejects the unbuilt lastfm source at the route boundary', () => {
     expect(importDataInputSchema.safeParse({ ...base, source: 'lastfm' }).success).toBe(false);
