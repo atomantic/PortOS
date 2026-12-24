@@ -72,6 +72,8 @@ const seriesPlanGenerationFingerprint = (loom) => JSON.stringify({
   logline: loom.logline,
   premise: loom.premise,
   format: loom.format,
+  participationMode: loom.participationMode,
+  audienceCommunicationMedium: loom.audienceCommunicationMedium,
   universeId: loom.universeId,
   seriesId: loom.seriesId,
   protagonistCharacterId: loom.protagonistCharacterId,
