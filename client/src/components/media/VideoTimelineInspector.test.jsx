@@ -202,7 +202,7 @@ describe('In and Out refuse a trim past the other end, and say why', () => {
   it('reverts a refused value and clears the reason on Escape', async () => {
     const { user, onPatch, out } = setup();
     await user.clear(out);
-    await user.type(out, '2');
+    await user.type(out, '2{Enter}');
     await user.keyboard('{Escape}');
     expect(out).toHaveValue(8);
     expect(out).toHaveFocus();
@@ -215,7 +215,7 @@ describe('In and Out refuse a trim past the other end, and say why', () => {
   it('clears the reason once the value is corrected, and commits the corrected value', async () => {
     const { user, onPatch, out } = setup();
     await user.clear(out);
-    await user.type(out, '2');
+    await user.type(out, '2{Enter}');
     expect(screen.getByText('Out must be after In, 6.00')).toBeInTheDocument();
     await user.clear(out);
     await user.type(out, '7');
@@ -234,29 +234,48 @@ describe('In and Out refuse a trim past the other end, and say why', () => {
     expect(out).toHaveValue(8);
   });
 
-  it('clears a refusal when the selected clip changes', async () => {
-    const onPatch = vi.fn();
-    const user = userEvent.setup();
-    const { rerender } = render(<Harness initial={clipAt(6, 8)} onPatch={onPatch} />);
-    const out = screen.getByRole('spinbutton', { name: 'Out (s)' });
-    await user.clear(out);
-    await user.type(out, '2');
-    expect(screen.getByText('Out must be after In, 6.00')).toBeInTheDocument();
-    rerender(<Harness key="other" initial={{ ...clipAt(6, 8), _key: 'd' }} onPatch={onPatch} />);
-    expect(screen.queryByText(/Out must be after In/)).not.toBeInTheDocument();
-    expect(screen.getByRole('spinbutton', { name: 'Out (s)' })).toHaveValue(8);
+  it.each([
+    ['Out', '-5', 'Out must be after In, 6.00'],
+    ['In', '99', 'In must be before Out, 8.00'],
+  ])('refuses an %s of %s, which the field limits would turn into a one-frame clip', async (field, typed, reason) => {
+    const { user, onPatch } = setup();
+    const input = screen.getByRole('spinbutton', { name: `${field} (s)` });
+    await user.clear(input);
+    await user.type(input, typed);
+    await user.tab();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(onPatch).not.toHaveBeenCalled();
   });
 
-  it('clears a refusal when undo changes the clip', async () => {
-    const user = userEvent.setup();
-    const onPatch = vi.fn();
-    const { rerender } = render(<Harness initial={clipAt(6, 8)} onPatch={onPatch} />);
-    const out = screen.getByRole('spinbutton', { name: 'Out (s)' });
+  it('waits for the commit before it gives a reason, so a longer number can be typed', async () => {
+    const { user, out } = setup();
     await user.clear(out);
     await user.type(out, '2');
-    expect(screen.getByText('Out must be after In, 6.00')).toBeInTheDocument();
-    // Undo restores an earlier In, so the reason would now name a stale value.
-    rerender(<Harness key="undo" initial={clipAt(5, 8)} onPatch={onPatch} />);
     expect(screen.queryByText(/Out must be after In/)).not.toBeInTheDocument();
+    await user.tab();
+    expect(screen.getByText('Out must be after In, 6.00')).toBeInTheDocument();
+  });
+
+  // The field stays mounted here, as it does in the editor.
+  it.each([
+    ['the selected clip changes', { ...clipAt(6, 8), _key: 'd' }],
+    ['undo changes the clip', clipAt(5, 8)],
+  ])('drops a refused value and its reason when %s', async (_when, next) => {
+    const user = userEvent.setup();
+    const inspector = (selected) => (
+      <VideoTimelineInspector
+        selected={selected} lane="segment" position={{ index: 0, count: 1 }} metaFor={() => meta}
+        isSegmentMissing={() => false} patchLane={vi.fn()} removeFromLane={vi.fn()}
+      />
+    );
+    const { rerender } = render(inspector(clipAt(6, 8)));
+    const out = screen.getByRole('spinbutton', { name: 'Out (s)' });
+    await user.clear(out);
+    await user.type(out, '2{Enter}');
+    expect(screen.getByText('Out must be after In, 6.00')).toBeInTheDocument();
+    rerender(inspector(next));
+    expect(screen.queryByText(/Out must be after In/)).not.toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Out (s)' })).toBe(out);
+    expect(out).toHaveValue(8);
   });
 });

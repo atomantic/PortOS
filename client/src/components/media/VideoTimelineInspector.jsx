@@ -23,9 +23,10 @@ import { commitOnEnterToGroup } from '../../lib/a11yKeyboard';
  *
  * `validate(n)` returns a reason the typed value cannot be applied, or null. A
  * refused value stays in the field with the reason beside it, and nothing is
- * committed until the user corrects it. Only in-range values are validated;
- * out-of-range values still go through the clamp. `resetKey` changes when the
- * edited record does, so a refused draft and its message never outlive it.
+ * committed until the user corrects it. It gets the value after the min/max
+ * clamp, which is the one that would be committed. The reason first appears on
+ * commit, not while a longer number is still being typed. `resetKey` changes
+ * when the edited record does, so a refused draft never outlives it.
  */
 export const NumberField = memo(function NumberField({ id, label, value, step = 0.05, min = 0, max, hint, validate, resetKey, onCommit }) {
   const [error, setError] = useState(null);
@@ -33,8 +34,7 @@ export const NumberField = memo(function NumberField({ id, label, value, step = 
   const refusalFor = (text) => {
     if (!validate || String(text).trim() === '') return null;
     const n = Number(text);
-    if (!Number.isFinite(n) || n < min || n > (max ?? Infinity)) return null;
-    return validate(n);
+    return Number.isFinite(n) ? validate(clamp(n, min, max ?? Infinity)) : null;
   };
   const draft = useFieldDraft(Number.isFinite(value) ? Number(value).toFixed(2) : '', (next) => {
     // An emptied or non-numeric field is a discard, not a commit of zero:
@@ -62,7 +62,7 @@ export const NumberField = memo(function NumberField({ id, label, value, step = 
   const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
   const onChange = (e) => {
     draft.onChange(e);
-    if (validate) setError(refusalFor(e.target.value));
+    if (error) setError(refusalFor(e.target.value));
   };
   const onKeyDown = (e) => {
     if (e.key === 'Enter') {
