@@ -69,9 +69,9 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   const selectedProvider = pickedProvider
     ?? (providers[0] ? { providerId: providers[0].id, model: providers[0].defaultModel } : null);
   const [showWizard, setShowWizard] = useState(false);
-  // Undefined until read, so nothing below takes "not loaded" for "no traits" or "no gaps".
+  // Undefined until read, so nothing below takes "not loaded" for "never measured" or "no gaps".
   const [traits, setTraits] = useState();
-  const [confidence, setConfidence] = useState(null);
+  const [confidence, setConfidence] = useState();
   const [gaps, setGaps] = useState();
   // A failed insights read keeps whatever loaded before and surfaces a Retry
   // instead of rendering as an empty personality map / no gaps.
@@ -375,20 +375,22 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
       )}
 
       {/* Personality Traits & Confidence - New Phase 1 & 2 Components */}
-      {traits !== undefined && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 empty:hidden">
+        {traits !== undefined && (
           <PersonalityMap
             traits={traits}
             confidence={confidence}
             providers={providers}
             onAnalyze={loadTraitsAndConfidence}
           />
+        )}
+        {confidence !== undefined && (
           <ConfidenceGauge
             confidence={confidence}
             onRecalculate={loadTraitsAndConfidence}
           />
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Gap Recommendations */}
       {gaps?.length > 0 && (
