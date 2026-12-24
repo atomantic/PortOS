@@ -42,7 +42,10 @@ describe('Film Development library', () => {
     ] };
     try {
       open('/film/example/shot/pier?panel=development', draft);
-      expect(await screen.findByRole('button', { name: 'Artifacts · 101' })).toBeInTheDocument();
+      await screen.findByRole('tab', { name: /Development/ });
+      fireEvent.click(screen.getByRole('button', { name: 'Film workspace layout' }));
+      expect(await screen.findByRole('menuitem', { name: 'Development · 101' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Film workspace layout' }));
       expect(await screen.findByText('32 of 101 files')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Load more artifacts' }));
       expect(await screen.findByText('64 of 101 files')).toBeInTheDocument();

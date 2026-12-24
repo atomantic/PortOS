@@ -29,3 +29,16 @@ runs back-to-back on completion.
 Use this mode on one maintainer instance for the repository. It is not a
 distributed lock across independent installs. It leaves manual issue claims
 and the original perpetual mode available; it does not change their scheduling.
+
+## One PR per swarm
+
+Turn on **One PR per swarm** (next to Swarm Mode) to ship each swarm as a
+single PR instead of one PR per issue. Each fan-out agent claims its issue and
+commits locally after its local review, without pushing. The orchestrator then
+merges the finished `claim/issue-<num>` branches into one `claim/batch-…`
+branch, resolves conflicts between them locally, validates the combined head,
+runs the local reviewers on the combined diff, and opens one PR with a `Closes #<num>` line per issue. That PR goes through the
+task's configured PR, review and merge (or hand-off) settings. An issue whose
+conflict cannot be resolved without dropping its intended behavior ships on its
+own PR afterwards, under the same PR settings. This saves CI runs and avoids merge conflicts between sibling
+PRs.

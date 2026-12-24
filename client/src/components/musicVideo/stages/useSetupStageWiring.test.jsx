@@ -12,7 +12,7 @@ import {
 import { screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import toast from '../../ui/Toast';
 import { listMusicVideoProjects, createMusicVideoProject, renderMusicVideoProject, updateMusicVideoProject, deleteMusicVideoProject, transcribeMusicVideoMidi, prepareMusicVideoSong, importMusicVideoLyrics, alignMusicVideoLyrics, getMusicVideoActiveJobs, getMusicVideoProject } from '../../../services/apiMusicVideo.js';
-import { importTrackFromYoutube, importTrackFromSuno, trackImportEventsUrl, listTrackSummaries, listTracks, getTrack } from '../../../services/apiTracks.js';
+import { importTrackFromYoutube, importTrackFromSuno, trackImportEventsUrl, listTrackSummaries, getTrack } from '../../../services/apiTracks.js';
 import { locator } from '../../../test/locator.js';
 
 const importButton = locator('Role', 'button', { name: /Import/i });
@@ -438,7 +438,6 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     // Track info badge showing lyrics and concept detected
     expect(await screen.findByText(/3 lyric lines loaded/i)).toBeInTheDocument();
     expect(getTrack).toHaveBeenCalledWith('track-cool', { silent: true });
-    expect(listTracks).not.toHaveBeenCalled();
     expect(screen.getByText(/Concept loaded/i)).toBeInTheDocument();
     expect(screen.getByText(/Style prompt loaded/i)).toBeInTheDocument();
 

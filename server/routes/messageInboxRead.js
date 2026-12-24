@@ -16,7 +16,7 @@ export const messageInboxRead = asyncHandler(async (req, res) => {
   const result = await messageSync.getMessages({
     accountId,
     search,
-    summary: query.summary === 'true',
+    summary: query.view ? query.view === 'summary' : query.summary === 'true',
     triage: query.triage,
     withCounts: true,
     limit: parsedLimit,

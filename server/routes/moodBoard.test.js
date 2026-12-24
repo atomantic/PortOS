@@ -54,6 +54,7 @@ import * as svc from '../services/moodBoard/index.js';
 import { synthesizeBoardStyle } from '../services/moodBoardStyleSynthesis.js';
 import { composeBoardPrompt } from '../services/moodBoardCompositeStyle.js';
 import moodBoardRoutes from './moodBoard.js';
+import { summarizeBoard } from '../services/moodBoard/logic.js';
 
 const makeApp = (authContext) => {
   const app = express();
@@ -117,9 +118,9 @@ describe('mood-board routes', () => {
   });
 
   describe('GET /', () => {
-    it('returns the full boards array by default', async () => {
+    it('returns the full boards array for view=full', async () => {
       svc.listBoards.mockResolvedValueOnce([{ id: 'mb-1', name: 'A' }]);
-      const res = await request(makeApp()).get('/api/mood-boards');
+      const res = await request(makeApp()).get('/api/mood-boards?view=full');
       expect(res.status).toBe(200);
       expect(Array.isArray(res.body)).toBe(true);
       expect(res.body).toHaveLength(1);
@@ -127,11 +128,17 @@ describe('mood-board routes', () => {
       expect(svc.listBoardSummaries).not.toHaveBeenCalled();
     });
 
-    it('serves board-card rows for the summary view without loading full boards', async () => {
-      svc.listBoardSummaries.mockResolvedValueOnce([{ id: 'mb-1', name: 'A', itemCounts: { total: 0 } }]);
-      const res = await request(makeApp()).get('/api/mood-boards?view=summary');
+    it('serves board-card rows by default, under 400 KB, without loading full boards', async () => {
+      const items = Array.from({ length: 40 }, (_, i) => ({
+        id: `item-${i}`, type: 'image', imageUrl: `/data/images/example-${i}.png`, caption: 'c'.repeat(200), analyzed: true,
+      }));
+      svc.listBoardSummaries.mockResolvedValueOnce(Array.from({ length: 100 }, (_, i) => summarizeBoard({
+        id: `mb-${i}`, name: `Example board ${i}`, description: 'd'.repeat(300), items,
+      })));
+      const res = await request(makeApp()).get('/api/mood-boards');
       expect(res.status).toBe(200);
-      expect(res.body).toEqual([{ id: 'mb-1', name: 'A', itemCounts: { total: 0 } }]);
+      expect(res.body).toHaveLength(100);
+      expect(Buffer.byteLength(res.text)).toBeLessThan(400_000);
       expect(svc.listBoards).not.toHaveBeenCalled();
     });
 
@@ -139,7 +146,7 @@ describe('mood-board routes', () => {
       svc.listBoards.mockResolvedValueOnce(
         Array.from({ length: 5 }, (_, i) => ({ id: `mb-${i}`, name: `B${i}` }))
       );
-      const res = await request(makeApp()).get('/api/mood-boards?limit=2&offset=1');
+      const res = await request(makeApp()).get('/api/mood-boards?view=full&limit=2&offset=1');
       expect(res.status).toBe(200);
       expect(res.body.items).toHaveLength(2);
       expect(res.body.items[0].id).toBe('mb-1');

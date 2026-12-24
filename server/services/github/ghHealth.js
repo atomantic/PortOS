@@ -136,13 +136,13 @@ export function classifyGhError(error) {
 export function ghRemedy(status, { hostname = null } = {}) {
   switch (status) {
     case 'not-installed':
-      return 'Install the GitHub CLI (brew install gh) to let PortOS read pull requests and issues.';
+      return 'Install the GitHub CLI from Settings › Software to let PortOS read pull requests and issues.';
     case 'not-authenticated':
       // gh keeps one credential per host, and SSH access to a repo's git remote
       // grants no API access — so an enterprise host needs its own login.
       return hostname
-        ? `Run \`gh auth login --hostname ${hostname}\` — gh has no usable credential for ${hostname} (SSH git access does not grant API access).`
-        : 'Run `gh auth login` — PortOS can reach GitHub but has no usable credential.';
+        ? `gh has no usable credential for ${hostname} (SSH git access does not grant API access). Sign in to ${hostname} from GitHub › Accounts.`
+        : 'PortOS can reach GitHub but has no usable credential. Sign in from GitHub › Accounts.';
     case 'unreachable':
       return 'gh cannot open an outbound connection. If an outbound firewall (e.g. Little Snitch) is installed, allow the gh binary to reach api.github.com — a denied connect surfaces as "bad file descriptor".';
     case 'rate-limited':
@@ -305,7 +305,7 @@ async function probeGitHubAuthStatus(env) {
     login: null,
     credentialSource,
     remedy: credentialSource === 'env' && status === 'not-authenticated'
-      ? 'GH_TOKEN or GITHUB_TOKEN is set but GitHub rejected it. Update or remove that environment credential before using gh auth login.'
+      ? 'GH_TOKEN or GITHUB_TOKEN is set but GitHub rejected it. Update or remove that environment credential, then sign in from GitHub › Accounts.'
       : ghRemedy(status),
   };
 }
@@ -342,10 +342,13 @@ export async function getPinnedGitHubAuth() {
 }
 
 /** Test seam — drops the memoized probe results. */
-export function __resetGhHealthCache() {
+/** Drop cached verdicts after the active login changes (an account switch). */
+export function forgetGitHubAuthStatus() {
   ghHealthCache.clear();
   ghAuthStatusCache.clear();
 }
+
+export const __resetGhHealthCache = forgetGitHubAuthStatus;
 
 /**
  * Gate for a forge-dependent scheduled job (#3358). Runs the probe and, when the

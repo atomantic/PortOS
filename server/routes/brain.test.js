@@ -792,17 +792,17 @@ describe('Brain Routes', () => {
   // ===========================================================================
 
   describe('GET /api/brain/memories', () => {
-    it('should return all memories', async () => {
-      brainStorage.getMemoryEntries.mockResolvedValue([
-        { id: 'mem-001', title: 'Morning jog' },
-        { id: 'mem-002', title: 'Dinner with family' }
-      ]);
+    it('should answer a first page of 50, under 400 KB, without parameters', async () => {
+      brainStorage.getMemoryEntries.mockResolvedValue(Array.from({ length: 1200 }, (_, i) => (
+        { id: `mem-${i}`, title: `Example memory ${i}`, content: 'm'.repeat(5_600) }
+      )));
 
       const response = await request(app).get('/api/brain/memories');
 
       expect(response.status).toBe(200);
-      expect(Array.isArray(response.body)).toBe(true);
-      expect(response.body).toHaveLength(2);
+      expect(response.body).toMatchObject({ total: 1200, limit: 50, offset: 0 });
+      expect(response.body.memories).toHaveLength(50);
+      expect(Buffer.byteLength(response.text)).toBeLessThan(400_000);
     });
 
     it('should return a bounded envelope when limit/offset are passed', async () => {

@@ -5,7 +5,8 @@
  * Replaces the retired standalone TracksManager page so every track detail action
  * (edit title/artist/album/prompt/lyrics, upload or import Suno audio, attach from
  * library, generate audio/chiptune/waveform, switch/remix/delete takes, arrange a
- * take on the timeline, or load a take's code) stays inside the DAW workspace.
+ * take on the timeline, rate and compare takes, merge the track into another, or
+ * load a take's code) stays inside the DAW workspace.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -32,6 +33,8 @@ import TrackWaveformHost from '../TrackWaveformHost';
 import TrackStems from '../TrackStems';
 import TrackRenderCard from '../TrackRenderCard';
 import TrackRenderModal from '../TrackRenderModal';
+import TrackTakeCompare from '../TrackTakeCompare';
+import TrackMergeControl from '../TrackMergeControl';
 import TrackSyncedLyricsPanel from '../TrackSyncedLyricsPanel';
 import TrackMidiPanel from '../TrackMidiPanel';
 import MidiVisualization from '../../songs/MidiVisualization.jsx';
@@ -40,7 +43,7 @@ import { listAlbums } from '../../../services/apiAlbums.js';
 import {
   TRACK_LYRICS_MAX, TRACK_PROMPT_MAX, TRACK_TITLE_MAX,
   attachTrackAudio, createTrack, deleteTrack, deleteTrackRender, getTrack, getTrackUsage,
-  listMusicLibrary, selectTrackRender, trackAudioUrl, updateTrack, uploadTrackAudio,
+  listMusicLibrary, mergeTrack, selectTrackRender, trackAudioUrl, updateTrack, updateTrackRender, uploadTrackAudio,
 } from '../../../services/apiTracks.js';
 import { deleteTrackPrompt } from '../../../lib/trackUsage.js';
 import { currentCodeLanguage } from '../studio/savedCodeSong.js';
@@ -68,6 +71,7 @@ const initialGenMode = (track) => {
 
 export default function DawTrackDetailsPanel({
   trackId, sessionTitle = '', onLinkTrack, onDeletedTrack, onImportTake, onLoadCodeTake, onOpenMidiInDaw,
+  onMergeTrack = (fromId, intoId) => mergeTrack(fromId, intoId, { silent: true }),
 }) {
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
@@ -312,6 +316,20 @@ export default function DawTrackDetailsPanel({
     if (res?.track) applyUpdate(res.track);
   };
 
+  // Resolves true once stored, so the note box knows it may show the saved text.
+  const annotateRender = async (render, changes) => {
+    if (!persisted) return false;
+    const res = await updateTrackRender(persisted.id, render.id, changes, { silent: true })
+      .catch((err) => { toast.error(err.message || 'Failed to save the take'); return null; });
+    if (res?.track) applyUpdate(res.track);
+    return Boolean(res?.track);
+  };
+
+  const merge = async (intoId) => {
+    await onMergeTrack(persisted.id, intoId);
+    toast.success('Tracks merged');
+  };
+
   const remixRender = (render) => {
     setModalRender(null);
     remixNonceRef.current += 1;
@@ -503,6 +521,8 @@ export default function DawTrackDetailsPanel({
         )}
       </div>
 
+      {persisted && <TrackMergeControl key={persisted.id} trackId={persisted.id} onMerge={merge} />}
+
       <div className="space-y-2 border-t border-port-border/60 pt-2">
         <div className="inline-flex overflow-hidden rounded border border-port-border text-xs" role="group" aria-label="Generation mode">
           {genModes.map(([mode, label]) => (
@@ -588,6 +608,8 @@ export default function DawTrackDetailsPanel({
             </div>
           )}
 
+          {renders.length > 1 && <TrackTakeCompare key={persisted.id} takes={renders} activeFilename={activeFilename} />}
+
           {renders.length === 0 ? (
             <p className="rounded border border-dashed border-port-border p-3 text-center text-xs text-gray-500">
               No saved takes yet. Generate above, upload audio, or attach from library.
@@ -603,6 +625,7 @@ export default function DawTrackDetailsPanel({
                   onSelect={selectRender}
                   onRemix={remixRender}
                   onDelete={deleteRender}
+                  onAnnotate={annotateRender}
                   onSendToVideo={(rr) => rr?.audioFilename && navigate(`/media/video?mode=a2v&audioFilename=${encodeURIComponent(rr.audioFilename)}`)}
                   onOpenInDaw={onImportTake && render.audioFilename ? (rr) => onImportTake({ trackId: persisted.id, renderId: rr.id }) : undefined}
                 />
@@ -638,7 +661,8 @@ export default function DawTrackDetailsPanel({
       {modalRender && (
         <TrackRenderModal
           trackId={persisted?.id}
-          render={modalRender}
+          render={renders.find((take) => take.id === modalRender.id) ?? modalRender}
+          onAnnotate={annotateRender}
           active={modalRender.audioFilename === activeFilename}
           onClose={() => setModalRender(null)}
           onSelect={selectRender}

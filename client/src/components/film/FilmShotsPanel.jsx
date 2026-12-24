@@ -2,7 +2,7 @@ import { RemoveTrack } from '../videoEditor/VideoEditorWorkspace.jsx';
 // Shots rail panel, split out of FilmWorkspace.jsx.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatDurationSec, plural } from '../../lib/formatters.js';
+import { formatCount, formatDurationSec, plural } from '../../lib/formatters.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Merge, Trash2, Zap } from '../icons';
@@ -23,6 +23,29 @@ const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
 const NO_SHOTS = Object.freeze(new Set());
 const NO_FAILED_STILLS = Object.freeze(new Map());
 const NO_FAILED_CLIPS = Object.freeze(new Map());
+
+// The shot tests and both batches, folded so the list comes first. It opens itself when a render starts or fails
+// (or the queue cannot be read) and can be closed again; the children stay mounted either way.
+function RenderShotsFold({ rendering, failed, unreadable, children }) {
+  const active = rendering > 0;
+  const trouble = failed > 0 || unreadable;
+  const [open, setOpen] = useState(active || trouble);
+  useEffect(() => { if (active) setOpen(true); }, [active]);
+  useEffect(() => { if (trouble) setOpen(true); }, [trouble]);
+  const queue = [
+    active && `${formatCount(rendering)} rendering`,
+    failed > 0 && `${formatCount(failed)} failed`,
+    unreadable && 'queue unavailable',
+  ].filter(Boolean).join(', ');
+  return (
+    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="max-h-[60%] shrink-0 overflow-y-auto border-b border-port-border/60">
+      <summary className="min-h-7 cursor-pointer px-2 py-1 text-xs font-medium pointer-coarse:min-h-11">
+        Render shots{queue && <span className={`ml-2 font-normal ${trouble ? 'text-port-error' : 'text-port-text-muted'}`}>{queue}</span>}
+      </summary>
+      {children}
+    </details>
+  );
+}
 
 export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onMerge = null, onRemove = null, onOpenEditor, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
   const [filter, setFilter] = useState('all');
@@ -62,7 +85,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
   });
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-port-border/60 px-2 py-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 border-b border-port-border/60 px-2 py-0.5">
         <span className="text-[11px] tabular-nums text-port-text-muted">
           {plural(plan.sections.length, 'scene')} · {plural(scenes.length, 'shot')} · {time(plan.duration)}
         </span>
@@ -75,6 +98,13 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
             if (next) select(next);
           }}
         />
+        <select aria-label="Filter shots" className="min-h-7 min-w-0 flex-1 basis-24 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
+          <option value="all">All shots ({scenes.length})</option>
+          <option value="picture">With picture ({scenes.length - statusCount('none')})</option>
+          {FILM_SHOT_STATUSES.map(({ id, label }) => <option key={id} value={id}>{label} ({statusCount(id)})</option>)}
+          <option value="voice">Voice</option>
+          <option value="notes">With notes ({notedCount})</option>
+        </select>
       </div>
 
       {scenes.some((scene) => scene.estimated) && (
@@ -83,7 +113,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         </p>
       )}
 
-      <div className="mx-2 my-1 flex flex-wrap items-center gap-1.5">
+      <div className="mx-2 my-0.5 flex flex-wrap items-center gap-1.5">
         <button type="button" className="port-studio-btn" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
         {onStudy && <button type="button" className="port-studio-btn" onClick={onStudy}>Scene Study</button>}
         {onAdd && (
@@ -107,19 +137,18 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         )}
       </div>
       <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
-      {clips && <FilmShotTests workId={clips.workId} revision={clips.revision} scenes={scenes} blocked={clips.blocked ? 'Save the script before testing a shot.' : null} />}
-      {stills && <div className="px-2"><HouseRulesLine kind="film" projectId={stills.workId} revision={stills.revision?.contentHash} /></div>}
-      {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size > 0} />}
-      {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size === 0 && clips.rendering?.size > 0} />}
-      <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
-        <select className="min-h-7 rounded border border-port-border bg-port-bg px-2 pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
-          <option value="all">All shots ({scenes.length})</option>
-          <option value="picture">With picture ({scenes.length - statusCount('none')})</option>
-          {FILM_SHOT_STATUSES.map(({ id, label }) => <option key={id} value={id}>{label} ({statusCount(id)})</option>)}
-          <option value="voice">Voice</option>
-          <option value="notes">With notes ({notedCount})</option>
-        </select>
-      </label>
+      {(stills || clips) && (
+        <RenderShotsFold
+          rendering={rendering.size + (clips?.rendering?.size ?? 0)}
+          failed={failedStills.size + failedClips.size}
+          unreadable={Boolean(stills?.loadError || clips?.loadError)}
+        >
+          {clips && <FilmShotTests workId={clips.workId} revision={clips.revision} scenes={scenes} blocked={clips.blocked ? 'Save the script before testing a shot.' : null} />}
+          {stills && <div className="px-2"><HouseRulesLine kind="film" projectId={stills.workId} revision={stills.revision?.contentHash} /></div>}
+          {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size > 0} />}
+          {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size === 0 && clips.rendering?.size > 0} />}
+        </RenderShotsFold>
+      )}
       <ol aria-label="Shot list" className="min-h-0 flex-1 divide-y divide-port-border/50 overflow-y-auto">
         {matches.map((item) => {
           const active = item.sceneId === shot.sceneId;

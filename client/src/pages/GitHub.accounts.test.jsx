@@ -1,8 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 const mock = vi.hoisted(() => ({
+  startGitHubSignIn: vi.fn(async () => ({ jobId: 'job-1', host: 'github.com', adopted: false })),
+  getGitHubLogins: vi.fn(async () => ({ host: 'github.com', logins: [{ login: 'example-user', active: true }, { login: 'example-other', active: false }] })),
+  switchGitHubAccount: vi.fn(async () => ({ host: 'github.com', login: 'example-other', logins: [] })),
   getGitHubRepos: vi.fn(),
   getGitHubSecrets: vi.fn(),
   getGitHubStatus: vi.fn(),
@@ -44,6 +47,8 @@ const mock = vi.hoisted(() => ({
 
 vi.mock('../services/apiGithub.js', () => ({
   getGitHubRepos: mock.getGitHubRepos,
+  getGitHubLogins: mock.getGitHubLogins,
+  switchGitHubAccount: mock.switchGitHubAccount,
   getGitHubSecrets: mock.getGitHubSecrets,
   getGitHubStatus: mock.getGitHubStatus,
   syncGitHubRepos: mock.syncGitHubRepos,
@@ -79,6 +84,9 @@ vi.mock('../services/apiGithub.js', () => ({
   applyGitHubAuditSuggestion: mock.applyGitHubAuditSuggestion,
   getGitHubAuditChanges: mock.getGitHubAuditChanges,
   undoGitHubAuditChange: mock.undoGitHubAuditChange,
+  startGitHubSignIn: mock.startGitHubSignIn,
+  gitHubSignInEventsUrl: (jobId) => `/api/github/sign-in/${jobId}/events`,
+  cancelGitHubSignIn: vi.fn(),
 }));
 vi.mock('../services/apiProviders.js', () => ({ getProviders: mock.getProviders }));
 vi.mock('../services/apiLocalLlm', () => ({
@@ -127,6 +135,15 @@ it('shows the read queue and lowest observed budget without polling GitHub', asy
   expect(screen.getByText(/background reads are held/)).toBeInTheDocument();
 });
 
+// The sign-in job streams its one-time code over SSE; a silent stream is enough to start it.
+class SilentEventSource {
+  close() {}
+  addEventListener() {}
+}
+
+beforeEach(() => vi.stubGlobal('EventSource', SilentEventSource));
+afterEach(() => vi.unstubAllGlobals());
+
 describe('GitHub account setup', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -136,7 +153,7 @@ describe('GitHub account setup', () => {
       authenticated: false,
       status: 'not-authenticated',
       login: null,
-      remedy: 'Run `gh auth login`.',
+      remedy: 'Sign in from GitHub › Accounts.',
       githubUser: null,
       lastRepoSync: null,
     });
@@ -156,8 +173,10 @@ describe('GitHub account setup', () => {
   it('offers an in-app GitHub login flow and prevents an anonymous repo sync', async () => {
     renderTab('repos');
 
-    const signIn = await screen.findByRole('link', { name: 'Sign in with GitHub' });
-    expect(decodeURIComponent(signIn.getAttribute('href'))).toContain('/shell?cmd=gh auth login');
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with GitHub' }));
+    await waitFor(() => expect(mock.startGitHubSignIn).toHaveBeenCalledWith('github.com', { silent: true }));
+    // The job's stream opens once the kickoff answers; the code it waits for never arrives here.
+    expect(await screen.findByText('Waiting for a code from GitHub')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sync Repos' })).toBeDisabled();
     expect(screen.getByRole('heading', { level: 1, name: 'GitHub' })).toBeInTheDocument();
     expect(screen.getByLabelText('GitHub views')).toBeInTheDocument();
@@ -169,7 +188,7 @@ describe('GitHub account setup', () => {
       status: 'not-authenticated',
       login: null,
       credentialSource: 'cli',
-      remedy: 'Run `gh auth login`.',
+      remedy: 'Sign in from GitHub › Accounts.',
       githubUser: 'legacy-owner',
       lastRepoSync: null,
     });
@@ -198,8 +217,12 @@ describe('GitHub account setup', () => {
     expect(screen.queryByText('GitHub connected')).toBeNull();
     expect(screen.getByRole('button', { name: 'Sync Repos' })).not.toBeDisabled();
     fireEvent.click(screen.getByLabelText('GitHub account @example-user'));
-    expect(screen.getByRole('link', { name: 'Add GitHub account' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Switch GitHub account' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add GitHub account' })).toBeTruthy();
+    expect(mock.getGitHubLogins).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch GitHub account' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use @example-other' }));
+    await waitFor(() => expect(mock.switchGitHubAccount).toHaveBeenCalledWith('github.com', 'example-other'));
+    expect(screen.queryByRole('button', { name: 'Use @example-user' })).toBeNull();
   });
 
   it('explains that an environment token overrides stored CLI accounts', async () => {
@@ -381,7 +404,7 @@ describe('GitHub accounts tab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mock.getGitHubAccounts.mockResolvedValue([IMPLICIT]);
-    mock.getGitHubAccountStatus.mockResolvedValue({ id: 'github-com', host: 'github.com', status: 'ok', login: 'octocat', remedy: null, command: null });
+    mock.getGitHubAccountStatus.mockResolvedValue({ id: 'github-com', host: 'github.com', status: 'ok', login: 'octocat', remedy: null, canSignIn: false });
     mock.getProviders.mockResolvedValue({ providers: [
       { id: 'local-llm', name: 'Local LLM', type: 'api' },
       { id: 'cloud-api', name: 'Cloud API', type: 'api' },
@@ -460,8 +483,8 @@ describe('GitHub accounts tab', () => {
       ...body, id: 'acct-2', label: 'alice @ ghe.example.com', mode: 'observe', enabled: true, allowedProviders: null,
     }));
     mock.getGitHubAccountStatus.mockImplementation(async (id) => (id === 'acct-2'
-      ? { id, host: 'ghe.example.com', status: 'not-authenticated', login: null, remedy: 'Sign in.', command: 'gh auth login --hostname ghe.example.com --web --clipboard' }
-      : { id, host: 'github.com', status: 'ok', login: 'octocat', remedy: null, command: null }));
+      ? { id, host: 'ghe.example.com', status: 'not-authenticated', login: null, remedy: 'Sign in.', canSignIn: true }
+      : { id, host: 'github.com', status: 'ok', login: 'octocat', remedy: null, canSignIn: false }));
     renderAccounts();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Add account' }));
@@ -474,8 +497,10 @@ describe('GitHub accounts tab', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Add account' }).at(-1));
 
     expect(mock.createGitHubAccount).toHaveBeenCalledWith({ host: 'ghe.example.com', login: 'alice', label: '', trust: 'public', allowedProviders: null, allowAgents: false, trustInstanceUsers: true, trustInstanceBots: true, trustedBots: [] });
-    const signIn = await screen.findByRole('link', { name: 'Sign in on ghe.example.com' });
-    expect(decodeURIComponent(signIn.getAttribute('href'))).toBe('/shell?cmd=gh auth login --hostname ghe.example.com --web --clipboard');
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in on ghe.example.com' }));
+    await waitFor(() => expect(mock.startGitHubSignIn).toHaveBeenCalledWith('ghe.example.com', { silent: true }));
+    // The job's stream opens once the kickoff answers; the code it waits for never arrives here.
+    expect(await screen.findByText('Waiting for a code from GitHub')).toBeInTheDocument();
   });
 
   it('trusts instance bots by default and switches to an explicit bot list when turned off', async () => {

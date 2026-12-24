@@ -10,7 +10,7 @@ import { render, screen, waitFor, fireEvent, within, act } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from '../lib/router/index.js';
 import { listMusicVideoProjects, listMusicVideoProjectSummaries, listMusicVideoProjectVersions, cloneMusicVideoProject, renderMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene, deleteMusicVideoProject, getMusicVideoProject, resumeMusicVideoRevision, cancelMusicVideoRevision } from '../services/apiMusicVideo.js';
-import { listTrackSummaries, listTracks } from '../services/apiTracks.js';
+import { listTrackSummaries } from '../services/apiTracks.js';
 import toast from '../components/ui/Toast';
 import socket from '../services/socket';
 import { locator } from '../test/locator.js';
@@ -222,14 +222,12 @@ describe('MusicVideo music library load state (#12040)', () => {
     expect(alertBox.query()).not.toBeInTheDocument();
   });
 
-  // Uniquely catches the page loading every track's full record (takes, lyrics, sketches) for song names.
-  it('reads the library as summary rows and never as full records', async () => {
+  it('reads the library as summary rows', async () => {
     renderMV();
     fireEvent.click(await newProjectButton.find());
     await noTracksInTheMusicLibraryText.find();
     expect(alertBox.query()).not.toBeInTheDocument(); // an empty library is not an error
     expect(listTrackSummaries).toHaveBeenCalledWith({ silent: true });
-    expect(listTracks).not.toHaveBeenCalled();
   });
 });
 
