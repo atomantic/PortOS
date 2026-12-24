@@ -96,7 +96,8 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
         if (latest.current.openId === sketch.id) latest.current.setOpenId(nextId ?? null);
         const undo = async () => {
           const back = await decideSketch(sketch.id, { action: 'restore' }, { silent: true }).catch((error) => { toast.error(error?.message || 'That could not be undone'); });
-          if (back) put({ ...sketch, status: back.status });
+          // A note still in its field was saved after the press on Park.
+          if (back) put({ ...sketch, rating: back.rating, note: back.note, status: back.status });
           return !!back;
         };
         // A draft that never got its text has nothing to bring back.

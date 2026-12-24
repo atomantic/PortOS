@@ -79,6 +79,15 @@ describe('Ideas feed', () => {
     expect(cards()).toEqual(before);
   });
 
+  it('saves a note that is still in its field when the user goes to the next idea', async () => {
+    await show('/creative-commission?sketch=i-1');
+    fireEvent.change(await screen.findByLabelText('Feedback note for Paper boat'), { target: { value: 'More fog ' } });
+    expect(api.rateSketch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Next media' })[0]);
+    await waitFor(() => expect(where.search).not.toContain('i-1'));
+    expect(api.rateSketch).toHaveBeenCalledExactlyOnceWith('i-1', { rating: null, note: 'More fog' }, { silent: true });
+  });
+
   it('takes a rating back when the server refuses it', async () => {
     api.rateSketch.mockRejectedValue(new Error('Refused'));
     await show();
