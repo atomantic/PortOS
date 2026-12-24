@@ -127,6 +127,7 @@ export const PIPELINE_TOOLS = [
         name: { type: 'string', description: 'Series name (required).' },
         universeId: { type: 'string', description: 'Optional universe to attach the series to.' },
         premise: { type: 'string', description: 'Optional series premise.' },
+        styleNotes: { type: 'string', description: 'Optional look and tone of the series, at most 4000 characters. Every later stage follows it, so put the style and art direction of the directive here.' },
       },
       required: ['name'],
     },

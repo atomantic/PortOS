@@ -250,6 +250,13 @@ describe('dispatch gating per mode', () => {
     expect(createSeries).toHaveBeenLastCalledWith({ name: 'S' });
   });
 
+  it('offers the planner a place for the commission style, and hands it to the new series', async () => {
+    const spec = getToolSpecs({ targetAbility: 'series' }).find((tool) => tool.function.name === 'pipeline_createSeries');
+    expect(spec.function.parameters.properties).toHaveProperty('styleNotes');
+    await dispatchCreativeTool('pipeline_createSeries', { name: 'S', styleNotes: 'Ink wash, muted colors.' });
+    expect(createSeries).toHaveBeenLastCalledWith({ name: 'S', styleNotes: 'Ink wash, muted colors.' });
+  });
+
   it('dry-run → returns a plan frame with no side effects', async () => {
     setMode('dry-run');
     const out = await dispatchCreativeTool('pipeline_generateStage', { issueId: 'i1', stageId: 'st1' });
