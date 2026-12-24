@@ -50,11 +50,9 @@ HTML Pages story run. Agents call `code_animation_list_tasks` and
 `code_animation_start_task`.
 
 The schedule card **Last Resort benchmark** (`code-animation-benchmark`) queues the
-fixed brief for the provider and model on that card; set
-`taskMetadata.codeAnimationBenchmark.taskId` to `story-last-resort-variations-v4` for
-the variation seed. Schedules saved with the 150-second ids (`story-baseline-v3`,
-`story-last-resort-variations-v2`) run the 150-second cut of the current story, and
-schedules saved with the v4 ids (`story-baseline-v4`, `story-last-resort-variations-v3`)
+brief and film length chosen on that card for its provider and model. Schedules saved
+with the 150-second ids (`story-baseline-v3`, `story-last-resort-variations-v2`) run the
+150-second cut of the current story, and schedules saved with the v4 ids (`story-baseline-v4`, `story-last-resort-variations-v3`)
 run the current story at their saved length.
 
 The model chooses the music (`web-audio`, `supercollider`, or `portos-music`) and

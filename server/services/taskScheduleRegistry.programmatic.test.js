@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_TASK_INTERVALS,
   PROGRAMMATIC_SCHEDULED_TASK_TYPES,
+  getTaskTypePromptInfo,
   isProgrammaticScheduledTaskType,
 } from './taskScheduleRegistry.js';
 import { SCHEDULED_HANDLER_MODULES } from './scheduledHandlers/index.js';
@@ -33,6 +34,12 @@ describe('programmatic scheduled handlers — registration parity', () => {
 });
 
 describe('programmatic scheduled handlers — shipped params', () => {
+  it('names no raw setting path in a card text', () => {
+    for (const taskType of PROGRAMMATIC_SCHEDULED_TASK_TYPES) {
+      expect(getTaskTypePromptInfo(taskType).description, taskType).not.toMatch(/taskMetadata|taskId|durationSec/);
+    }
+  });
+
   it('ships the expected params for each handler', () => {
     // No `mode` on the image job: "unset" means the handler resolves the render
     // backend, which is not the same as a stored value.

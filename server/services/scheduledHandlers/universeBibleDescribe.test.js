@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BIBLE_DESCRIBE_SCOPES } from '../../lib/cos/bibleTaskOptions.js';
 
 const listUniverses = vi.fn();
 const getUniverse = vi.fn();
@@ -78,6 +79,11 @@ describe('findUnderdescribedEntries', () => {
   it('honors a narrowed scope', () => {
     expect(findUnderdescribedEntries(universe(), { scope: 'objects' }).map((r) => r.id)).toEqual(['o1']);
     expect(findUnderdescribedEntries(universe(), { scope: 'characters' }).map((r) => r.id)).toEqual(['c1', 'c3']);
+  });
+
+  it('fills one kind for each narrowed scope the schedule card offers', () => {
+    const kinds = BIBLE_DESCRIBE_SCOPES.map((scope) => new Set(findUnderdescribedEntries(universe(), { scope }).map(({ kind }) => kind)).size);
+    expect(kinds).toEqual([3, 1, 1, 1]);
   });
 
   it('tolerates an empty or malformed universe', () => {

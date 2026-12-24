@@ -1,15 +1,13 @@
 /** The universe-walking half of every universe-backed scheduled handler: outstanding-work count and single-universe pick, shared so the pick rule cannot drift between jobs. */
 
+import { BIBLE_ENTRY_BOUNDS } from '../../lib/cos/bibleTaskOptions.js';
 import { pluralize } from '../../lib/textUtils.js';
 import { getUniverse, listUniverses } from '../universeBuilder.js';
 import { claimUniverseEntries, IN_FLIGHT_TTL_HOURS } from './universeInFlight.js';
 
-// `lib/cos/cosTaskMetadata.js` accepts the same range when a schedule saves `maxEntries`.
-const ENTRY_BOUNDS = { min: 1, max: 50, default: 10 };
-
 /** `params.maxEntries` clamped into the range a saved schedule may hold. */
 const clampMaxEntries = (params) =>
-  Math.min(ENTRY_BOUNDS.max, Math.max(ENTRY_BOUNDS.min, Number(params?.maxEntries) || ENTRY_BOUNDS.default));
+  Math.min(BIBLE_ENTRY_BOUNDS.max, Math.max(BIBLE_ENTRY_BOUNDS.min, Number(params?.maxEntries) || BIBLE_ENTRY_BOUNDS.default));
 
 /** The universes a job targets: the one it names, or all. A deleted universe reports zero pending rather than wedging the family. */
 async function loadUniverses(params) {

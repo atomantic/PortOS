@@ -499,15 +499,15 @@ export const TASK_TYPE_PROMPT_INFO = Object.freeze({
   }),
   'code-animation-benchmark': Object.freeze({
     mode: 'programmatic',
-    description: 'PortOS queues the Last Resort benchmark itself — no agent and no prompt template. Choose the provider and model on this card. taskMetadata.codeAnimationBenchmark.taskId selects the fixed brief (story-baseline-v5) or variations (story-last-resort-variations-v4); durationSec picks 30 (default), 60, 90 or 150 seconds.'
+    description: 'PortOS queues the Last Resort benchmark itself — no agent and no prompt template. Choose the provider, the model, the brief and the film length on this card.'
   }),
   'universe-bible-describe': Object.freeze({
     mode: 'programmatic',
-    description: 'PortOS sends one bible-expand prompt per entry itself — no agent and no prompt template. Scope, depth, and the per-run entry cap are the settings that bound it.'
+    description: 'PortOS sends one bible-expand prompt per entry itself — no agent and no prompt template. The universe, what to describe, the depth and the entries per run on this card bound it.'
   }),
   'universe-bible-images': Object.freeze({
     mode: 'programmatic',
-    description: 'PortOS compiles the missing entries\' render prompts and enqueues them on the media job queue itself — no agent and no prompt template.'
+    description: 'PortOS compiles the missing entries\' render prompts and enqueues them on the media job queue itself — no agent and no prompt template. The universe, what to render and the entries per run on this card bound it.'
   })
 });
 
