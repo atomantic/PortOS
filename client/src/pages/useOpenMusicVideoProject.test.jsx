@@ -11,6 +11,7 @@ vi.mock('../hooks/useSocketEvent', () => ({
 vi.mock('../components/ui/Toast', () => ({ default: { info: vi.fn() } }));
 
 import { getMusicVideoProject } from '../services/apiMusicVideo.js';
+import { settleTypedFields, typeProjectFields } from '../components/musicVideo/typedProjectFields.js';
 import useOpenMusicVideoProject, { acceptsIncoming } from './useOpenMusicVideoProject.js';
 
 const rec = (updatedAt, extra = {}) => ({ id: 'p1', name: 'n', updatedAt, scenes: [], ...extra });
@@ -20,7 +21,9 @@ function mount(initial) {
     const [selectedProject, setSelectedProject] = useState(initial);
     const [, setItems] = useState([]);
     const open = useOpenMusicVideoProject({ selectedId: 'p1', selectedProject, setSelectedProject, summaries: { setItems } });
-    return { ...open, selectedProject };
+    return { ...open, selectedProject,
+      type: (patch) => setSelectedProject((project) => typeProjectFields(project, patch)),
+      settle: (patch) => setSelectedProject((project) => settleTypedFields(project, patch)) };
   });
 }
 
@@ -75,5 +78,23 @@ describe('useOpenMusicVideoProject', () => {
     await act(async () => { await result.current.reloadOpenProject('p1'); });
     expect(getMusicVideoProject).toHaveBeenCalledTimes(2);
     expect(result.current.selectedProject.name).toBe('newer-read');
+  });
+
+  it('keeps lyric text being typed when a clip lands, and takes the rest of the newer record', async () => {
+    const cues = [{ id: 'a', text: 'First', startSec: 1 }, { id: 'b', text: 'Second', startSec: 3 }];
+    const { result } = mount(rec('2026-01-01T00:00:01Z', { lyricCues: cues, titleCard: { title: 'Song' } }));
+    act(() => { result.current.type({ lyricCues: [{ ...cues[0], text: 'First li' }, cues[1]] }); });
+    const aligned = [{ ...cues[0], startSec: 1.2 }, { ...cues[1], startSec: 3.4 }];
+    getMusicVideoProject.mockResolvedValueOnce(rec('2026-01-01T00:00:02Z', { lyricCues: aligned, titleCard: { title: 'Renamed' } }));
+    await act(async () => { await result.current.reloadOpenProject('p1'); });
+    expect(result.current.selectedProject.lyricCues).toEqual([{ id: 'a', text: 'First li', startSec: 1.2 }, aligned[1]]);
+    expect(result.current.selectedProject.titleCard).toEqual({ title: 'Renamed' });
+
+    // Saved, so the next record is the truth again.
+    const saved = result.current.selectedProject.lyricCues;
+    act(() => { result.current.settle({ lyricCues: saved }); });
+    getMusicVideoProject.mockResolvedValueOnce(rec('2026-01-01T00:00:03Z', { lyricCues: [{ ...saved[0], text: 'Edited elsewhere' }, saved[1]] }));
+    await act(async () => { await result.current.reloadOpenProject('p1'); });
+    expect(result.current.selectedProject.lyricCues[0].text).toBe('Edited elsewhere');
   });
 });
