@@ -23,8 +23,8 @@ export const CREATIVE_MEDIA_SCHEMA_VERSIONS = Object.freeze({
   creativeDirectorProjects: 10,
   // Creative Commission feedback reactions (body-less, tombstoned).
   commissionFeedback: 1,
-  // Creative Commission brief (schedule and runs stay machine-local); v11 = Vivix video backend pins in `generation`.
-  creativeCommissions: 11,
+  // Creative Commission brief (schedule and runs stay machine-local); v12 = a sketch set's counts, sources and explore percent.
+  creativeCommissions: 12,
 });
 
 // First wire version guaranteed to round-trip each persisted render mode. Agy

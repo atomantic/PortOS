@@ -111,7 +111,8 @@ export const canRemoveCommissionRun = (run) =>
 
 // ── Sketch sets ─────────────────────────────────────────────────────────────
 // A commission with a `sketchSet` makes a few small ideas with one text call instead of one
-// finished piece through the Creative Director. The field is machine-local.
+// finished piece through the Creative Director. Peers receive what to make (`sketchSetWireShape`); the
+// notes and render backends stay on their machine.
 
 export const SKETCH_SET_KINDS = Object.freeze(['image', 'clip', 'synth', 'text']);
 export const SKETCH_SET_MAX = 8;
@@ -132,6 +133,9 @@ export const SKETCH_SET_DEFAULTS = Object.freeze({
 });
 
 export const sketchSetTotal = (counts) => SKETCH_SET_KINDS.reduce((total, kind) => total + (counts?.[kind] || 0), 0);
+
+/** The part of a `sketchSet` that syncs to peers. Notes are private and render backends depend on the machine. */
+export const sketchSetWireShape = ({ counts, sources, explorePercent }) => ({ counts, sources, explorePercent });
 
 /** The stored shape of a commission's `sketchSet`, or null when the commission is not a sketch set. */
 export function normalizeSketchSet(raw) {

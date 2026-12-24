@@ -1048,7 +1048,7 @@ describe('a Daily Synth Sketch from before sketch sets', () => {
 
   it('keeps the notes on this machine, and takes an older peer\'s copy switched off', () => {
     const wire = sanitizeRecordForWire('creativeCommission', sanitizeCommission(stored()));
-    expect(JSON.stringify(wire)).not.toMatch(/Tape wobble|dailySynth|sketchSet/);
+    expect(JSON.stringify(wire)).not.toMatch(/Tape wobble|dailySynth|notes|imageMode|clipMode/);
     const { dailySynth: _notes, enabled: _enabled, schedule: _schedule, runs: _runs, ...older } = stored();
     const { next } = mergeCommissionRecord(null, older);
     expect(next).toMatchObject({ enabled: false, sketchSet: { counts: { synth: 1 }, notes: [] } });
@@ -1056,5 +1056,41 @@ describe('a Daily Synth Sketch from before sketch sets', () => {
     const local = sanitizeCommission(stored());
     const later = mergeCommissionRecord(local, { ...older, name: 'Renamed', updatedAt: '2026-02-01T00:00:00.000Z', briefUpdatedAt: '2026-02-01T00:00:00.000Z' });
     expect(later.next).toMatchObject({ name: 'Renamed', enabled: true, sketchSet: { notes: ['Tape wobble', 'Dry drums'] } });
+  });
+});
+
+describe('a sketch set on another machine', () => {
+  const sketchSet = { counts: { image: 0, clip: 1, synth: 2, text: 0 }, sources: ['idea'], explorePercent: 40, imageMode: 'codex', clipMode: 'grok', notes: ['private note'] };
+  const origin = () => sanitizeCommission({
+    id: 'commission-sketches', name: 'Morning sketches', targetAbility: 'image', brief: { intent: '' }, sketchSet,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  });
+  const shape = { counts: sketchSet.counts, sources: ['idea'], explorePercent: 40 };
+
+  it('arrives switched off with what to make, without notes or render backends', () => {
+    const wire = sanitizeRecordForWire('creativeCommission', origin());
+    expect(wire.sketchSet).toEqual(shape);
+    const { next } = mergeCommissionRecord(null, wire);
+    expect(next).toMatchObject({ enabled: false, sketchSet: { ...shape, notes: [], imageMode: 'local', clipMode: 'local' } });
+  });
+
+  it('repairs an empty copy from an earlier sync, and keeps a machine\'s own set after that', () => {
+    const { sketchSet: _lost, ...empty } = { ...origin(), enabled: false };
+    const repaired = mergeCommissionRecord(empty, sanitizeRecordForWire('creativeCommission', origin()));
+    expect(repaired).toMatchObject({ changed: true, next: { enabled: false, sketchSet: shape } });
+
+    const local = sanitizeCommission({ ...origin(), enabled: true, sketchSet: { ...sketchSet, counts: { text: 3 } } });
+    const renamed = { ...origin(), name: 'Renamed', briefUpdatedAt: '2026-02-01T00:00:00.000Z' };
+    const { next } = mergeCommissionRecord(local, sanitizeRecordForWire('creativeCommission', renamed));
+    expect(next).toMatchObject({ name: 'Renamed', enabled: true, schedule: local.schedule });
+    expect(next.sketchSet).toEqual(local.sketchSet);
+  });
+
+  it('advances the brief clock only when the synced part of the set changes', async () => {
+    records.set('commission-sketches', origin());
+    const local = await updateCommission('commission-sketches', { sketchSet: { ...sketchSet, notes: ['another'] } });
+    expect(local.briefUpdatedAt).toBe('2026-01-01T00:00:00.000Z');
+    const synced = await updateCommission('commission-sketches', { sketchSet: { ...sketchSet, explorePercent: 10 } });
+    expect(synced.briefUpdatedAt).not.toBe('2026-01-01T00:00:00.000Z');
   });
 });
