@@ -1,6 +1,6 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { afterAll, describe, it, expect, vi } from 'vitest';
-import { rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
@@ -22,7 +22,9 @@ import {
   buildLegacyPdf,
   previewLegacyExport,
   getSectionKeys,
+  HEALTH_METRICS,
 } from './legacyExport.js';
+import { normalizeXmlRecord } from './appleHealthXml.js';
 import { parseZip } from '../lib/zipStream.js';
 import { pdfSnapshot, summarizePdf } from '../test/pdfStructure.js';
 
@@ -462,6 +464,29 @@ describe('buildLegacyZip includePdf', () => {
     expect(manifest.pdf.included).toBe(false);
     const entries = await unzip(buffer);
     expect(entries['legacy-portrait.pdf']).toBeUndefined();
+  });
+});
+
+describe('health summary from stored day files', () => {
+  it('holds the body mass and the whole day of steps', async () => {
+    const dir = join(lazyTempDataRoot('legacy-export-test-'), 'health');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, '2026-05-01.json'), JSON.stringify({ date: '2026-05-01', metrics: {
+      body_mass: [{ date: '2026-05-01 08:00:00', qty: 150 }],
+      step_count: [{ date: '2026-05-01 08:00:00', qty: 3000 }, { date: '2026-05-01 09:00:00', qty: 40 }],
+    } }));
+    const { buffer } = await buildLegacyZip({ sections: ['health'] });
+    await rm(dir, { recursive: true });
+    const summary = (await unzip(buffer))['health/health-summary.md'].toString();
+    expect(summary).toContain('**Body mass**: 150');
+    expect(summary).toContain('**Daily steps**: 3040');
+  });
+
+  it('asks only for names the Apple Health import writes', () => {
+    const imported = ['RestingHeartRate', 'HeartRateVariabilitySDNN', 'BodyMass', 'StepCount', 'VO2Max'].map((type) => normalizeXmlRecord({
+      attributes: { type: `HKQuantityTypeIdentifier${type}`, value: '1', startdate: '2026-05-01 08:00:00 +0000' },
+    }).metricName);
+    expect(HEALTH_METRICS.map(([name]) => name)).toEqual(imported);
   });
 });
 

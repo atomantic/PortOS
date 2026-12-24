@@ -13,9 +13,10 @@ import { getBloodTests } from './meatspace/meatspaceHealth.js';
 import { ymdShift } from '../lib/post/postStreak.js';
 import { userLocalToday } from './userTimezone.js';
 
-// Old names a metric can be stored under: JSON ingest before normalization, and XML imports that did not map HRV.
+// Other names a metric can be stored under: from JSON ingest, which keeps the exporter's name, and XML imports that did not map HRV.
 const METRIC_ALIASES = {
   'heart_rate_variability_sdnn': ['heart_rate_variability', 'hkquantitytypeidentifierheartratevariabilitysdnn'],
+  'body_mass': ['weight_body_mass'],
 };
 
 const storedPoints = (metrics, name) => [name, ...(METRIC_ALIASES[name] ?? [])]
@@ -81,6 +82,10 @@ export function pickDaySumPoints(points, getValue) {
 
   return bySrc.get(bestSrc);
 }
+
+// A summed metric's total for one day, over the day's chosen source of truth and not every stored
+// point: multiple devices/importers would otherwise double-count (#8450).
+const daySum = (points) => pickDaySumPoints(points, (p) => p.qty ?? 0).reduce((sum, p) => sum + (p.qty ?? 0), 0);
 
 // Hours slept, also for a night recorded without stages. XML imports before
 // unstaged sleep counted stored `totalSleep: 0` beside the `asleep` hours.
@@ -199,10 +204,7 @@ export async function getDailyAggregates(metricName, from, to) {
       }
       continue;
     } else if (SUM_METRICS.has(metricName)) {
-      // Sum qty for the day's chosen source of truth, not every stored
-      // point — multiple devices/importers would otherwise double-count (#8450).
-      const chosen = pickDaySumPoints(points, (p) => p.qty ?? 0);
-      value = chosen.reduce((sum, p) => sum + (p.qty ?? 0), 0);
+      value = daySum(points);
     } else if (metricName === 'heart_rate') {
       // Average of Avg values (JSON ingest) or qty values (XML ingest)
       const avgPoints = points.filter(p => p.Avg !== undefined);
@@ -271,7 +273,7 @@ export async function getAvailableMetrics() {
 // === Latest Values ===
 
 /**
- * Get the most recent recorded value for each requested metric.
+ * Get the most recent recorded value for each requested metric: the day's total for a summed metric.
  * Scans backward from the newest day file until a value is found for each metric.
  *
  * @param {string[]} metricNames - Metric names to look up
@@ -291,9 +293,8 @@ export async function getLatestMetricValues(metricNames) {
       const points = storedPoints(metrics, name);
       if (points.length === 0) continue;
 
-      // Use the last point's qty as the value
       const lastPoint = points[points.length - 1];
-      const value = lastPoint.qty ?? lastPoint.Avg ?? lastPoint.value ?? null;
+      const value = SUM_METRICS.has(name) ? daySum(points) : lastPoint.qty ?? lastPoint.Avg ?? lastPoint.value ?? null;
       if (value != null) {
         result[name] = { date: dateStr, value: Math.round(value * 100) / 100 };
         remaining.delete(name);
