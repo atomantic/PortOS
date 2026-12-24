@@ -35,7 +35,7 @@ export default function CreativeRating({ annotationKey, annotations, onUpdate, l
           onClick={() => setOpen((value) => !value)}
           aria-label={`${hasNote ? 'Edit note' : 'Add note'}, ${label}`}
           title={note || (hasNote ? 'Notes from your other machines' : 'Add a note')}
-          className={`inline-flex min-h-[44px] min-w-[44px] pointer-fine:min-h-7 pointer-fine:min-w-7 items-center justify-center rounded p-1 ${hasNote ? 'text-port-accent' : 'text-port-text-muted hover:text-port-text hover:bg-port-border/50'}`}>
+          className={`inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 items-center justify-center rounded p-1 ${hasNote ? 'text-port-accent' : 'text-port-text-muted hover:text-port-text hover:bg-port-border/50'}`}>
           <StickyNote className="h-3.5 w-3.5" />
         </button>
       </div>
