@@ -5,7 +5,7 @@
  */
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { ghAuthFlowRunning, ghDeviceFlowEnv } from '../../lib/ghDeviceFlow.js';
+import { ghDeviceFlowEnv, withGhHostReservation } from '../../lib/ghDeviceFlow.js';
 import { forgetGitHubAuthStatus } from './ghHealth.js';
 
 const STATUS_TIMEOUT_MS = 20_000;
@@ -39,11 +39,15 @@ export async function listGitHubLogins(host) {
   return { host, logins: parseGhAuthLogins(`${result.stdout || ''}\n${result.stderr || ''}`, host) };
 }
 
-/** Make `login` the active gh account on `host`. */
-export async function switchGitHubAccount(host, login) {
-  if (ghAuthFlowRunning(host)) {
-    throw new ServerError(`A GitHub sign-in for ${host} is in progress. Finish or cancel it first.`, { status: 409, code: 'GH_AUTH_FLOW_IN_PROGRESS' });
-  }
+/**
+ * Make `login` the active gh account on `host`. Holds the host's shared credential reservation from before
+ * the status probe until the switch settles, so no sign-in, scope refresh or second switch overlaps it.
+ */
+export function switchGitHubAccount(host, login) {
+  return withGhHostReservation(host, 'GitHub account switch', () => switchHeld(host, login));
+}
+
+async function switchHeld(host, login) {
   const { logins } = await listGitHubLogins(host);
   const target = logins.find((entry) => entry.login.toLowerCase() === login.toLowerCase());
   if (!target) {
@@ -51,7 +55,8 @@ export async function switchGitHubAccount(host, login) {
   }
   if (!target.active) {
     const result = await bufferedSpawn('gh', ['auth', 'switch', '--hostname', host, '--user', target.login], {
-      timeoutMs: SWITCH_TIMEOUT_MS, shell: false, env: ghDeviceFlowEnv(),
+      // A process group settles only once the child has exited, so the reservation never outlives a writer.
+      timeoutMs: SWITCH_TIMEOUT_MS, shell: false, env: ghDeviceFlowEnv(), processGroup: true,
     });
     if (!result.success) {
       const detail = (result.stderr || result.error?.message || '').trim().split('\n').pop();

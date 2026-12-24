@@ -44,8 +44,28 @@ const lastLine = (text) => text.trim().split('\n').filter(Boolean).pop() || '';
 // login a refresh already verified. Held from reservation (before any account check) until the job settles.
 const hostOwners = new Map();
 
-/** Whether a sign-in or scope refresh holds `host` right now. */
-export const ghAuthFlowRunning = (host) => hostOwners.has(host);
+const hostBusyError = (host, owner) => new ServerError(
+  `Another GitHub sign-in, token refresh or account switch on ${host} is in progress. Finish or cancel it first.`,
+  { status: 409, code: 'GH_AUTH_FLOW_IN_PROGRESS', context: { host, flow: owner.flowLabel } },
+);
+
+/**
+ * Run `work()` holding `host`'s credential-store reservation, for a short gh command that writes it (an
+ * account switch). Taken before the first await and released once `work` settles; refuses with 409 while
+ * any device flow or other holder has the host. Other hosts stay independent.
+ */
+export async function withGhHostReservation(host, label, work) {
+  const owner = hostOwners.get(host);
+  if (owner && !owner.settled) throw hostBusyError(host, owner);
+  const holder = { flowLabel: label, settled: false };
+  hostOwners.set(host, holder);
+  try {
+    return await work();
+  } finally {
+    holder.settled = true;
+    if (hostOwners.get(host) === holder) hostOwners.delete(host);
+  }
+}
 
 /**
  * A per-host registry of device-flow jobs.
@@ -132,11 +152,7 @@ export function createGhDeviceFlowJobs({ label, ghArgs, completeFrame, expiredMe
      */
     reserve(host, fields) {
       const owner = hostOwners.get(host);
-      if (owner && !owner.settled) {
-        throw new ServerError(`Another GitHub sign-in or token refresh on ${host} is in progress. Finish or cancel it first.`, {
-          status: 409, code: 'GH_AUTH_FLOW_IN_PROGRESS', context: { host, flow: owner.flowLabel },
-        });
-      }
+      if (owner && !owner.settled) throw hostBusyError(host, owner);
       const job = { id: randomUUID(), host, clients: [], lastPayload: null, settled: false, canceled: false, child: null, timer: null, deviceCode: null, ...fields };
       job.flowLabel = label;
       jobs.set(job.id, job);
