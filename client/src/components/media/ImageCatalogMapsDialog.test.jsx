@@ -72,6 +72,7 @@ describe('image menu catalog and 3D maps', () => {
   it('adds an image that no catalog item holds to an existing one', async () => {
     getCatalogImageHolders.mockResolvedValueOnce({ records: [], mapOf: [] });
     const dialog = await openFromMenu('Catalog item…');
+    await within(dialog).findByText(/Not on any catalog item yet/);
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Add to a catalog item' }));
     expect(within(dialog).queryByRole('button', { name: /Make/ })).toBeNull();
     fireEvent.click(await within(dialog).findByRole('button', { name: /Example lamp/ }));
@@ -82,6 +83,8 @@ describe('image menu catalog and 3D maps', () => {
     getCatalogImageHolders.mockResolvedValueOnce({ records: [], mapOf: [{ ingredientId: 'cat-2', name: 'Example lamp', type: 'object', mapType: 'depth', sourceKey: 'lamp-front.png' }] });
     const dialog = await openFromMenu('Catalog item…');
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Add to a catalog item' }));
+    // It is a map of an image on an item, so it must not also claim to be on none.
+    expect(within(dialog).queryByText(/Not on any catalog item yet/)).toBeNull();
     const lampButton = await within(dialog).findByRole('button', { name: /Example lamp/ });
     expect(lampButton).toBeDisabled();
     expect(within(lampButton).getByText('Already linked to this image')).toBeTruthy();

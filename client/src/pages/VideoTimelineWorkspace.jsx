@@ -38,8 +38,16 @@ export default function VideoTimelineWorkspace({
   });
 
   // A clip the user picks is shown in the preview, unless the film is playing or already stands in that clip.
+  // An overlay or song added or changed in place is shown too when the playhead is outside it (added at the end, it starts at 0:00).
   useEffect(() => {
-    if (!selection?.show || playing || activeSegment?._key === selection.key) return;
+    if (!selection?.show || playing) return;
+    if (selection.inPlace && (selection.lane === 'overlay' || selection.lane === 'audio')) {
+      const entry = (selection.lane === 'overlay' ? overlays : audio.tracks).find((item) => item._key === selection.key);
+      const at = playheadRef.current;
+      if (entry && (at < entry.startSec || at >= entry.startSec + entry.durationSec)) seek(entry.startSec);
+      return;
+    }
+    if (activeSegment?._key === selection.key) return;
     const index = playSegments.findIndex((segment) => segment._key === selection.key);
     if (index >= 0) seek(segmentStarts(playSegments)[index]);
   }, [selection]);

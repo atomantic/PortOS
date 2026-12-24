@@ -61,7 +61,7 @@ describe('Timeline audio library', () => {
 
   it('shows track metadata and auditions either row on the same audio element', () => {
     const { audio, container, play, pause } = renderLibrary();
-    expect(screen.getByText('Morning Walk').parentElement).toHaveAttribute('title', tracks[0].filename);
+    expect(screen.getByText('Morning Walk').parentElement).toHaveAttribute('title', `Morning Walk\n${tracks[0].filename}`);
     expect(screen.getByText('Studio Band')).toBeVisible();
     expect(screen.getByText('1:15')).toBeVisible();
     expect(screen.getByText('Second file')).toBeVisible();

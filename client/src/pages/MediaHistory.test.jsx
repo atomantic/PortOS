@@ -478,6 +478,21 @@ it('imports a mixed batch from History and inserts both returned records', async
 });
 
 describe('stitch job', () => {
+  it('keeps the count, Stitch and Cancel in a bar that stays at the top', async () => {
+    rows = ['a', 'b'].map(id => ({ kind: 'video', data: { id, filename: `${id}.mp4`, prompt: `Clip ${id}`, createdAt: '2026-01-01' } }));
+    open();
+    await screen.findByText('Clip a');
+    fireEvent.click(screen.getByRole('button', { name: 'Stitch' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick a.mp4' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pick b.mp4' }));
+    const bar = screen.getByText('2 selected').parentElement;
+    expect(bar).toHaveClass('sticky', 'top-0');
+    expect(within(bar).getByRole('button', { name: 'Stitch 2' })).toBeTruthy();
+    fireEvent.click(within(bar).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('2 selected')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Stitch', pressed: false })).toHaveFocus();
+  });
+
   it('recovers a terminal result that arrived before enqueue acknowledgement and settles only once', async () => {
     rows = ['a', 'b'].map(id => ({ kind: 'video', data: { id, filename: `${id}.mp4`, prompt: `Clip ${id}`, createdAt: '2026-01-01' } }));
     let acknowledge;
