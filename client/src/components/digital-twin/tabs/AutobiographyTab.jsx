@@ -51,6 +51,7 @@ import { isValidTimeString } from '../../../lib/timeWindow';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { pickedSelection } from '../../../lib/providers/providerModels';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 
 // Mirrors the server's reminder default (server/services/autobiography.js
@@ -121,6 +122,16 @@ export default function AutobiographyTab({ onRefresh }) {
   // Woven-narrative state
   const [narrative, setNarrative] = useState(null); // { storyId, text, storyCount }
   const [weavingStoryId, setWeavingStoryId] = useState(null);
+
+  // Where the keyboard goes when the control it is on goes away. After a save the first of two equally near targets
+  // gets it: the new follow-up panel, not the list that grew.
+  const writeRef = useSwapFocus(writing ? 'writing' : followUps);
+  const listRef = useSwapFocus(stories.length);
+  const followUpsRef = useSwapFocus(followUps);
+  const [lastEditedId, setLastEditedId] = useState(null);
+  const editRef = useSwapFocus(editingStory);
+  const [lastWovenId, setLastWovenId] = useState(null);
+  const weaveRef = useSwapFocus(narrative);
 
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
@@ -308,10 +319,12 @@ export default function AutobiographyTab({ onRefresh }) {
 
   const handleWeaveNarrative = async (storyId) => {
     setWeavingStoryId(storyId);
+    setLastWovenId(storyId);
     const result = await weaveAutobiographyNarrative(storyId, selection, { silent: true })
       .catch((err) => { toast.error(err.message); return null; });
     if (result?.narrative) {
       setNarrative({ storyId, text: result.narrative, storyCount: result.storyCount });
+      toast.success(`Narrative woven from ${result.storyCount} stories`);
     }
     setWeavingStoryId(null);
   };
@@ -453,6 +466,7 @@ export default function AutobiographyTab({ onRefresh }) {
             <Settings size={16} />
           </button>
           <button
+            ref={followUps && !writing ? undefined : writeRef}
             onClick={startWriting}
             className="port-btn port-btn-primary flex gap-2"
           >
@@ -591,7 +605,7 @@ export default function AutobiographyTab({ onRefresh }) {
 
       {/* Follow-up Suggestions (shown after saving a story) */}
       {followUps && !writing && (
-        <div className="bg-port-card border border-amber-500/30 rounded-lg p-5 space-y-3">
+        <div ref={writeRef} role="group" aria-label="Go Deeper" className="bg-port-card border border-amber-500/30 rounded-lg p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-400" />
@@ -767,6 +781,7 @@ export default function AutobiographyTab({ onRefresh }) {
       )}
 
       {/* Stories List */}
+      <div ref={listRef} role="group" aria-label="Stories" className="space-y-6">
       {storiesState === 'loading' && (
         <div className="flex items-center justify-center py-8">
           <BrailleSpinner text="Loading stories" />
@@ -823,6 +838,7 @@ export default function AutobiographyTab({ onRefresh }) {
                 {isEditing ? (
                   <>
                     <textarea
+                      ref={editRef}
                       aria-label="Edit story"
                       value={editContent}
                       onChange={(e) => setEditContent(e.target.value)}
@@ -870,7 +886,7 @@ export default function AutobiographyTab({ onRefresh }) {
 
                     {/* Follow-up prompts inline */}
                     {story.followUpPrompts?.length > 0 && (
-                      <div className="mt-3 space-y-1.5">
+                      <div ref={story.id === followUps?.storyId ? followUpsRef : undefined} role="group" aria-label="Follow-up questions" className="mt-3 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="text-xs text-amber-400 flex items-center gap-1">
                             <Sparkles size={12} />
@@ -953,6 +969,7 @@ export default function AutobiographyTab({ onRefresh }) {
                       </button>
                       {isChainable(story) && (
                         <button
+                          ref={story.id === lastWovenId ? weaveRef : undefined}
                           type="button"
                           onClick={() => handleWeaveNarrative(story.id)}
                           disabled={weavingStoryId === story.id}
@@ -975,8 +992,9 @@ export default function AutobiographyTab({ onRefresh }) {
                         </button>
                       )}
                       <button
+                        ref={story.id === lastEditedId ? editRef : undefined}
                         type="button"
-                        onClick={() => { setEditingStory(story.id); setEditContent(story.content); setConfirmingEditCancel(false); }}
+                        onClick={() => { setEditingStory(story.id); setLastEditedId(story.id); setEditContent(story.content); setConfirmingEditCancel(false); }}
                         className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-gray-400 hover:text-white transition-colors"
                       >
                         <PenLine size={12} />
@@ -1007,6 +1025,7 @@ export default function AutobiographyTab({ onRefresh }) {
           </div>
         );
       })}
+      </div>
     </div>
   );
 }
