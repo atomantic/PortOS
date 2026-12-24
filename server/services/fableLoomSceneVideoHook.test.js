@@ -94,6 +94,18 @@ describe('fableLoomSceneVideoHook', () => {
     expect(attachNodePlaybackAsset.mock.calls.map(([,,, fields]) => fields.videoHistoryId)).toEqual(['older', 'newer']);
   });
 
+  it('keeps a newer scene render when an older batch entry clip finishes after it', async () => {
+    mediaJobEvents.emit('completed', completedVideoJob({
+      id: 'scene-render', queuedAt: '2026-01-01T00:00:01.000Z', params: { fableLoom: tag() },
+    }));
+    mediaJobEvents.emit('completed', completedVideoJob({
+      id: 'batch-entry', queuedAt: '2026-01-01T00:00:00.000Z', params: { fableLoom: tag({ role: 'entry' }) },
+    }));
+    await hook.__testing.settled();
+    expect(attachNodeVideo).toHaveBeenCalledTimes(1);
+    expect(attachNodePlaybackAsset).not.toHaveBeenCalled();
+  });
+
   it('ignores image jobs and videos without a complete destination tag', async () => {
     mediaJobEvents.emit('completed', { kind: 'image', id: 'image-1', params: { fableLoom: tag() }, result: { filename: 'image-1.png' } });
     mediaJobEvents.emit('completed', completedVideoJob({ params: { fableLoom: { loomId: 'loom-1' } } }));

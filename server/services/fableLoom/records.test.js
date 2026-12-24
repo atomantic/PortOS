@@ -32,6 +32,9 @@ const {
   mutateLoom, updateNode, updateNodeTransition,
 } = await import('./records.js');
 const { fableLoomEvolutionEvidenceRefs } = await import('./records.js');
+const { resolvePlaybackPhaseAsset } = await import('../../lib/fableLoom/fableLoomPlayback.js');
+const { fableLoomExportAssetRequests } = await import('../../lib/fableLoom/fableLoomExport.js');
+const { buildEpisodeProductionPlan } = await import('../../lib/fableLoom/fableLoomProduction.js');
 const { evolutionEvidenceStatus } = await import('../../lib/characterEvolution.js');
 const { _resetFableLoomBackend } = await import('./store.js');
 const conflictJournal = await import('../../lib/conflictJournal.js');
@@ -1296,6 +1299,74 @@ describe('attachNodeVideo', () => {
   });
 });
 
+describe('the main clip of a scene', () => {
+  const manifest = (modelId) => ({
+    version: 1, compilerVersion: 'visual-v1', status: 'draft',
+    capability: { kind: 'video', backend: 'local', modelId, modelRevision: null },
+    bindings: { inferred: false, characterAppearances: [] }, assets: [], adapters: [], omitted: [], warnings: [],
+  });
+
+  async function setup() {
+    const loom = await makeLoom();
+    const episodeId = (await addEpisode(loom.id, {})).episodes[0].id;
+    const nodeId = (await addNode(loom.id, episodeId, { title: 'Gate', prose: 'The gate opens.' })).episodes[0].nodes[0].id;
+    const read = async () => (await getLoom(loom.id)).episodes[0];
+    const target = [loom.id, episodeId, nodeId];
+    const batch = (role, videoHistoryId, extra = {}) => attachNodePlaybackAsset(...target, {
+      role, videoHistoryId, visualConditioning: manifest(videoHistoryId), ...extra,
+    });
+    // The clip that Play, an export and the next plan each use for this scene.
+    const inUse = async () => {
+      const episode = await read();
+      const [node] = episode.nodes;
+      return {
+        play: resolvePlaybackPhaseAsset({ node, phase: 'entry' }).videoHistoryId,
+        export: fableLoomExportAssetRequests(node).find(({ role }) => role === 'entry').sourceId,
+        plan: buildEpisodeProductionPlan({ episode }).plannedAssets.find(({ role }) => role === 'entry').existingAssetId,
+      };
+    };
+    return { target, read, batch, inUse };
+  }
+
+  it.each([
+    ['a scene render', (target) => attachNodeVideo(...target, { videoHistoryId: 'new', visualConditioning: manifest('new') })],
+    ['an attached gallery video', (target) => updateNode(...target, { videoHistoryId: 'new' })],
+    ['a later batch', (target) => attachNodePlaybackAsset(...target, { role: 'entry', videoHistoryId: 'new', visualConditioning: manifest('new') })],
+  ])('is replaced after a batch by %s', async (_label, replace) => {
+    const { target, read, batch, inUse } = await setup();
+    await batch('entry', 'old', { audioOccupancy: { durationMs: 5000 } });
+    await batch('hold', 'loop');
+    await replace(target);
+
+    expect(await inUse()).toEqual({ play: 'new', export: 'new', plan: 'new' });
+    const [node] = (await read()).nodes;
+    // Peers on older versions read either field.
+    expect(node).toMatchObject({ videoHistoryId: 'new', playbackAssets: { entryVideoHistoryId: 'new', holdLoopVideoHistoryIds: ['loop'] } });
+    expect(Object.keys(node.playbackAssets.visualConditioningByAsset)).not.toContain('old');
+    expect(node.playbackAssets.visualConditioningByAsset.loop).toBeTruthy();
+    expect(node.playbackAssets.audioOccupancy).toEqual({});
+  });
+
+  it('is cleared everywhere, and the hold loop stays', async () => {
+    const { target, read, batch, inUse } = await setup();
+    await batch('entry', 'old');
+    await batch('hold', 'loop');
+    await updateNode(...target, { videoHistoryId: null });
+    expect(await inUse()).toEqual({ play: 'loop', export: null, plan: null });
+    expect((await read()).nodes[0].playbackAssets.holdLoopVideoHistoryIds).toEqual(['loop']);
+  });
+
+  it('is still to be rendered when the hold loop finishes first', async () => {
+    const { read, batch } = await setup();
+    await batch('hold', 'loop');
+    const episode = await read();
+    expect(episode.nodes[0].videoHistoryId).toBeNull();
+    const plan = buildEpisodeProductionPlan({ episode }).plannedAssets;
+    expect(plan.find(({ role }) => role === 'entry')).toMatchObject({ existingAssetId: null, status: 'ready' });
+    expect(plan.find(({ role }) => role === 'hold')).toMatchObject({ existingAssetId: 'loop', status: 'already_rendered' });
+  });
+});
+
 describe('attachNodePlaybackAsset and node playback fields', () => {
   it('attaches entry, hold loops, exit transitions, and audio occupancy', async () => {
     const loom = await makeLoom();
@@ -1403,6 +1474,7 @@ describe('attachNodePlaybackAsset and node playback fields', () => {
     });
 
     const targetNode = patchedLoom.episodes[0].nodes.find((n) => n.id === nodeId);
+    expect(targetNode.videoHistoryId).toBe('vid-e');
     expect(targetNode.interactionWindow.enabled).toBe(true);
     expect(targetNode.interactionWindow.ambientDuckDb).toBe(-6);
     expect(targetNode.playbackAssets.holdLoopVideoHistoryIds).toEqual(['vid-h1', 'vid-h2']);

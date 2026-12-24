@@ -18,6 +18,7 @@ import { autoSubscribeRecordToAllPeers, emitRecordDeleted, emitRecordUpdated } f
 import { isValidLoomId, listRaw, listSummaries, queueLoomWrite, readRaw, writeRaw } from './store.js';
 import { LOOM_LIMITS } from './limits.js';
 import { isSafeVideoHistoryId } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { resolveSceneClips, withMainClip, withPlaybackClip } from '../../lib/fableLoom/fableLoomClips.js';
 import { FABLELOOM_LEGACY_PARTICIPATION_MODE, asFableLoomAudienceConnection, asFableLoomParticipationMode } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { mergeFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
@@ -312,7 +313,7 @@ export function deleteEpisode(loomId, episodeId) {
 const NODE_PATCH_FIELDS = [
   'shot',
   'title', 'prose', 'plotPointId', 'challengePhase', 'imagePrompt', 'videoPrompt', 'cameraMovement', 'playbackMode',
-  'audienceConnection', 'protagonistPresence', 'visualCanon', 'videoHistoryId', 'playbackAssets', 'interactionWindow',
+  'audienceConnection', 'protagonistPresence', 'visualCanon', 'playbackAssets', 'interactionWindow',
   'isEnding', 'endingLabel', 'pos', 'transitions',
 ];
 
@@ -347,9 +348,12 @@ export function updateNode(loomId, episodeId, nodeId, patch = {}) {
   return mutateLoom(loomId, (loom) => {
     const episode = findEpisode(loom, episodeId);
     const node = findNode(episode, nodeId);
+    const previousClip = resolveSceneClips(node).entry;
     for (const key of NODE_PATCH_FIELDS) {
       if (key in patch) node[key] = patch[key];
     }
+    const clip = patch.playbackAssets?.entryVideoHistoryId || patch.videoHistoryId;
+    if (clip !== undefined && clip !== previousClip) Object.assign(node, withMainClip(node, clip));
     episode.updatedAt = new Date().toISOString();
     return loom;
   });
@@ -486,8 +490,7 @@ export async function attachNodeVideo(loomId, episodeId, nodeId, { videoHistoryI
     const episode = loom.episodes.find((e) => e.id === episodeId);
     const node = episode?.nodes.find((n) => n.id === nodeId);
     if (!node) return null;
-    node.videoHistoryId = videoHistoryId;
-    node.visualConditioning = visualConditioning;
+    Object.assign(node, withMainClip(node, videoHistoryId, visualConditioning));
     episode.updatedAt = new Date().toISOString();
     return loom;
   }).catch(() => null);
@@ -498,59 +501,13 @@ export async function attachNodeVideo(loomId, episodeId, nodeId, { videoHistoryI
  * Attach a typed playback asset (entry clip, hold loop, or transition exit) onto
  * a node with optional audio occupancy manifest and provenance.
  */
-export async function attachNodePlaybackAsset(loomId, episodeId, nodeId, {
-  role = 'entry',
-  videoHistoryId,
-  transitionId = null,
-  audioOccupancy = null,
-  provenance = null,
-  visualConditioning = null,
-} = {}) {
-  if (!isValidLoomId(loomId) || !isSafeVideoHistoryId(videoHistoryId)) return null;
+export async function attachNodePlaybackAsset(loomId, episodeId, nodeId, clip = {}) {
+  if (!isValidLoomId(loomId) || !isSafeVideoHistoryId(clip.videoHistoryId)) return null;
   const updated = await mutateLoom(loomId, (loom) => {
     const episode = loom.episodes.find((e) => e.id === episodeId);
     const node = episode?.nodes.find((n) => n.id === nodeId);
     if (!node) return null;
-
-    const currentAssets = node.playbackAssets || {
-      entryVideoHistoryId: null,
-      holdLoopVideoHistoryIds: [],
-      exitByTransition: {},
-      audioOccupancy: {},
-    };
-
-    const nextAssets = {
-      ...currentAssets,
-      exitByTransition: { ...(currentAssets.exitByTransition || {}) },
-      audioOccupancy: { ...(currentAssets.audioOccupancy || {}) },
-      holdLoopVideoHistoryIds: [...(currentAssets.holdLoopVideoHistoryIds || [])],
-      visualConditioningByAsset: { ...(currentAssets.visualConditioningByAsset || {}) },
-    };
-
-    if (role === 'entry') {
-      nextAssets.entryVideoHistoryId = videoHistoryId;
-      node.videoHistoryId = videoHistoryId;
-    } else if (role === 'hold') {
-      if (!nextAssets.holdLoopVideoHistoryIds.includes(videoHistoryId)) {
-        nextAssets.holdLoopVideoHistoryIds.push(videoHistoryId);
-      }
-      if (!node.videoHistoryId) node.videoHistoryId = videoHistoryId;
-    } else if (role === 'exit' && isStr(transitionId)) {
-      nextAssets.exitByTransition[transitionId] = videoHistoryId;
-    }
-
-    if (audioOccupancy) {
-      nextAssets.audioOccupancy[videoHistoryId] = audioOccupancy;
-    }
-    if (provenance) {
-      nextAssets.provenance = provenance;
-    }
-    if (visualConditioning) {
-      nextAssets.visualConditioningByAsset[videoHistoryId] = visualConditioning;
-      node.visualConditioning = visualConditioning;
-    }
-
-    node.playbackAssets = nextAssets;
+    Object.assign(node, withPlaybackClip(node, { role: 'entry', ...clip }));
     episode.updatedAt = new Date().toISOString();
     return loom;
   }).catch(() => null);
