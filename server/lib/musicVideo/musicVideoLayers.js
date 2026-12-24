@@ -108,13 +108,15 @@ export function sceneHasAuthoredSpan(scene) {
 export const sceneUsesAuthoredTiming = (scene) => Boolean(scene?.pacingCut || scene?.wordCut || scene?.lyricAnchor || scene?.beatAligned
   || (Number.isInteger(scene?.sectionIndex) && scene.sectionIndex >= 0));
 
+/** A shot whose cut the director set plays its saved span: without this mark one with no beat, section or word timing plays its whole clip. */
+export const withOwnSpan = (scene) => (sceneHasAuthoredSpan(scene) && !sceneUsesAuthoredTiming(scene) ? { ...scene, pacingCut: true } : scene);
+
 /**
  * The render's view of a board cut on sung words (#14820): the render lays clips
  * end to end, so a word cut lands on its word only when every shot before it
  * plays its saved span. Once the board has been cut on words (`wordCutBoard`,
  * kept even after a hand retime drops the last anchor) or any shot carries a
- * word anchor, every timed shot is marked `wordCut` (exact span, no length
- * floor). Other boards are unchanged.
+ * word anchor, every timed shot is marked `wordCut`. Other boards are unchanged.
  */
 export function wordTimedScenes(project, scenes = project?.scenes) {
   const list = Array.isArray(scenes) ? scenes : [];

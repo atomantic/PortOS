@@ -311,10 +311,10 @@ describe('beatSnapClips', () => {
       expect(out[0].duration).toBe(100);
     });
 
-    it('clamps a persisted duration to minClipSec', () => {
-      const scenes = [{ sceneId: 's1', startSec: 0, endSec: 0.05, beatAligned: true }];
+    it('plays a very short saved span exactly, so the shots after it stay on the song', () => {
+      const scenes = [{ sceneId: 's1', startSec: 0, endSec: 0.125, beatAligned: true }];
       const out = beatSnapClips([clip({ sceneId: 's1', duration: 2, outSec: 2 })], null, { scenes, minClipSec: 0.4 });
-      expect(out[0].outSec).toBeCloseTo(0.4, 5);
+      expect(out[0].duration).toBeCloseTo(0.125, 5);
     });
 
     it('falls back to live beat-snapping for a scene without beatAligned set', () => {
