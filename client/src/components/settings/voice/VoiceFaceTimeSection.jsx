@@ -78,8 +78,8 @@ export default function VoiceFaceTimeSection({ facetime, savedFacetime, saving, 
       <div className="flex flex-wrap gap-2">
         {['probe', 'call', 'hangup'].map((action) => <button key={action} type="button" onClick={() => handleFaceTimeAction(action)} disabled={saving || faceTimeDirty || facetimeAction !== null} className="px-3 py-2 rounded bg-port-border text-sm text-white disabled:opacity-50">{facetimeAction === action ? 'Working…' : action === 'call' ? 'Test call' : action[0].toUpperCase() + action.slice(1)}</button>)}
         <button type="button" onClick={refreshFaceTime} className="px-3 py-2 rounded bg-port-bg border border-port-border text-sm text-white">Check setup</button>
-        {helperMissing && <button type="button" onClick={() => startSoftware(installFaceTimeHelper)} disabled={softwareRunning} className="px-3 py-2 rounded bg-port-accent text-sm text-white disabled:opacity-50">Install helper</button>}
-        {callAudioMissing && <button type="button" onClick={() => startSoftware(installFaceTimeCallAudio)} disabled={softwareRunning} className="px-3 py-2 rounded bg-port-accent text-sm text-white disabled:opacity-50">Install call audio</button>}
+        {helperMissing && <button type="button" onClick={() => startSoftware(installFaceTimeHelper)} disabled={softwareRunning} className="px-3 py-2 rounded bg-port-border text-sm text-white disabled:opacity-50">Install helper</button>}
+        {callAudioMissing && <button type="button" onClick={() => startSoftware(installFaceTimeCallAudio)} disabled={softwareRunning} className="px-3 py-2 rounded bg-port-border text-sm text-white disabled:opacity-50">Install call audio</button>}
       </div>
       {callAudioMissing && <p className="text-xs text-gray-500">Call audio uses BlackHole from Homebrew. macOS asks for your Mac password to finish, so press it while you are at this Mac.</p>}
       {softwareLines.length > 0 && (
