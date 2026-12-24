@@ -22,12 +22,16 @@ const NUMBER = /^(?:0x[\da-f]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?|\.\d+)/i;
 
 /**
  * One hue per section, shared with its lane. The step is coprime with 360 so
- * neighbors stay distinct; lightness sits mid-way so it reads on day and night themes.
+ * neighbors stay distinct. The mid-tone suits stripes, dots and waveforms on
+ * every theme; text in it is too faint, so text uses `studioTextColor`.
  */
 export function studioColor(index) {
   const hue = (Math.max(0, index) * 47 + 265) % 360;
   return `hsl(${hue} 68% 56%)`;
 }
+
+/** A lane's color for its name and notes in the code: mostly the theme's text color, so it reads on every theme (4.5:1). */
+export const studioTextColor = (color) => `color-mix(in srgb, ${color} 25%, rgb(var(--port-text)))`;
 
 /**
  * Split `code` into lines of tokens: `[{ type, text }]` per line, where type

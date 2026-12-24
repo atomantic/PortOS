@@ -19,6 +19,7 @@ import { nameShots } from './productionReview.js';
 import { shotSegmentDir } from './render/shotSegmentPaths.js';
 import { atempoChain } from '../videoTimeline/audioBedMix.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const RATE = 48000;
 const FORMAT = `aresample=${RATE},aformat=sample_fmts=fltp:channel_layouts=stereo`;
@@ -153,8 +154,7 @@ const shotsKey = (shots) => createHash('sha256').update(JSON.stringify(shots)).d
  * a newer mix that an overlapping request finished first is kept.
  */
 export async function ensureColdOpenAudio(shots, dir, { ffmpeg = null, signal } = {}) {
-  const bin = ffmpeg || await findFfmpeg();
-  if (!bin) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const bin = requireFfmpeg(ffmpeg || await findFfmpeg());
   const name = `cold-open-${shotsKey(shots)}.wav`;
   const path = join(dir, name);
   if (existsSync(path)) return path;

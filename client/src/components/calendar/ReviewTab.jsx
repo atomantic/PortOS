@@ -134,7 +134,7 @@ export default function ReviewTab({ accounts = [] }) {
           {!isToday && (
             <button
               onClick={() => updateParams({ reviewDate: null })}
-              className="pointer-coarse:min-h-11 inline-flex items-center px-2 py-1 text-xs rounded bg-port-accent/20 text-port-accent"
+              className="port-studio-btn port-btn-tint pointer-coarse:min-h-11 px-2 py-1 text-xs rounded"
             >
               Today
             </button>

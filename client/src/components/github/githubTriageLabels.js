@@ -76,13 +76,12 @@ export const ACTION_LABELS = {
 // The lanes Autopilot hands threads to, and the app tab each one reports on.
 export const LANE_VIEW = {
   'pr-reviewer': { label: 'Untrusted:Review', tab: 'pull-requests' },
-  'issue-watcher': { label: 'the issue watcher', tab: 'tasks' },
   'dependency-updates': { label: 'dependency updates', tab: 'tasks' },
   // A one-off CoS task in a scratch clone, for a repo no app manages.
   'security-fix': { label: 'a security fix agent', tab: null },
   'do-review': { label: 'a Do:Review agent', tab: 'pull-requests' },
   // A one-off CoS task in a scratch clone for any other vouched thread (#13191).
-  'notification-resolve': { label: 'a CoS agent', tab: null },
+  'notification-resolve': { label: 'an agent', tab: null },
 };
 
 // Where a hand-off went. A lane names it; a pull-request action (evidence written by
@@ -94,7 +93,7 @@ export const handoffTargetLabel = (detail) => LANE_VIEW[detail?.lane]?.label || 
 export const AGENT_RULE_KINDS = [
   { value: 'review-request', label: 'Review requests', hint: 'A review request starts a review-only Do:Review run that publishes an inline review. An outside pull request in one of your apps goes to Untrusted:Review instead.' },
   { value: 'security-alert', label: 'Security alerts', hint: 'A security alert starts a run that updates the vulnerable dependencies, opens a pull request and merges it when checks pass. A rule never marks one done or mutes it.' },
-  { value: 'issue-activity', label: 'Issue activity', hint: 'Outside activity on an issue in one of your apps goes to its issue watcher. This includes mentions on an issue.' },
+  { value: 'issue-activity', label: 'Issue activity', hint: 'Activity on an issue, mentions included, stays in the inbox. Claim the issue from its app’s Issues tab to start work.' },
   { value: 'ci-activity', label: 'CI activity', hint: 'A workflow run or check suite notice. By default Autopilot and Assist mark these done. An agent looks into a failure only in a repo of yours.' },
   { value: 'own-pr', label: 'Your pull requests', hint: 'Activity on a pull request you opened. An agent takes it only when everyone in the thread is you or trusted.' },
   { value: 'dependabot-pr', label: 'Dependabot pull requests', hint: 'Verified Dependabot pull requests. Merge when checks pass rechecks the current head, CI and review requirements every scheduled run, then merges directly without an AI call.' },
@@ -116,16 +115,17 @@ export const REASON_RULE_KIND_VALUES = AGENT_RULE_KINDS.filter(({ value }) => va
 
 // What an automation rule does (GITHUB_AGENT_RULE_ACTIONS on the server).
 export const RULE_ACTIONS = [
-  { value: 'agent', label: 'Start a CoS agent' },
+  { value: 'agent', label: 'Start an agent' },
   ...Object.entries(PULL_REQUEST_ACTION_LABELS).map(([value, label]) => ({ value, label: value === 'merge' ? 'Merge when checks pass' : label })),
   { value: 'done', label: 'Mark done' },
   { value: 'mute', label: 'Mute the thread' },
   { value: 'leave', label: 'Leave in the inbox' },
 ];
 
-// Kinds the server always refuses an agent as outside content (genericRefusal).
-// A rule saved with one still loads; it is shown as never running.
-export const agentNeverRuns = kind => kind === 'release' || kind === 'other';
+// Kinds an `agent` rule never starts a run for: releases and uncategorised
+// threads are refused as outside content (genericRefusal), and issue activity
+// has no lane. A rule saved with one still loads; it is shown as never running.
+export const agentNeverRuns = kind => kind === 'release' || kind === 'other' || kind === 'issue-activity';
 
 // Security alerts are never marked done or muted by a rule.
 export const actionsForKind = kind => RULE_ACTIONS.filter(({ value }) => {
@@ -143,7 +143,7 @@ export const ruleActionOf = (rule) => rule?.action || (rule?.agent === true ? 'a
 export const AGENT_REFUSED_LABELS = {
   'private-account': 'Allow agents on this Private account in Accounts to resolve it with an agent',
   'no-managed-app': 'Add this repo as a PortOS app to resolve it with an agent',
-  'outside-content': 'Outside content goes only to the screened Untrusted:Review and issue watcher lanes',
+  'outside-content': 'Outside content goes only to the screened Untrusted:Review lane',
   'comment-unchecked': 'Its latest comment has not been checked yet; new activity on the thread re-checks it',
   'deployment-approval': 'Only you approve deployments: use Review deployment',
   invitation: 'Only you accept or decline invitations',

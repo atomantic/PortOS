@@ -357,7 +357,7 @@ export function decideDetachedRetirement({ ownersReadable = true, path, locked, 
 
 /**
  * Why a branch must be left alone this cycle, as the gather records it: a live
- * runtime owner first, then a registered claim owner, then the pr-watcher merge
+ * runtime owner first, then a registered claim owner, then the merge
  * queue, then an unreadable checkout status. Null when nobody holds it.
  *
  * `pendingMergeBranches` is a Set of queued branches, null when the app record

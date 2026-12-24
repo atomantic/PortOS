@@ -21,9 +21,9 @@ vi.mock('../../../services/socket', async () => {
 import socket from '../../../services/socket';
 vi.mock('../SoulWizard', () => ({ default: () => null }));
 vi.mock('../PersonalityMap', () => ({ default: ({ traits }) => <div data-testid="map">{traits ? 'traits' : 'no-traits'}</div> }));
-vi.mock('../ConfidenceGauge', () => ({ default: () => null }));
+vi.mock('../ConfidenceGauge', () => ({ default: () => <div data-testid="gauge" /> }));
 vi.mock('../GapRecommendations', () => ({ default: ({ gaps }) => <div data-testid="gaps">{gaps.length}</div> }));
-vi.mock('../NextActionBanner', () => ({ default: () => null }));
+vi.mock('../NextActionBanner', () => ({ default: () => <div data-testid="banner" /> }));
 vi.mock('../TwinProviderPicker.jsx', () => ({
   default: ({ providers }) => <div data-testid="picker">{providers.map((p) => p.id).join(',')}</div>,
 }));
@@ -96,10 +96,28 @@ describe('OverviewTab failed reads', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/Could not load personality traits, confidence and gaps.*gaps offline/i);
     expect(screen.queryByTestId('gaps')).toBeNull();
+    // The banner reads "no gaps" as "Your twin is well-defined".
+    expect(screen.queryByTestId('banner')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByTestId('gaps')).toHaveTextContent('1');
+    expect(screen.getByTestId('banner')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    ['traits', getDigitalTwinTraits, 'map', 'gauge'],
+    ['confidence', getDigitalTwinConfidence, 'gauge', 'map'],
+  ])('does not report %s as never measured when it could not be read', async (_, read, card, otherCard) => {
+    read.mockRejectedValueOnce(new Error('read offline'));
+    renderTab();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('read offline');
+    expect(screen.queryByTestId(card)).toBeNull();
+    expect(screen.getByTestId(otherCard)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId(card)).toBeInTheDocument();
   });
 
   it('shows an error with Retry for a failed provider list instead of an empty picker', async () => {
@@ -233,6 +251,7 @@ describe('OverviewTab CoS integration', () => {
     expect(await screen.findByText('Include Digital Twin')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.queryByLabelText(/inject soul context/i)).toBeNull();
+    expect(screen.getByLabelText(/Inject Privacy Vault identity facts/).closest('label')).toHaveTextContent('to Chief of Staff tasks with Include Digital Twin on.');
     expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull();
   });
 });
@@ -250,13 +269,16 @@ describe('OverviewTab document category tiles', () => {
   it('renders each tile as a native link to the documents page', async () => {
     render(
       <MemoryRouter>
-        <OverviewTab status={{ ...STATUS, documentsByCategory: { core: 1, audio: 3 } }} settings={{}} onRefresh={() => {}} onSettingsChange={() => {}} />
+        <OverviewTab status={{ ...STATUS, documentsByCategory: { core: 1, audio: 3, creative: 0 } }} settings={{}} onRefresh={() => {}} onSettingsChange={() => {}} />
       </MemoryRouter>
     );
     const core = await screen.findByRole('link', { name: 'Core Identity: 1 document' });
     expect(core.tagName).toBe('A');
     expect(core.getAttribute('href')).toBe('/digital-twin/documents');
     expect(screen.getByRole('link', { name: /: 3 documents$/ }).getAttribute('href')).toBe('/digital-twin/documents');
+    // Exactly the categories the server counted: one it left out must not read as "0 documents".
+    expect(screen.getByRole('link', { name: 'Creative: 0 documents' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Lifestyle/ })).toBeNull();
   });
 });
 

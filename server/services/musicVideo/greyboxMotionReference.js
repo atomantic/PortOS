@@ -24,6 +24,7 @@ import { fileMusicVideoMedia } from './mediaPool.js';
 import { getStoredProjectRecord, mutateProjectRecord } from './projects/projects.js';
 import { createProjectJobRunner } from './projects/projectJobRunner.js';
 import { appendSceneTakes } from './takes.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 // Admit one guide at a time so a batch of requests can't fill the shared browser queue:
 // the runner's slot is the whole install, not a project.
@@ -118,7 +119,7 @@ async function renderGuide(job, broadcast, plan, frames, provenance, signal) {
   broadcast( { type: 'progress', stage: 'Preparing local render', percent: 0 });
   const bin = await findFfmpeg({ requiredEncoder: 'libx264' });
   signal.throwIfAborted();
-  if (!bin) throw new ServerError('Install FFmpeg with libx264 to render a motion guide.', { code: 'GREYBOX_ENCODER_UNAVAILABLE' });
+  requireFfmpeg(bin);
   // Only a running guide needs the client-bundled viewer. The other music
   // video routes also run in server-only installations and test shards.
   const { renderGreyboxFrames } = await loadLateBoundService('greyboxRender');
@@ -163,7 +164,7 @@ async function runGuide({ job, broadcast, signal: cancelSignal }, plan, frames, 
   } catch (err) {
     // A cancel (the runner frames it) is never a failure.
     if (cancelSignal.aborted) throw err;
-    const expected = err.code === 'GREYBOX_ENCODER_UNAVAILABLE' || isMaintenanceHold(err);
+    const expected = err.code === 'FFMPEG_MISSING' || isMaintenanceHold(err);
     if (!expected) console.error(`❌ Greybox motion guide failed: ${err.message}`);
     throw new Error(job.committing ? 'Could not finish filing the motion guide. Check the shot and Video History before retrying.'
       : timeout.aborted ? 'The motion guide timed out. Try a shorter duration.'

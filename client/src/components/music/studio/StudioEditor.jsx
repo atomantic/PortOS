@@ -16,7 +16,7 @@
 
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useRef } from 'react';
-import { findStudioSections, studioLineSections, studioSectionColors, tokenizeStudioCode } from './studioCode';
+import { findStudioSections, studioLineSections, studioSectionColors, studioTextColor, tokenizeStudioCode } from './studioCode';
 
 const TOKEN_CLASS = {
   comment: 'italic text-gray-500',
@@ -146,7 +146,7 @@ export default function StudioEditor({
                     // A track's pattern strings are its notes: they take the track's color, like its lane.
                     const color = named || (section && token.type === 'string' ? section.color : null);
                     return color
-                      ? <span key={at} style={{ color }} className={`relative ${named ? 'font-semibold' : ''}`}>{token.text}</span>
+                      ? <span key={at} style={{ color: studioTextColor(color) }} className={`relative ${named ? 'font-semibold' : ''}`}>{token.text}</span>
                       : <span key={at} className={`relative ${TOKEN_CLASS[token.type]}`}>{token.text}</span>;
                   })}
                 </div>

@@ -77,7 +77,7 @@ export default class ErrorBoundary extends Component {
             )}
             <button
               onClick={() => window.location.reload()}
-              className="w-full px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-port-on-accent rounded-lg transition-colors"
+              className="port-btn port-btn-primary w-full px-4 py-2 rounded-lg"
             >
               Refresh Page
             </button>

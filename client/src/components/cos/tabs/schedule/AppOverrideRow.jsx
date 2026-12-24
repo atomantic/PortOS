@@ -1,18 +1,23 @@
 import { useState, memo } from 'react';
 import AppIcon from '../../../AppIcon';
 import CronInput from '../../../CronInput';
-import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_OPTIONS, DEPFREE_MODE_TASK_TYPES, depfreeModeOption, ISSUE_AUTHOR_FILTER_OPTIONS, ISSUE_AUTHOR_FILTER_TASK_TYPES, PR_COMPLETION_OPTIONS, pinnedPrCompletion, prCompletionOption, SWARM_COUNT_OPTIONS, SWARM_TASK_TYPES, agentOptionButtonClass } from '../../constants';
+import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_OPTIONS, DEPFREE_MODE_TASK_TYPES, depfreeModeOption, ISSUE_AUTHOR_FILTER_OPTIONS, ISSUE_AUTHOR_FILTER_TASK_TYPES, PR_COMPLETION_OPTIONS, TASK_PR_COMPLETION_OPTIONS, pinnedPrCompletion, prCompletionOption, SWARM_COUNT_OPTIONS, SWARM_TASK_TYPES, agentOptionButtonClass } from '../../constants';
 import { appTaskOptions, readOnlyManagedNote, toggleAppFileIssues, toggleAppTaskOption } from '../../appTaskOptions';
 import AppProviderPin from '../../AppProviderPin';
 import { isCronExpression, describeCron } from '../../../../lib/cronHelpers';
 import ToggleSwitch from '../../../ToggleSwitch';
 import useFieldDraft from '../../../../hooks/useFieldDraft';
+import { useSaveQueue } from '../../../../hooks/useSaveQueue';
 import { INTERVAL_LABELS, setMetadataOverride } from './scheduleConstants';
-import { providerModeSelectionPolicy } from '../../../../lib/providers/providerSelection.js';
 
-const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inheritedProviderText, providers, providersLoaded = true, override, onUpdate }) {
+const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inheritedProviderText, providers, providersLoaded = true, override: savedOverride, onUpdate }) {
   const { type: globalIntervalType, taskMetadata: globalTaskMetadata } = config;
-  const [updating, setUpdating] = useState(false);
+  // The server replaces taskMetadata whole, so each save starts from the one before it. A rejected or
+  // refused `onUpdate` has already shown its error.
+  const { value: override, save } = useSaveQueue(savedOverride, async (patch, current) => {
+    const saved = await onUpdate(app.id, taskType, patch).then((ok) => ok !== false, () => false);
+    return saved ? { ...current, ...patch } : null;
+  });
   const [cronEditing, setCronEditing] = useState(false);
   const isEnabled = override?.enabled === true;
   // The row's toggle is the app's ON/OFF switch for this scheduled task, not a
@@ -34,54 +39,35 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
   // for every task type (#4783) — so an app carrying one runs on a provider the
   // card above never mentions. Edit it here, where the task provider is chosen,
   // through the same control Edit App → Automation uses.
-  const handlePinChange = async (patch) => {
-    setUpdating(true);
-    await onUpdate(app.id, taskType, patch).catch(() => {});
-    setUpdating(false);
-  };
+  const handlePinChange = (patch) => save(() => patch);
 
-  const handleToggle = async () => {
-    setUpdating(true);
-    await onUpdate(app.id, taskType, { enabled: !isEnabled, interval: currentInterval }).catch(() => {});
-    setUpdating(false);
-  };
+  const handleToggle = () => save((current) => ({ enabled: !isEnabled, interval: current?.interval || null }));
 
-  const handleIntervalChange = async (newInterval) => {
-    if (newInterval === 'cron') {
-      setCronEditing(true);
-      return;
-    }
+  const saveInterval = (interval) => {
     setCronEditing(false);
-    setUpdating(true);
-    const interval = newInterval === '' ? null : newInterval;
-    await onUpdate(app.id, taskType, { enabled: isEnabled, interval }).catch(() => {});
-    setUpdating(false);
+    save((current) => ({ enabled: current?.enabled === true, interval }));
   };
 
-  const handleCronSave = async (expr) => {
-    setUpdating(true);
-    await onUpdate(app.id, taskType, { enabled: isEnabled, interval: expr }).catch(() => {});
-    setCronEditing(false);
-    setUpdating(false);
+  const handleIntervalChange = (newInterval) => {
+    if (newInterval === 'cron') setCronEditing(true);
+    else saveInterval(newInterval === '' ? null : newInterval);
   };
 
-  const handleMetaToggle = async (field) => {
-    setUpdating(true);
-    const taskMetadata = field === 'fileIssues'
-      ? toggleAppFileIssues(config, override?.taskMetadata)
-      : toggleAppTaskOption(config, override?.taskMetadata, app, field);
-    await onUpdate(app.id, taskType, { taskMetadata }).catch(() => {});
-    setUpdating(false);
+  // Asks for a state rather than a flip, so a read that already has the change does not undo it on screen.
+  const handleMetaToggle = (field) => {
+    const wanted = !options[field].on;
+    save((current) => {
+      const own = current?.taskMetadata;
+      if (appTaskOptions(config, own, app)[field].on === wanted) return { taskMetadata: own ?? null };
+      return { taskMetadata: field === 'fileIssues' ? toggleAppFileIssues(config, own) : toggleAppTaskOption(config, own, app, field) };
+    });
   };
 
   // Per-app override for one non-boolean knob. '' = inherit the global default
   // (see setMetadataOverride for the set-or-clear rule).
-  const handleOverrideChange = async (field, value) => {
-    setUpdating(true);
-    const taskMetadata = setMetadataOverride(override?.taskMetadata, field, value);
-    await onUpdate(app.id, taskType, { taskMetadata }).catch(() => {});
-    setUpdating(false);
-  };
+  const handleOverrideChange = (field, value) => save((current) => ({
+    taskMetadata: setMetadataOverride(current?.taskMetadata, field, value),
+  }));
 
   // Swarm count goes as a Number: the server's sanitizer KEEPS an explicit 0
   // (how a per-app override turns swarm off even when the global default has it
@@ -117,7 +103,6 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
       <ToggleSwitch
         enabled={isEnabled}
         onChange={handleToggle}
-        disabled={updating}
         size="sm"
         ariaLabel={enabledToggleLabel}
       />
@@ -138,7 +123,6 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
             aria-label="Interval"
             value={cronEditing || hasCron ? 'cron' : (currentInterval || '')}
             onChange={(e) => handleIntervalChange(e.target.value)}
-            disabled={updating}
             className="bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white min-w-[120px] min-h-[40px]"
           >
             <option value="">Inherit ({INTERVAL_LABELS[globalIntervalType] || globalIntervalType})</option>
@@ -148,7 +132,7 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
           {cronEditing ? (
             <CronInput
               value={hasCron ? currentInterval : '0 7 * * *'}
-              onSave={handleCronSave}
+              onSave={saveInterval}
               onCancel={() => setCronEditing(false)}
             />
           ) : hasCron ? (
@@ -166,7 +150,7 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
           {(config.fileIssuesCapable || options.fileIssues.managed) && (
             <button
               onClick={() => handleMetaToggle('fileIssues')}
-              disabled={updating || options.fileIssues.managed}
+              disabled={options.fileIssues.managed}
               aria-pressed={options.fileIssues.on}
               aria-label={`File issues only: ${options.fileIssues.state}`}
               aria-describedby={options.fileIssues.managed && managedNote ? managedNoteId : undefined}
@@ -182,7 +166,7 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
               <button
                 key={field}
                 onClick={() => handleMetaToggle(field)}
-                disabled={updating || managed}
+                disabled={managed}
                 aria-pressed={on}
                 aria-label={`${label}: ${state}`}
                 aria-describedby={managed && managedNote ? managedNoteId : undefined}
@@ -200,12 +184,10 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
         <div className="w-full sm:w-auto sm:min-w-[240px] sm:max-w-[360px] sm:flex-1">
           <AppProviderPin
             providers={providers}
-            selectionPolicy={taskType === 'issue-watcher' ? providerModeSelectionPolicy('direct-api') : undefined}
             loading={!providersLoaded}
             providerId={override?.providerId}
             model={override?.model}
             onChange={handlePinChange}
-            disabled={updating}
             label={`Provider for ${app.name}`}
             inheritLabel={`Inherit (${inheritedProviderText})`}
             compact
@@ -216,13 +198,12 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
           <select
             value={pinnedPrCompletion(override?.taskMetadata)}
             onChange={(e) => handleOverrideChange('prCompletion', e.target.value)}
-            disabled={updating}
             aria-label={`After opening PR for ${app.name}`}
             title="What happens to the PR this app's runs open"
             className="bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white min-w-[120px] min-h-[40px]"
           >
             <option value="">Inherit ({prCompletionOption(pinnedPrCompletion(globalTaskMetadata))?.label || (claimFlow ? 'Automatic merge after reviews and CI' : 'app default')})</option>
-            {PR_COMPLETION_OPTIONS.map(opt => (
+            {(claimFlow ? PR_COMPLETION_OPTIONS : TASK_PR_COMPLETION_OPTIONS).map(opt => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </select>
@@ -232,7 +213,6 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
           <select
             value={override?.taskMetadata?.issueAuthorFilter || ''}
             onChange={(e) => handleOverrideChange('issueAuthorFilter', e.target.value)}
-            disabled={updating}
             aria-label={`Issue author filter for ${app.name}`}
             title="Which open issues this app may claim"
             className="bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white min-w-[120px] min-h-[40px]"
@@ -251,7 +231,6 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
               value={excludeLabelsDraft.value}
               onChange={excludeLabelsDraft.onChange}
               onBlur={excludeLabelsDraft.onBlur}
-              disabled={updating}
               aria-label={`Labels to leave for humans for ${app.name}`}
               title={`Comma-separated labels to skip when auto-claiming (blank inherits: ${(globalTaskMetadata?.issueExcludeLabels || []).join(', ') || 'none'})`}
               placeholder="Inherit"
@@ -263,7 +242,6 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
                 id={`exclude-labels-none-${app.id}-${taskType}`}
                 checked={excludeLabelsExplicitlyEmpty}
                 onChange={(e) => handleOverrideChange('issueExcludeLabels', e.target.checked ? [] : '')}
-                disabled={updating}
               />
               None
             </label>
@@ -274,7 +252,6 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
           <select
             value={override?.taskMetadata?.swarmCount ?? ''}
             onChange={(e) => handleSwarmCountChange(e.target.value)}
-            disabled={updating}
             aria-label={`Swarm mode for ${app.name}`}
             title="How many independent issues this app claims in parallel per run"
             className="bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white min-w-[120px] min-h-[40px]"
@@ -290,7 +267,6 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
           <select
             value={override?.taskMetadata?.branchesPerAgent ?? ''}
             onChange={(e) => handleBranchesPerAgentChange(e.target.value)}
-            disabled={updating}
             aria-label={`Branches per agent for ${app.name}`}
             title="How many prioritized branches this app's coordinator receives per run"
             className="bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white min-w-[120px] min-h-[40px]"
@@ -306,7 +282,6 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
           <select
             value={override?.taskMetadata?.depfreeMode ?? ''}
             onChange={(e) => handleOverrideChange('depfreeMode', e.target.value)}
-            disabled={updating}
             aria-label={`Removal bar for ${app.name}`}
             title="How aggressively this app's dependency-freedom audit replaces packages (default / heavy / extreme)"
             className="bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white min-w-[120px] min-h-[40px]"

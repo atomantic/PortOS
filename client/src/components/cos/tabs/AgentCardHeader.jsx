@@ -160,7 +160,7 @@ function AgentControlBar({ agent, inactive, paused, completed, remote, hasOutput
       {!inactive && onRelaunch && (
         <button
           onClick={() => onRelaunch(agent)}
-          className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 px-2 py-1 text-xs rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 transition-colors"
+          className="port-btn port-btn-tint flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 px-2 py-1 text-xs rounded"
           aria-label={`Relaunch this agent's task on a different provider or model: ${agent.id}`}
         >
           <RefreshCw size={12} aria-hidden="true" />
@@ -208,7 +208,7 @@ function AgentControlBar({ agent, inactive, paused, completed, remote, hasOutput
       {(completed || paused) && onResume && (
         <button
           onClick={() => onResume(agent)}
-          className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 text-xs px-2 py-1 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 transition-colors"
+          className="port-btn port-btn-tint flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 text-xs px-2 py-1 rounded"
           aria-label={paused
             ? `Resume this agent's task on its preserved worktree: ${agent.id}`
             : `Create new task from this agent's context: ${agent.id}`}

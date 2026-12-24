@@ -62,7 +62,7 @@ describe('ScheduleEditor task schedule', () => {
     const onSaved = renderEditor();
     const cadence = screen.getByLabelText('Interval Type');
 
-    expect([...cadence.options].map(option => option.textContent)).toEqual(['On Demand (manual trigger only)', 'Scheduled (cron)']);
+    expect([...cadence.options].map(option => option.textContent)).toEqual(['On Demand (manual trigger only)', 'Scheduled']);
 
     await act(async () => fireEvent.click(screen.getByRole('switch', { name: 'Enable perpetual drain' })));
 

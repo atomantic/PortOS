@@ -207,7 +207,7 @@ export default function CastIntegrityPanel({ open, universeId, onClose, onUniver
                   onClick={handleReview}
                   disabled={reviewing || !report.castCount}
                   title={scope?.remainingCount ? `${scope.remainingCount} character(s) beyond this batch stay unreviewed` : undefined}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-port-accent/15 hover:bg-port-accent/25 text-port-accent border border-port-accent/40 text-xs disabled:opacity-40"
+                  className="port-btn port-btn-tint gap-1.5 px-2.5 py-1.5 rounded text-xs disabled:opacity-40"
                 >
                   {reviewing ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
                   {reviewLabel}
@@ -290,7 +290,7 @@ export default function CastIntegrityPanel({ open, universeId, onClose, onUniver
                     type="button"
                     onClick={handlePropose}
                     disabled={proposing || selectedCharacterIds.length !== 1}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-port-accent/15 hover:bg-port-accent/25 text-port-accent border border-port-accent/40 text-xs disabled:opacity-40"
+                    className="port-btn port-btn-tint gap-1.5 px-2.5 py-1.5 rounded text-xs disabled:opacity-40"
                   >
                     {proposing ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
                     Propose improvements

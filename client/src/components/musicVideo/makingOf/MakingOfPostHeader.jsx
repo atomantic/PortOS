@@ -31,7 +31,7 @@ function FillDraftButton({ isPosted, xDraft, xDraftBusy, disabled, pendingConfir
 
   return (
     <button type="button" disabled={disabled} onClick={() => onFill(isPosted)}
-      className="inline-flex min-h-[44px] items-center gap-1 rounded border border-port-accent/40 bg-port-accent/20 px-2.5 py-1 text-xs font-medium text-port-accent hover:bg-port-accent/25 disabled:opacity-50 pointer-fine:sm:min-h-[30px]">
+      className="port-btn port-btn-tint min-h-[44px] gap-1 rounded px-2.5 py-1 text-xs font-medium disabled:opacity-50 pointer-fine:sm:min-h-[30px]">
       <Send size={12} aria-hidden="true" />
       {filling ? 'Filling…' : (xDraft ? 'Fill again' : 'Fill X draft')}
     </button>

@@ -114,7 +114,7 @@ Use a named feature branch, never a direct push to the default branch. Commit on
     });
     setOpeningPullRequest(false);
     if (result) {
-      toast.success(`Pull request agent queued for ${appName} — check CoS Agents`);
+      toast.success(`Pull request agent queued for ${appName} — check Chief of Staff → Agents`);
       await forceCosEvaluate({ silent: true, hostControlOptional: true }).catch(() => null);
     }
   };
@@ -219,7 +219,7 @@ Use a named feature branch, never a direct push to the default branch. Commit on
             onClick={handleOpenPullRequest}
             disabled={openingPullRequest || actionBusy || !isRepo || nothingForPullRequest}
             title={pullRequestTitle}
-            className="flex items-center gap-1.5 px-3 py-2 bg-port-accent/20 border border-port-accent/40 rounded-lg text-sm text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
+            className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm disabled:opacity-50"
           >
             {openingPullRequest ? <Loader2 size={16} className="animate-spin" /> : <Rocket size={16} />}
             {openingPullRequest ? 'Queuing PR agent...' : 'Open PR with agent'}

@@ -170,7 +170,8 @@ describe('deferred update admission', () => {
       const id = options.env.PORTOS_DEFERRED_UPDATE_ID;
       admission.deferredUpdate.enter(id, child.pid);
       expect(options.env.PORTOS_UPDATE_INTERRUPT).toBeUndefined();
-      expect(options.env.PORTOS_UPDATE_STOP_FIRST).toBe('1');
+      expect(options.env.PORTOS_UPDATE_STOP_FIRST).toBeUndefined();
+      expect(options.env.PORTOS_UPDATE_SETTLE_STOPPED).toBe('1');
       expect(() => admission.admit('agent', 'new-task')).toThrow();
       setImmediate(async () => {
         await settleInterruptedUpdate(id, { admission, cwd: root, snapshot: async () => { throw new Error('unavailable'); },
@@ -187,6 +188,22 @@ describe('deferred update admission', () => {
     expect(fsReaddir(admission.directory).some(name => name.startsWith('update-interrupted-'))).toBe(false);
     expect(readFileSync(join(root, 'data', 'media-jobs.json'), 'utf8')).toBe(saved);
     expect(admission.operations()).toEqual([]);
+  });
+
+  it.each([
+    ['automatic', [undefined, undefined, undefined]],
+    ['manual', [undefined, undefined, '1']],
+    ['interrupt', ['1', '1', '1']],
+  ])('tells a %s update when to stop PortOS, whatever the ambient environment says', async (policy, expected) => {
+    const { root, admission } = fixture();
+    const keys = ['PORTOS_UPDATE_STOP_FIRST', 'PORTOS_UPDATE_INTERRUPT', 'PORTOS_UPDATE_SETTLE_STOPPED'];
+    for (const key of keys) vi.stubEnv(key, '1');
+    const launch = vi.fn(completedLaunch(admission));
+    try {
+      await expect(runDeferredUpdate({ admission, cwd: root, policy, launch, recoverReservations: async () => {},
+        observeWork: async () => [], legacyRunning: async () => false, absent: () => true, emit: vi.fn() })).resolves.toBe(0);
+    } finally { vi.unstubAllEnvs(); }
+    expect(keys.map(key => launch.mock.calls[0][2].env[key])).toEqual(expected);
   });
 
   it('requires explicit confirmation for observed running work', async () => {

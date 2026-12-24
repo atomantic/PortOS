@@ -728,7 +728,6 @@ export default function MusicVideo() {
               replaceProject={replaceProject}
               patchProject={patchProject}
               patchScene={patchScene}
-              openProject={openProject}
               prepareSong={prepareSong}
               onAnalyze={handleAnalyze}
               onClone={handleClone}

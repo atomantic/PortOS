@@ -14,7 +14,7 @@ import { formatBytes, shortClaudeModelName } from '../../lib/formatters';
 import { effortAwareModelOptions, generationControlsFor } from '../../lib/providers/providerModels';
 import { isOpencodeLocalProvider } from '../../lib/providers/providerTypes';
 import { providerModeSelectionPolicy } from '../../lib/providers/providerSelection';
-import { PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption, reviewerLabel } from './constants';
+import { TASK_PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption, reviewerLabel } from './constants';
 import { slashdoLabel } from '../../lib/slashdoCatalog';
 
 // Opt-ins for a PR that a required code-owner review blocks (server: resolveAutoApprovePR / resolveAdminMerge).
@@ -389,7 +389,7 @@ function TaskTypeFields({ form, compact, queueFirst }) {
 
       {apiOnlyProviders && (
         <div className="px-3 py-2 bg-port-warning/10 border border-port-warning/40 rounded-lg text-xs text-port-warning">
-          Your enabled providers are HTTP API providers with no file-writing harness, so they can&apos;t run agent tasks. Enable <span className="font-semibold">Claude Ollama</span> for Ollama, <span className="font-semibold">OpenCode llama TUI</span> for llama.cpp / DFlash, or <span className="font-semibold">OpenCode MTPLX</span> for a separately running MTPLX server, on the AI Providers page to run file-writing tasks on a local model.
+          Your enabled providers are HTTP API providers with no file-writing harness, so they can&apos;t run agent tasks. Enable <span className="font-semibold">Claude Ollama</span> for Ollama, <span className="font-semibold">OpenCode llama</span> for llama.cpp / DFlash, or <span className="font-semibold">OpenCode MTPLX</span> for a separately running MTPLX server, on the AI Providers page to run file-writing tasks on a local model.
         </div>
       )}
 
@@ -584,7 +584,7 @@ function TaskCompletionFields({ form }) {
                   onChange={(event) => setField('prCompletion', event.target.value)}
                   className="w-full @sm:w-auto @sm:min-w-44 rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-white focus:border-port-accent focus:outline-hidden"
                 >
-                  {PR_COMPLETION_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  {TASK_PR_COMPLETION_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
             )}
@@ -684,7 +684,7 @@ function TaskTemplateFields({ form, compact }) {
             aria-label="Template name"
             className="flex-1 px-3 py-1.5 bg-port-bg border border-port-border rounded-lg text-white text-sm min-h-[44px]"
           />
-          <button onClick={saveAsTemplate} type="button" disabled={state.savingTemplate} className="px-3 py-1.5 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm min-h-[44px] disabled:opacity-50">{state.savingTemplate ? 'Saving…' : 'Save'}</button>
+          <button onClick={saveAsTemplate} type="button" disabled={state.savingTemplate} className="port-btn port-btn-tint px-3 py-1.5 rounded-lg text-sm min-h-[44px] disabled:opacity-50">{state.savingTemplate ? 'Saving…' : 'Save'}</button>
           <button onClick={() => { setField('showTemplateSave', false); setField('templateNameInput', ''); }} type="button" disabled={state.savingTemplate} className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-gray-400 rounded-lg text-sm min-h-[44px] disabled:opacity-50">Cancel</button>
         </div>
       )}

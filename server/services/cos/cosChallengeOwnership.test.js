@@ -19,11 +19,6 @@ vi.mock('./cosState.js', async (original) => {
   };
 });
 vi.mock('./cos.js', () => ({ isRunning: () => false }));
-// Dequeue refuses on a full host disk; this suite is about ownership, not the machine it runs on.
-vi.mock('../../lib/maintenanceAdmission.js', async (original) => {
-  const actual = await original();
-  return { ...actual, maintenance: Object.assign(Object.create(actual.maintenance), { agentDiskPressure: () => null }) };
-});
 vi.mock('../instances.js', async () => {
   const { mockNoPeers } = await import('../../lib/mockPathsDataRoot.js');
   return mockNoPeers();

@@ -20,6 +20,7 @@ import { Router } from '../../lib/http/index.js';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { readJSONFile } from '../../lib/fileUtils.js';
+import { openApp } from '../../lib/apps/readAccess.js';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
 import { validateRequest } from '../../lib/validateRequest.js';
@@ -33,7 +34,7 @@ import { hasDeployScript } from '../../services/appDeployer.js';
 import { checkScripts } from '../../services/xcodeScripts.js';
 import { applyEcosystemPortEdits } from '../../services/appPortConfig.js';
 import { isRepo } from '../../services/git/status.js';
-import { enrichAppsWithPm2Status } from '../../services/appListEnrichment.js';
+import { enrichAppsWithPm2Status, INTERACTIVE_PM2_READ_TIMEOUT_MS } from '../../services/appListEnrichment.js';
 import { loadApp, pathExists, deriveAppPorts } from './shared.js';
 import { computeOverallStatus, readPm2HomeMaps, deriveProcessStatuses } from '../../services/appRuntime/appPm2Status.js';
 import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
@@ -99,7 +100,7 @@ router.get('/', asyncHandler(async (req, res) => {
     return;
   }
 
-  const pm2Apps = await enrichAppsWithPm2Status(rawApps);
+  const pm2Apps = await enrichAppsWithPm2Status(rawApps, { timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS });
   if (view === 'probe') {
     // The probe projection drops isGitRepo, so skip the per-checkout Git calls.
     res.json(pm2Apps.map(({ id, name, icon, overallStatus, uiPort, apiPort, type, pm2ProcessNames }) => ({
@@ -111,11 +112,7 @@ router.get('/', asyncHandler(async (req, res) => {
   }
 
   if (!requestHasHostControl(req)) {
-    res.json(pm2Apps.map(({
-      repoPath, companionRepoPaths, pm2Home, appIconPath, envFile, referenceRepos,
-      lifecycle, nativeLaunch, buildCommand, updateCommand, startCommands, editorCommand,
-      ...app
-    }) => app));
+    res.json(pm2Apps.map(openApp));
     return;
   }
 
@@ -272,11 +269,10 @@ router.put('/:id', asyncHandler(async (req, res, next) => {
     }
   }
 
-  // updateApp shallow-REPLACES nested objects, so both of these go through their
-  // merge helpers instead: a partial patch must not wipe stored sources /
-  // providerId / lastRunAt, or turn off the app's other task schedules. The
-  // task-type helper also re-times parked work and clears disabled watchers.
-  const { layeredIntelligence: liUpdate, taskTypeOverrides, ...rest } = data;
+  // updateApp shallow-REPLACES nested objects, so the overrides go through their
+  // merge helper instead: a partial patch must not turn off the app's other task
+  // schedules. The helper also re-times parked work and clears disabled watchers.
+  const { taskTypeOverrides, ...rest } = data;
   let app = await appsService.updateApp(req.params.id, rest);
 
   if (!app) {
@@ -285,10 +281,6 @@ router.put('/:id', asyncHandler(async (req, res, next) => {
 
   if (taskTypeOverrides !== undefined) {
     app = await appsService.updateAppTaskTypeOverrides(req.params.id, taskTypeOverrides) || app;
-  }
-
-  if (liUpdate !== undefined) {
-    app = await appsService.updateAppLayeredIntelligence(req.params.id, liUpdate) || app;
   }
 
   notifyAppsChanged('update', req.params.id);

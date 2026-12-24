@@ -133,7 +133,7 @@ export default function SyncTab({ accounts, onRefresh }) {
                   <button
                     onClick={() => handleGoogleSync(account)}
                     disabled={!account.enabled || account.syncMethod !== 'google-api'}
-                    className="flex items-center gap-1 px-3 py-1.5 bg-port-accent/10 text-port-accent rounded text-sm hover:bg-port-accent/20 transition-colors disabled:opacity-50"
+                    className="port-btn port-btn-tint flex items-center gap-1 px-3 py-1.5 rounded text-sm disabled:opacity-50"
                     title={account.syncMethod === 'google-api' ? 'Sync via Google OAuth' : 'Switch to Google OAuth in Calendar Config'}
                   >
                     <Calendar size={14} /> {account.syncMethod === 'google-api' ? 'Sync (API)' : 'Google setup required'}
@@ -142,7 +142,7 @@ export default function SyncTab({ accounts, onRefresh }) {
                   <button
                     onClick={() => handleSync(account.id)}
                     disabled={!account.enabled}
-                    className="flex items-center gap-1 px-3 py-1.5 bg-port-accent/10 text-port-accent rounded text-sm hover:bg-port-accent/20 transition-colors disabled:opacity-50"
+                    className="port-btn port-btn-tint flex items-center gap-1 px-3 py-1.5 rounded text-sm disabled:opacity-50"
                     title="Sync calendar events"
                   >
                     <RefreshCw size={14} /> Sync

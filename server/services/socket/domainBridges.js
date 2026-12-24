@@ -34,7 +34,6 @@ const REVIEW_COS_INVALIDATION_EVENTS = [
   'memory:approved',
   'memory:rejected',
   'memory:deleted',
-  'memory:approval-needed',
 ];
 
 const LOOP_EVENTS = [

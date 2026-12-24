@@ -73,7 +73,7 @@ export default function TerminalHotKeys({ sendCtrlB, sendCtrlC, sendEsc, sendAlt
       </button>
       <button
         onClick={handlePaste}
-        className="flex items-center gap-1.5 px-3 py-1.5 bg-port-accent/15 hover:bg-port-accent/25 text-port-accent hover:text-port-accent/80 rounded text-xs font-mono transition-colors border border-port-accent/30 min-h-[40px] shrink-0"
+        className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-1.5 hover:text-port-accent/80 rounded text-xs font-mono min-h-[40px] shrink-0"
         title="Paste clipboard contents"
         aria-label="Paste clipboard contents"
       >

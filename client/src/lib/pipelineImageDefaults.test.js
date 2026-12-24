@@ -7,6 +7,8 @@ import {
 import {
   CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE, RENDER_TARGET, imageModeCandidates, pickUsableMode, resolveDefaultImageMode, resolveRenderTargetPins,
 } from './imageGenModes';
+import { deriveAvailableBackends } from './imageGenBackends';
+import { readWrImageSettings } from './wrImageDefaults';
 
 describe('readPipelineImageSettings', () => {
   it('prefers an enabled cloud backend over local, codex first', () => {
@@ -59,6 +61,32 @@ describe('readPipelineImageSettings', () => {
   });
 });
 
+// A form submits the backend it shows, so a paid preselection bills the user (#26233).
+describe('the Pipeline and Writers Room forms show the backend the server picks (#26233)', () => {
+  const python = { local: { pythonPath: '/opt/example/bin/python3' } };
+  const fal = { fal: { enabled: true } };
+  it.each([
+    ['saved external without a URL, python path plus fal', { mode: 'external', ...python, ...fal }, {}, IMAGE_GEN_MODE.LOCAL],
+    ['saved codex switched off, python path plus fal', { mode: 'codex', codex: { enabled: false }, ...python, ...fal }, {}, IMAGE_GEN_MODE.LOCAL],
+    ['saved external without a URL, codex plus fal', { mode: 'external', codex: { enabled: true }, ...fal }, {}, IMAGE_GEN_MODE.CODEX],
+    ['the form stored codex, now switched off, python path plus fal', { mode: 'local', codex: { enabled: false }, ...python, ...fal }, { mode: 'codex' }, IMAGE_GEN_MODE.LOCAL],
+    ['the form stored fal, chosen by the user', { mode: 'local', ...python, ...fal }, { mode: 'fal' }, IMAGE_GEN_MODE.FAL],
+  ])('%s', (_label, imageGen, stored, expected) => {
+    const settings = { imageGen, pipeline: { imageGen: stored }, writersRoom: { imageGen: stored } };
+    expect({
+      server: resolveQueueImageMode(stored.mode, settings, { needsInputImages: false }),
+      pipeline: readPipelineImageSettings(settings).mode,
+      writersRoom: readWrImageSettings(settings, deriveAvailableBackends(settings)).mode,
+    }).toEqual({ server: expected, pipeline: expected, writersRoom: expected });
+  });
+
+  it('with no saved install mode, the comic-page form alone still prefers a hosted backend over local', () => {
+    const settings = { imageGen: { ...python, codex: { enabled: true } } };
+    expect(readPipelineImageSettings(settings).mode).toBe(IMAGE_GEN_MODE.CODEX);
+    expect(readWrImageSettings(settings, deriveAvailableBackends(settings)).mode).toBe(IMAGE_GEN_MODE.LOCAL);
+  });
+});
+
 describe('pipelineImageCfgToRenderOpts', () => {
   it('sends modelId only for local', () => {
     const local = pipelineImageCfgToRenderOpts({ mode: 'local', modelId: 'flux-1', width: 512 });
@@ -99,8 +127,8 @@ describe('pipelineImageCfgToRenderOpts', () => {
 describe('unpinned image backend: one answer per settings row (#23018)', () => {
   const SD_URL = 'http://192.0.2.10:7860';
   const TARGET = RENDER_TARGET.MUSIC_VIDEO;
-  // These rows are text-only renders; image-input requests are tabled per caller in
-  // server/test/imageBackendCallers.test.js.
+  // These rows are text-only renders; image-input requests are tabled in
+  // server/services/imageGen/queueableParams.safety.test.js.
   const text = { needsInputImages: false };
   const RESOLVERS = {
     resolveDefaultImageMode: (settings) => resolveDefaultImageMode(settings),
@@ -136,8 +164,16 @@ describe('unpinned image backend: one answer per settings row (#23018)', () => {
     expect(answers(Object.keys(RESOLVERS), settings, null)).toEqual(every(Object.keys(RESOLVERS), expected));
   });
 
-  // Nothing configured is unchanged from main for every resolver (the per-caller table in
-  // server/test/imageBackendCallers.test.js pins each surface): the install default and the
+  // The install default itself still names the saved provider, so batch surfaces can refuse it.
+  it('saved codex switched off, with a python path and fal on: the preview and every dispatch take the free backend (#26101)', () => {
+    const settings = { imageGen: {
+      mode: IMAGE_GEN_MODE.CODEX, codex: { enabled: false }, local: { pythonPath: '/opt/example/bin/python3' }, fal: { enabled: true },
+    } };
+    expect(answers(LADDERS, settings, null)).toEqual(every(LADDERS, IMAGE_GEN_MODE.LOCAL));
+  });
+
+  // With nothing configured each resolver keeps its own answer (the job builder's is in
+  // server/services/imageGen/queueableParams.safety.test.js): the install default and the
   // tagged route say External (an immediate "No SD API URL configured" refusal), while this
   // preview, the candidate ladder and the queue resolver end on local as before.
   it('nothing configured: each resolver keeps its pre-#23018 answer', () => {

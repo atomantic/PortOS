@@ -7,7 +7,7 @@
  * neighbourhood is shareable and survives a reload.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { Network } from '../../icons';
 import { getUniverseGraph } from '../../../services/apiUniverseBuilder.js';
@@ -21,6 +21,7 @@ import GraphTimeline from './GraphTimeline';
 import GraphToolbar from './GraphToolbar';
 import PosterBuilderModal from './PosterBuilderModal';
 import InlineStatus from '../../ui/InlineStatus';
+import LoadFailedState from '../../ui/LoadFailedState';
 
 const EMPTY_GRAPH = { nodes: [], edges: [], issues: [], series: [], totalIssues: 0, appear: {}, name: '' };
 
@@ -29,6 +30,10 @@ export default function UniverseGraphTab({ universeId, universeName }) {
   const [graph, setGraph] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [retrying, setRetrying] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+  const requestIdRef = useRef(0);
+  const lastUniverseIdRef = useRef(universeId);
   const [kinds, setKinds] = useState(() => new Set(GRAPH_KIND_ORDER));
   const [groups, setGroups] = useState(() => new Set(GRAPH_EDGE_GROUPS.map((g) => g.id)));
   const [layout, setLayout] = useState('force');
@@ -45,21 +50,46 @@ export default function UniverseGraphTab({ universeId, universeName }) {
   const selectedId = searchParams.get('node');
 
   useEffect(() => {
-    if (!universeId) { setGraph(null); setLoading(false); return undefined; }
+    const universeChanged = lastUniverseIdRef.current !== universeId;
+    lastUniverseIdRef.current = universeId;
+    if (!universeId) {
+      setGraph(null);
+      setError(null);
+      setLoading(false);
+      setRetrying(false);
+      return undefined;
+    }
     let cancelled = false;
+    const requestId = ++requestIdRef.current;
     setLoading(true);
-    setError(null);
+    if (universeChanged) {
+      setError(null);
+      setRetrying(false);
+    }
     // The tab already renders its own empty/error state, so the shared toast
     // would be a second report of the same failure.
     getUniverseGraph(universeId, { silent: true })
-      .then((data) => { if (!cancelled) { setGraph(data); setLoading(false); } })
+      .then((data) => {
+        if (cancelled || requestId !== requestIdRef.current) return;
+        setGraph(data);
+        setError(null);
+        setLoading(false);
+        setRetrying(false);
+      })
       .catch((err) => {
-        if (cancelled) return;
+        if (cancelled || requestId !== requestIdRef.current) return;
         setError(err?.message || 'Could not load the universe graph.');
         setLoading(false);
+        setRetrying(false);
       });
     return () => { cancelled = true; };
-  }, [universeId]);
+  }, [universeId, retryCount]);
+
+  const retryGraph = () => {
+    if (retrying) return;
+    setRetrying(true);
+    setRetryCount((count) => count + 1);
+  };
 
   const index = useMemo(() => indexGraph(graph || { ...EMPTY_GRAPH, name: universeName }), [graph, universeName]);
   const gaps = useMemo(() => computeUniverseGaps(index), [index]);
@@ -158,8 +188,13 @@ export default function UniverseGraphTab({ universeId, universeName }) {
 
   if (error) {
     return (
-      <div className="bg-port-card border border-port-border rounded-lg p-6 text-sm text-port-error">
-        {error}
+      <div className="bg-port-card border border-port-border rounded-lg">
+        <LoadFailedState
+          title="Universe graph unavailable"
+          hint={error}
+          onRetry={retryGraph}
+          retrying={retrying}
+        />
       </div>
     );
   }

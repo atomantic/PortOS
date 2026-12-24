@@ -50,6 +50,13 @@ describe('ConflictsTab', () => {
     expect(listConflicts).toHaveBeenCalledTimes(2);
   });
 
+  it('says why another device may not read the conflicts', async () => {
+    listConflicts.mockRejectedValue(Object.assign(new Error('Host control requires an operator session.'), { code: 'HOST_CONTROL_FORBIDDEN' }));
+    render(<ConflictsTab />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Host control requires an operator session.');
+    expect(screen.queryByText(/No pending conflicts/)).not.toBeInTheDocument();
+  });
+
   it('shows the existing empty copy after a successful empty response', async () => {
     listConflicts.mockResolvedValue({ conflicts: [] });
     render(<ConflictsTab />);

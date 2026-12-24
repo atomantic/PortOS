@@ -179,7 +179,7 @@ describe('recovery output-hook dispatch (#3182)', () => {
 
     await expect(completion).resolves.toMatchObject({ success: true });
     expect(recordTaskTypeFailure).not.toHaveBeenCalled();
-    expect(processAgentCompletion).toHaveBeenCalledWith(persistedAgent.id, TASK, true, '');
+    expect(processAgentCompletion).toHaveBeenCalledWith(persistedAgent.id, TASK, true);
     expect(emitLog).toHaveBeenCalledWith('warn', expect.stringContaining('ledger write failed'), expect.any(Object));
   });
 
@@ -473,7 +473,7 @@ describe('recovery output-hook dispatch (#3182)', () => {
         ...expectedUpdate, metadata: expect.objectContaining(expectedUpdate.metadata),
       }), task.taskType);
       expect(persistedAgent.metadata.taskOutcome).toEqual(taskOutcome);
-      expect(processAgentCompletion).toHaveBeenCalledWith('agent-example', task, !held, '');
+      expect(processAgentCompletion).toHaveBeenCalledWith('agent-example', task, !held);
     } finally {
       await rm(workspacePath, { recursive: true, force: true });
     }
@@ -536,7 +536,7 @@ describe('recovery output-hook dispatch (#3182)', () => {
     expect(persistedAgent.metadata).toMatchObject({ taskOutcomeSource: 'forge-verification', reportedTaskOutcome: reported });
     expect(resolveFailedTaskUpdate).not.toHaveBeenCalled();
     expect(addTask).not.toHaveBeenCalled();
-    if (mode === 'normal') expect(processAgentCompletion).toHaveBeenCalledWith('agent-example', task, true, '');
+    if (mode === 'normal') expect(processAgentCompletion).toHaveBeenCalledWith('agent-example', task, true);
     else expect(result.deliveryHeld).toBe(false);
   });
 
@@ -572,17 +572,6 @@ describe('recovery output-hook dispatch (#3182)', () => {
       metadata: expect.objectContaining({ blockedCategory: 'task-approval',
         blockedReason: expect.stringContaining('1. Increase the budget and retry.') }) }), TASK.taskType);
     expect(addTask).not.toHaveBeenCalled();
-  });
-
-  it('persists the LI execution verdict in the same public completion task write', async () => {
-    isProgrammaticIoTaskType.mockReturnValue(false);
-    const task = { ...TASK, metadata: { ...TASK.metadata, liProposal: {
-      appId: 'app-example', slug: 'example-proposal', scope: 'repo',
-    } } };
-    await finalizeAgent({ agentId: persistedAgent.id, task, success: true, exitCode: 0, outputBuffer: '' });
-    expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({ status: 'completed', metadata: expect.objectContaining({
-      liExecution: expect.objectContaining({ appId: 'app-example', slug: 'example-proposal', success: true }),
-    }) }), 'internal');
   });
 
   it.each(['normal', 'recovered'])('durably parks a typed investigation dependency before %s terminal publication without claiming success', async mode => {

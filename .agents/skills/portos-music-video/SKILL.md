@@ -7,6 +7,8 @@ description: Drive a footage Music Video (plan, stills, review, Cast & Sets, cli
 
 Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../portos-api/SKILL.md)). `:id` is the project id and `:sceneId` a shot's id. Read `GET /api/music-video/:id` after a step to see the board. A take its shot does not use has `promptOmitted: true` there; read its prompt at `GET /api/music-video/:id/scenes/:sceneId/takes`, or every prompt with `?view=full`. Provider calls spend quota, so run each stage only when asked.
 
+A new control explains itself on the page; edit the guide only when the order of work, what syncs, or a hidden limit changes.
+
 ## House rules
 
 Read the house rules first; add a rule here instead of in your own notes.
@@ -42,6 +44,16 @@ Read the house rules first; add a rule here instead of in your own notes.
 
 To match a reference frame's lighting and color on the video or one shot (Develop look), follow [portos-look-development](../portos-look-development/SKILL.md).
 
+## Cuts
+
+Save a cut before a large edit; do not fork to keep a backup.
+
+- `POST /api/music-video/:id/cuts` with `{"label":"...","note":"..."}` (`note` optional) saves the current edit. `GET` lists saved cuts, newest first.
+- `POST /api/music-video/:id/cuts/:cutId/restore` puts one back. The edit it replaces is saved first and returned as `before`. Shots keep their ids and every take. `missing` names media deleted since the cut, and `analysisError` means the song needs `POST /api/music-video/:id/analyze`. A `409 MUSIC_VIDEO_CUT_BUSY` means production, song generation or lyric alignment is running.
+- `DELETE /api/music-video/:id/cuts/:cutId` deletes one; do it only when asked.
+- `POST /api/music-video/:id/audio-timing/remove-range` with `{"startSec":n,"endSec":n,"preview":true}` answers what removing that part of the song would change (`shots`, `lines`, `layers`, `newTakes`, `blockers`) and a `basis`. Send the same range with `basis` instead of `preview` to remove it and close the gap; an `endSec` at the song's end trims the tail. The previous edit is saved first (`cut` in the answer). Do not move the shots, lyrics or layers yourself.
+- `POST /api/music-video/:id/song-revision/track` changes the song on this project and saves a cut of the previous edit (`cut` in the answer).
+
 ## Continuity ledger
 
 Record a physical fact once and carry it across shots. The ledger is shared with Film and Creative Director; read, bind, override and review work the same way, with `:kind` `music-video` and `:id` the project id (see the [Film skill's continuity section](../portos-film/SKILL.md#continuity-ledger) for the full field list).
@@ -52,6 +64,16 @@ Record a physical fact once and carry it across shots. The ledger is shared with
 - **Review.** `PUT .../shots/:sceneId/settings` opts future clips into a keyframe audit on the operator's request; `GET /api/continuity/assets/:assetId` returns the report and `factsChanged`.
 
 Music Video has no draft versions: a `draftId` is refused.
+
+## Other endpoints and refusals
+
+- **Re-plan.** `POST /api/music-video/:id/plan` with `mode:"replace"` takes optional `sectionIndexes`; without them the whole song is re-planned. Locked shots stay.
+- **Shot timing.** On a video whose shots follow its storyboard, a bare `startSec`/`endSec` in `PATCH /api/music-video/:id/scenes/:sceneId` answers `409 MUSIC_VIDEO_TIMING_VIA_CUT`. Use `POST .../scenes/:sceneId/start` and `/end`.
+- **Final render.** A clip shorter than its shot is refused with `INSUFFICIENT_CLIP_COVERAGE`; draft excerpts hold or skip it.
+- **Suno.** A run parked on `PUBLISH_LOGIN_REQUIRED` needs the operator to sign in to the PortOS Browser, then resume.
+- **Refine refusal.** A clip changed since the preview answers `409 CLIP_REFINEMENT_SOURCE_STALE`.
+- **Screen travel.** `POST /api/video-gen/history/travel` measures takes filed before measuring existed.
+- **Repair pins.** `GET /api/music-video/:id/take-repair-pins`, `PUT .../scenes/:sceneId/take-repair-pin` with `{baseRevision, pin}` (`pin:null` clears), `POST .../take-repair-pin/checks` with `{baseRevision, check}` and `POST .../take-repair-pin/compare` with `{proposed, candidateId?, baselineSec?, candidateSec?}` (read-only). `baseRevision` is the pin's own revision, null for none; a stale write answers `409 TAKE_REPAIR_PIN_CONFLICT`. When `pin.request` has no `prompt`, or says `promptOmitted: true`, the server uses the prompt stored on that take.
 
 ## Known traps
 

@@ -101,9 +101,6 @@ vi.mock('../memory/memoryRetriever.js', () => ({
   getMemorySection: vi.fn()
 }));
 
-vi.mock('../memory/memoryExtractor.js', () => ({
-  extractAndStoreMemories: vi.fn()
-}));
 
 vi.mock('../digitalTwin/digital-twin.js', () => ({
   getDigitalTwinForPrompt: vi.fn()
@@ -188,7 +185,7 @@ vi.mock('../../lib/gitForge.js', async (importOriginal) => ({
 }));
 
 const queuePendingMergeMock = vi.fn();
-vi.mock('../prWatcher.js', () => ({
+vi.mock('../mergeQueue.js', () => ({
   queuePendingMerge: (...args) => queuePendingMergeMock(...args)
 }));
 

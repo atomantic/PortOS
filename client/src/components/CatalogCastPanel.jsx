@@ -118,7 +118,7 @@ export default function CatalogCastPanel({ refKind, refId, refLabel, preferUnive
         <button
           type="button"
           onClick={() => setPickerOpen(true)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs bg-port-accent/15 border border-port-accent/40 text-port-accent hover:bg-port-accent/25"
+          className="port-btn port-btn-tint gap-1.5 px-2.5 py-1.5 rounded text-xs"
         >
           <Plus size={12} aria-hidden="true" />
           Add from Catalog

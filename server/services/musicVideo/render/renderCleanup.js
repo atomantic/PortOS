@@ -135,7 +135,8 @@ async function finalInventory(project, history, pending, observed, boardOwners =
       ...record, productionRuns: productionRuns?.filter(run => run.status !== 'completed'),
       autonomousRun: autonomousRun?.status === 'completed' ? null : autonomousRun,
     }));
-    return [projects, listJobs().filter(job => ['queued', 'running'].includes(job.status)),
+    const { listCutEdits } = await import('../cuts/cutStore.js');
+    return [projects, (await listCutEdits()).map(({ data }) => data), listJobs().filter(job => ['queued', 'running'].includes(job.status)),
       ...(await Promise.all([listCollections(), timeline.listProjects(), director.listProjects(), boardOwners ?? listBoards(),
         loomOwners ?? looms.listRaw().then(records => records.filter(record => record?.deleted !== true))]))].flat();
   })();

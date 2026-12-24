@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Rocket } from '../../icons';
 import toast from '../../ui/Toast';
+import { prCompletionReviews } from '../../cos/constants';
 import { useCosTaskUpdates } from '../../../hooks/useCosTaskUpdates';
 import { createSlashdoTask } from '../../../services/apiAgents.js';
 import { ISSUE_BODY_PREVIEW_MAX_CHARS, isCompleteIssueContext } from '../../../../../server/lib/cos/issueContext.js';
@@ -35,7 +36,7 @@ const runStatusForTask = (status) => ({
 // button promises and the noun the notice names it by — and one formatter
 // renders all four sentences from them. A third action supplies two strings.
 const runMessages = ({ verb, noun }) => ({
-  queued: (number) => `Queued a CoS agent to ${verb} #${number}`,
+  queued: (number) => `Queued an agent to ${verb} #${number}`,
   failed: (number) => `Failed to queue a ${verb} for #${number}`,
   transition: (number, to) => ({
     active: `${noun} #${number} is now active`,
@@ -51,7 +52,7 @@ export const ISSUE_ACTIONS = {
     label: 'Replan',
     icon: ClipboardCheck,
     tone: 'bg-port-border/60 text-gray-300 enabled:hover:bg-port-border',
-    title: (number) => `Queue a CoS agent to review the plan on issue #${number} and comment its refinements — it writes no code`,
+    title: (number) => `Queue an agent to review the plan on issue #${number} and comment its refinements — it writes no code`,
     ...runMessages({ verb: 'replan', noun: 'Replan of' })
   },
   claim: {
@@ -60,7 +61,7 @@ export const ISSUE_ACTIONS = {
     label: 'Claim',
     icon: Rocket,
     tone: 'bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30',
-    title: (number, appName) => `Queue a CoS agent to claim issue #${number} for ${appName}`,
+    title: (number, appName) => `Queue an agent to claim issue #${number} for ${appName}`,
     ...runMessages({ verb: 'claim', noun: 'Claim' })
   }
 };
@@ -171,7 +172,7 @@ export default function useIssueRuns(appId, { pin, overrideContext, prCompletion
       provider, model, effort,
       ...(action === 'claim' ? {
         ...(prCompletionTouched ? { prCompletion } : {}),
-        ...(prCompletion === 'review-then-merge' ? reviewOverrides : {}),
+        ...(prCompletionReviews(prCompletion) ? reviewOverrides : {}),
       } : {}),
       ...(trimmedOverrideContext ? { overrideContext: trimmedOverrideContext } : {}),
     }, { silent: true })

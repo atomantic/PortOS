@@ -287,7 +287,7 @@ export default function SyncTab({ accounts, onRefresh, accountsUnavailable = fal
                       <button
                         onClick={() => handleSync(account.id, 'unread')}
                         disabled={!account.enabled}
-                        className="flex items-center gap-1 px-3 py-1.5 bg-port-accent/10 text-port-accent rounded text-sm hover:bg-port-accent/20 transition-colors disabled:opacity-50"
+                        className="port-btn port-btn-tint flex items-center gap-1 px-3 py-1.5 rounded text-sm disabled:opacity-50"
                         title="Sync unread messages only"
                       >
                         <MailOpen size={14} /> Sync Unread

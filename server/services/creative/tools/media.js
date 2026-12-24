@@ -9,7 +9,7 @@ import { enqueueUnattendedMediaJob, hasConfiguredMediaRoute } from '../../federa
 import { ASPECT_PRESETS, QUALITY_PRESETS, presetToRenderParams } from '../../../lib/creative/creativeDirectorPresets.js';
 import { getSettings } from '../../settings.js';
 import { IMAGE_GEN_MODE, resolveQueueImageMode } from '../../imageGen/modes.js';
-import { renderTargetDefaults, resolveRenderTargetConfig } from '../../imageGen/cloudProviderConfig.js';
+import { renderTargetDefaults } from '../../imageGen/cloudProviderConfig.js';
 import { RENDER_TARGET } from '../../../lib/renderTargets.js';
 import { requestTakesInputImages } from '../../../lib/image/imageGenCapabilities.js';
 import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from '../../videoGen/modes.js';
@@ -18,6 +18,7 @@ import { getDefaultVideoModelId, getVideoModels } from '../../../lib/mediaModels
 import { chosenLengthSeconds, directorChoosesLength, hostedLengthChoices } from '../../../lib/creative/creativeDirectorVideoCompiler.js';
 import { coveringLength } from '../../../lib/hostedVideoClipRules.js';
 import { FRAME_OPTIONS, fpsForModel, nearestOption } from '../../../lib/video/videoFrameOptions.js';
+import { commissionSkipReason } from '../../../lib/creative/commissionSkipReasons.js';
 import { COST_RENDER, resolveOwner } from './shared.js';
 
 // No renderer takes a longer single clip: local models end here, and a peer refuses more than 1024 frames.
@@ -181,11 +182,12 @@ async function configureMusicJob(params, ctx, project) {
       provenance: _plannerProvenance,
       ...rest
     } = params || {};
-    return {
-      ...rest,
-      durationSec: directorChoosesLength(project) ? chosenLengthSeconds(project, durationSec) : project.targetDurationSeconds,
-      creativeDirectorMusicBed: { projectId: ctx.projectId },
-    };
+    const { resolveMusicEngineSelection } = await import('../../musicEngineCatalog.js');
+    const { selection, reason } = await resolveMusicEngineSelection({
+      seconds: directorChoosesLength(project) ? chosenLengthSeconds(project, durationSec) : project.targetDurationSeconds,
+    });
+    if (!selection) throw new Error(commissionSkipReason(reason));
+    return { ...rest, ...selection, creativeDirectorMusicBed: { projectId: ctx.projectId } };
   }
   if (typeof context.prompt !== 'string' || !context.prompt.trim()) {
     throw new Error('taste-commission-prompt-unavailable');
@@ -221,7 +223,7 @@ async function configureMusicJob(params, ctx, project) {
  * commission; External remains exact and accepts text only. The request's own input images and
  * the project's style references (attached to a local render below) are its input images (#23018).
  */
-export function resolveCommissionImageRoute(settings, params, project) {
+function resolveCommissionImageRoute(settings, params, project) {
   const pin = project?.renderBackend?.image;
   const targetDefaults = renderTargetDefaults(settings, RENDER_TARGET.CREATIVE_AGENT);
   if (!pin?.mode && !targetDefaults.imageMode && params.mode !== IMAGE_GEN_MODE.EXTERNAL) return null;
@@ -294,28 +296,23 @@ async function enforceRenderBackendPin(kind, params, project) {
     });
   }
 
-  const pin = project?.renderBackend?.[kind];
   const route = resolveCommissionImageRoute(settings, params, project);
   if (!route) return params;
-  const { mode, needsInputImages } = route;
-  // Mode is laddered above; this threads the creative-agent renderDefaults
-  // imageModel into the cloud job params (#3231). The project's own
-  // `pin.modelId` is deliberately NOT passed as the cloud model override —
-  // commissions pick it from the LOCAL diffusion catalog, so it only applies
-  // on the local branch below.
-  const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.CREATIVE_AGENT, { mode, needsInputImages });
-  if (cloud) return { ...params, ...cloud.jobParams };
-  if (mode === IMAGE_GEN_MODE.EXTERNAL) {
-    const { externalImageJobParams } = await import('../../imageGen/external.js');
-    return externalImageJobParams(settings, params);
-  }
-  return {
-    ...params,
-    mode: IMAGE_GEN_MODE.LOCAL,
-    pythonPath: settings.imageGen?.local?.pythonPath || null,
-    // The user's pinned model wins over the planner's freehand guess.
-    ...(pin?.modelId ? { modelId: pin.modelId } : {}),
-  };
+  const { imageJob, resolveQueueableImage } = await import('../../imageGen/queueableParams.js');
+  const pinnedModelId = project?.renderBackend?.image?.modelId;
+  const target = await resolveQueueableImage(settings, {
+    ...route,
+    target: RENDER_TARGET.CREATIVE_AGENT,
+    // Commissions pick the project's model from the LOCAL catalog, so it never reaches a cloud
+    // backend. It wins over the planner's freehand guess.
+    pickLocalModel: () => (pinnedModelId ? { id: pinnedModelId } : null),
+    // A configured peer may render this job, so this machine's runtime cannot refuse it.
+    checkLocalRuntime: false,
+    savedCleaners: false,
+  }, null);
+  const job = await imageJob(target, params);
+  // The pinned backend and its settings win over anything the planner wrote.
+  return { ...job.params, ...target.cloud?.jobParams, mode: job.mode };
 }
 
 /**

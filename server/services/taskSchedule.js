@@ -31,7 +31,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../lib/errorHandler.js';
 import { TASK_READINESS_REASON } from '../lib/taskReadinessReasons.js';
 import { cosEvents, emitLog } from './cos/cosEvents.js';
-import { getActiveApps, clearAllPrWatcherState, clearAllIssueWatcherState } from './apps.js';
+import { getActiveApps } from './apps.js';
 import { loadState, isImprovementEnabled } from './cos/cosState.js';
 import { stampPromptWrite } from './taskPromptDefaults.js';
 import { INTERVAL_TYPES, ON_DEMAND_ORIGINS, isUserOriginRequest } from './taskScheduleConstants.js';
@@ -46,7 +46,6 @@ import { dropHeldSlots, ensureExecutionRecord, loadSchedule, resolveExecutionRec
 
 // Declared in the store so apps.js resets a cooldown without importing this
 // module, which imports apps.js (#17499).
-export { resetExecutionHistory } from './taskScheduleStore.js';
 import { recordUserAction } from './userActions.js';
 import { isManualOnDemandRequest, normalizeStepProvenance } from '../lib/scheduledStepOrigin.js';
 import { enabledAppIdsByTaskType, evaluateOnDemandEligibility } from '../lib/onDemandEligibility.js';
@@ -165,15 +164,6 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
       }
     }
 
-    // Globally disabling pr-watcher also drops its execution cooldown so a later
-    // re-enable baselines on the very next tick rather than waiting out the prior
-    // 30-min interval — otherwise PRs opened in that delayed window slip past the
-    // firstRun baseline and are never dispatched. Paired with clearAllPrWatcherState
-    // below (the per-app disable paths in apps.js do the same via resetExecutionHistory).
-    if (['pr-watcher', 'issue-watcher'].includes(taskType) && settings.enabled === false) {
-      delete schedule.executions[`task:${taskType}`];
-    }
-
     // When the recheck cadence of a perpetual task changes, re-derive the
     // `parkedUntil` of any CURRENTLY-parked execution records (global + per-app)
     // from the new cadence — otherwise an already-parked task keeps waiting out
@@ -206,21 +196,6 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
       changed: true
     };
   });
-
-  // Globally disabling pr-watcher clears every app's high-water mark, mirroring
-  // the per-app disable clears in apps.js — so a later global re-enable
-  // baselines silently instead of dispatching the backlog of PRs opened while
-  // it was paused. (`enabled` arrives as a real boolean from the schedule route.)
-  if (taskType === 'pr-watcher' && settings.enabled === false) {
-    await clearAllPrWatcherState().catch((err) => {
-      emitLog('warn', `pr-watcher global-disable state clear failed: ${err.message}`, {}, '📅 TaskSchedule');
-    });
-  }
-  if (taskType === 'issue-watcher' && settings.enabled === false) {
-    await clearAllIssueWatcherState().catch((err) => {
-      emitLog('warn', `issue-watcher global-disable state clear failed: ${err.message}`, {}, '📅 TaskSchedule');
-    });
-  }
 
   for (const scope of unparkedScopes) {
     await publishTaskTypeFailureUnpark(taskType, scope);
@@ -359,14 +334,14 @@ export async function triggerOnDemandTask(taskType, appId = null, {
   // and validated here so a bad value can't reach the generator's forge filter.
   const requested = Number(targetPullRequest);
   const scopedPullRequest = Number.isInteger(requested) && requested > 0 ? requested : null;
-  // Burn provenance rides ON the request because acceptance is asynchronous —
+  // Step provenance rides ON the request because acceptance is asynchronous —
   // an on-demand engine generates the task minutes later and stamps these keys
   // onto it (lib/scheduledStepOrigin.js). Refused BEFORE the schedule write rather
-  // than dropped: an unattributable burn would leave a task that reads as
-  // cooldown-exempt with no family to credit its refusal to.
+  // than dropped: an unattributable step would leave a task that reads as
+  // cooldown-exempt and belongs to no run.
   const burnProvenance = origin === ON_DEMAND_ORIGINS.SCHEDULED_STEP ? normalizeStepProvenance(burn) : null;
   if (origin === ON_DEMAND_ORIGINS.SCHEDULED_STEP && !burnProvenance) {
-    return { error: 'A quota-burn request must name the burning family and its burn step' };
+    return { error: 'A scheduled-step request must name its step and its maintenance run or provider family' };
   }
   // Optional per-request provider/model/effort pin (the PR/MR row's "Run with"
   // picker) — layered onto the task's metadata by
@@ -374,7 +349,7 @@ export async function triggerOnDemandTask(taskType, appId = null, {
   // the schedule interval and the app's own per-app override.
   const providerOverride = (provider || model || effort || executionOptions) ? { provider, model, effort, ...(executionOptions !== undefined ? { executionOptions } : {}) } : null;
   const manual = isManualOnDemandRequest({ origin, burn: burnProvenance });
-  // Unattended launches (burn, refill) of an input-gated audit are declined while
+  // Unattended launches (a step outside a manual run, refill) of an input-gated audit are declined while
   // nothing it reads changed since its last clean run; a human Run always goes.
   if (!manual && await inputsUnchangedForTask(taskType, appId, await loadSchedule())) {
     return { error: `Task type '${taskType}' inputs are unchanged since its last clean run`, reason: TASK_READINESS_REASON.INPUTS_UNCHANGED };
@@ -386,14 +361,13 @@ export async function triggerOnDemandTask(taskType, appId = null, {
       enabled: manual || config.enabled === true,
       featureEnabled: await createFeatureGate()(config),
       feature: config.feature || null,
-      // A quota burn faces this gate alongside a human Run: a type owned by
-      // another automation is not something an unattended burn may commandeer
-      // either. Only the drain's own REFILL is exempt — it is that automation
-      // re-issuing itself.
+      // A scheduled step faces this gate alongside a human Run: a type owned by
+      // another automation is not something a step may commandeer either. Only the
+      // drain's own REFILL is exempt — it is that automation re-issuing itself.
       eligible: origin === ON_DEMAND_ORIGINS.REFILL || getTaskTypeInvocation(taskType).userInvokable !== false,
       // Per-app enablement is a rung for an UNATTENDED origin only. A human
       // pressing Run is deliberately overriding the app's cadence switch — the
-      // drain's applyOnDemandRunResets exists for exactly that — while a burn
+      // drain's applyOnDemandRunResets exists for exactly that — while a step
       // or a notification hand-off picks its own target and must respect the
       // switch the user set. Omitted,
       // the ladder skips the rung.

@@ -9,7 +9,7 @@ import AutoReviewPanel from './AutoReviewPanel.jsx';
 import { formatCount, formatDateTime, formatTimecode } from '../../lib/formatters.js';
 import { autoReviewNeedsUser } from '../../lib/musicVideoAttention.js';
 import { shotNumbers } from './shot/ShotStepper.jsx';
-import useSwapFocus from '../../hooks/useSwapFocus.js';
+import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 
 const VERDICT_STYLES = {
   flagged: 'bg-port-error/20 text-port-error',
@@ -142,7 +142,7 @@ function ExcerptCard({ project, onEditShot, projectId, onNavigate, excerpt, role
   const videoRef = useRef(null);
   const [draft, setDraft] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const deleteRef = useSwapFocus(confirmingDelete);
+  const deleteTriggerRef = useRef(null);
   const notesOnly = hasNotesOnly(excerpt);
   const seek = (t) => { if (videoRef.current) { videoRef.current.currentTime = t; videoRef.current.play?.().catch(() => {}); } };
   const addNoteHere = () => {
@@ -182,12 +182,17 @@ function ExcerptCard({ project, onEditShot, projectId, onNavigate, excerpt, role
                     Open proof controls
                   </a>
                 </span>
-              : confirmingDelete
-                ? <span className="flex items-center gap-2">
-                    <button type="button" disabled={deleting} onClick={() => { setConfirmingDelete(false); onDelete(excerpt.id); }} className="text-port-error disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0">Confirm delete</button>
-                    <button ref={deleteRef} type="button" onClick={() => setConfirmingDelete(false)} className="text-port-text-muted min-h-[44px] pointer-fine:sm:min-h-0">Keep</button>
-                  </span>
-                : <button ref={deleteRef} type="button" disabled={deleting} onClick={() => setConfirmingDelete(true)} className="text-port-error flex items-center gap-1 disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0"><Trash2 size={12} /> Delete</button>}
+              : confirmingDelete || deleting
+                ? <ConfirmButtonPair
+                    confirmText="Confirm delete"
+                    cancelText="Keep"
+                    busy={deleting}
+                    returnFocusRef={deleteTriggerRef}
+                    ariaLabel={`Confirm delete excerpt ${fmt(excerpt.startSec)} to ${fmt(excerpt.endSec)}`}
+                    onConfirm={() => { setConfirmingDelete(false); onDelete(excerpt.id); }}
+                    onCancel={() => setConfirmingDelete(false)}
+                  />
+                : <button ref={deleteTriggerRef} type="button" disabled={deleting} onClick={() => setConfirmingDelete(true)} className="text-port-error flex items-center gap-1 disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0"><Trash2 size={12} /> Delete</button>}
         </div>
       </div>
       <p className="text-xs text-port-text-muted">{notesOnly ? 'The project bundle carried these notes without the video. Render this range again to watch it.' : excerpt.dependencyState?.status === 'stale' ? 'Made before later changes · re-render this range to see them' : excerpt.dependencyState?.status === 'current' ? 'Matches current inputs · production approval is separate' : 'Draft · approval is separate'}{excerpt.createdAt ? ` · ${formatDateTime(excerpt.createdAt)}` : ''}</p>
@@ -329,7 +334,7 @@ export default function ExcerptPanel({ project, rendering, occupied = rendering,
         )}
         <button type="button" disabled={occupied || !valid}
           onClick={() => render(startSec, endSec, canReframe ? { aspect: aspect === projectAspect ? null : aspect, fade } : undefined)}
-          className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
+          className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
           <Film size={13} /> Render excerpt
         </button>
       </div>

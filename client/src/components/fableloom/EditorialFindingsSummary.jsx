@@ -117,7 +117,7 @@ function AutopilotRunDetails({ run }) {
               to={`/cos/tasks?task=${encodeURIComponent(run.selfImprove.taskId)}&source=internal`}
               className="mt-1 inline-block font-medium hover:underline"
             >
-              Review CoS task
+              Review Chief of Staff task
             </Link>
           ) : null}
         </div>

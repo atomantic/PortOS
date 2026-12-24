@@ -142,6 +142,8 @@ export default function LoomHostedSessionModal({
       open={isOpen}
       onClose={onClose}
       usePortal
+      // The player that opens this dialog fills the screen at z-[100].
+      zIndexClassName="z-[110]"
       backdropClassName="bg-black/60 backdrop-blur-sm"
       panelClassName="bg-port-card border border-port-border rounded-xl shadow-2xl overflow-hidden flex flex-col"
       ariaLabelledBy="hosted-two-device-play-title"
@@ -203,6 +205,13 @@ export default function LoomHostedSessionModal({
                 <div className="p-2 rounded bg-red-500/10 border border-red-500/20 text-red-400 text-[11px] space-y-1">
                   {preflight.errors.map((err, i) => (
                     <div key={i}>• {err}</div>
+                  ))}
+                </div>
+              )}
+              {preflight.warnings.length > 0 && (
+                <div className="p-2 rounded bg-port-warning/10 border border-port-warning/30 text-port-warning text-[11px] space-y-1">
+                  {preflight.warnings.map((warning) => (
+                    <div key={warning}>• {warning}</div>
                   ))}
                 </div>
               )}

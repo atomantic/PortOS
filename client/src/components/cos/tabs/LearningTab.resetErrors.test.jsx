@@ -26,7 +26,6 @@ beforeEach(() => {
       taskType: 'example-task', completed: 5, succeeded: 1, failed: 4, successRate: 20, rateSource: 'lifetime',
       lastCompleted: new Date().toISOString(), lastFailure: null, errors: [],
     }],
-    feedback: { total: 0 },
   });
   api.getReviewerVerdictStats.mockResolvedValue({ runs: 0, reports: 0, byReviewer: [], bySize: [] });
 });

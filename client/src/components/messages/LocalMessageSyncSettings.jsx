@@ -71,7 +71,7 @@ export default function LocalMessageSyncSettings({
             <input id={`${domain}-interval`} type="number" min={1} max={1440} value={intervalMinutes} onChange={(e) => setIntervalMinutes(e.target.value)} className="w-32 px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm" />
           </div>
           <div className="flex flex-wrap gap-2 pt-1">
-            <button type="button" onClick={handleSave} disabled={!dirty || saving || loadError} className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+            <button type="button" onClick={handleSave} disabled={!dirty || saving || loadError} className="port-btn port-btn-tint gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-40 disabled:cursor-not-allowed">
               {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}{saving ? 'Saving...' : 'Save'}
             </button>
             <button type="button" onClick={handleCheck} disabled={checking || (syncDisabled && actionsDisabled)} className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-bg border border-port-border hover:border-port-accent text-gray-200 rounded-lg text-sm transition-colors disabled:opacity-40">

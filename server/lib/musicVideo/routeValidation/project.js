@@ -2,6 +2,7 @@
 
 import { voiceOverLinesSchema } from '../../projectVoiceOver.js';
 import { z } from '../../schema/index.js';
+import { listViewSchema } from '../../queryValidation.js';
 import { recordRenderPinFields } from '../../sharedSchemas.js';
 import { filmLookSchema } from '../../film/filmLookValidation.js';
 import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../../greybox/greyboxVocabulary.js';
@@ -126,7 +127,7 @@ export const musicVideoSongActionSchema = z.object({ revisionId: z.string().min(
 
 export const musicVideoSongSelectSchema = z.object({ revisionId: z.string().min(1), songId: z.string().min(1) }).strict();
 
-// Revise the song from a library track (an imported Suno link): forks a new version on it.
+// Revise the song from a library track (an imported Suno link), keeping the previous edit as a cut.
 export const musicVideoSongFromTrackSchema = z.object({ trackId: z.string().min(1).max(128) }).strict();
 
 // A project is authored hands-on (director) or seeded by the AI planner
@@ -807,6 +808,14 @@ export const musicVideoAudioTimingApplySchema = musicVideoAudioTimingPreviewSche
   basis: z.string().regex(/^[a-f0-9]{32}$/),
 });
 
+// Remove a range of the song and close the gap; an `endSec` at (or past) the song's end trims the tail.
+export const musicVideoAudioTimingRemoveRangeSchema = z.object({
+  startSec: z.number().finite().min(0).max(36000),
+  endSec: z.number().finite().min(0).max(36000),
+  preview: z.boolean().optional(),
+  basis: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+}).strict().refine(({ startSec, endSec }) => endSec > startSec, { message: 'endSec must be after startSec', path: ['endSec'] });
+
 // Act on the shots a song revision flagged (songRevision.js resolveSongRevisionScenes).
 export const musicVideoSongSceneActionSchema = musicVideoCastAndSetsStartSchema.extend({
   revisionId: z.string().min(1).max(128),
@@ -819,6 +828,7 @@ export const musicVideoSongSceneActionSchema = musicVideoCastAndSetsStartSchema.
 // (an offset the summary page issued) falls back to the first page.
 export const musicVideoProjectListQuerySchema = z.object({
   summary: z.enum(['1', 'true', '0', 'false']).optional(),
+  view: listViewSchema.optional(),
   statusFilter: z.enum(['all', 'completed', 'in-progress', 'archived']).optional(),
   // Summary page order; absent keeps newest-created first.
   sort: z.enum(MUSIC_VIDEO_LIBRARY_SORTS).optional(),

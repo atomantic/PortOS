@@ -83,6 +83,11 @@ export function projectShotSummary(project) {
   return `${formatCount(count)} ${document ? 'document shot' : 'scene'}${count === 1 ? '' : 's'}`;
 }
 
+/** The song file a project plays: the take it was cut onto (its analysis names the file), its track's active take, or its upload. */
+export const projectSongFilename = (project, tracks) => {
+  if (project.trackRenderId) return project.audioAnalysis?.masterFilename || null;
+  return (project.trackId ? tracks?.find((track) => track.id === project.trackId)?.audioFilename : project.uploadedAudioFilename) || null;
+};
 export const projectHasAudio = (project) => !!(project?.trackId || project?.uploadedAudioFilename);
 
 const VIDEO_BACKEND_LABELS = { local: 'Local video', grok: 'Grok video', fal: 'fal.ai video' };

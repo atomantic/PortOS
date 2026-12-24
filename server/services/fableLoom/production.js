@@ -18,13 +18,14 @@ import { cancelJob, enqueueJob, mediaJobEvents } from '../mediaJobQueue/index.js
 import { nowIso } from '../../lib/primitives/nowIso.js';
 import {
   effectiveParameters,
+  finishedRendersSaved,
+  liveProductionJobs,
   normalizedRenderOptions,
   enrichConditioning,
 } from './productionConditioning.js';
 import { prepareJob } from './productionJobBuilders.js';
 import { planEpisodeProduction } from './productionPreflight.js';
 
-export { resolveImageBackend } from './productionConditioning.js';
 export { planEpisodeProduction, reviewEpisodeContinuity } from './productionPreflight.js';
 
 const BATCH_RUN_MAX_AGE_MS = 2 * 60 * 60 * 1000;
@@ -105,7 +106,7 @@ function selectAssets(plan, { assetTypes = null, nodeIds = null } = {}) {
 
 function assetState(asset) {
   const alreadyRendered = asset.status === 'already_rendered';
-  const skipped = asset.status === 'skipped';
+  const skipped = asset.status === 'skipped' || asset.awaitsApproval;
   return {
     id: asset.id,
     nodeId: asset.nodeId,
@@ -118,12 +119,12 @@ function assetState(asset) {
     depth: asset.depth,
     stageIndex: asset.stageIndex,
     prompt: asset.prompt || '',
-    cameraMovement: asset.cameraMovement || null,
+    promptAdditions: asset.promptAdditions || [],
     temporalSourceNodeId: asset.temporalSourceNodeId || null,
     dependencies: Array.isArray(asset.dependencies) ? [...asset.dependencies] : [],
     existingAssetId: asset.existingAssetId || null,
     readiness: asset.readiness || { ready: false, reasons: [] },
-    skipReason: asset.skipReason || null,
+    skipReason: asset.skipReason || (asset.awaitsApproval ? asset.readiness.reasons[0] : null),
     formatMismatch: asset.formatMismatch || null,
     status: alreadyRendered ? 'completed' : skipped ? 'skipped' : 'pending',
     jobId: null,
@@ -187,18 +188,11 @@ function scheduleRun(runId, operation) {
   return handled;
 }
 
-function dependenciesReady(run, asset) {
-  const byId = new Map(run.assets.map((candidate) => [candidate.id, candidate]));
-  for (const dependencyId of asset.dependencies) {
-    const dependency = byId.get(dependencyId);
-    if (!dependency) return { ready: false, failed: true, reason: `Missing dependency ${dependencyId}.` };
-    if (['failed', 'canceled', 'blocked'].includes(dependency.status)) {
-      return { ready: false, failed: true, reason: `Dependency ${dependencyId} did not complete.` };
-    }
-    if (!['completed', 'skipped'].includes(dependency.status)) return { ready: false, failed: false };
-  }
-  return { ready: true, failed: false };
-}
+// Asked only while nothing is rendering and every earlier stage is over, so a
+// dependency without a result will never get one.
+const unfinishedDependency = (run, asset) => asset.dependencies.find((dependencyId) => (
+  !['completed', 'skipped'].includes(run.assets.find(({ id }) => id === dependencyId)?.status)
+));
 
 async function advanceRun(runId) {
   const run = _batchRuns.get(runId);
@@ -217,23 +211,29 @@ async function advanceRun(runId) {
 
   const nextStage = Math.min(...pending.map((asset) => asset.stageIndex ?? 0));
   const stageAssets = pending.filter((asset) => (asset.stageIndex ?? 0) === nextStage);
-  const dependencyState = stageAssets.map((asset) => ({ asset, state: dependenciesReady(run, asset) }));
-  const blocked = dependencyState.filter(({ state }) => state.failed);
+  const blocked = stageAssets.filter((asset) => unfinishedDependency(run, asset));
   if (blocked.length) {
-    for (const { asset, state } of blocked) {
+    for (const asset of blocked) {
       asset.status = 'blocked';
-      asset.error = state.reason;
+      asset.error = `Dependency ${unfinishedDependency(run, asset)} did not complete.`;
     }
     run.status = 'failed';
     run.error = 'A production dependency failed; resume after repairing the failed asset.';
     touchRun(run);
     return run;
   }
-  if (dependencyState.some(({ state }) => !state.ready)) return run;
 
   for (const asset of stageAssets) asset.status = 'preparing';
   touchRun(run);
-  const prepared = await Promise.all(stageAssets.map(async (asset) => ({
+  // What the queue already makes is waited for, not made twice. Its event finds the asset, so the batch goes on from there.
+  const liveJobs = liveProductionJobs(run);
+  const taken = stageAssets.filter((asset) => liveJobs.has(asset.id));
+  for (const asset of taken) {
+    asset.jobId = liveJobs.get(asset.id);
+    asset.status = 'queued';
+    _jobToAsset.set(asset.jobId, { runId, assetId: asset.id });
+  }
+  const prepared = await Promise.all(stageAssets.filter((asset) => !taken.includes(asset)).map(async (asset) => ({
     asset,
     job: await prepareJob(run, asset),
   })));
@@ -271,10 +271,13 @@ async function advanceRun(runId) {
     if (run.cancelRequested) break;
   }
   touchRun(run);
-  return run;
+  // No queue event will come for a stage that queued nothing.
+  return stageAssets.some((asset) => ACTIVE_ASSET_STATUSES.has(asset.status)) ? run : advanceRun(runId);
 }
 
 async function handleJobTerminal(event, job) {
+  // Whoever reads the story or its plan after this event must find the render on its scene.
+  if (event === 'completed') await finishedRendersSaved();
   const mapping = _jobToAsset.get(job?.id);
   if (!mapping) return;
   const run = _batchRuns.get(mapping.runId);
@@ -325,6 +328,20 @@ for (const event of TERMINAL_JOB_EVENTS) {
   });
 }
 
+/** Two starts can plan the same renders before either has queued one, so a second batch for them is refused. */
+function assertNoOtherRun(loomId, episodeId, wantedAssets) {
+  const wanted = new Set(wantedAssets.map(({ id }) => id));
+  const other = [..._batchRuns.values()].find((run) => run.status === 'in_progress'
+    && run.loomId === loomId && run.episodeId === episodeId
+    && run.assets.some(({ id, status }) => wanted.has(id) && (status === 'pending' || ACTIVE_ASSET_STATUSES.has(status))));
+  if (other) {
+    throw new ServerError('A batch is already making these images or clips. Wait for it, or cancel it first.', {
+      status: 409,
+      code: 'PRODUCTION_RUN_ACTIVE',
+    });
+  }
+}
+
 /** Start a user-triggered batch production run. */
 export async function startEpisodeProductionBatch(loomId, episodeId, options = {}) {
   const { assetTypes = null, nodeIds = null } = options;
@@ -340,7 +357,7 @@ export async function startEpisodeProductionBatch(loomId, episodeId, options = {
   const plan = await planEpisodeProduction(loomId, episodeId, normalizedRenderOptions(options));
   const render = plan.renderOptions;
   const targetAssets = selectAssets(plan, { assetTypes, nodeIds });
-  const blockedAssets = targetAssets.filter((asset) => asset.status === 'blocked');
+  const blockedAssets = targetAssets.filter((asset) => asset.status === 'blocked' && !asset.awaitsApproval);
   const planningIssues = targetAssets.some((asset) => asset.type.startsWith('video_'))
     ? [...plan.planningIssues, ...plan.videoIssues]
     : plan.planningIssues;
@@ -359,6 +376,8 @@ export async function startEpisodeProductionBatch(loomId, episodeId, options = {
       },
     );
   }
+
+  assertNoOtherRun(loomId, episodeId, targetAssets.filter(({ status }) => ['ready', 'queued'].includes(status)));
 
   const runId = `batch-${randomUUID()}`;
   const createdAt = nowIso();
@@ -449,12 +468,12 @@ export function resumeEpisodeProductionBatch(runId) {
       code: 'PRODUCTION_JOBS_SETTLING',
     });
   }
-  for (const asset of run.assets) {
-    if (asset.status === 'failed' || asset.status === 'blocked' || asset.status === 'canceled') {
-      asset.status = 'pending';
-      asset.jobId = null;
-      asset.error = null;
-    }
+  const unfinished = run.assets.filter(({ status }) => ['failed', 'blocked', 'canceled'].includes(status));
+  assertNoOtherRun(run.loomId, run.episodeId, unfinished);
+  for (const asset of unfinished) {
+    asset.status = 'pending';
+    asset.jobId = null;
+    asset.error = null;
   }
   run.status = 'in_progress';
   run.attempt = (run.attempt || 1) + 1;

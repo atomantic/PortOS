@@ -27,14 +27,27 @@ vi.mock('../userTimezone.js', () => ({
   getUserTimezone: () => Promise.resolve('UTC'),
 }));
 
-vi.mock('../obsidian.js', () => ({
-  getVaultById: vi.fn(),
-  // The update-then-create ordering lives inside the real upsertNote and is
-  // tested against a real vault in obsidian.test.js — from the journal's side
-  // the contract is just 'mirror this markdown to this vault path'.
-  upsertNote: vi.fn(),
-  deleteNote: vi.fn(),
-}));
+// Reading and rewriting real notes is covered in brainJournal.storage.test.js.
+// Here the adapter is a fake vault: `writeNote` and `deleteNote` stand for the
+// write and the unlink that an `editNote` ends in.
+const { vaultNotes, writeNote } = vi.hoisted(() => ({ vaultNotes: new Map(), writeNote: vi.fn() }));
+vi.mock('../obsidian.js', () => {
+  const deleteNote = vi.fn();
+  const editNote = async (vaultId, path, edit) => {
+    const current = vaultNotes.get(path) ?? null;
+    const next = edit(current);
+    if (next === current) return true;
+    if (next === null) {
+      vaultNotes.delete(path);
+      // Like the real adapter, answer false only for a refused unlink.
+      return (await deleteNote(vaultId, path)) !== false;
+    }
+    if (await writeNote(vaultId, path, next) === null) return false;
+    vaultNotes.set(path, next);
+    return true;
+  };
+  return { getVaultById: vi.fn(), deleteNote, editNote };
+});
 
 // brainJournal now delegates entry storage to brainStorage's `journals` entity
 // store. Back it with an in-memory date→record map so the journal logic (segment
@@ -60,6 +73,10 @@ vi.mock('./brainStorage.js', () => ({
       .filter(([, rec]) => !rec._deleted)
       .map(([id, rec]) => ({ id, ...rec }))),
   listStoredIds: vi.fn(async () => [...journalRecords.keys()]),
+  getByIdStrict: vi.fn(async (_type, id) => {
+    const rec = journalRecords.get(id);
+    return rec && !rec._deleted ? { id, ...rec } : null;
+  }),
   upsertWithId: vi.fn(async (_type, id, record) => {
     const existing = journalRecords.get(id);
     const live = existing && !existing._deleted ? { id, ...existing } : null;
@@ -110,6 +127,7 @@ describe('brainJournal', () => {
     journalRecords.clear();
     clock.n = 0;
     journal._clearObsidianLocationsCacheForTest();
+    vaultNotes.clear();
     vi.clearAllMocks();
   });
 
@@ -331,7 +349,7 @@ describe('brainJournal', () => {
 
   describe('Obsidian mirror', () => {
     it.skipIf(process.platform === 'win32').each(['single', 'bulk'])('writes a private %s location sidecar', async (mode) => {
-      obsidian.upsertNote.mockResolvedValue('Daily Log/example.md');
+      writeNote.mockResolvedValue('Daily Log/example.md');
       await journal.updateSettings({ obsidianVaultId: 'v1', autoSync: false });
       const entry = await journal.appendJournal('2026-04-17', 'hi');
 
@@ -345,22 +363,22 @@ describe('brainJournal', () => {
     it('skips sync when autoSync is false', async () => {
       await journal.updateSettings({ obsidianVaultId: 'v1', autoSync: false });
       await journal.appendJournal('2026-04-17', 'hi');
-      expect(obsidian.upsertNote).not.toHaveBeenCalled();
+      expect(writeNote).not.toHaveBeenCalled();
     });
 
     it('honors force:true even when autoSync is false (manual resync path)', async () => {
       obsidian.getVaultById.mockResolvedValue({ id: 'v1', path: '/' });
-      obsidian.upsertNote.mockResolvedValue('Daily Log/2026-04-17.md');
+      writeNote.mockResolvedValue('Daily Log/2026-04-17.md');
 
       await journal.updateSettings({ obsidianVaultId: 'v1', autoSync: false, obsidianFolder: 'Daily Log' });
       const entry = await journal.appendJournal('2026-04-17', 'hi');
       // Regular syncToObsidian() still no-ops without force.
       await journal.syncToObsidian(entry);
-      expect(obsidian.upsertNote).not.toHaveBeenCalled();
+      expect(writeNote).not.toHaveBeenCalled();
 
       // force bypasses autoSync so the manual "Re-sync all" action works.
       await journal.syncToObsidian(entry, { force: true });
-      expect(obsidian.upsertNote).toHaveBeenCalled();
+      expect(writeNote).toHaveBeenCalled();
     });
 
     // Test syncToObsidian() directly rather than going through
@@ -369,7 +387,7 @@ describe('brainJournal', () => {
     // obsidian calls would otherwise race with the test runner.
     it('mirrors the day as markdown to the configured vault and folder', async () => {
       obsidian.getVaultById.mockResolvedValue({ id: 'v1', path: '/' });
-      obsidian.upsertNote.mockResolvedValue('Daily Log/2026-04-17.md');
+      writeNote.mockResolvedValue('Daily Log/2026-04-17.md');
 
       await journal.updateSettings({ obsidianVaultId: 'v1', autoSync: true, obsidianFolder: 'Daily Log' });
       const entry = { date: '2026-04-17', content: 'first', segments: [] };
@@ -379,20 +397,20 @@ describe('brainJournal', () => {
       await journal.syncToObsidian(entry);
 
       // Both syncs go through the SAME call — whether the note already existed
-      // is upsertNote's problem (covered against a real vault in obsidian.test.js),
+      // is the adapter's problem (covered against a real vault),
       // not something the journal branches on.
-      expect(obsidian.upsertNote).toHaveBeenCalledTimes(2);
-      const [vaultIdArg, pathArg, markdownArg] = obsidian.upsertNote.mock.calls[0];
+      expect(writeNote).toHaveBeenCalledTimes(2);
+      const [vaultIdArg, pathArg, markdownArg] = writeNote.mock.calls[0];
       expect(vaultIdArg).toBe('v1');
       expect(pathArg).toBe('Daily Log/2026-04-17.md');
       expect(markdownArg).toContain('# Daily Log — 2026-04-17');
       expect(markdownArg).toContain('first');
-      expect(obsidian.upsertNote.mock.calls[1][2]).toContain('second');
+      expect(writeNote.mock.calls[1][2]).toContain('second');
     });
 
     it('refuses to delete notes from a different vault than the one the entry was mirrored to', async () => {
       obsidian.getVaultById.mockResolvedValue({ id: 'v1', path: '/' });
-      obsidian.upsertNote.mockResolvedValue('Daily Log/2026-04-17.md');
+      writeNote.mockResolvedValue('Daily Log/2026-04-17.md');
 
       // Mirror a note to vault v1.
       await journal.updateSettings({ obsidianVaultId: 'v1', autoSync: true, obsidianFolder: 'Daily Log' });
@@ -414,7 +432,7 @@ describe('brainJournal', () => {
 
     it('does not resurrect an Obsidian-location sidecar entry for a day deleted before a deferred sync lands', async () => {
       obsidian.getVaultById.mockResolvedValue({ id: 'v1', path: '/' });
-      obsidian.upsertNote.mockResolvedValue('Daily Log/2026-04-17.md');
+      writeNote.mockResolvedValue('Daily Log/2026-04-17.md');
       await journal.updateSettings({ obsidianVaultId: 'v1', autoSync: true, obsidianFolder: 'Daily Log' });
 
       // Create the day, then delete it (tombstone + clear sidecar).
@@ -423,9 +441,9 @@ describe('brainJournal', () => {
 
       // A deferred sync for the now-deleted day must NOT re-create the sidecar
       // entry (which would reattach if the date were recreated).
-      obsidian.upsertNote.mockClear();
+      writeNote.mockClear();
       expect(await journal.syncToObsidian({ date: '2026-04-17' })).toBeNull();
-      expect(obsidian.upsertNote).not.toHaveBeenCalled();
+      expect(writeNote).not.toHaveBeenCalled();
       expect(JSON.parse(readFileSync(join(TEMP_ROOT, 'journal-obsidian-locations.json'), 'utf8'))).toEqual({});
     });
 
@@ -435,7 +453,7 @@ describe('brainJournal', () => {
       const vault = new Map();
       const entered = Promise.withResolvers();
       const release = Promise.withResolvers();
-      obsidian.upsertNote.mockImplementation(async (_vault, notePath, markdown) => {
+      writeNote.mockImplementation(async (_vault, notePath, markdown) => {
         vault.set(notePath, markdown);
         return notePath;
       });
@@ -480,7 +498,7 @@ describe('brainJournal', () => {
       const vault = new Map();
       await journal.updateSettings({ obsidianVaultId: 'v1', obsidianFolder: 'Daily Log', autoSync: false });
       const entry = await journal.appendJournal(date, 'old day');
-      obsidian.upsertNote.mockImplementationOnce(async (_vault, path, markdown) => {
+      writeNote.mockImplementationOnce(async (_vault, path, markdown) => {
         entered.resolve();
         await release.promise;
         vault.set(path, markdown);
@@ -508,7 +526,7 @@ describe('brainJournal', () => {
       await journal.updateSettings({ obsidianVaultId: 'v1', obsidianFolder: 'Daily Log', autoSync: false });
       await journal.appendJournal(date, 'old day');
       await journal.appendJournal(other, 'other day');
-      obsidian.upsertNote.mockImplementation(async (_vault, path, markdown) => {
+      writeNote.mockImplementation(async (_vault, path, markdown) => {
         if (path.endsWith(`${other}.md`)) {
           entered.resolve();
           await release.promise;
@@ -539,7 +557,7 @@ describe('brainJournal', () => {
       await journal.updateSettings({ obsidianVaultId: 'v1', autoSync: false, obsidianFolder: 'Daily Log' });
       const removed = await journal.appendJournal('2026-04-17', 'remove');
       const surviving = await journal.appendJournal('2026-04-18', 'keep');
-      obsidian.upsertNote.mockImplementation(async (_vault, path) => path);
+      writeNote.mockImplementation(async (_vault, path) => path);
       await journal.syncToObsidian(removed, { force: true });
 
       const actual = await vi.importActual('../../lib/fileUtils.js');
@@ -556,7 +574,7 @@ describe('brainJournal', () => {
       await started;
       let mirrorStarted;
       const mirrored = new Promise((resolve) => { mirrorStarted = resolve; });
-      obsidian.upsertNote.mockImplementationOnce(async (_vault, path) => {
+      writeNote.mockImplementationOnce(async (_vault, path) => {
         mirrorStarted();
         return path;
       });
@@ -574,7 +592,7 @@ describe('brainJournal', () => {
 
     it('serializes obsidian syncs per date in strict sequential order', async () => {
       const callOrder = [];
-      obsidian.upsertNote.mockImplementation(async (vaultId, path, content) => {
+      writeNote.mockImplementation(async (vaultId, path, content) => {
         const match = content.match(/content-(\d+)/);
         // A fire-and-forget mirror left over from an earlier test can land on
         // this shared mock (same date queue); only this test's own writes count.
@@ -607,7 +625,7 @@ describe('brainJournal', () => {
 
   /**
    * #3706 fallout: an evicted note now costs up to MATERIALIZE_TIMEOUT_MS (20s)
-   * before upsertNote refuses it, and this bulk resync is a FOREGROUND request
+   * before the write refuses it, and this bulk resync is a FOREGROUND request
    * over up to 10,000 entries — so an unavailable vault must not turn "Re-sync
    * all entries now" into a multi-hour request nobody can cancel.
    */
@@ -627,14 +645,14 @@ describe('brainJournal', () => {
         const date = isoDay(i);
         journalRecords.set(date, { date, content: 'Day ' + i, segments: [] });
       }
-      obsidian.upsertNote.mockResolvedValue('Daily Log/note.md');
+      writeNote.mockResolvedValue('Daily Log/note.md');
       expect(await journal.resyncAllToObsidian()).toEqual({ synced: 10001, skipped: 0, stoppedEarly: false });
-      expect(obsidian.upsertNote.mock.calls.some(call => JSON.stringify(call).includes(isoDay(0)))).toBe(true);
+      expect(writeNote.mock.calls.some(call => JSON.stringify(call).includes(isoDay(0)))).toBe(true);
     });
 
     it('writes all changed Obsidian locations in one sidecar save', async () => {
       for (let i = 0; i < 3; i += 1) await journal.appendJournal(isoDay(i), `day ${i}`);
-      obsidian.upsertNote.mockResolvedValue('Daily Log/note.md');
+      writeNote.mockResolvedValue('Daily Log/note.md');
       atomicWrite.mockClear();
 
       await journal.resyncAllToObsidian();
@@ -650,23 +668,23 @@ describe('brainJournal', () => {
 
     it('stops after a run of consecutive failures instead of grinding through every entry', async () => {
       for (let i = 0; i < 40; i += 1) await journal.appendJournal(isoDay(i), `day ${i}`);
-      obsidian.upsertNote.mockClear();
-      obsidian.upsertNote.mockResolvedValue(null);   // vault unavailable for every entry
+      writeNote.mockClear();
+      writeNote.mockResolvedValue(null);   // vault unavailable for every entry
 
       const stats = await journal.resyncAllToObsidian();
 
       expect(stats.stoppedEarly).toBe(true);
       // Bailed at the threshold rather than attempting all 40.
-      expect(obsidian.upsertNote).toHaveBeenCalledTimes(25);
+      expect(writeNote).toHaveBeenCalledTimes(25);
       expect(stats.synced).toBe(0);
     });
 
     it('does not trip on scattered failures among successes', async () => {
       for (let i = 0; i < 30; i += 1) await journal.appendJournal(isoDay(i), `day ${i}`);
       // Every third entry fails — never 25 in a row, so the run must complete.
-      obsidian.upsertNote.mockClear();
+      writeNote.mockClear();
       let n = 0;
-      obsidian.upsertNote.mockImplementation(async () => {
+      writeNote.mockImplementation(async () => {
         n += 1;
         return n % 3 === 0 ? null : 'Daily Log/note.md';
       });
@@ -674,7 +692,7 @@ describe('brainJournal', () => {
       const stats = await journal.resyncAllToObsidian();
 
       expect(stats.stoppedEarly).toBe(false);
-      expect(obsidian.upsertNote).toHaveBeenCalledTimes(30);
+      expect(writeNote).toHaveBeenCalledTimes(30);
       expect(stats.synced + stats.skipped).toBe(30);
     });
   });

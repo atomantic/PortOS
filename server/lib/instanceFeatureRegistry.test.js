@@ -6,8 +6,11 @@ import {
   INSTANCE_FEATURE_IDS,
   INSTANCE_FEATURE_GROUPS,
   INSTANCE_FEATURE_GROUP_IDS,
+  NAV_DOMAINS,
+  NAV_DOMAIN_IDS,
   countConfiguredInstances,
   resolveInstanceFeature,
+  resolveNavDomains,
   shouldWarmInstanceFeature,
   storedInstanceFeatureOverride,
 } from './instanceFeatureRegistry.js';
@@ -25,7 +28,7 @@ describe('instance feature registry', () => {
   });
 
   it('keeps managed-app feature overrides inside the registered catalog', () => {
-    expect(APP_FEATURE_IDS).toEqual(['datadog', 'jira', 'gsd']);
+    expect(APP_FEATURE_IDS).toEqual(['datadog', 'jira']);
     expect(APP_FEATURE_IDS.every((id) => INSTANCE_FEATURE_IDS.includes(id))).toBe(true);
     expect(new Set(APP_FEATURE_IDS).size).toBe(APP_FEATURE_IDS.length);
   });
@@ -35,6 +38,26 @@ describe('instance feature registry', () => {
       label: 'Health tracking',
       defaultEnabled: true,
     });
+  });
+
+  it('keeps navigation domains separate from functional INSTANCE_FEATURES and enabled by default', () => {
+    const expectedIds = ['create', 'brain', 'models', 'devtools', 'identity', 'calendar', 'cos', 'comms', 'health', 'brain-training'];
+    expect(NAV_DOMAIN_IDS).toEqual(expectedIds);
+    for (const domain of NAV_DOMAINS) {
+      expect(domain.label).toBeTruthy();
+      expect(domain.description).toBeTruthy();
+      expect(domain.defaultEnabled).toBe(true);
+    }
+    // Pure navigation domains do not pollute functional INSTANCE_FEATURES.
+    for (const id of ['create', 'brain', 'models', 'devtools', 'identity', 'calendar', 'cos', 'comms', 'brain-training']) {
+      expect(INSTANCE_FEATURE_IDS).not.toContain(id);
+    }
+    expect(resolveNavDomains({}).every((domain) => domain.enabled === true)).toBe(true);
+    expect(resolveNavDomains({ navDomains: { health: { enabled: false }, 'brain-training': { enabled: false } } })
+      .filter((domain) => !domain.enabled)
+      .map((domain) => domain.id)).toEqual(['health', 'brain-training']);
+    // Malformed navDomains fails closed.
+    expect(resolveNavDomains({ navDomains: 'broken' }).every((domain) => domain.enabled === false)).toBe(true);
   });
 
   it('keeps CoS task templates opt-in by default', () => {
@@ -172,8 +195,8 @@ describe('shouldWarmInstanceFeature', () => {
 
   it('skips untouched off-by-default features without detectors, respects group-off, and fails open on corrupt settings', () => {
     expect(shouldWarmInstanceFeature('eidoverse', {})).toBe(false);
-    expect(shouldWarmInstanceFeature('gsd', {})).toBe(false);
-    expect(shouldWarmInstanceFeature('gsd', { instanceFeatures: { gsd: { enabled: true } } })).toBe(true);
+    expect(shouldWarmInstanceFeature('docker-containment', {})).toBe(false);
+    expect(shouldWarmInstanceFeature('docker-containment', { instanceFeatures: { 'docker-containment': { enabled: true } } })).toBe(true);
 
     const commsOff = { instanceFeatureGroups: { comms: { enabled: false } } };
     expect(shouldWarmInstanceFeature('imessage', commsOff)).toBe(false);
@@ -183,7 +206,7 @@ describe('shouldWarmInstanceFeature', () => {
       instanceFeatures: { imessage: { enabled: true } },
     })).toBe(true);
 
-    expect(shouldWarmInstanceFeature('gsd', {}, { corrupt: true })).toBe(true);
+    expect(shouldWarmInstanceFeature('docker-containment', {}, { corrupt: true })).toBe(true);
     expect(shouldWarmInstanceFeature('rigging', { instanceFeatures: { rigging: { enabled: false } } }, { corrupt: true })).toBe(true);
   });
 });

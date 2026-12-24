@@ -50,11 +50,13 @@ router.get('/submodules/status', asyncHandler(async (req, res) => {
 
 // POST /api/git/submodules/update - Update a specific submodule
 router.post('/submodules/update', asyncHandler(async (req, res) => {
-  const { path, repoPath, commit } = validateRequest(submoduleUpdateSchema, req.body);
+  const { path, repoPath, commit, commitOnly } = validateRequest(submoduleUpdateSchema, req.body);
   if (repoPath) assertAllowedWorkspaceDir(repoPath);
   // The service owns the "is this a real submodule of that repo?" check and
   // throws a 400 ServerError — re-listing them here would just spawn git twice.
-  const result = await gitSubmodules.updateSubmodule(path, { repoPath, commit });
+  const result = commitOnly
+    ? await gitSubmodules.commitSubmodulePointer(path, { repoPath })
+    : await gitSubmodules.updateSubmodule(path, { repoPath, commit });
   res.json({ success: true, ...result });
 }));
 

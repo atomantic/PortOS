@@ -8,8 +8,9 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { request } from '../lib/testHelper.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { FAKE_GLB, createFakeModelBlender, starterBake } from '../services/blenderModels/__modelFixture.js';
@@ -116,15 +117,22 @@ beforeEach(() => {
 });
 
 describe('Blender Models: workspace, build, report, publish', () => {
-  it('lists full records by default and without build history for ?view=summary', async () => {
+  it('lists rows without build history by default and full records for ?view=full', async () => {
     const created = await request(app).post('/api/blender-models').send({ name: 'Summary lamp' });
-    const full = await request(app).get('/api/blender-models');
+    const full = await request(app).get('/api/blender-models?view=full');
     expect(full.body.models.find((model) => model.id === created.body.id)).toHaveProperty('builds');
-    const summary = await request(app).get('/api/blender-models?view=summary');
+    const summary = await request(app).get('/api/blender-models');
     const row = summary.body.models.find((model) => model.id === created.body.id);
     expect(row).toMatchObject({ name: 'Summary lamp', status: 'draft' });
     expect(row).not.toHaveProperty('builds');
     expect((await request(app).get('/api/blender-models?view=bogus')).status).toBe(400);
+  });
+
+  it('keeps the workspace path on this machine from another device', async () => {
+    const id = await newModel();
+    const { device, operator } = await expectHostDetailsHidden(['/api/blender-models', blenderModelsRoutes], `/${id}`, new RegExp(basename(ROOT())));
+    expect(device).toMatchObject({ id, workspace: { exists: true, hasModel: true } });
+    expect(operator.workspace.path).toBe(workspace(id));
   });
 
   it('builds the starter to a published GLB through the API', async () => {

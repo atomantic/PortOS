@@ -5,7 +5,8 @@ import { dirname, join, resolve as resolvePath } from 'path';
 import { promisify } from 'util';
 import { execFile } from '../childProcess.js';
 import { safeChildProcessOptions, whichFirst } from '../processEnv.js';
-import { wingetFfmpegCandidates } from '../../../scripts/ensure-ffmpeg.js';
+import { wingetFfmpegCandidates } from '../../../lib/wingetFfmpeg.js';
+import { ffmpegMissingError } from './missing.js';
 
 const execFileAsync = promisify(execFile);
 const isWindows = () => process.platform === 'win32';
@@ -173,7 +174,7 @@ export async function findFfmpegWithLimiterLatency() {
  * Probes candidates in precedence order and selects the first one whose encoder listing
  * contains the requested codec.
  * If no candidate satisfies the requirement, yields an actionable prerequisite error:
- * - 'ffmpeg not found on PATH' if no ffmpeg binary exists
+ * - the shared FFMPEG_MISSING refusal (missing.js) if no ffmpeg binary exists
  * - 'ffmpeg build does not support required encoder: <codec>' if inspected binaries lack the codec
  * - 'ffmpeg encoder capability probe timed out' / 'probe failed' if an inconclusive probe occurred
  *
@@ -261,7 +262,7 @@ export const findFfmpeg = async ({ requiredEncoder, timeoutMs = 5000, candidates
   }
 
   if (existingCandidateCount === 0) {
-    throw Object.assign(new Error('ffmpeg not found on PATH'), { code: 'FFMPEG_MISSING' });
+    throw ffmpegMissingError();
   }
 
   if (inconclusiveFailure) {

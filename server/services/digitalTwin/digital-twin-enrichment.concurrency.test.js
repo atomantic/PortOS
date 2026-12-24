@@ -24,9 +24,9 @@ vi.mock('./digital-twin-context.js', () => ({
 vi.mock('./digital-twin-analysis.js', async (original) => ({ applyConfidenceDimensions: (await original()).applyConfidenceDimensions }));
 vi.mock('../../lib/databaseMaintenanceJournal.js', () => ({ assertDatabaseAdmission() {} }));
 
-const { processEnrichmentAnswer, saveEnrichmentListDocument, getEnrichmentListItems } = await import('./digital-twin-enrichment.js');
+const { generateEnrichmentQuestion, processEnrichmentAnswer, saveEnrichmentListDocument, getEnrichmentListItems } = await import('./digital-twin-enrichment.js');
 const { DEFAULT_META, cache, loadMeta, saveMeta, updateSettings } = await import('./digital-twin-meta.js');
-const { ENRICHMENT_CATEGORIES } = await import('./digital-twin-constants.js');
+const { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS } = await import('./digital-twin-constants.js');
 const { createPersona, updatePersona, deletePersona, setActivePersona } = await import('./digital-twin-personas.js');
 
 const category = 'values';
@@ -92,6 +92,44 @@ describe('enrichment write serialization (#14159)', () => {
 
     expect(await readDoc()).toBe('# Saved list\n');
     expect((await readMeta()).enrichment.questionsAnswered[category]).toBe(2);
+  });
+});
+
+describe('which question is offered next (#26299)', () => {
+  const { questions } = ENRICHMENT_CATEGORIES[category];
+  const next = (skipIndices) => generateEnrichmentQuestion(category, undefined, undefined, skipIndices, { structuredOnly: true });
+  const rate = ({ id, text }) => processEnrichmentAnswer({
+    category, questionType: 'scale', question: text, scaleQuestionId: id, scaleValue: 4,
+  });
+  const ratings = SCALE_QUESTIONS.filter(q => q.category === category);
+  const startFrom = async (enrichment) => saveMeta({ ...await loadMeta(), enrichment: { completedCategories: [], lastSession: null, ...enrichment } });
+
+  it('moves on after an answer and offers the skipped question in the next session', async () => {
+    await answer((await next([0])).question, 'Second answer');
+
+    expect(await next([0])).toMatchObject({ question: questions[2], questionIndex: 2 });
+    expect(await next()).toMatchObject({ question: questions[0], questionIndex: 0, questionNumber: 2, totalQuestions: 3 });
+
+    await answer(questions[0], 'First answer');
+    await answer(questions[2], 'Third answer');
+    expect(await next()).toMatchObject({ questionType: 'scale', scaleQuestionId: ratings[0].id });
+  });
+
+  it('keeps the text questions open while only ratings are answered', async () => {
+    for (const rating of ratings) await rate(rating);
+
+    expect((await readMeta()).enrichment.questionsAnswered[category]).toBe(ratings.length);
+    expect(await next()).toMatchObject({ question: questions[0], questionNumber: 1 });
+  });
+
+  it('continues where a twin with only a count had stopped, not counting its ratings as text answers', async () => {
+    await startFrom({ questionsAnswered: { [category]: 2 }, scaleQuestionsAnswered: { [ratings[0].id]: 3 } });
+    expect(await next()).toMatchObject({ question: questions[1] });
+
+    // The count must not be split a second time once the list exists.
+    await rate(ratings[1]);
+    await answer('A follow-up question', 'An answer');
+    expect(await next()).toMatchObject({ question: questions[1] });
   });
 });
 

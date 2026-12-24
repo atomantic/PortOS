@@ -75,3 +75,13 @@ export async function dropLinksTo(targetRef) {
     if (isLinkOnly(thread, targetRef)) await brainStorage.remove('threads', thread.id);
   }
 }
+
+/** Two records became one: threads on `fromRef` now hold `intoRef`. */
+export async function repointThreads(fromRef, intoRef) {
+  for (const { id } of await readLinkingThreads(fromRef)) {
+    await brainStorage.updateWith('threads', id, ({ refs }) => ({
+      refs: refs.some((ref) => sameRef(ref, intoRef)) ? refs.filter((ref) => !sameRef(ref, fromRef))
+        : refs.map((ref) => (sameRef(ref, fromRef) ? intoRef : ref)),
+    }));
+  }
+}

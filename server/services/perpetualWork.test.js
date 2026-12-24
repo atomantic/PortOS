@@ -1057,7 +1057,7 @@ describe('perpetualWork', () => {
           routeCollaborators({ remote: `git@${repo}.git\n`, issuesByAuthor: {
             alice: [{ number: 1, title: 'mine', assignees: [], labels: [], author: { login: 'alice' } }],
             'github-actions[bot]': [
-              { number: 2, title: 'main is red', assignees: [], labels: [], author: { login: 'app/github-actions', is_bot: true } },
+              { number: 2, title: 'main is red', assignees: [], labels: [], author: { login: 'app/github-actions', is_bot: true }, createdAt: new Date().toISOString() },
               { number: 3, title: 'unverified bot', assignees: [], labels: [], author: { login: 'app/github-actions' } },
               { number: 4, title: 'other bot', assignees: [], labels: [], author: { login: 'app/other', is_bot: true } },
             ],
@@ -1065,6 +1065,8 @@ describe('perpetualWork', () => {
           const out = await detectGithubIssues(app, { issueAuthorFilter: 'collaborators' });
           const upstream = repo === 'github.com:atomantic/PortOS';
           expect(out.sample).toEqual(upstream ? [1, 2] : [1]);
+          // A red main is claimed first, although it was filed just now.
+          expect(out.candidates.map(({ number }) => number)).toEqual(upstream ? [2, 1] : [1]);
           expect(authorListCalls().includes('github-actions[bot]')).toBe(upstream);
         },
       );

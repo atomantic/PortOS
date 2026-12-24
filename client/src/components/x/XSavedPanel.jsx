@@ -40,7 +40,7 @@ const SOURCE_CHIPS = [{ id: 'like', label: 'Liked' }, { id: 'bookmark', label: '
 const SEARCH_DEBOUNCE_MS = 300;
 const TRIAGE_OPTIONS = [
   { value: 'mind', label: 'The Persistent Mind, on its wakes' },
-  { value: 'agent', label: 'A one-off CoS agent task per batch' },
+  { value: 'agent', label: 'A one-off agent task per batch' },
   { value: 'manual', label: 'Only me, here' },
 ];
 const STATE_LABELS = { new: 'Needs a decision', triaging: 'Agent triaging', done: 'Done', baseline: 'Saved before watching' };
@@ -75,7 +75,7 @@ function ActionResult({ entry, busy, onRetry }) {
     : ref.videoId && entry.status !== 'failed' ? { to: '/devtools/video-download', label: 'Open video downloads' }
       : ref.mediaJobId ? { to: '/media/history', label: 'Open Media History' }
         : ref.proposalId ? { to: `/review/${encodeURIComponent(`media:${ref.proposalId}`)}?view=all`, label: 'Review proposal' }
-          : ref.taskId ? { to: taskPath(ref.taskId), label: 'Open CoS task' } : null;
+          : ref.taskId ? { to: taskPath(ref.taskId), label: 'Open agent task' } : null;
   return (
     <li className="flex flex-wrap items-center gap-2 text-xs">
       <span className={status.className}>{label}</span>
@@ -457,7 +457,7 @@ export default function XSavedPanel({ account }) {
   const checkNow = () => act('check', checkXSaved(accountId, { silent: true }), (result) => {
     setNotice([
       `${result.added} new saved post(s).`,
-      result.triage?.queued ? 'A CoS agent task is triaging them.' : '',
+      result.triage?.queued ? 'An agent task is triaging them.' : '',
       result.triage?.mode === 'mind' && result.added ? `They wait in the Persistent Mind's queue${result.triage.woke ? ', and it was woken' : ' for its next wake'}.` : '',
       result.baseline ? `Recorded ${result.baseline} post(s) you had already saved; new saves from now on go through the checklist.` : '',
     ].filter(Boolean).join(' '));
@@ -484,7 +484,7 @@ export default function XSavedPanel({ account }) {
     if (result?.status === 'pending') {
       if (input.action === 'download-video') outcome = 'started. It shows Done once the video is in the library.';
       else if (input.action === 'study-video-style') outcome = 'study task queued. The entry updates when the task finishes.';
-      else outcome = 'CoS task queued.';
+      else outcome = 'Agent task queued.';
     }
     setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: ${outcome}`);
   });

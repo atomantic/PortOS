@@ -131,6 +131,7 @@ const MEASURED_SECONDS = {
   'server/services/codeAnimation/poster.realBrowser.test.js': ['capture', 10.2],
   'server/services/fableLoom/static-player/player.browser.test.js': ['parallel', 3.2],
   'server/services/federatedMedia/sourceAudio.browser.test.js': ['parallel', 0.3],
+  'server/services/film/codePage.browser.test.js': ['parallel', 5.0], // a local estimate
   'server/services/greyboxRender.browser.test.js': ['parallel', 15.2],
   'server/services/htmlComposition/index.test.js': ['capture', 130.8],
   'server/services/imageGen/geminiWebResponseText.browser.test.js': ['parallel', 2.2],

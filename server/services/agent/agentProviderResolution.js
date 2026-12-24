@@ -72,12 +72,12 @@ export async function resolveAgentProviderAndModel(task) {
     return { ok: true, provider, selectedModel: model, modelSelection: { model, tier: 'user-specified', reason: 'Private local assessment pin' } };
   }
 
-  // Old schedules may already have queued raw issue-watcher prompts. New runs
-  // execute entirely in the server's constrained analysis boundary; an upgrade
-  // must not let the old backlog retain a general-purpose agent harness.
+  // Old schedules may already have queued raw issue-watcher prompts, which carry
+  // outside issue text. The task type is retired; an upgrade must not let that
+  // backlog retain a general-purpose agent harness.
   if (task?.metadata?.analysisType === 'issue-watcher') {
     return { ok: false, permanent: true,
-      error: 'This legacy issue-watcher task cannot run in an agent. Run Issue Watcher again from the schedule to use screened, tool-free analysis.' };
+      error: 'This legacy issue-watcher task cannot run in an agent. Issue Watcher has been retired, so delete the task.' };
   }
   if (isForgeMaintenanceTask(task) && !hasCurrentForgeMaintenanceEvidence(task)) {
     return { ok: false, permanent: true,
@@ -171,7 +171,7 @@ const AGENT_CALLER_POLICY = 'agent-harness';
 
 /**
  * AI Assignments promises a Schedule task whose pinned provider was DELETED the
- * system default. A quota burn exists to spend one family, so it stops instead,
+ * system default. A scheduled step names its own provider, so it stops instead,
  * and so does every other pick. A combination stops as well: null from the lookup
  * does not tell a deleted part from one that is only turned off.
  */

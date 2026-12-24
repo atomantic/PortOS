@@ -138,7 +138,7 @@ export default function AutopilotOptionsPanel({
       </label>
       <label className="flex items-center gap-2 text-xs text-gray-300">
         <input type="checkbox" checked={fileGaps} onChange={(e) => setFileGaps(e.target.checked)} />
-        File CoS tasks for gaps it can&apos;t resolve
+        File agent tasks for gaps it can&apos;t resolve
       </label>
       <label className="flex items-center gap-2 text-xs text-gray-300">
         <input type="checkbox" checked={opt.notifyOnPause} onChange={(e) => options.edit('notifyOnPause', e.target.checked)} />
@@ -159,7 +159,7 @@ export default function AutopilotOptionsPanel({
       </label>
       {opt.selfImprove ? (
         <p className="text-[11px] text-gray-500">
-          When a run pauses, errors, or finishes with an editorial check that threw or a step that had to be retried, it spends one call asking whether the fault is the <em>story</em> or the <em>pipeline</em> — a missing editorial step earlier in the process, a stage prompt breaking its contract, a runner swallowing a failure. A pipeline verdict files a CoS task against PortOS itself: worktree-isolated, PR-opening, and eligible for automated implementation. A healthy run never spends anything here. Saved as the default and reused on Resume.
+          When a run pauses, errors, or finishes with an editorial check that threw or a step that had to be retried, it spends one call asking whether the fault is the <em>story</em> or the <em>pipeline</em> — a missing editorial step earlier in the process, a stage prompt breaking its contract, a runner swallowing a failure. A pipeline verdict files an agent task against PortOS itself: worktree-isolated, PR-opening, and eligible for automated implementation. A healthy run never spends anything here. Saved as the default and reused on Resume.
         </p>
       ) : null}
       <label className="flex items-center gap-2 text-xs text-gray-300 pt-1">
@@ -168,11 +168,11 @@ export default function AutopilotOptionsPanel({
       </label>
       {opt.observer ? (
         <p className="text-[11px] text-gray-500">
-          An orchestrator watches the run step by step. When a step&apos;s telemetry says the automation misbehaved — a retried child, a skipped step, a check that threw, a filed gap — it diagnoses what in PortOS should change (step ordering, missing steps, editorial checks, prompts, gates, even missing options) and <strong>dispatches the fix immediately</strong>: an auto-approved CoS task that works in a worktree, opens a PR, and merges after the review loop with no approval step. Enabling this is your standing consent for those unattended changes. Bounded passes per run, budget-gated, higher confidence bar than the diagnosis above (which this supersedes at the run&apos;s end). Saved as the default and reused on Resume — including scheduled runs.
+          An orchestrator watches the run step by step. When a step&apos;s telemetry says the automation misbehaved — a retried child, a skipped step, a check that threw, a filed gap — it diagnoses what in PortOS should change (step ordering, missing steps, editorial checks, prompts, gates, even missing options) and <strong>dispatches the fix immediately</strong>: an auto-approved agent task that works in a worktree, opens a PR, and merges after the review loop with no approval step. Enabling this is your standing consent for those unattended changes. Bounded passes per run, budget-gated, higher confidence bar than the diagnosis above (which this supersedes at the run&apos;s end). Saved as the default and reused on Resume — including scheduled runs.
         </p>
       ) : null}
       <p className="text-[11px] text-gray-500">
-        Runs under the CoS auto-run autonomy domain. With it set to <em>dry-run</em>, this only previews the plan.
+        Runs under Chief of Staff auto-run. With it set to <em>dry-run</em>, this only previews the plan.
       </p>
     </div>
   );

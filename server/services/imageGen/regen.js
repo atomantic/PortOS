@@ -21,10 +21,12 @@ import { dirname, join } from 'node:path';
 import { getSettings } from '../settings.js';
 import { getImageModels, isFlux2 } from '../../lib/mediaModels.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
+import { localImagePythonPath } from '../../lib/image/imageGenCapabilities.js';
 import { usesDiffusersRunner } from '../../lib/runners.js';
 import { usesTorchVenv } from '../../lib/image/imageRuntimeRemedies.js';
 import { isFlux2VenvHealthy } from '../../lib/pythonSetup.js';
 import { IMAGE_GEN_MODE } from './modes.js';
+import { imagePage } from './imagePage.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { REGEN_STRENGTH_MIN, REGEN_STRENGTH_MAX } from '../../lib/image/imageGenCapabilities.js';
 
@@ -160,7 +162,7 @@ export async function resolveRegenBackend({ sourceModelId } = {}) {
     return { available: false, reason: 'No local image models are configured on this machine.' };
   }
   const settings = await getSettings().catch(() => null);
-  const pythonPath = settings?.imageGen?.local?.pythonPath || null;
+  const pythonPath = localImagePythonPath(settings);
   const mfluxReady = mfluxBinaryPresent(pythonPath);
   const candidates = orderRegenCandidates(models, sourceModelId).filter(modelSupportsRegen);
   // Lazily probe the FLUX.2 torch venv only when a candidate actually needs it:
@@ -178,7 +180,7 @@ export async function resolveRegenBackend({ sourceModelId } = {}) {
     }
   }
   const reason = !fluxVenvHealthy && !mfluxReady
-    ? 'No local FLUX runner is installed. Set up the FLUX.2 venv in Media Gen Settings → Local to enable image regeneration.'
+    ? `No local FLUX runner is installed. Open ${imagePage()}, pick a FLUX.2 model and use Install runtime or Update runtime to enable image regeneration.`
     : 'No local FLUX model on this machine supports image-to-image regeneration.';
   return { available: false, reason };
 }

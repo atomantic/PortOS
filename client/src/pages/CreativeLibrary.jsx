@@ -14,6 +14,7 @@ import { Link, useNavigate } from '../lib/router/index.js';
 import { Drama, Mountain, Package, Plus, Loader2, Library, Import, Clapperboard, Film, BookOpen, Wand2, UserPlus, ExternalLink, ScrollText } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import CardCover, { PICTURE_GRID_CLASS, useCardCover } from '../components/catalog/CardCover';
 import OwnershipNote from '../components/catalog/OwnershipNote';
 import CharacterCard from '../components/catalog/CharacterCard';
@@ -82,7 +83,7 @@ function StoryHeader({ story, library, onDraft, onAddExisting, onLinked }) {
           <button type="button" onClick={onAddExisting} className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-lg border border-port-border text-sm text-gray-200 hover:text-white">
             <UserPlus size={15} aria-hidden="true" /> Add existing
           </button>
-          <button type="button" onClick={onDraft} className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-lg bg-port-accent/20 border border-port-accent/50 text-sm text-port-text">
+          <button type="button" onClick={onDraft} className="port-btn port-btn-tint flex-1 sm:flex-none gap-1.5 px-3 min-h-[40px] rounded-lg text-sm text-port-text">
             <Wand2 size={15} aria-hidden="true" /> New from prompt
           </button>
         </div>
@@ -268,6 +269,7 @@ export default function CreativeLibrary({ libraryId }) {
         <RouteTabsHeader tabs={CATALOG_NAV_TABS} activeTab={library.id} ariaLabel="Catalog sections" />
       </div>
       <div className="flex-1 min-h-0 flex">
+      <TabbedSectionOutlet label={library.label} resetKey={library.id}>
       <aside aria-label="Universes and stories" className="hidden lg:flex flex-col w-60 shrink-0 border-r border-port-border overflow-auto p-2 gap-0.5">
         <p className="px-2.5 pt-1 pb-1 text-[11px] uppercase tracking-wider text-gray-500">Universes</p>
         <button type="button" aria-pressed={!scope && !storyParam} onClick={() => updateParams({ scope: '', story: '' })} className={sideItemClass(!scope && !storyParam)}>
@@ -404,6 +406,7 @@ export default function CreativeLibrary({ libraryId }) {
         )}
         <InfiniteScrollFooter hasMore={page.hasMore} loading={page.loading} error={page.error} onLoadMore={page.loadMore} />
       </div>
+      </TabbedSectionOutlet>
       </div>
       <StoryDraftDrawer
         open={drafting}

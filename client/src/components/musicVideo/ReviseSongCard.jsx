@@ -36,8 +36,8 @@ function LyricChanges({ project, revision }) {
 
 /**
  * Revise the song mid-project, top of the Song step. Paste the new Suno link
- * (or pick a library track): a new version gets the song and this one stays
- * as it is. The new version re-times on its own (analysis, the separated
+ * (or pick a library track): the current edit is saved as a cut and the
+ * project gets the song. It re-times on its own (analysis, the separated
  * vocal, lyric alignment), moves every shot through the lines both songs
  * share, and flags the shots the new lyrics changed, added or cut.
  */
@@ -83,7 +83,7 @@ export default function ReviseSongCard({ project, tracks = [], disabled = false,
   const working = busy || importJob.active;
   const picker = (
     <div className="space-y-2">
-      <p className="text-xs text-port-text-muted">A new version gets the new song and keeps your shots; this version stays as it is.</p>
+      <p className="text-xs text-port-text-muted">Your shots stay and move to the new song. The current edit is saved as a cut first, so you can go back to it.</p>
       <div className="flex flex-wrap gap-2">
         <label htmlFor={`mv-revise-song-url-${project.id}`} className="sr-only">New song link</label>
         <input id={`mv-revise-song-url-${project.id}`} type="url" value={url} onChange={(e) => setUrl(e.target.value)} disabled={working || disabled}

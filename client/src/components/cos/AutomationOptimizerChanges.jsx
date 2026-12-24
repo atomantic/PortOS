@@ -79,7 +79,7 @@ function RunCard({ run, onReplace }) {
           {(canApply || canRevert) && (
             <div className="mt-2 flex flex-wrap gap-2">
               {canApply && (
-                <button type="button" disabled={!!busy} onClick={() => act('apply', applyAutomationOptimizerRun, 'Plan applied')} className="rounded-lg border border-port-accent/40 bg-port-accent/15 px-3 py-1.5 text-xs font-medium text-port-accent hover:bg-port-accent/25 disabled:opacity-50 pointer-coarse:min-h-11">
+                <button type="button" disabled={!!busy} onClick={() => act('apply', applyAutomationOptimizerRun, 'Plan applied')} className="port-btn port-btn-tint rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 pointer-coarse:min-h-11">
                   {busy === 'apply' ? 'Applying…' : 'Apply changes'}
                 </button>
               )}

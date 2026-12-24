@@ -13,7 +13,7 @@
 import { z } from '../schema/index.js';
 import { normalizeSandboxDelegationConfig, sandboxDelegationConfigSchema } from '../sandboxDelegation.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
-import { PR_COMPLETION_VALUES } from '../prDisposition.js';
+import { TASK_PR_COMPLETION_VALUES } from '../prDisposition.js';
 import {
   normalizePortosSemanticToolGrants,
   portosSemanticToolGrantsSchema,
@@ -218,20 +218,6 @@ export const PERSISTENT_MIND_TOOL_CATALOG = Object.freeze([
     ],
   }),
   Object.freeze({
-    id: 'skills.manage',
-    capability: 'manageSkills',
-    name: 'Author procedural skills',
-    kind: 'semantic-tools',
-    defaultEnabled: false,
-    description: 'Create, patch, and delete agentskills.io skills in this install\'s local data/skills library so later agents can reuse a learned procedure.',
-    guardrails: [
-      'Writes only the local data/skills tier; project, shipped, and external skills are read-only',
-      'Supporting files are path-jailed to references/, templates/, scripts/, or examples/ inside the skill, and symlinks are refused',
-      'Advisory lint warnings flag oversized bodies, incident-log narration, and reference sprawl without blocking a valid skill',
-      'Reading skills (skills.list / skills.view) needs only readPortos',
-    ],
-  }),
-  Object.freeze({
     id: 'mind.cleanup',
     capability: 'manageMind',
     name: 'Maintain mindspace',
@@ -311,7 +297,6 @@ export const persistentMindCapabilitiesSchema = portosSemanticToolGrantsSchema.e
   callUser: z.boolean().optional(),
   chooseThinkingPreset: z.boolean().optional(),
   adjustLocalContext: z.boolean().optional(),
-  manageSkills: z.boolean().optional(),
   // Progressive tool exposure (#7624): how many ADDITIONAL user turns after
   // the one that called tools.activate a family's full schemas stay shown.
   // 0 is deliberately one-turn-only. This is a selection hint, never an
@@ -371,7 +356,7 @@ export const persistentMindTaskRequestSchema = z.object({
   // would change the canonical fingerprint of an older implementation request
   // and could queue it twice after an install upgrades.
   planOnly: z.boolean().optional(),
-  prCompletion: z.enum(PR_COMPLETION_VALUES).optional(),
+  prCompletion: z.enum(TASK_PR_COMPLETION_VALUES).optional(),
   // Advisory by default. A task declares only the checks its acceptance
   // criteria require; this lets docs-only work proceed when code dependencies
   // are absent while still failing closed for required validation.
@@ -404,7 +389,6 @@ export function createDefaultPersistentMindCapabilities() {
     callUser: false,
     chooseThinkingPreset: false,
     adjustLocalContext: false,
-    manageSkills: false,
     toolExposureRetentionTurns: DEFAULT_TOOL_ACTIVATION_RETENTION_TURNS,
     toolExposureAllSchemas: false,
     thinkingPresetAllowlist: [],
@@ -472,7 +456,6 @@ export function normalizePersistentMindCapabilities(raw) {
     callUser: source.callUser === true,
     chooseThinkingPreset: source.chooseThinkingPreset === true,
     adjustLocalContext: source.adjustLocalContext === true,
-    manageSkills: source.manageSkills === true,
     toolExposureRetentionTurns: Number.isSafeInteger(source.toolExposureRetentionTurns)
       && source.toolExposureRetentionTurns >= TOOL_ACTIVATION_LIMITS.MIN_RETENTION_TURNS
       && source.toolExposureRetentionTurns <= TOOL_ACTIVATION_LIMITS.MAX_RETENTION_TURNS

@@ -14,6 +14,7 @@ import {
   TAIL_WINDOW_SECONDS, CANDIDATE_FPS, MAX_CANDIDATES, pickBestFrame,
 } from '../../lib/frameQuality.js';
 import { loadHistory } from './history.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 
 const UNSCANNED_ANCHOR = 'last-frame-unscanned';
@@ -106,8 +107,7 @@ async function extractLastFrameUncoalesced(historyId) {
   const history = await loadHistory();
   const item = history.find((h) => h.id === historyId);
   if (!item) throw new ServerError('Video not found', { status: 404, code: 'NOT_FOUND' });
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   // Validate against tampered history entries — without this, a `../...`
   // filename could make ffmpeg read arbitrary files outside data/videos.
   const videoPath = safeUnder(PATHS.videos, item.filename);

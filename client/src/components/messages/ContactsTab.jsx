@@ -187,7 +187,7 @@ export default function ContactsTab() {
             type="button"
             onClick={handleSync}
             disabled={cacheBusy}
-            className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-40"
+            className="port-btn port-btn-tint gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-40"
           >
             {syncing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
             Sync Contacts now
@@ -304,7 +304,7 @@ export default function ContactsTab() {
             type="button"
             onClick={() => handleEnrich({ dryRun: false })}
             disabled={enriching || !hasContacts}
-            className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm disabled:opacity-40"
+            className="port-btn port-btn-tint gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-40"
           >
             {enriching ? <Loader2 size={14} className="animate-spin" /> : <Users size={14} />}
             Fill Tribe phones/emails

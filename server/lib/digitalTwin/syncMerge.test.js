@@ -116,6 +116,31 @@ describe('mergeMeta enrichment (mergeEnrichment remoteNewer on lastSession)', ()
   });
 });
 
+describe('mergeMeta answered enrichment questions (#26299)', () => {
+  const twin = (count, answered) => ({
+    enrichment: {
+      completedCategories: [], lastSession: null, questionsAnswered: { values: count },
+      ...(answered ? { answeredQuestions: { values: answered } } : {}),
+    },
+  });
+
+  it.each([
+    ['both lists', twin(1, [2]), twin(1, [0]), [0, 2]],
+    ['a list and the higher count of an older twin', twin(1, [2]), twin(2), [0, 1, 2]],
+    // An older peer copies this count without the list, so it does not say which question it was.
+    ['a list and the same count of an older twin', twin(1, [2]), twin(1), [2]],
+  ])('joins %s, in both directions', (_name, a, b, expected) => {
+    const merged = mergeMeta(a, b).merged;
+    expect(merged.enrichment.answeredQuestions).toEqual({ values: expected });
+    expect(mergeMeta(b, a).merged).toEqual(merged);
+    expect(mergeMeta(merged, a).changed).toBe(false);
+  });
+
+  it('adds no list when neither side has one', () => {
+    expect(mergeMeta(twin(1), twin(2)).merged.enrichment).not.toHaveProperty('answeredQuestions');
+  });
+});
+
 describe('mergeMeta test histories (sortRunsNewestFirst)', () => {
   it('orders runs newest-first by instant across offsets', () => {
     const local = { testHistory: [{ runId: 'a', timestamp: LOCAL_Z }] };

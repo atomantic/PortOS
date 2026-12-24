@@ -6,7 +6,7 @@
  *
  * Also serves /media/gallery: the same list with the Gallery view on, shown as
  * a full-bleed tile grid with the History-only tools (stitch, verify, hosting,
- * import, jobs queue) hidden so the viewport is dedicated to browsing.
+ * import) hidden so the viewport is dedicated to browsing.
  */
 
 import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -16,6 +16,7 @@ import MediaBatchImport from '../components/media/MediaBatchImport';
 import MediaCompareDialog from '../components/media/MediaCompareDialog';
 import { comparablePair } from '../lib/mediaSettingsDiff';
 import FilePickerButton from '../components/ui/FilePickerButton';
+import Banner from '../components/ui/Banner';
 import SearchField from '../components/ui/SearchField';
 import useUrlParams from '../hooks/useUrlParams';
 import { UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../lib/fileUpload';
@@ -160,7 +161,7 @@ export default function MediaHistory() {
   // This page lists visible items only, so a hidden one leaves the list; a new
   // image copy cannot match a video-size filter.
   const actions = useMediaLibraryActions({ page, items, listsVisibleOnly: true, prependDerived: !videoSizeOverBytes });
-  const [preview, setPreview] = useHydratedPreviewRoute(items);
+  const [preview, setPreview, previewMissing] = useHydratedPreviewRoute(items);
   useMediaCompletionRefresh({ onImageCompleted: refresh, onVideoCompleted: refresh, refreshOnHolderChange: localOnly });
 
   useSocketEvent('media-collection:changed', (event) => {
@@ -310,6 +311,11 @@ export default function MediaHistory() {
 
   return (
     <div className="space-y-4">
+      {previewMissing && (
+        <Banner align="center" actions={<button type="button" className="port-btn port-btn-secondary" onClick={() => setPreview(null)}>Dismiss</button>}>
+          This item is no longer in the media library.
+        </Banner>
+      )}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto sm:flex-1 sm:min-w-[200px]">
           <SearchField
@@ -575,6 +581,9 @@ export default function MediaHistory() {
         refresh();
       }} />}
 
+      <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty />
+      <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty />
+
       {loading && items.length === 0 ? (
         <PageSkeleton header="none" label="Loading media" layout="grid" cards={galleryView ? 18 : 10} gridColsClass={galleryView ? density.gridClassName : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'} />
       ) : items.length === 0 && page.error ? (
@@ -660,8 +669,6 @@ export default function MediaHistory() {
         {...actions.previewActions}
       />
       <VideoUpscaleDrawer {...actions.upscaleDrawer} />
-      {showTools && <MediaJobsQueue kind="video-upscale" />}
-      {showTools && <MediaJobsQueue kind="video-erase" allowClearFailed />}
     </div>
   );
 }

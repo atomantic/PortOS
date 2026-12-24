@@ -200,7 +200,7 @@ describe('socket.js — initSocket', () => {
     expect(io.emitted).toEqual([['review:queue:changed']]);
   });
 
-  it.each(['memory:deleted', 'memory:approval-needed'])(
+  it.each(['memory:deleted', 'memory:approved'])(
     'invalidates Actions globally when %s changes',
     (event) => {
       io.emitted.length = 0;

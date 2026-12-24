@@ -12,8 +12,9 @@ import { Sparkles, CheckCircle2, Download, Trash2, X, Film } from '../icons';
 import Modal from '../ui/Modal';
 import TrackAudioAnalysis from './TrackAudioAnalysis.jsx';
 import SentPromptPanel from '../media/SentPromptPanel';
+import TrackTakeJudgement from './TrackTakeJudgement';
 import { formatTimecode, timeAgo } from '../../lib/formatters';
-import { trackAudioUrl } from '../../services/apiTracks.js';
+import { trackAudioUrl, TRACK_TITLE_MAX } from '../../services/apiTracks.js';
 import { renderSourceLabel, sunoRenderHref } from '../../lib/trackProvenance';
 
 function MetaRow({ label, children }) {
@@ -25,7 +26,7 @@ function MetaRow({ label, children }) {
   );
 }
 
-export default function TrackRenderModal({ trackId, render, active = false, onClose, onSelect, onRemix, onDelete, onSendToVideo }) {
+export default function TrackRenderModal({ trackId, render, active = false, onClose, onSelect, onRemix, onDelete, onSendToVideo, onAnnotate }) {
   if (!render) return null;
   const { prompt, lyrics, engine, modelId, durationSec, audioFilename, createdAt } = render;
   const isUpload = !engine;
@@ -59,6 +60,20 @@ export default function TrackRenderModal({ trackId, render, active = false, onCl
         <audio aria-label="Rendered track audio" controls preload="metadata" src={trackAudioUrl(audioFilename)} className="w-full">
           <track kind="captions" />
         </audio>
+
+        {onAnnotate && (
+          <div key={render.id} className="space-y-2">
+            <label htmlFor="track-take-title" className="block text-[10px] uppercase tracking-wider text-gray-500">Take name</label>
+            <input
+              id="track-take-title"
+              defaultValue={render.title || ''}
+              maxLength={TRACK_TITLE_MAX}
+              onBlur={(event) => { if (event.target.value.trim() !== (render.title || '')) onAnnotate(render, { title: event.target.value.trim() }); }}
+              className="w-full rounded border border-port-border bg-port-bg px-2.5 py-1.5 text-xs text-port-text"
+            />
+            <TrackTakeJudgement render={render} onAnnotate={(changes) => onAnnotate(render, changes)} />
+          </div>
+        )}
 
         {trackId && <TrackAudioAnalysis key={`${trackId}/${render.id}`} trackId={trackId} renderId={render.id} />}
 
@@ -140,7 +155,7 @@ export default function TrackRenderModal({ trackId, render, active = false, onCl
           <button
             type="button"
             onClick={() => onSendToVideo(render)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-xs font-medium"
+            className="port-btn port-btn-tint gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium"
           >
             <Film size={13} /> Audio → Video
           </button>

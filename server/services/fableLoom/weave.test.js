@@ -1150,6 +1150,12 @@ describe('buildCanonDigest', () => {
     expect(await buildCanonDigest({ universeId: null })).toBe('');
   });
 
+  it('carries the canon of a story that has its universe through its series', async () => {
+    getSeriesMock.mockResolvedValueOnce({ id: 'series-1', universeId: 'uni-1' });
+    getUniverseMock.mockImplementation(async (id) => (id === 'uni-1' ? authoredCanonUniverse() : null));
+    expect(await buildCanonDigest({ universeId: null, seriesId: 'series-1' })).toContain('- Mara');
+  });
+
   it('carries the authored belief, goal and internal alternative the old digest dropped', async () => {
     getUniverseMock.mockResolvedValue(authoredCanonUniverse());
     const digest = await buildCanonDigest({ universeId: 'uni-1', protagonistCharacterId: 'character-example' });

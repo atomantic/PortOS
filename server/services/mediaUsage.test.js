@@ -37,6 +37,7 @@ vi.mock('./writersRoom/filmTakeUsage.js', () => ({ listFilmTakeUsageRows: (...ar
 vi.mock('./videoTimeline/local.js', () => ({ listProjects: (...args) => timeline.listProjects(...args) }));
 
 const { getMediaUsageIndex, assertMediaDeletable, assertMediaKeysDeletable, invalidateMediaUsageCache } = await import('./mediaUsage.js');
+const { writersRoomEvents } = await import('./writersRoomEvents.js');
 
 const tables = {
   music_video_projects: [{
@@ -235,8 +236,37 @@ describe('Film takes', () => {
   });
 });
 
+describe('a synced script whose text is still on its way', () => {
+  let original;
+  beforeEach(() => { original = film.rows; invalidateMediaUsageCache(); });
+  afterEach(() => { film.rows = original; film.listFilmTakeUsageRows.mockImplementation(async () => film.rows); });
+
+  it('refuses a file with no known use, unless forced or the caller vets Film itself', async () => {
+    film.rows = [{ id: 'wr-work-2', title: 'Late Film', textPending: true, data: { shots: [] } }];
+    await expect(assertMediaDeletable('image:unused.png')).rejects.toMatchObject({
+      status: 409, code: 'MEDIA_IN_USE', context: { usages: [] }, message: expect.stringContaining('"Late Film" is not on this machine yet'),
+    });
+    await expect(assertMediaDeletable('image:unused.png', { force: true })).resolves.toBeUndefined();
+    await expect(assertMediaKeysDeletable(['image:unused.png'], { ignoreSources: ['film'] })).resolves.toBeUndefined();
+  });
+
+  it('does not cache a Film read that the text arrival overtook', async () => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    film.listFilmTakeUsageRows.mockClear();
+    film.listFilmTakeUsageRows.mockImplementationOnce(async () => { const stale = film.rows; await gate; return stale; });
+    const inFlight = getMediaUsageIndex();
+    await vi.waitFor(() => expect(film.listFilmTakeUsageRows).toHaveBeenCalled());
+    film.rows = [{ ...original[0], data: { shots: [{ shotId: 's1', file: 'arrived.png', earlier: false }] } }];
+    writersRoomEvents.emit('work-changed', { workId: 'wr-work-1', draftId: 'd', part: 'body' });
+    release();
+    expect((await inFlight)['image:arrived.png']).toBeUndefined();
+    expect((await getMediaUsageIndex())['image:arrived.png']).toHaveLength(1);
+  });
+});
+
 describe('partitioned source cache and bounded-parallel rebuilds', () => {
-  const fullStamps = () => Array.from({ length: 17 }, (_, i) => `s${i}-v1`);
+  const fullStamps = () => Array.from({ length: 18 }, (_, i) => `s${i}-v1`);
   const queryWithStamps = (stamps) => (sql) => {
     if (sql.includes('UNION ALL')) return { rows: stamps.map((f, i) => ({ i, f })) };
     return fakeQuery(sql);
@@ -329,8 +359,8 @@ describe('partitioned source cache and bounded-parallel rebuilds', () => {
     videoHistory.entries = [...videoHistory.entries, { id: 'vid-4', filename: 'clip-4.mp4' }];
 
     await getMediaUsageIndex();
-    // 1 fingerprint + 15 SQL USAGE_SOURCES + 1 catalog_ingredient_media = 17 SQL queries
-    expect(db.query.mock.calls).toHaveLength(17);
+    // 1 fingerprint + 16 SQL USAGE_SOURCES + 1 catalog_ingredient_media = 18 SQL queries
+    expect(db.query.mock.calls).toHaveLength(18);
     expect(videoHistory.loadHistory).toHaveBeenCalledTimes(1);
     expect(film.listFilmTakeUsageRows).toHaveBeenCalledTimes(1);
     expect(timeline.listProjects).toHaveBeenCalledTimes(1);

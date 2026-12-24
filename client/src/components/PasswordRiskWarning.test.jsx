@@ -1,7 +1,8 @@
+import { useContext } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter } from '../lib/router/index.js';
-import PasswordRiskWarning from './PasswordRiskWarning.jsx';
+import PasswordRiskWarning, { HostSecurityStatus, PasswordRiskBlocksWelcome } from './PasswordRiskWarning.jsx';
 import Drawer from './Drawer.jsx';
 import { getAuthStatus, getPasswordRiskStatus } from '../services/apiAuth.js';
 import socket from '../services/socket.js';
@@ -217,5 +218,117 @@ describe('password risk warning', () => {
     fireSocketEvent('connect');
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('checkbox')).toBeInTheDocument();
+  });
+
+  it('exposes HostSecurityStatus across checking, unprotected, risk_accepted, protected, and unknown while keeping PasswordRiskBlocksWelcome unchanged', async () => {
+    function SecurityProbe() {
+      const blocks = useContext(PasswordRiskBlocksWelcome);
+      const status = useContext(HostSecurityStatus);
+      return (
+        <>
+          <output data-testid="blocks">{String(blocks)}</output>
+          <output data-testid="security-status">{status}</output>
+        </>
+      );
+    }
+
+    let resolveCheck;
+    getPasswordRiskStatus.mockReturnValueOnce(new Promise((resolve) => { resolveCheck = resolve; }));
+    render(
+      <MemoryRouter>
+        <PasswordRiskWarning>
+          <SecurityProbe />
+        </PasswordRiskWarning>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId('blocks')).toHaveTextContent('null');
+    expect(screen.getByTestId('security-status')).toHaveTextContent('checking');
+
+    await act(async () => {
+      resolveCheck({ enabled: false, revision: 'rev-1' });
+    });
+    expect(screen.getByTestId('blocks')).toHaveTextContent('true');
+    expect(screen.getByTestId('security-status')).toHaveTextContent('unprotected');
+
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Accept risk and dismiss' }));
+    expect(screen.getByTestId('blocks')).toHaveTextContent('false');
+    expect(screen.getByTestId('security-status')).toHaveTextContent('risk_accepted');
+
+    act(() => fireSocketEvent('auth:password-risk:changed', { enabled: true }));
+    expect(screen.getByTestId('blocks')).toHaveTextContent('false');
+    expect(screen.getByTestId('security-status')).toHaveTextContent('protected');
+
+    cleanup();
+    getPasswordRiskStatus.mockRejectedValueOnce(new Error('failed'));
+    getAuthStatus.mockResolvedValueOnce({ enabled: false });
+    render(
+      <MemoryRouter>
+        <PasswordRiskWarning>
+          <SecurityProbe />
+        </PasswordRiskWarning>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByTestId('security-status')).toHaveTextContent('unknown'));
+    expect(screen.getByTestId('blocks')).toHaveTextContent('false');
+  });
+
+  it('invalidates protected posture on an explicit disable event when the refresh fails, then recovers on reconnect', async () => {
+    function SecurityProbe() {
+      const blocks = useContext(PasswordRiskBlocksWelcome);
+      const status = useContext(HostSecurityStatus);
+      return (
+        <>
+          <output data-testid="blocks">{String(blocks)}</output>
+          <output data-testid="security-status">{status}</output>
+        </>
+      );
+    }
+
+    getPasswordRiskStatus.mockResolvedValueOnce({ enabled: true, revision: 'pw-1' });
+    render(
+      <MemoryRouter>
+        <PasswordRiskWarning>
+          <SecurityProbe />
+        </PasswordRiskWarning>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('security-status')).toHaveTextContent('protected'));
+    expect(screen.getByTestId('blocks')).toHaveTextContent('false');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Another browser disables the password, but the follow-up status read is unreachable.
+    const unreachableErr = Object.assign(new Error('Server unreachable — check your connection and try again'), {
+      code: 'SERVER_UNREACHABLE',
+    });
+    getPasswordRiskStatus.mockRejectedValueOnce(unreachableErr);
+    getAuthStatus.mockRejectedValueOnce(unreachableErr);
+
+    await act(async () => {
+      fireSocketEvent('auth:password-risk:changed', { enabled: false });
+    });
+
+    await waitFor(() => expect(getPasswordRiskStatus).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('security-status')).toHaveTextContent('unknown');
+    expect(screen.getByTestId('blocks')).toHaveTextContent('false');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Server recovers on reconnect and confirms the new unacknowledged revision.
+    getPasswordRiskStatus.mockResolvedValueOnce({ enabled: false, revision: 'rotated-on-removal' });
+    fireSocketEvent('connect');
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('security-status')).toHaveTextContent('unprotected');
+    expect(screen.getByTestId('blocks')).toHaveTextContent('true');
+
+    // Accepting risk still works normally once the revision is verified.
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Accept risk and dismiss' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('security-status')).toHaveTextContent('risk_accepted');
+    expect(screen.getByTestId('blocks')).toHaveTextContent('false');
   });
 });

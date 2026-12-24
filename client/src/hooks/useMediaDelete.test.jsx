@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import toast from '../components/ui/Toast';
 import { cancelImagePendingDelete, deleteImage, deleteVideoHistoryItem } from '../services/apiImageVideo.js';
@@ -73,6 +73,24 @@ describe('useMediaDelete', () => {
     expect(onPending).not.toHaveBeenCalled();
     expect(refreshMediaUsages).toHaveBeenCalledOnce();
     expect(toast.error).toHaveBeenCalledExactlyOnceWith('Image is in use');
+  });
+
+  it('offers Delete anyway on a refusal that lists no usage to show on the card', async () => {
+    deleteImage
+      .mockRejectedValueOnce(Object.assign(new Error('Text not here yet'), { code: 'MEDIA_IN_USE', context: { usages: [] }, toasted: false }))
+      .mockResolvedValueOnce({ status: 'deleted' });
+    const { result, onRemoved } = renderDelete();
+
+    await act(() => result.current.deleteItem(image));
+
+    expect(toast.error).not.toHaveBeenCalled();
+    const [content] = toast.warning.mock.calls[0];
+    render(content({ id: 'refusal' }));
+    expect(screen.getByText('Text not here yet')).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete anyway' })); });
+
+    expect(deleteImage).toHaveBeenLastCalledWith(image.filename, { silent: true, force: true });
+    expect(onRemoved).toHaveBeenCalledWith(image);
   });
 
   it('keeps an image when the request layer has already shown the refusal', async () => {

@@ -22,6 +22,7 @@ import { clientTestSelectors, listWorkspaceTests, serverTestSelectors, TEST_SCOP
 import { CI_GUARD_BUDGET_MS, describeGuardDurations, guardDurations, overBudgetGuards, readGuardLoads } from './lib/guardBudget.js';
 import { getAlwaysRunTests, PROMPT_STAGE_GUARD } from './lib/ciPlanRules.js';
 import { isClientBrowserSuite } from './lib/importReach.js';
+import { statusOfOwnFailures } from './lib/ownFailures.js';
 import { browserProfileArgs, spawnNpm, toRunnerPath } from './lib/ciNpmRunner.js';
 
 export { runNpm, toRunnerPath } from './lib/ciNpmRunner.js';
@@ -174,10 +175,10 @@ function parseLauncherInput(cliArgs, env) {
 
   const browserJob = env.PORTOS_CI_BROWSER_OWNER === 'browser';
   const beforeAudioSetup = browserJob && checkRemaining && env.PORTOS_CI_BEFORE_AUDIO_SETUP === '1';
-  const supportsPreplannedRun = scope === 'db' && mode === 'full'
+  const supportsPreplannedRun = scope === 'db' && mode !== 'related'
     || browserJob && scope === 'server' && mode === 'files';
   if (preplannedPath && (!supportsPreplannedRun || checkTools)) {
-    throw new Error('Preplanned runs require the DB full suite or the browser files job.');
+    throw new Error('Preplanned runs require the DB job or the browser files job.');
   }
 
   let emptySelectionMessage = null;
@@ -289,9 +290,12 @@ async function executeTestPasses(passes, {
   let served = new Map();
   let reads;
   const passed = [];
+  const failed = [];
   const timings = new Map();
   let interrupted = false;
   let status = 0;
+  // Whether `failed` accounts for the status: a crash, a cancelled run, an error outside every test or a slow guard does not.
+  let conclusive = true;
   try {
     for (const [include, passLabel, budgetWatched] of passes) {
       if (interrupted) break;
@@ -310,6 +314,10 @@ async function executeTestPasses(passes, {
       const onResult = (result) => {
         if (result.interrupted) interrupted = true;
         const fileResults = result.fileResults ?? [];
+        if (result.status !== 0) {
+          failed.push(...fileResults.filter(({ status }) => status === 'failed'));
+          conclusive &&= result.runReport?.reason === 'failed' && result.runReport.errorCount === 0;
+        }
         if (loadLog) {
           for (const { file, durationMs, checks } of fileResults) {
             results.push({ file: relative(repoRoot, file).split(sep).join('/'), durationMs, checks });
@@ -329,7 +337,10 @@ async function executeTestPasses(passes, {
       };
       try {
         status = (await spawnNpm(workspace, script, extraArgs, passLabel, { name: scope, onResult, env, signal: deadline?.signal })) || status;
-        if (loadLog) status = guardBudgetStatus(budgetWatched, results, readGuardLoads(loadLog)) || status;
+        if (loadLog && guardBudgetStatus(budgetWatched, results, readGuardLoads(loadLog)) !== 0) {
+          status = 1;
+          conclusive = false;
+        }
       } finally {
         rmSync(selection.dir, { recursive: true, force: true });
       }
@@ -342,14 +353,17 @@ async function executeTestPasses(passes, {
       rmSync(servedDir, { recursive: true, force: true });
     }
   }
-  return { status, passed, served, reads, timings };
+  return { status, passed, failed, conclusive, served, reads, timings };
 }
 
 export function shouldPublishTestMemo({ memoDir, readOnlyMemo, status, written = 0, pruned = null, factsStats = null }) {
-  if (!memoDir || readOnlyMemo || status !== 0) return false;
+  if (!memoDir || readOnlyMemo) return false;
+  // Entries come only from files that passed, so a red run still publishes them.
+  if (written > 0) return true;
+  if (status !== 0) return false;
   const prunedAny = Boolean(pruned && (pruned.removedEntries > 0 || pruned.removedRecords > 0));
   const coldFactsSeeded = Boolean(factsStats && factsStats.hits === 0 && factsStats.misses > 0);
-  return written > 0 || prunedAny || coldFactsSeeded;
+  return prunedAny || coldFactsSeeded;
 }
 
 function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, passed, served, reads }) {
@@ -382,7 +396,7 @@ function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, pass
     // A passed file that stores nothing re-runs on every trusted run; say which and why.
     const refusalLimit = process.env.PORTOS_TEST_MEMO_VERBOSE === '1' ? Infinity : undefined;
     for (const line of memoUnrecordedLines(recorded.unrecorded, refusalLimit)) console.log(line);
-    if (status === 0) pruned = pruneMemo();
+    if (status === 0 || written > 0) pruned = pruneMemo();
   }
   const factsStats = plan?.factsCache?.stats?.() ?? null;
   if (shouldPublishTestMemo({ memoDir, readOnlyMemo, status, written, pruned, factsStats })) {
@@ -476,8 +490,17 @@ async function main() {
     caseFilter,
     runFiles: plan.run,
   });
-  process.exitCode = execution.status;
-  if (timingsFile && execution.status === 0 && execution.timings.size > 0) {
+  const runAgain = (files) => executeTestPasses([[files, `${label}: second run`, []]], input, {
+    recordDependencies: false, caseFilter, runFiles: files,
+  });
+  process.exitCode = await statusOfOwnFailures(execution, {
+    scope, repoRoot, signal: deadline?.signal,
+    // GitHub's shared runners stall now and then. On your own machine a failure is news right away.
+    runAgain: process.env.GITHUB_ACTIONS === 'true' ? runAgain : null,
+    // The DB and browser jobs share state or tools with the run that failed, so the base commit proves nothing there.
+    compareWithBase: scope !== 'db' && !input.browserJob && process.platform !== 'win32',
+  });
+  if (timingsFile && process.exitCode === 0 && execution.timings.size > 0) {
     mkdirSync(dirname(timingsFile), { recursive: true });
     const files = [...execution.timings.entries()]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))

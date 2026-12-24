@@ -12,7 +12,7 @@ vi.mock('../sharing/peerSync.js', async (importOriginal) => mockNoPeerSync(await
 
 import { _backupSnapshotWaitersForTests, acquireBackupSnapshotCut } from '../../lib/backupSnapshotBoundary.js';
 import { importConversations, parseExport } from '../chatgptImport.js';
-import { listStoredAssets, makeAssetResolver } from '../chatgptZipImport.js';
+import { importChatgptZip, listStoredAssets, makeAssetResolver } from '../chatgptZipImport.js';
 import { createWork } from '../writersRoom/local.js';
 import { deleteMemoryEntry } from './brain.js';
 import { applyBrainSnapshot, getBrainSnapshot } from './brainReconcile.js';
@@ -326,5 +326,119 @@ describe('a removal that could not run at once', () => {
     release();
     await settled();
     expect(await missingFrom(before)).toEqual([...filesOf('here', 'here-1', 'both'), ...filesOf('there', 'there-1')].sort());
+  });
+
+  describe('overlapping imports', () => {
+    const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+    const CONVERSATION_IDS = ['same-1', 'same-2'];
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...Array(8).fill(0)]);
+
+    const conversationJson = (id) => ({
+      id, title: `Title ${id}`, create_time: 1_600_000_000, update_time: 1_600_000_100, current_node: 'b',
+      mapping: {
+        a: { id: 'a', parent: null, message: { id: `${id}-pictures`, author: { role: 'user' }, content: { parts: [`Words of ${id}.`, { content_type: 'image_asset_pointer', asset_pointer: 'file-service://file-img' }] } } },
+        b: { id: 'b', parent: 'a', message: { id: `${id}-reply`, author: { role: 'assistant' }, content: { parts: ['A reply.'] } } },
+      },
+    });
+
+    const importJson = () => whileImporting(async () => {
+      const parsed = parseExport(CONVERSATION_IDS.map(conversationJson), { assetResolver: makeAssetResolver(await listStoredAssets()) });
+      return importConversations(parsed);
+    });
+
+    // A stored (non-compressed) ZIP with the given members, built here so the test needs no fixture file.
+    const buildZip = (entries) => {
+      const parts = [];
+      const central = [];
+      let offset = 0;
+      for (const [name, payload] of entries) {
+        const nameBuf = Buffer.from(name, 'utf-8');
+        const header = Buffer.alloc(30);
+        header.writeUInt32LE(0x04034b50, 0);
+        header.writeUInt16LE(20, 4);
+        header.writeUInt32LE(payload.length, 18);
+        header.writeUInt32LE(payload.length, 22);
+        header.writeUInt16LE(nameBuf.length, 26);
+        const record = Buffer.concat([header, nameBuf, payload]);
+        const dir = Buffer.alloc(46);
+        dir.writeUInt32LE(0x02014b50, 0);
+        dir.writeUInt16LE(20, 4);
+        dir.writeUInt16LE(20, 6);
+        dir.writeUInt32LE(payload.length, 20);
+        dir.writeUInt32LE(payload.length, 24);
+        dir.writeUInt16LE(nameBuf.length, 28);
+        dir.writeUInt32LE(offset, 42);
+        central.push(Buffer.concat([dir, nameBuf]));
+        parts.push(record);
+        offset += record.length;
+      }
+      const centralBuf = Buffer.concat(central);
+      const eocd = Buffer.alloc(22);
+      eocd.writeUInt32LE(0x06054b50, 0);
+      eocd.writeUInt16LE(entries.length, 8);
+      eocd.writeUInt16LE(entries.length, 10);
+      eocd.writeUInt32LE(centralBuf.length, 12);
+      eocd.writeUInt32LE(offset, 16);
+      return Buffer.concat([...parts, centralBuf, eocd]);
+    };
+
+    // The data root is shared by the file's tests, so count only the memories these exports titled.
+    const savedOverlapMemories = async () => (await storage.query('memories', { source: 'chatgpt-import' }))
+      .filter(({ title }) => CONVERSATION_IDS.some((id) => title === `Title ${id}`));
+
+    const writeExportZip = async (name) => {
+      const zipPath = join(root(), `${name}.zip`);
+      await writeFile(zipPath, buildZip([
+        ['conversations.json', Buffer.from(JSON.stringify(CONVERSATION_IDS.map(conversationJson)))],
+        ['file-img.dat', PNG],
+      ]));
+      return zipPath;
+    };
+
+    it('stores one memory per JSON conversation when two imports overlap', async () => {
+      const [first, second] = await Promise.all([importJson(), importJson()]);
+
+      expect([first.imported, second.imported]).toEqual([CONVERSATION_IDS.length, 0]);
+      expect(second.unchanged).toBe(CONVERSATION_IDS.length);
+      expect(await savedOverlapMemories()).toHaveLength(CONVERSATION_IDS.length);
+    });
+
+    it('stores both ZIP imports of one export whole when they overlap', async () => {
+      const zipA = await writeExportZip('overlap-a');
+      const zipB = await writeExportZip('overlap-b');
+
+      const [first, second] = await Promise.all([
+        whileImporting(() => importChatgptZip(zipA)),
+        whileImporting(() => importChatgptZip(zipB)),
+      ]);
+
+      expect(first.ok).toBe(true);
+      expect(second.ok).toBe(true);
+      expect(await readFile(join(assets(), 'file-img.png'))).toEqual(PNG);
+      expect(await savedOverlapMemories()).toHaveLength(CONVERSATION_IDS.length);
+    });
+
+    it('lets the next import run after one fails', async () => {
+      await expect(whileImporting(async () => { throw new Error('a failed import'); })).rejects.toThrow('a failed import');
+      await expect(whileImporting(async () => 'next')).resolves.toBe('next');
+    });
+
+    it('erases a deleted conversation after a queued import too, without deadlock', async () => {
+      const id = await importConversation('queued', ['queued-1']);
+      const before = await filesNow();
+
+      const running = whileImporting(async () => {
+        expect(await deleteMemoryEntry(id)).toBe(true);
+        await pause(50);
+      });
+      const queued = whileImporting(async () => {
+        await pause(50);
+        expect(await missingFrom(before)).toEqual([]);
+      });
+      await Promise.all([running, queued]);
+
+      await settled();
+      expect(await missingFrom(before)).toEqual(filesOf('queued', 'queued-1'));
+    });
   });
 });

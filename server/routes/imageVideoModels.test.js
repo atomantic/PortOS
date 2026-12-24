@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 
 // Stub the registry + install service — this suite verifies routing +
 // validation + status-code mapping for the #2124 add/manage endpoints, not the
@@ -202,6 +203,12 @@ describe('the Hugging Face cache', () => {
     expect(away.status).toBe(200);
     expect(away.body.models).toEqual([]);
     expect(away.body.diskUsage.models).toBeNull();
+  });
+
+  it('gives the path of the cache to an operator only', async () => {
+    const { default: router } = await import('./imageVideoModels.js');
+    const { device } = await expectHostDetailsHidden(['/api/image-video/models', router], '', /hf-delete-/);
+    expect(device).toMatchObject({ models: [], diskUsage: { models: 0 } });
   });
 
   // Regression: a model whose weights live in the shared blob store is only

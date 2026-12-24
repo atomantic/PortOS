@@ -12,7 +12,6 @@ import { Wrench } from './icons';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { timeUntil } from '../lib/formatters';
-import { formatLiReason } from '../lib/layeredIntelligenceReasons';
 import { formatSkipCauses } from '../lib/perpetualSkipCauses';
 
 // Humanize a perpetual work-detector park reason for a user-facing toast. The
@@ -48,7 +47,7 @@ const PR_REVIEWER_REASON_LABELS = {
   'no-external-open-prs': 'no open external pull requests to review',
   'target-pull-request-not-reviewable': "that pull request isn't eligible right now (not open against the default branch, or authored by a trusted collaborator)",
   'security-scan-report-pending': 'a security scan for this pull request is already in progress',
-  'security-guard-process-failed': `Prompt Guard stopped before an agent started. Open ${ABUSE_GUARD_PAGE_BREADCRUMB} to check or repair setup, then retry Untrusted:Review. The failure record is in CoS → Tasks`,
+  'security-guard-process-failed': `Prompt Guard stopped before an agent started. Open ${ABUSE_GUARD_PAGE_BREADCRUMB} to check or repair setup, then retry Untrusted:Review. The failure record is in Chief of Staff → Tasks`,
   'security-guard-not-ready': `the local model-abuse classifier (${ABUSE_GUARD_PAGE_BREADCRUMB}) isn't ready — finish or repair its setup, then try again`,
 };
 
@@ -131,17 +130,10 @@ export function useOnDemandTaskToast() {
 
       // A non-perpetual task produced no task ⇒ genuinely nothing to do right
       // now (not a failure, not a park). Keep it calm and neutral — UNLESS the
-      // server surfaced an actionable reason (e.g. Layered Intelligence pinned to
-      // an api-only provider that can't drive the reasoning agent). Then say WHY
-      // and warn, so a misconfiguration isn't hidden behind "nothing to do".
+      // server surfaced an actionable reason (e.g. a pr-reviewer preflight that
+      // refused). Then say WHY and warn, so a misconfiguration isn't hidden
+      // behind "nothing to do".
       if (data?.outcome === 'idle') {
-        if (data?.taskType === 'layered-intelligence' && data?.reason) {
-          toast(`${task}${scope}: ${formatLiReason({ action: 'skipped', reason: data.reason })}.`, {
-            duration: 8000,
-            icon: '⚠️'
-          });
-          return;
-        }
         if (data?.taskType === 'pr-reviewer' && data?.reason === 'patch-feedback-delivered') {
           toast.success('Conflict-marker feedback is available in the GitHub PR reviews.');
           return;

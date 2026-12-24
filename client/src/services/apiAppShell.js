@@ -37,6 +37,15 @@ export const updateInstanceFeature = (featureId, enabled, options = {}) => reque
   ...options,
 });
 
+export const updateNavDomains = (domains, { hideFirstRunCard, ...options } = {}) => request('/settings/features/domains', {
+  method: 'PUT',
+  body: JSON.stringify({
+    domains,
+    ...(typeof hideFirstRunCard === 'boolean' ? { hideFirstRunCard } : {}),
+  }),
+  ...options,
+});
+
 export const updateSettings = (data, options) => request('/settings', {
   method: 'PUT',
   body: JSON.stringify(data),
@@ -83,12 +92,6 @@ export const getMaintenanceStatus = (options) => request('/system/maintenance', 
 // than its log.
 export const getCosAgent = (id, { lines, ...options } = {}) =>
   request(`/cos/agents/${encodeURIComponent(id)}${lines ? `?${new URLSearchParams({ lines })}` : ''}`, options);
-
-export const submitCosAgentFeedback = (id, feedback, options = {}) => request(`/cos/agents/${encodeURIComponent(id)}/feedback`, {
-  method: 'POST',
-  body: JSON.stringify(feedback),
-  ...options
-});
 
 // Resolved feature tiers, pin updates and focused-visit reporting.
 export const postFeatureVisit = (path, options) =>

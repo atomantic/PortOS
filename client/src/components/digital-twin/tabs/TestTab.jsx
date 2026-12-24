@@ -7,7 +7,9 @@ import {Play,
   ChevronDown,
   ChevronRight,
   History,
+  Plus,
   Wand2} from '../../icons';
+import { Link } from '../../../lib/router/index.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import {
   getDigitalTwinTests,
@@ -16,6 +18,7 @@ import {
   runDigitalTwinTests,
   runDigitalTwinMultiTests,
   generateDigitalTwinTests,
+  addDigitalTwinTests,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
@@ -28,6 +31,7 @@ import PersonaBadge from '../PersonaBadge';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useProviderList from '../../../hooks/useProviderList';
+import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { TEST_STATUS } from '../constants';
 import TwinContextChip from '../TwinContextChip';
 import { timeAgo } from '../../../lib/formatters';
@@ -86,10 +90,14 @@ export default function TestTab({ onRefresh }) {
   const [showGenerated, setShowGenerated] = useState(false);
   const [generatedContext, setGeneratedContext] = useState(null);
 
-  // Default: select all tests once the suite is read.
+  // A test starts selected when it first appears: the whole suite after the read, then each one added here.
+  const seenTestIds = useRef(new Set());
   useEffect(() => {
-    if (testsResource.state === 'ready') setSelectedTests(testsResource.items.map(t => t.testId));
-  }, [testsResource.state, testsResource.items]);
+    const fresh = tests.map(t => t.testId).filter(id => !seenTestIds.current.has(id));
+    if (fresh.length === 0) return;
+    for (const id of fresh) seenTestIds.current.add(id);
+    setSelectedTests(prev => [...prev, ...fresh]);
+  }, [tests]);
 
   // Drop the persona selection if it no longer exists (e.g. deleted elsewhere).
   // A falsy prev ('' = base twin) fails the .some() check and falls back to '',
@@ -254,6 +262,16 @@ export default function TestTab({ onRefresh }) {
     setGenerating(false);
   };
 
+  // Save generated tests to the suite, and mark each with the number it got there.
+  const [addToSuite, adding] = useAsyncAction(async (chosen) => {
+    const added = await addDigitalTwinTests(chosen, { silent: true });
+    testsResource.setItems(items => [...items, ...added]);
+    setGeneratedTests(prev => prev.map(test => (
+      chosen.includes(test) ? { ...test, suiteTestId: added[chosen.indexOf(test)]?.testId } : test
+    )));
+  }, { errorMessage: 'Could not add to the suite' });
+  const unsavedTests = generatedTests.filter(test => !test.suiteTestId);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -272,18 +290,6 @@ export default function TestTab({ onRefresh }) {
         {requiredFailures.map(({ what, resource }) => (
           <ListLoadError key={what} what={what} error={resource.error} onRetry={resource.retry} />
         ))}
-      </div>
-    );
-  }
-
-  if (tests.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center h-64 text-center">
-        <AlertCircle className="w-12 h-12 text-yellow-400 mb-4" />
-        <h2 className="text-lg font-semibold text-white mb-2">No Test Suite Found</h2>
-        <p className="text-gray-400 max-w-md">
-          Create a BEHAVIORAL_TEST_SUITE.md document in your soul folder to enable behavioral testing.
-        </p>
       </div>
     );
   }
@@ -345,6 +351,12 @@ export default function TestTab({ onRefresh }) {
               </button>
             </div>
           </div>
+          {tests.length === 0 && (
+            <p className="text-sm text-port-text-muted">
+              No tests yet. Select a model and press Generate Tests, then add the ones you want. You can also write them
+              in BEHAVIORAL_TEST_SUITE.md under <Link to="/digital-twin/documents" className="text-port-accent underline">Documents</Link>.
+            </p>
+          )}
           <div className="space-y-1 max-h-64 overflow-y-auto">
             {tests.map(test => (
               <label
@@ -440,18 +452,26 @@ export default function TestTab({ onRefresh }) {
       {/* Generated Tests */}
       {showGenerated && generatedTests.length > 0 && (
         <div className="bg-port-card rounded-lg border border-port-accent-2/30 overflow-hidden">
-          <div className="p-4 border-b border-port-border flex items-center justify-between">
-            <h2 className="font-semibold text-white flex items-center gap-2">
+          <div className="p-4 border-b border-port-border flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold text-port-text flex flex-wrap items-center gap-2">
               <Wand2 className="w-5 h-5 text-port-accent-2" />
               AI-Generated Tests ({generatedTests.length})
               <TwinContextChip context={generatedContext} />
             </h2>
-            <button
-              onClick={() => setShowGenerated(false)}
-              className="text-sm text-gray-400 hover:text-white"
-            >
-              Hide
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => addToSuite(unsavedTests)}
+                disabled={adding || unsavedTests.length === 0}
+                className="port-btn port-btn-tint"
+              >
+                {adding ? <BrailleSpinner /> : <Plus className="w-4 h-4" aria-hidden="true" />}
+                Add all
+              </button>
+              <button type="button" onClick={() => setShowGenerated(false)} className="port-btn port-btn-secondary">
+                Hide
+              </button>
+            </div>
           </div>
           <div className="p-4 space-y-4">
             {generatedTests.map((test, index) => (
@@ -459,8 +479,8 @@ export default function TestTab({ onRefresh }) {
                 key={index}
                 className="p-4 bg-port-bg rounded-lg border border-port-border"
               >
-                <div className="flex items-start justify-between mb-2">
-                  <div className="font-medium text-white">{test.testName}</div>
+                <div className="flex items-start justify-between gap-2 mb-2">
+                  <div className="font-medium text-port-text">{test.testName}</div>
                   <span className={`text-xs px-2 py-1 rounded ${
                     test.category === 'values' ? 'bg-purple-500/20 text-purple-400' :
                     test.category === 'communication' ? 'bg-blue-500/20 text-blue-400' :
@@ -485,10 +505,27 @@ export default function TestTab({ onRefresh }) {
                   </div>
                 </div>
                 {test.rationale && (
-                  <div className="mt-3 pt-3 border-t border-port-border text-sm text-gray-500">
+                  <div className="mt-3 pt-3 border-t border-port-border text-sm text-port-text-muted">
                     {test.rationale}
                   </div>
                 )}
+                <div className="mt-3 flex justify-end">
+                  {test.suiteTestId ? (
+                    <span className="flex items-center gap-1 text-sm text-port-success">
+                      <CheckCircle className="w-4 h-4" aria-hidden="true" /> In the suite as test {test.suiteTestId}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => addToSuite([test])}
+                      disabled={adding}
+                      aria-label={`Add to suite: ${test.testName}`}
+                      className="port-btn port-btn-secondary"
+                    >
+                      <Plus className="w-4 h-4" aria-hidden="true" /> Add to suite
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>

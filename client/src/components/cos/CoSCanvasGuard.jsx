@@ -33,7 +33,7 @@ function WebGLUnavailableHint({ background = false }) {
       <div className="text-2xl mb-2" aria-hidden="true">🖥️</div>
       <div className="text-xs font-semibold text-gray-200 mb-1">3D unavailable</div>
       <div className="text-[10px] text-gray-400 leading-snug">
-        This display has no WebGL. Pick the SVG or ASCII avatar in CoS Config.
+        This display has no WebGL. Pick the SVG or ASCII avatar in Chief of Staff → Config.
       </div>
     </div>
   );

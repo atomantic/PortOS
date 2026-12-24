@@ -123,7 +123,7 @@ export default function LoraPicker({
                           onClick={() => onAppendTrigger(triggers)}
                           disabled={disabled}
                           title={`Append to prompt: ${triggers.join(', ')}`}
-                          className="text-[11px] px-2 py-1 rounded bg-port-accent/10 text-port-accent border border-port-accent/30 hover:bg-port-accent/20 disabled:opacity-50 whitespace-nowrap"
+                          className="port-studio-btn port-btn-tint text-[11px] px-2 py-1 rounded disabled:opacity-50 whitespace-nowrap"
                         >
                           + trigger
                         </button>

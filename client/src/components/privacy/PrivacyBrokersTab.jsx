@@ -340,21 +340,20 @@ export default function PrivacyBrokersTab({ subjectId, consentScopes, onManageCo
               />
               <span className="text-sm text-gray-200">Automatic recheck schedule</span>
               {schedule.enabled && (
-                <span className="text-[11px] text-gray-500">runs a scan + opt-out pass on the cron below for each person with that consent</span>
+                <span className="text-[11px] text-gray-500">runs a scan and opt-out pass on the schedule below for each person with that consent</span>
               )}
             </label>
 
             <div className="space-y-2">
               <span className="text-[11px] uppercase tracking-wide text-gray-500">Recheck cadence</span>
-              <CronSchedulePicker value={cronDraft} onChange={setCronDraft} />
+              <CronSchedulePicker value={cronDraft} onChange={setCronDraft} defaultAdvanced={false} />
               <button
                 onClick={saveCron}
                 disabled={!cronDirty || scheduleSaving}
                 className="px-2.5 py-1 text-xs rounded border border-port-border text-gray-300 hover:text-white hover:bg-port-border/40 disabled:opacity-40"
               >
-                Save cron
+                Save schedule
               </button>
-              <span className="text-[11px] text-gray-600">min hour dom month dow</span>
             </div>
 
             <label className="flex items-center gap-2 cursor-pointer select-none">

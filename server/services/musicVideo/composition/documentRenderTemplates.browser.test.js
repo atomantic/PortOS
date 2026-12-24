@@ -484,4 +484,49 @@ describe.skipIf(!canRun)('layered template with real Chrome and ffmpeg', () => {
     expect(blue[2], `video frame ${blue}`).toBeGreaterThan(blue[0] + 100);
     await rm(outputPath, { force: true });
   }, 60000);
+
+  // Generated Three.js documents draw on a canvas outside the page and copy it to a 2D canvas, as here (#26309).
+  threeIt('fails a document whose shader or graphics context broke, instead of rendering black frames', async () => {
+    const directory = 'music-video/mv-broken-world/composition/doc-broken-world';
+    const dir = join(PATHS.data, directory);
+    await mkdir(join(dir, 'vendor'), { recursive: true });
+    await mkdir(PATHS.music, { recursive: true });
+    await mkdir(PATHS.videos, { recursive: true });
+    const three = dirname(createRequire(new URL('../../../../client/package.json', import.meta.url)).resolve('three'));
+    for (const name of ['three.module.js', 'three.core.js']) await copyFile(join(three, name), join(dir, 'vendor', name));
+    const master = join(PATHS.music, 'broken-world.wav');
+    execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=1', master]);
+    const project = { id: 'mv-broken-world', name: 'Synthetic broken world', scenes: [], audioAnalysis: { durationSec: 1, sections: [] }, composition: { mode: 'document', document: { directory } } };
+    const outputPath = join(PATHS.videos, 'broken-world.mp4');
+    const renderDocument = async ({ material = "new THREE.MeshBasicMaterial({ color: '#ff0000' })", draw = '' }) => {
+      await writeFile(join(dir, 'index.html'), `<!doctype html><style>html,body{margin:0;background:#000}canvas{display:block}</style>
+        <canvas id="stage" width="1280" height="720"></canvas>
+        <script type="module">
+          import * as THREE from './vendor/three.module.js';
+          const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true });
+          renderer.setSize(1280, 720, false);
+          const scene = new THREE.Scene();
+          scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), ${material}));
+          const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+          window.portosComposition = { durationSec: 1, fps: 12, width: 1280, height: 720, seek: (t) => {
+            ${draw}
+            renderer.render(scene, camera);
+            document.getElementById('stage').getContext('2d').drawImage(renderer.domElement, 0, 0);
+          } };
+        </script>`);
+      await encodeDocumentComposition({ project, plan: await prepareDocumentRender(project), jobId: 'broken-world', audioPath: master, outputPath, windowStart: 0, windowEnd: 0.5 });
+      return [...execFileSync(ffmpeg, ['-v', 'error', '-i', outputPath, '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])];
+    };
+    const colors = await renderDocument({});
+    expect(colors).toHaveLength(6 * 3);
+    for (let frame = 0; frame < 6; frame++) expect(colors[frame * 3]).toBeGreaterThan(240);
+    await rm(outputPath, { force: true });
+
+    await expect(renderDocument({ material: "new THREE.ShaderMaterial({ fragmentShader: 'void main() { gl_FragColor = vec4(uTime, 0.0, 0.0, 1.0); }' })" }))
+      .rejects.toThrow(/at frame 0: A Three\.js shader did not compile.* 'uTime' : undeclared identifier in "void main\(\) \{ gl_FragColor = vec4\(uTime/);
+    // A fresh browser draws the frame again, as for any lost browser. This page breaks each one.
+    await expect(renderDocument({ draw: "if (Math.round(t * 12) === 3) renderer.getContext().getExtension('WEBGL_lose_context').loseContext();" }))
+      .rejects.toThrow(/at frame 3 .*lost its graphics context.*Render it again.*still failing after 2 browser restarts/);
+    expect(existsSync(outputPath)).toBe(false);
+  }, 90000);
 });

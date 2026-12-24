@@ -5,7 +5,7 @@ import { Link, Outlet, useLocation, useNavigationType } from '../lib/router/inde
 import { Menu, Mic, Search } from './icons';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { useErrorNotifications } from './useErrorNotifications';
-import { useAgentFeedbackToast } from './useAgentFeedbackToast';
+import { useAgentCompletionToast } from './useAgentCompletionToast';
 import { useOnDemandTaskToast } from './useOnDemandTaskToast';
 import { useSharingNotifications } from './useSharingNotifications';
 import { useAIStatusNotifications } from './useAIStatusNotifications';
@@ -16,6 +16,7 @@ import ActionActivityBar from './ui/ActionActivityBar';
 import CmdKSearchGate from './CmdKSearchGate';
 import DatabaseStatusBanner from './DatabaseStatusBanner.jsx';
 import DocumentTitleContext from './DocumentTitleContext.js';
+import GlobalAdvisoryBar, { GlobalAdvisoryProvider } from './GlobalAdvisoryBar.jsx';
 import KeyboardHelpGate from './KeyboardHelpGate';
 import Logo from './Logo';
 import MaintenanceBanner from './MaintenanceBanner.jsx';
@@ -118,8 +119,8 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
   // Toast when an auto-merge bucket overwrites a local record
   useSharingNotifications();
 
-  // Subscribe to agent completion feedback toasts
-  useAgentFeedbackToast();
+  // Subscribe to agent completion toasts
+  useAgentCompletionToast();
 
   // Toast when a user-triggered on-demand task run found no actionable work
   useOnDemandTaskToast();
@@ -215,20 +216,24 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
                 </div>
               </header>
 
-              {/* Update, out-of-sync, and essential-setup advisories — inline (document flow) so they
-                  push the page instead of covering a bottom-anchored composer (#3786) */}
-              <UpdateBanners />
-              <SetupBanner />
-              <DatabaseStatusBanner />
-              <PasswordRiskWarning>
-                <MaintenanceBanner />
+              {/* Update, out-of-sync, database, maintenance, and essential-setup advisories —
+                  coordinated into one priority-capped inline banner in document flow above <Outlet />
+                  so they push the page instead of covering a bottom-anchored composer (#3786). */}
+              <GlobalAdvisoryProvider>
+                <UpdateBanners />
+                <SetupBanner />
+                <DatabaseStatusBanner />
+                <PasswordRiskWarning>
+                  <MaintenanceBanner />
+                  <GlobalAdvisoryBar />
 
-                {/* Main content — the matched route's shell (components/PageShell.jsx)
-                    renders <main>, so the shell is declared where the route is. */}
-                <Outlet />
-                {/* Lazy global palette, inside the blocking password warning's context. */}
-                <CmdKSearchGate />
-              </PasswordRiskWarning>
+                  {/* Main content — the matched route's shell (components/PageShell.jsx)
+                      renders <main>, so the shell is declared where the route is. */}
+                  <Outlet />
+                  {/* Lazy global palette, inside the blocking password warning's context. */}
+                  <CmdKSearchGate />
+                </PasswordRiskWarning>
+              </GlobalAdvisoryProvider>
             </div>
             {showVersionGuide && <Suspense fallback={<span className="sr-only" role="status">Opening release guide…</span>}>
               <VersionSetupGuide onClose={() => setShowVersionGuide(false)} />

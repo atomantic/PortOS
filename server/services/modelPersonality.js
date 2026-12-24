@@ -39,7 +39,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 export const ALIGNMENT_SKIPPED_NO_TRAITS =
-  'The digital twin has no analyzed traits yet — run a trait analysis on the Digital Twin Identity tab first.';
+  'The digital twin has no analyzed traits yet — run a trait analysis on the Digital Twin Overview tab first.';
 
 // Paths resolve lazily so test mocks that redirect PATHS.data take effect.
 const resultsFile = () => join(PATHS.data, 'model-personality', 'results.json');

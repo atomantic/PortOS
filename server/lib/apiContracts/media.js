@@ -138,7 +138,7 @@ export const MEDIA_API_CONTRACTS = {
         403: { description: 'Operator authority required', 'x-portos-error-codes': ['HOST_CONTROL_FORBIDDEN'] },
         404: { description: 'Downloaded video ID not found or file missing on this machine', 'x-portos-error-codes': ['NOT_FOUND', 'VIDEO_FILE_MISSING'] },
         422: { description: 'Downloaded video file is unreadable or corrupt', 'x-portos-error-codes': ['VIDEO_UNREADABLE'] },
-        503: { description: 'ffmpeg is required to analyze a downloaded video', 'x-portos-error-codes': ['FFMPEG_UNAVAILABLE'] },
+        503: { description: 'ffmpeg is required to analyze a downloaded video', 'x-portos-error-codes': ['FFMPEG_MISSING'] },
       },
       'x-portos-tool': {
         name: 'devtools.video-download.analyze', version: 1,
@@ -164,7 +164,7 @@ export const MEDIA_API_CONTRACTS = {
   },
   '/api/image-gen/gallery': {
     get: {
-      ...summarized('List gallery images', 'Legacy full array without paging keys, or a bounded page with items and total', {
+      ...summarized('List gallery images', 'A bounded page with items and total; 50 items without limit', {
         errors: validationFailure('Invalid gallery query'),
       }),
       parameters: queryParameters(galleryQuerySchema, { io: 'input' }),

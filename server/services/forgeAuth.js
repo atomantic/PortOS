@@ -283,7 +283,7 @@ async function resolveForgeCredentials(dir, { timeoutMs, signal, pinned }) {
 
   const token = await getGhTokenForAccount(host, account, timeoutMs, signal);
   if (signal?.aborted || !token) {
-    if (pinned) throw new ServerError(`The pinned GitHub account ${account} is unavailable on ${host}. Check gh auth status -h ${host}.`, {
+    if (pinned) throw new ServerError(`The pinned GitHub account ${account} is unavailable on ${host}. Check its sign-in under GitHub › Accounts.`, {
       status: 409, code: 'FORGE_ACCOUNT_UNAVAILABLE', context: { host, account },
     });
     if (!signal?.aborted) ghAccountProbes.forget(discoveryKey);
@@ -361,7 +361,7 @@ export async function resolveForgeTokenState(dir, { timeoutMs = 10000, forgeAcco
         controller.abort();
         // Unknown is not unpinned: a late registry read may reveal a pin.
         if (pinState.resolved && !pinState.account) return resolve(null);
-        reject(new ServerError('Pinned GitHub account resolution timed out. Retry after checking gh auth status.', {
+        reject(new ServerError('Pinned GitHub account resolution timed out. Retry after checking the account under GitHub › Accounts.', {
           status: 503, code: 'FORGE_AUTH_TIMEOUT',
         }));
       }, timeoutMs);

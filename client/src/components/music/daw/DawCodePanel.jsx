@@ -26,11 +26,12 @@ import StudioEditor from '../studio/StudioEditor';
 import { findStudioSections, studioColor } from '../studio/studioCode';
 import { mixSource } from '../studio/studioMix';
 import { scoreStarter } from '../studio/scoreStarters';
-import { selectErrorLine } from '../CodePanelEditor';
+import { goToLine, scrollToLine, selectErrorLine } from '../CodePanelEditor';
 import { activeRenderId, isCodeLane, laneCodeField, LANE_KIND_LABELS, mapLane, synthTrackMixOf, synthTrackSilentNames } from './dawArrangement.js';
 import { loadSynthPlayer } from './useDawSynthCompiler.js';
 import { ApplyCodeButton } from './DawFields';
 import DawLaneCodeWriter from './DawLaneCodeWriter';
+import DawSynthStatus from './DawSynthStatus';
 import { SuperColliderLanePanel, TakeHistory, useLaneTrack } from './DawGeneratedLane';
 
 const ENGINE_OPTIONS = [
@@ -39,27 +40,6 @@ const ENGINE_OPTIONS = [
   { id: 'supercollider', label: 'SuperCollider' },
   { id: 'strudel', label: 'Strudel' },
 ];
-
-/** What became of the applied code. The status box stays mounted, so a screen reader hears each change. */
-function SynthStatus({ lane, live }) {
-  const { status, validated } = live ?? {};
-  const score = validated?.engineScore;
-  const count = score?.tracks?.length ?? 0;
-  return (
-    <div className="min-w-0 space-y-1">
-      <div role="status" className="space-y-1">
-        {status === 'compiling' && <span className="text-port-text-muted"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Compiling…</span>}
-        {status === 'live' && (
-          <span className="text-port-success">Live · {score ? `${score.seconds.toFixed(1)}s · ${count} ${count === 1 ? 'track' : 'tracks'}` : 'Ready'}</span>
-        )}
-        {status === 'live' && validated?.warning && <p className="break-words text-port-warning">{validated.warning}</p>}
-      </div>
-      {status === 'error' && (
-        <p role="alert" className="text-port-error">{live.error}{validated && live.source !== lane.synthSource ? ' The last version keeps playing.' : ''}</p>
-      )}
-    </div>
-  );
-}
 
 function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onChange, onApplySource, onSelectTrack, onSavedTrack }) {
   const source = lane.synthSource ?? '';
@@ -71,20 +51,17 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
   const score = live?.validated?.engineScore ?? null;
   const trackNames = useMemo(() => (score?.tracks ?? []).map((track) => track.name), [score]);
 
-  // Clicking a track in the Arrangement scrolls & selects its declaration in the code editor.
+  // A track selected in the Arrangement only shows its code here: the keyboard stays with the arrangement.
   useEffect(() => {
     if (!focusTrack || !editorRef.current) return;
     const section = findStudioSections(draft, trackNames).find((item) => item.name === focusTrack);
-    if (section) selectErrorLine(editorRef.current, section.startLine + 1);
+    if (section) scrollToLine(editorRef.current, section.startLine + 1);
   }, [focusTrack]);
 
   const locateTrack = (name) => {
     onSelectTrack?.(name);
     const section = findStudioSections(draft, trackNames).find((item) => item.name === name);
-    if (section && editorRef.current) {
-      editorRef.current.focus();
-      selectErrorLine(editorRef.current, section.startLine + 1);
-    }
+    if (section && editorRef.current) goToLine(editorRef.current, section.startLine + 1);
   };
 
   const saveTake = async () => {
@@ -193,7 +170,7 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
         {inert ? (
           <span className="text-port-warning">Imported source is kept as text and cannot run in this session.</span>
         ) : (
-          <SynthStatus lane={lane} live={live} />
+          <DawSynthStatus lane={lane} live={live} />
         )}
         {!inert && (
           <button

@@ -16,7 +16,6 @@ const baseOf = (path) => path.slice(path.lastIndexOf('/') + 1);
 export default function DocumentsTab({ appId, repoPath }) {
   const [documents, setDocuments] = useState([]);
   const [docs, setDocs] = useState([]);
-  const [hasPlanning, setHasPlanning] = useState(false);
   const [loading, setLoading] = useState(true);
   // The listing request FAILED — distinct from a listing that succeeded and is
   // legitimately empty, which renders the "no documents found" state instead.
@@ -105,7 +104,6 @@ export default function DocumentsTab({ appId, repoPath }) {
     setListFailed(false);
     setDocuments(data.documents || []);
     setDocs(data.docs || []);
-    setHasPlanning(data.hasPlanning || false);
 
     // Auto-select the first root document, falling back to the docs/ tree
     const firstExisting = (data.documents || []).find(d => d.exists)?.filename || (data.docs || [])[0];
@@ -158,7 +156,6 @@ export default function DocumentsTab({ appId, repoPath }) {
           <p className="text-sm text-gray-500">
             Markdown from {repoPath ? repoPath.split('/').pop() : 'repo'}
             {docs.length > 0 && <span className="ml-2">· {docs.length} in docs/</span>}
-            {hasPlanning && <span className="text-port-accent ml-2">.planning/ exists</span>}
           </p>
         </div>
         <button
@@ -198,7 +195,7 @@ export default function DocumentsTab({ appId, repoPath }) {
                   <button
                     key={doc.filename}
                     onClick={() => editor.create(doc.filename)}
-                    className="px-3 py-1.5 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded-lg text-xs flex items-center gap-1"
+                    className="port-btn port-btn-tint px-3 py-1.5 rounded-lg text-xs flex items-center gap-1"
                   >
                     <Plus size={14} /> Create {doc.filename}
                   </button>

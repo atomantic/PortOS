@@ -139,6 +139,17 @@ const PREVIEW_BRIDGE_SCRIPT = `(() => {
   });
 })();`;
 
+// Three.js logs a shader program that failed and draws the scene without its
+// object; nothing throws. The log holds the compiler's lines and the source
+// around the first one, marked `>`. Every other console message is the page's own.
+function threeShaderProblem({ type, args }) {
+  const log = type === 'error' && typeof args?.[0]?.value === 'string' ? args[0].value : '';
+  if (!log.startsWith('THREE.WebGLProgram: Shader Error')) return null;
+  const reason = /^ERROR: \d+:\d+: .+$/m.exec(log)?.[0] ?? /^Program Info Log: .+$/m.exec(log)?.[0] ?? '';
+  const line = /^> \d+: (.+)$/m.exec(log)?.[1].trim();
+  return `A Three.js shader did not compile, so part of the picture is missing. Fix the shader in the code. ${reason}${line ? ` in "${line}"` : ''}`;
+}
+
 // `initScripts` run in every new document before its own scripts, after the
 // sandbox guards (a read-only probe such as the overlay text check).
 // `isolation: 'required'` launches the OS-jailed preview browser. Render encodes
@@ -194,6 +205,7 @@ async function connectComposition(assets, {
   let contextId;
   let sessionId;
   let closing = false;
+  let contextLost = false;
   // Failure-only evidence for a command that never answers (#12294): which
   // setup step was reached, whether the connection and session were still
   // talking, which allowlisted lifecycle events arrived and what the owned
@@ -236,6 +248,24 @@ async function connectComposition(assets, {
         if (error) fail(error);
       });
     });
+  }
+  const reportPageError = text => onEvent?.({ method: 'Portos.pageError', params: { message: text.slice(0, 300) } });
+  // Drawing on a lost WebGL context throws nothing and leaves the canvas blank.
+  // Only a canvas that is part of the picture at this moment counts.
+  async function requireWholePicture() {
+    const { result } = await send('Runtime.evaluate', { expression: 'globalThis.__portosBlankPicture()', returnByValue: true });
+    if (!result.value) return;
+    // encode.js page recovery matches the first words.
+    const problem = 'The page lost its graphics context, for example because graphics memory ran out, so its picture is blank.';
+    if (!previewBridge) throw new Error(`${problem} Render it again.`);
+    contextLost = false;
+    reportPageError(`${problem} Reload the preview.`);
+  }
+  // Every render path takes its frames here.
+  async function sendFromCaller(method, ...rest) {
+    const response = await send(method, ...rest);
+    if (contextLost && method === 'Page.captureScreenshot') await requireWholePicture();
+    return response;
   }
   const policyCsp = contentSecurityPolicy || CSP.replace('img-src http: https:', mediaMode === 'code-only' ? "img-src 'none'" : 'img-src http: https:').replace("media-src 'self'", mediaMode !== 'code-images-video' ? "media-src 'none'" : "media-src 'self'");
   // The page may cancel a paused request (a source swapped or re-requested
@@ -311,6 +341,10 @@ async function connectComposition(assets, {
           let payload = {};
           try { payload = JSON.parse(String(message.params.payload).slice(0, 2000)); } catch { payload = {}; }
           onEvent?.({ method: 'Portos.preview', params: payload });
+        } else if (message.method === 'Runtime.bindingCalled' && message.params.name === '__portosContextLost') {
+          contextLost = true;
+          // A playing preview takes no screenshots, so it asks now.
+          if (previewBridge) requireWholePicture().catch(() => {});
         } else if (message.method === 'Runtime.bindingCalled') {
           const payload = String(message.params.payload).slice(0, 300);
           fail(new Error(message.params.name === '__portosFailure'
@@ -320,8 +354,14 @@ async function connectComposition(assets, {
         if (message.method === 'Runtime.exceptionThrown') {
           const details = message.params.exceptionDetails;
           const text = `Composition script failed: ${details.exception?.description ?? details.text}`;
-          if (previewBridge) onEvent?.({ method: 'Portos.pageError', params: { message: text.slice(0, 300) } });
+          if (previewBridge) reportPageError(text);
           else fail(new Error(text));
+        }
+        const shaderProblem = message.method === 'Runtime.consoleAPICalled' && threeShaderProblem(message.params);
+        if (shaderProblem) {
+          if (previewBridge) reportPageError(shaderProblem);
+          // The running command settles first, so its caller can name the frame.
+          else failure ??= new Error(shaderProblem);
         }
         if (message.method === 'Inspector.targetCrashed') fail(new Error('Composition browser target crashed'));
         if (message.method === 'Page.screencastFrame') onEvent?.(message);
@@ -383,6 +423,7 @@ async function connectComposition(assets, {
     await send('Runtime.enable');
     await send('Runtime.addBinding', { name: '__portosRefused' });
     await send('Runtime.addBinding', { name: '__portosFailure' });
+    await send('Runtime.addBinding', { name: '__portosContextLost' });
     if (previewBridge) await send('Runtime.addBinding', { name: '__portosPreview' });
     const networkFreeze = freezeNetworkConstructors ? NETWORK_FREEZE_SCRIPT : '';
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
@@ -424,6 +465,42 @@ async function connectComposition(assets, {
           }
         }
       }).observe(document, { childList: true, subtree: true });
+      // Three.js and most pages keep running on a canvas that lost its WebGL
+      // context. Track the canvases, so the host can ask whether the picture
+      // shows one, or was drawn from one (an off-document canvas sends its
+      // events to nobody else).
+      const contexts = new WeakMap();
+      const blankSources = new Set();
+      const announceLoss = globalThis.__portosContextLost;
+      const isLost = canvas => contexts.get(canvas)?.isContextLost() === true;
+      const noteSource = source => {
+        if (!isLost(source) || blankSources.has(source)) return;
+        blankSources.add(source);
+        announceLoss('');
+      };
+      for (const Canvas of [HTMLCanvasElement, OffscreenCanvas]) {
+        const getContext = Canvas.prototype.getContext;
+        Canvas.prototype.getContext = function(...args) {
+          const context = getContext.apply(this, args);
+          if (typeof context?.drawArrays === 'function' && !contexts.has(this)) {
+            contexts.set(this, context);
+            this.addEventListener('webglcontextlost', () => announceLoss(''));
+            this.addEventListener('webglcontextrestored', () => blankSources.delete(this));
+          }
+          return context;
+        };
+      }
+      for (const Context of [CanvasRenderingContext2D, OffscreenCanvasRenderingContext2D]) {
+        const drawImage = Context.prototype.drawImage;
+        Context.prototype.drawImage = function(...args) { noteSource(args[0]); return drawImage.apply(this, args); };
+      }
+      const isShown = canvas => {
+        const box = canvas.getBoundingClientRect();
+        return canvas.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && box.width > 0 && box.height > 0
+          && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;
+      };
+      globalThis.__portosBlankPicture = () => [...blankSources].some(isLost)
+        || [...document.querySelectorAll('canvas')].some(canvas => isLost(canvas) && isShown(canvas));
       // Anything still tainted fails the job instead of rendering black.
       const failure = globalThis.__portosFailure;
       for (const Context of [globalThis.WebGLRenderingContext, globalThis.WebGL2RenderingContext]) {
@@ -431,6 +508,7 @@ async function connectComposition(assets, {
           const upload = Context?.prototype[name];
           if (typeof upload !== 'function') continue;
           Context.prototype[name] = function(...args) {
+            noteSource(args.at(-1));
             try { return upload.apply(this, args); } catch (error) {
               if (error?.name === 'SecurityError') failure(String(error.message));
               throw error;
@@ -460,7 +538,7 @@ async function connectComposition(assets, {
     phase = 'font-readiness';
     await evaluate('document.fonts.ready.then(() => true)', 'font readiness');
     phase = 'ready';
-    return { evaluate, send, close, check: () => { signal?.throwIfAborted(); if (failure) throw failure; } };
+    return { evaluate, send: sendFromCaller, close, check: () => { signal?.throwIfAborted(); if (failure) throw failure; } };
   } catch (error) {
     await close();
     throw error;

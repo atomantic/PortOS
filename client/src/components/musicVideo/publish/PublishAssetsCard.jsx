@@ -74,7 +74,7 @@ export default function PublishAssetsCard({ project, publishKit }) {
         actions={(
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" disabled={!canBuild || publishKit.building || !!publishKit.cropBlockedReason} onClick={() => publishKit.build({ loudnessPreset })}
-              className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
+              className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
               <Package size={13} /> {kit.builtAt ? 'Rebuild kit' : 'Build publishing kit'}
             </button>
           </div>

@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { JOB_WORKSPACES, workspaceForJob } from './lib/flakyTestRecorder.js';
-import { buildMainRedIssueBody, buildNightlyReport, mergedPullRequests, reportMainHealth } from './ci-nightly-report.js';
+import { FLAKY_STEP, JOB_WORKSPACES, workspaceForJob } from './lib/flakyTestRecorder.js';
+import { buildMainRedIssueBody, buildNightlyReport, mainHealthRecoveryLine, mergedPullRequests, reportMainHealth } from './ci-nightly-report.js';
 
 const HEAD = 'a'.repeat(40);
 const BASE = 'b'.repeat(40);
@@ -38,7 +38,7 @@ function stubFetch(routes, { writeStatus = 201, rerunStatus = writeStatus } = {}
       const status = url.endsWith('/rerun-failed-jobs') ? rerunStatus : writeStatus;
       return { ok: status < 300, status, json: async () => ({}) };
     }
-    const hit = Object.entries(routes).find(([fragment]) => url.includes(fragment));
+    const hit = Object.entries(routes).find(([fragment]) => url.includes(fragment)) ?? (url.includes('/jobs?') && ['/jobs?', { jobs: [] }]);
     if (!hit || hit[1] === null) return { ok: false, status: 500, json: async () => ({}) };
     return { ok: true, status: 200, json: async () => hit[1], text: async () => (typeof hit[1] === 'string' ? hit[1] : '') };
   });
@@ -182,7 +182,7 @@ describe('reportMainHealth', () => {
 
   it('keeps the alert open and fails the sync when the green run jobs are unreadable', async () => {
     const { fetchImpl, writes } = stubFetch({
-      ...runsRoute([run({ run_attempt: 2, conclusion: 'success' })]), '/issues?': [OPEN_ISSUE],
+      ...runsRoute([run({ run_attempt: 2, conclusion: 'success' })]), '/issues?': [OPEN_ISSUE], '/jobs?': null,
     });
     const result = await reportMainHealth({
       env: GREEN_RETRY, logger, writeSummary: vi.fn(), fetchImpl,
@@ -333,6 +333,7 @@ describe('reportMainHealth', () => {
   it('ignores an old rerun outside the recent run list when there is a newer verdict', async () => {
     const { fetchImpl, writes } = stubFetch({
       ...runsRoute([run({ id: 501, run_number: 11, conclusion: 'success' })]),
+      '/jobs?': { jobs: [] },
       '/actions/runs/500': run({ path: '.github/workflows/ci.yml' }),
     });
     const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl });
@@ -365,7 +366,24 @@ describe('reportMainHealth', () => {
     expect(stub.writes()[0].body.body).toContain('DB tests — timed out');
   });
 
-  it('reruns failed jobs once on the first red attempt and writes the failure summary', async () => {
+  it('opens the issue on the first red attempt when a job names its failed tests', async () => {
+    const { fetchImpl, writes } = stubFetch({
+      ...redRoutes([]),
+      '/actions/runs/500/attempts/1/jobs': { jobs: [
+        { id: 9001, name: 'Client tests (1/2)', conclusion: 'failure', steps: [{ name: 'Run client tests', conclusion: 'failure' }] },
+      ] },
+      '/actions/jobs/9001/logs': '2026-12-12T10:00:00.1234567Z  FAIL  src/a.test.jsx > page > shows @someone\nError: boom',
+    });
+    const writeSummary = vi.fn();
+    const result = await reportMainHealth({ env: ENV, logger, writeSummary, fetchImpl });
+    expect(result).toMatchObject({ action: 'created', syncFailed: false });
+    expect(writes().map(({ url }) => new URL(url).pathname)).toEqual(['/repos/example/repo/issues']);
+    for (const text of [writes()[0].body.body, writeSummary.mock.calls[0][0]]) {
+      expect(text).toContain('`client/src/a.test.jsx`\n- `page > shows @someone`: `Error: boom`');
+    }
+  });
+
+  it('reruns failed jobs once when a run fails outside the tests, and writes the failure summary', async () => {
     const { fetchImpl, writes } = stubFetch(redRoutes([]));
     const writeSummary = vi.fn();
     const result = await reportMainHealth({ env: ENV, logger, writeSummary, fetchImpl });
@@ -376,6 +394,31 @@ describe('reportMainHealth', () => {
       body: undefined,
     }]);
     expect(writeSummary).toHaveBeenCalledWith(expect.stringContaining('Windows server unit tests (1/3)'));
+  });
+
+  it('opens the issue when the run before was red and a newer push cancelled its rerun', async () => {
+    const neverRan = run({ id: 497, run_number: 9, conclusion: 'cancelled' });
+    const redBefore = run({ id: 495, run_number: 8, run_attempt: 2, conclusion: 'cancelled' });
+    const { fetchImpl, writes } = stubFetch(redRoutes([], run(), [neverRan, redBefore, { ...EARLIER_GREEN, run_number: 7 }]));
+    const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl });
+    expect(result).toMatchObject({ action: 'created', syncFailed: false });
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('files nothing for a run that started before the fix merged', async () => {
+    const queued = run({ id: 501, run_number: 11, status: 'queued', conclusion: null });
+    const current = run({ run_attempt: 2, created_at: '2026-12-12T10:00:00Z' });
+    const closed = { ...OPEN_ISSUE, state: 'closed', closed_at: '2026-12-12T10:05:00Z', body: 'Failed jobs: x' };
+    const judge = async (issue, runs = [queued, EARLIER_GREEN]) => {
+      const { fetchImpl, writes } = stubFetch({ '/issues?state=closed': [issue], ...redRoutes([], current, runs) });
+      await reportMainHealth({ env: RETRY, logger, writeSummary: vi.fn(), fetchImpl });
+      return writes().length;
+    };
+    expect(await judge(closed)).toBe(0);
+    // Nothing newer will run, the last alert ended before this run, or a green run ended it: this failure is news.
+    expect(await judge(closed, [EARLIER_GREEN])).toBe(1);
+    expect(await judge({ ...closed, closed_at: '2026-12-12T09:55:00Z' })).toBe(1);
+    expect(await judge({ ...closed, body: `Failed jobs: x\n\n${mainHealthRecoveryLine(BASE, 'https://example.com')}` })).toBe(1);
   });
 
   it('opens the issue if GitHub rejects the rerun', async () => {
@@ -419,8 +462,8 @@ describe('reportMainHealth', () => {
     const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl });
     expect(result).toMatchObject({ action: 'updated', syncFailed: false });
     expect(writes().map(({ method, url }) => `${method} ${url.split('/repos/example/repo')[1]}`))
-      .toEqual(['POST /actions/runs/500/rerun-failed-jobs', 'PATCH /issues/77', 'POST /issues/77/comments']);
-    expect(writes()[2].body.body).toContain(`Still red at \`${HEAD.slice(0, 9)}\``);
+      .toEqual(['PATCH /issues/77', 'POST /issues/77/comments']);
+    expect(writes()[1].body.body).toContain(`Still red at \`${HEAD.slice(0, 9)}\``);
   });
 
   it('ignores a pull request that happens to carry the title', async () => {
@@ -471,13 +514,13 @@ describe('reportMainHealth', () => {
   });
 
   it('does nothing on a green run when no issue is open', async () => {
-    const { fetchImpl, calls, writes } = stubFetch({ '/issues?': [] });
+    const { fetchImpl, calls, writes } = stubFetch({ '/issues?': [], '/attempts/1/jobs': FULL_GREEN_JOBS });
     const result = await reportMainHealth({
       env: { ...ENV, CI_RUN_CONCLUSION: 'success' }, logger, writeSummary: vi.fn(), fetchImpl,
     });
     expect(result).toMatchObject({ action: 'none', syncFailed: false });
     expect(writes()).toEqual([]);
-    expect(calls.map(({ url }) => new URL(url).pathname)).toEqual(['/repos/example/repo/issues']);
+    expect(calls.map(({ url }) => new URL(url).pathname)).toEqual(['/repos/example/repo/actions/runs/500/attempts/1/jobs', '/repos/example/repo/issues']);
   });
 
   it('fails loudly rather than opening a duplicate when the issue listing is unreadable', async () => {
@@ -518,20 +561,21 @@ describe('reportMainHealth', () => {
 
   describe('flaky test recording (#23029)', () => {
     const RUN_URL = 'https://github.com/example/repo/actions/runs/500';
-    const failJob = (id, name, stepName = 'Run server tests') => ({
-      id, name, conclusion: 'failure', steps: [{ name: stepName, conclusion: 'failure' }],
+    const flakyJob = (id, name) => ({
+      id, name, conclusion: 'success', steps: [{ name: 'Run server tests', conclusion: 'success' }, { name: FLAKY_STEP, conclusion: 'success' }],
     });
     const stamp = '2026-12-12T10:00:00.1234567Z ';
     const logOf = (...lines) => lines.map((line) => `${stamp}${line}`).join('\n');
     const flakyRoutes = ({ jobs, logs, issues = [], extra = {} }) => ({
-      ...greenRoutes(issues, FULL_GREEN_JOBS, { jobs }),
+      '/actions/runs/500/attempts/1/jobs': { jobs },
+      '/issues?': issues,
       ...Object.fromEntries(Object.entries(logs).map(([id, text]) => [`/actions/jobs/${id}/logs`, text])),
       ...extra,
     });
     const record = (routes) => {
       const stub = stubFetch(routes);
       const summaries = [];
-      return reportMainHealth({ env: GREEN_RETRY, logger, writeSummary: (text) => summaries.push(text), fetchImpl: stub.fetchImpl })
+      return reportMainHealth({ env: { ...ENV, CI_RUN_CONCLUSION: 'success' }, logger, writeSummary: (text) => summaries.push(text), fetchImpl: stub.fetchImpl })
         .then((result) => ({ result, summaries, ...stub }));
     };
     const twoFileLog = logOf(
@@ -544,7 +588,7 @@ describe('reportMainHealth', () => {
 
     it('files one issue per failing test file with the dispatch labels', async () => {
       const { result, writes } = await record(flakyRoutes({
-        jobs: [failJob(9001, 'Server tests (1/2)')], logs: { 9001: twoFileLog },
+        jobs: [flakyJob(9001, 'Server tests (1/2)')], logs: { 9001: twoFileLog },
       }));
       expect(result).toMatchObject({ action: 'none', syncFailed: false });
       expect(writes().map(({ method, url, body }) => [method, url.split('/repos/example/repo')[1], body.title]))
@@ -563,7 +607,7 @@ describe('reportMainHealth', () => {
     it('comments on an open issue instead of filing a duplicate, once per run', async () => {
       const open = { number: 91, title: 'Flaky on main: server/lib/beta.test.js', body: 'older' };
       const routes = flakyRoutes({
-        jobs: [failJob(9001, 'Server tests (1/2)')], logs: { 9001: twoFileLog }, issues: [open],
+        jobs: [flakyJob(9001, 'Server tests (1/2)')], logs: { 9001: twoFileLog }, issues: [open],
         extra: { '/issues/91/comments': [] },
       });
       const { writes } = await record(routes);
@@ -581,35 +625,23 @@ describe('reportMainHealth', () => {
         { number: 91, title: 'Flaky on main: server/lib/beta.test.js', body: `Run: ${RUN_URL}` },
       ];
       const { writes } = await record(flakyRoutes({
-        jobs: [failJob(9001, 'Server tests (1/2)')], logs: { 9001: twoFileLog }, issues: open,
+        jobs: [flakyJob(9001, 'Server tests (1/2)')], logs: { 9001: twoFileLog }, issues: open,
       }));
       expect(writes()).toEqual([]);
     });
 
-    it('files nothing for capacity-only or container-start failures', async () => {
-      const capacity = { name: 'Server tests (2/2)', conclusion: 'cancelled', steps: [] };
-      const containerStart = failJob(9002, 'Server tests (1/2)', 'Initialize containers');
-      const registry = failJob(9003, 'Server tests (1/2)', 'Set up job');
-      const { writes, calls } = await record(flakyRoutes({
-        jobs: [capacity, containerStart, registry],
-        logs: { 9002: logOf(' FAIL  lib/alpha.test.js > x', 'toomanyrequests: rate limit') },
-      }));
+    it('reads no log of a job whose tests all passed at once', async () => {
+      const skipped = { ...flakyJob(9002, 'Server tests (1/2)'), steps: [{ name: FLAKY_STEP, conclusion: 'skipped' }] };
+      const { writes, calls } = await record(flakyRoutes({ jobs: [skipped, ...FULL_GREEN_JOBS.jobs], logs: { 9002: twoFileLog } }));
       expect(writes()).toEqual([]);
       expect(calls.some(({ url }) => url.includes('/logs'))).toBe(false);
-    });
-
-    it('files nothing when a failed job log holds no FAIL lines', async () => {
-      const { writes } = await record(flakyRoutes({
-        jobs: [failJob(9001, 'Server tests (1/2)')], logs: { 9001: logOf('npm ERR! network timeout') },
-      }));
-      expect(writes()).toEqual([]);
     });
 
     it('files at most five issues and lists the rest in the summary', async () => {
       const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
       const log = logOf(...names.flatMap((name) => [` FAIL  lib/${name}.test.js > suite > t`, 'Error: boom']));
       const { result, writes, summaries } = await record(flakyRoutes({
-        jobs: [failJob(9001, 'Server tests (1/2)')], logs: { 9001: log },
+        jobs: [flakyJob(9001, 'Server tests (1/2)')], logs: { 9001: log },
       }));
       expect(result.syncFailed).toBe(false);
       expect(writes().filter(({ url }) => url.endsWith('/issues'))).toHaveLength(5);
@@ -629,7 +661,7 @@ describe('reportMainHealth', () => {
         'Error: path escape',
         ' FAIL  lib/bad;rm -rf.test.js > s > t',
       );
-      const { writes } = await record(flakyRoutes({ jobs: [failJob(9001, 'Server tests (1/2)')], logs: { 9001: log } }));
+      const { writes } = await record(flakyRoutes({ jobs: [flakyJob(9001, 'Server tests (1/2)')], logs: { 9001: log } }));
       expect(writes()).toHaveLength(1);
       const { body } = writes()[0];
       expect(body.title).toBe('Flaky on main: server/lib/alpha.test.js');
@@ -650,7 +682,7 @@ describe('reportMainHealth', () => {
         'AssertionError: expected 1 to be 2',
         'FAIL /home/runner/work/repo/repo/scripts/delta.test.js',
       );
-      const { writes } = await record(flakyRoutes({ jobs: [failJob(9001, 'DB tests')], logs: { 9001: log } }));
+      const { writes } = await record(flakyRoutes({ jobs: [flakyJob(9001, 'DB tests')], logs: { 9001: log } }));
       expect(writes().map(({ body }) => body.title)).toEqual([
         'Flaky on main: scripts/delta.test.js',
         'Flaky on main: server/services/gamma.test.js',
@@ -662,7 +694,7 @@ describe('reportMainHealth', () => {
 
     it('never files a workspace-relative path from a job with an unknown workspace', async () => {
       const log = logOf(' FAIL   parallel  services/gamma.test.js > s > t', 'Error: boom');
-      const { writes, summaries, result } = await record(flakyRoutes({ jobs: [failJob(9001, 'Mystery job')], logs: { 9001: log } }));
+      const { writes, summaries, result } = await record(flakyRoutes({ jobs: [flakyJob(9001, 'Mystery job')], logs: { 9001: log } }));
       expect(writes()).toEqual([]);
       expect(result.syncFailed).toBe(false);
       expect(summaries.join('\n')).toContain('`Mystery job`');
@@ -679,9 +711,17 @@ describe('reportMainHealth', () => {
       expect(workspaceForJob('Windows native contracts')).toBeNull();
     });
 
-    it('reports a sync failure when the first attempt log cannot be read', async () => {
+    it('marks every test job in ci.yml whose tests passed only in the second run', () => {
+      const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+      const jobs = [...workflow.matchAll(/^ {8}id: ([\w-]+)\n(?:(?! {6}- ).*\n)*? {8}run: node scripts\/(?:run|watch)-ci-tests\.js \w+\n/gm)].map(([, id]) => id);
+      expect(jobs.length).toBeGreaterThan(3);
+      const marks = [...workflow.matchAll(/^ {6}- name: (.+)\n {8}if: steps\.([\w-]+)\.outputs\.flaky == 'true'$/gm)];
+      expect(marks.map(([, name, id]) => [name, id])).toEqual(jobs.map((id) => [FLAKY_STEP, id]));
+    });
+
+    it('reports a sync failure when the job log cannot be read', async () => {
       const { result, writes } = await record(flakyRoutes({
-        jobs: [failJob(9001, 'Server tests (1/2)')], logs: {}, extra: { '/actions/jobs/9001/logs': null },
+        jobs: [flakyJob(9001, 'Server tests (1/2)')], logs: {}, extra: { '/actions/jobs/9001/logs': null },
       }));
       expect(result.syncFailed).toBe(true);
       expect(writes()).toEqual([]);

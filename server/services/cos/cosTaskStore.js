@@ -18,7 +18,7 @@ import { RETRY_HOLD_KEY, RETRY_HOLD_SINCE_KEY, isRetryHeld } from '../../lib/tas
 import { resolveTaskTargetBranch, shouldStripTaskTargetBranch } from '../../lib/taskTargetBranch.js';
 import { PAUSE_METADATA_KEYS, isAgentPausedTask, resolvePausedTaskResume, retirePausedAgent } from '../../lib/taskPauseHold.js';
 import { REQUEUED_AT_KEY } from '../../lib/taskRequeue.js';
-import { resolveTaskStatusTransition, isTerminalTaskStatus } from '../../lib/taskStatusTransition.js';
+import { resolveTaskStatusTransition } from '../../lib/taskStatusTransition.js';
 import { PAUSED_BLOCKED_CATEGORIES, TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { isPromptPayload, splitTaskPromptFields } from '../../lib/cos/cosTaskPrompt.js';
 import { normalizeOrchestrationMode, normalizeOrchestrationProfile } from '../../lib/orchestrationProfile.js';
@@ -786,7 +786,7 @@ export async function reviveBlockedTask(taskId, { priority, metadata } = {}, tas
  */
 export async function mergePeerTasks(taskType, remoteTasks, { now = Date.now(), claimsOnly = false } = {}) {
   validateRequest(cosTaskTypeSchema, taskType);
-  const { changed, count, merged } = await withStateLock(async () => {
+  return withStateLock(async () => {
     const localTasks = await readTaskFile(taskType);
 
     // A peer still advertises completed tasks this machine already holds in
@@ -802,37 +802,12 @@ export async function mergePeerTasks(taskType, remoteTasks, { now = Date.now(), 
 
     const merged = (claimsOnly ? mergeTaskClaims : mergeTaskLists)(localTasks, incoming, { now });
 
-    // Nothing the peer sent changed our state — skip the write (and the event that would
-    // wake the scheduler). `merged` is still returned so the post-lock LI-verdict consume
-    // (#2779) can run even on a no-op sweep — durability requires it (an old peer that
-    // stored a terminal verdict before upgrading, or a crash before a prior consume, leaves
-    // the task terminal with the merge producing no change, so a changed-only consume would
-    // never catch up). Re-offering is cheap: the consumer is a durable no-op after the first.
-    if (!await writeTaskList(taskType, merged, localTasks)) return { changed: false, merged };
+    // Nothing the peer sent changed our state: skip the event that would wake the scheduler.
+    if (!await writeTaskList(taskType, merged, localTasks)) return { changed: false };
 
     cosEvents.emit('tasks:changed', { type: taskType, action: 'peer-merged' });
-    return { changed: true, count: merged.length, merged };
+    return { changed: true, count: merged.length };
   }, 'mergePeerTasks');
-
-  // Post-lock, best-effort: derive recordProposalExecution from every terminal hand-off task
-  // carrying an LI execution verdict (#2779) — a task filed here but executed on a peer, whose
-  // terminal state (with the stamped LI_EXECUTION_VERDICT_KEY) has synced back. Runs on EVERY
-  // sweep (changed or not); idempotency + retry-correctness are durable and record-level in the
-  // consumer (skips a verdict no newer than the stored execution), so re-offering the same
-  // verdict is a no-op while a genuinely re-executed hand-off overwrites. `requireExisting`
-  // there scopes the write to a proposal THIS peer filed, so a non-originating peer is a no-op.
-  // Kept out of the lock — recordProposalExecution touches a different store (li-outcomes) — and
-  // the LI import graph stays off cosTaskStore's static chain (lazy import).
-  const { LI_EXECUTION_VERDICT_KEY, recordProposalExecutionFromVerdict } = await import('../layeredIntelligenceOutcomes.js');
-  for (const task of merged || []) {
-    if (!isTerminalTaskStatus(task?.status)) continue;
-    const verdict = task?.metadata?.[LI_EXECUTION_VERDICT_KEY];
-    if (!verdict) continue;
-    await recordProposalExecutionFromVerdict(verdict)
-      .catch(err => console.error(`❌ 📚 cosTaskStore: failed to consume LI execution verdict: ${err.message}`));
-  }
-
-  return changed ? { changed, count } : { changed: false };
 }
 
 /**
@@ -861,7 +836,6 @@ export async function reconcileLegacyForgeMaintenanceTasks({ instanceId, now = D
     const tasks = await readTaskFile('internal');
     let recovered = 0;
     let retired = 0;
-    const resetApps = new Set();
     for (const task of tasks) {
       if (!isForgeMaintenanceTask(task) || getSkipReason(task.metadata, instanceId, now)
         || hasActiveTaskOwner(task.id, state.agents)) continue;
@@ -873,14 +847,6 @@ export async function reconcileLegacyForgeMaintenanceTasks({ instanceId, now = D
       if (screened && !erroneousBlock) continue;
       // Unknown future versions belong to their own compatibility contract.
       if (!screened && task.metadata?.forgeMaintenanceVersion != null) continue;
-      if (!screened && task.metadata.analysisType === 'pr-watcher' && task.metadata.app
-        && !resetApps.has(task.metadata.app)) {
-        const { persistPrWatcherState } = await import('../prWatcher.js');
-        // Old discovery may have acknowledged the PRs before screening existed.
-        // Keep the baseline; empty activity makes current open PRs retryable.
-        await persistPrWatcherState(task.metadata.app, { activityByPr: {} });
-        resetApps.add(task.metadata.app);
-      }
       await writeTaskUpdateLocked(task.id, {
         status: screened ? 'pending' : 'completed',
         metadata: screened

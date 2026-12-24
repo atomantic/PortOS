@@ -79,13 +79,13 @@ describe('evaluateSuccessCriteria (#2344)', () => {
   });
 
   it('never applies the commit criterion to a programmatic-I/O task (#2700)', async () => {
-    // A layered-intelligence run is explicitly told NOT to commit or open a PR: it
+    // A pr-reviewer run is explicitly told NOT to commit or open a PR: it
     // writes `.agent-done` and its output hook does the filing. Checking for a
     // commit would stamp validationPassed:false on every correct run —
     // and since a declared verdict OVERRIDES the runner's exit code in task-learning,
-    // that recorded successful LI runs as failures and drove the type's success rate
+    // that recorded successful runs as failures and drove the type's success rate
     // to ~0.
-    const task = { id: 't1', taskType: 'internal', metadata: { analysisType: 'layered-intelligence', selfImprovement: true } };
+    const task = { id: 't1', taskType: 'internal', metadata: { analysisType: 'pr-reviewer', selfImprovement: true } };
     await evaluateSuccessCriteria({ task, workspacePath: '/w', success: true, hookResult: { ran: true, outcome: { action: 'filed' } } });
     expect(committedDuringRun).not.toHaveBeenCalled();
   });
@@ -163,24 +163,24 @@ describe('evaluateSuccessCriteria — tracker-filing tasks (#3273)', () => {
 describe('evaluateSuccessCriteria — programmatic-I/O criterion (#2727)', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  const liTask = { id: 't1', taskType: 'internal', metadata: { analysisType: 'layered-intelligence' } };
+  const ioTask = { id: 't1', taskType: 'internal', metadata: { analysisType: 'pr-reviewer' } };
 
   it('records an exit-0 run with a missing/malformed sentinel as a FAILURE', async () => {
     // The hook reports `unparseable-response` when the `.agent-done` payload is
     // absent or unparseable — the run exited clean but produced nothing usable.
     const hookResult = { ran: true, outcome: { action: 'no-op', reason: 'unparseable-response' } };
-    expect(await evaluateSuccessCriteria({ task: liTask, workspacePath: '/w', success: true, hookResult })).toBe(false);
+    expect(await evaluateSuccessCriteria({ task: ioTask, workspacePath: '/w', success: true, hookResult })).toBe(false);
   });
 
   it('records an exit-0 run whose output hook THREW as a FAILURE', async () => {
     expect(await evaluateSuccessCriteria({
-      task: liTask, workspacePath: '/w', success: true, hookResult: { ran: true, threw: true }
+      task: ioTask, workspacePath: '/w', success: true, hookResult: { ran: true, threw: true }
     })).toBe(false);
   });
 
   it('records an exit-0 run whose hook accepted the payload as a SUCCESS — no commit required', async () => {
     const hookResult = { ran: true, outcome: { app: 'a1', action: 'filed', reason: null } };
-    expect(await evaluateSuccessCriteria({ task: liTask, workspacePath: '/w', success: true, hookResult })).toBe(true);
+    expect(await evaluateSuccessCriteria({ task: ioTask, workspacePath: '/w', success: true, hookResult })).toBe(true);
     expect(committedDuringRun).not.toHaveBeenCalled();
   });
 
@@ -188,14 +188,14 @@ describe('evaluateSuccessCriteria — programmatic-I/O criterion (#2727)', () =>
     // The agent did its job; the deterministic step simply had nothing to file.
     for (const reason of ['no-proposal', 'duplicate', 'semantic-duplicate', 'scope-suppressed', 'tracker-read-failed']) {
       expect(await evaluateSuccessCriteria({
-        task: liTask, workspacePath: '/w', success: true, hookResult: { ran: true, outcome: { action: 'no-op', reason } }
+        task: ioTask, workspacePath: '/w', success: true, hookResult: { ran: true, outcome: { action: 'no-op', reason } }
       })).toBe(true);
     }
   });
 
   it('records a non-zero exit as a FAILURE regardless of the hook outcome', async () => {
     expect(await evaluateSuccessCriteria({
-      task: liTask, workspacePath: '/w', success: false, hookResult: { ran: true, outcome: { action: 'no-op', reason: 'agent-failed' } }
+      task: ioTask, workspacePath: '/w', success: false, hookResult: { ran: true, outcome: { action: 'no-op', reason: 'agent-failed' } }
     })).toBe(false);
   });
 
@@ -203,13 +203,13 @@ describe('evaluateSuccessCriteria — programmatic-I/O criterion (#2727)', () =>
     // Sentinel discipline: a registered type whose module exports no
     // processTaskOutput yields `{ ran: false }`. Nothing judged the output, so the
     // verdict is undeclared and task-learning falls back to the exit code.
-    expect(await evaluateSuccessCriteria({ task: liTask, workspacePath: '/w', success: true, hookResult: { ran: false } })).toBeNull();
-    expect(await evaluateSuccessCriteria({ task: liTask, workspacePath: '/w', success: true })).toBeNull();
+    expect(await evaluateSuccessCriteria({ task: ioTask, workspacePath: '/w', success: true, hookResult: { ran: false } })).toBeNull();
+    expect(await evaluateSuccessCriteria({ task: ioTask, workspacePath: '/w', success: true })).toBeNull();
   });
 
   it('declares NO verdict for a user-terminated programmatic-I/O run', async () => {
     expect(await evaluateSuccessCriteria({
-      task: liTask, workspacePath: '/w', success: false, terminatedByUser: true, hookResult: { ran: true, threw: true }
+      task: ioTask, workspacePath: '/w', success: false, terminatedByUser: true, hookResult: { ran: true, threw: true }
     })).toBeNull();
   });
 
@@ -217,7 +217,7 @@ describe('evaluateSuccessCriteria — programmatic-I/O criterion (#2727)', () =>
     // The commit criterion needs a workspace; the programmatic-I/O criterion does
     // not — a hook that already ran is a real verdict even if the worktree is gone.
     expect(await evaluateSuccessCriteria({
-      task: liTask, success: true, hookResult: { ran: true, threw: true }
+      task: ioTask, success: true, hookResult: { ran: true, threw: true }
     })).toBe(false);
   });
 
@@ -226,7 +226,7 @@ describe('evaluateSuccessCriteria — programmatic-I/O criterion (#2727)', () =>
     // (resolveTaskHookType), so a task shaped with the scheduled type at the top
     // level can't run a hook AND still get commit-checked (the #2700 bug, one shape
     // over).
-    const task = { id: 't9', taskType: 'layered-intelligence' };
+    const task = { id: 't9', taskType: 'pr-reviewer' };
     expect(await evaluateSuccessCriteria({
       task, workspacePath: '/w', success: true, hookResult: { ran: true, threw: true }
     })).toBe(false);
@@ -317,7 +317,7 @@ describe('resolveProgrammaticIoVerdict (#2727)', () => {
     // finalizeAgent stamps whatever this returns onto `result.validationPassed`,
     // which is the only channel the learning writer reads — so the sentinel has to
     // survive the wrapper, not just the pure criterion.
-    const task = { id: 't10', taskType: 'layered-intelligence' };
+    const task = { id: 't10', taskType: 'pr-reviewer' };
     expect(await evaluateSuccessCriteria({
       task, workspacePath: '/w', success: true,
       hookResult: { ran: true, outcome: { action: 'no-op', reason: 'app-not-found' } }

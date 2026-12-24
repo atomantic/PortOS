@@ -14,6 +14,7 @@ const preflight = {
     playback: { ok: true },
   },
   errors: [],
+  warnings: [],
 };
 const hosted = {
   session: { id: 'sess-9', audioTarget: 'host' },
@@ -50,6 +51,27 @@ describe('LoomHostedSessionModal', () => {
   it('allows starting a hosted session when ready', async () => {
     render(modal());
     await waitForPreflight();
+    expect(screen.getByRole('button', { name: 'Start Hosted Session' })).toBeEnabled();
+  });
+
+  it('opens in front of the full-screen player', async () => {
+    render(modal());
+    await waitForPreflight();
+    const layer = screen.getByRole('dialog').parentElement.className.match(/z-\[(\d+)\]/)?.[1];
+    expect(Number(layer)).toBeGreaterThan(100);
+  });
+
+  it('asks for a review of an unsafe opening hold loop, says why, and still starts', async () => {
+    const warning = 'The opening hold loop has speech or loud sound.';
+    const { unmount } = render(modal());
+    expect(await screen.findByText('Hold Safety: Safe')).toBeInTheDocument();
+    unmount();
+    fetchMock.mockResolvedValueOnce(response({
+      ...preflight, checks: { ...preflight.checks, playback: { ok: false } }, warnings: [warning],
+    }));
+    render(modal());
+    expect(await screen.findByText('Hold Safety: Review')).toBeInTheDocument();
+    expect(screen.getByText(`• ${warning}`)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start Hosted Session' })).toBeEnabled();
   });
 

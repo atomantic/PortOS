@@ -183,9 +183,10 @@ export default function ImportTab() {
           <Upload className="w-6 h-6 text-port-accent-2" />
           <h2 className="text-xl font-semibold text-white">Import External Data</h2>
         </div>
-        <p className="text-gray-400">
-          Import data from external services to automatically extract personality insights.
-          Your data is processed locally and only the personality inferences are stored.
+        <p className="text-port-text-muted">
+          Import data from external services to extract personality insights. PortOS reads the file itself and sends
+          a summary of it to the AI provider you choose. With a model on this machine the summary stays here. The
+          file is not stored. The run history keeps the summary that was sent.
         </p>
       </div>
 
@@ -261,17 +262,18 @@ export default function ImportTab() {
                 <Globe2 className="w-5 h-5 text-port-accent shrink-0 mt-0.5" />
                 <div className="flex-1">
                   <h4 className="text-sm font-medium text-white mb-2">Import from the PortOS browser</h4>
-                  <p className="text-sm text-gray-400 mb-4">
+                  <p className="text-sm text-port-text-muted mb-4">
                     PortOS opens Spotify&apos;s privacy page in its managed browser, where you can sign in once.
-                    It never receives your Spotify password or API credentials. The downloaded archive is processed
-                    locally and removed after analysis.
+                    It never receives your Spotify password or API credentials. PortOS reads the downloaded archive
+                    itself and sends a summary of it to the AI provider you choose below. The archive is removed after
+                    analysis.
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={handleOpenSpotifyBrowser}
                       disabled={openingSpotifyBrowser}
-                      className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-40"
+                      className="port-btn port-btn-tint gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-40"
                     >
                       {openingSpotifyBrowser ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe2 className="w-4 h-4" />}
                       {openingSpotifyBrowser ? 'Opening Spotify...' : 'Open Spotify in PortOS'}
@@ -348,6 +350,8 @@ export default function ImportTab() {
               onChange={setSelectedProvider}
             />
           )}
+
+          <p className="mb-6 text-sm text-port-text-muted">The summary of your {selectedSource.name} data holds {selectedSource.sends}.</p>
 
           {/* Analyze Button */}
           <button

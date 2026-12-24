@@ -260,12 +260,15 @@ export function beginAttemptReview(project, runId, now = new Date().toISOString(
   }, now);
 }
 
-/** Production admission refused before provider execution: retain the draft, not a verdict. */
+/**
+ * The review was refused before provider execution: retain the draft, not a verdict.
+ * A production refusal (`error`) pauses the run; a maintenance hold (`null`) leaves it running.
+ */
 export function deferAttemptReview(project, runId, error, now = new Date().toISOString()) {
   return mutateRun(project, runId, (run) => ({
     usage: { ...run.usage, reviews: Math.max(0, run.usage.reviews - 1) },
     ...withAttempt(run, { reviewStartedAt: null }),
-    ...(run.status === 'running' ? { status: ['PRODUCTION_REVIEW_LIMIT', 'PRODUCTION_BUDGET_EXHAUSTED'].includes(error.code) ? 'limit-reached' : 'stopped',
+    ...(error && run.status === 'running' ? { status: ['PRODUCTION_REVIEW_LIMIT', 'PRODUCTION_BUDGET_EXHAUSTED'].includes(error.code) ? 'limit-reached' : 'stopped',
       stopReason: error.message } : {}),
   }), now);
 }

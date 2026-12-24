@@ -8,6 +8,7 @@ import { normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.j
 import { requireBlenderFilmTool, runBlenderDriver } from './driver.js';
 import { encodeBlenderPoster, encodeBlenderSheet, encodeBlenderShot } from './encode.js';
 import { __resetBlenderJobsForTests, createBlenderJob } from './jobs.js';
+import { planBlenderCut, planBlenderFinal, planBlenderWindow, readBlenderFilm } from './film.js';
 import { readBlenderManifest, writeBlenderManifest } from './manifest.js';
 import { runBlenderShotRender } from './renderJob.js';
 import { blenderRendersDir } from './workspace.js';
@@ -313,4 +314,129 @@ it('carries an overflow seen before a cancel into the resumed render', async () 
   await render();
   expect(await finalRender()).toMatchObject({ complete: true, stale: true, staleReasons: ['shadows'] });
   log.mockRestore();
+});
+
+// A re-render replaces render.json at once but shot.mp4 only when the new video is ready.
+const cutOf = async () => planBlenderCut(await readBlenderFilm(owner), quality);
+const shotSegment = (plan) => plan.segments.find((segment) => segment.shotId === shotId);
+const videoOf = async () => (await readBlenderFilm(owner)).renders[shotId][quality].lastFinished;
+const expectLastVideoUsed = async () => {
+  const film = await readBlenderFilm(owner);
+  const cut = planBlenderCut(film, quality);
+  expect(cut).toMatchObject({ missing: [], stale: [shotId] });
+  expect(shotSegment(cut).source).toContain('shot.mp4');
+  const excerpt = planBlenderWindow(film, { startSec: shot.start, endSec: shot.end });
+  expect(shotSegment(excerpt).source).toBe(shotSegment(cut).source);
+  expect(() => planBlenderFinal(film)).toThrow(/1 whose last render did not finish/);
+};
+
+it('keeps the last finished video in cuts while a re-render runs, fails or is canceled', async () => {
+  renderFrames();
+  await render();
+  const { finishedAt } = await renderMeta();
+  expect(shotSegment(await cutOf()).direct).toBe(true);
+
+  await writeSource('support.py', '# a broken import');
+  runBlenderDriver.mockImplementationOnce(async () => {
+    await expectLastVideoUsed();
+    return { ok: false, error: 'no module', events: {} };
+  });
+  await expect(render()).rejects.toThrow('no module');
+  await expectLastVideoUsed();
+  renderFrames({ ok: false, canceled: true });
+  await expect(render({ force: true })).rejects.toMatchObject({ canceled: true });
+  await expectLastVideoUsed();
+  expect(await videoOf()).toMatchObject({ width: 1920, height: 1080, fps, frames: 2, finishedAt });
+
+  // A video at another size than the film's is conformed, never stream-copied.
+  settings.width = 1280;
+  settings.height = 720;
+  expect(shotSegment(await cutOf()).direct).toBe(false);
+
+  renderFrames();
+  await render();
+  expect(await renderMeta()).not.toHaveProperty('lastFinished');
+  expect(await cutOf()).toMatchObject({ missing: [], stale: [] });
+});
+
+it('describes the new video when a re-render stops after replacing shot.mp4', async () => {
+  renderFrames();
+  await render();
+  const first = await renderMeta();
+
+  settings.width = 1280;
+  settings.height = 720;
+  renderFrames();
+  encodeBlenderShot.mockImplementationOnce(async ({ output }) => writeFile(output, 'a second, longer encoded shot'));
+  const entry = createBlenderJob(owner, { kind: 'render', shotId, quality });
+  encodeBlenderPoster.mockImplementationOnce(async () => { entry.abort.abort(); throw new Error('killed'); });
+  await expect(runBlenderShotRender(entry, { owner, shotId, quality })).rejects.toMatchObject({ canceled: true });
+
+  const replaced = await videoOf();
+  expect(replaced).toMatchObject({ width: 1280, height: 720 });
+  expect(replaced.finishedAt).not.toBe(first.finishedAt);
+
+  // The next attempt carries that over, not the video that is gone.
+  settings.width = 640;
+  settings.height = 360;
+  renderFrames({ ok: false });
+  await expect(render()).rejects.toThrow();
+  expect(await videoOf()).toEqual(replaced);
+});
+
+it.each([
+  ['never finished a render', async () => {}],
+  ['has a record from before lastFinished was kept', async () => {
+    await writeFile(join(frames(), '..', 'shot.mp4'), 'an older video');
+  }],
+])('leaves a shot that %s black in a cut and refused in an excerpt', async (_name, arrange) => {
+  await leaveInterruptedFrame();
+  await arrange();
+  renderFrames({ ok: false });
+  await expect(render()).rejects.toThrow();
+  const film = await readBlenderFilm(owner);
+  expect(planBlenderCut(film, quality)).toMatchObject({ missing: [shotId], stale: [] });
+  expect(() => planBlenderWindow(film, { startSec: shot.start, endSec: shot.end })).toThrow(/no video/);
+});
+
+// The job list is lost at a restart; the log is what is left to say why a render failed.
+const jobLog = async (options) => {
+  const entry = createBlenderJob(owner, { kind: 'render', shotId, quality });
+  const error = await runBlenderShotRender(entry, { owner, shotId, quality, ...options }).then(() => null, (failure) => failure);
+  return { error, lines: (await readFile(join(blenderRendersDir(owner), entry.job.logFile), 'utf8')).trim().split('\n') };
+};
+
+it.each([
+  ['a code shot throws', 'the shot has no hero', async () => {
+    await layeredCodeShot();
+    renderFilmCodeFrames.mockRejectedValue(new Error('the shot has no hero'));
+  }],
+  ['a code layer cannot be composited', 'the layer is damaged', async () => {
+    await layeredCodeShot();
+    shot.handles = { in: 1 / fps, out: 0 };
+    await saveManifest();
+    compositeFilmStill.mockRejectedValue(new Error('the layer is damaged'));
+  }],
+  ['frames are missing', 'The shot finished, but 2 of 2 frames are missing', async () => {
+    runBlenderDriver.mockResolvedValue({ ok: true, canceled: false, events: {} });
+  }],
+  ['the video cannot be encoded', 'the disk is full', async () => {
+    renderFrames();
+    encodeBlenderShot.mockRejectedValue(new Error('the disk is full'));
+  }],
+])('ends the log with the reason when %s', async (_name, reason, arrange) => {
+  await arrange();
+  const { error, lines } = await jobLog();
+  expect(error.message).toBe(reason);
+  expect(lines.at(-1)).toBe(`PortOS: ${reason}`);
+});
+
+it('logs the traceback and then the reason of a failed Blender run, and no error for a canceled one', async () => {
+  runBlenderDriver.mockResolvedValueOnce({ ok: false, canceled: false, error: 'NameError: hero', traceback: 'Traceback (most recent call last):\n  shot.py, line 3', events: {} });
+  expect((await jobLog()).lines.slice(1)).toEqual(['Traceback (most recent call last):', '  shot.py, line 3', 'PortOS: NameError: hero']);
+
+  runBlenderDriver.mockResolvedValueOnce({ ok: false, canceled: true, events: {} });
+  const canceled = await jobLog();
+  expect(canceled.error).toMatchObject({ canceled: true });
+  expect(canceled.lines).toEqual([expect.stringMatching(/^PortOS: final of shot shot-a/)]);
 });

@@ -32,6 +32,7 @@ import { getProject } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
 import { buildDocumentData, documentAspect, documentRenderClock, documentSongDuration, DOCUMENT_FRAME_SIZES, resolveSceneMedia } from './documentRender.js';
 import { acceptGeneratedDocument, readDocumentFiles, resolveDocumentFile, stageGeneratedDocument } from './compositionDocument.js';
+import { songTakeRef } from '../../../lib/musicVideo/musicVideoSongSource.js';
 
 const fail = (message, code = 'COMPOSITION_AUTHORING_INVALID', status = 422) => new ServerError(message, { code, status });
 const queueAuthoring = createKeyCachedQueue();
@@ -142,6 +143,7 @@ export function basisFor(project, includeEvents = true) {
     visualSpec: project.visualSpec || null,
     concept: project.concept || null,
     trackId: project.trackId || null,
+    ...songTakeRef(project),
     uploadedAudioFilename: project.uploadedAudioFilename || null,
     audioAnalysis: project.audioAnalysis || null,
     ...(typeof project.lyricOverlayEnabled === 'boolean' ? { lyricOverlayEnabled: project.lyricOverlayEnabled } : {}),

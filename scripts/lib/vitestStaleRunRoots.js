@@ -105,6 +105,12 @@ function readOwner(path) {
   }
 }
 
+/** True while a live process other than this one owns the run root, as for a nested run that inherited it. */
+export function isOwnedByAnotherRun(root, probe = isOwnerAlive) {
+  const owner = readOwner(root);
+  return Boolean(owner) && owner.pid !== process.pid && probe(owner) !== false;
+}
+
 /** Why a run root is reclaimable: 'dead-owner', 'aged' (owner unknown), 'missing', or null when it must be kept. */
 function orphanReason(root, probe, now) {
   try {

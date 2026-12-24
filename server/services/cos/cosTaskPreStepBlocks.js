@@ -1,6 +1,7 @@
 /** Resolve deterministic CoS preflight outcomes and render their task prompts. */
 
-import { prStaysOpen } from '../../lib/prDisposition.js';
+import { claimReviewTiming, prStaysOpen } from '../../lib/prDisposition.js';
+import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
 import { reviewerConfigMetadata } from '../../lib/cos/cosTaskMetadata.js';
 import { resolveClaimReviewerConfig } from '../../lib/reviewerConfig.js';
 import { getCodeReviewDefaults } from '../codeReview.js';
@@ -18,15 +19,14 @@ export {
 export { applyReleaseOptions, buildPlanConstraintBlock } from './cosForgeClaimTemplates.js';
 export { applyPerpetualDrainCap, resolveReconcileDrainGate } from './cosPerpetualDrainGates.js';
 export { resolveBranchReconcileBlock } from './cosBranchReconcilePreflight.js';
-export { resolveRepoSyncBlock, resolveIssueReconcileBlock, resolveReferenceWatchBlock, resolvePrWatcherBlock } from './cosPreflightResolvers.js';
+export { resolveRepoSyncBlock, resolveIssueReconcileBlock, resolveReferenceWatchBlock } from './cosPreflightResolvers.js';
 
 /**
  * Prompt resolution: resolve the `{reviewers}` / `{issueAuthorFilter}` /
  * `{swarm}` directives from task metadata + the user's Code Review Defaults,
  * then render every token in the prompt template. `blocks` carries the
  * dynamically-assembled Markdown chunks produced by the deterministic
- * pre-steps above (reference-watch, pr-watcher, branch-/issue-reconcile,
- * PLAN gating). String work plus ONE mutation: a template that drives its own
+ * pre-steps above (reference-watch, branch-/issue-reconcile, PLAN gating). String work plus ONE mutation: a template that drives its own
  * reviewers stamps the resolved bundle back onto `metadata` (see below), the
  * same way `applyPlanIdMetadata` writes `planId`.
  */
@@ -67,12 +67,17 @@ export async function buildImprovementTaskDescription({ promptTemplate, app, pro
   // {issueExcludeLabels} directive — merged + normalized by sanitizeTaskMetadata
   // the same way, so read it straight from `metadata`.
   const issueExcludeLabelsBlock = resolveIssueExcludeLabelsBlock(metadata.issueExcludeLabels);
+  // {defaultBranch} — read only for a template that names it.
+  const defaultBranch = /\{defaultBranch\}/.test(promptTemplate)
+    ? await import('../git/status.js').then(({ getDefaultBranch }) => getDefaultBranch(app.repoPath, { allowRemote: false })).catch(() => null)
+    : null;
   // Swarm directive — prepended (see buildClaimWorkTask note). swarmCount was
   // merged (global → per-app override) + value-constrained by
   // sanitizeTaskMetadata, so read it from `metadata`. Empty for non-issue
   // trackers and when swarm is off.
+  const reviewAfterMerge = hasClaimFlowContract({ metadata }) && claimReviewTiming(metadata.prCompletion) === 'after';
   const swarmBlock = resolveSwarmBlock(promptTaskType, metadata.swarmCount, {
-    leaveOpen: prStaysOpen({ metadata }), singlePr: metadata.swarmSinglePr === true,
+    leaveOpen: prStaysOpen({ metadata }), singlePr: metadata.swarmSinglePr === true, reviewAfterMerge,
   });
   // Persist what the prompt just named, so `resolveReviewerConfig(task.metadata, …)`
   // at spawn time reads back THIS list instead of re-deriving the install-wide
@@ -100,7 +105,7 @@ export async function buildImprovementTaskDescription({ promptTemplate, app, pro
     // and normalizeReviewerModel allows `$` in that free text (only `[`, `]`,
     // `,`, and line breaks/tabs are forbidden), so a string replacement would
     // read a pin containing `$&`/`$1`/`` $` `` as a backreference token. See
-    // the {referenceData}/{prData} comment below for why this form is needed.
+    // the {referenceData} comment below for why this form is needed.
     .replace(/\{reviewers\}/g, () => reviewersCsv || 'none')
     .replace(/\{issueAuthorFilter\}/g, () => issueAuthorFilterBlock)
     .replace(/\{issueCandidateList\}/g, () => resolveIssueCandidateListBlock(promptTaskType, metadata.issueAuthorFilter))
@@ -111,12 +116,10 @@ export async function buildImprovementTaskDescription({ promptTemplate, app, pro
     // legitimately contain `$` (env-var docs, prices, awk snippets) and
     // would get mangled. The function form passes the value verbatim.
     .replace(/\{referenceData\}/g, () => blocks.referenceData)
-    .replace(/\{prData\}/g, () => blocks.prData)
     .replace(/\{inFlightBranches\}/g, () => blocks.inFlightBranches)
     .replace(/\{zombieIssues\}/g, () => blocks.zombieIssues)
     .replace(/\{repoSyncReport\}/g, () => blocks.repoSyncReport || '')
-    .replace(/\{repoFullName\}/g, () => blocks.repoFullName)
-    .replace(/\{defaultBranch\}/g, () => blocks.defaultBranch)
+    .replace(/\{defaultBranch\}/g, () => defaultBranch || 'unknown')
     .replace(/\{planConstraint\}/g, () => blocks.planConstraint);
   const prefetchedIssue = blocks?.prefetchedIssue || '';
   const selectionMarker = '\n\n## Selection exit';
@@ -136,10 +139,11 @@ export async function buildImprovementTaskDescription({ promptTemplate, app, pro
     // and give it two owners to drift apart.
     + (rendersReviewers
         ? appendReviewerEffortBlock(promptReviewers, promptReviewerEfforts, promptReviewerModels, claimReviewers.reviewerCatalogs)
-          + appendReviewerMaxRoundsBlock(promptReviewers, promptReviewerMaxRounds, claimReviewers.usernames)
+          + (reviewAfterMerge ? '' : appendReviewerMaxRoundsBlock(promptReviewers, promptReviewerMaxRounds, claimReviewers.usernames))
           + buildLocalReviewerInstructions(promptReviewers, promptReviewerModels, promptReviewerEfforts, {
             claimCommentGate: promptTaskType === 'claim-issue' && !commentsClear,
             enforceIsolation: promptTaskType.startsWith('claim-issue'),
+            afterMerge: reviewAfterMerge,
           })
         : '');
 }

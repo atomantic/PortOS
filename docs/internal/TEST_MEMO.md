@@ -1,8 +1,13 @@
 # Test memo
 
 PortOS can reuse a complete passing Vitest file verdict with the same
-verified inputs. Failed, partial and name-filtered runs cannot record
-full-file passes. Set `PORTOS_TEST_MEMO=off` to turn off reads and writes.
+verified inputs. A failed file, a partial file and a name-filtered case set
+cannot record a full-file pass. A run with failed tests still records the
+files that passed. A run with an error outside its tests records nothing:
+an unhandled error, a crashed worker, an interrupted run, a leak found at
+teardown or a missing run report. The server and client jobs on `main` save
+those records after a red test step; the DB, browser and Windows jobs save
+only after a green one. Set `PORTOS_TEST_MEMO=off` to turn off reads and writes.
 Set `PORTOS_TEST_MEMO_VERBOSE=1` to show reused files, their origins and the
 full list of unexpected recording refusals.
 

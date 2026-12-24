@@ -1,7 +1,7 @@
 // The one gate every BROWSE surface applies to the nav manifest.
 //
 // `filterNavByFeatures(navEntries, isFeatureEnabled)` — drops nav-manifest entries whose optional
-// instance feature (`post`, `datadog`, `jira`, `gsd`) is off. The single gate for BROWSE surfaces
+// instance feature (`post`, `datadog`, `jira`, `eidoverse`) is off. The single gate for BROWSE surfaces
 // (sidebar, ⌘K); routes stay reachable by URL, bookmark, and voice. Pair with `useInstanceFeatures`.
 //
 // `GET /api/palette/manifest` ships each entry's optional `feature` tag rather
@@ -16,11 +16,15 @@
 // feature's page stays reachable when opened directly.
 
 /**
- * @param {Array<{feature?: string}>} navEntries manifest entries
+ * @param {Array<{feature?: string, domain?: string}>} navEntries manifest entries
  * @param {(featureId?: string) => boolean} isFeatureEnabled from `useInstanceFeatures`
+ * @param {(domainId?: string) => boolean} [isDomainEnabled] optional domain visibility gate from `useInstanceFeatures`
  */
-export const filterNavByFeatures = (navEntries, isFeatureEnabled) => (
-  (navEntries || []).filter((entry) => isFeatureEnabled(entry?.feature))
+export const filterNavByFeatures = (navEntries, isFeatureEnabled, isDomainEnabled) => (
+  (navEntries || []).filter((entry) => (
+    isFeatureEnabled(entry?.feature)
+    && (typeof isDomainEnabled === 'function' ? isDomainEnabled(entry?.domain) : true)
+  ))
 );
 
 export default filterNavByFeatures;

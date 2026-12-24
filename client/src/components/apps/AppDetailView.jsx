@@ -4,7 +4,7 @@ import { Link, useParams, useNavigate, useSearchParams, useLocation } from '../.
 import {
   ArrowLeft, ExternalLink, Gamepad2, Hammer, RefreshCw,
   Pencil, AlertTriangle, Sparkles, LayoutDashboard, Zap, Dog, FileText, GitBranch,
-  Compass, CircleDot, GitPullRequest, Ticket, Cpu, ShieldCheck, BookOpen, Boxes,
+  CircleDot, GitPullRequest, Ticket, Cpu, ShieldCheck, BookOpen, Boxes,
   ListChecks, Clapperboard, Loader2,
 } from '../icons';
 import DeployControls from './DeployControls';
@@ -41,7 +41,6 @@ const TasksTab = lazyWithReload(() => import('./tabs/TasksTab'));
 const AutomationTab = lazyWithReload(() => import('./tabs/AutomationTab'));
 const DocumentsTab = lazyWithReload(() => import('./tabs/DocumentsTab'));
 const GitTab = lazyWithReload(() => import('./tabs/GitTab'));
-const GsdTab = lazyWithReload(() => import('./tabs/GsdTab'));
 const IssuesTab = lazyWithReload(() => import('./tabs/IssuesTab'));
 const PullRequestsTab = lazyWithReload(() => import('./tabs/PullRequestsTab'));
 const JiraTab = lazyWithReload(() => import('./tabs/JiraTab'));
@@ -61,7 +60,6 @@ export const APP_DETAIL_TAB_ICONS = {
   datadog: Dog,
   documents: FileText,
   git: GitBranch,
-  gsd: Compass,
   issues: CircleDot,
   'pull-requests': GitPullRequest,
   jira: Ticket,
@@ -130,8 +128,7 @@ function AppDetail() {
   const notFound = !loading && !loadError && !app;
   useRecordTitle(app?.name);
 
-  // Deep-link into the Edit App drawer (e.g. the Layered Intelligence overview
-  // links here with `?edit=1&appTab=intelligence` to open the Intelligence tab).
+  // Deep-link into the Edit App drawer (`?edit=1&appTab=<tab>`).
   // The `edit` trigger is consumed immediately so closing the drawer doesn't
   // re-open it; `appTab` is preserved for the drawer's own useDrawerTab to read.
   useEffect(() => {
@@ -231,7 +228,7 @@ function AppDetail() {
     setViteFixing(null);
     if (!result) return;
     if (mode === 'ai') {
-      toast.success(`AI remediation task queued for ${app.name} — review it in the CoS plan`);
+      toast.success(`AI remediation task queued for ${app.name} — review it in Chief of Staff → Tasks`);
       return;
     }
     toast.success(`${app.name}: ${result.filename} now allows this host — restart the dev server`);
@@ -327,8 +324,6 @@ function AppDetail() {
         return <DocumentsTab appId={appId} repoPath={app.repoPath} />;
       case 'git':
         return <GitTab appId={appId} app={app} appName={app.name} repoPath={app.repoPath} onRefresh={refetch} />;
-      case 'gsd':
-        return <GsdTab appId={appId} repoPath={app.repoPath} />;
       case 'issues':
         return <IssuesTab appId={appId} appName={app.name} />;
       case 'pull-requests':
@@ -387,7 +382,7 @@ function AppDetail() {
                 onClick={() => setEditing(true)}
                 aria-label="Edit app"
                 title="Edit app"
-                className="shrink-0 min-h-8 min-w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-1 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 transition-colors rounded-lg border border-port-border flex items-center justify-center gap-1"
+                className="port-studio-btn port-btn-tint shrink-0 min-h-8 min-w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-1 rounded-lg flex items-center justify-center gap-1"
               >
                 <Pencil size={14} />
                 <span className="hidden sm:inline text-xs">Edit</span>
@@ -414,7 +409,7 @@ function AppDetail() {
                   <button
                     key="https"
                     onClick={() => openExternalUrl(https)}
-                    className="px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:rounded-lg pointer-coarse:border pointer-coarse:border-port-border bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30 transition-colors flex items-center gap-1"
+                    className="port-studio-btn port-btn-tint px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:rounded-lg pointer-coarse:border pointer-coarse:border-port-border flex items-center gap-1"
                   >
                     <ExternalLink size={14} />
                     <span className="text-xs">Launch (HTTPS)</span>
@@ -513,7 +508,7 @@ function AppDetail() {
                       type="button"
                       onClick={() => handleFixViteHosts('allow-all')}
                       disabled={Boolean(viteFixing)}
-                      className="px-2 py-1 pointer-coarse:min-h-11 bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30 transition-colors rounded flex items-center gap-1 disabled:opacity-50 text-xs"
+                      className="port-studio-btn port-btn-tint px-2 py-1 pointer-coarse:min-h-11 rounded flex items-center gap-1 disabled:opacity-50 text-xs"
                     >
                       {viteFixing === 'allow-all' ? 'Allowing…' : 'Allow all hosts (auto)'}
                     </button>

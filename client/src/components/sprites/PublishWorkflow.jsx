@@ -286,7 +286,7 @@ export default function PublishWorkflow({
                 onClick={() => setConfirmStage('publish')}
                 disabled={!canPublish}
                 title={bindingDirty ? 'Save the binding first' : undefined}
-                className="flex items-center gap-1 px-2 py-1 text-xs bg-port-accent/20 border border-port-accent rounded text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
+                className="port-studio-btn port-btn-tint flex items-center gap-1 px-2 py-1 text-xs rounded disabled:opacity-50"
               >
                 <Rocket size={12} /> Publish to app
               </button>

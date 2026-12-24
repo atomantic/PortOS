@@ -1,7 +1,7 @@
-import { Link } from '../../../../lib/router/index.js';
 import { useState, useEffect } from 'react';
 import useTaskPrompt from '../../../../hooks/useTaskPrompt';
 import useFieldDraft from '../../../../hooks/useFieldDraft';
+import { useSaveQueue } from '../../../../hooks/useSaveQueue';
 import { AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_TASK_TYPES, LOG_TRIAGE_CAPS, LOG_TRIAGE_TASK_TYPES, RELEASE_OPTIONS, RELEASE_OPTIONS_TASK_TYPES, ISSUE_AUTHOR_FILTER_TASK_TYPES, SWARM_TASK_TYPES } from '../../constants';
 import { ACTIVE_AUDIT_DOMAIN_IDS, QUALITY_HEALTHY_THRESHOLD } from '../../../../../../server/lib/auditDomains.js';
 import { AUDIT_DEFINITIONS } from '../../../../../../server/lib/auditCatalog.js';
@@ -20,63 +20,63 @@ import TaskCadenceFields from './TaskCadenceFields';
 import TaskEnabledToggle from './TaskEnabledToggle';
 import TaskPerpetualFields from './TaskPerpetualFields';
 import useTaskScheduleEdit from './useTaskScheduleEdit';
-import PrAndIssueFilterSection from './PrAndIssueFilterSection';
+import IssueFilterSection from './IssueFilterSection';
 import ReviewerPolicySection from './ReviewerPolicySection';
 import SwarmAndAgentOptionsSection from './SwarmAndAgentOptionsSection';
 import TaskOverrides from './TaskOverrides';
 import { pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE, managedAgentOptionsFor } from './scheduleConstants';
 
-export default function GlobalConfigControls({ taskType, config, onUpdate, onTrigger, category: _category, providers, providersLoaded = true, activeProviderId, apps, appsStatus, updating, setUpdating, allTaskTypes, improvementDisabled, dataInputCatalog, onDirtyChange }) {
+export default function GlobalConfigControls({ taskType, config: savedConfig, onUpdate, onTrigger, category: _category, providers, providersLoaded = true, activeProviderId, apps, appsStatus, setUpdating, allTaskTypes, improvementDisabled, dataInputCatalog, onDirtyChange }) {
+  // One queue for the whole form: the tap that leaves a text field also reaches the next control, and
+  // `taskMetadata`, which the server replaces whole, starts from the save before it. A refused or
+  // rejected `onUpdate` has already shown its error.
+  const { value: config, save, saving } = useSaveQueue(savedConfig, async (patch, current) => {
+    const saved = await onUpdate(taskType, patch).then((ok) => ok !== false, () => false);
+    return saved ? { ...current, ...patch } : null;
+  });
+  const runUpdate = (patch) => save(() => patch);
+  const editMetadata = (edit) => save((current) => ({ taskMetadata: edit(current.taskMetadata || {}) }));
+  const writeMetadataField = (field, value) => editMetadata((metadata) => ({ ...metadata, [field]: value }));
+
   const [editingPrompt, setEditingPrompt] = useState(false);
+  const [savingPrompt, setSavingPrompt] = useState(false);
   // The list payload omits prompt bodies; they load when the drawer opens.
   // `null` = not loaded yet (distinct from a loaded, empty prompt).
   const { detail: promptDetail, error: promptError, setPrompt: setLoadedPrompt } = useTaskPrompt(taskType, config.hasCustomPrompt);
   const loadedPrompt = promptDetail?.prompt || '';
   const [promptValue, setPromptValue] = useState('');
-  // Every save routes through here so `updating` covers the whole in-flight PATCH:
-  // RunTaskButton (client/src/AGENTS.md's "gate on in-flight saves, not just the
-  // form" rule) can't fire against the pre-edit value and Esc can't close the
-  // drawer mid-save. Resolves with onUpdate's result; rejections propagate.
-  const runUpdate = async (patch) => {
-    setUpdating(true);
-    try {
-      return await onUpdate(taskType, patch);
-    } finally {
-      setUpdating(false);
-    }
-  };
-  // taskMetadata is replaced wholesale server-side, so spread the existing keys.
-  const writeMetadataField = (field, value) => runUpdate({
-    taskMetadata: { ...(config.taskMetadata || {}), [field]: value }
-  });
   const labelsDraft = useFieldDraft((config.labels || []).join(', '), (next) =>
     runUpdate({ labels: next.split(',').map(label => label.trim()).filter(Boolean) }));
-  const descriptionDraft = useFieldDraft(
-    config.description || '',
-    async (next) => {
-      try {
-        await runUpdate({ description: next.trim() || null });
-      } catch {
-        // The field draft owns its error state; keep the editor usable.
-      }
-    },
-  );
+  const descriptionDraft = useFieldDraft(config.description || '', (next) => runUpdate({ description: next.trim() || null }));
   const qualityBatch = taskType === 'quality-audit-batch';
   const taskProviders = qualityBatch ? (providers || []).filter(enabledProcessProviderFilter) : providers;
-  const pins = useTaskModelPins({ taskType, config, providers: taskProviders, activeProviderId, onUpdate, onBusyChange: setUpdating });
+  const pins = useTaskModelPins({ taskType, config, providers: taskProviders, activeProviderId, onUpdate: (_type, patch) => runUpdate(patch) });
 
-    useEffect(() => {
+  // Run waits for every save (client/src/AGENTS.md: gate on in-flight saves), and the drawer does not close during one.
+  const busy = saving || pins.saving;
+  useEffect(() => {
+    if (!busy) return undefined;
+    setUpdating(true);
+    return () => setUpdating(false);
+  }, [busy, setUpdating]);
+
+  useEffect(() => {
     if (!editingPrompt) setPromptValue(loadedPrompt);
   }, [loadedPrompt, editingPrompt]);
 
   const activeApps = apps?.filter(app => !app.archived) || [];
 
-  const edit = useTaskScheduleEdit({ config, runUpdate });
+  // The cron editors hold a draft that a failed save keeps, so they follow the stored schedule: a waiting
+  // value that goes back after the failure would wipe the draft.
+  const scheduleConfig = { ...config, type: savedConfig.type, cronExpression: savedConfig.cronExpression, recheckCron: savedConfig.recheckCron };
+  const edit = useTaskScheduleEdit({ config: scheduleConfig, runUpdate });
 
   const handleSavePrompt = async () => {
     const prompt = promptValue.trim() === '' ? null : promptValue;
-    const ok = await runUpdate({ prompt }).catch(() => false);
-    if (ok !== false) {
+    setSavingPrompt(true);
+    const ok = await runUpdate({ prompt });
+    setSavingPrompt(false);
+    if (ok) {
       setLoadedPrompt(prompt);
       setEditingPrompt(false);
     }
@@ -94,16 +94,13 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
     return () => onDirtyChange?.(false);
   }, [dirty, onDirtyChange]);
   const runDisabledReason = improvementDisabled ? IMPROVEMENT_DISABLED_TITLE
-    : updating ? SAVING_TITLE
+    : busy ? SAVING_TITLE
     : edit.hasUnsavedSchedule || hasUnsavedPrompt ? 'Save or discard task changes before running.'
     : qualityBatch && (!config.providerId || !config.model) ? 'Choose a provider and model first.' : '';
 
   const activeFields = new Set(config.globalOverrideFields || []);
   const countOverrides = (...fields) => fields.filter((field) => activeFields.has(field)).length;
   const countMetadata = (...fields) => countOverrides(...fields.map((field) => `taskMetadata.${field}`));
-  const prFilters = taskType === 'pr-watcher'
-    ? ['selfManagedPrAuthors', 'selfManagedPrStaleMinutes']
-    : ['issueAuthorFilter', 'issueExcludeLabels', 'issueMinAgeMinutes'];
   const dispatchFields = [
     ...(SWARM_TASK_TYPES.has(taskType) ? ['swarmCount', 'swarmSinglePr'] : []),
     ...(BRANCHES_PER_AGENT_TASK_TYPES.has(taskType) ? ['branchesPerAgent'] : []),
@@ -115,24 +112,23 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
 
   return (
     <div className="space-y-4">
-      <TaskEnabledToggle edit={edit} updating={updating} />
+      <TaskEnabledToggle edit={edit} />
 
       {edit.rechecksOnDemand && <PerpetualStatusSummary config={config} status={status} />}
 
-      <TaskCadenceFields config={config} edit={edit} updating={updating} />
+      <TaskCadenceFields config={scheduleConfig} edit={edit} />
 
       {pipelineStages(config).length === 0 && (
         <>
-          <TaskModelQuickControls pins={pins} providers={taskProviders} loading={!providersLoaded} disabled={updating} />
-          {pins.toolFree && (
-            <p className="text-xs text-gray-500">Uses a text API with no tools. Default follows <Link to="/models/llms/abuse" className="text-port-accent underline">Abuse Guard source settings</Link>; a saved CLI provider must be cleared or replaced.</p>
-          )}
+          <TaskModelQuickControls pins={pins} providers={taskProviders} loading={!providersLoaded} />
         </>
       )}
 
       {qualityBatch && <QualityBatchSettings
-        settings={config.taskMetadata?.qualityAuditBatch} apps={activeApps} disabled={updating}
-        onChange={value => writeMetadataField('qualityAuditBatch', value)} />}
+        settings={config.taskMetadata?.qualityAuditBatch} apps={activeApps}
+        onChange={(field, value) => editMetadata((metadata) => ({
+          ...metadata, qualityAuditBatch: { ...QUALITY_BATCH_DEFAULTS, ...metadata.qualityAuditBatch, [field]: value },
+        }))} />}
       <div className="flex gap-2">
         {userInvokable ? (
           <RunTaskButton
@@ -142,7 +138,6 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
             onTrigger={onTrigger}
             installWide={config.installWide}
             programmatic={config.programmatic}
-            // `updating` covers an in-flight pin write here, same race the card gates on.
             disabledReason={runDisabledReason}
           />
         ) : (
@@ -154,26 +149,26 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
 
       <TaskOverrides label="Schedule & execution options"
         activeCount={countOverrides('perpetual', 'autoStart', 'recheckCron')}>
-        <TaskPerpetualFields config={config} edit={edit} updating={updating} />
+        <TaskPerpetualFields config={scheduleConfig} edit={edit} />
       </TaskOverrides>
 
-      {(taskType === 'pr-watcher' || ISSUE_AUTHOR_FILTER_TASK_TYPES.has(taskType)) && (
-        <PrAndIssueFilterSection taskType={taskType} config={config} updating={updating}
-          activeCount={countMetadata(...prFilters)} onMetadataChange={writeMetadataField} />
+      {ISSUE_AUTHOR_FILTER_TASK_TYPES.has(taskType) && (
+        <IssueFilterSection taskType={taskType} config={config}
+          activeCount={countMetadata('issueAuthorFilter', 'issueExcludeLabels', 'issueMinAgeMinutes')} onMetadataChange={writeMetadataField} />
       )}
 
-      <SwarmAndAgentOptionsSection taskType={taskType} config={config} updating={updating}
+      <SwarmAndAgentOptionsSection taskType={taskType} config={config}
         activeCount={countMetadata(...dispatchFields, ...agentFields, 'stallNudge', 'parallelClaimBatches', ...(config.fileIssuesCapable ? ['fileIssues'] : []))}
-        onMetadataChange={writeMetadataField} runUpdate={runUpdate} />
+        onMetadataChange={writeMetadataField} editMetadata={editMetadata} />
 
-      <ReviewerPolicySection taskType={taskType} config={config} updating={updating} runUpdate={runUpdate} />
+      <ReviewerPolicySection taskType={taskType} config={config} editMetadata={editMetadata} />
 
 
       <TaskOverrides label="Prompt & dependencies"
         activeCount={countOverrides('labels', 'description', 'dataInputs', 'suggestedAfter', 'runAfter') + Number(Boolean(config.promptCustomized))}>
         <FormField label="Custom labels" labelClassName="text-sm text-gray-400 block mb-2">
           <input id={`schedule-labels-${taskType}`} value={labelsDraft.value}
-            onChange={labelsDraft.onChange} onBlur={labelsDraft.onBlur} disabled={updating}
+            onChange={labelsDraft.onChange} onBlur={labelsDraft.onBlur}
             placeholder="maintenance, frontend" className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm" />
           <p className="text-xs text-gray-500 mt-1">Comma-separated; up to 20 labels, 40 characters each. Shipped labels remain available. Saves on blur.</p>
         </FormField>
@@ -186,7 +181,6 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
             value={descriptionDraft.value}
             onChange={descriptionDraft.onChange}
             onBlur={descriptionDraft.onBlur}
-            disabled={updating}
             placeholder={config.description || 'Explain what this scheduled task does'}
             className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
           />
@@ -203,14 +197,13 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
           editingPrompt={editingPrompt}
           setEditingPrompt={setEditingPrompt}
           handleSavePrompt={handleSavePrompt}
-          updating={updating}
+          updating={savingPrompt}
           activeApps={activeApps}
         />
 
         <TaskDataInputs
           catalog={dataInputCatalog}
           value={config.dataInputs || []}
-          disabled={updating}
           onChange={(dataInputs) => runUpdate({ dataInputs })}
         />
 
@@ -225,7 +218,6 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
               taskType={taskType}
               options={allTaskTypes}
               value={config.suggestedAfter || []}
-              disabled={updating}
               // Sent as-is: an emptied list saves `[]`, which the server reads
               // back as a deliberate clear rather than re-inheriting the
               // shipped order (see normalizeSuggestedAfter).
@@ -237,7 +229,6 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
               taskType={taskType}
               options={allTaskTypes}
               value={config.runAfter || []}
-              disabled={updating}
               onChange={(next) => runUpdate({ runAfter: next.length > 0 ? next : null })}
             />
           </>
@@ -254,13 +245,15 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
   );
 }
 
-function QualityBatchSettings({ settings, apps, disabled, onChange }) {
-  const values = { appId: PORTOS_APP_ID, selection: 'all', mode: 'file-issues', auditDepth: 'deep', prCompletion: 'inherit', ...settings };
+const QUALITY_BATCH_DEFAULTS = { appId: PORTOS_APP_ID, selection: 'all', mode: 'file-issues', auditDepth: 'deep', prCompletion: 'inherit' };
+
+function QualityBatchSettings({ settings, apps, onChange }) {
+  const values = { ...QUALITY_BATCH_DEFAULTS, ...settings };
   const select = (label, field, options) => (
     <label htmlFor={`quality-batch-${field}`} className="block text-sm">
       {label}
-      <select id={`quality-batch-${field}`} value={values[field]} disabled={disabled}
-        onChange={event => onChange({ ...values, [field]: event.target.value })}
+      <select id={`quality-batch-${field}`} value={values[field]}
+        onChange={event => onChange(field, event.target.value)}
         className="block w-full bg-port-bg border border-port-border rounded p-2">
         {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
       </select>

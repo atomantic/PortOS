@@ -63,7 +63,7 @@ import FilePickerButton from '../components/ui/FilePickerButton';
 import PageHeader from '../components/PageHeader';
 import AddToThreadButton from '../components/threads/AddToThreadButton';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
-import InlineConfirmRow from '../components/ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import AutoSizeTextarea from '../components/ui/AutoSizeTextarea';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import TabSheetView from '../components/songbook/TabSheetView';
@@ -661,20 +661,13 @@ export default function SongBookViewer() {
           save leaves the draft dirty, so the band comes back — and a save that
           succeeds settles the draft, which releases the parked exit (whether
           it was an in-page one or a router navigation) on its own. */}
-      {(pendingExit || routeGuard.blocked) && !saving && (
-        <InlineConfirmRow
-          className="shrink-0"
-          variant="separator"
-          tone="warning"
-          question="Discard your unsaved changes to this song?"
-          confirmText="Discard"
-          cancelText="Keep editing"
-          onConfirm={discardAndExit}
-          onCancel={keepEditing}
-          autoFocus
-          aria-label={`Discard unsaved changes to ${song.title}`}
-        />
-      )}
+      <UnsavedChangesConfirm
+        guard={{ blocked: pendingExit !== null || routeGuard.blocked, reset: keepEditing }}
+        when={!saving}
+        question="Discard your unsaved changes to this song?"
+        label={`Discard unsaved changes to ${song.title}`}
+        onDiscard={discardAndExit}
+      />
 
       {editing ? (
         /* ============================== EDIT MODE ============================== */

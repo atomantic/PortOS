@@ -1,3 +1,4 @@
+import { documentCategoryEnum } from '../../lib/digitalTwinSchemas.js';
 import { loadMeta } from './digital-twin-meta.js';
 import { getDocuments } from './digital-twin-documents.js';
 import { getEnrichmentProgress } from './digital-twin-enrichment.js';
@@ -19,12 +20,8 @@ export async function getDigitalTwinStatus() {
     healthScore,
     documentCount: documents.length,
     enabledDocuments: documents.filter(d => d.enabled).length,
-    documentsByCategory: {
-      core: documents.filter(d => d.category === 'core').length,
-      audio: documents.filter(d => d.category === 'audio').length,
-      behavioral: documents.filter(d => d.category === 'behavioral').length,
-      enrichment: documents.filter(d => d.category === 'enrichment').length
-    },
+    documentsByCategory: Object.fromEntries(documentCategoryEnum.options.map(category =>
+      [category, documents.filter(d => d.category === category).length])),
     lastTestRun: testHistory[0] || null,
     enrichmentProgress: {
       completedCategories: enrichmentProgress.completedCount,

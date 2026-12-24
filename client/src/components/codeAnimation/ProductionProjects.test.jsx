@@ -3,6 +3,11 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
+// Ratings stay unloaded (a pending read) unless a test sets them.
+vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  listMediaAnnotations: vi.fn(() => new Promise(() => {})),
+}));
 vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({ providers: [{ id: 'example-provider', name: 'Example agent', type: 'cli', command: 'claude', models: ['example-model'] }] }) }));
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 vi.mock('../../services/apiCodeAnimation', () => ({
@@ -232,6 +237,20 @@ describe('Production project rendered interactions', () => {
     await user.click(check());
     expect(await screen.findByText(/Ready for production rendering/)).toBeInTheDocument();
     expect(api.probeCodeAnimationExecution).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a ready Blender without asking for its path when PortOS leaves the path out', async () => {
+    api.getCodeAnimationExecution.mockResolvedValue(execution({
+      executionMode: 'trusted-local', tools: { blender: { problem: null, engine: 'CYCLES' } },
+      lanes: { browser: { mechanism: 'chromium-cdp-sandbox' }, blender: { ready: true, reason: null } },
+    }));
+    renderPage('/code-animation/production');
+    expect(await screen.findByText(/Changing Blender setup needs an operator session/)).toBeInTheDocument();
+    expect(screen.getByText(/Ready for production rendering/)).toBeInTheDocument();
+    expect(executionPanel()).not.toHaveTextContent(/Enter a Blender executable path|Looking for installed Blender/);
+    expect(screen.queryByLabelText('Blender executable (operator-owned)')).not.toBeInTheDocument();
+    expect(api.findCodeAnimationBlender).not.toHaveBeenCalled();
+    for (const name of ['Save tool', 'Run execution check']) expect(screen.getByRole('button', { name })).toBeDisabled();
   });
 
   it('says contained mode has no GPU, and warns when EEVEE is selected', async () => {

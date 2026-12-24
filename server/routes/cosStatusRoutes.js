@@ -8,15 +8,21 @@ import { getStatus, pause, resume, start, stop, updateConfig } from '../services
 import { getAllDomainUsageToday } from '../services/domainUsage.js';
 import { reinitialize as reinitializeEmbeddings } from '../services/memory/memoryEmbeddings.js';
 import { asyncHandler } from '../lib/errorHandler.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { cosPauseSchema, cosConfigSchema } from '../lib/cos/cosConfigValidation.js';
 
 const router = Router();
 
+// The Persistent Mind's instructions, notes and grants need an operator, as in GET /api/cos/mind/context (#26188).
+// Matched by prefix, so a new Mind setting starts private.
+const readableConfig = (req, config) => (requestHasHostControl(req) ? config
+  : Object.fromEntries(Object.entries(config).filter(([key]) => !key.startsWith('persistentMind'))));
+
 // GET /api/cos - Get CoS status
 router.get('/', asyncHandler(async (req, res) => {
   const status = await getStatus();
-  res.json(status);
+  res.json({ ...status, config: readableConfig(req, status.config) });
 }));
 
 // POST /api/cos/start - Start CoS daemon
@@ -46,8 +52,7 @@ router.post('/resume', asyncHandler(async (req, res) => {
 
 // GET /api/cos/config - Get configuration
 router.get('/config', asyncHandler(async (req, res) => {
-  const config = await getConfig();
-  res.json(config);
+  res.json(readableConfig(req, await getConfig()));
 }));
 
 // GET /api/cos/budget-usage - Today's per-domain autonomy usage (for the

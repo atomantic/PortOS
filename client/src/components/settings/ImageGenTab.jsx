@@ -23,6 +23,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import PageSkeleton from '../ui/PageSkeleton';
 import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import TechnicalDetails from '../imageGen/TechnicalDetails';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
 import { getSettings, patchSettingsSlice, registerTool, updateTool, getToolsList, getCredentialInventory } from '../../services/apiSystem.js';
@@ -431,6 +432,7 @@ export function ImageGenTab({ onDirtyStateChange }) {
       .catch(() => setStatus({ connected: false, reason: 'Check failed', forTab: mediaTab }))
       .finally(() => { if (seq === checkSeqRef.current) setCheckingTab(null); });
   }, [probeMode, mediaTab]);
+  const tabStatus = status?.forTab === mediaTab ? status : null;
   const statusReadiness = imageGenReadiness(status);
   const statusReady = statusReadiness === 'ready';
   const statusUnknown = statusReadiness === 'unknown';
@@ -492,7 +494,7 @@ export function ImageGenTab({ onDirtyStateChange }) {
       syncTool({
         id: SDAPI_TOOL_ID, registered: toolRegistered, data: sdToolData,
         shouldCreate: sdEnabled, onCreated: () => setToolRegistered(true),
-        errLabel: 'CoS tools registry',
+        errLabel: 'External Imagegen tool',
       }),
       syncTool({
         id: CODEX_TOOL_ID, registered: codexToolRegistered, data: codexToolData,
@@ -636,13 +638,14 @@ export function ImageGenTab({ onDirtyStateChange }) {
           {checking ? <BrailleSpinner /> : <Zap size={14} />}
           Test Connection
         </button>
-        {status?.forTab === mediaTab && (
+        {tabStatus && (
           <span role={statusReady ? 'status' : 'alert'} className={`text-sm ${statusReady ? 'text-port-success' : statusUnknown ? 'text-port-warning' : 'text-port-error'}`}>
             {statusReady
               ? `Ready — ${status.mode} — ${status.model || status.pythonPath}`
               : `${statusUnknown ? 'Could not verify' : 'Unavailable'} — ${status.reason || 'Not connected'}`}
           </span>
         )}
+        <TechnicalDetails text={tabStatus?.technicalDetail} className="text-port-text-muted" />
       </div>
 
       {/* CoS integration footer */}
@@ -650,7 +653,7 @@ export function ImageGenTab({ onDirtyStateChange }) {
         {toolRegistered && (
           <>
             <Wrench className="w-3 h-3" />
-            Registered as CoS tool — agents can use this backend for briefings, avatars, and visual content.
+            Registered as an agent tool — agents can use this backend for briefings, avatars, and visual content.
           </>
         )}
       </div>

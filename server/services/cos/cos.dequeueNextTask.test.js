@@ -110,7 +110,7 @@ vi.mock('./cosLocalEndpointSlots.js', async (importActual) => ({
   localEndpointCapacityError: vi.fn(async () => mocks.localCapacityError),
 }));
 
-vi.mock('../prWatcher.js', async original => ({ ...await original(), sweepPendingMergePrs: mocks.sweep }));
+vi.mock('../mergeQueue.js', async original => ({ ...await original(), sweepPendingMergePrs: mocks.sweep }));
 vi.mock('../investigationRetry.js', async original => ({ ...await original(), retryTasksResolvedByInvestigation: mocks.retryInvestigation }));
 vi.mock('../agent/agentReleasedCompletion.js', () => ({ finishFollowUpSource: mocks.finishFollowUpSource }));
 vi.mock('../investigationDependencyWait.js', () => ({
@@ -489,7 +489,7 @@ describe('forceSpawnTask — refusals emit no task:ready', () => {
 
     const result = await forceSpawnTask('task-run-now');
 
-    expect(result.error).toMatch(/daemon is stopped/);
+    expect(result.code).toBe('COS_NOT_RUNNING');
     expect(readyIds(emit)).toEqual([]);
   });
 
@@ -498,7 +498,7 @@ describe('forceSpawnTask — refusals emit no task:ready', () => {
 
     const result = await forceSpawnTask('task-run-now');
 
-    expect(result).toEqual({ error: 'Provider "api-only" has no file-writing harness' });
+    expect(result).toEqual({ error: 'Provider "api-only" has no file-writing harness', code: 'PROVIDER_UNRESOLVED' });
     expect(readyIds(emit)).toEqual([]);
   });
 
@@ -507,7 +507,7 @@ describe('forceSpawnTask — refusals emit no task:ready', () => {
 
     const result = await forceSpawnTask('task-run-now');
 
-    expect(result).toEqual({ error: 'Local endpoint localhost:1234 is at capacity (1/1)' });
+    expect(result).toEqual({ error: 'Local endpoint localhost:1234 is at capacity (1/1)', code: 'NO_CAPACITY' });
     expect(readyIds(emit)).toEqual([]);
   });
 });

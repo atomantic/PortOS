@@ -1,14 +1,19 @@
 /**
  * Music track routes.
  *
- *   GET    /api/tracks                 → Track[]   (live, creation order; `?view=summary` returns picker rows
- *                                                   { id, title, artist, durationSec, audioFilename, createdAt }; `?limit`/`?offset`
+ *   GET    /api/tracks                 → row[]     (live, creation order; picker rows
+ *                                                   { id, title, artist, durationSec, audioFilename, createdAt };
+ *                                                   `?view=full` returns Track[]; `?view=takes[&rating=up|down]`
+ *                                                   returns rated takes with style and lyrics, newest first;
+ *                                                   `?limit`/`?offset`
  *                                                   switch it to the bounded
  *                                                   `{ items, total, limit, offset }` envelope)
  *   POST   /api/tracks                 → Track
  *   GET    /api/tracks/library         → { tracks } (shared music library list)
- *   POST   /api/tracks/import/youtube  → { jobId }  (download + extract audio from a YouTube URL)
- *   POST   /api/tracks/import/suno     → { jobId }  (a Suno song's audio, title, lyrics and style)
+ *   POST   /api/tracks/import/youtube  → { jobId }  (download + extract audio from a YouTube URL; { trackId } adds a take)
+ *   POST   /api/tracks/import/suno     → { jobId }  (a Suno song's audio, title, lyrics and style; { trackId } adds a take)
+ *   POST   /api/tracks/:id/merge       → { track, renderIds } (move takes and references to { intoTrackId }, delete :id)
+ *   PATCH  /api/tracks/:id/renders/:renderId → { track } (a take's rating, note, title)
  *   GET    /api/tracks/import/:jobId/events → SSE progress for a YouTube or Suno import job
  *   POST   /api/tracks/import/:jobId/cancel → { ok }
  *   GET    /api/tracks/:id              → Track
@@ -73,6 +78,8 @@ import {
   superColliderTakeSchema,
   trackStemsQuerySchema,
   trackStemSeparationSchema,
+  trackMergeSchema,
+  trackRenderPatchSchema,
 } from '../lib/trackValidation.js';
 import { musicVideoManualAnalysisSchema, musicVideoSectionsEditSchema } from '../lib/musicVideo/routeValidation/project.js';
 import { STEM_MODES } from '../lib/music/demucsStemModes.js';
@@ -84,6 +91,7 @@ import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginat
 import { getTrackUsage } from '../services/tracks/usage.js';
 import { renderChimera } from '../services/tracks/chimera.js';
 import { listCodeSongs } from '../services/tracks/codeSongs.js';
+import { listRatedTakes } from '../services/tracks/ratedTakes.js';
 import { readFile, unlink } from 'fs/promises';
 import { join } from 'path';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -200,15 +208,16 @@ router.patch('/:id/analyze/sections', asyncHandler(async (req, res) => {
   res.json(await setSections(req.params.id, renderId, sections));
 }));
 
-// Backward-compatible by default: returns the full tracks array. When a client
+// Returns picker rows; `?view=full` returns the tracks. When a client
 // passes `limit`/`offset`, the response becomes the bounded
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {
-  const { view, q, ...page } = validateRequest(trackListQuerySchema, req.query);
-  const list = view === 'summary' ? await tracks.listTrackSummaries() : await tracks.listTracks();
+  const { view, q, rating, ...page } = validateRequest(trackListQuerySchema, req.query);
+  let list = view === 'summary' ? await tracks.listTrackSummaries() : await tracks.listTracks();
+  if (view === 'takes') list = listRatedTakes(list, { rating });
   const words = q?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
-  const matches = words.length ? list.filter(({ title, artist }) => {
-    const name = `${title} ${artist || ''}`.toLowerCase();
+  const matches = words.length ? list.filter(({ title, trackTitle, artist }) => {
+    const name = `${title} ${trackTitle || ''} ${artist || ''}`.toLowerCase();
     return words.every((word) => name.includes(word));
   }) : list;
   if (!isPaginationRequested(page)) return res.json(matches);
@@ -260,15 +269,15 @@ router.get('/code-songs', asyncHandler(async (req, res) => {
 // land it in the shared library, and create a Track pointing at it. Two-segment
 // paths ('import/...') can't collide with the single-segment GET/:id below.
 router.post('/import/youtube', asyncHandler(async (req, res) => {
-  const { url } = validateRequest(youtubeImportSchema, req.body ?? {});
-  res.status(202).json(await startYoutubeImport(url));
+  const { url, trackId } = validateRequest(youtubeImportSchema, req.body ?? {});
+  res.status(202).json(await startYoutubeImport(url, { trackId }));
 }));
 
 // Suno song import: the song's audio plus the title, lyrics and style its page
 // carries, as a Track. Its jobs share the events/cancel routes below.
 router.post('/import/suno', asyncHandler(async (req, res) => {
-  const { url } = validateRequest(sunoImportSchema, req.body ?? {});
-  res.status(202).json(await startSunoImport(url));
+  const { url, trackId } = validateRequest(sunoImportSchema, req.body ?? {});
+  res.status(202).json(await startSunoImport(url, { trackId }));
 }));
 
 router.get('/import/:jobId/events', (req, res) => {
@@ -300,6 +309,12 @@ router.patch('/:id', asyncHandler(async (req, res) => {
 router.delete('/:id', asyncHandler(async (req, res) => {
   const result = await deleteTrackWithAlbum(req.params.id);
   res.json(result);
+}));
+
+router.post('/:id/merge', asyncHandler(async (req, res) => {
+  const { intoTrackId } = validateRequest(trackMergeSchema, req.body ?? {});
+  const { mergeTracks } = await import('../services/trackMerge.js');
+  res.json(await mergeTracks(req.params.id, intoTrackId));
 }));
 
 // Upload an audio file into the shared library and attach it to this track.
@@ -445,10 +460,23 @@ function mutateRender(buildPatch) {
   });
 }
 
+// The owner's thumb, note and name for one take; absent fields keep their value.
+router.patch('/:id/renders/:renderId', (req, res, next) => {
+  const changes = validateRequest(trackRenderPatchSchema, req.body ?? {});
+  return mutateRender((current, renderId) => tracks.annotateRenderPatch(current, renderId, changes))(req, res, next);
+});
+
 // Re-point playback and generation badges without changing authoring text.
 router.post('/:id/renders/:renderId/select', mutateRender(tracks.selectRenderPatch));
 
 // Re-point playback if needed and leave the audio bytes in the shared library.
-router.delete('/:id/renders/:renderId', mutateRender(tracks.deleteRenderPatch));
+router.delete('/:id/renders/:renderId', asyncHandler(async (req, res, next) => {
+  const { listTakeUsers } = await import('../services/tracks/usage.js');
+  const users = await listTakeUsers(req.params.id, req.params.renderId);
+  if (users.length) {
+    throw new ServerError(`This take is the song of ${users.map(({ kind, name }) => `${kind} "${name}"`).join(', ')}.`, { status: 409, code: 'TRACK_TAKE_IN_USE' });
+  }
+  return mutateRender(tracks.deleteRenderPatch)(req, res, next);
+}));
 
 export default router;

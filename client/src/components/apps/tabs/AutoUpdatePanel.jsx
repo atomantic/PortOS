@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { AlertTriangle, Bot, Check, Clock, GitBranch, Loader, Tag } from '../../icons';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import { getAutoUpdateStatus, patchSettingsSlice } from '../../../services/apiSystem.js';
+import { useSaveQueue } from '../../../hooks/useSaveQueue';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { formatDateTime, timeAgo } from '../../../lib/formatters';
 
@@ -53,45 +54,22 @@ export default function AutoUpdatePanel() {
   // Clamp bounds come from the server (`storableAutoUpdateConfig`'s schema
   // enforces the same pair), so the form can't drift into values the PUT 400s on.
   const bounds = status?.bounds?.minIntervalHours || { min: 1, max: 720 };
-  const [draft, setDraft] = useState(config || null);
-  const [saving, setSaving] = useState(false);
-
-  // Re-seed when the SERVER's value changes — compared against the last config
-  // it sent, not against the draft. Comparing against the draft would read the
-  // user's half-typed interval as staleness and overwrite it on the next
-  // invalidation, which is the opposite of what this effect is for.
-  const lastServerConfig = useRef(null);
-  useEffect(() => {
-    if (!config) return;
-    const serialized = JSON.stringify(config);
-    if (serialized === lastServerConfig.current) return;
-    lastServerConfig.current = serialized;
-    setDraft(config);
-  }, [config]);
-
-  if (!draft) return error && <ListLoadError what="automatic updates" error={error} onRetry={refetch} />;
-
-  const save = async (patch) => {
-    // Clamp before sending, not just on blur: `onChange` writes whatever is in
-    // the number input to the draft, so an empty or out-of-range field the user
-    // never blurred rides along on the NEXT save (a channel click, a checkbox)
-    // and the strict schema 400s the whole thing.
-    const next = { ...draft, ...patch };
-    next.minIntervalHours = Math.min(bounds.max, Math.max(bounds.min, Number(next.minIntervalHours) || bounds.min));
-    setDraft(next);
-    setSaving(true);
+  // The hours as typed; null outside an edit, so an update from the server never replaces a half-typed value.
+  const [typedHours, setTypedHours] = useState(null);
+  const { value: draft, save, saving } = useSaveQueue(config, async (patch, current) => {
+    const next = { ...current, ...patch };
     const saved = await patchSettingsSlice('autoUpdate', next, { silent: true }).catch((err) => {
       toast.error(`Could not save automatic updates: ${err.message}`);
       return null;
     });
-    setSaving(false);
-    if (!saved) {
-      setDraft(config);
-      return;
-    }
-    updateData(previous => ({ ...previous, config: saved.autoUpdate || next }));
+    if (!saved) return null;
+    const stored = saved.autoUpdate || next;
+    updateData(previous => ({ ...previous, config: stored }));
     refetch();
-  };
+    return stored;
+  });
+
+  if (!draft) return error && <ListLoadError what="automatic updates" error={error} onRetry={refetch} />;
 
   const blockers = activity?.blockers || [];
   const skip = runtime?.lastSkip;
@@ -106,7 +84,7 @@ export default function AutoUpdatePanel() {
           </div>
           <div className="text-xs text-gray-400 mt-1">
             Runs the update for you — but only once the install is completely idle: no render running or queued,
-            no LLM or pipeline run, no CoS agent, no Persistent Mind turn, no app operation, no backup in progress.
+            no LLM or pipeline run, no agent, no Persistent Mind turn, no app operation, no backup in progress.
           </div>
         </div>
         <label className="flex items-center gap-2 text-xs text-gray-300 shrink-0" htmlFor="auto-update-enabled">
@@ -114,8 +92,7 @@ export default function AutoUpdatePanel() {
             id="auto-update-enabled"
             type="checkbox"
             checked={draft.enabled}
-            disabled={saving}
-            onChange={(e) => save({ enabled: e.target.checked })}
+            onChange={(e) => { const enabled = e.target.checked; save(() => ({ enabled })); }}
             className="h-4 w-4 accent-port-accent"
           />
           {draft.enabled ? 'On' : 'Off'}
@@ -141,8 +118,7 @@ export default function AutoUpdatePanel() {
                       name="auto-update-channel"
                       value={id}
                       checked={draft.channel === id}
-                      disabled={saving}
-                      onChange={() => save({ channel: id })}
+                      onChange={() => save(() => ({ channel: id }))}
                       className="accent-port-accent"
                     />
                     <Icon size={14} className="text-gray-400" /> {label}
@@ -162,12 +138,12 @@ export default function AutoUpdatePanel() {
               type="number"
               min={bounds.min}
               max={bounds.max}
-              value={draft.minIntervalHours}
-              disabled={saving}
-              onChange={(e) => setDraft({ ...draft, minIntervalHours: Number(e.target.value) })}
+              value={typedHours ?? draft.minIntervalHours}
+              onChange={(e) => setTypedHours(Number(e.target.value))}
               onBlur={(e) => {
                 const hours = Math.min(bounds.max, Math.max(bounds.min, Number(e.target.value) || bounds.min));
-                if (hours !== config.minIntervalHours) save({ minIntervalHours: hours });
+                setTypedHours(null);
+                if (hours !== draft.minIntervalHours) save(() => ({ minIntervalHours: hours }));
               }}
               className="w-24 px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white"
             />
@@ -179,12 +155,11 @@ export default function AutoUpdatePanel() {
               id="auto-update-agent"
               type="checkbox"
               checked={draft.resolveBlockersWithAgent}
-              disabled={saving}
-              onChange={(e) => save({ resolveBlockersWithAgent: e.target.checked })}
+              onChange={(e) => { const resolveBlockersWithAgent = e.target.checked; save(() => ({ resolveBlockersWithAgent })); }}
               className="mt-0.5 h-4 w-4 accent-port-accent"
             />
             <span>
-              <span className="text-gray-200">Queue a CoS agent when the checkout needs judgement.</span>
+              <span className="text-gray-200">Queue an agent when the checkout needs judgement.</span>
               <span className="block text-gray-500">
                 Switching to the default branch and restoring auto-generated lockfiles happens without one.
                 Uncommitted work, an unpushed commit, or an interrupted rebase does not — that queues an agent to resolve it.
@@ -199,7 +174,7 @@ export default function AutoUpdatePanel() {
                 <AlertTriangle size={13} className="mt-0.5 shrink-0" />
                 <span>
                   Checkout not ready — {repo.summary || `on ${repo.branch || 'an unknown branch'}, expected a clean ${repo.defaultBranch || 'default branch'}`}.
-                  {repo.needsAgent && draft.resolveBlockersWithAgent ? ' A CoS agent will be queued to resolve it.' : ''}
+                  {repo.needsAgent && draft.resolveBlockersWithAgent ? ' An agent will be queued to resolve it.' : ''}
                 </span>
               </div>
             ) : null}

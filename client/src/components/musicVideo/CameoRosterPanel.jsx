@@ -7,6 +7,7 @@ import MediaImage from '../MediaImage';
 import StageSection from './StageSection.jsx';
 import ResearchSeedForm from './ResearchSeedForm.jsx';
 import toast from '../ui/Toast';
+import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { formatCount } from '../../lib/formatters.js';
 import { MUSIC_VIDEO_CAMEO_MAX_REFERENCES, MUSIC_VIDEO_CAMEO_MAX_VARIANTS, musicVideoCameoCoverage } from '../../../../server/lib/musicVideo/musicVideoCameos.js';
 import { parseCameoLines } from '../../lib/musicVideoCameos.js';
@@ -60,12 +61,23 @@ function CameoEditor({ project, cameo, coverage, onApply, onClose, disabled }) {
   const [variantLabel, setVariantLabel] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const id = (name) => `mv-cameo-${cameo.cameoId}-${name}`;
+  const newestAnswer = useRef('');
+  const send = (call, failure) => call().then((answer) => {
+    // Each answer carries the whole roster, so an older one that lands late would undo the newer change.
+    if (answer.updatedAt < newestAnswer.current) return;
+    newestAnswer.current = answer.updatedAt;
+    onApply(answer);
+  }).catch((err) => toast.error(err?.message || failure));
   const run = (call, failure) => {
     setBusy(true);
-    return call().then(onApply).catch((err) => toast.error(err?.message || failure)).finally(() => setBusy(false));
+    return send(call, failure).finally(() => setBusy(false));
   };
-  const save = (patch) => run(() => updateMusicVideoCameo(project.id, cameo.cameoId, patch, { silent: true }), 'Failed to save the cameo');
-  const blurSave = (key, value) => { if ((cameo[key] || '') !== value.trim()) save({ [key]: value.trim() }); };
+  const update = (patch) => updateMusicVideoCameo(project.id, cameo.cameoId, patch, { silent: true });
+  const save = (patch) => run(() => update(patch), 'Failed to save the cameo');
+  // The tap that leaves a text field also presses the next control, so this save does not switch the editor
+  // off. The project's write queue keeps the order, and each save sends only its own field.
+  const saveText = (patch) => send(() => update(patch), 'Failed to save the cameo');
+  const blurSave = (key, value) => { if ((cameo[key] || '') !== value.trim()) saveText({ [key]: value.trim() }); };
   const research = cameo.research || {};
   const scenes = (project.scenes || []).slice().sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const shotName = (scene) => `Shot ${scenes.indexOf(scene) + 1}${scene.label ? ` · ${scene.label}` : ''}`;
@@ -133,7 +145,7 @@ function CameoEditor({ project, cameo, coverage, onApply, onClose, disabled }) {
         </div>
         <label htmlFor={id('notes')} className="text-[11px] text-port-text-muted">Research notes</label>
         <LimitedTextarea key={`notes-${research.notes}`} id={id('notes')} rows={2} defaultValue={research.notes || ''} limit={8000} className={FIELD}
-          onBlur={(e) => { if ((research.notes || '') !== e.target.value.trim()) save({ research: { notes: e.target.value.trim() } }); }} />
+          onBlur={(e) => { if ((research.notes || '') !== e.target.value.trim()) saveText({ research: { notes: e.target.value.trim() } }); }} />
         <label htmlFor={id('sources')} className="text-[11px] text-port-text-muted">Sources (one link per line)</label>
         <textarea key={`sources-${(research.sources || []).map((s) => s.url).join(' ')}`} id={id('sources')} rows={2} className={FIELD}
           defaultValue={(research.sources || []).map((s) => s.url).join('\n')}
@@ -143,7 +155,7 @@ function CameoEditor({ project, cameo, coverage, onApply, onClose, disabled }) {
             if (urls.join('\n') === before.join('\n')) return;
             const bad = urls.find((u) => !/^https?:\/\/\S+$/i.test(u));
             if (bad) { toast.error(`Not a web link: ${bad}`); return; }
-            save({ research: { sources: urls.slice(0, 12).map((url) => (research.sources || []).find((s) => s.url === url) || { url }) } });
+            saveText({ research: { sources: urls.slice(0, 12).map((url) => (research.sources || []).find((s) => s.url === url) || { url }) } });
           }} />
       </div>
 
@@ -242,12 +254,21 @@ function CameoEditor({ project, cameo, coverage, onApply, onClose, disabled }) {
       </div>
 
       <div className="flex justify-end">
-        <button type="button" className={`${BUTTON} text-port-error`}
-          onClick={() => (confirmDelete
-            ? run(() => deleteMusicVideoCameo(project.id, cameo.cameoId, { silent: true }), 'Failed to remove the cameo').then(onClose)
-            : setConfirmDelete(true))}>
-          <Trash2 size={12} aria-hidden="true" /> {confirmDelete ? 'Tap again to remove' : 'Remove cameo'}
-        </button>
+        {confirmDelete ? (
+          <ConfirmButtonPair
+            confirmText="Remove cameo"
+            busyText="Removing"
+            confirmIcon={Trash2}
+            busy={busy}
+            ariaLabel={`Confirm remove cameo ${cameo.name}`}
+            onConfirm={() => run(() => deleteMusicVideoCameo(project.id, cameo.cameoId, { silent: true }), 'Failed to remove the cameo').then(onClose)}
+            onCancel={() => setConfirmDelete(false)}
+          />
+        ) : (
+          <button type="button" className={`${BUTTON} text-port-error`} onClick={() => setConfirmDelete(true)}>
+            <Trash2 size={12} aria-hidden="true" /> Remove cameo
+          </button>
+        )}
       </div>
       <GalleryImagePicker open={Boolean(picker)} onClose={() => setPicker(null)} allowUpload onSelect={onPicked} />
     </fieldset>

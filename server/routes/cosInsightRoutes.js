@@ -7,7 +7,6 @@ import { cosActivityCalendarQuerySchema, cosCachedHealthQuerySchema } from '../l
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
 import { getAllTasks } from '../services/cos/cosTaskStore.js';
 import { getHealthStatus } from '../services/cos/cosHealthMonitor.js';
-import { getPendingAgentFeedbackCount } from '../services/cos/cosAgentFeedback.js';
 import { getRecentTasks, getTodayActivity } from '../services/cos/cosReports.js';
 import { getActivityCalendar } from '../services/cos/cosActivityCalendar.js';
 import * as goalProgress from '../services/goalProgress.js';
@@ -58,11 +57,10 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
   // the persisted health snapshot and never triggers PM2 sweeps or restarts
   // (active sweeps live exclusively on `POST /api/cos/health/check`).
   validateRequest(cosCachedHealthQuerySchema, req.query);
-  const [tasksData, healthCheck, notificationsModule, pendingFeedbackCount, agents] = await Promise.all([
+  const [tasksData, healthCheck, notificationsModule, agents] = await Promise.all([
     getAllTasks().catch(err => { console.error(`❌ Failed to load tasks: ${err.message}`); return { user: null, cos: null }; }),
     getHealthStatus().catch(err => { console.error(`❌ Failed to load health status: ${err.message}`); return null; }),
     import('../services/notifications.js').catch(err => { console.error(`❌ Failed to load notifications: ${err.message}`); return null; }),
-    getPendingAgentFeedbackCount().catch(err => { console.error(`❌ Failed to load pending agent feedback: ${err.message}`); return 0; }),
     // Settles the pending list against live agents — see lib/cos/cosSpawnWindow.js.
     getAgents().catch(err => { console.error(`❌ Failed to load agents: ${err.message}`); return []; })
   ]);
@@ -142,22 +140,7 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
     });
   }
 
-  // 4. Recent completed agents without feedback. The count comes directly from
-  // state-resident completed agents, which keeps this 30s-polled endpoint cheap
-  // and avoids treating older archived history as an urgent review interruption.
-  if (pendingFeedbackCount > 0) {
-    insights.push({
-      type: 'agent-feedback',
-      priority: 'medium',
-      icon: 'MessageSquare',
-      title: `${pendingFeedbackCount} completed run${pendingFeedbackCount > 1 ? 's' : ''} need feedback`,
-      description: 'Your ratings help CoS learn which work and providers are useful.',
-      action: { label: 'Review runs', route: '/cos/agents?feedback=needs-feedback' },
-      count: pendingFeedbackCount
-    });
-  }
-
-  // 4b. Leftover idle branches (#5596). The detector never enacts; the card is
+  // 4. Leftover idle branches (#5596). The detector never enacts; the card is
   // where the operator does. It therefore has to name WHICH apps are holding the
   // branches — a bare total plus a link to the schedule page left them to guess
   // which app to run branch-reconcile for, so `apps` carries the per-app

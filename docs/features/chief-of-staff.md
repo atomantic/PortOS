@@ -38,11 +38,21 @@ The hosting provider decides eligibility through its configured CI and review ru
 
 The configured delivery mode can leave a PR open, require review or merge when green. Native provider auto-merge remains pending until the forge confirms merge. GitHub issue comments and other public forge content are untrusted evidence, subject to the task's content gates. They cannot grant host or merge authority.
 
+### Review before or after a claim's merge
+
+**Chief of Staff → Schedule → Claim issue → After opening PR** sets what a claim does with its PR, for every app or for one app. The run settings of a single claim have the same choice.
+
+- **Review then merge** is the default. The configured reviewers read the change first, so the PR waits for them.
+- **Merge, then review** merges as soon as the required checks pass. The same run then gives the merged change once to every configured reviewer, checks what they found, and ships the fixes as one follow-up PR that merges on green CI. A change that migrates or deletes stored data, or handles credentials, is still reviewed first, because a later fix cannot undo it.
+- **Merge on green CI** runs no reviewers.
+
+Only a claim can review after its merge. Any other task's agent ends before its PR merges, so a stored **Merge, then review** counts there as **Review then merge**. If a claim run stops between its merge and the review, that change stays unreviewed. PortOS does not start the review again.
+
 ### Completion recovery and merged cleanup
 
 Retirement follows confirmed delivery and ownership checks. CoS reconciles the exact claim branch and checkout, preserving dirty, untracked, uniquely owned or uncertain content. A remote branch disappearing is not evidence of local worktree retirement. Keep live owners and open work intact. A cleanup-only failure preserves the PR evidence and identifies the retained target for supported recovery.
 
-Cleanup runs once when an agent completes. A step that could not finish, for example because the agent still used its checkout or its pull request was still open, is saved as pending and runs again when the agent's process exits, when its review follow-up completes and when CoS starts. While CoS auto-run is on, PortOS also asks every 30 minutes whether the pull request of a pending run has merged, and finishes the cleanup when it has. A repeated cleanup never opens a second pull request or queues a second follow-up. Runs older than the live run history are not tried again: run branch reconcile for a branch or checkout that is still left.
+Cleanup runs once when an agent completes. A step that could not finish, for example because the agent still used its checkout or its pull request was still open, is saved as pending and runs again when the agent's process exits, when its review follow-up completes and when Chief of Staff starts. While Chief of Staff auto-run is on, PortOS also asks every 30 minutes whether the pull request of a pending run has merged, and finishes the cleanup when it has. A repeated cleanup never opens a second pull request or queues a second follow-up. Runs older than the live run history are not tried again: run branch reconcile for a branch or checkout that is still left.
 
 ## Claim branch ownership
 
@@ -50,9 +60,13 @@ Claim selection checks current need, security-model compatibility, active owners
 
 ## Configuration and operation
 
-`server/services/cos/` owns task evaluation, ownership, completion and persistence. `server/routes/cos.js` exposes the operator surface. Current operation and incident endpoints are searchable in the [API Explorer](../API.md) under `/api/cos`. See [autonomous job reliability](autonomous-job-reliability.md) for incident handling and [Quota Burn](../QUOTA-BURN.md) for quota-fed dispatch.
+`server/services/cos/` owns task evaluation, ownership, completion and persistence. `server/routes/cos.js` exposes the operator surface. Current operation and incident endpoints are searchable in the [API Explorer](../API.md) under `/api/cos`. See [autonomous job reliability](autonomous-job-reliability.md) for incident handling and [maintenance runs](#maintenance-runs) for a sequence of audits, fixes and issue work.
 
 The Persistent Mind is separately opt-in. Its decision journal stores typed, source-grounded decisions, commitments, questions, risks, goals and preferences. Superseding or resolving an entry keeps the historical record while excluding outdated statements from active context. Extraction shares the rollup's configured provider boundary, answers in the closed operations schema, and does not block the rollup on failure; the journal keeps its own extraction watermark, so a failed range is retried on a later wake. On a bounded local window, extraction is chunked to fit the prompt budget and counts any event too large to fit instead of truncating it. History cleanup includes cited journal state. See [continuous play](persistent-mind-continuous-play.md).
+
+### Maintenance runs
+
+**Chief of Staff → Schedule → Run maintenance now** walks a sequence of audits against one app, with the provider, model and effort you pick. Each step starts when the one before it finishes. A run can file issues or fix what it finds, and its `claim-issue` steps repeat until the app has no claimable issue left. A run starts only when you start it. It skips the schedule's own on/off switches, but the master Improve switch still applies.
 
 ### Disk space and performance
 

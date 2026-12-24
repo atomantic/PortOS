@@ -32,7 +32,7 @@ const SOURCE_COPY = {
 
 const METHOD_LABEL = { cli: 'CLI', tui: 'TUI', api: 'API' };
 
-/** Every harness whose vendor bills a subscription quota the Quota Burn page tracks. */
+/** Every harness whose vendor bills a subscription quota the Usage page shows. */
 const QUOTA_TRACKED = new Set(['claude', 'codex', 'grok', 'antigravity']);
 
 function GuideList({ title, items, tone }) {
@@ -173,7 +173,7 @@ export default function HarnessCard({
               <button
                 type="button"
                 onClick={() => onAction(detail || runtime || harness, installUnified ? 'install-unified' : 'install')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 transition-colors"
+                className="port-studio-btn port-btn-tint gap-1 px-2.5 py-1 rounded"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" /> Install {installUnified ? 'Grok Unified' : effectiveLabel}
               </button>
@@ -235,7 +235,7 @@ export default function HarnessCard({
             )}
 
             {QUOTA_TRACKED.has(harness.id) && (
-              <Link to="/devtools/quota-burn" className="text-port-accent hover:underline inline-flex items-center gap-1">
+              <Link to="/devtools/usage" className="text-port-accent hover:underline inline-flex items-center gap-1">
                 <Gauge className="w-3 h-3" aria-hidden="true" /> Quota
               </Link>
             )}

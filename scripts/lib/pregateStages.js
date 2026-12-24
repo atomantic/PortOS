@@ -6,7 +6,7 @@ import { needsBrowserFidelity } from './browserFidelity.js';
 import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles } from './actionlint.js';
 import { probeShellcheck, selectShellFiles } from './shellcheck.js';
 import { resolveTestChrome } from './testChrome.js';
-import { RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './pregateFocusedPlan.js';
+import { RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './nearestTests.js';
 import { runStage } from './pregateProcessGroup.js';
 import { GUARD_AGGREGATE_RUNNERS } from '../vitestCiPool.js';
 
@@ -145,12 +145,13 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
     uncovered.push({ suite: 'macosNative', reason: 'requires a real macOS launchd domain', remedy: UNCOVERED_SUITES.macosNative });
   }
   for (const { source, count, hop = 1 } of plan.relatedOverflow ?? []) {
-    const reason = hop === 'text'
+    const byName = hop === 'text' || hop === 'name';
+    const reason = byName
       ? `${count} suite(s) reading ${source} as text beyond the ${RELATED_SUITE_CAP}-per-file cap`
       : hop === 2
       ? `${count} suite(s) two imports away from ${source} beyond the ${RELATED_SUITE_CAP}-per-source and ${SECOND_HOP_RUN_CAP}-per-run caps`
       : `${count} suite(s) referencing ${source} beyond the ${RELATED_SUITE_CAP}-suite cap`;
-    const remedy = hop === 'text'
+    const remedy = byName
       ? 'run the suites that spell it directly with `server/node_modules/.bin/vitest run --configLoader native <files>`; CI runs them'
       : `run \`${relatedCommand(source)}\` to run the dropped suites that import it (Vitest does not follow a suite that only mocks it); CI runs them all`;
     uncovered.push({ suite: 'related tests', reason, remedy });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isUnfamiliedBurn, noProviderReason, providerForFamily } from './providerPick.js';
+import { isUnfamilied, noProviderReason, providerForFamily } from './providerPick.js';
 
 const cliProviders = [
   { id: 'grok-cli', type: 'cli', enabled: true },
@@ -69,7 +69,6 @@ describe('providerForFamily', () => {
     ];
     expect(providerForFamily(providers, { familyId: 'claude' })?.id).toBe('claude-code-tui');
     expect(providerForFamily(providers, { familyId: 'codex' })).toBeNull();
-    expect(providerForFamily(providers, { familyId: 'grok', prefer: 'cli' })).toBeNull();
   });
 
   it('never selects an ollama-backed wrapper — a local model has no window to burn', () => {
@@ -133,31 +132,15 @@ describe('an explicit pin outside every subscription family', () => {
   it('does not relax anything for a familied caller', () => {
     expect(providerForFamily(providers, { familyId: 'claude', providerId: 'claude-ollama-tui' })).toBeNull();
     expect(providerForFamily(providers, { familyId: 'claude', providerId: 'claude-ollama-tui', unfamilied: true })).toBeNull();
-    expect(isUnfamiliedBurn({ id: 'claude' })).toBe(false);
-    expect(isUnfamiliedBurn({ id: 'claude', unfamilied: true })).toBe(false);
-    expect(isUnfamiliedBurn(undefined)).toBe(false);
-    expect(isUnfamiliedBurn({ id: null, unfamilied: true })).toBe(true);
-  });
-});
-
-describe('the cli preference for programmatic jobs', () => {
-  it('flips the default without forking the helper', () => {
-    // A programmatic job sends one headless prompt through the stage runner:
-    // no agent session to watch or steer, so the TUI buys nothing and its
-    // interactive startup is pure overhead.
-    const providers = [
-      { id: 'codex-tui', type: 'tui', enabled: true, command: 'codex' },
-      { id: 'codex', type: 'cli', enabled: true, command: 'codex' },
-    ];
-    expect(providerForFamily(providers, { familyId: 'codex', prefer: 'cli' })?.id).toBe('codex');
-    expect(providerForFamily(providers, { familyId: 'codex' })?.id).toBe('codex-tui');
-    // The other type stays a fallback — a TUI-only family must not stop burning.
-    expect(providerForFamily([providers[0]], { familyId: 'codex', prefer: 'cli' })?.id).toBe('codex-tui');
+    expect(isUnfamilied({ id: 'claude' })).toBe(false);
+    expect(isUnfamilied({ id: 'claude', unfamilied: true })).toBe(false);
+    expect(isUnfamilied(undefined)).toBe(false);
+    expect(isUnfamilied({ id: null, unfamilied: true })).toBe(true);
   });
 });
 
 describe('noProviderReason', () => {
-  it('is one string so countPending and run cannot word the same refusal differently', () => {
+  it('names the family it could not serve', () => {
     expect(noProviderReason({ id: 'claude' })).toContain('claude');
     expect(noProviderReason(undefined)).toContain('undefined');
   });

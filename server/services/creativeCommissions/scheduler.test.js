@@ -74,10 +74,13 @@ const tasteEvidenceMock = vi.fn(async () => ({
     topTracks: [{ name: 'Example Track', artist: 'Example Artist', count: 2 }],
   } } },
 }));
-vi.mock('../taste-questionnaire.js', () => ({ getTasteProfile: (...a) => tasteProfileMock(...a) }));
+const tasteMemoryMock = vi.fn(async () => ({ entries: [] }));
+vi.mock('../taste-questionnaire.js', () => ({
+  getTasteProfile: (...a) => tasteProfileMock(...a), readTasteMemory: (...a) => tasteMemoryMock(...a),
+}));
 vi.mock('../twinEnrichment.js', () => ({ getTasteEvidence: (...a) => tasteEvidenceMock(...a) }));
 const resolveMusicEngineSelectionMock = vi.fn(async () => ({
-  status: 'ready', selection: { engine: 'musicgen', modelId: 'musicgen-medium', repo: 'example/musicgen-medium' },
+  status: 'ready', selection: { engine: 'musicgen', modelId: 'musicgen-medium', durationSec: 45 },
 }));
 vi.mock('../musicEngineCatalog.js', () => ({
   resolveMusicEngineSelection: (...a) => resolveMusicEngineSelectionMock(...a),
@@ -109,6 +112,7 @@ const {
   runCommissionNow,
   HISTORY_UNAVAILABLE,
 } = await import('./scheduler.js');
+const { COMMISSION_SKIP_CODES, commissionSkipReason } = await import('../../lib/creative/commissionSkipReasons.js');
 
 const videoCommission = (over = {}) => ({
   id: 'commission-1',
@@ -130,6 +134,7 @@ beforeEach(() => {
   budgetMock.mockResolvedValue({ withinBudget: true });
   loadStateMock.mockResolvedValue({ config: {} });
   tasteProfileMock.mockResolvedValue({ sections: [{ id: 'music', summary: 'Example stated preference' }], lastSessionAt: '2026-08-15T00:00:00.000Z' });
+  tasteMemoryMock.mockResolvedValue({ entries: [] });
   tasteEvidenceMock.mockResolvedValue({
     derivedAt: '2026-08-16T00:00:00.000Z',
     windows: { month: { listen: {
@@ -138,7 +143,7 @@ beforeEach(() => {
     } } },
   });
   resolveMusicEngineSelectionMock.mockResolvedValue({
-    status: 'ready', selection: { engine: 'musicgen', modelId: 'musicgen-medium', repo: 'example/musicgen-medium' },
+    status: 'ready', selection: { engine: 'musicgen', modelId: 'musicgen-medium', durationSec: 45 },
   });
 });
 
@@ -424,7 +429,7 @@ describe('runScheduledCommission gates', () => {
     getCommissionMock.mockResolvedValue(videoCommission());
     await runScheduledCommission('commission-1');
     expect(createProjectMock).not.toHaveBeenCalled();
-    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: 'governance-unavailable' }));
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: commissionSkipReason('governance-unavailable') }));
   });
 
   it('fails closed (skips) when the budget read is unavailable', async () => {
@@ -432,7 +437,7 @@ describe('runScheduledCommission gates', () => {
     getCommissionMock.mockResolvedValue(videoCommission());
     await runScheduledCommission('commission-1');
     expect(createProjectMock).not.toHaveBeenCalled();
-    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: 'budget-unavailable' }));
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: commissionSkipReason('budget-unavailable') }));
   });
 
   it('skips generation (records skipped) when creative autonomy is off', async () => {
@@ -440,7 +445,7 @@ describe('runScheduledCommission gates', () => {
     getCommissionMock.mockResolvedValue(videoCommission());
     await runScheduledCommission('commission-1');
     expect(createProjectMock).not.toHaveBeenCalled();
-    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: 'autonomy-off' }));
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: commissionSkipReason('autonomy-off') }));
   });
 
   it('skips generation when over the daily budget', async () => {
@@ -448,7 +453,7 @@ describe('runScheduledCommission gates', () => {
     getCommissionMock.mockResolvedValue(videoCommission());
     await runScheduledCommission('commission-1');
     expect(createProjectMock).not.toHaveBeenCalled();
-    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: 'budget' }));
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: commissionSkipReason('budget') }));
   });
 
   it('does nothing when the commission is disabled (paused)', async () => {
@@ -478,10 +483,68 @@ describe('runScheduledCommission gates', () => {
     expect(createProjectMock.mock.calls[0][0].directive.goal).toContain('Create an original work');
     expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({
       status: 'started', tasteRecipe: expect.objectContaining({ source: 'digital-twin', anchors: expect.any(Array) }),
-      musicGeneration: {
-        engine: 'musicgen', modelId: 'musicgen-medium', repo: 'example/musicgen-medium', durationSec: 45,
-      },
+      musicGeneration: { engine: 'musicgen', modelId: 'musicgen-medium', durationSec: 45 },
     }));
+  });
+
+  describe('the likes and dislikes in a music recipe', () => {
+    const entry = (kind, domain, text, more) => ({
+      id: text, kind, domain, text, confidence: 3, source: 'owner', pinned: false, updatedAt: '2026-08-17T00:00:00.000Z', deletedAt: null, ...more,
+    });
+    const recipeWith = async (entries) => {
+      tasteMemoryMock.mockResolvedValue({ entries });
+      getCommissionMock.mockResolvedValue(videoCommission({
+        targetAbility: 'music', brief: { intent: 'ambient', musicTaste: { source: 'digital-twin' } }, generation: { lengthSeconds: 45 },
+      }));
+      await runScheduledCommission('commission-1');
+      const { tasteRecipe } = recordRunMock.mock.calls.at(-1)[1];
+      return { ...tasteRecipe, goal: createProjectMock.mock.calls.at(-1)[0].directive.goal };
+    };
+
+    it('carries what is about music or everything, and nothing else', async () => {
+      const { statedContext, sourceVersion, goal } = await recipeWith([
+        entry('dislike', 'music', 'vocals'),
+        entry('like', 'any', 'worn textures', { updatedAt: '2026-08-18T00:00:00.000Z' }),
+        entry('like', 'image', 'example picture'), entry('like', 'video', 'example shot'), entry('dislike', 'text', 'example phrase'),
+        entry('like', 'music', 'example deleted', { deletedAt: '2026-08-17T00:00:00.000Z' }),
+        entry('question', 'music', 'example question?', { askedAt: new Date().toISOString() }),
+      ]);
+      expect(statedContext).toBe('Likes:\n\n- Everything: worn textures\n\nAvoid:\n\n- Music: vocals');
+      expect(goal).toContain('- Music: vocals\n\nCreate an original work');
+      expect(sourceVersion).toContain('2026-08-18');
+    });
+
+    it('drops whole entries that do not fit', async () => {
+      const texts = Array.from({ length: 12 }, (_, index) => `${index} ${'slow piano '.repeat(8)}end`);
+      const { statedContext } = await recipeWith(texts.map((text) => entry('like', 'music', text)));
+      expect(statedContext.length).toBeLessThanOrEqual(500);
+      expect(statedContext.split('\n').filter((line) => line.startsWith('- ')).every((line) => line.endsWith('end'))).toBe(true);
+    });
+
+    it('stays on the questionnaire summary while no entry is about music', async () => {
+      expect((await recipeWith([entry('like', 'image', 'example picture')])).statedContext).toBe('Example stated preference');
+    });
+  });
+
+  it.each([[0, 25], [1, 35]])('steers a music recipe by the last %s reactions', async (feedbackWindow, explorationPercent) => {
+    getCommissionMock.mockResolvedValue(videoCommission({
+      targetAbility: 'music', brief: { intent: 'ambient', musicTaste: { source: 'digital-twin', explorationPercent: 25 } },
+      generation: { lengthSeconds: 45 }, feedbackWindow, feedback: [{ runId: 'run-a', rating: 'down' }, { runId: 'run-b', rating: 'down' }],
+    }));
+    await runScheduledCommission('commission-1');
+    expect(recordRunMock.mock.calls.at(-1)[1].tasteRecipe.explorationPercent).toBe(explorationPercent);
+  });
+
+  it.each([
+    ['music', { lengthSeconds: 180 }, 180],
+    ['music-video', { durationMode: 'auto' }, undefined],
+  ])('skips a %s commission without its own engine when none is ready, before a planner starts', async (targetAbility, generation, seconds) => {
+    resolveMusicEngineSelectionMock.mockResolvedValueOnce({ status: 'unavailable', reason: 'music-engine-unavailable' });
+    getCommissionMock.mockResolvedValue(videoCommission({ targetAbility, generation }));
+    expect(await runCommissionNow('commission-1')).toMatchObject({ status: 'skipped', reason: commissionSkipReason('music-engine-unavailable') });
+    expect(resolveMusicEngineSelectionMock).toHaveBeenCalledWith({ engineId: null, modelId: null, seconds });
+    expect(createProjectMock).not.toHaveBeenCalled();
+    expect(advanceMock).not.toHaveBeenCalled();
   });
 
   it.each(['music-engine-unavailable', 'music-model-unavailable'])('records a %s skip before project creation', async (reason) => {
@@ -493,7 +556,7 @@ describe('runScheduledCommission gates', () => {
     }));
     await runScheduledCommission('commission-1');
     expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({
-      status: 'skipped', reason,
+      status: 'skipped', reason: commissionSkipReason(reason),
     }));
     expect(createProjectMock).not.toHaveBeenCalled();
   });
@@ -506,7 +569,7 @@ describe('runScheduledCommission gates', () => {
       generation: { lengthSeconds: 45 },
     }));
     const outcome = await runCommissionNow('commission-1');
-    expect(outcome).toMatchObject({ status: 'failed', error: 'taste-run-persistence-unavailable' });
+    expect(outcome).toMatchObject({ status: 'failed', error: expect.stringContaining('could not be saved') });
     expect(createProjectMock).toHaveBeenCalledTimes(1);
     expect(advanceMock).not.toHaveBeenCalled();
   });
@@ -520,7 +583,7 @@ describe('runScheduledCommission gates', () => {
     }));
     await runScheduledCommission('commission-1');
     expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({
-      status: 'skipped', reason: 'taste-source-unavailable', trigger: 'schedule',
+      status: 'skipped', reason: commissionSkipReason('taste-source-unavailable'), trigger: 'schedule',
     }));
     expect(createProjectMock).not.toHaveBeenCalled();
   });
@@ -529,7 +592,7 @@ describe('runScheduledCommission gates', () => {
     getCommissionMock.mockResolvedValue(videoCommission({ targetAbility: 'hologram' }));
     await runScheduledCommission('commission-1');
     expect(createProjectMock).not.toHaveBeenCalled();
-    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: 'unknown-ability' }));
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: commissionSkipReason('unknown-ability') }));
   });
 
   it('tags scheduled runs with trigger "schedule"', async () => {
@@ -615,16 +678,16 @@ describe('runCommissionNow (manual "Run Now")', () => {
     creativeModeMock.mockReturnValue('off');
     getCommissionMock.mockResolvedValue(videoCommission());
     const outcome = await runCommissionNow('commission-1');
-    expect(outcome).toMatchObject({ status: 'skipped', reason: 'autonomy-off' });
+    expect(outcome).toMatchObject({ status: 'skipped', reason: commissionSkipReason('autonomy-off') });
     expect(createProjectMock).not.toHaveBeenCalled();
-    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: 'autonomy-off', trigger: 'manual' }));
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: commissionSkipReason('autonomy-off'), trigger: 'manual' }));
   });
 
   it('keeps the budget gate and reports the skip', async () => {
     budgetMock.mockResolvedValue({ withinBudget: false });
     getCommissionMock.mockResolvedValue(videoCommission());
     const outcome = await runCommissionNow('commission-1');
-    expect(outcome).toMatchObject({ status: 'skipped', reason: 'budget' });
+    expect(outcome).toMatchObject({ status: 'skipped', reason: commissionSkipReason('budget') });
   });
 
   it('returns a failed outcome (recorded on run history) when the fire throws', async () => {
@@ -648,6 +711,44 @@ describe('runCommissionNow (manual "Run Now")', () => {
   it('propagates NOT_FOUND for an unknown commission (route maps it to 404)', async () => {
     getCommissionMock.mockRejectedValue(Object.assign(new Error('gone'), { code: 'NOT_FOUND' }));
     await expect(runCommissionNow('missing')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
+
+describe('a skipped run says what to change', () => {
+  const music = () => videoCommission({
+    targetAbility: 'music', brief: { intent: 'ambient', musicTaste: { source: 'digital-twin' } }, generation: { lengthSeconds: 45 },
+  });
+  // How each code is reached. A new code needs a sentence and a row here.
+  const branches = {
+    'governance-unavailable': () => loadStateMock.mockRejectedValueOnce(new Error('unreadable')),
+    'autonomy-off': () => creativeModeMock.mockReturnValueOnce('off'),
+    'autonomy-dry-run': () => creativeModeMock.mockReturnValueOnce('dry-run'),
+    'budget-unavailable': () => budgetMock.mockRejectedValueOnce(new Error('unreadable')),
+    budget: () => budgetMock.mockResolvedValueOnce({ withinBudget: false }),
+    'unknown-ability': () => getCommissionMock.mockResolvedValue(videoCommission({ targetAbility: 'hologram' })),
+    'taste-source-unavailable': () => tasteEvidenceMock.mockResolvedValueOnce(null),
+    'music-engine-unavailable': () => resolveMusicEngineSelectionMock.mockRejectedValueOnce(new Error('unreadable')),
+    'music-model-unavailable': () => resolveMusicEngineSelectionMock.mockResolvedValueOnce({ status: 'unavailable', reason: 'music-model-unavailable' }),
+  };
+
+  it('covers every code', () => {
+    expect(Object.keys(branches).sort()).toEqual([...COMMISSION_SKIP_CODES].sort());
+  });
+
+  it.each(Object.keys(branches))('%s', async (code) => {
+    getCommissionMock.mockResolvedValue(music());
+    branches[code]();
+    const { status, reason } = await runCommissionNow('commission-1');
+    expect(status).toBe('skipped');
+    expect(reason).toMatch(/^[A-Z].* .*\.$/);
+    expect(reason).not.toMatch(/\{page\}|its management page/);
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason }));
+  });
+
+  it('never records a code nobody wrote a sentence for', async () => {
+    getCommissionMock.mockResolvedValue(music());
+    resolveMusicEngineSelectionMock.mockResolvedValueOnce({ status: 'unavailable', reason: 'music-quota' });
+    expect(await runCommissionNow('commission-1')).toMatchObject({ status: 'failed', error: expect.stringContaining('has no sentence') });
   });
 });
 
@@ -706,7 +807,7 @@ describe('run-history write failures are observable (#7529)', () => {
     creativeModeMock.mockReturnValue('off');
     recordRunMock.mockRejectedValueOnce(new Error('disk full'));
     const outcome = await runCommissionNow('commission-1');
-    expect(outcome).toMatchObject({ status: 'skipped', reason: 'autonomy-off', run: null });
+    expect(outcome).toMatchObject({ status: 'skipped', reason: commissionSkipReason('autonomy-off'), run: null });
     expect(outcome.historyWarning).toMatchObject({
       code: HISTORY_UNAVAILABLE, outcome: 'skipped', trigger: 'manual', projectId: null, detail: 'write-failed:Error',
     });
@@ -732,7 +833,7 @@ describe('run-history write failures are observable (#7529)', () => {
       generation: { lengthSeconds: 45 },
     }));
     const outcome = await runCommissionNow('commission-1');
-    expect(outcome).toMatchObject({ status: 'failed', error: 'taste-run-persistence-unavailable' });
+    expect(outcome).toMatchObject({ status: 'failed', error: expect.stringContaining('could not be saved') });
     expect(advanceMock).not.toHaveBeenCalled();
   });
 });

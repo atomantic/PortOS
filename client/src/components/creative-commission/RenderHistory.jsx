@@ -29,6 +29,7 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete.js';
 import { sketchReaction } from '../ideas/ideaRows';
 import { RunFeedback } from './RunFeedback.jsx';
+import RunReason from './RunReason.jsx';
 import SketchSetRun from './SketchSetRun.jsx';
 
 // Launch status (`run.status`) is written once when the commission fires and never
@@ -49,14 +50,16 @@ export const PROJECT_STATE = {
   failed: ['Failed', 'text-port-error'],
 };
 
-// How long a finished video commission's clip plays, and why it is that long. Null for other work.
+// How long the finished clip or track of a commission plays, and why it is that long. Null for other work.
 function lengthNote(project) {
-  const seconds = project?.plan?.steps?.findLast((step) => step.toolName === 'media_enqueueVideoJob' && step.status === 'done')?.result?.durationSeconds;
+  const isTrack = project?.directive?.constraints?.targetAbility === 'music';
+  const seconds = isTrack ? project.musicBed?.durationSec : project?.plan?.steps?.findLast((step) => step.toolName === 'media_enqueueVideoJob' && step.status === 'done')?.result?.durationSeconds;
   if (!seconds) return null;
   const played = Math.round(seconds);
   if (project.directive?.constraints?.generation?.durationMode === 'auto') return `${played} seconds, chosen by the Creative Director`;
   const set = project.targetDurationSeconds;
-  return played < set - 1 ? `${played} seconds. You set ${set}, but the renderer made a shorter clip.` : `${played} seconds`;
+  if (played >= set - 1) return `${played} seconds`;
+  return `${played} seconds. You set ${set}, but the ${isTrack ? 'music engine made a shorter track' : 'renderer made a shorter clip'}.`;
 }
 
 function renderState(run, project, projectsLoading) {
@@ -231,11 +234,15 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
             {state && <span className={state[1]}>{state[0]}</span>}
             {launchProblem && (
               <span className={launchProblem}>
-                {state ? ' · ' : ''}{r.status}{r.skippedCount > 1 ? ` ×${r.skippedCount}` : ''}{r.reason ? ` · ${r.reason}` : ''}{r.error ? ` · ${r.error}` : ''}
+                {state ? ' · ' : ''}{r.status}{r.skippedCount > 1 ? ` ×${r.skippedCount}` : ''}
               </span>
             )}
           </span>
         </div>
+
+        {launchProblem && (r.reason || r.error) && (
+          <p className="text-xs text-port-text break-words"><RunReason reason={r.reason || r.error} /></p>
+        )}
 
         {sketches}
 
@@ -250,9 +257,9 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
           </Link>
         )}
 
-        {r.tasteRecipe && (
-          <TasteRecipeSummary recipe={r.tasteRecipe} output={r.musicOutput || project?.musicBed} />
-        )}
+        {r.tasteRecipe
+          ? <TasteRecipeSummary recipe={r.tasteRecipe} output={r.musicOutput || project?.musicBed} />
+          : project?.musicBed && <MusicEngineNote output={project.musicBed} />}
 
         {removeControl}
 
@@ -285,11 +292,15 @@ function TasteRecipeSummary({ recipe, output }) {
       <p className="text-port-text-muted truncate" title={recipe.sourceVersion}>
         Source {recipe.sourceHash || 'unknown'}
       </p>
-      {output && (
-        <p className="text-port-text-muted">
-          Rendered with {output.engine || 'default engine'}{output.modelId ? ` · ${output.modelId}` : ''}
-        </p>
-      )}
+      {output && <MusicEngineNote output={output} />}
     </div>
+  );
+}
+
+function MusicEngineNote({ output }) {
+  return (
+    <p className="text-xs text-port-text-muted">
+      Music rendered with {output.engine || 'default engine'}{output.modelId ? ` · ${output.modelId}` : ''}
+    </p>
   );
 }

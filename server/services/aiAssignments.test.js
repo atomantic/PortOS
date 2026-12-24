@@ -14,9 +14,9 @@ const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
   updateSettingsWith: vi.fn(),
+  getProviderById: vi.fn(),
   getSelectableProviders: vi.fn(),
   getAllProviders: vi.fn(),
-  getProviderById: vi.fn(),
   loadMeta: vi.fn(),
   updateMeta: vi.fn(),
   listUniverses: vi.fn(),
@@ -44,9 +44,9 @@ vi.mock('./settings.js', () => ({
   updateSettingsWith: mocks.updateSettingsWith,
 }));
 vi.mock('./provider/providers.js', async () => ({
+  getProviderById: mocks.getProviderById,
   getSelectableProviders: mocks.getSelectableProviders,
   getAllProviders: mocks.getAllProviders,
-  getProviderById: mocks.getProviderById,
   // Pure predicate, deliberately NOT stubbed: the curated payload's
   // `ollamaBacked` flag has to be the same answer the toolkit's own refresh
   // dispatch gives, so re-implementing it here would test nothing.
@@ -231,46 +231,6 @@ describe('getAiAssignments', () => {
 });
 
 describe('updateAiAssignment routing', () => {
-  it('offers tool-free presets and Disabled beside embeddings', async () => {
-    mocks.getSelectableProviders.mockResolvedValue({
-      activeProvider: 'ollama',
-      providers: [
-        { id: 'ollama', name: 'Ollama', type: 'api' },
-        { id: 'claude', name: 'Claude', type: 'cli', command: 'claude' },
-        { id: 'codex', name: 'Codex', type: 'cli', command: 'codex' },
-      ],
-    });
-    const { assignments } = await getAiAssignments();
-    const embeddingIndex = assignments.findIndex(entry => entry.id === 'settings.embeddings');
-    expect(assignments[embeddingIndex + 1]).toMatchObject({
-      id: 'settings.memoryClassifier',
-      area: 'Memory & Catalog',
-      label: 'Memory extraction model',
-      providerPlaceholder: 'Not assigned (pattern fallback only)',
-      providerOptions: [
-        { id: 'none', name: 'Disabled' },
-        { id: 'ollama', name: 'Ollama' },
-        { id: 'claude', name: 'Claude' },
-      ],
-    });
-    expect(assignments[embeddingIndex + 1].notes).toMatch(/unassigned/i);
-  });
-
-  it.each(['ollama', 'none', null])('saves the extraction assignment for %s', async providerId => {
-    mocks.getProviderById.mockResolvedValue({ id: 'ollama', type: 'api', enabled: true });
-    await updateAiAssignment('settings.memoryClassifier', { providerId, model: 'qwen3:8b' });
-    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
-      memoryClassifier: { providerId, model: providerId === 'ollama' ? 'qwen3:8b' : null },
-    });
-  });
-
-  it('refuses to assign a CLI that needs host tools', async () => {
-    mocks.getProviderById.mockResolvedValue({ id: 'codex', type: 'cli', command: 'codex', enabled: true });
-    await expect(updateAiAssignment('settings.memoryClassifier', { providerId: 'codex' }))
-      .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
-    expect(mocks.updateSettings).not.toHaveBeenCalled();
-  });
-
   it('settings.voice.vision writes only visionModel under llm (deep-merge contract)', async () => {
     await updateAiAssignment('settings.voice.vision', { model: 'gpt-4o-mini' });
     expect(mocks.updateVoiceConfig).toHaveBeenCalledWith({ llm: { visionModel: 'gpt-4o-mini' } });

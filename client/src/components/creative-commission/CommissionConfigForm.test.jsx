@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import toast from '../ui/Toast';
@@ -8,7 +8,7 @@ import { dailySketchSetForm, patchFormState, toForm, toPayload, validateForm } f
 
 const api = vi.hoisted(() => ({
   listMusicEngines: vi.fn(), getProviders: vi.fn(), getSketchWriter: vi.fn(), getSettings: vi.fn(),
-  listImageModels: vi.fn(), listVideoModels: vi.fn(),
+  listImageModels: vi.fn(), listVideoModels: vi.fn(), getVideoGenModelContext: vi.fn(),
   listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(),
   getCatalogIngredientCards: vi.fn(), listCatalogIngredients: vi.fn(),
 }));
@@ -25,6 +25,7 @@ vi.mock('../../services/apiSystem.js', () => ({ getSettings: api.getSettings }))
 vi.mock('../../services/apiImageVideo.js', () => ({
   listImageModels: api.listImageModels,
   listVideoModels: api.listVideoModels,
+  getVideoGenModelContext: api.getVideoGenModelContext,
 }));
 vi.mock('../../services/apiUniverseBuilder.js', () => ({
   listUniverseNames: api.listUniverseNames,
@@ -37,22 +38,23 @@ vi.mock('../../services/apiLocalLlm', () => ({ getToolUseModels: vi.fn(async () 
 // The style-source picker links to universe / mood-board pages.
 const render = (ui) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
 
-function Harness({ assignment, musicTaste } = {}) {
+function Harness({ assignment, musicTaste, targetAbility = 'music', generation = { lengthSeconds: 20 }, onSave = () => {} } = {}) {
   const [form, setForm] = useState(toForm({
     assignment,
-    targetAbility: 'music',
-    brief: { intent: 'original ambient track', musicTaste: { source: 'digital-twin', ...musicTaste } },
-    generation: { lengthSeconds: 45 },
+    targetAbility,
+    brief: { intent: 'original ambient track', musicTaste: musicTaste === null ? null : { source: 'digital-twin', ...musicTaste } },
+    generation,
   }));
   return (
     <>
     <output data-testid="assignment">{JSON.stringify(form.assignment)}</output>
     <output data-testid="music-taste-source">{form.musicTaste.source}</output>
+    <output data-testid="music-taste">{JSON.stringify(toPayload(form).brief.musicTaste)}</output>
     <CommissionConfigForm
       form={form}
       patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))}
       saving={false}
-      onSave={() => {}}
+      onSave={onSave}
     />
     </>
   );
@@ -64,13 +66,14 @@ beforeEach(() => {
   api.getSettings.mockResolvedValue({});
   api.listImageModels.mockResolvedValue([]);
   api.listVideoModels.mockResolvedValue([]);
+  api.getVideoGenModelContext.mockResolvedValue({ models: [], usableBackends: ['local'] });
   api.listUniverseNames.mockResolvedValue([]);
   api.listUniverseStyles.mockResolvedValue([]);
   api.listMoodBoardNames.mockResolvedValue([]);
   api.listMusicEngines.mockResolvedValue({
     defaultEngine: 'musicgen',
     engines: [{
-      id: 'musicgen', name: 'MusicGen', ready: true, runtimeReady: true, modelReady: true,
+      id: 'musicgen', name: 'MusicGen', maxDurationSec: 30, ready: true, runtimeReady: true, modelReady: true,
       platformSupported: true, cudaRequired: false, defaultModelId: 'default-model',
       models: [{ id: 'default-model', name: 'Default model' }],
     }],
@@ -95,15 +98,15 @@ describe('CommissionConfigForm music taste controls', () => {
     expect(screen.queryByText('Install them from Music', { exact: false })).not.toBeInTheDocument();
   });
 
-  it('shows an actionable warning when the selected default runtime is unavailable', async () => {
+  it('shows an actionable warning when the picked runtime is unavailable', async () => {
     api.listMusicEngines.mockResolvedValueOnce({
       defaultEngine: 'musicgen',
       engines: [{
-        id: 'musicgen', name: 'MusicGen', ready: false, runtimeReady: false, modelReady: true,
+        id: 'musicgen', name: 'MusicGen', maxDurationSec: 30, ready: false, runtimeReady: false, modelReady: true,
         platformSupported: true, cudaRequired: false, defaultModelId: 'default-model', models: [],
       }],
     });
-    render(<Harness />);
+    render(<Harness musicTaste={{ musicEngineId: 'musicgen' }} />);
     expect(await screen.findByText(/install its runtime from music/i)).toBeInTheDocument();
   });
 
@@ -119,13 +122,13 @@ describe('CommissionConfigForm music taste controls', () => {
     api.listMusicEngines.mockResolvedValueOnce({
       defaultEngine: 'minimax',
       engines: [{
-        id: 'minimax', name: 'MiniMax', platformSupported: true, runtimeReady: true,
+        id: 'minimax', name: 'MiniMax', maxDurationSec: 300, platformSupported: true, runtimeReady: true,
         cudaRequired: true, cudaState: 'available', vramState, minVramGb: 20, maxVramGb: 12,
         fixedModelInstall: true, modelReady: true, modelReadyById: { default: true },
         models: [{ id: 'default', name: 'Default' }], defaultModelId: 'default',
       }],
     });
-    render(<Harness />);
+    render(<Harness musicTaste={{ musicEngineId: 'minimax' }} />);
     expect(await screen.findByText(warning)).toBeInTheDocument();
   });
 
@@ -133,7 +136,7 @@ describe('CommissionConfigForm music taste controls', () => {
     api.listMusicEngines.mockResolvedValueOnce({
       defaultEngine: 'minimax-mlx',
       engines: [{
-        id: 'minimax-mlx', name: 'MiniMax MLX', platformSupported: true, runtimeReady: true,
+        id: 'minimax-mlx', name: 'MiniMax MLX', maxDurationSec: 300, platformSupported: true, runtimeReady: true,
         fixedModelInstall: true, modelReady: true, modelReadyById: { '8bit': true, bf16: false },
         models: [{ id: '8bit', name: '8-bit' }, { id: 'bf16', name: 'BF16' }], defaultModelId: '8bit',
       }],
@@ -155,6 +158,76 @@ describe('CommissionConfigForm music taste controls', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /use my digital twin music taste/i }));
     expect(screen.queryByLabelText('Listening window')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Creative output')).toHaveValue('music');
+  });
+});
+
+describe('CommissionConfigForm music length', () => {
+  const engine = (id, name, maxDurationSec, more) => ({
+    id, name, maxDurationSec, platformSupported: true, runtimeReady: true, defaultModelId: `${id}-model`, models: [{ id: `${id}-model`, name: `${name} model` }], ...more,
+  });
+  const musicgen = engine('musicgen', 'MusicGen', 30);
+  const acestep = engine('acestep', 'ACE-Step', 240);
+  const hosted = engine('gemini-web', 'Gemini app', 300, { hosted: true, durationFixed: true });
+  const withEngines = (...engines) => api.listMusicEngines.mockResolvedValue({ defaultEngine: 'musicgen', engines });
+  const onSave = vi.fn();
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  beforeEach(() => vi.clearAllMocks());
+
+  it('says what the only installed engine makes, refuses a longer track and saves a shorter one', async () => {
+    withEngines(musicgen, hosted);
+    render(<Harness musicTaste={null} generation={{ lengthSeconds: 180 }} onSave={onSave} />);
+    expect(await screen.findByText('MusicGen makes at most 30 seconds.')).toBeInTheDocument();
+    const field = screen.getByLabelText('Length (sec)');
+    expect(field).toHaveValue(180);
+    expect(field).toBeInvalid();
+    save();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith('MusicGen makes at most 30 seconds. Enter a shorter length.');
+    fireEvent.change(field, { target: { value: '30' } });
+    save();
+    expect(onSave).toHaveBeenCalledOnce();
+  });
+
+  it('accepts what the longest installed engine makes and names the one a shorter track uses', async () => {
+    withEngines(musicgen, acestep);
+    render(<Harness musicTaste={null} generation={{ lengthSeconds: 180 }} onSave={onSave} />);
+    expect(await screen.findByText('ACE-Step makes at most 240 seconds.')).toBeInTheDocument();
+    save();
+    expect(onSave).toHaveBeenCalledOnce();
+    fireEvent.change(screen.getByLabelText('Length (sec)'), { target: { value: '20' } });
+    expect(screen.getByText('A track of this length uses MusicGen. ACE-Step makes at most 240 seconds.')).toBeInTheDocument();
+  });
+
+  it('holds a taste commission to the engine it picked, and an engine picks its own model', async () => {
+    withEngines(musicgen, acestep, hosted);
+    render(<Harness musicTaste={{ musicEngineId: 'musicgen' }} generation={{ lengthSeconds: 180 }} onSave={onSave} />);
+    expect(await screen.findByText('MusicGen makes at most 30 seconds.')).toBeInTheDocument();
+    save();
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Music engine'), { target: { value: 'gemini-web' } });
+    expect(screen.getByText('Gemini app chooses the length.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Music engine'), { target: { value: '' } });
+    expect(screen.getByLabelText('Music engine')).toHaveDisplayValue('Automatic');
+    expect(screen.getByText('ACE-Step makes at most 240 seconds.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Music model'), { target: { value: 'acestep-model' } });
+    expect(JSON.parse(screen.getByTestId('music-taste').textContent)).toMatchObject({ musicEngineId: 'acestep', musicModelId: 'acestep-model' });
+  });
+
+  it.each([
+    ['music', { lengthSeconds: 20 }],
+    ['music-video', { durationMode: 'auto' }],
+  ])('warns that a %s commission makes nothing while no local engine is ready', async (targetAbility, generation) => {
+    withEngines(engine('musicgen', 'MusicGen', 30, { runtimeReady: false }), hosted);
+    render(<Harness musicTaste={null} targetAbility={targetAbility} generation={generation} />);
+    expect(await screen.findByText(/No music engine is ready on this machine/)).toBeInTheDocument();
+  });
+
+  it('says when the music of a music video ends before the picture, and still saves', async () => {
+    withEngines(musicgen);
+    render(<Harness musicTaste={null} targetAbility="music-video" generation={{ durationMode: 'manual', targetDurationSeconds: 60 }} onSave={onSave} />);
+    expect(await screen.findByText('The music stops after 30 seconds. MusicGen makes no longer track.')).toBeInTheDocument();
+    save();
+    expect(onSave).toHaveBeenCalledOnce();
   });
 });
 
@@ -267,6 +340,38 @@ it('keeps a newly selected model when that selection clears unsupported effort',
   expect(JSON.parse(screen.getByTestId('assignment').textContent)).toEqual({ providerId: 'agent', model: 'plain', effort: '' });
 });
 
+describe('CommissionConfigForm backends that are not set up', () => {
+  const missing = /backend is not set up/;
+  const renderForm = (record) => render(<CommissionConfigForm form={toForm(record)} patchForm={() => {}} saving={false} onSave={() => {}} />);
+  const videoOn = (videoMode) => renderForm({ targetAbility: 'video', generation: { videoMode } });
+  const settle = () => waitFor(() => expect(api.getVideoGenModelContext).toHaveBeenCalled()).then(() => act(async () => {}));
+
+  // The image switches say nothing about video: these are usable while every one of them is off.
+  it.each(['reactor', 'vivix', 'gemini'])('says nothing about a usable %s video backend', async (videoMode) => {
+    api.getVideoGenModelContext.mockResolvedValue({ usableBackends: ['local', 'reactor', 'vivix', 'gemini'] });
+    videoOn(videoMode);
+    await settle();
+    expect(screen.queryByText(missing)).not.toBeInTheDocument();
+  });
+
+  it('warns about a video backend without a key, also when it makes images', async () => {
+    api.getSettings.mockResolvedValue({ imageGen: { fal: { enabled: true } } });
+    renderForm({ targetAbility: 'music-video', generation: { videoMode: 'fal', imageMode: 'fal' } });
+    expect(await screen.findByText(missing)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Media Gen Settings' })).toHaveAttribute('href', '/media/image?settings=1');
+  });
+
+  it.each([
+    ['is loading', () => new Promise(() => {})],
+    ['could not be read', () => Promise.reject(new Error('offline'))],
+  ])('says nothing while the video context %s', async (_what, answer) => {
+    api.getVideoGenModelContext.mockImplementation(answer);
+    videoOn('fal');
+    await settle();
+    expect(screen.queryByText(missing)).not.toBeInTheDocument();
+  });
+});
+
 describe('CommissionConfigForm sketch set', () => {
   const renderSet = (assignment) => render(<CommissionConfigForm form={toForm({ sketchSet: {}, assignment })} patchForm={() => {}} saving={false} onSave={() => {}} />);
 
@@ -316,6 +421,7 @@ describe('CommissionConfigForm sketch set', () => {
     fireEvent.change(screen.getByLabelText('Clips'), { target: { value: '2' } });
     expect(screen.getByLabelText('Clip backend')).toHaveValue('local');
     fireEvent.change(screen.getByLabelText('Clip backend'), { target: { value: 'runway' } });
+    expect(await screen.findByText(/This clip backend is not set up/)).toBeInTheDocument();
     expect(screen.getByText(/bills 2 clips/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox', { name: /unfinished/ }));

@@ -160,12 +160,39 @@ describe('fableLoomProduction', () => {
     // Convergence note for node-4
     expect(plan.convergenceIssues.length).toBe(1);
     expect(plan.convergenceIssues[0].nodeId).toBe('node-4');
-    expect(plan.convergenceIssues[0].selectedPredecessorId).toBeNull();
     expect(plan.plannedAssets.find((a) => a.id === 'asset-node-4-still').temporalSourceNodeId).toBeNull();
 
     const stillStage = plan.executionStages.find((stage) => stage.assetIds.includes('asset-node-1-still'));
     const videoStage = plan.executionStages.find((stage) => stage.assetIds.includes('asset-node-1-video-entry'));
     expect(videoStage.stageIndex).toBeGreaterThan(stillStage.stageIndex);
+  });
+
+  it('plans one clip per cut and ending, and a hold and an exit per choice only for a decision', () => {
+    const cut = (id, target, extra = {}) => ({
+      id, prose: id, playbackMode: 'cut', transitions: [{ id: `to-${target}`, targetNodeId: target, description: '' }], ...extra,
+    });
+    const plan = buildEpisodeProductionPlan({
+      episode: {
+        id: 'ep-mixed',
+        startNodeId: 'shot-1',
+        nodes: [
+          cut('shot-1', 'shot-2'),
+          // A batch before this rule rendered an exit here. It is neither planned nor counted.
+          cut('shot-2', 'choice', { playbackAssets: { exitByTransition: { 'to-choice': 'old-exit' } } }),
+          {
+            id: 'choice', prose: 'Choose.', playbackMode: 'decision', transitions: [
+              { id: 'left', targetNodeId: 'end', description: 'Go left.' }, { id: 'right', targetNodeId: 'end', description: 'Go right.' },
+            ],
+          },
+          { id: 'end', prose: 'The end.', isEnding: true, transitions: [{ id: 'stray', targetNodeId: 'shot-1' }] },
+        ],
+      },
+    });
+    expect(plan.plannedAssets.filter(({ type }) => type.startsWith('video_')).map(({ id }) => id).sort()).toEqual([
+      'asset-choice-video-entry', 'asset-choice-video-exit-left', 'asset-choice-video-exit-right', 'asset-choice-video-hold-0',
+      'asset-end-video-entry', 'asset-shot-1-video-entry', 'asset-shot-2-video-entry',
+    ]);
+    expect(plan.assetsByType.video).toBe(7);
   });
 
   describe('media asset status policy', () => {
@@ -219,7 +246,7 @@ describe('fableLoomProduction', () => {
       expect(result.isFullyReady).toBe(true);
     });
 
-    it('keeps an existing still, entry and hold reusable without prompts but not an exit', () => {
+    it('keeps every existing asset reusable without prompts', () => {
       const result = plan(sceneEpisode({
         node: { imagePrompt: '', videoPrompt: '' },
         transition: { description: '' },
@@ -228,6 +255,20 @@ describe('fableLoomProduction', () => {
         image: ['already_rendered', false, ['Scene has neither imagePrompt nor prose.']],
         entry: ['already_rendered', false, [NO_VIDEO_PROMPT]],
         hold: ['already_rendered', false, [NO_VIDEO_PROMPT]],
+        exit: ['already_rendered', false, [NO_EXIT_PROMPT]],
+      });
+    });
+
+    it('keeps a scene without its own text blocked when the story has style notes', () => {
+      const result = plan(sceneEpisode({
+        node: { imagePrompt: '', videoPrompt: '', image: null, cameraMovement: 'slow-dolly-in' },
+        assets: noExisting,
+        transition: { description: '' },
+      }), { loom: { id: 'loom-1', styleNotes: 'Muted watercolor.' } });
+      expect(sceneStatuses(result)).toEqual({
+        image: ['blocked', false, ['Scene has neither imagePrompt nor prose.']],
+        entry: ['blocked', false, [NO_VIDEO_PROMPT]],
+        hold: ['blocked', false, [NO_VIDEO_PROMPT]],
         exit: ['blocked', false, [NO_EXIT_PROMPT]],
       });
     });
@@ -302,10 +343,10 @@ describe('fableLoomProduction', () => {
       });
 
       const approved = plan(sceneEpisode({
-        node: { visualCanon: { mode: 'locked', storyboardImageApproved: true }, image: null },
+        node: { visualCanon: { mode: 'locked', storyboardImageApproved: true } },
         assets: noExisting,
       }), { universe });
-      expect(Object.values(sceneStatuses(approved)).map(([status]) => status)).toEqual(['ready', 'ready', 'ready', 'ready']);
+      expect(Object.values(sceneStatuses(approved)).map(([status]) => status)).toEqual(['already_rendered', 'ready', 'ready', 'ready']);
 
       const existing = plan(sceneEpisode({ node: lockedNode }), { universe });
       expect(Object.values(sceneStatuses(existing)).map(([status]) => status))
@@ -414,29 +455,91 @@ describe('fableLoomProduction', () => {
 
     it('records convergence issues without inheritance for invalid explicit and missing sources', () => {
       const plan = buildEpisodeProductionPlan({ episode: convergentEpisode });
-      expect(plan.convergenceIssues).toEqual([
-        {
-          nodeId: 'c',
-          nodeTitle: 'C',
-          predecessorCount: 1,
-          selectedPredecessorId: null,
-          policy: 'no-inheritance',
-          reason: 'invalid-explicit-source',
-          remediation: 'Set visualCanon.continuitySourceNodeId to an incoming predecessor of this scene.',
-        },
-        {
-          nodeId: 'd',
-          nodeTitle: 'D',
-          predecessorCount: 2,
-          selectedPredecessorId: null,
-          policy: 'no-inheritance',
-          remediation: 'Set visualCanon.continuitySourceNodeId on this scene to explicitly select temporal continuity source.',
-        },
+      expect(plan.convergenceIssues.map(({ nodeId, predecessorCount, reason }) => [nodeId, predecessorCount, reason])).toEqual([
+        ['c', 1, 'invalid-explicit-source'],
+        ['d', 2, 'ambiguous-convergence'],
       ]);
       const stills = Object.fromEntries(plan.plannedAssets.filter((asset) => asset.type === 'image').map((asset) => [asset.nodeId, asset]));
       expect(stills.b.temporalSourceNodeId).toBe('a');
       expect(stills.c.temporalSourceNodeId).toBeNull();
       expect(stills.d.temporalSourceNodeId).toBeNull();
+    });
+
+    describe('render order', () => {
+      const universe = { id: 'u-1', characters: [], places: [], objects: [] };
+      const scene = (id, targets, extra = {}) => ({
+        id, prose: `${id}.`, transitions: targets.map((targetNodeId, index) => ({ id: `${id}-${index}`, targetNodeId })), ...extra,
+      });
+      const planFor = (nodes, startNodeId = 'open') => buildEpisodeProductionPlan({ episode: { id: 'ep', startNodeId, nodes }, universe });
+      const sources = (plan) => Object.fromEntries(plan.plannedAssets
+        .filter(({ type }) => type === 'image').map(({ nodeId, temporalSourceNodeId }) => [nodeId, temporalSourceNodeId]));
+      // Every asset waits only for earlier stages, and the listed stages are the stamped ones in order.
+      const expectRenderable = (plan) => {
+        const stage = new Map(plan.executionStages.flatMap(({ assetIds, stageIndex }) => assetIds.map((id) => [id, stageIndex])));
+        expect(stage.size).toBe(plan.plannedAssets.length);
+        expect(plan.executionStages.map(({ stageIndex }) => stageIndex)).toEqual(plan.executionStages.map((_stage, index) => index));
+        for (const { id, dependencies } of plan.plannedAssets) {
+          for (const dependency of dependencies) expect(stage.get(dependency), `${id} after ${dependency}`).toBeLessThan(stage.get(id));
+        }
+      };
+
+      it('starts at the opening when a later scene leads back to it', () => {
+        const plan = planFor([scene('open', ['b']), scene('b', ['open', 'end']), scene('end', [], { isEnding: true })]);
+        expect(sources(plan)).toEqual({ open: null, b: 'open', end: 'b' });
+        expectRenderable(plan);
+      });
+
+      it('renders a chosen source first when it is listed later', () => {
+        const plan = planFor([
+          scene('open', ['meet', 'side']),
+          scene('meet', [], { isEnding: true, visualCanon: lockedCanon({ continuitySourceNodeId: 'side' }) }),
+          scene('side', ['meet']),
+        ]);
+        expect(sources(plan).meet).toBe('side');
+        expectRenderable(plan);
+      });
+
+      it.each([['draft', false], ['locked', true]])('drops a chosen source that follows from the scene (%s canon)', (mode, blocked) => {
+        const plan = planFor([
+          scene('open', ['ask', 'end']),
+          scene('ask', ['answer'], { visualCanon: { mode, continuitySourceNodeId: 'answer' } }),
+          scene('answer', ['ask', 'end']),
+          scene('end', [], { isEnding: true, visualCanon: { mode: 'draft', continuitySourceNodeId: 'answer' } }),
+        ]);
+        expect(sources(plan)).toEqual({ open: null, ask: null, answer: 'ask', end: 'answer' });
+        expect(plan.convergenceIssues).toEqual([expect.objectContaining({
+          nodeId: 'ask', reason: 'circular-source', remediation: expect.stringContaining('Choose an earlier scene'),
+        })]);
+        const still = plan.plannedAssets.find(({ id }) => id === 'asset-ask-still');
+        expect(still.status).toBe(blocked ? 'blocked' : 'ready');
+        expectRenderable(plan);
+      });
+
+      it('counts two choices that lead to one scene as one way in', () => {
+        const plan = planFor([scene('open', ['end', 'end']), scene('end', [], { isEnding: true, visualCanon: lockedCanon() })]);
+        expect(sources(plan).end).toBe('open');
+        expect(plan.convergenceIssues).toEqual([]);
+        expect(plan.plannedAssets.find(({ id }) => id === 'asset-end-still').status).toBe('ready');
+      });
+
+      it('orders any episode graph', () => {
+        let seed = 7;
+        const random = (limit) => { seed = (seed * 48271) % 2147483647; return Math.floor((seed / 2147483647) * limit); };
+        let circles = 0;
+        for (let round = 0; round < 300; round += 1) {
+          const ids = Array.from({ length: 2 + random(9) }, (_id, index) => `n${index}`);
+          const any = () => ids[random(ids.length)];
+          const nodes = ids.map((id) => scene(id, Array.from({ length: 1 + random(3) }, any)));
+          for (const node of nodes) {
+            const before = nodes.filter(({ transitions }) => transitions.some(({ targetNodeId }) => targetNodeId === node.id));
+            node.visualCanon = { mode: 'draft', continuitySourceNodeId: before[random(before.length)]?.id || any() };
+          }
+          const plan = planFor(nodes, any());
+          expectRenderable(plan);
+          circles += plan.convergenceIssues.filter(({ reason }) => reason === 'circular-source').length;
+        }
+        expect(circles).toBeGreaterThan(20);
+      });
     });
 
     it('requires an approved storyboard for each locked video role unless that asset already exists', () => {
@@ -462,6 +565,7 @@ describe('fableLoomProduction', () => {
       expect(reasons(existing, 'video_entry')).toEqual([[]]);
       expect(reasons(existing, 'video_hold')).toEqual([[]]);
       expect(reasons(existing, 'video_exit')).toEqual([[], [message]]);
+      withVideos.nodes[0].image = 'still.png';
       withVideos.nodes[0].visualCanon.storyboardImageApproved = true;
       expect(reasons(buildEpisodeProductionPlan({ episode: withVideos, universe }), 'video_exit')).toEqual([[], []]);
     });

@@ -6,7 +6,8 @@ import {
   fullScreenplay, importPicker, keepTakeButton, kodakTile, motionClip, motionTake, newVersionButton, open, openChapters, openFilm, openPanel,
   openProjectMenu, openPromptTools, openShotEditor, pickMotionTake, promptTools, rehearseButton, removeFromShot, removeNarrationButton,
   saveDraftButton, savedStatus, savedWork, saveScript, saveScriptButton, screenplay, shotEditor, shotList, shotTakes, shotTakesRegion, shotText,
-  staleBadges, stepShot, switchVersion, timeline, tryClip, visualPrompt,
+  staleBadges, stepShot, switchVersion, timeline, tryClip, visualPrompt, compareSide,
+  projectSummary, workspaceLayoutButton, exportBundleSummary, REQUEST_REVIEW, requestReviewButton,
 } from '../test/filmPageMocks.jsx';
 import { deleteWritersRoomWork, getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, importFilmBundle, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
 import { saveWritersRoomFinishing, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut, listFilmStills } from '../services/apiFilm.js';
@@ -101,7 +102,7 @@ describe('Film', () => {
     await waitFor(pickMotionTake);
     expect(motionClip()).toHaveAttribute('src', '/data/videos/test.mp4');
     expect(screen.getByText(hint)).toBeInTheDocument();
-    expect(saveScriptButton()).toBeDisabled();
+    expect(saveScriptButton()).not.toBeInTheDocument();
     fireEvent.click(defaultButton());
     expect(defaultButton()).not.toBeInTheDocument();
     expect(screen.queryByText(hint)).not.toBeInTheDocument();
@@ -162,9 +163,9 @@ describe('Film', () => {
       if (source === 'dialog') {
         const dialog = openShotEditor();
         fireEvent.click(dialog.getByRole('button', { name: 'Compare' }));
-        removeFromShot(within(dialog.getByRole('region', { name: 'Right take' })));
+        removeFromShot(compareSide(dialog, 'Right'));
         expect(dialog.getByRole('button', { name: 'Compare' })).toBeDisabled();
-        expect(dialog.queryByRole('region', { name: 'Right take' })).not.toBeInTheDocument();
+        expect(dialog.queryByRole('region', { name: /^Right/ })).not.toBeInTheDocument();
         closeShotEditor();
       } else {
         pickMotionTake();
@@ -186,7 +187,7 @@ describe('Film', () => {
       expect(shotText().value).not.toContain('test.mp4');
       undoKey(document.body);
       await waitFor(() => expect(shotTakesRegion()).toHaveTextContent('Motion'));
-      expect(saveScriptButton()).toBeDisabled();
+      expect(saveScriptButton()).not.toBeInTheDocument();
     });
 
     it('keeps "Keep this take" when the next keystroke lands in the open editor', async () => {
@@ -439,7 +440,7 @@ describe('Film', () => {
     expect(screen.getByText(/Fictional captain: kokoro:af_heart/)).toHaveTextContent('Voice models and recordings are not included');
     expect(screen.getByText(/Collection videos have new local playback entries/)).toBeInTheDocument();
     expect(screen.getByText(/voice assets are not included/i)).not.toBeVisible();
-    fireEvent.click(screen.getByText('Export bundle', { selector: 'summary' }));
+    fireEvent.click(exportBundleSummary());
     expect(screen.getByRole('link', { name: 'Download bundle (preview)' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Leave out filming locations' }));
     expect(screen.getByRole('link', { name: 'Download bundle (preview)' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream?locations=omit');
@@ -491,6 +492,9 @@ describe('Film', () => {
       target: 'film', draftId: 'wr-draft-1', contentHash: 'hash-now', soundtrackRevision: 's1', finishingRevision: 'f1',
     }, { silent: true }));
     expect(await screen.findByRole('link', { name: 'Open Journey · Full film' })).toBeInTheDocument();
+    // The new cut moves the older ones down, so one stale cut waits behind the button.
+    expect(staleBadges()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 cuts' }));
     expect(staleBadges()).toHaveLength(2);
   });
 
@@ -616,7 +620,8 @@ describe('Film', () => {
     expect(screen.getByRole('img', { name: 'Frame' })).toHaveAttribute('src', '/data/images/pier.png');
     pickMotionTake();
     expect(motionClip()).toHaveAttribute('src', '/data/videos/test.mp4');
-    fireEvent.click(screen.getByRole('button', { name: 'Cast' }));
+    fireEvent.click(workspaceLayoutButton());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cast' }));
     expect(await screen.findByText('A long white beard.')).toBeInTheDocument();
     const lanes = timeline();
     for (const lane of ['Scenes', 'Narration', 'Dialogue', 'Sound']) expect(lanes.getByText(lane)).toBeInTheDocument();
@@ -834,5 +839,88 @@ describe('Film threads', () => {
     const strip = await screen.findByTestId('thread-strip');
     expect(strip.dataset.kind).toBe('work');
     expect(strip.dataset.id).toBe('example');
+  });
+});
+
+// The review drawer reads providers and reviews of its own; this stand-in keeps the real portaled Drawer.
+vi.mock('../components/projectReview/ProjectReviewDrawer.jsx', async () => {
+  const { default: Drawer } = await import('../components/Drawer.jsx');
+  return {
+    default: ({ open, onClose }) => (
+      <Drawer open={open} onClose={onClose} title={REQUEST_REVIEW} closeLabel="Close review"><p>Review form</p></Drawer>
+    ),
+  };
+});
+
+describe('Film header (#25818)', () => {
+  const saved = { id: 'one', contentHash: 'a'.repeat(64) };
+  const work = { ...draft, activeDraftVersionId: 'one', drafts: [saved] };
+
+  it('keeps the secondary actions in Project and returns focus there on Escape', async () => {
+    getWritersRoomWork.mockResolvedValue(work);
+    open('/film/example');
+    const summary = await waitFor(() => projectSummary());
+    fireEvent.click(summary);
+    const menu = summary.closest('details');
+    const group = (name) => within(within(menu).getByRole('region', { name }));
+    expect(group('Version').getByRole('button', { name: 'New version' })).toBeEnabled();
+    expect(group('Version').getByText('Chapters', { selector: 'summary' })).toBeInTheDocument();
+    expect(group('Share').getByRole('button', { name: 'Export .fountain' })).toBeInTheDocument();
+    expect(exportBundleSummary(group('Share'))).toBeInTheDocument();
+    expect(group('Open').getByRole('link', { name: 'Open in Writers Room' })).toHaveAttribute('href', '/writers-room/works/example');
+    // A drawer opened from the menu outlives the menu closing behind it.
+    fireEvent.click(requestReviewButton(group('Share')));
+    const drawer = await screen.findByRole('dialog', { name: REQUEST_REVIEW });
+    menu.open = false;
+    expect(drawer).toBeInTheDocument();
+    menu.open = true;
+    // Escape in the portaled drawer closes that layer only, not the menu under it.
+    fireEvent.keyDown(within(drawer).getByRole('button', { name: 'Close review' }), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: REQUEST_REVIEW })).not.toBeInTheDocument());
+    expect(menu).toHaveAttribute('open');
+    fireEvent.keyDown(group('Version').getByRole('button', { name: 'New version' }), { key: 'Escape' });
+    expect(menu).not.toHaveAttribute('open');
+    expect(summary).toHaveFocus();
+  });
+
+  it('shows Save only while there are unsaved changes and keeps focus in the header after saving', async () => {
+    getWritersRoomWork.mockResolvedValue(work);
+    open('/film/example/script');
+    fireEvent.click(await screen.findByText('Edit full text'));
+    expect(screen.queryByRole('button', { name: 'Save script' })).not.toBeInTheDocument();
+    const body = draft.activeDraftBody.replace('My return.', 'I came back.');
+    fireEvent.change(screen.getByLabelText('Full screenplay'), { target: { value: body } });
+    const save = Promise.withResolvers();
+    saveWritersRoomDraft.mockReturnValueOnce(save.promise);
+    const button = screen.getByRole('button', { name: 'Save script' });
+    button.focus();
+    fireEvent.click(button);
+    expect(screen.getByRole('button', { name: 'Saving…' })).toHaveFocus();
+    await act(async () => { save.resolve({ ...work, activeDraftBody: body }); });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Save script|Saving/ })).not.toBeInTheDocument());
+    expect(projectSummary()).toHaveFocus();
+  });
+
+  it.each([
+    ['/film/example', /Stage/],
+    ['/film/example/shot/cabin', /Stage/],
+    ['/film/example/script', /Script/],
+    ['/film/example/shot/pier?panel=development', /Development/],
+  ])('on a phone opens %s on the %s panel', async (path, name) => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
+    try {
+      getWritersRoomWork.mockResolvedValue(work);
+      open(path);
+      await waitFor(() => expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true'));
+      if (path === '/film/example') {
+        // Asking for the script moves the phone to it, and Rehearse moves back to the picture.
+        fireEvent.click(screen.getByRole('button', { name: 'Read & edit script' }));
+        await waitFor(() => expect(screen.getByRole('tab', { name: /Script/ })).toHaveAttribute('aria-selected', 'true'));
+        fireEvent.click(screen.getByRole('button', { name: 'Rehearse' }));
+        await waitFor(() => expect(screen.getByRole('tab', { name: /Stage/ })).toHaveAttribute('aria-selected', 'true'));
+      }
+    } finally {
+      width.mockRestore();
+    }
   });
 });

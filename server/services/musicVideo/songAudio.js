@@ -7,11 +7,11 @@
 import { songAudioChange, keepSongTimingPatch } from '../../lib/musicVideo/musicVideoSongAudio.js';
 import { getTrack } from '../tracks/index.js';
 import { mutateProjectRecord } from './projects/projects.js';
+import { songSourceFilename } from '../../lib/musicVideo/musicVideoSongSource.js';
 
 /** Basename of the project's current master audio, or null when it has none (or its track is gone). */
 export async function currentMasterFilename(project) {
-  if (project?.trackId) return (await getTrack(project.trackId))?.audioFilename || null;
-  return project?.uploadedAudioFilename || null;
+  return songSourceFilename(project, project?.trackId ? await getTrack(project.trackId) : null);
 }
 
 /** The change in `project`'s song audio since its timing was derived, or null. */

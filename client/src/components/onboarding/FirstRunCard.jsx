@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from '../../lib/route
 import {
   ArrowRight, Brain, Clapperboard, ListChecks, Monitor, Sparkles, X,
 } from '../icons';
-import { PasswordRiskBlocksWelcome } from '../PasswordRiskWarning.jsx';
+import { HostSecurityStatus } from '../PasswordRiskWarning.jsx';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { getCapabilities } from '../../services/apiAppShell.js';
 import { readShellBootstrap } from '../../services/shellBootstrap.js';
@@ -18,13 +18,14 @@ import {
   FIRST_RUN_MISSIONS,
   FIRST_RUN_QUERY_PARAM,
   FIRST_RUN_SESSION_KEY,
-  featuresToEnable,
+  getActiveMissionId,
+  missionDomainMap,
   parseFirstRunQueryParam,
   setFirstRunCardVisible,
   shouldShowFirstRunCard,
 } from '../../lib/firstRunMissions.js';
 import { safeReadSession, safeWriteSession } from '../../lib/safeStorage.js';
-import { getSettings, updateInstanceFeature, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, updateNavDomains, updateSettings } from '../../services/apiSystem.js';
 
 const MISSION_ICONS = { Brain, Clapperboard, ListChecks, Monitor };
 const CAPABILITY_EVENTS = ['capabilities:changed'];
@@ -51,8 +52,46 @@ function EssentialSetupRow({ dotClass, label, statusText, statusClass, actionLab
   );
 }
 
+const HOST_SECURITY_DISPLAY = {
+  protected: {
+    dotClass: 'bg-port-success',
+    statusText: 'Protected',
+    statusClass: 'text-port-success',
+    actionLabel: 'Review',
+    accent: false,
+  },
+  risk_accepted: {
+    dotClass: 'bg-port-warning',
+    statusText: 'Risk accepted',
+    statusClass: 'text-port-warning',
+    actionLabel: 'Set password',
+    accent: true,
+  },
+  unprotected: {
+    dotClass: 'bg-port-warning',
+    statusText: 'Action needed',
+    statusClass: 'text-port-warning',
+    actionLabel: 'Set password',
+    accent: true,
+  },
+  checking: {
+    dotClass: 'bg-port-text-muted',
+    statusText: 'Checking…',
+    statusClass: 'text-port-text-muted',
+    actionLabel: 'Set password',
+    accent: false,
+  },
+  unknown: {
+    dotClass: 'bg-port-text-muted',
+    statusText: 'Status unknown',
+    statusClass: 'text-port-text-muted',
+    actionLabel: 'Set password',
+    accent: false,
+  },
+};
+
 function EssentialSetupChecklist() {
-  const passwordRisk = useContext(PasswordRiskBlocksWelcome);
+  const hostSecurityStatus = useContext(HostSecurityStatus);
   const started = useRef(false);
   const { data: setupState } = useSocketResource(() => {
     const read = () => getCapabilities({ silent: true });
@@ -71,11 +110,7 @@ function EssentialSetupChecklist() {
   const providerReady = providers?.setupComplete === true || providers?.status === 'ok';
   const networkReady = network?.setupComplete === true || network?.status === 'ok';
 
-  const securityStatus = passwordRisk === true
-    ? { dotClass: 'bg-port-warning', statusText: 'Action needed', statusClass: 'text-port-warning', actionLabel: 'Set password', accent: true }
-    : passwordRisk === null
-      ? { dotClass: 'bg-gray-500', statusText: 'Checking…', statusClass: 'text-gray-400', actionLabel: 'Set password', accent: false }
-      : { dotClass: 'bg-port-success', statusText: 'Protected', statusClass: 'text-port-success', actionLabel: 'Review', accent: false };
+  const securityStatus = HOST_SECURITY_DISPLAY[hostSecurityStatus] || HOST_SECURITY_DISPLAY.unknown;
 
   return (
     <div className="mt-3 sm:mt-4 border-t border-port-border/80 pt-3 sm:pt-4">
@@ -119,7 +154,7 @@ export function MissionCard() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { features } = useInstanceFeatures();
+  const { domains, reload } = useInstanceFeatures();
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [hideSetting, setHideSetting] = useState(false);
   const [sessionDismissed, setSessionDismissed] = useState(
@@ -176,24 +211,19 @@ export function MissionCard() {
   const pickMission = (mission) => {
     if (busy || !mission) return;
     setBusy(true);
-    const ids = featuresToEnable(mission, features);
-    ids.reduce(
-      (chain, id) => chain.then(() => updateInstanceFeature(id, true, { silent: true })),
-      Promise.resolve(null),
-    )
+    updateNavDomains(missionDomainMap(mission), { hideFirstRunCard: true, silent: true })
       .then((result) => {
-        if (result?.features) publishInstanceFeatures(result.features);
-      })
-      .catch((err) => {
-        toast.error(err.message || 'Could not enable those features');
-      })
-      .then(persistChoice)
-      .catch((err) => {
-        toast.error(err.message || 'Could not save that preference');
-      })
-      .finally(() => {
+        if (result?.features) {
+          publishInstanceFeatures(result.features, { groups: result.groups, domains: result.domains });
+        }
+        setHideSetting(true);
         hideForSession();
         navigate(mission.to);
+      })
+      .catch((err) => {
+        toast.error(err.message || 'Could not update those domains');
+        setBusy(false);
+        reload().catch(() => null);
       });
   };
 
@@ -222,6 +252,8 @@ export function MissionCard() {
   };
 
   if (!visible) return null;
+
+  const activeMissionId = getActiveMissionId(domains);
 
   return (
     <section
@@ -252,19 +284,31 @@ export function MissionCard() {
       <div className="mt-3 sm:mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
         {FIRST_RUN_MISSIONS.map((mission) => {
           const Icon = MISSION_ICONS[mission.icon] || Sparkles;
+          const isActiveMission = activeMissionId === mission.id;
           return (
             <button
               key={mission.id}
               type="button"
               onClick={() => pickMission(mission)}
               disabled={busy}
-              className="group flex flex-row items-center gap-3 rounded-lg border border-port-border bg-port-bg/80 p-3 text-left transition-colors hover:border-port-accent/60 hover:bg-port-accent/5 disabled:opacity-50 sm:flex-col sm:items-stretch sm:justify-between sm:p-3.5"
+              aria-pressed={isActiveMission || undefined}
+              className={`group flex flex-row items-center gap-3 rounded-lg border p-3 text-left transition-colors disabled:opacity-50 sm:flex-col sm:items-stretch sm:justify-between sm:p-3.5 ${
+                isActiveMission
+                  ? 'border-port-accent bg-port-accent/10'
+                  : 'border-port-border bg-port-bg/80 hover:border-port-accent/60 hover:bg-port-accent/5'
+              }`}
             >
               <div className="flex shrink-0 items-center justify-between sm:w-full">
                 <span className="flex h-7 w-7 items-center justify-center rounded border border-port-accent/25 bg-port-accent/10 text-port-accent">
                   <Icon size={16} aria-hidden="true" />
                 </span>
-                <ArrowRight size={14} className="hidden text-port-accent transition-transform group-hover:translate-x-0.5 sm:block" aria-hidden="true" />
+                {isActiveMission ? (
+                  <span className="hidden font-mono text-[11px] font-medium text-port-accent sm:inline">
+                    Active
+                  </span>
+                ) : (
+                  <ArrowRight size={14} className="hidden text-port-accent transition-transform group-hover:translate-x-0.5 sm:block" aria-hidden="true" />
+                )}
               </div>
               <span className="min-w-0 flex-1">
                 <span className="block text-xs font-semibold text-white transition-colors group-hover:text-port-accent sm:text-sm">
@@ -274,7 +318,13 @@ export function MissionCard() {
                   {mission.description}
                 </span>
               </span>
-              <ArrowRight size={14} className="shrink-0 text-port-accent sm:hidden" aria-hidden="true" />
+              {isActiveMission ? (
+                <span className="shrink-0 font-mono text-[11px] font-medium text-port-accent sm:hidden">
+                  Active
+                </span>
+              ) : (
+                <ArrowRight size={14} className="shrink-0 text-port-accent sm:hidden" aria-hidden="true" />
+              )}
             </button>
           );
         })}

@@ -5,7 +5,6 @@ import {
   Settings,
   Calendar,
   Clock,
-  Compass,
   GraduationCap,
   Bot,
   Newspaper,
@@ -37,7 +36,6 @@ const TAB_PRESENTATION = {
   schedule: { icon: Clock },
   workflow: { icon: ChartGantt },
   digest: { icon: Calendar },
-  gsd: { icon: Compass },
   learning: { icon: GraduationCap },
   memory: { icon: Brain },
   mind: { icon: MessageCircle },
@@ -259,17 +257,24 @@ export const AGENT_OPTIONS = [
 
 export const PR_COMPLETION_OPTIONS = [
   { value: 'review-then-merge', label: 'Review then merge', description: 'PortOS automatically merges after configured reviewers and required checks pass for the current PR head. CI waits use the pending-merge coordinator without keeping an agent running.' },
+  { value: 'merge-then-review', label: 'Merge, then review', claimOnly: true, description: 'The agent merges once required checks pass. The configured reviewers then read the merged change, and what they find gets its own fix PR. Changes that migrate or delete your data, or handle credentials, are still reviewed first.' },
   { value: 'merge-on-green', label: 'Merge on green CI', description: 'PortOS automatically merges after required checks pass for the current PR head, without external review. Repository admission checks still apply.' },
   { value: 'leave-open', label: 'Leave PR open', description: 'Open the PR and stop so you can inspect and merge it yourself.' },
   { value: 'draft', label: 'Leave a draft PR', description: 'Open a draft PR and leave it for you to review and merge.' }
 ];
+
+// Only an issue claim's own agent is still running after its merge, so every other task form leaves out the review that follows it.
+export const TASK_PR_COMPLETION_OPTIONS = PR_COMPLETION_OPTIONS.filter(option => !option.claimOnly);
 
 export const prCompletionOption = (value) => PR_COMPLETION_OPTIONS.find(option => option.value === value);
 
 export { DEFAULT_PR_COMPLETION, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge, resolveManualTaskRunShape };
 
 // Leave-open and draft policies hand the PR to a human, so auto-merge has nothing to do.
-export const prCompletionMerges = (value) => value === 'review-then-merge' || value === 'merge-on-green';
+export const prCompletionMerges = (value) => ['review-then-merge', 'merge-then-review', 'merge-on-green'].includes(value);
+
+// Whether a claim under this policy runs its configured reviewers and merges its own PR.
+export const prCompletionReviews = (value) => value === 'review-then-merge' || value === 'merge-then-review';
 
 // WHO reviews a PR action's change — orthogonal to `PR_COMPLETION_OPTIONS`
 // above, which decides whether a review happens at all. The values come from
@@ -379,14 +384,6 @@ export {
   sanitizeReviewerModelInput
 } from '../../lib/reviewerPins';
 
-// pr-watcher owns trusted remediation. Legacy filter values remain accepted
-// server-side for compatibility; every dispatch enforces collaborator trust.
-export const PR_AUTHOR_FILTER_OPTIONS = [
-  { value: 'self', label: 'Only PRs you opened', description: 'Only PRs opened by the signed-in operator are eligible for PR remediation.' },
-  { value: 'trusted', label: 'Owner and write collaborators', description: 'Verified repository collaborators and the signed-in operator; external PRs use PR Reviewer' }
-];
-
-
 // claim-issue author gate (taskMetadata.issueAuthorFilter). Mirrors
 // ISSUE_AUTHOR_FILTERS in server/lib/cos/cosValidation.js. 'self' = only claim issues
 // YOU filed (the slashdo /do:next --self security boundary; the default);
@@ -419,7 +416,7 @@ export const SWARM_COUNT_OPTIONS = [
   { value: 0, label: 'Off (one issue per run)', description: 'Claim and ship a single issue per scheduled run (default)' },
   ...Array.from({ length: 11 }, (_, index) => {
     const value = index + 2;
-    return { value, label: `${value} in parallel`, description: `Claim and ship up to ${value} independent issues per run, merges serialized` };
+    return { value, label: `${value} in parallel`, description: `Claim and ship up to ${value} independent issues per run; each merges as soon as it is ready` };
   })
 ];
 
@@ -568,11 +565,11 @@ export const DOMAIN_AUTONOMY_MODES = [
 export const CREATIVE_DOMAIN = {
   id: 'creative',
   label: 'Creative orchestrator',
-  description: 'Automatically run creative-suite tools (universe, story, pipeline, media) from an orchestrating agent. Defaults to mirror CoS auto-run.',
+  description: 'Automatically run creative-suite tools (universe, story, pipeline, media) from an orchestrating agent. Defaults to mirror Chief of Staff auto-run.',
 };
 
 export const CREATIVE_DOMAIN_MODES = [
-  { id: null, label: 'Inherit CoS auto-run', description: 'Mirror the CoS auto-run mode above (default).' },
+  { id: null, label: 'Inherit Chief of Staff', description: 'Mirror the Chief of Staff auto-run mode above (default).' },
   ...DOMAIN_AUTONOMY_MODES,
 ];
 

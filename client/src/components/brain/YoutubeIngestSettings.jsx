@@ -11,13 +11,16 @@ import { INGEST_OPTIONS } from '../../lib/youtubeUrl';
 import { formatDurationMs, timeAgo } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
+import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
+import useConfirmDelete from '../../hooks/useConfirmDelete';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
 
 const PRIORITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
 const INGESTS_PAGE_SIZE = 50;
+const FORGET_HINT = 'Removes the stored transcript, audio and what PortOS wrote in the Obsidian note; text you added to the note is kept. The link, downloaded video and timeline entry are kept.';
 
 // Module-level so useListResource sees a stable fetcher; the picker owns its error UI.
 const fetchVaults = () => getNotesVaults({ silent: true });
@@ -38,8 +41,8 @@ export default function YoutubeIngestSettings() {
   const vaultsResource = useListResource(fetchVaults);
   const [settings, setSettings] = useState(null);
   const [loadError, setLoadError] = useState(null);
-  // Two-click arm rather than a confirm dialog, per the client UI conventions.
-  const [armedDelete, setArmedDelete] = useState(null);
+  const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+  const [deletingId, setDeletingId] = useState(null);
 
   const loadSettings = useCallback(() => {
     setLoading(true);
@@ -70,18 +73,18 @@ export default function YoutubeIngestSettings() {
   const ingests = ingestsPage.items;
 
   const handleForget = async (videoId) => {
-    if (armedDelete !== videoId) {
-      setArmedDelete(videoId);
-      return;
+    setDeletingId(videoId);
+    try {
+      const ok = await deleteYoutubeIngest(videoId, { silent: true }).catch((err) => {
+        toast.error(err.message || 'Failed to remove the ingest');
+        return null;
+      });
+      if (!ok) return;
+      ingestsPage.setItems((prev) => prev.filter((i) => i.videoId !== videoId));
+      toast.success('Ingest removed — the link, video and timeline entry were kept');
+    } finally {
+      setDeletingId(null);
     }
-    setArmedDelete(null);
-    const ok = await deleteYoutubeIngest(videoId, { silent: true }).catch((err) => {
-      toast.error(err.message || 'Failed to remove the ingest');
-      return null;
-    });
-    if (!ok) return;
-    ingestsPage.setItems((prev) => prev.filter((i) => i.videoId !== videoId));
-    toast.success('Ingest removed — the link, video and timeline entry were kept');
   };
 
   const patch = (updates) => setSettings((prev) => ({ ...prev, ...updates }));
@@ -225,7 +228,7 @@ export default function YoutubeIngestSettings() {
         type="button"
         onClick={handleSave}
         disabled={saving}
-        className="flex items-center gap-2 px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50"
+        className="port-btn port-btn-tint flex items-center gap-2 px-4 py-2 rounded-lg text-sm disabled:opacity-50"
       >
         <Save size={14} />
         {saving ? 'Saving…' : 'Save YouTube Settings'}
@@ -260,18 +263,28 @@ export default function YoutubeIngestSettings() {
                       ].filter(Boolean).join(' · ')}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleForget(ingest.videoId)}
-                    onBlur={() => setArmedDelete((v) => (v === ingest.videoId ? null : v))}
-                    aria-label={`Forget ingest: ${ingest.title || ingest.videoId}`}
-                    title="Removes the stored transcript, audio and Obsidian note. The link, downloaded video and timeline entry are kept."
-                    className={`flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg transition-colors ${armedDelete === ingest.videoId
-                      ? 'text-red-300 bg-red-500/20'
-                      : 'text-gray-500 hover:text-red-400'}`}
-                  >
-                    {armedDelete === ingest.videoId ? <span className="text-xs px-1">Sure?</span> : <Trash2 size={14} />}
-                  </button>
+                  {isConfirming(ingest.videoId) || deletingId === ingest.videoId ? (
+                    <ConfirmButtonPair
+                      confirmText="Forget"
+                      busyText="Forgetting"
+                      busy={deletingId === ingest.videoId}
+                      confirmTitle={FORGET_HINT}
+                      ariaLabel={`Confirm forget ingest: ${ingest.title || ingest.videoId}`}
+                      onConfirm={() => confirmDelete(() => handleForget(ingest.videoId))}
+                      onCancel={cancelDelete}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => requestDelete(ingest.videoId)}
+                      disabled={Boolean(deletingId)}
+                      aria-label={`Forget ingest: ${ingest.title || ingest.videoId}`}
+                      title={FORGET_HINT}
+                      className="flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg text-gray-500 hover:text-port-error transition-colors disabled:opacity-50"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

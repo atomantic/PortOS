@@ -1,0 +1,30 @@
+/**
+ * The Activity Digest section of a Daily Log entry, and the entry text that a model may read.
+ *
+ * The Daily Log lists the whole day. Google Calendar and Gmail details stay out of every model
+ * (`googleWorkspaceAccess.js`), and a digest line does not say which account it came from. So the writer puts the part
+ * a model may read in its own marked region, and a reader for a model takes only that region. A digest from before the
+ * region existed has nothing a model may read. The text decides, so it holds on another machine that got the entry by
+ * sync and has no Timeline for the day.
+ */
+import { buildMarkers, readMarkedSection, replaceMarkedSection } from '../markedSection.js';
+
+// Stable marker pair: a re-run replaces only this region of the journal entry.
+export const DIGEST_MARKERS = buildMarkers('activity-digest');
+const MODEL_TEXT_MARKERS = buildMarkers('activity-digest-for-ai');
+
+/** The digest text for the Daily Log: the part a model may read, then the Google events. Either can be null. */
+export const joinDigestParts = ({ forModels, google }) => [
+  forModels && replaceMarkedSection('', forModels, MODEL_TEXT_MARKERS),
+  google && `_From Google Calendar and Gmail, kept out of AI features:_\n\n${google}`,
+].filter(Boolean).join('\n\n');
+
+/** The text of a Daily Log entry, or of a copy of it, without the whole digest. */
+export const dailyLogTextWithoutDigest = (content) => replaceMarkedSection(content, null, DIGEST_MARKERS);
+
+/** The text of a Daily Log entry without the digest lines that come from Google. */
+export const dailyLogTextForModels = (content) => {
+  const digest = readMarkedSection(content, DIGEST_MARKERS);
+  return digest === null ? content
+    : replaceMarkedSection(content, readMarkedSection(digest, MODEL_TEXT_MARKERS), DIGEST_MARKERS);
+};

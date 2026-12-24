@@ -8,8 +8,9 @@
  * cannot vouch for them (`recordedReach`), so a hub's lazy fan-out no longer
  * selects every suite. The planner's explicit files are always added. A
  * gate-tooling test stays in a related walk only when a changed source
- * reaches its real inputs. The planner may also select heavyweight tooling
- * suites explicitly through their owner paths.
+ * reaches its real inputs. Any other `scripts/` suite follows the same rule
+ * unless a changed source is a tooling owner (`TOOLING_OWNER_RE`). The planner
+ * may also select heavyweight tooling suites explicitly through their owner paths.
  * Vitest then receives the exact list through a selection file
  * (`vitestRunnerSelection` in `scripts/vitestCiPool.js`).
  *
@@ -17,9 +18,9 @@
  * modules each test actually loaded. A passed file gets a memo record (that
  * list) and an entry under its recorded key, plus an entry under its floor
  * key when the static closure is fully resolvable — so the next run can hit
- * either. Entries come only from a run whose process exited 0 and whose
- * run-level report shows no unhandled error, and only when the inputs hash
- * the same after the run as before it. A passed file that gets no entry is
+ * either. Entries come only from a run with no error outside its tests
+ * (`passedTestFiles`), and only when the inputs hash the same after the run
+ * as before it. A passed file that gets no entry is
  * reported with the reason each key was refused (`recordTestMemo`), and a
  * run under a browser profile's name pattern is seeded so Vitest records it
  * at all (`seedVitestDependencies`). A real-Chromium suite's record also
@@ -41,7 +42,7 @@ import * as nodePath from 'node:path';
 import { join, posix } from 'node:path';
 import { escapeRegExp } from '../../server/lib/textUtils.js';
 import { collectionFixtureSources } from '../perf/collectionFixtureSources.js';
-import { uniqueSorted, getAlwaysRunTests, isGateToolingTest, sourceReferencePattern } from './ciPlanRules.js';
+import { uniqueSorted, getAlwaysRunTests, isGateToolingTest, sourceReferencePattern, TOOLING_OWNER_RE } from './ciPlanRules.js';
 import { isGuardTest } from './guardScanners.js';
 import { BOUNDED_DYNAMIC_IMPORTS, MODULE_SOURCE_RE, createModuleGraph } from './moduleGraph.js';
 import { dynamicReachTests, importEdges } from './importReach.js';
@@ -147,9 +148,13 @@ export function sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, e
 
 function createLauncherRelatedMatcher(sources) {
   const matches = createRelatedTestMatcher(sources);
-  // An unresolved edge or open read would select a tooling test on any diff.
+  // An unresolved edge or open read would select a script suite on any diff.
   // Include it in the related walk only if the diff reaches its real inputs.
-  return (test, info) => matches(test, info) && (!isGateToolingTest(test) || reachesClosure(info, sources));
+  // A changed tooling owner (any script, workflow or manifest) keeps every script suite
+  // in the walk, because such a suite can break with no import edge into the change.
+  const ownsTooling = sources.some((rel) => TOOLING_OWNER_RE.test(rel));
+  const closureOnly = (test) => isGateToolingTest(test) || (!ownsTooling && test.startsWith('scripts/'));
+  return (test, info) => matches(test, info) && (!closureOnly(test) || reachesClosure(info, sources));
 }
 
 const isServerReachFile = (path) => !path.startsWith('client/');

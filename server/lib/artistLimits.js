@@ -16,11 +16,12 @@ export const PORTRAIT_IMAGE_URL_MAX = 1000;
 // tool, GET /api/artists/:id/submission-profile) instead of inventing answers.
 // One spec drives the sanitizer, route schema, editor and Markdown export.
 // Every value is a plain string; `section` groups the editor and the export.
+// An `operatorOnly` value is left out of the reads that another device may make (#26292).
 export const SUBMISSION_FIELD_SPECS = Object.freeze([
   { key: 'creditName', max: 120, section: 'identity', label: 'Name for credits' },
   { key: 'pronouns', max: 40, section: 'identity', label: 'Pronouns' },
-  { key: 'location', max: 120, section: 'identity', label: 'Based in' },
-  { key: 'contactEmail', max: 200, section: 'identity', label: 'Contact email' },
+  { key: 'location', max: 120, section: 'identity', label: 'Based in', operatorOnly: true },
+  { key: 'contactEmail', max: 200, section: 'identity', label: 'Contact email', operatorOnly: true },
   { key: 'bioOneLine', max: 300, section: 'bio', label: 'One-line bio' },
   { key: 'bioShort', max: 1500, section: 'bio', label: 'Short bio' },
   { key: 'artistStatement', max: 4000, section: 'statements', label: 'Artist / director statement' },
@@ -38,6 +39,7 @@ export const SUBMISSION_FIELD_SPECS = Object.freeze([
   { key: 'bandcampUrl', max: 500, section: 'links', label: 'Bandcamp' },
   { key: 'soundcloudUrl', max: 500, section: 'links', label: 'SoundCloud' },
   { key: 'otherLinks', max: 2000, section: 'links', label: 'Other links' },
-  { key: 'submissionNotes', max: 2000, section: 'notes', label: 'Notes for agents filling forms' },
+  { key: 'submissionNotes', max: 2000, section: 'notes', label: 'Notes for agents filling forms', operatorOnly: true },
 ].map((spec) => Object.freeze(spec)));
 export const SUBMISSION_FIELDS = Object.freeze(SUBMISSION_FIELD_SPECS.map(({ key }) => key));
+export const OPERATOR_SUBMISSION_FIELDS = Object.freeze(SUBMISSION_FIELD_SPECS.filter(({ operatorOnly }) => operatorOnly).map(({ key }) => key));

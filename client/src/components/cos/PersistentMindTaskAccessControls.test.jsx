@@ -15,7 +15,7 @@ describe('PersistentMindTaskAccessControls', () => {
     rerender(<MemoryRouter><PersistentMindTaskAccessControls capabilities={{ ...base, promoteEidoverseFoundations: true, installEidoverseControllers: true }} /></MemoryRouter>);
     const promote = screen.getByLabelText(/promoting Eidoverse foundations/);
     await waitFor(() => expect(promote).toBeChecked());
-    fireEvent.click(screen.getByLabelText(/Allow mind to queue CoS agent tasks/));
+    fireEvent.click(screen.getByLabelText(/Allow mind to queue agent tasks/));
     await waitFor(() => expect(updateCosConfig).toHaveBeenCalled());
     expect(updateCosConfig.mock.calls[0][0].persistentMindCapabilities).toMatchObject({
       createTasks: true, promoteEidoverseFoundations: true, installEidoverseControllers: true,

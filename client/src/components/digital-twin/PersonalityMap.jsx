@@ -6,6 +6,7 @@ import toast from '../ui/Toast';
 import TwinProviderPicker from './TwinProviderPicker';
 import TwinContextChip from './TwinContextChip';
 import { formatDateNumeric } from '../../lib/formatters';
+import { rankedValues } from '../../../../server/lib/digitalTwin/identityPortraitMarkdown.js';
 
 const BIG_FIVE_LABELS = {
   O: { name: 'Openness', low: 'Practical', high: 'Curious' },
@@ -21,12 +22,6 @@ function getConfidenceColor(confidence) {
   if (confidence >= 0.8) return 'text-port-success';
   if (confidence >= 0.6) return 'text-port-warning';
   return 'text-gray-400';
-}
-
-function getConfidenceBg(confidence) {
-  if (confidence >= 0.8) return 'bg-port-success';
-  if (confidence >= 0.6) return 'bg-port-warning';
-  return 'bg-gray-500';
 }
 
 export default function PersonalityMap({ traits, confidence, providers, onAnalyze }) {
@@ -62,8 +57,15 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
     setAnalyzing(false);
   };
 
-  const bigFive = traits?.bigFive;
-  const hasTraits = bigFive && Object.keys(bigFive).length > 0;
+  // null = never measured, which is not the same as a measured 0.
+  const scoreOf = (trait) => {
+    const score = traits?.bigFive?.[trait];
+    return Number.isFinite(score) ? score : null;
+  };
+  const percentOf = (trait) => `${Math.round(scoreOf(trait) * 100)}%`;
+  const hasTraits = TRAIT_ORDER.some((trait) => scoreOf(trait) !== null);
+  // An assessment can find values without any Big Five score.
+  const values = rankedValues(traits);
 
   const getDimensionConfidence = (trait) => {
     const dimensionMap = {
@@ -73,7 +75,7 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
       A: 'agreeableness',
       N: 'neuroticism'
     };
-    return confidence?.dimensions?.[dimensionMap[trait]] ?? 0.5;
+    return confidence?.dimensions?.[dimensionMap[trait]];
   };
 
   // Radar chart calculations
@@ -91,13 +93,13 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
     };
   };
 
-  const radarPoints = hasTraits
-    ? TRAIT_ORDER.map((trait, i) => getPoint(i, bigFive[trait] || 0.5))
-    : TRAIT_ORDER.map((_, i) => getPoint(i, 0.5));
+  const radarPoints = TRAIT_ORDER
+    .map((trait, i) => ({ trait, ...getPoint(i, scoreOf(trait)) }))
+    .filter(({ trait }) => scoreOf(trait) !== null);
 
-  const radarPath = radarPoints.map((p, i) =>
-    `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`
-  ).join(' ') + ' Z';
+  // A shape over fewer than five traits would draw a profile nobody measured.
+  const radarPath = radarPoints.length === TRAIT_ORDER.length
+    && radarPoints.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ') + ' Z';
 
   return (
     <div className="bg-port-card rounded-lg border border-port-border p-6">
@@ -107,19 +109,21 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
           Personality Traits
           <TwinContextChip context={analysisContext} />
         </h2>
-        <button
-          onClick={() => setShowDetails(!showDetails)}
-          className="text-sm text-port-accent hover:text-white transition-colors"
-        >
-          {showDetails ? 'Hide Details' : 'Show Details'}
-        </button>
+        {(hasTraits || values.length > 0) && (
+          <button
+            onClick={() => setShowDetails(!showDetails)}
+            className="text-sm text-port-accent hover:text-white transition-colors"
+          >
+            {showDetails ? 'Hide Details' : 'Show Details'}
+          </button>
+        )}
       </div>
 
       {!hasTraits ? (
         <div className="text-center py-8">
           <AlertCircle className="w-12 h-12 text-gray-500 mx-auto mb-4" />
           <p className="text-gray-400 mb-4">
-            No personality traits analyzed yet. Run an analysis to extract Big Five traits from your documents.
+            No Big Five scores yet. Run an analysis to extract them from your documents.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <TwinProviderPicker
@@ -197,28 +201,27 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
               })}
 
               {/* Data polygon */}
-              <path
-                d={radarPath}
-                fill="currentColor"
-                fillOpacity="0.3"
-                stroke="currentColor"
-                strokeWidth="2"
-                className="text-port-accent"
-              />
+              {radarPath && (
+                <path
+                  d={radarPath}
+                  fill="currentColor"
+                  fillOpacity="0.3"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  className="text-port-accent"
+                />
+              )}
 
               {/* Data points */}
-              {radarPoints.map((point, i) => {
-                const traitConfidence = getDimensionConfidence(TRAIT_ORDER[i]);
-                return (
-                  <circle
-                    key={i}
-                    cx={point.x}
-                    cy={point.y}
-                    r="5"
-                    className={getConfidenceBg(traitConfidence)}
-                  />
-                );
-              })}
+              {radarPoints.map(({ trait, x, y }) => (
+                <circle
+                  key={trait}
+                  cx={x}
+                  cy={y}
+                  r="5"
+                  className={`fill-current ${getConfidenceColor(getDimensionConfidence(trait))}`}
+                />
+              ))}
 
               {/* Labels */}
               {TRAIT_ORDER.map((trait, i) => {
@@ -226,7 +229,6 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
                 const labelRadius = maxRadius + 20;
                 const x = centerX + labelRadius * Math.cos(angle);
                 const y = centerY + labelRadius * Math.sin(angle);
-                const value = bigFive[trait] || 0.5;
                 const traitConfidence = getDimensionConfidence(trait);
                 return (
                   <g key={trait}>
@@ -246,7 +248,7 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
                       dominantBaseline="middle"
                       className="text-xs fill-current text-gray-500"
                     >
-                      {Math.round(value * 100)}%
+                      {scoreOf(trait) === null ? '—' : percentOf(trait)}
                     </text>
                   </g>
                 );
@@ -257,22 +259,24 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
           {/* Trait Details */}
           <div className="flex-1 space-y-3">
             {TRAIT_ORDER.map(trait => {
-              const value = bigFive[trait] || 0.5;
+              const score = scoreOf(trait);
+              const valueText = score === null ? 'Not measured' : percentOf(trait);
               const traitConfidence = getDimensionConfidence(trait);
               const label = BIG_FIVE_LABELS[trait];
               return (
                 <div key={trait} className="space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium text-white">{label.name}</span>
-                    <span className={`text-sm ${getConfidenceColor(traitConfidence)}`}>
-                      {Math.round(value * 100)}%
+                    <span className={`text-sm ${score === null ? 'text-port-text-muted' : getConfidenceColor(traitConfidence)}`}>
+                      {valueText}
                     </span>
                   </div>
                   <ProgressBar
-                    percent={value * 100}
+                    percent={score === null ? null : score * 100}
+                    indeterminateAnimation={false}
                     label={label.name}
                     role="meter"
-                    valueText={`${Math.round(value * 100)}%`}
+                    valueText={valueText}
                     tone={traitConfidence >= 0.8 ? 'success' : traitConfidence >= 0.6 ? 'warning' : 'muted'}
                     track="border"
                     size="md"
@@ -320,6 +324,20 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {showDetails && values.length > 0 && (
+        <div className="mt-4 pt-4 border-t border-port-border text-sm">
+          <h3 className="text-port-text-muted mb-2">Your values, most important first</h3>
+          <ol className="list-decimal pl-7 space-y-1 text-port-text">
+            {values.map(({ value, description }, i) => (
+              <li key={i}>
+                {value}
+                {description && <span className="text-port-text-muted">: {description}</span>}
+              </li>
+            ))}
+          </ol>
         </div>
       )}
     </div>

@@ -1152,6 +1152,7 @@ describe('Tabletop gallery toggle with a dirty component editor', () => {
   const openDirtyEditor = async () => {
     renderAt('/tabletop/tabletop-1/components?component=cmp-1');
     const field = await screen.findByLabelText('Deck or set');
+    await act(async () => {});
     fireEvent.change(field, { target: { value: 'New deck' } });
     return field;
   };
@@ -1186,6 +1187,7 @@ describe('Tabletop gallery toggle with a dirty component editor', () => {
   it('switches straight to gallery from a clean editor', async () => {
     renderAt('/tabletop/tabletop-1/components?component=cmp-1');
     await screen.findByLabelText('Deck or set');
+    await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: /^gallery$/i }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: /^gallery$/i })).toHaveAttribute('aria-pressed', 'true'));

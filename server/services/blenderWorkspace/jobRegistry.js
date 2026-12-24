@@ -11,10 +11,12 @@ import { randomUUID } from 'node:crypto';
 
 const PUBLISH_GAP_MS = 250;
 const TERMINAL = new Set(['done', 'error', 'canceled']);
+const targetOf = ({ kind, shotId, quality }) => JSON.stringify([kind, shotId, quality]);
 
 /**
  * `label` names the jobs in logs ("Blender film"); `keptPerOwner` finished jobs
- * are remembered per owner, oldest dropped first.
+ * are remembered per owner, oldest dropped first. A failed job also stays while
+ * it is the newest for its kind, shot and quality.
  */
 export function createBlenderJobRegistry({ keyOf, label, keptPerOwner = 20 }) {
   // job id → { owner, job, abort, lastSent, timer }
@@ -50,8 +52,14 @@ export function createBlenderJobRegistry({ keyOf, label, keptPerOwner = 20 }) {
   const ownedBy = (owner) => [...entries.values()].filter((entry) => keyOf(entry.owner) === keyOf(owner));
 
   function prune(owner) {
-    const finished = ownedBy(owner).filter((entry) => TERMINAL.has(entry.job.status));
-    for (const entry of finished.slice(0, Math.max(0, finished.length - keptPerOwner))) entries.delete(entry.job.id);
+    const owned = ownedBy(owner);
+    const newest = new Map(owned.map((entry) => [targetOf(entry.job), entry]));
+    const finished = owned.filter((entry) => TERMINAL.has(entry.job.status));
+    for (const entry of finished.slice(0, Math.max(0, finished.length - keptPerOwner))) {
+      // Until its shot is rendered again, a failure is the only account of why.
+      if (entry.job.status === 'error' && newest.get(targetOf(entry.job)) === entry) continue;
+      entries.delete(entry.job.id);
+    }
   }
 
   const isActive = (entry) => !TERMINAL.has(entry.job.status);

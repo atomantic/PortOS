@@ -22,12 +22,12 @@ export const FAILURE_PARK_THRESHOLD = 5;
  *                brakes (park, convergence signature, dispatch counter) and the
  *                only one written to the operator-action ledger.
  *   REFILL     — the perpetual drain re-issuing ITSELF through the same lane.
- *   SCHEDULED_STEP — a maintenance-run or quota-burn step invoking a task the
- *                user already owns (`scheduledStepInvoke.js`). It clears no
+ *   SCHEDULED_STEP — a maintenance-run step invoking a task the user
+ *                already owns (`scheduledStepInvoke.js`). It clears no
  *                brakes; it carries a `burn` provenance block
  *                (`lib/scheduledStepOrigin.js`) naming the step, and it is
  *                subject to the SAME invocation-eligibility gate a human Run
- *                faces. Stored as `'quota-burn'`.
+ *                faces. Stored as `'quota-burn'`, its historical name.
  *
  * A request written before `origin` existed carries none, which reads as USER.
  */

@@ -13,7 +13,6 @@ import {
   createHostedSession,
   endHostedSession,
   sanitizeHostedSession,
-  initialPhaseForNode,
   processHostedUtterance,
   releaseHostedSpeechOutput,
   revalidateLiveConversationGate,
@@ -35,6 +34,7 @@ import * as tts from '../voice/tts.js';
 import * as stt from '../voice/stt.js';
 import * as voiceProfiles from '../voice/profiles.js';
 import * as universeBuilder from '../universeBuilder.js';
+import * as pipelineSeries from '../pipeline/series.js';
 import { registerFableLoomHostedNamespace } from '../../sockets/fableLoomHosted.js';
 import { registerSessionRevocation } from '../../sessionRevocation.js';
 
@@ -158,20 +158,6 @@ describe('fableLoom hostedSession', () => {
     });
   });
 
-  describe('initialPhaseForNode', () => {
-    it('returns ended for ending nodes', () => {
-      expect(initialPhaseForNode({ isEnding: true })).toBe('ended');
-    });
-
-    it('returns entry when entry clip is present', () => {
-      expect(initialPhaseForNode({ playbackAssets: { entryVideoHistoryId: 'vid-entry-1' } })).toBe('entry');
-    });
-
-    it('returns hold when hold loops exist', () => {
-      expect(initialPhaseForNode({ playbackAssets: { holdLoopVideoHistoryIds: ['vid-hold-1'] } })).toBe('hold');
-    });
-  });
-
   describe('checkHostedSessionReadiness', () => {
     it('passes readiness when loom, episode, and start scene are configured over HTTPS', async () => {
       const result = await checkHostedSessionReadiness({ loomId: 'loom-1', episodeId: 'ep-1' });
@@ -192,6 +178,21 @@ describe('fableLoom hostedSession', () => {
       expect(result.errors).toContain(
         'HTTPS is required for mobile device QR microphone join. Enable HTTPS in Dev Tools → Instances → Connection settings → Network first.',
       );
+    });
+
+    it('asks for a review of an unsafe opening hold loop without blocking the session', async () => {
+      const loom = structuredClone(mockLoom);
+      const { playbackAssets } = loom.episodes[0].nodes[0];
+      playbackAssets.entryVideoHistoryId = 'vid-entry-1';
+      const check = () => checkHostedSessionReadiness({ loom, episodeId: 'ep-1' });
+      expect((await check()).checks.playback).toEqual({ ok: true });
+
+      playbackAssets.audioOccupancy['vid-hold-1'].characterDialogue = [{ startMs: 0, endMs: 900 }];
+      const { ready, checks, warnings } = await check();
+      expect(ready).toBe(true);
+      expect(checks.playback).toEqual({ ok: false });
+      expect(checks).not.toHaveProperty('stt');
+      expect(warnings).toContain('The opening hold loop has speech or loud sound, so live voice stays off while it plays.');
     });
 
     it('flags error if start scene is missing', async () => {
@@ -415,6 +416,26 @@ describe('fableLoom hostedSession', () => {
         signal: expect.any(AbortSignal),
         voice: 'character-1',
       });
+    });
+
+    it('speaks with the protagonist of a story that has its universe through its series', async () => {
+      vi.spyOn(records, 'getLoom').mockResolvedValue({ ...mockLoom, universeId: null, seriesId: 'series-1' });
+      vi.spyOn(pipelineSeries, 'getSeries').mockResolvedValue({ id: 'series-1', universeId: 'universe-1' });
+      vi.spyOn(universeBuilder, 'getUniverse').mockImplementation(async (id) => ({
+        id, characters: [{ id: 'character-1', voiceId: 'piper:example' }],
+      }));
+      const resolveVoice = vi.spyOn(voiceProfiles, 'resolveCharacterVoice').mockResolvedValue({ voiceId: 'piper:example' });
+      vi.spyOn(weave, 'playTurn').mockResolvedValue({ action: 'stay', narration: 'The signal is clear.', node: { id: 'node-start' } });
+      const speaker = expect.objectContaining({ universeId: 'universe-1', characterId: 'character-1' });
+
+      const { session, preflight } = await createHostedSession('loom-1', 'ep-1');
+      expect(preflight.checks.tts.voice).toBe('piper:example');
+      expect(session.universeId).toBe('universe-1');
+      expect(resolveVoice).toHaveBeenLastCalledWith(speaker);
+      resolveVoice.mockClear();
+      await startHostedListening(session.id);
+      await processHostedUtterance(session.id, { textMessage: 'Can you hear me?' });
+      expect(resolveVoice).toHaveBeenLastCalledWith(speaker);
     });
 
     it('splits a namespaced character preset before live synthesis', async () => {

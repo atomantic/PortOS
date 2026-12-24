@@ -1,16 +1,10 @@
 /**
  * Programmatic scheduled-task handlers: work PortOS performs ITSELF (no agent, no CoS task).
  * Each module exports:
- *   countPending({ params, job, family })            → { count, detail, context? }
- *   run({ params, job, family, context, force })     → { dispatched, summary?, reason?, detail? }
+ *   run({ params, job })   → { dispatched, summary?, reason?, detail? }
  *
- * `countPending` is side-effect free and makes NO AI provider call (AGENTS.md: no
- * cold-bootstrap LLM calls); its opaque `context` goes back to `run`, which must work
- * with `context: undefined`. `run` alone may spend and reports `dispatched: false` with a
- * `reason` when it declines, so a quota caller does not charge its dispatch cap.
- * A present `family` (Quota Burn via `scheduledStepInvoke.js`) pins work to that subscription
- * (`providerPick.js`); absent means an ordinary scheduled run. Modules are lazy-imported
- * so probing types does not load the universe store and media queue.
+ * `run` may spend and reports `dispatched: false` with a `reason` when it declines.
+ * Modules are lazy-imported so naming types does not load the universe store and media queue.
  */
 
 /**
@@ -33,21 +27,12 @@ const load = async (taskType) =>
     ? SCHEDULED_HANDLER_MODULES[taskType]()
     : null);
 
-/** Pending-work probe for one handler. Never throws: failures report zero pending with the error as detail. */
-export async function countScheduledHandlerPending({ taskType, params, job, family } = {}) {
+/** Run one handler; a throw becomes a non-dispatch so one failure does not stop the caller's drain. */
+export async function runScheduledHandler({ taskType, params, job } = {}) {
   // Lazy init and synchronous handler throws share the rejected-promise boundary.
   return load(taskType)
     .then((mod) => mod
-      ? mod.countPending({ params, job, family })
-      : { count: 0, detail: `unknown scheduled handler: ${taskType}` })
-    .catch((err) => ({ count: 0, detail: `probe failed: ${err.message}` }));
-}
-
-/** Run one handler; a throw becomes a non-dispatch so failed work never charges a quota window's cap. */
-export async function runScheduledHandler({ taskType, params, job, family, context, force = false } = {}) {
-  return load(taskType)
-    .then((mod) => mod
-      ? mod.run({ params, job, family, context, force })
+      ? mod.run({ params, job })
       : { dispatched: false, reason: `unknown scheduled handler: ${taskType}` })
     .catch((err) => ({ dispatched: false, reason: `handler failed: ${err.message}` }));
 }

@@ -97,7 +97,7 @@ export default function DecideTryForm({ availability }) {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" onClick={run} disabled={busy || !valid || !!missing}
-            className="min-h-[40px] rounded border border-port-accent/40 bg-port-accent/20 px-3 text-sm text-port-accent hover:bg-port-accent/30 disabled:opacity-50">
+            className="port-btn port-btn-tint min-h-[40px] rounded px-3 text-sm disabled:opacity-50">
             {busy ? 'Deciding…' : 'Decide'}
           </button>
           {missing && (

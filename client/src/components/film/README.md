@@ -6,11 +6,11 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | --- | --- |
 | `FilmLibrary.jsx`, `FilmWorkspace.jsx`, `filmDockLayout.js` | The film list and the editor workspace. |
 | `shell/FilmLibraryPage.jsx`, `shell/FilmImportNotices.jsx` | New-screenplay and import shell; import notices. |
-| `shell/FilmDraftActions.jsx`, `shell/FilmProjectMenu.jsx`, `shell/FilmBundleMenu.jsx` | Header actions and layout menu; the Project popover (rename, status, versions, delete once archived); bundle export. |
+| `shell/FilmDraftActions.jsx`, `shell/FilmProjectMenu.jsx` | Header (Save while unsaved, script/rehearse, Project, layout menu); the Project popover (rename, status, links; Version, Share with bundle export, and Open; delete once archived). |
 | `shell/useFilmWorkSettings.js`, `undo/useFilmBodyEdits.js` | Poster and picture-style saves; labelled script edits with undo. |
 | `FilmScriptEditor.jsx`, `FilmChapters.jsx` | Screenplay and chapter editing and cut export. |
 | `FilmShotsPanel.jsx`, `FilmShotEditor.jsx`, `FilmShotPrompt.jsx`, `FilmStagePanel.jsx` | Shot list, takes, prompts and stage preview. |
-| `versions/FilmVersionList.jsx`, `versions/FilmVersionChanges.jsx`, `versions/filmVersionText.js` | The version list, the header's changes since the parent version, and the stretches Play changes runs. |
+| `versions/FilmVersionList.jsx`, `versions/FilmVersionChanges.jsx`, `versions/filmVersionText.js` | The version list, the Project menu's changes since the parent version, and the stretches Play changes runs. |
 | `compare/FilmCompareTransport.jsx` | Shared Film Compare clock, playback controls and timed clip panes. |
 | `refine/FilmClipRefinement.jsx`, `refine/FilmReferenceTake.jsx`, `refine/FilmReferenceFrames.jsx` | Refine clip: edit one take, or borrow its motion through Runway Creative and compare the result across the cut. |
 | `FilmStillsBatch.jsx`, `FilmClipsBatch.jsx`, `FilmBatchQueue.jsx`, `FilmStoryboardPicks.jsx` | Batch shot generation and storyboard take selection. |

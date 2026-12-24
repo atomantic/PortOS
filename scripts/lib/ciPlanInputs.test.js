@@ -294,27 +294,12 @@ it('sizes server related shards from diff-dependent reach rather than cold uncer
     expect(unionFanOut.plan.suite_reasons.server).toContain(`related selection of at least ${MAX_TARGETED_TEST_FILES + 1} suites`);
     expect(unionFanOut.server_shards).toEqual(matrix);
 
-    // A pull request sizes its runner by the sources it traces, not by a hub whose tests wait for main.
-    const traced = 'server/services/auth.js';
-    write(traced, 'export const auth = 1;\n');
-    write(explicit, "import './uncertain.js';\n");
-    git('add', '--all');
-    const mixed = inspect([source, traced], { CI_EVENT_TIER: 'pr' });
-    expect(mixed.plan).toMatchObject({ full: false, server_mode: 'related', server_sources: [traced] });
-    expect(mixed.server_shards).toEqual([1]);
-
-    // It also traces a source that deletes something, whatever its file is called.
-    const deleting = {
-      'server/services/film/sources.js': 'export const drop = (dirs, path) => deleteSourceFile(dirs, path);\n',
-      'server/services/models/builds.js': 'export const clear = (dir) => rm(dir, { recursive: true });\n',
-      'server/services/notes/rows.js': 'export const drop = (id) => query(`DELETE FROM notes WHERE id = $1`, [id]);\n',
-      'server/services/repos/tidy.js': "export const tidy = (ref) => execGit(['stash', 'drop', ref]);\n",
-    };
-    const ordinary = 'server/services/notes/ask.js';
-    for (const [path, text] of Object.entries(deleting)) write(path, text);
-    write(ordinary, 'export const ask = (text) => confirm(text);\n');
-    git('add', '--all');
-    expect(inspect([...Object.keys(deleting), ordinary], { CI_EVENT_TIER: 'pr' }).plan.server_sources).toEqual(Object.keys(deleting));
+    // A pull request runs the nearest tests on one runner, however many reach the source; main runs the rest.
+    const pullRequest = inspect(changedFiles, { CI_EVENT_TIER: 'pr' });
+    expect(pullRequest.plan).toMatchObject({ full: false, server_mode: 'files', db: true, db_mode: 'files', db_files: [db] });
+    expect(pullRequest.server_shards).toEqual([1]);
+    expect(pullRequest.plan.server_files).toEqual(expect.arrayContaining([direct, explicit]));
+    expect(pullRequest.plan.server_files.length).toBeLessThan(unknown.length);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -465,7 +450,7 @@ it('shares source reads within one collection and observes edits and unreadable 
   const second = 'server/lib/second.js';
   const bridge = 'server/lib/bridge.js';
   const browser = BROWSER_SUITES[0];
-  const db = 'server/routes/decks.db.test.js';
+  const db = 'server/services/backupDatabaseDump.restore.live.test.js';
   try {
     git('init', '-q');
     write(leaf, 'export const value = 1;\n');
@@ -510,15 +495,15 @@ it('shares source reads within one collection and observes edits and unreadable 
     for (const [inputs, present, absent] of [[result.first, leaf, second], [result.edited, second, leaf]]) {
       expect(inputs.clientDependencies).toContain(present);
       expect(inputs.clientDependencies).not.toContain(absent);
-      expect(inputs.dbDependencies).toContain(present);
-      expect(inputs.dbDependencies).not.toContain(absent);
+      expect(inputs.dbLiveRestoreInputs).toContain(present);
+      expect(inputs.dbLiveRestoreInputs).not.toContain(absent);
       expect(inputs.browserDependencies[browser]).toContain(present);
       expect(inputs.browserDependencies[browser]).not.toContain(absent);
     }
     expect(result.first.serverReach.selected).toBeGreaterThan(0);
     expect(result.edited.serverReach.selected).toBe(0);
     expect(result.unreadable.clientDependencies).toBeNull();
-    expect(result.unreadable.dbDependencies).toBeNull();
+    expect(result.unreadable.dbLiveRestoreInputs).toBeNull();
     expect(result.unreadable.browserDependencies[browser]).toBeNull();
   } finally {
     rmSync(root, { recursive: true, force: true });

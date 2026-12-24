@@ -43,6 +43,7 @@ import { request } from '../../lib/testHelper.js';
 import { errorEvents } from '../../lib/errorHandler.js';
 import crudRoutes from './crud.js';
 import { enrichAppsWithQuality, getAppQualityHistory } from '../../services/appQuality.js';
+import { INTERACTIVE_PM2_READ_TIMEOUT_MS } from '../../services/appListEnrichment.js';
 import { publishAppQualitySnapshot } from '../../services/appQualitySnapshotFile.js';
 import { getAppLaneHealth } from '../../services/appLaneHealth.js';
 
@@ -55,7 +56,6 @@ vi.mock('../../services/apps.js', () => ({
   deleteApp: vi.fn(),
   archiveApp: vi.fn(),
   unarchiveApp: vi.fn(),
-  updateAppLayeredIntelligence: vi.fn(),
   updateAppTaskTypeOverrides: vi.fn(),
   notifyAppsChanged: vi.fn(),
   PORTOS_APP_ID: 'portos-default'
@@ -172,14 +172,20 @@ describe('Apps CRUD Routes', () => {
   });
 
   describe('GET /api/apps', () => {
-    it('removes host paths and commands from non-operator lists without removing status', async () => {
+    it('removes host paths, commands, account names and task settings from non-operator lists without removing status', async () => {
       const hostFields = {
         repoPath: '/example/app', companionRepoPaths: ['/example/companion'],
         pm2Home: '/example/pm2', appIconPath: '/example/icon.png', envFile: '/example/env',
         buildCommand: 'example build', updateCommand: 'example update', startCommands: ['example start'],
         editorCommand: 'example edit', lifecycle: { start: 'example start' },
+        forgeAccount: 'example-account', deploymentModel: 'Example deployment',
+        prReviewerAuthorPolicy: { logins: ['example-author'] }, trustedIssueAuthorPolicy: { logins: ['example-author'] },
+        featurePriorities: [{ id: 'example', note: 'Example note' }], taskTypeOverrides: { example: { taskMetadata: { reviewers: ['example'] } } },
+        // A field that the table does not name yet.
+        exampleNewField: 'example',
       };
-      appsService.getAllApps.mockResolvedValue([{ id: 'portos-default', name: 'Example', type: 'ios-native', ...hostFields }]);
+      const integrations = { jira: { enabled: true, projectKey: 'EXAMPLE' }, datadog: { enabled: false, serviceName: 'example' } };
+      appsService.getAllApps.mockResolvedValue([{ id: 'portos-default', name: 'Example', type: 'ios-native', ...hostFields, ...integrations }]);
 
       const remoteApp = express();
       remoteApp.use((req, _res, next) => {
@@ -195,12 +201,14 @@ describe('Apps CRUD Routes', () => {
         const response = await callRoute(router, ['get', '/api/apps'], headers);
         expect(response.status).toBe(200);
         expect(response.body[0]).toMatchObject({ id: 'portos-default', name: 'Example', overallStatus: 'n/a' });
+        expect(response.body[0]).toMatchObject({ jira: { enabled: true }, datadog: { enabled: false } });
+        expect(JSON.stringify(response.body)).not.toMatch(/projectKey|serviceName/);
         for (const key of Object.keys(hostFields)) expect(response.body[0]).not.toHaveProperty(key);
       }
 
       const response = await request(app).get('/api/apps');
       expect(response.status).toBe(200);
-      expect(response.body[0]).toMatchObject(hostFields);
+      expect(response.body[0]).toMatchObject({ ...hostFields, ...integrations });
     });
 
     it('should return list of apps with PM2 status', async () => {
@@ -502,6 +510,7 @@ describe('Apps CRUD Routes', () => {
       const response = await request(app).get('/api/apps');
 
       expect(response.status).toBe(200);
+      expect(pm2Service.listProcessesStrict).toHaveBeenCalledWith(null, { timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS });
       expect(response.body[0].overallStatus).toBe('unknown');
       expect(response.body[0].degraded).toBe(true);
       expect(response.body[0].pm2Status['test-app'].status).toBe('unknown');
@@ -686,22 +695,6 @@ describe('Apps CRUD Routes', () => {
         .send({ name: 'Test' });
 
       expect(response.status).toBe(404);
-    });
-
-    it('routes a layeredIntelligence update through the dedicated merge helper (not the shallow updateApp)', async () => {
-      appsService.updateApp.mockResolvedValue({ id: 'app-001', name: 'App' });
-      appsService.updateAppLayeredIntelligence.mockResolvedValue({ id: 'app-001', layeredIntelligence: { enabled: true, sources: { goals: true } } });
-
-      const response = await request(app)
-        .put('/api/apps/app-001')
-        .send({ layeredIntelligence: { enabled: true } });
-
-      expect(response.status).toBe(200);
-      // The nested config must NOT be passed to the shallow updateApp (which would wipe it)…
-      expect(appsService.updateApp).toHaveBeenCalledWith('app-001', expect.not.objectContaining({ layeredIntelligence: expect.anything() }));
-      // …it goes through the preserving merge helper instead.
-      expect(appsService.updateAppLayeredIntelligence).toHaveBeenCalledWith('app-001', { enabled: true });
-      expect(response.body.layeredIntelligence.enabled).toBe(true);
     });
 
     it('merges taskTypeOverrides through the per-task write path, and only when sent', async () => {

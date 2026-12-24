@@ -195,13 +195,6 @@ describe('socket.js — initSocket', () => {
     expect(io.emitted).toEqual([['usage-backfill:updated', {}]]);
   });
 
-  it('forwards quota burn changes without run data', async () => {
-    const { quotaBurnEvents } = await import('./provider/quotaBurnEvents.js');
-    io.emitted.length = 0;
-    quotaBurnEvents.emit('changed', { runs: ['example'] });
-    expect(io.emitted).toEqual([['quota-burn:changed', {}]]);
-  });
-
   it('invalidates Jev policy and memory status after an unreadable settings restore without forwarding content', () => {
     io.emitted.length = 0;
     settingsEvents.emit('settings:invalidated', { privateContent: 'Example settings' });
@@ -353,12 +346,12 @@ describe('socket.js — initSocket', () => {
     subscriber.emitted.length = 0;
     previousIo.emitted.length = 0;
     io.emitted.length = 0;
-    const memoryClassifier = { providerId: 'ollama', model: 'qwen3:8b' };
-    settingsEvents.emit('settings:updated', { memoryClassifier, privateContent: 'Example settings' });
+    const embeddings = { provider: 'ollama', model: 'example-embed' };
+    settingsEvents.emit('settings:updated', { embeddings, privateContent: 'Example settings' });
     expect(io.emitted).toEqual([['memory:models:changed', {}], ['backup:changed', {}], ['jev:policy', {}]]);
     expect(io.targeted).toContainEqual(['memory:models:changed', 'operator-sockets']);
     io.emitted.length = 0;
-    settingsEvents.emit('settings:updated', { memoryClassifier, privateContent: 'Unrelated settings edit' });
+    settingsEvents.emit('settings:updated', { embeddings, privateContent: 'Unrelated settings edit' });
     expect(io.emitted).toEqual([['backup:changed', {}], ['jev:policy', {}]]);
     dashboardEvents.emit('goals:changed', { privateContent: 'Example goal' });
     dashboardEvents.emit('cos:day:changed', { privateContent: 'Example day' });

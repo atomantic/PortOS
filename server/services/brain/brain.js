@@ -20,17 +20,12 @@ import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
 import { eraseDeletedConversations } from './conversationErasure.js';
 import { createLinkFromUrl } from './brainLinks.js';
 import { parseBareUrl } from '../../lib/bareUrl.js';
+import { keepLocalRunLocal } from '../../lib/provider/localOnlyModel.js';
 import { transitionInbox, INBOX_EVENTS } from '../../lib/brainInboxTransitions.js';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { askOwnTextDecision, measureOwnTextDecision, resolveOwnTextMode } from '../ownTextDecisions.js';
-import {
-  classifierOutputSchema,
-  extractedPeopleSchema,
-  extractedProjectSchema,
-  extractedIdeaSchema,
-  extractedAdminSchema,
-  extractedMemorySchema
-} from '../../lib/brainSchemas.js';
+import { classifierOutputSchema } from '../../lib/brainSchemas.js';
+import { isRefileSource, recordFields, refileFields } from './brainRefile.js';
 
 const BRAIN_DESTINATION_DECISION_ID = 'brain-destination';
 
@@ -90,15 +85,6 @@ function keepDestinationCorrection(capturedText, destination) {
     .catch((error) => console.error(`❌ The decision example store could not be loaded: ${error.message}`));
 }
 
-// Extracted field validators by destination
-const EXTRACTED_VALIDATORS = {
-  people: extractedPeopleSchema,
-  projects: extractedProjectSchema,
-  ideas: extractedIdeaSchema,
-  admin: extractedAdminSchema,
-  memories: extractedMemorySchema
-};
-
 /**
  * Call AI provider with a prompt.
  */
@@ -132,7 +118,7 @@ async function callAI(promptStageName, variables, providerOverride, modelOverrid
     : provider;
 
   const { text, model: effectiveModel } = await runPromptThroughProvider({
-    provider: providerForCall, prompt, source: `brain-${promptStageName}`, model,
+    provider: providerForCall, prompt, source: `brain-${promptStageName}`, model, ...keepLocalRunLocal(provider, model),
   });
   return { content: text, model: effectiveModel || model, providerId: provider.id, prompt };
 }
@@ -269,7 +255,10 @@ async function captureUrlAsLink(url, capturedText, { repoIntake = null, note } =
     capturedText,
     source: 'brain_ui',
     status: 'filed',
-    filed: { destination: 'links', destinationId: link.id }
+    // `created` records whether THIS capture saved the bookmark. Only a link this
+    // capture created may be deleted when the entry is corrected; a re-paste
+    // (created: false) reuses the user's existing bookmark and must keep it.
+    filed: { destination: 'links', destinationId: link.id, created: !existing }
   });
 
   console.log(`🔗 Captured URL filed to links: ${link.id}${existing ? ' (existing)' : ''} via ${inboxEntry.id}`);
@@ -511,63 +500,15 @@ async function classifyInBackground({ entryId, text, meta, provider, model, auto
  * File extracted data to destination database
  */
 async function fileToDestination(destination, extracted, title) {
-  const validator = EXTRACTED_VALIDATORS[destination];
-  if (!validator) {
-    throw new Error(`Unknown destination: ${destination}`);
-  }
-
-  // Validate and set defaults
-  const validationResult = validator.safeParse(extracted);
-  const data = validationResult.success ? validationResult.data : extracted;
-
-  switch (destination) {
-    case 'people':
-      return storage.createPerson({
-        name: data.name || title,
-        context: data.context || '',
-        followUps: data.followUps || [],
-        lastTouched: data.lastTouched || null,
-        tags: data.tags || []
-      });
-
-    case 'projects':
-      return storage.createProject({
-        name: data.name || title,
-        status: data.status || 'active',
-        nextAction: data.nextAction || 'Define next action',
-        notes: data.notes || '',
-        tags: data.tags || []
-      });
-
-    case 'ideas':
-      return storage.createIdea({
-        title: data.title || title,
-        status: data.status === 'done' ? 'done' : 'active',
-        oneLiner: data.oneLiner || title,
-        notes: data.notes || '',
-        tags: data.tags || []
-      });
-
-    case 'admin':
-      return storage.createAdminItem({
-        title: data.title || title,
-        status: data.status || 'open',
-        dueDate: data.dueDate || null,
-        nextAction: data.nextAction || null,
-        notes: data.notes || ''
-      });
-
-    case 'memories':
-      return storage.createMemoryEntry({
-        title: data.title || title,
-        content: data.content || '',
-        mood: data.mood || null,
-        tags: data.tags || []
-      });
-
-    default:
-      throw new Error(`Cannot file to destination: ${destination}`);
-  }
+  const fields = recordFields(destination, extracted, title);
+  const createRecord = {
+    people: storage.createPerson,
+    projects: storage.createProject,
+    ideas: storage.createIdea,
+    admin: storage.createAdminItem,
+    memories: storage.createMemoryEntry
+  }[destination];
+  return createRecord(fields);
 }
 
 /**
@@ -626,12 +567,21 @@ export async function fixClassification(inboxLogId, newDestination, updatedField
       previousDestination = inboxLog.filed?.destination || inboxLog.classification?.destination;
       const previousId = inboxLog.filed?.destinationId;
 
-      const extracted = { ...inboxLog.classification?.extracted, ...updatedFields };
+      // Read before anything is written: an unreadable record fails the move,
+      // and only an absent or archived one leaves the captured fields to stand.
+      const carried = previousId && isRefileSource(previousDestination)
+        ? await carriedFields(inboxLog, previousDestination, previousId, newDestination)
+        : {};
+      const extracted = { ...inboxLog.classification?.extracted, ...carried, ...updatedFields };
       newRecord = await fileToDestination(newDestination, extracted, entryTitle(inboxLog));
 
       // Mark old record as archived (soft delete by adding archived flag)
       if (previousId && previousDestination) {
-        await archiveRecord(previousDestination, previousId);
+        if (previousDestination !== 'links') {
+          await archiveRecord(previousDestination, previousId);
+        } else if (await mayDeleteCapturedLink(inboxLog, previousId)) {
+          await archiveRecord(previousDestination, previousId);
+        }
       }
 
       return {
@@ -655,13 +605,43 @@ export async function fixClassification(inboxLogId, newDestination, updatedField
   return { inboxLog: entry, newRecord };
 }
 
+/** What the record filed by this entry hands to the one that replaces it. */
+async function carriedFields(inboxLog, from, id, to) {
+  // A bookmark the capture did not create stays in Links with its own text.
+  if (from === 'links' && inboxLog.filed?.created !== true) return {};
+  const record = await storage.getByIdStrict(from, id);
+  if (!record || record.archived) return {};
+  return refileFields({
+    from,
+    to,
+    record,
+    extracted: inboxLog.classification?.extracted,
+    title: entryTitle(inboxLog),
+    capturedText: inboxLog.capturedText
+  });
+}
+
 /**
- * Archive a record (soft delete)
+ * A link is deleted on correction only when this inbox entry's capture created
+ * it (`filed.created === true`, exactly) and no other inbox entry still points
+ * at it. Anything else keeps the bookmark: the user may have saved it before
+ * the paste, and entries from before the flag existed carry no `created`.
+ */
+async function mayDeleteCapturedLink(inboxLog, linkId) {
+  if (inboxLog.filed?.created !== true) return false;
+  const entries = await storage.listInboxEntries();
+  return !entries.some(other => other.id !== inboxLog.id
+    && other.filed?.destination === 'links'
+    && other.filed?.destinationId === linkId);
+}
+
+/**
+ * Archive a record (soft delete). Links are only removed through the guard in
+ * fixClassification (mayDeleteCapturedLink), never on the archive path alone.
  */
 async function archiveRecord(destination, id) {
   // A bookmark has no archived state — the Links tab renders every record — so
-  // correcting a bare-URL capture into a real destination removes the link it
-  // auto-created, rather than leaving it behind in Links.
+  // deleting it is the only way to take it out of Links.
   if (destination === 'links') {
     await storage.deleteLink(id);
     return;

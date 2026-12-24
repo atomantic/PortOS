@@ -78,7 +78,7 @@ export default function RepoRestudyPanel({ link, onClose, onQueued }) {
       <button
         onClick={handleSubmit}
         disabled={submitting || study.studyContextOverLimit}
-        className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded bg-port-accent/20 text-port-accent border border-port-accent/30 hover:bg-port-accent/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-1.5 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {submitting ? <BrailleSpinner /> : <RefreshCw size={12} />}
         {pull ? 'Update & study' : 'Study now'}

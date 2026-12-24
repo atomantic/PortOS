@@ -1,15 +1,14 @@
 /**
  * Where a scheduled step came from: the PROVENANCE carried on an on-demand scheduled-task request, and the metadata an on-demand engine stamps from it.
  *
- * A maintenance-run or quota-burn step asks the schedule to run a task the user owns (`scheduledStepInvoke.js` → `taskSchedule.triggerOnDemandTask` with `origin: 'quota-burn'`). Acceptance is ASYNCHRONOUS
+ * A maintenance-run step asks the schedule to run a task the user owns (`scheduledStepInvoke.js` → `taskSchedule.triggerOnDemandTask` with `origin: 'quota-burn'`). Acceptance is ASYNCHRONOUS
  * (`cosDequeue.js#spawnDequeuePriority0OnDemand` generates the task later), so the "which step was this?" facts ride ON the request.
  *
- * Pure and import-light (`objects.js` only): `taskScheduleConstants.js` declares the origin strings and is reached by much of the server suite, so this must not pull the quota-burn
- * config graph in (server/AGENTS.md "Import scoping"); hence `onDemandOrigin` is copied as an opaque string, not validated against the enum.
+ * Pure and import-light (`objects.js` only): `taskScheduleConstants.js` declares the origin strings and is reached by much of the server suite, so this must not pull a larger
+ * graph in (server/AGENTS.md "Import scoping"); hence `onDemandOrigin` is copied as an opaque string, not validated against the enum.
  *
- * The provenance keys are the same ones the retired `quotaBurnJobs/agentPrompt.js` stamped: `isCooldownExemptTask`, the runner's completion continuation and
- * `quotaBurnDenials.js` read them off the finished agent and must keep seeing them unchanged (#6381). `STEP_PROVENANCE_FIELDS` is the one place they are named.
- * The stored names (`origin: 'quota-burn'`, `burn`, `quotaBurn*`, `taskQuotaBurn*`) are a data contract with existing tasks, agent records and older peers: do not rename them.
+ * `isCooldownExemptTask` and the maintenance run's completion continuation read the keys off the task and the finished agent. `STEP_PROVENANCE_FIELDS` is the one place they are named.
+ * The stored names (`origin: 'quota-burn'`, `burn`, `quotaBurn*`, `taskQuotaBurn*`) are a data contract with existing tasks, agent records and older peers, named after the removed Quota Burn feature: do not rename them.
  */
 
 import { isPlainObject, POLLUTING_KEYS } from './objects.js';
@@ -18,7 +17,7 @@ import { trimTo } from './textUtils.js';
 /** The `origin` a scheduled step's on-demand request carries; declared here so the stamp can gate on it without importing upward (`taskScheduleConstants.js` re-exports it as `ON_DEMAND_ORIGINS.SCHEDULED_STEP`). */
 export const SCHEDULED_STEP_ORIGIN = 'quota-burn';
 
-/** Explicit runs bypass cadence switches; automated burns and refills do not. */
+/** Explicit runs bypass cadence switches; an automated step and a refill do not. */
 export function isManualOnDemandRequest(request) {
   return (request.origin ?? 'user') === 'user'
     || (request.origin === SCHEDULED_STEP_ORIGIN && Boolean(normalizeStepProvenance(request.burn)?.maintenanceRunId));
@@ -28,8 +27,8 @@ const MAX_FIELD = 64;
 
 /**
  * THE provenance block: the facts that say which step a task runs. Every hop that persists or projects them derives from this table, so a new fact is one row
- * (`quotaBurnStepId` once reached disk but not the agent, #6406). Hops: `onDemandRequestMetadata` (on-demand engines), `cosTaskStore.js#addTask` (synchronous custom-job lane),
- * `agentLifecycle.js` (agent projection the runner and denial ledger read).
+ * (`quotaBurnStepId` once reached disk but not the agent, #6406). Hops: `onDemandRequestMetadata` (on-demand engines), `cosTaskStore.js#addTask`,
+ * `agentLifecycle.js` (the agent projection `maintenanceRun.js` reads).
  *
  * The PERSISTED and cross-peer shape stays FLAT (`quotaBurnFamily`, …), not nested: CoS tasks federate as markdown between independently upgrading peers (`cosTaskMerge.js`),
  * and a nested-only write would read as an ordinary task on an older peer. `stepProvenance` still ACCEPTS a nested block.
@@ -42,17 +41,17 @@ const asEpochMs = (value) => {
 };
 
 export const STEP_PROVENANCE_FIELDS = Object.freeze([
-  // The provider family window this run spends; the key the denial ledger and plan walk attribute by. ABSENT (never a placeholder) on a manual run pinned to a provider outside every
+  // The provider family this run spends. ABSENT (never a placeholder) on a manual run pinned to a provider outside every
   // subscription family; `maintenanceRunId` is that run's attribution (see `normalizeStepProvenance`).
   { field: 'family', taskKey: 'quotaBurnFamily', agentKey: 'taskQuotaBurnFamily', read: asId },
-  // Reset of the SHORT rolling window that refuses first, so a refused run blocks the family until it rolls (quotaBurnDenials.js).
+  // Reset of the family's short rolling window. Only older records and peers carry a value.
   { field: 'limitingResetAt', taskKey: 'quotaBurnLimitingResetAt', agentKey: 'taskQuotaBurnLimitingResetAt', read: asEpochMs },
-  // Which STEP of the burn plan asked.
+  // Which STEP asked.
   { field: 'stepId', taskKey: 'quotaBurnStepId', agentKey: 'taskQuotaBurnStepId', read: asId },
-  // The on-demand REQUEST this task was generated for; absent (never null or synthesized) on the synchronous custom-job lane, where a fake id would corrupt joins.
+  // The on-demand REQUEST this task was generated for; absent (never null or synthesized) on tasks queued without one, where a fake id would corrupt joins.
   { field: 'requestId', taskKey: 'quotaBurnRequestId', agentKey: 'taskQuotaBurnRequestId', read: asId },
-  // The MANUAL maintenance run that asked (`services/maintenanceRun.js`); absent on an automatic burn. Lets the runner leave a manual run's agents to its own ladder while family
-  // attribution still credits a refusal to the window spent. The ONLY attribution a family-less manual run has, so `hasStepProvenance` accepts either key.
+  // The MANUAL maintenance run that asked (`services/maintenanceRun.js`); absent on an old automatic burn. The ONLY attribution
+  // a family-less manual run has, so `hasStepProvenance` accepts either key.
   { field: 'maintenanceRunId', taskKey: 'quotaBurnMaintenanceRunId', agentKey: 'taskQuotaBurnMaintenanceRunId', read: asId },
 ].map(Object.freeze));
 
@@ -91,23 +90,13 @@ export function stepAgentMetadata(taskMetadata) {
 }
 
 /**
- * Whether a task carries attributable burn provenance. EITHER key suffices: a family names the window spent, a `maintenanceRunId` names the manual ladder. A manual run on a
+ * Whether a task carries attributable step provenance. EITHER key suffices: a family names the subscription spent, a `maintenanceRunId` names the manual ladder. A manual run on a
  * provider outside every subscription family carries only the latter and must still be cooldown-exempt.
  */
 export const hasStepProvenance = (taskMetadata) => {
   const block = stepProvenance(taskMetadata);
   return Boolean(block.family || block.maintenanceRunId);
 };
-
-/**
- * Whether the family's burn PLAN owns this task: burn-provenanced and not a manual maintenance run's (which spends the window but walks its own ladder, so the plan neither advances
- * on it nor waits). `burnPlanOwnsAgent` is the same rule over the agent projection.
- */
-export function burnPlanOwnsTask(taskMetadata) {
-  const block = stepProvenance(taskMetadata);
-  return Boolean(block.family) && !block.maintenanceRunId;
-}
-export const burnPlanOwnsAgent = (agent) => Boolean(agent?.metadata?.taskQuotaBurnFamily) && !agent.metadata.taskQuotaBurnMaintenanceRunId;
 
 const nullable = (value, max = MAX_FIELD) => trimTo(value, max) || null;
 
@@ -123,16 +112,14 @@ const scalarParams = (raw) => {
 };
 
 /**
- * Normalize the `burn` block of an on-demand request. Returns `null` unless it names the burn step AND an attribution: an unattributable burn would make `isCooldownExemptTask`
- * treat an ordinary task as exempt and credit a refusal to the wrong family.
+ * Normalize the `burn` block of an on-demand request. Returns `null` unless it names the step AND an attribution: an unattributable step would make `isCooldownExemptTask`
+ * treat an ordinary task as exempt.
  *
- * Attribution is the family whose window is spent OR the manual maintenance run. An AUTOMATIC burn never carries a run id, so family stays required. A MANUAL run pinned outside every
- * subscription family omits `family` (`null` means "spends no subscription"), keeping `recordBurnAgentCompletion` and the plan walk from crediting a subscription it never touched.
+ * Attribution is the provider family OR the manual maintenance run. A run pinned outside every subscription family omits `family` (`null` means "spends no subscription").
  *
  * `overrides` carries provider, model and reasoning effort (absorbed AFTER generation off `task.metadata`) plus the step's run `params`. Params must reach the PROMPT, so the on-demand drain hands
- * them to `prepareManagedAppImprovementTask` as `runOverrides`, layered over the saved `taskMetadata` before the mode banner is chosen (#6381: a migrated issues-only burn pins
- * `fileIssues: true` even against a default-false audit type). Shallow scalars only; the generator validates them via `sanitizeTaskMetadata`. Copied rather than imported from
- * `quotaBurnTaskRef.js` to keep this module's one-import budget.
+ * them to `prepareManagedAppImprovementTask` as `runOverrides`, layered over the saved `taskMetadata` before the mode banner is chosen (an issues-only run pins
+ * `fileIssues: true` even against a default-false audit type). Shallow scalars only; the generator validates them via `sanitizeTaskMetadata`.
  */
 export function normalizeStepProvenance(raw) {
   if (!isPlainObject(raw)) return null;
@@ -158,11 +145,11 @@ export function normalizeStepProvenance(raw) {
 
 /**
  * The metadata the on-demand drain (`onDemandDrain.js`, run by `cosDequeue.js#spawnDequeuePriority0OnDemand`) merges onto the task it generated.
- * `onDemand` says the task came from the request queue; `onDemandOrigin` says WHO asked (read by `perpetualRefillPlan`); separate keys keep a burn distinguishable from a Run Now.
+ * `onDemand` says the task came from the request queue; `onDemandOrigin` says WHO asked (read by `perpetualRefillPlan`); separate keys keep a step distinguishable from a Run Now.
  * A `null` origin is "not recorded" and every reader treats it as a human Run.
  *
- * Burn keys are gated on the ORIGIN, not merely a parseable `burn` block: `triggerOnDemandTask` refuses to persist one on another origin, so only a hand-edited schedule could disagree,
- * and stamping there would make a human Run cooldown-exempt and credit its refusal to a family that never dispatched it.
+ * Step keys are gated on the ORIGIN, not merely a parseable `burn` block: `triggerOnDemandTask` refuses to persist one on another origin, so only a hand-edited schedule could disagree,
+ * and stamping there would make a human Run cooldown-exempt.
  */
 export function onDemandRequestMetadata(request) {
   const burn = request?.origin === SCHEDULED_STEP_ORIGIN

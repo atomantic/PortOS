@@ -99,8 +99,15 @@ vi.mock('../services/musicVideo/socialCuts.js', () => ({}));
 vi.mock('../services/musicVideo/publishKit.js', () => ({
   draftPublishKitCopy: vi.fn(async () => ({ project: {} })),
 }));
-vi.mock('../services/musicVideo/publish/index.js', () => ({}));
-vi.mock('../services/musicVideo/publish/platforms.js', () => ({}));
+vi.mock('../services/musicVideo/publish/index.js', () => ({ listPublishDrafts: vi.fn(async () => [{ draftId: 'example-draft' }]) }));
+vi.mock('../services/musicVideo/makingOfXDraft.js', () => ({ listMakingOfXDrafts: vi.fn(async () => [{ draftId: 'example-draft' }]) }));
+vi.mock('../services/musicVideo/publish/platforms.js', () => ({
+  getPublishPlatforms: vi.fn(async () => ({
+    x: { enabled: true, account: 'example' },
+    distrokid: { enabled: true, account: null, defaults: { songwriterFirstName: 'Example' } },
+  })),
+  publishHistory: vi.fn(async () => []),
+}));
 vi.mock('../services/musicVideo/revisionService.js', () => ({}));
 vi.mock('../services/musicVideo/production/autoReviewService.js', () => ({
   startAutoReview: vi.fn(async () => ({ status: 'running' })),
@@ -160,6 +167,8 @@ import { generateMusicVideoCode, regenerateMusicVideoCodeSection } from '../serv
 import { generateMixedMediaDocument, reviseMixedMediaEvents, regenerateMixedMediaSection } from '../services/musicVideo/composition/documentGeneration.js';
 import { DIRECTOR_STARTED } from '../services/musicVideo/productionReview.js';
 import { startAutoReview, } from '../services/musicVideo/production/autoReviewService.js';
+import { listPublishDrafts } from '../services/musicVideo/publish/index.js';
+import { listMakingOfXDrafts } from '../services/musicVideo/makingOfXDraft.js';
 import { startCastAndSets, } from '../services/musicVideo/cast/castAndSetsService.js';
 
 const id = '00000000-0000-4000-8000-000000000001';
@@ -177,6 +186,21 @@ beforeEach(() => {
 });
 
 describe('media authoring behind the default-deny gate (#9512, #9869, #16114)', () => {
+  it('shows filled post drafts only under operator authority, and never reaches the browser for anyone else (#26131)', async () => {
+    const reads = [
+      ['get', `/api/music-video/${id}/publish/drafts`, undefined, listPublishDrafts, 200],
+      ['get', `/api/music-video/${id}/making-of/x-drafts`, undefined, listMakingOfXDrafts, 200],
+    ];
+    for (const entry of reads) await expectRemoteRefusal(mounts, entry);
+    await expectAuthorizedWorkflows({ auth, mounts, workflows: reads });
+  });
+
+  it('keeps the posting account and the remembered release answers out of the platforms a remote device reads (#26131, #26189)', async () => {
+    const read = async (address) => (await callRoute(await hostControlApp(address, mounts), ['get', '/api/music-video/publish/platforms'])).body.platforms;
+    expect(await read('192.0.2.10')).toEqual({ x: { enabled: true }, distrokid: { enabled: true } });
+    expect(await read('127.0.0.1')).toMatchObject({ x: { account: 'example' }, distrokid: { defaults: { songwriterFirstName: 'Example' } } });
+  });
+
   it('analyzes a library reference only under operator authority and never accepts a URL', async () => {
     const entry = ['post', '/api/music/code/reference-audio', { trackId: id }, analyzeSynthReferenceTrack, 200];
     await expectRemoteRefusal(mounts, entry);

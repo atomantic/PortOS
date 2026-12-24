@@ -7,7 +7,7 @@
     "better-dependency-freedom": "4d0ae1deab1572a2c501c193ad602042",
     "branch-cleanup": "d9dec4c58c9d5eacd514963525f32b2c",
     "branch-reconcile": "19b71fe75d099b8e4492bfd8f6ed6d14",
-    "claim-issue": "4ea70895dde28dd55e7ab7ce85d2a51e",
+    "claim-issue": "0a70a546aeb292fdcefbe1bf740becc6",
     "claim-issue-gitlab": "67c44101ae1ee4bb2eaa6db7af22a516",
     "claim-issue-jira": "9d2162710630601356bf3a2051ef4052",
     "code-reviewer-implement": "cc66efe14cab64eec7d34ca22a719c68",
@@ -22,7 +22,7 @@
     "feature-completeness": "6ec51421323d78f5e5191fc03f8c2102",
     "feature-ideas": "70c214cb01ae0789cba0106a9966ec27",
     "infrastructure-environment": "9f7153382a3fdce024d13f82b5b63910",
-    "issue-reconcile": "d3075e42fff626b1936378329d8fca59",
+    "issue-reconcile": "fa972d3ab047ec74a55416d49db472a3",
     "jira-sprint-manager": "193918f101979f0160c5c5a24248b5e7",
     "jira-status-report": "bc9278070f3d6c119301b3aec0a41617",
     "media-render-research": "3fbacbe64040b901d5ea74d988285f9e",
@@ -31,11 +31,10 @@
     "plan-feature": "d02a718a0ad5199403f6c23339c84257",
     "plan-task": "d88f263f419511b9584939a1b1d4d2c4",
     "plan-task-claim": "d706dd933b4db0fd08397a13987e5c66",
-    "pr-reviewer": "b4d61235445ba7d95c40b66db57f5620",
+    "pr-reviewer": "0198ee0bdb5c808f6e8c0030dc3fc2cc",
     "pr-reviewer-eligibility": "a0fc07fa46b42fe30885f692499060b8",
     "pr-reviewer-review": "6c03531a9d3506128c04f556c435ae18",
     "pr-reviewer-security": "d1e99626b12939ee39ab38eaa7d23f59",
-    "pr-watcher": "ac15c6867a765dfdf91f0a99556f4978",
     "privacy": "41360f9e784197cf46658afb90d97185",
     "reference-watch": "dd681a28e84c361ed9da5cf4b19f6270",
     "refresh-local-llm-catalog": "4da4466c389712a9bc705bac448cc152",
@@ -46,7 +45,7 @@
     "stash-cleanup": "1c12bac5aac6bb27008c40981e7db08c",
     "test-quality-coverage": "ea93f90733c07da0f8a86d0ae28b58b7",
     "ui-runtime-bugs": "172f2c0441d4c7133b8e8962cf39d482",
-    "user-action-review": "28c1b49e5ca806568077f56fe982ce08"
+    "user-action-review": "04a00817a8a9f27ffe84f63966d99e2f"
   },
   "PROMPT_VERSIONS": {
     "accessibility": 6,
@@ -56,7 +55,7 @@
     "better-dependency-freedom": 3,
     "branch-cleanup": 6,
     "branch-reconcile": 15,
-    "claim-issue": 91,
+    "claim-issue": 92,
     "claim-issue-gitlab": 78,
     "claim-issue-jira": 37,
     "code-reviewer-a": 1,
@@ -71,7 +70,7 @@
     "feature-completeness": 2,
     "feature-ideas": 14,
     "infrastructure-environment": 2,
-    "issue-reconcile": 17,
+    "issue-reconcile": 18,
     "jira-sprint-manager": 4,
     "jira-status-report": 4,
     "media-render-research": 3,
@@ -80,7 +79,7 @@
     "plan-feature": 8,
     "plan-task": 35,
     "plan-task-claim": 14,
-    "pr-reviewer": 6,
+    "pr-reviewer": 7,
     "pr-watcher": 3,
     "privacy": 3,
     "reference-watch": 6,
@@ -92,7 +91,7 @@
     "stash-cleanup": 2,
     "test-quality-coverage": 4,
     "ui-runtime-bugs": 2,
-    "user-action-review": 3
+    "user-action-review": 4
   },
   "REFERENCE_WATCH_AUDITED_VERSION": 6,
   "PREVIOUS_DEFAULT_PROMPTS": {
@@ -258,7 +257,8 @@
       "f56794f4a3cfbbc692efca41e0d73343",
       "a724d084959cf4e15cdf32f2a43e0700",
       "419f17fa52d0b73baec64f89c834d1d6",
-      "4f853a53912f715992fd247fab334539"
+      "4f853a53912f715992fd247fab334539",
+      "4ea70895dde28dd55e7ab7ce85d2a51e"
     ],
     "claim-issue-gitlab": [
       "fae92c45c89c65455930b4b06a1b88c4",
@@ -533,7 +533,8 @@
       "429217342265400bb909738d469e0484",
       "318df0cc0da5a1f4f1b111a23526697d",
       "9d5cc3e28e85d2eac8347e04f3162007",
-      "9750335c5f8501a929de3fd777978bc7"
+      "9750335c5f8501a929de3fd777978bc7",
+      "d3075e42fff626b1936378329d8fca59"
     ],
     "jira-sprint-manager": [
       "3e63c8a3bdf0d5a05a30faaa2dc07980",
@@ -633,7 +634,8 @@
       "9ceeed08f238b3787fc1201a0ce8e023",
       "f64e5d8176a871304fa691df812cda61",
       "add27b67daa6aa2c75717ac96a6bd625",
-      "de9c295018df7c403a722a9ac2e780af"
+      "de9c295018df7c403a722a9ac2e780af",
+      "b4d61235445ba7d95c40b66db57f5620"
     ],
     "pr-watcher": [
       "53ead8e26d396849bfa78f28550bd691",
@@ -723,7 +725,8 @@
     ],
     "user-action-review": [
       "945a716d446d26a03e2805d28bd1ae16",
-      "1a083430e43f60cdd586cfffbdebc583"
+      "1a083430e43f60cdd586cfffbdebc583",
+      "28c1b49e5ca806568077f56fe982ce08"
     ]
   }
 }

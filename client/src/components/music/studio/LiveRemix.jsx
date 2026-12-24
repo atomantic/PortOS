@@ -6,7 +6,9 @@ import { MUSIC_CODE_MAX } from '../../../../../server/lib/musicCodeLimits.js';
 import { SONG_SYNTH_BUS_CONTROLS as bus } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { busValue } from '../../../../../server/lib/songSynth/songSynthEngine.js';
 import { readStudio, writeStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
-import { FIELD_CLASS, GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
+import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
+import StudioButton from './StudioButton';
+import useStudioSource from './useStudioSource';
 import { playheadBar } from './MotionEditor';
 import { defaultValue } from './SynthControls';
 
@@ -110,7 +112,7 @@ function buildPass(source, parts, groups, macros, pass, end, punch) {
   return { preview, start, code, replaced, error: code.length > MUSIC_CODE_MAX ? 'Pass exceeds the song source limit. Reduce points or shorten the pass.' : '' };
 }
 
-export default function LiveRemix({ score, controls, source, playing, disabled, onChange, loop }) {
+export default function LiveRemix({ score, controls, source, playing, disabled, blocked = false, onChange, loop }) {
   const parts = score.tracks.flatMap((t) => t.layers.map((part, i) => ({
     name: t.name, layer: i, part, label: t.name + (t.layers.length > 1 ? ' · ' + (i + 1) : ''),
   })));
@@ -140,7 +142,21 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
     }
     touched.current.clear();
   };
-  useEffect(() => clear, [controls]);
+  useEffect(() => clear, [controls, source]);
+  const drop = () => {
+    hold({});
+    store({});
+    setMode('live');
+    notify('');
+    reduce(1);
+    stopAt(score.bars);
+    if (dirty) bump(resetId + 1);
+  };
+  const setWritten = useStudioSource(source, (own) => {
+    drop();
+    if (index >= parts.length) choose(0);
+    if (!own) edit(score.macros ?? []);
+  });
   if (!part || !controls?.setRemix) return null;
   let invalid = '';
   try { linkedControls(macros, score); } catch (error) { invalid = error.message; }
@@ -207,16 +223,8 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
     const seconds = barTime(score, bar) + (result.start - bar) * (barTime(score, bar + 1) - barTime(score, bar));
     controls.seek(Math.max(0, seconds - 1));
   };
-  const reset = () => {
-    clear();
-    hold({});
-    store({});
-    setMode('live');
-    notify('');
-    reduce(1);
-    stopAt(score.bars);
-    bump(resetId + 1);
-  };
+  const reset = () => { clear(); drop(); };
+  const write = () => { setWritten(result.code); onChange(result.code); };
   const locked = !playing || disabled || count > 0 && !writing;
   const { min, max } = bus[effect];
   const log = min > 0 && max / min >= 100;
@@ -228,16 +236,16 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
         onChange={(e) => choose(Number(e.target.value))}>
         {parts.map((p, i) => <option value={i} key={i}>{p.label}</option>)}
       </select>
-      <button type="button" className={writing ? PRIMARY_BTN : GHOST_BTN} disabled={disabled || !writing && (!playing || count > 0 || !!invalid)}
+      <StudioButton primary={writing} off={disabled || !writing && (!playing || count > 0 || !!invalid)}
         onClick={() => {
           if (writing) {
             stopAt(loop?.[1] ?? Number(playheadBar(score, controls).toFixed(5)));
             setMode('live');
           } else if (add(held)) setMode('write');
-        }}>{writing ? 'Finish pass' : 'Record moves'}</button>
-      <button type="button" className={GHOST_BTN} disabled={!playing || writing || !count || disabled || !!result.error} onClick={preview}>Replay pass</button>
-      <button type="button" className={PRIMARY_BTN} disabled={disabled || writing || !count || !!result.error} onClick={() => onChange(result.code)}>Apply pass to song</button>
-      <button type="button" className={GHOST_BTN} disabled={!dirty && !writing} onClick={reset}>Discard / reset</button>
+        }}>{writing ? 'Finish pass' : 'Record moves'}</StudioButton>
+      <StudioButton off={!playing || writing || !count || disabled || !!result.error} onClick={preview}>Replay pass</StudioButton>
+      <StudioButton primary off={blocked || disabled || writing || !count || !!result.error} onClick={write}>Apply pass to song</StudioButton>
+      <StudioButton off={!dirty && !writing} onClick={reset}>Discard / reset</StudioButton>
       <label><input type="checkbox" checked={punch} disabled={audition} onChange={(e) => setPunch(e.target.checked)} /> Punch in</label>
       <span>{punch ? 'Restore earlier automation after ' + (loop ? 'the loop ends' : 'Finish pass') : 'Replace touched lanes'}</span>
     </div>
@@ -268,8 +276,7 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
     </div>
     <p className="mb-2 text-gray-400">Filter cutoff uses Hz. Delay feedback needs Echo. Enable the relevant effect before adjusting its rate or tone.</p>
     <LinkedControls key={resetId} {...{ parts, groups, index, macros, move }} change={edit} disabled={locked || !!invalid} editing={!disabled && !dirty && !writing} />
-    {edited && <button type="button" className={PRIMARY_BTN} disabled={disabled || dirty || writing || !!invalid || !!result.error}
-      onClick={() => onChange(result.code)}>Save mappings to song</button>}
+    <StudioButton primary off={blocked || !edited || disabled || dirty || writing || !!invalid || !!result.error} onClick={write}>Save mappings to song</StudioButton>
     <p className="mt-2">{!playing && 'Start playback to perform. '}Drag dials vertically. Switch layers during a pass. Apply, then Save as take to keep the remix.</p>
     <p className="my-1 tabular-nums">{MUSIC_CODE_MAX - (result.code?.length ?? source.length)} characters left · {Object.keys(pass).length} layers recorded</p>
     {count > 0 && !writing && <div className="flex flex-wrap items-center gap-2">Point density
@@ -277,7 +284,7 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
         {[1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024].map((n) => <option key={n} value={n}>{n === 1 ? 'Original' : '1 in ' + n}</option>)}
       </select>
       {removed > 0 && <span>{removed} points omitted</span>}
-      {audition && <button type="button" className={GHOST_BTN} onClick={() => { monitor(held); setMode('live'); }}>Return to settings</button>}
+      <StudioButton off={!audition} onClick={() => { monitor(held); setMode('live'); }}>Return to settings</StudioButton>
     </div>}
     {!!result.replaced?.length && <p role="status">Applying replaces timed automation for {result.replaced.join(', ')}. Punch in to preserve it outside this pass.</p>}
     {(invalid || result.error || notice) && <p role="alert">{invalid || result.error || notice}</p>}

@@ -7,9 +7,11 @@
  */
 
 import { analyzeEpisodeShots } from './fableLoomShots.js';
-import { computeGraphLayers } from './fableLoomGraph.js';
+import { computeGraphLayers, computeIncomingScenes, resolveContinuitySources } from './fableLoomGraph.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
-import { validateAudioOccupancy } from './fableLoomPlayback.js';
+import { isAssetSafeForLiveVoice } from './fableLoomPlayback.js';
+import { resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
+import { composeFableLoomPrompt } from './fableLoomPromptAdditions.js';
 import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../generationModes.js';
 import { isNonBlankStr } from '../textUtils.js';
 import { isPlainObject } from '../objects.js';
@@ -116,38 +118,16 @@ export function computeTopologicalNodeOrder(episode) {
     return {
       orderedNodes: [],
       depthById: new Map(),
-      predecessorsByNodeId: new Map(),
       convergenceNodeIds: new Set(),
       unreachableNodeIds: new Set(nodes.map((n) => n.id)),
     };
   }
 
   const { depthById } = computeGraphLayers(episode);
-  const predecessorsByNodeId = new Map();
-  for (const node of nodes) {
-    predecessorsByNodeId.set(node.id, []);
-  }
-
-  for (const node of nodes) {
-    if (!depthById.has(node.id)) continue;
-    for (const tr of (node.transitions || [])) {
-      const targetId = tr?.targetNodeId;
-      if (targetId && nodeById.has(targetId)) {
-        const preds = predecessorsByNodeId.get(targetId) || [];
-        if (!preds.some((p) => p.nodeId === node.id && p.transitionId === tr.id)) {
-          preds.push({ nodeId: node.id, transitionId: tr.id, intent: tr.intent || '' });
-        }
-        predecessorsByNodeId.set(targetId, preds);
-      }
-    }
-  }
-
-  const convergenceNodeIds = new Set();
-  for (const [nodeId, preds] of predecessorsByNodeId.entries()) {
-    if (preds.length > 1) {
-      convergenceNodeIds.add(nodeId);
-    }
-  }
+  const incomingByNodeId = computeIncomingScenes(episode, { depthById });
+  const convergenceNodeIds = new Set(nodes
+    .filter(({ id }) => depthById.has(id) && incomingByNodeId.get(id).length > 1)
+    .map(({ id }) => id));
 
   // Sort reachable nodes by BFS layer depth, then by array position for deterministic ordering
   const orderedNodes = nodes
@@ -165,7 +145,6 @@ export function computeTopologicalNodeOrder(episode) {
   return {
     orderedNodes,
     depthById,
-    predecessorsByNodeId,
     convergenceNodeIds,
     unreachableNodeIds,
   };
@@ -252,11 +231,35 @@ const plannedMediaAssetStatus = ({ existingAssetId, reuseAllowed, ready }) => {
   return ready ? 'ready' : 'blocked';
 };
 
-const LOCKED_STORYBOARD_APPROVAL_BLOCKER = 'Locked canon video requires an author-approved storyboard image.';
+export const LOCKED_STORYBOARD_APPROVAL_BLOCKER = 'Locked canon video requires an author-approved storyboard image.';
 
-// Locked canon may only render a missing video from an author-approved storyboard.
-const needsLockedStoryboardApproval = (lockedCanon, existingAssetId, node) => (
-  lockedCanon && !existingAssetId && node.visualCanon?.storyboardImageApproved !== true
+export const needsStoryboardApproval = (node) => isLockedCanon(node) && node.visualCanon.storyboardImageApproved !== true;
+
+/**
+ * Blocks the clips that a locked scene would render without an approved image. Existing clips stay usable.
+ * An image that this batch makes can only be approved afterwards. Its clips get `awaitsApproval`: a batch
+ * leaves them for the next one and renders the rest.
+ */
+export function holdClipsForApproval(plannedAssets, nodes) {
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const newImages = new Set(plannedAssets
+    .filter(({ type, status }) => type === 'image' && status === 'ready').map(({ nodeId }) => nodeId));
+  for (const clip of plannedAssets) {
+    const node = nodeById.get(clip.nodeId);
+    if (!clip.type.startsWith('video_') || clip.status === 'already_rendered' || !isLockedCanon(node)) continue;
+    if (!newImages.has(node.id) && !needsStoryboardApproval(node)) continue;
+    const others = clip.readiness.reasons.filter((reason) => reason !== LOCKED_STORYBOARD_APPROVAL_BLOCKER);
+    clip.status = 'blocked';
+    clip.readiness = { ready: false, reasons: [...others, LOCKED_STORYBOARD_APPROVAL_BLOCKER] };
+    clip.awaitsApproval = newImages.has(node.id) && !others.length;
+  }
+}
+
+const ASSET_ID_SUFFIX = Object.freeze({ image: 'still', entry: 'video-entry', hold: 'video-hold-0', exit: 'video-exit' });
+
+/** The plan's id for one image or clip of a scene. A media job that makes it gives the same id from its tag. */
+export const productionAssetId = ({ nodeId, role, transitionId = null }) => (
+  `asset-${nodeId}-${ASSET_ID_SUFFIX[role]}${transitionId ? `-${transitionId}` : ''}`
 );
 
 // Episode-invariant: the Universe lookup table and the canonical protagonist /
@@ -310,47 +313,23 @@ function collectBoundVisualCanonBlockers(visualCanon, universe, characterById) {
 // Convergent scenes never inherit an arbitrary predecessor. Drafts may still
 // render from their own prompt, while locked canon must choose an explicit
 // incoming source before continuity can be approved.
-function resolveTemporalContinuity(node, preds, lockedCanon) {
-  const explicitSource = isNonBlankStr(node.visualCanon?.continuitySourceNodeId)
-    ? node.visualCanon.continuitySourceNodeId
-    : null;
-  const noInheritance = (extra) => ({
-    nodeId: node.id,
-    nodeTitle: node.title || node.id,
-    predecessorCount: preds.length,
-    selectedPredecessorId: null,
-    policy: 'no-inheritance',
-    ...extra,
-  });
-
-  if (explicitSource && !preds.some((pred) => pred.nodeId === explicitSource)) {
-    return {
-      temporalSourceNodeId: null,
-      convergenceDetail: noInheritance({
-        reason: 'invalid-explicit-source',
-        remediation: 'Set visualCanon.continuitySourceNodeId to an incoming predecessor of this scene.',
-      }),
-      blocker: lockedCanon ? 'Locked visual canon names a predecessor that does not lead into this scene.' : null,
-    };
-  }
-  if (preds.length === 1) {
-    return { temporalSourceNodeId: explicitSource || preds[0].nodeId, convergenceDetail: null, blocker: null };
-  }
-  if (preds.length > 1) {
-    if (explicitSource) return { temporalSourceNodeId: explicitSource, convergenceDetail: null, blocker: null };
-    return {
-      temporalSourceNodeId: null,
-      convergenceDetail: noInheritance({
-        remediation: 'Set visualCanon.continuitySourceNodeId on this scene to explicitly select temporal continuity source.',
-      }),
-      blocker: lockedCanon ? 'Locked convergent scene needs an explicit temporal continuity source.' : null,
-    };
-  }
-  return { temporalSourceNodeId: null, convergenceDetail: null, blocker: null };
-}
+const CONTINUITY_PROBLEMS = Object.freeze({
+  'invalid-explicit-source': {
+    remediation: 'Its continuity source does not lead into it. Choose one that does.',
+    lockedBlocker: 'Locked visual canon names a predecessor that does not lead into this scene.',
+  },
+  'circular-source': {
+    remediation: 'Its continuity source follows from this scene. Choose an earlier scene.',
+    lockedBlocker: 'Locked visual canon names a continuity source that follows from this scene. Choose an earlier scene.',
+  },
+  'ambiguous-convergence': {
+    remediation: 'Choose a continuity source for it.',
+    lockedBlocker: 'Locked convergent scene needs an explicit temporal continuity source.',
+  },
+});
 
 function evaluateNodeVisualAndConvergence({
-  node, preds, universe, characterById, canonicalProtagonistBlockers,
+  node, continuity, universe, characterById, canonicalProtagonistBlockers,
 }) {
   const nodeBlockers = analyzeEpisodeShots({ nodes: [node] }).issues.map((issue) => issue.message);
   const lockedCanon = isLockedCanon(node);
@@ -361,13 +340,20 @@ function evaluateNodeVisualAndConvergence({
   if (node.visualCanon && universe) {
     nodeBlockers.push(...collectBoundVisualCanonBlockers(node.visualCanon, universe, characterById));
   }
-  const { temporalSourceNodeId, convergenceDetail, blocker } = resolveTemporalContinuity(node, preds, lockedCanon);
-  if (blocker) nodeBlockers.push(blocker);
-  return { nodeBlockers, lockedCanon, temporalSourceNodeId, convergenceDetail };
+  const { source, reason, incomingCount } = continuity;
+  const problem = CONTINUITY_PROBLEMS[reason];
+  if (problem && lockedCanon) nodeBlockers.push(problem.lockedBlocker);
+  return {
+    nodeBlockers,
+    temporalSourceNodeId: source?.id || null,
+    convergenceDetail: problem ? {
+      nodeId: node.id, nodeTitle: node.title || node.id, predecessorCount: incomingCount, reason, remediation: problem.remediation,
+    } : null,
+  };
 }
 
 function collectLiveInteractionBlockers({
-  node, assets, loom, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
+  node, loom, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
 }) {
   const blockers = [];
   const interactionCharacterId = node.interactionWindow.protagonistCharacterId;
@@ -391,15 +377,9 @@ function collectLiveInteractionBlockers({
     blockers.push(`Live interaction protagonist "${interactionCharacterId || 'unknown'}" has no approved voice binding.`);
   }
 
-  const holdIds = Array.isArray(assets?.holdLoopVideoHistoryIds)
-    ? assets.holdLoopVideoHistoryIds
-    : [];
-  if (!holdIds.length) {
-    blockers.push('Live interaction requires a dedicated hold loop asset.');
-  }
-  for (const holdId of holdIds) {
-    const occupancy = assets?.audioOccupancy?.[holdId];
-    if (occupancy && !validateAudioOccupancy(occupancy).safeForLiveVoice) {
+  // A missing hold loop is a clip to render, not a blocker. One that exists has to leave room for the voice.
+  for (const holdId of resolveSceneClips(node).holds) {
+    if (!isAssetSafeForLiveVoice(node.playbackAssets?.audioOccupancy?.[holdId])) {
       blockers.push(`Hold loop "${holdId}" is not safe for live voice.`);
     }
   }
@@ -407,17 +387,18 @@ function collectLiveInteractionBlockers({
 }
 
 function buildNodePlannedAssets({
-  node, depth, assets, lockedCanon, temporalSourceNodeId, nodeBlockers,
+  loom, node, depth, temporalSourceNodeId, nodeBlockers,
 }) {
   const planned = [];
   const nodeBase = { nodeId: node.id, nodeTitle: node.title || node.id };
   const existingStill = isNonBlankStr(node.image) ? node.image : null;
-  const existingEntryVideo = isNonBlankStr(assets?.entryVideoHistoryId) ? assets.entryVideoHistoryId : (isNonBlankStr(node.videoHistoryId) ? node.videoHistoryId : null);
 
   // 1. Image still asset
-  const imageAssetId = `asset-${node.id}-still`;
-  const imageDependencies = temporalSourceNodeId ? [`asset-${temporalSourceNodeId}-still`] : [];
-  const imageHasPrompt = Boolean(node.imagePrompt || node.prose);
+  const imageAssetId = productionAssetId({ nodeId: node.id, role: 'image' });
+  const imageDependencies = temporalSourceNodeId ? [productionAssetId({ nodeId: temporalSourceNodeId, role: 'image' })] : [];
+  // Readiness reads the authored text: style notes alone never make an empty scene ready.
+  const imagePrompt = node.imagePrompt || node.prose || '';
+  const imageHasPrompt = Boolean(imagePrompt);
   const imageReady = imageHasPrompt && nodeBlockers.length === 0;
   const imageBlockers = [...nodeBlockers];
   if (!imageHasPrompt) imageBlockers.push('Scene has neither imagePrompt nor prose.');
@@ -428,7 +409,7 @@ function buildNodePlannedAssets({
     depth,
     type: 'image',
     role: 'image',
-    prompt: node.imagePrompt || node.prose || '',
+    ...composeFableLoomPrompt(imagePrompt, { loom }),
     temporalSourceNodeId,
     dependencies: imageDependencies,
     existingAssetId: existingStill,
@@ -443,103 +424,40 @@ function buildNodePlannedAssets({
     },
   });
 
-  // 2. Video entry asset
-  const videoPrompt = node.videoPrompt || node.prose || '';
-  const videoHasPrompt = Boolean(videoPrompt);
-  const videoBlockers = [...nodeBlockers];
-  if (!videoHasPrompt) videoBlockers.push('Scene has neither videoPrompt nor prose for video.');
-  if (needsLockedStoryboardApproval(lockedCanon, existingEntryVideo, node)) {
-    videoBlockers.push(LOCKED_STORYBOARD_APPROVAL_BLOCKER);
-  }
-  const videoReady = videoBlockers.length === 0;
-
-  planned.push({
-    id: `asset-${node.id}-video-entry`,
-    ...nodeBase,
-    depth,
-    type: 'video_entry',
-    role: 'entry',
-    prompt: videoPrompt,
-    cameraMovement: node.cameraMovement || null,
-    dependencies: [imageAssetId],
-    existingAssetId: existingEntryVideo,
-    status: plannedMediaAssetStatus({
-      existingAssetId: existingEntryVideo,
-      reuseAllowed: nodeBlockers.length === 0,
-      ready: videoReady,
-    }),
-    readiness: {
-      ready: videoReady,
-      reasons: videoBlockers,
-    },
-  });
-
-  // 3. Video hold loop assets (for non-cut decision / interactive scenes)
-  if (!node.isEnding && node.playbackMode !== 'cut') {
-    const holdLoops = Array.isArray(assets?.holdLoopVideoHistoryIds) ? assets.holdLoopVideoHistoryIds : [];
-    const existingHold = holdLoops[0] || null;
-    const holdBlockers = [...nodeBlockers];
-    if (needsLockedStoryboardApproval(lockedCanon, existingHold, node)) {
-      holdBlockers.push(LOCKED_STORYBOARD_APPROVAL_BLOCKER);
+  // 2. The clips this scene plays: an entry clip, and for a decision scene a hold loop and one exit per choice
+  const scenePrompt = node.videoPrompt || node.prose || '';
+  for (const { role, transition, videoHistoryId } of sceneClipSlots(node)) {
+    const prompt = transition?.description || scenePrompt;
+    const clipBlockers = [...nodeBlockers];
+    if (!prompt) {
+      clipBlockers.push(transition
+        ? 'Transition has no description or scene video prompt.'
+        : 'Scene has neither videoPrompt nor prose for video.');
     }
-
-    const holdReady = videoHasPrompt && holdBlockers.length === 0;
+    const clipReady = clipBlockers.length === 0;
     planned.push({
-      id: `asset-${node.id}-video-hold-0`,
+      id: productionAssetId({ nodeId: node.id, role, transitionId: transition?.id }),
       ...nodeBase,
+      ...(transition ? { transitionId: transition.id, intent: transition.intent || '' } : {}),
       depth,
-      type: 'video_hold',
-      role: 'hold',
-      prompt: videoPrompt,
-      cameraMovement: node.cameraMovement || null,
+      type: `video_${role}`,
+      role,
+      ...composeFableLoomPrompt(prompt, { loom, cameraMovement: transition ? null : node.cameraMovement }),
       dependencies: [imageAssetId],
-      existingAssetId: existingHold,
+      existingAssetId: videoHistoryId,
       status: plannedMediaAssetStatus({
-        existingAssetId: existingHold,
-        reuseAllowed: holdBlockers.length === 0,
-        ready: holdReady,
+        existingAssetId: videoHistoryId,
+        reuseAllowed: nodeBlockers.length === 0,
+        ready: clipReady,
       }),
       readiness: {
-        ready: holdReady,
-        reasons: videoHasPrompt ? holdBlockers : [...holdBlockers, 'Scene has neither videoPrompt nor prose for video.'],
+        ready: clipReady,
+        reasons: clipBlockers,
       },
     });
   }
 
-  // 4. Video exit assets for transitions
-  for (const tr of (node.transitions || [])) {
-    const existingExit = assets?.exitByTransition?.[tr.id] || null;
-    const exitHasPrompt = Boolean(tr.description || videoPrompt);
-    const exitBlockers = [...nodeBlockers];
-    if (!exitHasPrompt) exitBlockers.push('Transition has no description or scene video prompt.');
-    if (needsLockedStoryboardApproval(lockedCanon, existingExit, node)) {
-      exitBlockers.push(LOCKED_STORYBOARD_APPROVAL_BLOCKER);
-    }
-    const exitReady = exitHasPrompt && exitBlockers.length === 0;
-    planned.push({
-      id: `asset-${node.id}-video-exit-${tr.id}`,
-      ...nodeBase,
-      transitionId: tr.id,
-      intent: tr.intent || '',
-      depth,
-      type: 'video_exit',
-      role: 'exit',
-      prompt: tr.description || videoPrompt,
-      dependencies: [imageAssetId],
-      existingAssetId: existingExit,
-      status: plannedMediaAssetStatus({
-        existingAssetId: existingExit,
-        reuseAllowed: exitBlockers.length === 0,
-        ready: exitReady,
-      }),
-      readiness: {
-        ready: exitReady,
-        reasons: exitBlockers,
-      },
-    });
-  }
-
-  // 5. Dialogue assets if character interaction is configured
+  // 3. Dialogue assets if character interaction is configured
   if (node.interactionWindow?.enabled && node.interactionWindow?.protagonistCharacterId) {
     const charId = node.interactionWindow.protagonistCharacterId;
     // Protagonist and voice-binding blockers are already in nodeBlockers.
@@ -566,32 +484,37 @@ function buildNodePlannedAssets({
   return planned;
 }
 
-// Execution stages come from asset dependencies, not only node depth. A scene's
-// video depends on its still, so grouping by scene depth alone would
-// incorrectly expose both as independent work in one batch. Stamps
-// `stageIndex` onto each asset.
+// An asset belongs one stage after the last asset it depends on, wherever the
+// two are listed. Stamps `stageIndex` onto each asset.
 function buildExecutionStages(plannedAssets) {
-  const stageByAssetId = new Map();
-  for (const asset of plannedAssets) {
-    const stageIndex = (asset.dependencies || []).reduce(
-      (maxStage, dependencyId) => Math.max(maxStage, (stageByAssetId.get(dependencyId) ?? -1) + 1),
-      0,
-    );
-    stageByAssetId.set(asset.id, stageIndex);
-    asset.stageIndex = stageIndex;
-  }
+  const assetById = new Map(plannedAssets.map((asset) => [asset.id, asset]));
+  const stageOf = (asset) => {
+    asset.stageIndex ??= 1 + Math.max(-1, ...asset.dependencies.map((id) => stageOf(assetById.get(id))));
+    return asset.stageIndex;
+  };
+  plannedAssets.forEach(stageOf);
   const stageGroups = new Map();
   for (const asset of plannedAssets) {
     const stage = stageGroups.get(asset.stageIndex) || [];
     stage.push(asset);
     stageGroups.set(asset.stageIndex, stage);
   }
-  return Array.from(stageGroups.entries()).map(([stageIndex, stageAssets]) => ({
+  return [...stageGroups].sort(([a], [b]) => a - b).map(([stageIndex, stageAssets]) => ({
     stageIndex,
     depth: Math.min(...stageAssets.map((asset) => asset.depth)),
     assetCount: stageAssets.length,
     assetIds: stageAssets.map((asset) => asset.id),
   }));
+}
+
+export function countAssetsByStatus(plannedAssets) {
+  const count = (status) => plannedAssets.filter((asset) => asset.status === status).length;
+  return {
+    readyAssetsCount: count('ready'),
+    alreadyRenderedCount: count('already_rendered'),
+    skippedAssetsCount: count('skipped'),
+    blockedAssetsCount: count('blocked'),
+  };
 }
 
 /**
@@ -607,9 +530,9 @@ export function buildEpisodeProductionPlan({
   const {
     orderedNodes,
     depthById,
-    predecessorsByNodeId,
     unreachableNodeIds,
   } = computeTopologicalNodeOrder(episode);
+  const continuityByNodeId = resolveContinuitySources(episode);
 
   const plannedAssets = [];
   const convergenceDetails = [];
@@ -621,12 +544,11 @@ export function buildEpisodeProductionPlan({
 
   const { characterById, canonicalProtagonistId, canonicalProtagonistBlockers } = resolveEpisodeProtagonistContext(loom, universe);
   for (const node of orderedNodes) {
-    const assets = node.playbackAssets || null;
     const {
-      nodeBlockers, lockedCanon, temporalSourceNodeId, convergenceDetail,
+      nodeBlockers, temporalSourceNodeId, convergenceDetail,
     } = evaluateNodeVisualAndConvergence({
       node,
-      preds: predecessorsByNodeId.get(node.id) || [],
+      continuity: continuityByNodeId.get(node.id),
       universe,
       characterById,
       canonicalProtagonistBlockers,
@@ -635,25 +557,24 @@ export function buildEpisodeProductionPlan({
 
     if (node.interactionWindow?.enabled) {
       nodeBlockers.push(...collectLiveInteractionBlockers({
-        node, assets, loom, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
+        node, loom, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
       }));
     }
 
     plannedAssets.push(...buildNodePlannedAssets({
+      loom,
       node,
       depth: depthById.get(node.id) ?? 0,
-      assets,
-      lockedCanon,
       temporalSourceNodeId,
       nodeBlockers,
     }));
   }
+  holdClipsForApproval(plannedAssets, orderedNodes);
 
   const executionStages = buildExecutionStages(plannedAssets);
 
-  const countByStatus = (status) => plannedAssets.filter((asset) => asset.status === status).length;
   const countByType = (...types) => plannedAssets.filter((asset) => types.includes(asset.type)).length;
-  const blockedAssetsCount = countByStatus('blocked');
+  const statusCounts = countAssetsByStatus(plannedAssets);
 
   return {
     totalNodes: (episode?.nodes || []).length,
@@ -666,11 +587,8 @@ export function buildEpisodeProductionPlan({
       video: countByType('video_entry', 'video_hold', 'video_exit'),
       dialogue: countByType('dialogue'),
     },
-    readyAssetsCount: countByStatus('ready'),
-    alreadyRenderedCount: countByStatus('already_rendered'),
-    skippedAssetsCount: countByStatus('skipped'),
-    blockedAssetsCount,
-    isFullyReady: blockedAssetsCount === 0 && planningIssues.length === 0,
+    ...statusCounts,
+    isFullyReady: statusCounts.blockedAssetsCount === 0 && planningIssues.length === 0,
     planningIssues,
     convergenceIssues: convergenceDetails,
     plannedAssets,

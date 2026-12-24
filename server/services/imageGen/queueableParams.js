@@ -15,7 +15,7 @@
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
-import { requestTakesInputImages } from '../../lib/image/imageGenCapabilities.js';
+import { localImagePythonPath, requestTakesInputImages } from '../../lib/image/imageGenCapabilities.js';
 import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
 
 /** `route.noLocalModel` for a surface that refuses a render when the image catalog is empty. */
@@ -50,7 +50,7 @@ function refuseBackend({ mode, exact }, resolvedMode, { what, message, status = 
  * @param {string|null} [route.target] - RENDER_TARGET whose saved default applies
  * @param {string|null} [route.fallbackMode] - the backend when nothing else resolves
  * @param {boolean} [route.usableInstallFallback] - when the install's saved provider is switched off, take
- *   another enabled one; false refuses instead
+ *   a free one that can run the render, else an enabled paid one; false refuses instead
  * @param {boolean} route.needsInputImages - does this render carry input images?
  * @param {string|null} [route.localModelId] - the exact local model (null = the install's). Omitted, `model`
  *   applies and then the inherited pins
@@ -80,19 +80,20 @@ export async function resolveQueueableImage(settings, route, refusal) {
 }
 
 async function selectLocalModel({ settings, localModel, route = {}, modelCandidates }, common) {
-  const prepare = await import('./prepareParams.js');
-  // An exact id is never replaced by the surface's pick: an unknown one is refused below.
-  const chosen = route.localModelId || (localModel?.id ?? route.localModelId);
-  const { pythonPath, selectedModel } = route.checkLocalRuntime === false
-    ? { pythonPath: prepare.localImagePythonPath(settings), selectedModel: localModel }
-    : chosen === undefined
-      ? prepare.resolveLocalImageModel(settings, { ...common, modelId: route.model || common.modelId }, modelCandidates)
-      : prepare.resolveLocalImageModel(settings, { ...common, modelId: chosen || undefined });
+  let selectedModel = localModel;
+  if (route.checkLocalRuntime !== false) {
+    const { resolveLocalImageModel } = await import('./prepareParams.js');
+    // An exact id is never replaced by the surface's pick: an unknown one is refused below.
+    const chosen = route.localModelId || (localModel?.id ?? route.localModelId);
+    ({ selectedModel } = chosen === undefined
+      ? resolveLocalImageModel(settings, { ...common, modelId: route.model || common.modelId }, modelCandidates)
+      : resolveLocalImageModel(settings, { ...common, modelId: chosen || undefined }));
+  }
   if (!selectedModel && route.noLocalModel) {
     const { message, ...options } = route.noLocalModel;
     throw new ServerError(message, options);
   }
-  return { pythonPath, selectedModel };
+  return selectedModel || null;
 }
 
 /**
@@ -110,9 +111,9 @@ export async function imageJob(target, common) {
     const { externalImageJobParams } = await import('./external.js');
     return { mode, model: null, localModel: null, params: externalImageJobParams(settings, shared) };
   }
-  const { pythonPath, selectedModel } = await selectLocalModel(target, common);
-  const model = selectedModel?.id || null;
-  return { mode, model, localModel: selectedModel || null, params: { ...shared, pythonPath, ...(model ? { modelId: model } : {}) } };
+  const localModel = await selectLocalModel(target, common);
+  const model = localModel?.id || null;
+  return { mode, model, localModel, params: { ...shared, pythonPath: localImagePythonPath(settings), ...(model ? { modelId: model } : {}) } };
 }
 
 /** Resolve a surface's backend and build one render's job on it. `needsInputImages` follows from `common`. */

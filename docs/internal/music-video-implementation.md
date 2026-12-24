@@ -9,6 +9,33 @@ operations. See [agent API access](../AGENT_API_KEY.md) for session setup.
 
 An outside agent drives a footage project stage by stage with the [portos-music-video skill](../../.agents/skills/portos-music-video/SKILL.md), and a Blender film with the [Blender skill](../../.agents/skills/portos-music-video-blender/SKILL.md).
 
+## Cuts
+
+`GET`/`POST /api/music-video/:id/cuts`, `POST /:id/cuts/:cutId/restore` and
+`DELETE /:id/cuts/:cutId` keep named copies of the edit in `music_video_cuts`
+(`server/services/musicVideo/cuts/`). They are install-local and never enter the
+sync payload. A restore is one project mutation: on PostgreSQL the "Before
+restoring" row and the new project record commit together. Code that removes
+files a project no longer names must also read `listCutEdits()`.
+
+A cut also keeps what was made from its song (analysis, vocal stem, MIDI and
+`audioTimingRevisions`), and a restore that changes the song puts it back.
+
+## Removing a range of the song
+
+`POST /:id/audio-timing/remove-range` with `{ startSec, endSec }` takes a range
+out of the song and the edit. `preview: true` writes nothing and answers the
+changes, `blockers` and a `basis`; sent back, `basis` refuses a changed project
+and makes a retry a no-op.
+
+`songCut.js` writes the new file and `rangeRemoval.js` maps the timeline. For a
+library track the file becomes a take, and the project's `trackRenderId` names
+it. Compare songs with `sameSongSource` (`musicVideoSongSource.js`), never by
+`trackId` alone. Each receipt in `audioTimingRevisions` holds `removed` with the
+song hashes on both sides, which is how lip-sync takes are followed to the
+shorter song (`songMomentNow`). A take that a project or cut names cannot be
+deleted from its track.
+
 ## Autonomous production
 
 `POST /api/music-video/autonomous` starts a run and returns `202 { project, run }`.
@@ -94,6 +121,12 @@ frames atomically, and retires stale operations before they can paint. The
 [playback validator](../../server/services/musicVideo/authoredPreviewPlayback.js)
 and [synthetic example](../../server/test/authoredPreviewFixture.js) define the
 protocol and eligibility. Use the exact path for fallback and final rendering.
+
+[The page host](../../server/services/htmlComposition/browser.js) fails a render,
+with the reason, when a Three.js shader does not compile or the page loses the
+graphics context that draws its picture. This covers Music Video documents, code
+animations and film shots. A Music Video render first draws the frame again in a
+fresh browser after a lost context. A preview shows the reason and keeps running.
 
 [Paused footage](../../client/src/components/musicVideo/PreviewVideo.jsx)
 presents a decoded sRGB surface for preview and frame capture. The capture uses

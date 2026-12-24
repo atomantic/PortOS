@@ -173,6 +173,9 @@ async function finishPendingReview(date, review, eventId) {
   return progressEntry;
 }
 
+const hasGoalEntry = async (sourceKeys) => sourceKeys.size > 0
+  && (await getGoals()).goals.some(goal => goal.progressLog?.some(entry => sourceKeys.has(entry.sourceKey)));
+
 export async function eraseAccountReviews(accountId, cachedEvents) {
   const cachedIds = new Set(cachedEvents.map(eventKey).filter(Boolean));
   const files = await readdir(REVIEW_DIR).catch(error => {
@@ -181,6 +184,7 @@ export async function eraseAccountReviews(accountId, cachedEvents) {
   });
   const belongsToAccount = (eventId, confirmation) =>
     confirmation?.accountId ? confirmation.accountId === accountId : cachedIds.has(eventId);
+  let checkInRunsPurged = false;
 
   for (const file of files) {
     if (!/^\d{4}-\d{2}-\d{2}\.json$/.test(file)) continue;
@@ -206,6 +210,12 @@ export async function eraseAccountReviews(accountId, cachedEvents) {
         if (!Object.keys(review.pendingOperations).length) delete review.pendingOperations;
       }
       if (!changed) return;
+      // Older check-ins hold these notes in their saved prompts. Purge them first: a retry finds no entry to go by.
+      if (!checkInRunsPurged && await hasGoalEntry(progressKeys)) {
+        const { purgeStoredRunsBySource } = await import('./privacy/runPurge.js');
+        await purgeStoredRunsBySource('goal-check-in');
+        checkInRunsPurged = true;
+      }
       // Clear the owned copies of the notes before the review loses their keys.
       for (const sourceKey of progressKeys) {
         await reconcileCalendarProgress(sourceKey, { goalId: null });

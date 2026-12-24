@@ -39,6 +39,7 @@ import {
 } from '../../../server/lib/renderTargets.js';
 import {
   assertInputImagesFact,
+  resolveQueueImageMode,
   resolveRenderPins,
   resolveRenderTargetPins,
   imageModeCandidates,
@@ -176,6 +177,7 @@ export {
   // `server/lib/renderModeLadder.js` for the fall-through semantics (a pin is
   // a preference, not a guarantee) and the candidate-order contract.
   imageModeCandidates,
+  resolveQueueImageMode,
   resolveRenderTargetPins,
   isModeUsable,
   pickUsableMode,
@@ -241,14 +243,15 @@ export const renderTargetPin = (settings, target) => ({
 });
 
 /**
- * The mode a Pipeline / Writers Room form should show: the surface's stored mode, else the
- * install's saved `imageGen.mode`, else `pickUsableMode`'s hosted-then-local tail, so a stored
- * mode whose backend was since disabled falls through instead of being submitted. A stored
- * External stays exact (dispatch reports a missing endpoint).
+ * The mode a Pipeline / Writers Room form should show: the backend the server's queue resolver
+ * picks when the surface's stored mode is the request, so a mode that cannot run falls through to
+ * a free backend before a paid one (#26233). A stored External stays exact (dispatch reports a
+ * missing endpoint). `hostedFirst` keeps the comic-page rule: with no saved install mode, an
+ * enabled hosted backend comes before local.
  */
-export function resolveStoredImageMode(storedMode, settings) {
-  if (storedMode === IMAGE_GEN_MODE.EXTERNAL) return storedMode;
-  return pickUsableMode(settings, [storedMode, settings?.imageGen?.mode]);
+export function resolveStoredImageMode(storedMode, settings, { hostedFirst = false } = {}) {
+  if (hostedFirst && !settings?.imageGen?.mode && storedMode !== IMAGE_GEN_MODE.EXTERNAL) return pickUsableMode(settings, [storedMode]);
+  return resolveQueueImageMode(storedMode, settings, { needsInputImages: false });
 }
 
 /**

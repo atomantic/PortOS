@@ -28,14 +28,15 @@ import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StudioDeck from '../studio/StudioDeck';
 import { importDawTrack } from '../../../services/apiDaw.js';
-import { createTrack, uploadTrackAudio } from '../../../services/apiTracks.js';
+import { createTrack, mergeTrack, uploadTrackAudio } from '../../../services/apiTracks.js';
 import { fetchTrackMidiBytes } from '../../../services/apiTrackMidi.js';
 import { DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
+import { repointSessionTrack } from '../../../../../server/lib/daw/dawRepoint.js';
 import { PRIMARY_BTN } from '../designerStyles';
 import {
   SNAP_MODES, arrangementSeconds, duplicateClip, isCodeLane, laneCodeField, mapClip, mapLane, moveClip, setClipFades, setClipRate, splitClip, toggleClipLoop, trimClipEnd, trimClipStart,
 } from './dawArrangement.js';
-import { DAW_ARRANGE_LAYOUT, DAW_LAYOUT_PRESETS, DAW_PANEL_IDS } from './dawDockLayout.js';
+import { DAW_ARRANGE_LAYOUT, DAW_LAYOUT_PRESETS, DAW_PANEL_IDS, DAW_RESET_PANEL } from './dawDockLayout.js';
 import { CommitNumber, CommitSlider, CommitText } from './DawFields';
 import { newCodeLane, newLane, SUPERCOLLIDER_STARTER, strudelStarter, synthStarter, tonejsStarter } from './dawLaneStarters.js';
 import { AiLanePanel } from './DawGeneratedLane';
@@ -247,6 +248,17 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     panelIds: DAW_PANEL_IDS,
   });
 
+  // A preset or reset also opens its panel: a narrow window shows one panel, so the layout alone would look unchanged.
+  // Not taking focus keeps the menu's own focus return, so the wide layout behaves as before.
+  const applyPreset = useCallback((presetId) => {
+    dock.applyPreset(presetId);
+    dock.showPanel(DAW_LAYOUT_PRESETS.find((preset) => preset.id === presetId)?.mainPanel ?? DAW_RESET_PANEL);
+  }, [dock]);
+  const resetLayout = useCallback(() => {
+    dock.resetLayout();
+    dock.showPanel(DAW_RESET_PANEL);
+  }, [dock]);
+
   // Focus the requested panel (or Code for coded sessions) once per loaded session.
   useEffect(() => {
     if (!session) return;
@@ -329,6 +341,20 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     const next = await importDawTrack(sessionId, take, { silent: true });
     daw.replace(next);
     return next;
+  };
+
+  // Pending edits are saved first so the server repoints what this studio holds,
+  // then the same repoint is applied to every undo step, so neither autosave nor
+  // undo sends the removed track's id back.
+  const mergeInto = async (fromId, intoId) => {
+    await daw.flush();
+    const result = await mergeTrack(fromId, intoId, { silent: true });
+    daw.rewrite((current) => {
+      const patch = repointSessionTrack(current, fromId, intoId, result.renderIds);
+      return patch ? { ...current, ...patch } : current;
+    });
+    setTrackOverrideId(intoId);
+    return result;
   };
 
   const importAudio = async (file, { title, startSec }) => {
@@ -620,6 +646,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             if (session?.trackId === deletedId) edit((current) => ({ ...current, trackId: null }));
           }}
           onImportTake={session ? importTake : null}
+          onMergeTrack={mergeInto}
           onLoadCodeTake={session ? handleLoadCodeTake : null}
           onOpenMidiInDaw={handleOpenMidiInDaw}
         />
@@ -691,12 +718,13 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
       panelRequest={dock.panelRequest}
       panels={panels}
       ariaLabel="DAW workspace"
-      className="flex-1 min-h-0"
+      // In a short window (200% zoom) the panels keep this height and the studio bar scrolls away above them.
+      className="flex-[1_0_min(100%,24rem)]"
     />
   );
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col" {...passPointerFocusProps}>
+    <div className="@container flex h-full min-h-0 flex-col overflow-y-auto" {...passPointerFocusProps}>
       <UnsavedChangesConfirm
         guard={routeGuard}
         when={daw.save.status !== 'saving'}
@@ -774,9 +802,9 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             presets={DAW_LAYOUT_PRESETS}
             activePresetId={dock.activePresetId}
             panels={DAW_PANEL_META}
-            onApplyPreset={dock.applyPreset}
+            onApplyPreset={applyPreset}
             onFocusPanel={dock.showPanel}
-            onResetLayout={dock.resetLayout}
+            onResetLayout={resetLayout}
             label="DAW workspace layout"
           />
         </div>
@@ -810,7 +838,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             <DawVisualizer session={session} engine={engine} controls={controls} transport={transport} live={live} sources={sources}
               onClose={() => setVisualizing(false)} />
           )}
-          <DawSunoDrawer open={sunoOpen} onClose={() => setSunoOpen(false)} session={session} live={live} flush={daw.flush} onEdit={edit} onImportTake={importTake} />
+          <DawSunoDrawer open={sunoOpen} onClose={() => setSunoOpen(false)} session={session} live={live} flush={daw.flush} onEdit={edit} onImportTake={importTake} openTrackId={activeTrackId} onMergeTrack={mergeInto} />
         </>
       )}
       <iframe {...compiler.frameProps} />

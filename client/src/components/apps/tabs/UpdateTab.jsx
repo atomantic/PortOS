@@ -245,7 +245,7 @@ export default function UpdateTab() {
       {/* Manual actions remain available; continuing requires acknowledgment of interruption. */}
       {agentsActive && (outOfSync || hasUpdate) && (
         <Banner tone="warning" icon={AlertTriangle} size="md" title="Updating will interrupt active work">
-          {activeCosAgents} CoS agent{activeCosAgents === 1 ? ' is' : 's are'} currently running.
+          {activeCosAgents} agent{activeCosAgents === 1 ? ' is' : 's are'} currently running.
           Updating or reconciling restarts PortOS, which would sever {activeCosAgents === 1 ? 'it' : 'them'} mid-task.
           Save your work before continuing. You can wait, or explicitly continue the manual update.
         </Banner>

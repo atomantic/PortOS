@@ -19,6 +19,7 @@ import ReviewHistoryDisclosure from '../components/review/ReviewHistoryDisclosur
 import Banner from '../components/ui/Banner';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
 import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import useUrlParams from '../hooks/useUrlParams';
 import { formatCount } from '../lib/formatters';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
@@ -224,8 +225,8 @@ export default function Review() {
     }
   }, item => item.id);
 
-  const handleQueueResolve = (item, operation, input = {}) => runQueueOperation(item, () =>
-    resolveReviewQueueItem(item.id, operation ? { operation, ...input } : {}));
+  const handleQueueResolve = (item, operation) => runQueueOperation(item, () =>
+    resolveReviewQueueItem(item.id, operation ? { operation } : {}));
 
   const handleQueueTriage = (item, operation, input = {}) => runQueueOperation(item, () =>
     triageReviewQueueItem(item.id, { operation, ...input }));
@@ -268,6 +269,10 @@ export default function Review() {
           controlsIdPrefix="actions-view"
         />
         <div role="tabpanel" id={`actions-view-${actionView}`} aria-labelledby={tabButtonId('actions-view', actionView)} className="space-y-3">
+          <TabbedSectionOutlet
+            label={ACTION_VIEWS.find((view) => view.id === actionView)?.label || actionView}
+            resetKey={actionView}
+          >
           {actionId && !selectedAction && queue && !queueLoading && !queueError && !resolvingQueueIds.has(actionId) && (
             <Banner align="center" title="Action unavailable in this view" actions={
               <button type="button" onClick={backToActions} className="rounded border border-port-warning/30 px-3 py-2 hover:bg-port-warning/10">
@@ -324,7 +329,6 @@ export default function Review() {
                         onResolve={handleQueueResolve}
                         onPromoteAsk={handleQueuePromoteAsk}
                         onTriage={handleQueueTriage}
-                        onFeedbackSaved={fetchQueue}
                         onGitHubUpdated={handleGitHubUpdated}
                         onNodeUpdate={runNodeUpdate}
                         nodeUpdatePending={updatingNode || nodeRestarting || Boolean(pendingHarnessUpdate)}
@@ -382,6 +386,7 @@ export default function Review() {
           {(briefing || pendingCount != null) && (
             <ReviewHistoryDisclosure briefing={briefing} pendingCount={pendingCount} partial={lowerBound} />
           )}
+          </TabbedSectionOutlet>
         </div>
       </div>
       <ActionDetailDrawer

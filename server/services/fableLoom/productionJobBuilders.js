@@ -19,6 +19,8 @@ import { videoBackendJobParams } from '../videoGen/backendPin.js';
 import { REACTOR_MODEL_ID, validateReactorRequest } from '../videoGen/reactor.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { fableLoomImageCapabilities, fableLoomVideoCapabilities } from './visualConditioning.js';
+import { sceneRender, sceneRenderChanged } from '../../lib/fableLoom/fableLoomClips.js';
+import { LOCKED_STORYBOARD_APPROVAL_BLOCKER, needsStoryboardApproval } from '../../lib/fableLoom/fableLoomProduction.js';
 import { findEpisode } from './records.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
@@ -29,11 +31,6 @@ import {
   resolveVideoBackend,
   conditionRequest,
 } from './productionConditioning.js';
-
-function imageInputForNode(run, asset) {
-  const imageAsset = run.assets.find((candidate) => candidate.type === 'image' && candidate.nodeId === asset.nodeId);
-  return resolveImageInputPath(imageAsset?.result?.filename || null);
-}
 
 function jobProvenanceFields(run, asset, conditioned) {
   return {
@@ -69,12 +66,10 @@ async function prepareImageJob(run, asset) {
   const conditioned = await conditionRequest(run, asset, 'image', capability);
   const shared = buildSharedImageParams(run, asset, conditioned);
   const common = mode === IMAGE_GEN_MODE.LOCAL
-    ? localImageFields({ settings, localModel, conditioned, shared })
+    ? localImageFields({ settings, localModel, shared })
     : {
       ...(mode === IMAGE_GEN_MODE.CODEX && run.render.effort ? { effort: run.render.effort } : {}),
       ...shared,
-      // External renders from text alone.
-      initImagePath: (cloud && conditioned?.sourceImagePath) || null,
     };
   const job = await imageJob(target, applyImageVisualProfile(common, conditioned?.visualProfile));
   return {
@@ -86,10 +81,16 @@ async function prepareImageJob(run, asset) {
   };
 }
 
+/** What the plan added to the scene's text, then what the compiler added, as a scene button lists them. */
+function additionFields(conditioned, asset) {
+  const promptAdditions = [...(asset.promptAdditions || []), ...(conditioned?.promptAdditions || [])];
+  return promptAdditions.length ? { promptAdditions } : {};
+}
+
 function buildSharedImageParams(run, asset, conditioned) {
   return {
     prompt: conditioned?.prompt ?? asset.prompt,
-    ...(conditioned?.promptAdditions?.length ? { promptAdditions: conditioned.promptAdditions } : {}),
+    ...additionFields(conditioned, asset),
     negativePrompt: conditioned?.negativePrompt || '',
     ...geometryFields(run.render),
     referenceImagePaths: conditioned?.referenceImagePaths || [],
@@ -102,9 +103,9 @@ function buildSharedImageParams(run, asset, conditioned) {
 }
 
 /** The local lane adds the model's sampler defaults and picks which image it edits from. */
-function localImageFields({ settings, localModel, conditioned, shared }) {
+function localImageFields({ settings, localModel, shared }) {
   const { referenceImagePaths } = shared;
-  const localInitImagePath = conditioned?.sourceImagePath || referenceImagePaths[0] || null;
+  const leadReferencePath = referenceImagePaths[0] || null;
   // An edit-only model takes the lead reference as its init image, which must not be sent twice.
   const selectedIsEditOnly = isEditOnly(localModel);
   return {
@@ -113,7 +114,7 @@ function localImageFields({ settings, localModel, conditioned, shared }) {
     quantize: settings.imageGen?.local?.quantize ?? '8',
     seed: randomInt(0, 2_147_483_647),
     ...shared,
-    ...(selectedIsEditOnly && localInitImagePath ? { initImagePath: localInitImagePath } : {}),
+    ...(selectedIsEditOnly && leadReferencePath ? { initImagePath: leadReferencePath } : {}),
     referenceImagePaths: selectedIsEditOnly ? referenceImagePaths.slice(1) : referenceImagePaths,
     referenceImageStrengths: shared.referenceImageStrengths.slice(selectedIsEditOnly ? 1 : 0),
   };
@@ -122,7 +123,7 @@ function localImageFields({ settings, localModel, conditioned, shared }) {
 function videoPromptFields(conditioned, asset) {
   return {
     prompt: conditioned?.prompt || asset.prompt,
-    ...(conditioned?.promptAdditions?.length ? { promptAdditions: conditioned.promptAdditions } : {}),
+    ...additionFields(conditioned, asset),
     negativePrompt: conditioned?.negativePrompt || '',
   };
 }
@@ -197,20 +198,28 @@ function localVideoModel(settings, render) {
   return model;
 }
 
-async function shotSeconds(run, asset) {
-  const loom = await loadRunLoom(run);
-  return findEpisode(loom, run.episodeId)?.nodes.find((node) => node.id === asset.nodeId)?.shot?.durationSeconds;
+const sceneNow = async (run, asset) => (
+  findEpisode(await loadRunLoom(run), run.episodeId)?.nodes.find((node) => node.id === asset.nodeId)
+);
+
+/** Why the scene, as it is now, needs nothing for this asset any more, or null. */
+function skipReasonNow(node, asset) {
+  if (sceneRender(node, asset) === undefined) return 'The scene no longer needs this. It or its path was changed or deleted.';
+  if (sceneRenderChanged(node, { ...asset, replaces: asset.existingAssetId })) {
+    return 'The scene got this while the batch was running.';
+  }
+  return asset.type !== 'image' && needsStoryboardApproval(node) ? LOCKED_STORYBOARD_APPROVAL_BLOCKER : null;
 }
 
-async function prepareVideoJob(run, asset) {
+async function prepareVideoJob(run, asset, node) {
   const settings = await getSettings();
   const backend = resolveVideoBackend(settings, run.render);
   const model = backend === VIDEO_GEN_MODE.LOCAL
     ? localVideoModel(settings, run.render)
     : hostedVideoConditioningModel(backend);
   const capability = fableLoomVideoCapabilities({ backend, model });
-  const requestedSourceImagePath = imageInputForNode(run, asset);
-  const clip = shotClipLength(backend, await shotSeconds(run, asset), { model });
+  const requestedSourceImagePath = resolveImageInputPath(node.image);
+  const clip = shotClipLength(backend, node.shot?.durationSeconds, { model });
   const conditioned = await conditionRequest(run, asset, 'video', capability, {
     sourceImagePath: requestedSourceImagePath, clipSeconds: clip?.seconds,
   });
@@ -226,8 +235,11 @@ async function prepareVideoJob(run, asset) {
   return hostedVideoJob({ ...job, backend });
 }
 
+/** The queue job for one asset, or null when there is nothing to render for it. */
 export async function prepareJob(run, asset) {
-  if (asset.type === 'image') return prepareImageJob(run, asset);
   if (asset.type === 'dialogue') return null;
-  return prepareVideoJob(run, asset);
+  const node = await sceneNow(run, asset);
+  asset.skipReason = skipReasonNow(node, asset);
+  if (asset.skipReason) return null;
+  return asset.type === 'image' ? prepareImageJob(run, asset) : prepareVideoJob(run, asset, node);
 }

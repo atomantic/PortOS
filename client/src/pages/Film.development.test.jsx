@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { boatLine, devLibrary, draft, open, openFilm, openPanel } from '../test/filmPageMocks.jsx';
+import { boatLine, devLibrary, draft, exportBundleSummary, open, openFilm, openPanel, workspaceLayoutButton } from '../test/filmPageMocks.jsx';
 import { saveWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { getFilmDevelopment, updateFilmDevelopmentFile, uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
@@ -42,7 +42,10 @@ describe('Film Development library', () => {
     ] };
     try {
       open('/film/example/shot/pier?panel=development', draft);
-      expect(await screen.findByRole('button', { name: 'Artifacts · 101' })).toBeInTheDocument();
+      await screen.findByRole('tab', { name: /Development/ });
+      fireEvent.click(workspaceLayoutButton());
+      expect(await screen.findByRole('menuitem', { name: 'Development · 101' })).toBeInTheDocument();
+      fireEvent.click(workspaceLayoutButton());
       expect(await screen.findByText('32 of 101 files')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Load more artifacts' }));
       expect(await screen.findByText('64 of 101 files')).toBeInTheDocument();
@@ -100,7 +103,7 @@ describe('Film Development library', () => {
       expect(saveWritersRoomDraft.mock.calls).toHaveLength(saves);
       expect(boatLine()).toBeInTheDocument();
 
-      fireEvent.click(screen.getByText('Export bundle', { selector: 'summary' }));
+      fireEvent.click(exportBundleSummary());
       expect(screen.getByText(/3 Development files stay on this machine and are not included/)).toBeInTheDocument();
     } finally {
       devLibrary.current = null;

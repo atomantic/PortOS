@@ -15,6 +15,7 @@ import {
   runMultiTestsInputSchema,
   testHistoryQuerySchema,
   generateTestsInputSchema,
+  addTestsInputSchema,
 } from '../../lib/digitalTwinValidation.js';
 import { assertPersonaExists } from './shared.js';
 
@@ -32,6 +33,15 @@ const MULTI_PROVIDER_TEST_CONCURRENCY = 2;
 router.get('/tests', asyncHandler(async (req, res) => {
   const tests = await digitalTwinService.parseTestSuite();
   res.json(tests);
+}));
+
+/**
+ * POST /api/digital-twin/tests
+ * Append tests to the suite; answers with them as the suite now numbers them
+ */
+router.post('/tests', asyncHandler(async (req, res) => {
+  const { tests } = validateRequest(addTestsInputSchema, req.body);
+  res.status(201).json(await digitalTwinService.addTestsToSuite(tests));
 }));
 
 /**

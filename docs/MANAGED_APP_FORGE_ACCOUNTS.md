@@ -48,12 +48,13 @@ unresolved host passes through untouched.
 ## 2. The app must name the account to run as
 
 Set **GitHub Account** on the app (Apps → edit → Workflow), or `forgeAccount` in
-the app record. It takes a `gh` login you are already authenticated as:
-
-```bash
-gh auth login --hostname github.com  # use the app's Enterprise hostname when applicable
-gh auth status --hostname github.com
-```
+the app record. It takes a `gh` login you are already authenticated as. Add one from
+**GitHub › Accounts** (or **Add GitHub account** in the account menu on the
+Repositories tab, for github.com), which signs `gh` in on that host with a
+one-time code. **Switch GitHub account** lists the logins `gh` holds and makes one
+active: the account menu has it for github.com, and for any host it appears beside
+a refused token refresh and on a **GitHub › Accounts** entry marked **Other login
+active**. If the GitHub CLI is missing, install it from **Settings › Software**.
 
 When set, PortOS resolves that account on the repository's host for every agent it
 launches against the app's repo (and every worktree of it), and for PortOS-owned
@@ -104,10 +105,10 @@ path or origin also refuses an explicit pin. A timed-out spawn lookup refuses
 with `503 FORGE_AUTH_TIMEOUT` when a pin exists or the lookup has not yet established
 whether one exists.
 
-Check `gh auth status --hostname <host>` and sign in as the selected account on
-that host. Scope refresh uses the same host and expected account; because
-`gh auth refresh` refreshes only the active account, PortOS asks you to switch to
-the selected account first when necessary.
+Sign in as the selected account on that host from **GitHub › Accounts**. Scope
+refresh uses the same host and expected account; because `gh auth refresh`
+refreshes only the active account, PortOS asks you to switch to the selected
+account first when necessary, with **Switch GitHub account** beside the message.
 
 ## Related
 

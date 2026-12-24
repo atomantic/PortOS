@@ -13,7 +13,7 @@ import {
   getBrowserUpdatePreflight,
   getSoftwareHistory,
   getSoftwareInventory,
-  installFfmpeg,
+  installFfmpeg, installGhCli,
   installManagedBlender,
   repairPm2BootPrivacy,
   restartBrowser,
@@ -56,6 +56,7 @@ const ACTIONS = {
   'ytdlp-update': (_action, { silent, signal }) => updateYtDlp({ silent, ...(signal ? { signal } : {}) }),
   'ytdlp-install': (_action, { silent, signal }) => installYtDlp({ silent, ...(signal ? { signal } : {}) }),
   'ffmpeg-install': (_action, { silent, signal }) => installFfmpeg({ silent, ...(signal ? { signal } : {}) }),
+  'gh-install': (_action, { silent, signal }) => installGhCli({ silent, ...(signal ? { signal } : {}) }),
   'harness-update': (action, opts) => runHarnessAction(action.runtime, 'update', opts),
   'restart-browser': (_action, opts) => restartManagedBrowser(opts),
   'ollama-upgrade': (_action, { silent, signal, acknowledgeBusy }) => upgradeLocalLlmBackend('ollama', {
@@ -75,6 +76,7 @@ const BACKGROUND_JOBS = {
   'ytdlp-update': backgroundJob('ytdlp:update', 'ytdlp-update', 'yt-dlp'),
   'ytdlp-install': backgroundJob('ytdlp:update', 'ytdlp-install', 'yt-dlp'),
   'ffmpeg-install': backgroundJob('software:ffmpeg', 'ffmpeg-install', 'ffmpeg'),
+  'gh-install': backgroundJob('software:gh', 'gh-install', 'gh'),
   'blender-install': backgroundJob('software:blender', 'blender-install', 'blender'),
 };
 const JOB_SPECS = Object.values(BACKGROUND_JOBS);
@@ -171,7 +173,7 @@ function SoftwareRow({ row, pending, locked, progress, lines, busyPrompt, onActi
               onClick={() => onAction(row)}
               disabled={locked || Boolean(row.busy) || Boolean(busyPrompt)}
               title={row.action.restarts ? 'PortOS restarts to finish this update.' : undefined}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded border border-port-accent/40 bg-port-accent/10 px-3 text-xs text-port-accent hover:bg-port-accent/20 disabled:opacity-50"
+              className="port-btn port-btn-tint min-h-[36px] gap-1.5 rounded px-3 text-xs disabled:opacity-50"
             >
               {pending === row.id ? <BrailleSpinner /> : CHECKS[row.action.kind] ? <ShieldCheck size={13} /> : <ArrowUpCircle size={13} />}
               {row.action.label}
@@ -240,8 +242,8 @@ export default function SoftwareTab() {
     const outcome = job.error !== undefined ? 'error' : 'ok';
     if (!quiet) {
       if (job.errorCode === 'SYSTEM_BUSY') setBusyPrompt({ id: job.id, message: job.error });
-      else if (outcome === 'error') toast.error(`${job.name} update failed${job.error ? `: ${job.error}` : ''}`);
-      else if (!job.quiet) toast.success(job.success || `${job.name} updated`);
+      else if (outcome === 'error') toast.error(`${job.name} ${job.firstInstall ? 'install' : 'update'} failed${job.error ? `: ${job.error}` : ''}`);
+      else if (!job.quiet) toast.success(job.success || `${job.name} ${job.firstInstall ? 'installed' : 'updated'}`);
     }
     job.onSettled?.(quiet ? 'error' : outcome);
   };
@@ -328,9 +330,10 @@ export default function SoftwareTab() {
     const runtimeAction = row.action.kind === 'managed-local-runtime';
     const harnessUpdate = row.action.kind === 'harness-update';
     const spec = BACKGROUND_JOBS[row.action.kind];
+    const firstInstall = row.state === 'missing';
     const success = runtimeAction ? `${row.name} ${{ install: 'installed', upgrade: 'updated', start: 'started', stop: 'stopped' }[row.action.verb]}` : null;
     const job = spec || runtimeAction ? {
-      id: row.id, name: row.name, spec, success, quiet: fromBatch,
+      id: row.id, name: row.name, spec, success, firstInstall, quiet: fromBatch,
       runtime: runtimeAction ? row.action.runtime : null, terminals: new Map(),
     } : null;
     jobRef.current = job;
@@ -342,7 +345,7 @@ export default function SoftwareTab() {
       if (err?.name === 'AbortError' || signal?.aborted) return 'cancelled';
       // The busy guard warns; the owner decides whether to go ahead anyway.
       if (err?.code === 'SYSTEM_BUSY') setBusyPrompt({ id: row.id, message: err.message });
-      else toast.error(err?.message || `${row.name} update failed`);
+      else toast.error(err?.message || `${row.name} ${firstInstall ? 'install' : 'update'} failed`);
       return null;
     });
     if (result === 'cancelled') {
@@ -368,7 +371,7 @@ export default function SoftwareTab() {
     } else {
       if (job && jobRef.current === job) jobRef.current = null;
       if (result && !row.action.restarts && !fromBatch && !harnessUpdate) {
-        toast.success(CHECKS[row.action.kind] || `${row.name} updated`);
+        toast.success(CHECKS[row.action.kind] || `${row.name} ${firstInstall ? 'installed' : 'updated'}`);
       }
     }
     // A forced check and a finished harness update both leave the inventory
@@ -456,7 +459,7 @@ export default function SoftwareTab() {
         <div className="ml-auto flex flex-wrap gap-2">
           {safeUpdates.length >= 2 && (
             <button type="button" onClick={runSafeBatch} disabled={locked || refreshing}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded border border-port-accent/40 bg-port-accent/10 px-3 text-xs text-port-accent hover:bg-port-accent/20 disabled:opacity-50">
+              className="port-btn port-btn-tint min-h-[36px] gap-1.5 rounded px-3 text-xs disabled:opacity-50">
               <ArrowUpCircle size={13} /> Update all safe
             </button>
           )}

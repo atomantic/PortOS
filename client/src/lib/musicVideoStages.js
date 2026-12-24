@@ -12,7 +12,7 @@ export {
   MUSIC_VIDEO_STAGES, RESUMABLE_RUN_STATUSES, SHOT_SHEET_ANCHOR, STALE_RENDER_MESSAGE, artDirectionGaps,
   autopilotStatus, changedFieldsText, compareMusicVideoProjectsNewestFirst, currentProductionRun,
   deriveNextAction, deriveStages, describeProjectStatus, isFinalRenderCurrent, isFinalRenderStale,
-  lyricSetupState, problemItemsOf, productionReviewStopGuidance, projectHasAudio,
+  lyricSetupState, problemItemsOf, productionReviewStopGuidance, projectHasAudio, projectSongFilename,
   projectServicesSummary, projectShotSummary, publishRowAnchor, resolveStageParam,
   staleApprovalText,
 } from './musicVideoStageProgress.js';

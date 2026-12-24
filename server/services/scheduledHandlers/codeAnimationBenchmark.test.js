@@ -4,7 +4,7 @@ const startCodeAnimationTask = vi.hoisted(() => vi.fn());
 
 vi.mock('../codeAnimation/tasks.js', () => ({ startCodeAnimationTask }));
 
-import { countPending, run } from './codeAnimationBenchmark.js';
+import { run } from './codeAnimationBenchmark.js';
 
 beforeEach(() => {
   startCodeAnimationTask.mockReset();
@@ -17,12 +17,8 @@ beforeEach(() => {
 
 describe('code-animation-benchmark scheduled handler', () => {
   it('waits until a model is chosen, then queues the fixed benchmark', async () => {
-    expect(await countPending({ params: { codeAnimationBenchmark: { taskId: 'story-baseline-v5' } } })).toMatchObject({ count: 0 });
-    const pending = await countPending({
-      params: { codeAnimationBenchmark: { taskId: 'story-baseline-v5' } },
-      job: { providerId: 'codex', model: 'gpt-5.6-terra' },
-    });
-    expect(pending.count).toBe(1);
+    expect(await run({ params: { codeAnimationBenchmark: { taskId: 'story-baseline-v5' } } })).toMatchObject({ dispatched: false });
+    expect(startCodeAnimationTask).not.toHaveBeenCalled();
     const outcome = await run({
       params: { codeAnimationBenchmark: { taskId: 'story-baseline-v5' } },
       job: { providerId: 'codex', model: 'gpt-5.6-terra' },

@@ -254,6 +254,17 @@ jobs:
       CI_TEST_SOURCES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).server_sources) }}
       CI_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     steps:
+      # Seeds the checkout; see the impact job's copy of this step.
+      - name: Seed the checkout from the cached repository
+        if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git
+          key: git-seed-v1-${{ runner.os }}-
+          restore-keys: git-seed-v1-${{ runner.os }}-
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -385,6 +396,11 @@ jobs:
           PORTOS_CI_TIMINGS_FILE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).server_mode == 'full' && format('{0}/server-test-timings-{1}of{2}.json', runner.temp, matrix.shard, strategy.job-total) || '' }}
         run: node scripts/run-ci-tests.js server
 
+      # A mark for main health (`FLAKY_STEP` in scripts/lib/flakyTestRecorder.js).
+      - name: Some tests passed only when run again
+        if: steps.server-tests.outputs.flaky == 'true'
+        run: echo "The Flaky test warning names them."
+
       - name: Upload server test timings
         if: steps.server-tests.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).server_mode == 'full'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -394,13 +410,13 @@ jobs:
           if-no-files-found: ignore
           path: ${{ runner.temp }}/server-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}.json
 
-      # Only trusted runs on the default branch seed the memo, and
-      # only from a green test step: the runner writes no entry from a red
-      # process, and a step that never ran has nothing to save. Each shard
-      # saves on its own as soon as its tests pass, so a later failure or
+      # Only trusted runs on the default branch seed the memo. The runner
+      # writes `memo-written` only for files that passed, so a red test step
+      # saves those too; a step that never ran has nothing to save. Each shard
+      # saves on its own as soon as its tests end, so a later failure or
       # cancellation elsewhere in the run does not lose its records.
       - name: Save the test memo
-        if: steps.server-tests.outcome == 'success' && steps.server-tests.outputs.memo-written == 'true'
+        if: ${{ !cancelled() && steps.server-tests.outputs.memo-written == 'true' }}
         uses: ./.github/actions/save-test-memo
         with:
           key: ${{ steps.test-memo.outputs.key }}
@@ -427,6 +443,17 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Seeds the checkout; see the impact job's copy of this step.
+      - name: Seed the checkout from the cached repository
+        if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git
+          key: git-seed-v1-${{ runner.os }}-
+          restore-keys: git-seed-v1-${{ runner.os }}-
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -473,6 +500,10 @@ jobs:
           PORTOS_CI_TIMINGS_FILE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).client_mode == 'full' && !fromJSON(needs.impact.outputs.plan).skip_client_browser && format('{0}/client-test-timings-{1}of{2}.json', runner.temp, matrix.shard, strategy.job-total) || '' }}
         run: node scripts/run-ci-tests.js client
 
+      - name: Some tests passed only when run again
+        if: steps.client-tests.outputs.flaky == 'true'
+        run: echo "The Flaky test warning names them."
+
       - name: Upload client test timings
         if: steps.client-tests.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).client_mode == 'full' && !fromJSON(needs.impact.outputs.plan).skip_client_browser
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -483,7 +514,7 @@ jobs:
           path: ${{ runner.temp }}/client-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}.json
 
       - name: Save the test memo
-        if: steps.client-tests.outcome == 'success' && steps.client-tests.outputs.memo-written == 'true'
+        if: ${{ !cancelled() && steps.client-tests.outputs.memo-written == 'true' }}
         uses: ./.github/actions/save-test-memo
         with:
           key: ${{ steps.test-memo.outputs.key }}
@@ -508,7 +539,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The only writer of the entry the impact job seeds its checkout from: one
+      # The only writer of the entry the impact and test jobs seed from: one
       # a day, from a default-branch checkout that holds no credential, saved
       # before any step can change `.git`. This job never restores it, so a bad
       # entry is not copied into the next one.
@@ -644,6 +675,17 @@ jobs:
       PGPASSWORD: portos
       PORTOS_REQUIRE_DB: '1'
     steps:
+      # Seeds the checkout; see the impact job's copy of this step.
+      - name: Seed the checkout from the cached repository
+        if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git
+          key: git-seed-v1-${{ runner.os }}-
+          restore-keys: git-seed-v1-${{ runner.os }}-
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -664,7 +706,8 @@ jobs:
         env:
           PGDATABASE: portos_test
           PORTOS_TEST_MEMO_DIR: ${{ runner.temp }}/portos-test-memo
-          CI_TEST_MODE: full
+          CI_TEST_MODE: ${{ fromJSON(needs.impact.outputs.plan).db_mode }}
+          CI_TEST_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).db_files) }}
           PORTOS_CI_PREPLANNED_RUN: ${{ runner.temp }}/portos-db-run.json
         run: node scripts/run-ci-tests.js db --check-remaining
 
@@ -710,7 +753,8 @@ jobs:
           PGDATABASE: portos_test
           PORTOS_TEST_MEMO_DIR: ${{ runner.temp }}/portos-test-memo
           PORTOS_CI_DIAGNOSTICS_DIR: ${{ runner.temp }}/portos-ci-diagnostics
-          CI_TEST_MODE: full
+          CI_TEST_MODE: ${{ fromJSON(needs.impact.outputs.plan).db_mode }}
+          CI_TEST_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).db_files) }}
           PORTOS_CI_PREPLANNED_RUN: ${{ runner.temp }}/portos-db-run.json
           # Fail, rather than skip, when a selected suite needs ffmpeg and none runs.
           CI_EXPECT_FFMPEG: 'true'
@@ -719,6 +763,10 @@ jobs:
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 15
         run: node scripts/run-ci-tests.js db
+
+      - name: Some tests passed only when run again
+        if: steps.db-tests.outputs.flaky == 'true'
+        run: echo "The Flaky test warning names them."
 
       - name: Save the test memo
         if: steps.db-tests.outcome == 'success' && steps.db-tests.outputs.memo-written == 'true'
@@ -842,6 +890,10 @@ jobs:
           PORTOS_CI_PREPLANNED_RUN: ${{ runner.temp }}/portos-browser-run.json
         run: node scripts/watch-ci-tests.js server
 
+      - name: Some tests passed only when run again
+        if: steps.browser-tests.outputs.flaky == 'true'
+        run: echo "The Flaky test warning names them."
+
       - name: Save the test memo
         if: steps.browser-tests.outcome == 'success' && steps.browser-tests.outputs.memo-written == 'true' && env.PORTOS_TEST_MEMO != 'off'
         uses: ./.github/actions/save-test-memo
@@ -957,6 +1009,10 @@ jobs:
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 20
         run: node scripts/watch-ci-tests.js server
+
+      - name: Some tests passed only when run again
+        if: steps.windows-tests.outputs.flaky == 'true'
+        run: echo "The Flaky test warning names them."
 
       - name: Save the test memo
         if: steps.windows-tests.outcome == 'success' && steps.windows-tests.outputs.memo-written == 'true'

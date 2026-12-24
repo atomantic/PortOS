@@ -116,6 +116,31 @@ describe('assembled forge claim prompts', () => {
     }
   });
 
+  it.each([
+    ['github', 'gh pr merge', 'gh pr diff <number> >'],
+    ['gitlab', 'glab mr merge', 'glab mr diff <iid>'],
+  ])('runs the configured %s reviewers only on the merged change under merge-then-review', async (tracker, merge, saveDiff) => {
+    state.tracker = tracker;
+    const claim = await buildClaimWorkTask(app, {
+      target: '42', prCompletion: 'merge-then-review', reviewers: ['ollama', 'codex'], reviewerMaxRounds: { codex: 2 },
+    });
+    const prompt = renderAgent(claim);
+    // Nothing before the merge runs a reviewer, waits for one, keeps a receipt for one or hands the merge to a run that would skip the review.
+    for (const text of ['Run each LOCAL reviewer', 'REVIEW_ATTEMPTED_HEAD=', 'Required-review publication rule',
+      'One-time local review lifecycle', '/api/cos/merge-handoff', '2 rounds']) expect(prompt).not.toContain(text);
+    const phase6 = prompt.slice(prompt.indexOf('## Phase 6'), prompt.indexOf('## Phase 7'));
+    expect(phase6.indexOf(merge)).toBeGreaterThan(0);
+    expect(phase6.indexOf('follow **Review after the merge** before Phase 7')).toBeGreaterThan(phase6.indexOf(merge));
+    // The local reviewers read the very file that the first step of the review saves.
+    const saved = '"$(git rev-parse --git-path portos-merged-change.diff)"';
+    const review = prompt.slice(prompt.indexOf('\n## Review after the merge\n'));
+    expect(review.indexOf(saveDiff)).toBeGreaterThan(0);
+    expect(review).toContain(`gh pr diff <number> > ${saved}`);
+    expect(prompt.split(`cat ${saved}`)).toHaveLength(2);
+    expect(prompt).toContain('codex');
+    expect(prompt).toContain('Exception: a change that migrates or deletes stored user data, or handles credentials.');
+  });
+
   it.each(['github', 'gitlab'])('resumes %s failed CI on the existing claim without bypassing an unsafe blocker', async tracker => {
     state.tracker = tracker;
     const claim = await buildClaimWorkTask(app, { target: '42', prCompletion: 'review-then-merge' });
@@ -273,6 +298,9 @@ describe('assembled forge claim prompts', () => {
     expect(claim.prompt).toContain('Target Issue Constraint');
     expect(claim.prompt).not.toContain('## Before claim mutation');
     expect(renderAgent(claim)).toContain('## PR Model Attribution');
+    // A user's own claim prompt does not know this policy, so the completion contract has to bring the whole review.
+    const afterMerge = await buildClaimWorkTask(app, { target: '42', prCompletion: 'merge-then-review' });
+    expect(renderAgent(afterMerge)).toContain('\n## Review after the merge\n');
   });
 
   it.each(['github', 'gitlab'])('renders the configured %s reviewer budget and no hardcoded three-round cap', async (tracker) => {
@@ -342,17 +370,17 @@ describe('assembled claim merge authority', () => {
     ['github', 'cli', 'gh pr merge <PR_URL> --match-head-commit <ci-verified-sha>'],
     ['github', 'api', 'gh pr merge <PR_URL> --match-head-commit <ci-verified-sha>'],
     ['gitlab', 'cli', 'glab mr merge <MR_IID> --sha <ci-verified-sha>'],
-  ])('keeps phase C as the only multi-issue merge path for %s with %s', async (tracker, providerType, mergeCommand) => {
+  ])('lets every child of a multi-issue claim merge its own change for %s with %s', async (tracker, providerType, mergeCommand) => {
     state.tracker = tracker;
     const prompt = await render(providerType);
     expect(prompt).toContain('--swarm=6');
     expect(prompt).toContain('Hosting-provider merge authority');
-    expect(prompt).toContain('CI CONCURRENTLY for each exact published head');
-    expect(prompt).toContain('Only the parent merges, ONE AT A TIME');
-    expect(prompt).toContain('Do not enable native auto-merge or hand pending merges to PortOS');
+    expect(prompt).toContain('a child merges its own without waiting for a sibling');
     expect(prompt).toContain(mergeCommand);
-    expect(prompt).not.toMatch(/acquires the repository merge admission|releases its own lease|\/api\/cos\/merge-admission/);
-    expect(prompt).not.toMatch(/## Use auto-merge|Native (?:GitHub|provider) auto-merge is allowed|\/api\/cos\/merge-handoff/);
+    // The app setting reaches a swarm like any other claim; the one-PR receipt does not.
+    expect(prompt).toContain('## Use auto-merge');
+    expect(prompt).toContain('Do not hand pending merges to PortOS');
+    expect(prompt).not.toMatch(/acquires the repository merge admission|releases its own lease|\/api\/cos\/merge-admission|\/api\/cos\/merge-handoff/);
   });
 
   it('keeps native auto-merge for a pinned GitHub claim with the same app setting', async () => {
@@ -386,10 +414,11 @@ describe('claim procedures on demand', () => {
   it.each(['github', 'gitlab'])('stages the matching %s procedures for each target and completion policy', async (tracker) => {
     state.tracker = tracker;
     for (const target of [undefined, '42']) {
-      for (const prCompletion of ['review-then-merge', 'merge-on-green', 'leave-open', 'draft']) {
+      for (const prCompletion of ['review-then-merge', 'merge-then-review', 'merge-on-green', 'leave-open', 'draft']) {
         const claim = await buildClaimWorkTask(app, { target, prCompletion });
         const { prompt, staged } = await renderOnDemand(claim);
         const leaveOpen = prCompletion === 'leave-open' || prCompletion === 'draft';
+        const reviewsFirst = leaveOpen || prCompletion === 'review-then-merge';
         const names = [
           `claim-issue-filing-${tracker}`,
           `claim-epic-${tracker}`,
@@ -397,12 +426,12 @@ describe('claim procedures on demand', () => {
           `claim-release-paths-${tracker}`,
           `claim-comment-fallback-${tracker}`,
           ...(target ? [] : ['claim-blocked-reconcile']),
-          ...(prCompletion !== 'merge-on-green' ? [`claim-pr-side-review-${tracker}`] : []),
+          ...(reviewsFirst ? [`claim-pr-side-review-${tracker}`] : []),
           ...(tracker === 'github' ? ['claim-ci-late-registration'] : []),
           `claim-linked-screen-${tracker}`,
           `claim-ci-recovery-${tracker}`,
           ...(!leaveOpen ? [`claim-merge-${tracker}`, `claim-cleanup-${tracker}`] : []),
-          ...(prCompletion !== 'merge-on-green' ? ['claim-local-review'] : []),
+          ...(reviewsFirst ? ['claim-local-review'] : []),
         ];
         expect(staged.map(({ name }) => name)).toEqual(names);
         expect(bytes(prompt), `${tracker} ${target ?? 'unpinned'} ${prCompletion}`).toBeLessThanOrEqual(ON_DEMAND_CAP_BYTES);
@@ -465,6 +494,13 @@ describe('claim procedures on demand', () => {
     expect(prompt).toContain('When Phase 5 runs local reviewers, READ');
     expect(prompt).toContain('**CLI outcomes (orchestrator only):**');
     expect(prompt).not.toContain('### ollama');
+  });
+
+  it('defers the procedure of a review after the merge without tying it to Phase 5', async () => {
+    const { prompt, staged } = await renderOnDemand(await buildClaimWorkTask(app, { target: '42', prCompletion: 'merge-then-review', reviewers: ['ollama'] }));
+    expect(staged.map(({ name }) => name)).toContain('claim-local-reviewer-procedure');
+    expect(prompt).toContain('When the configured reviewers read the merged change, READ');
+    expect(prompt).not.toContain('When Phase 5 runs local reviewers, READ');
   });
 
   it('defers the tool-free comment gate and the fallback it replaces', async () => {

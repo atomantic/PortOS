@@ -29,15 +29,13 @@ import { harnessSettingsSchema, credentialBootstrapsSettingsSchema } from './pro
 import { backupConfigSchema } from './backupValidation.js';
 import { sharingSettingsPatchSchema } from './sharingValidation.js';
 import {
-  locationSettingsSchema, hideFirstRunCardSchema, networkSetupPreferenceSchema, settingsEmbeddingsSchema, memoryClassifierSettingsSchema, defaultModelSettingsSchema,
-  apiAccessSettingsSchema, instanceFeatureSettingsSchema, instanceFeatureGroupSettingsSchema,
+  locationSettingsSchema, hideFirstRunCardSchema, networkSetupPreferenceSchema, settingsEmbeddingsSchema, defaultModelSettingsSchema,
+  apiAccessSettingsSchema, instanceFeatureSettingsSchema, instanceFeatureGroupSettingsSchema, navDomainSettingsSchema,
 } from './instanceSettingsValidation.js';
 import { featurePrioritySettingsSchema } from './featurePriorityValidation.js';
-import { layeredIntelligenceSettingsSchema } from './appValidation.js';
 import { subscriptionCostsMapSchema, subscriptionPlanTiersMapSchema, usageApiBilledInstanceIdsSchema } from './usageValidation.js';
 import { untrustedContentSettingsSchema } from './untrustedContent.js';
 import { decisionClassifierSettingsSchema } from './decisionEngineSettings.js';
-import { skillsSettingsSchema } from './skillsValidation.js';
 import { agentContextSettingsSchema } from './agent/agentContextValidation.js';
 import { federationSettingsSchema } from './federatedMediaValidation.js';
 import { tasteMemorySettingsSchema } from './digitalTwin/tasteMemorySettings.js';
@@ -52,7 +50,6 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['filmLookPresets', filmLookSavedPresetsSchema],
   ['untrustedContent', untrustedContentSettingsSchema],
   ['decisionClassifiers', decisionClassifierSettingsSchema],
-  ['skills', skillsSettingsSchema],
   ['harnesses', harnessSettingsSchema],
   ['credentialBootstraps', credentialBootstrapsSettingsSchema],
   ['backup', partialWithoutDefaults(backupConfigSchema)],
@@ -67,7 +64,6 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['networkSetupPreference', networkSetupPreferenceSchema],
   ['hideFirstRunCard', hideFirstRunCardSchema],
   ['embeddings', settingsEmbeddingsSchema.partial()],
-  ['memoryClassifier', memoryClassifierSettingsSchema],
   ['defaultModel', defaultModelSettingsSchema],
   ['localLlm', localLlmSettingsSchema],
   ['imessage', imessageConfigSchema.partial()],
@@ -79,6 +75,7 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['codeAnimationExecutionArmed', codeAnimationExecutionArmedSchema.nullable()],
   ['instanceFeatures', instanceFeatureSettingsSchema],
   ['instanceFeatureGroups', instanceFeatureGroupSettingsSchema],
+  ['navDomains', navDomainSettingsSchema],
   ['featurePriorities', featurePrioritySettingsSchema],
   ['agentContext', agentContextSettingsSchema],
   ['tasteMemory', tasteMemorySettingsSchema],
@@ -94,7 +91,6 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['imageGen.gemini', imageGenGeminiSettingsSchema.partial()],
   ['renderDefaults', renderDefaultsSettingsSchema],
   ['videoGen', videoGenSettingsSchema],
-  ['layeredIntelligence', layeredIntelligenceSettingsSchema.partial()],
   ['subscriptionCosts', subscriptionCostsMapSchema],
   ['subscriptionPlanTiers', subscriptionPlanTiersMapSchema],
   ['usageApiBilledInstanceIds', usageApiBilledInstanceIdsSchema],

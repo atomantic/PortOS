@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import DawSunoDrawer, { tempoMatchRate } from './DawSunoDrawer';
 import { bounceDawSession } from '../../../services/apiDaw.js';
 import { prepareDawIngredient, submitDawSuno } from '../../../services/apiDawSuno.js';
-import { analyzeTrack, cancelTrackImport, importTrackFromSuno, separateTrackStems } from '../../../services/apiTracks.js';
+import { analyzeTrack, cancelTrackImport, importTrackFromSuno, listTrackSummaries, separateTrackStems } from '../../../services/apiTracks.js';
 
 vi.mock('../../../services/apiDaw.js', () => ({
   bounceDawSession: vi.fn(), dawBounceEventsUrl: (jobId) => `/bounce/${jobId}`,
@@ -14,6 +15,8 @@ vi.mock('../../../services/apiDawSuno.js', () => ({
 }));
 vi.mock('../../../services/apiTracks.js', () => ({
   analyzeTrack: vi.fn(), cancelTrackImport: vi.fn(async () => {}), importTrackFromSuno: vi.fn(), separateTrackStems: vi.fn(),
+  // Pending unless a test supplies songs, so the tests that do not care see no late state update.
+  listTrackSummaries: vi.fn(() => new Promise(() => {})),
   trackAudioUrl: (name) => `/data/music/${name}`, trackImportEventsUrl: (jobId) => `/import/${jobId}`,
   trackStemEventsUrl: (jobId) => `/stems/${jobId}`,
 }));
@@ -37,7 +40,7 @@ const ingredient = (fields = {}) => ({
   target: 'suno', createdAt: '2026-12-01T00:00:00.000Z', ...fields,
 });
 
-function Harness({ initial, live = {}, onImportTake = vi.fn(), flush = vi.fn(async () => {}) }) {
+function Harness({ initial, live = {}, onImportTake = vi.fn(), flush = vi.fn(async () => {}), ...drawer }) {
   const [session, setSession] = useState(initial);
   const edit = (change) => setSession((current) => change(current));
   const importTake = async (take) => {
@@ -47,7 +50,7 @@ function Harness({ initial, live = {}, onImportTake = vi.fn(), flush = vi.fn(asy
   };
   return (
     <>
-      <DawSunoDrawer open onClose={() => {}} session={session} live={live} flush={flush} onEdit={edit} onImportTake={importTake} />
+      <DawSunoDrawer open onClose={() => {}} session={session} live={live} flush={flush} onEdit={edit} onImportTake={importTake} {...drawer} />
       <p data-testid="clip-rates">{session.lanes.flatMap((lane) => lane.clips.map((clip) => `${clip.id}@${clip.playbackRate}`)).join(' ')}</p>
     </>
   );
@@ -140,12 +143,44 @@ describe('DawSunoDrawer', () => {
     const onImportTake = vi.fn();
     render(<Harness initial={baseSession({ ingredients: [ingredient({ songIds: [SONG] })] })} onImportTake={onImportTake} />);
     fireEvent.click(screen.getAllByRole('button', { name: /^Import to lane/ })[0]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel import' }));
+    const cancel = await screen.findByRole('button', { name: 'Cancel import' });
+    fireEvent.click(screen.getByRole('button', { name: 'Close Suno' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Suno is still working. Wait for it to finish, or cancel the import.');
+    fireEvent.click(cancel);
     expect(cancelTrackImport).toHaveBeenCalledWith('import-2');
     end({ type: 'canceled' });
     expect(await screen.findByText('Import cancelled.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(onImportTake).not.toHaveBeenCalled();
+  });
+
+  it('takes the keyboard from an import button to "Cancel import" and back, or to the emptied link field', async () => {
+    const user = userEvent.setup();
+    let end;
+    importTrackFromSuno.mockResolvedValue({ jobId: 'import-3' });
+    const start = async (name) => {
+      frames.set('/import/import-3', new Promise((resolve) => { end = resolve; }));
+      screen.getByRole('button', { name }).focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel import' })).toHaveFocus());
+    };
+    analyzeTrack.mockResolvedValue(null);
+    render(<Harness initial={baseSession({ ingredients: [ingredient({ songIds: [SONG] })] })} onImportTake={vi.fn(async (_take, session) => session)} />);
+    const link = screen.getByLabelText('Any Suno song link');
+    await user.type(link, `https://suno.com/song/${SONG}`);
+
+    await start('Import to lane');
+    await act(async () => end({ type: 'canceled' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Import to lane' })).toHaveFocus());
+
+    await start('Import to lane');
+    await act(async () => end({ type: 'complete', trackId: 'track-s', track: { title: 'Suno take' } }));
+    await waitFor(() => expect(link).toHaveFocus());
+    expect(link).toHaveValue('');
+
+    await start(/^Import to lane, /);
+    await act(async () => end({ type: 'complete', trackId: 'track-s', track: { title: 'Suno take' } }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Import to lane, / })).toHaveFocus());
   });
 
   it('imports a Suno result as a tempo-matched lane, then splits its vocals', async () => {
@@ -171,5 +206,48 @@ describe('DawSunoDrawer', () => {
     expect(onImportTake).toHaveBeenLastCalledWith({ trackId: 'track-s', stems: [
       { audioFilename: 'v.wav', stemRole: 'vocals' }, { audioFilename: 'i.wav', stemRole: 'instrumental' },
     ] }, expect.anything());
+  });
+
+  it('preselects a new take of the open track and lays that take on a lane', async () => {
+    listTrackSummaries.mockResolvedValue([{ id: 'track-open', title: 'Tides' }]);
+    importTrackFromSuno.mockResolvedValue({ jobId: 'job-take' });
+    frames.set('/import/job-take', { type: 'complete', trackId: 'track-open', renderId: 'render-new', track: { title: 'Tides' } });
+    analyzeTrack.mockResolvedValue(null);
+    const onImportTake = vi.fn(async (_take, session) => session);
+    render(<Harness initial={baseSession()} openTrackId="track-open" onImportTake={onImportTake} />);
+    await screen.findByRole('option', { name: 'New take of “Tides”' });
+    expect(screen.getByLabelText('Import as')).toHaveValue('track-open');
+
+    fireEvent.change(screen.getByLabelText('Any Suno song link'), { target: { value: `https://suno.com/song/${SONG}` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import to lane' }));
+    await screen.findByText(/Added a new take of “Tides”/);
+    expect(importTrackFromSuno).toHaveBeenCalledWith(`https://suno.com/song/${SONG}`, { trackId: 'track-open', silent: true });
+    expect(onImportTake.mock.calls[0][0]).toEqual({ trackId: 'track-open', renderId: 'render-new' });
+  });
+
+  it('offers to move a new song into the track it looks like, once, and merges only on request', async () => {
+    importTrackFromSuno.mockResolvedValue({ jobId: 'job-new' });
+    frames.set('/import/job-new', {
+      type: 'complete', trackId: 'track-new', renderId: 'render-new', track: { title: 'Tides 2' },
+      takeCandidate: { id: 'track-open', title: 'Tides' },
+    });
+    analyzeTrack.mockResolvedValue(null);
+    const onMergeTrack = vi.fn(async () => ({ renderIds: {} }));
+    render(<Harness initial={baseSession()} openTrackId="track-open" onImportTake={vi.fn(async (_take, session) => session)} onMergeTrack={onMergeTrack} />);
+
+    // "New song" overrides the preselected open track.
+    fireEvent.change(screen.getByLabelText('Import as'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Any Suno song link'), { target: { value: `https://suno.com/song/${SONG}` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import to lane' }));
+    const offer = await screen.findByRole('button', { name: 'Add as a take of “Tides”' });
+    expect(importTrackFromSuno).toHaveBeenCalledWith(`https://suno.com/song/${SONG}`, { silent: true });
+    expect(onMergeTrack).not.toHaveBeenCalled();
+
+    offer.focus();
+    fireEvent.click(offer);
+    await screen.findByText('Moved it into “Tides” as a take.');
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Split vocals/ })).toHaveFocus());
+    expect(onMergeTrack).toHaveBeenCalledWith('track-new', 'track-open');
+    expect(screen.queryByRole('button', { name: /Add as a take of/ })).toBeNull();
   });
 });

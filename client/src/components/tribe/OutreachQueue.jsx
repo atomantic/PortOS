@@ -164,7 +164,7 @@ export default function OutreachQueue() {
                   type="button"
                   onClick={() => generate(thread)}
                   disabled={busy}
-                  className="mt-3 inline-flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-sm font-medium text-black hover:bg-port-accent/90 disabled:opacity-60"
+                  className="port-btn port-btn-primary mt-3 gap-2 rounded"
                 >
                   <Sparkles size={14} aria-hidden="true" />
                   {busy ? 'Drafting…' : 'Draft reply'}

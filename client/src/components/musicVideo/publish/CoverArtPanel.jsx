@@ -134,7 +134,7 @@ export default function CoverArtPanel({ project, publishKit }) {
               className="w-full min-h-[44px] pointer-fine:sm:min-h-0" />
           </div>
           <button type="button" onClick={() => compose(null)} disabled={busy || !art.source || needsTitle}
-            className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
+            className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
             {busy ? 'Setting the cover…' : 'Apply to the cover'}
           </button>
         </div>
@@ -214,12 +214,12 @@ export default function CoverArtPanel({ project, publishKit }) {
           load={(options) => previewMusicVideoCoverDesign(project.id, designInput, options)} />
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={restyle} disabled={busy || isTextOverLimit(notes, DIRECTION_LIMIT)}
-            className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
+            className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
             <Sparkles size={13} /> {publishKit.designing ? 'Designing…' : (art.design ? 'Restyle the lettering' : 'Design the cover')}
           </button>
           {/* Disabled only while this click is in flight, never by `pending`: the server tells a live render from one a restart lost. */}
           <button type="button" onClick={generate} disabled={busy || isTextOverLimit(notes, DIRECTION_LIMIT)}
-            className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
+            className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
             <ImageIcon size={13} /> {publishKit.requestingImage ? (art.design ? 'Queuing the image…' : 'Designing, then queuing…') : 'Make a new image'}
           </button>
           {art.source?.kind === 'image' && (

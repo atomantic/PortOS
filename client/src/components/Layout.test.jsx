@@ -23,7 +23,7 @@ import { CMD_K_SEARCH_OPEN_EVENT } from '../hooks/useCmdKSearch.js';
 //     dropdown with a nonzero unread count. ---
 vi.mock('./useErrorNotifications', () => ({ useErrorNotifications: () => {} }));
 vi.mock('./useSharingNotifications', () => ({ useSharingNotifications: () => {} }));
-vi.mock('./useAgentFeedbackToast', () => ({ useAgentFeedbackToast: () => {} }));
+vi.mock('./useAgentCompletionToast', () => ({ useAgentCompletionToast: () => {} }));
 vi.mock('./useAIStatusNotifications', () => ({ useAIStatusNotifications: () => {} }));
 vi.mock('./UpdateBanners', () => ({ default: () => null }));
 vi.mock('./SetupBanner', () => ({ default: () => null }));
@@ -78,7 +78,7 @@ vi.mock('../services/socket', () => ({
 
 // --- API: every sidebar fetch resolves empty so the dynamic sections stay bare
 //     and the single rows are the only top-level leaves under test. ---
-// Instance features gate sidebar rows (MeatSpace / POST / DataDog / JIRA / GSD). Default every
+// Instance features gate sidebar rows (MeatSpace / POST / DataDog / JIRA). Default every
 // feature ON so these tests see the full sidebar; the gating itself is covered
 // by 'Layout — instance feature gating' below.
 const allFeaturesOn = () => [
@@ -86,7 +86,6 @@ const allFeaturesOn = () => [
   { id: 'datadog', label: 'DataDog', enabled: true },
   { id: 'jira', label: 'JIRA', enabled: true },
   { id: 'eidoverse', label: 'Eidoverse Worlds', enabled: true },
-  { id: 'gsd', label: 'GSD', enabled: true },
   { id: 'health', label: 'Health tracking', enabled: true },
 ];
 const featureMock = vi.hoisted(() => ({ features: null }));
@@ -253,6 +252,10 @@ describe('Layout — manifest-derived sidebar structure', () => {
     if (collapsed) await act(async () => fireEvent.mouseEnter(createLink.parentElement));
     else await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Expand Create' })));
     const nav = screen.getByRole('navigation', { name: collapsed ? 'Create pages' : 'Primary navigation' });
+    if (!collapsed) {
+      fireEvent.click(within(nav).getByRole('button', { name: 'Expand HTML Pages' }));
+      fireEvent.click(within(nav).getByRole('button', { name: 'Expand Code Animation' }));
+    }
 
     const paths = ['/html-pages/runs', '/html-pages/gallery', '/code-animation/run', '/code-animation/gallery', '/code-animation/production'];
     for (const path of paths) {
@@ -277,19 +280,10 @@ describe('Layout — manifest-derived sidebar structure', () => {
     expect(nav.getByRole('link', { name: 'Chief of Staff' })).toHaveClass('text-port-accent');
     expect(nav.getByRole('button', { name: 'Collapse Chief of Staff' })).toHaveAttribute('aria-expanded', 'true');
     expect(nav.getByRole('link', { name: 'System Tasks' })).toHaveAttribute('href', '/cos/jobs');
-    expect(nav.getByRole('link', { name: 'Timeline' })).toHaveAttribute('href', '/cos/schedule/timeline');
+    expect(nav.getByRole('link', { name: 'Schedule Timeline' })).toHaveAttribute('href', '/cos/schedule/timeline');
     expect(nav.getByRole('link', { name: 'Run Events' })).toHaveAttribute('aria-current', 'page');
     expect(nav.getByRole('link', { name: 'Runs', exact: true })).not.toHaveAttribute('aria-current');
     expect(nav.getByRole('link', { name: 'Feature Agents' })).toHaveAttribute('href', '/feature-agents');
-  });
-
-  it('keeps the GSD sidebar shortcut gated without hiding the other CoS links', async () => {
-    featureMock.features = allFeaturesOn()
-      .map((feature) => feature.id === 'gsd' ? { ...feature, enabled: false } : feature);
-    await renderLayout('/cos/tasks');
-    const nav = within(screen.getByRole('navigation', { name: 'Primary navigation' }));
-    expect(nav.queryByRole('link', { name: 'Projects' })).not.toBeInTheDocument();
-    expect(nav.getByRole('link', { name: 'System Tasks' })).toBeInTheDocument();
   });
 
   it('covers all sub-tabs for Settings, Digital Twin, and Messages in the destination icon registry', () => {
@@ -400,21 +394,21 @@ describe('Layout — pinned single nav rows', () => {
   });
 
   it('renders a pinned manifest-only path on the first paint, with no network mock', async () => {
-    // `/wiki/log` has a NAV_COMMANDS entry but no sidebar presentation, so it
-    // resolves only through `manifestEntryByPath`. That map is derived from the
-    // shell navigation data, so the row must be in the DOM on the very
-    // first render — assert BEFORE the act() flush renderLayout does, which is
-    // what a fetch-backed manifest would have needed to land.
-    localStorage.setItem(PINNED_KEY, JSON.stringify(['/wiki/log']));
+    // `/ai/fleet` has a NAV_COMMANDS entry in an ungated core section (`Settings`)
+    // but no sidebar presentation, so it resolves only through `manifestEntryByPath`.
+    // That map is derived from the shell navigation data, so the row must be in the
+    // DOM on the very first render — assert BEFORE the act() flush renderLayout does,
+    // which is what a fetch-backed manifest would have needed to land.
+    localStorage.setItem(PINNED_KEY, JSON.stringify(['/ai/fleet']));
     render(
-      <MemoryRouter initialEntries={['/brain/inbox']}>
+      <MemoryRouter initialEntries={['/settings/general']}>
         <Layout />
       </MemoryRouter>,
     );
 
     const pinned = pinnedSection();
     expect(pinned).toBeTruthy();
-    expect(within(pinned).getByRole('link', { name: /Log/i })).toHaveAttribute('href', '/wiki/log');
+    expect(within(pinned).getByRole('link', { name: /Fleet/i })).toHaveAttribute('href', '/ai/fleet');
     await act(async () => {});
   });
 
@@ -816,6 +810,11 @@ describe('Layout — persistent mobile touch targets', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Expand Create' })));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Expand Series Pipeline' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Expand Universes' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Expand Music Video' }));
+    });
 
     const seriesLink = screen.getByRole('link', { name: 'Example Series' });
     const universeLink = screen.getByRole('link', { name: 'Example Universe' });
@@ -962,6 +961,13 @@ describe('Layout — dynamic third-level navigation', () => {
 
     await renderLayout('/media');
 
+    // Third-level dynamic lists start collapsed until expanded or navigated into.
+    expect(screen.queryByRole('link', { name: 'Example Series' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Example Universe' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Series Pipeline' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Universes' }));
+
     await waitFor(() => {
       expect(screen.getByRole('link', { name: 'Example Series' })).toHaveAttribute('href', '/pipeline/series/series-1');
       expect(screen.getByRole('link', { name: 'Example Universe' })).toHaveAttribute('href', '/universes/universe-1');
@@ -973,11 +979,6 @@ describe('Layout — dynamic third-level navigation', () => {
     fireEvent.click(collapseUniverses);
     expect(screen.queryByRole('link', { name: 'Example Series' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Example Universe' })).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Expand Series Pipeline' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Expand Universes' }));
-    expect(screen.getByRole('link', { name: 'Example Series' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Example Universe' })).toBeTruthy();
   });
 
   it('lists music video projects under Music Video with theme-aware status icons and highlights the open project', async () => {

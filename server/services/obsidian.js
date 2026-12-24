@@ -352,10 +352,10 @@ export async function updateNote(vaultId, notePath, content, { force = false } =
   // server/lib/icloudFile.js). Discarding every byte first is intuitively enough
   // to make the download pointless, and the kernel disagrees.
   //
-  // This matters beyond "a user clicked save": updateNote is reached from
-  // BACKGROUND mirrors via upsertNote — the Brain daily-log mirror and YouTube
-  // ingest — so a wedged iCloud could strand libuv threadpool slots with no user
-  // in the loop, which is the whole-UI outage #3704 fixed on the read side.
+  // This matters beyond "a user clicked save": updateNote is also reached from
+  // background mirrors (IdeaLoom), so a wedged iCloud could strand libuv
+  // threadpool slots with no user in the loop, which is the whole-UI outage
+  // #3704 fixed on the read side.
   //
   // A write must not silently skip, so unlike the read paths this materializes
   // and WAITS (bounded, in a child process — cancellable, which the kernel write
@@ -371,7 +371,7 @@ export async function updateNote(vaultId, notePath, content, { force = false } =
   // note could never be saved again from the UI. `force` restores the user's
   // agency. It re-admits exactly one blocking write, which is what this guard
   // exists to prevent — so it must only ever arrive from an explicit click, never
-  // as a retry default, and never from `upsertNote`'s background mirrors.
+  // as a retry default, and never from a background mirror.
   if (force) {
     console.warn(`⚠️ force-save bypassing the iCloud dataless screen for vault ${vaultId}`);
   } else if (await isSuspectedDataless(fullPath)) {
@@ -458,44 +458,46 @@ export async function createNote(vaultId, notePath, content = '') {
 }
 
 /**
- * Write a note whether or not it already exists.
+ * Change a note that also holds text PortOS did not write.
  *
- * `createNote` refuses an existing file and `updateNote` refuses a missing one,
- * so every mirror-a-record-into-the-vault caller has to try one and fall back to
- * the other. That ordering rule is a property of THIS adapter, not of any
- * caller, so it lives here — the Daily Log mirror and the YouTube-ingest
- * transcript mirror both go through this.
+ * `edit` gets the current text, or null when there is no note. It returns the new
+ * text, or null to delete the note; returning the current text leaves the file
+ * alone. A note that exists but cannot be read (evicted by iCloud or any other
+ * error) is never written or deleted. Callers serialize edits of one path.
  *
- * CREATE first, then update on `NOTE_EXISTS` — not the other way round. Only
- * `createNote` ensures the note's parent folder, and `resolveVaultPath` cannot
- * containment-check a path whose parent does not exist yet: it falls back to the
- * un-realpath'd path, which fails the check against the realpath'd vault root
- * whenever the vault is reached through a symlink (`/var` → `/private/var` on
- * macOS, and any vault the user reaches via a symlinked home or mount). Trying
- * `updateNote` first therefore reports `INVALID_PATH` — not `NOTE_NOT_FOUND` —
- * for the very first note written into a new subfolder, and a caller keyed on
- * `NOTE_NOT_FOUND` silently mirrors nothing. Creating first sidesteps it: the
- * folder is ensured before the path is resolved, and by the time `updateNote`
- * runs the parent provably exists.
- *
- * Also swallows the "vault configured but its folder is gone" case (an unplugged
- * external drive, an iCloud container not yet materialized) as a no-op rather
- * than an error: a mirror is best-effort by nature, and the record it mirrors is
- * already stored in PortOS.
- *
- * @returns {Promise<string|null>} the note path on success, null when the write
- *   was skipped or the adapter reported an error.
+ * @returns {Promise<boolean>} false when the edit was skipped.
  */
-export async function upsertNote(vaultId, notePath, content) {
+export async function editNote(vaultId, notePath, edit) {
   const vault = await getVaultById(vaultId);
-  if (!vault || !await pathExists(vault.path)) return null;
+  if (!vault || !await pathExists(vault.path) || !isWithinVaultLexically(vault, notePath)) return false;
 
-  const created = await createNote(vaultId, notePath, content);
-  if (!created?.error) return notePath;
-  if (created.error !== 'NOTE_EXISTS') return null;
+  // Only ENOENT means "no note": any other stat failure is a note we cannot see.
+  const missing = await stat(join(vault.path, notePath)).then(() => false, (err) => {
+    if (err.code === 'ENOENT') return true;
+    throw err;
+  });
+  if (missing) {
+    const content = edit(null);
+    // createNote is exclusive, so a note that appears meanwhile is not replaced.
+    return content === null || !(await createNote(vaultId, notePath, content)).error;
+  }
 
-  const updated = await updateNote(vaultId, notePath, content);
-  return updated?.error ? null : notePath;
+  const fullPath = await resolveVaultPath(vault, notePath);
+  if (!fullPath || extname(fullPath) !== '.md') return false;
+  const current = await readIfMaterialized(fullPath, { label: 'Obsidian note' }).catch((err) => {
+    console.log(`📓 Obsidian note left as is, not readable (${err.code})`);
+    return null;
+  });
+  if (current === null) return false;
+
+  const next = edit(current);
+  if (next === current) return true;
+  if (next === null) return (await deleteNote(vaultId, notePath)) === true;
+  // The note can hold the user's only copy of their text: never truncate it in place.
+  await atomicWrite(fullPath, next);
+  vaultSearchIndex.delete(vault.id);
+  console.log(`📓 Updated note in vault ${vault.id}`);
+  return true;
 }
 
 export async function deleteNote(vaultId, notePath) {

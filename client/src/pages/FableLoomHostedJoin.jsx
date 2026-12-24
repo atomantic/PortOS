@@ -295,56 +295,56 @@ export default function FableLoomHostedJoin() {
 
   if (authError) {
     return (
-      <main id="main-content" className="h-dvh-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 text-center">
-        <div className="w-16 h-16 rounded-full bg-red-500/10 border border-red-500/20 flex items-center justify-center mb-4">
-          <AlertCircle aria-hidden="true" className="w-8 h-8 text-red-400" />
+      <main id="main-content" className="h-dvh-screen bg-port-bg text-port-text flex flex-col items-center justify-center p-6 text-center">
+        <div className="w-16 h-16 rounded-full bg-port-error/10 border border-port-error/20 flex items-center justify-center mb-4">
+          <AlertCircle aria-hidden="true" className="w-8 h-8 text-port-error" />
         </div>
         <h1 className="text-xl font-bold mb-2">Hosted Play Error</h1>
-        <p role="alert" className="text-slate-400 text-sm max-w-xs">{authError}</p>
+        <p role="alert" className="text-port-text-muted text-sm max-w-xs">{authError}</p>
       </main>
     );
   }
 
   return (
-    <div className="h-dvh-screen bg-slate-950 text-white flex flex-col max-w-md mx-auto relative overflow-y-auto shadow-2xl">
+    <div className="h-dvh-screen bg-port-bg text-port-text flex flex-col max-w-md mx-auto relative overflow-y-auto shadow-2xl">
       {/* Sibling of <main> so it keeps its banner landmark role */}
-      <header className="shrink-0 px-5 py-4 border-b border-slate-800/80 bg-slate-900/50 backdrop-blur flex items-center justify-between">
+      <header className="shrink-0 px-5 py-4 border-b border-port-border/80 bg-port-card/50 backdrop-blur flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <Smartphone aria-hidden="true" className="w-5 h-5 text-indigo-400" />
+          <Smartphone aria-hidden="true" className="w-5 h-5 text-port-accent" />
           <div>
-            <h1 className="text-sm font-semibold text-white leading-none">FableLoom Play</h1>
-            <p className="text-[11px] text-slate-400 mt-0.5">Audience Microphone UI</p>
+            <h1 className="text-sm font-semibold text-port-text leading-none">FableLoom Play</h1>
+            <p className="text-[11px] text-port-text-muted mt-0.5">Audience Microphone UI</p>
           </div>
         </div>
-        <div role="status" aria-live="polite" className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-[11px]">
-          <span aria-hidden="true" className={`w-2 h-2 rounded-full ${connected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
-          <span className="text-slate-300 font-medium">{connected ? 'Connected' : 'Connecting…'}</span>
+        <div role="status" aria-live="polite" className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-port-card border border-port-border text-[11px]">
+          <span aria-hidden="true" className={`w-2 h-2 rounded-full ${connected ? 'bg-port-success animate-pulse' : 'bg-port-warning'}`} />
+          <span className="text-port-text font-medium">{connected ? 'Connected' : 'Connecting…'}</span>
         </div>
       </header>
 
       <main id="main-content" className="flex-1 min-h-0 flex flex-col justify-between">
-      {recordingError && <p role="alert" className="px-4 text-sm text-red-400">{recordingError}</p>}
+      {recordingError && <p role="alert" className="px-4 text-sm text-port-error">{recordingError}</p>}
       <audio ref={audioPlayerRef} className="hidden" />
 
       {/* Live Turn Phase Banner */}
-      <div role="status" aria-live="polite" className="shrink-0 px-4 py-2.5 border-b border-slate-800 bg-slate-900/30 flex items-center justify-center">
+      <div role="status" aria-live="polite" className="shrink-0 px-4 py-2.5 border-b border-port-border bg-port-card/30 flex items-center justify-center">
         {turnPhase === 'listening' ? (
-          <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold animate-pulse">
+          <div className="flex items-center gap-2 text-port-success text-xs font-semibold animate-pulse">
             <Mic aria-hidden="true" className="w-4 h-4" />
             <span>Listening to audience… Speak now</span>
           </div>
         ) : turnPhase === 'thinking' ? (
-          <div className="flex items-center gap-2 text-indigo-400 text-xs font-semibold">
+          <div className="flex items-center gap-2 text-port-accent text-xs font-semibold">
             <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />
             <span>Protagonist is deciding…</span>
           </div>
         ) : turnPhase === 'speaking' ? (
-          <div className="flex items-center gap-2 text-amber-400 text-xs font-semibold animate-pulse">
+          <div className="flex items-center gap-2 text-port-warning text-xs font-semibold animate-pulse">
             <Volume2 aria-hidden="true" className="w-4 h-4" />
             <span>Protagonist is speaking…</span>
           </div>
         ) : (
-          <div className="text-slate-400 text-xs font-medium">
+          <div className="text-port-text-muted text-xs font-medium">
             Story is playing on computer screen
           </div>
         )}
@@ -360,7 +360,7 @@ export default function FableLoomHostedJoin() {
         className="flex-1 min-h-[8rem] p-4 overflow-y-auto space-y-3 font-sans text-sm"
       >
         {transcript.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 text-xs py-12">
+          <div className="h-full flex flex-col items-center justify-center text-center text-port-text-muted text-xs py-12">
             <p>Stand by. When the story pauses for a decision, tap and speak to give your input.</p>
           </div>
         ) : (
@@ -372,16 +372,16 @@ export default function FableLoomHostedJoin() {
                 key={item.id}
                 className={`flex flex-col ${isAudience ? 'items-end' : 'items-start'}`}
               >
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1 px-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-port-text-muted mb-1 px-1">
                   {isAudience ? 'You (Audience)' : isProtagonist ? 'Protagonist' : 'Narrator'}
                 </span>
                 <div
                   className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed ${
                     isAudience
-                      ? 'bg-indigo-600 text-white rounded-br-none'
+                      ? 'bg-port-accent text-port-on-accent rounded-br-none'
                       : isProtagonist
-                        ? 'bg-slate-800 text-indigo-200 border border-slate-700 rounded-bl-none font-medium'
-                        : 'bg-slate-900 text-slate-300 border border-slate-800'
+                        ? 'bg-port-card text-port-text border border-port-accent/40 rounded-bl-none font-medium'
+                        : 'bg-port-card/70 text-port-text-muted border border-port-border'
                   }`}
                 >
                   {item.text}
@@ -393,7 +393,7 @@ export default function FableLoomHostedJoin() {
       </div>
 
       {/* Mobile Push-To-Talk / Interaction Control */}
-      <div className="shrink-0 p-4 bg-slate-900/80 border-t border-slate-800 space-y-3">
+      <div className="shrink-0 p-4 bg-port-card/80 border-t border-port-border space-y-3">
         <div className="flex flex-col items-center justify-center py-2">
           <button
             type="button"
@@ -407,12 +407,12 @@ export default function FableLoomHostedJoin() {
             aria-pressed={isRecording}
             aria-describedby="hosted-talk-hint"
             disabled={controlsDisabled}
-            className={`w-24 h-24 rounded-full flex flex-col items-center justify-center gap-1.5 shadow-2xl transition-all select-none touch-none ${
+            className={`port-btn w-24 h-24 rounded-full flex-col gap-1.5 shadow-2xl transition-all select-none touch-none ${
               isRecording
-                ? 'bg-red-500 scale-105 shadow-red-500/50 ring-4 ring-red-400/30'
+                ? 'bg-port-error border-port-error text-port-on-error scale-105 shadow-port-error/50 ring-4 ring-port-error/30'
                 : controlsDisabled
-                  ? 'bg-slate-800 text-slate-600 opacity-60 cursor-not-allowed'
-                  : 'bg-indigo-600 hover:bg-indigo-500 text-white active:scale-95'
+                  ? 'port-btn-secondary text-port-text-muted opacity-60 cursor-not-allowed'
+                  : 'port-btn-primary active:scale-95'
             }`}
           >
             <Mic aria-hidden="true" className={`w-8 h-8 ${isRecording ? 'animate-bounce' : ''}`} />
@@ -420,13 +420,13 @@ export default function FableLoomHostedJoin() {
               {isRecording ? 'Release' : 'Hold Talk'}
             </span>
           </button>
-          <span id="hosted-talk-hint" className="text-[11px] text-slate-400 mt-2 font-medium">
+          <span id="hosted-talk-hint" className="text-[11px] text-port-text-muted mt-2 font-medium">
             {isRecording ? 'Listening… release when done' : 'Hold button (or hold Space/Enter) to speak with protagonist'}
           </span>
         </div>
 
         {/* Text fallback input */}
-        <form onSubmit={handleSendText} className="flex items-center gap-2 pt-2 border-t border-slate-800/80">
+        <form onSubmit={handleSendText} className="flex items-center gap-2 pt-2 border-t border-port-border/80">
           <input
             type="text"
             value={textInput}
@@ -436,22 +436,22 @@ export default function FableLoomHostedJoin() {
             aria-describedby={textInput.length > MAX_TEXT_CHARACTERS ? 'hosted-text-count hosted-text-limit-error' : 'hosted-text-count'}
             aria-invalid={textInput.length > MAX_TEXT_CHARACTERS}
             disabled={controlsDisabled}
-            className="flex-1 bg-slate-800/80 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500"
+            className="flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-xs text-port-text placeholder:text-port-text-muted focus:outline-none focus:border-port-accent"
           />
           <button
             type="submit"
             aria-label="Send message"
             disabled={!textInput.trim() || textInput.length > MAX_TEXT_CHARACTERS || controlsDisabled}
-            className="min-w-[44px] min-h-[44px] p-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-white transition-colors flex items-center justify-center"
+            className="port-btn port-btn-primary min-w-[44px] min-h-[44px] p-2 flex items-center justify-center"
           >
             <Send aria-hidden="true" className="w-4 h-4" />
           </button>
         </form>
-        <p id="hosted-text-count" className="mt-1 text-right text-[11px] text-slate-400">
+        <p id="hosted-text-count" className="mt-1 text-right text-[11px] text-port-text-muted">
           {formatCount(textInput.length)} / {formatCount(MAX_TEXT_CHARACTERS)} characters
         </p>
         {textInput.length > MAX_TEXT_CHARACTERS && (
-          <p id="hosted-text-limit-error" role="alert" className="text-xs text-red-400">
+          <p id="hosted-text-limit-error" role="alert" className="text-xs text-port-error">
             Message exceeds {formatCount(MAX_TEXT_CHARACTERS)} characters. Shorten it before sending.
           </p>
         )}

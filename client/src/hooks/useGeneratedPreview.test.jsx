@@ -99,6 +99,16 @@ it('resumes idle sessions explicitly and reconnects with the latest controls and
   expect(result.current).toMatchObject({ status: 'ready', sessionId: third.sessionId });
 });
 
+it('keeps a preview open when its page reports a broken picture, and clears the message on reload', () => {
+  const { result } = renderHook(useGeneratedPreview, { initialProps: props });
+  const first = opened('first-session');
+  receive('event', { ...first, type: 'error', message: 'A shader did not compile' });
+  expect(result.current).toMatchObject({ status: 'ready', sessionId: first.sessionId, pageError: 'A shader did not compile' });
+  act(() => result.current.resume());
+  expect(result.current).toMatchObject({ status: 'opening', pageError: '' });
+  expect(sent('open')).toHaveLength(2);
+});
+
 it('accepts cooperative resync once per epoch and reports fallback and recording results for the current request', () => {
   const { result } = renderHook(useGeneratedPreview, { initialProps: props });
   const first = opened('first-session', { playback: { version: 1 } });

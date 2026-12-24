@@ -789,7 +789,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
                 <button
                   onClick={addCategory}
                   disabled={!newCategoryName.trim()}
-                  className="px-3 py-2 bg-port-accent/15 hover:bg-port-accent/25 disabled:opacity-50 text-port-accent rounded flex items-center gap-1 min-h-[40px]"
+                  className="port-btn port-btn-tint px-3 py-2 disabled:opacity-50 rounded flex items-center gap-1 min-h-[40px]"
                 >
                   <Plus size={14} /> Add
                 </button>

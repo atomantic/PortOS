@@ -303,8 +303,8 @@ describe('Eidoverse hosted page', () => {
     renderPage();
     await screen.findByTitle('Eidoverse Worlds');
     await user.click(screen.getByRole('button', { name: 'World controls' }));
-    expect(screen.getByLabelText('CoS / Persistent Mind name')).toHaveValue('Helm');
-    expect(screen.getByLabelText('CoS / Persistent Mind name')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Chief of Staff / Persistent Mind name')).toHaveValue('Helm');
+    expect(screen.getByLabelText('Chief of Staff / Persistent Mind name')).toHaveAttribute('readonly');
     await user.clear(screen.getByLabelText('My Eidoverse name'));
     await user.type(screen.getByLabelText('My Eidoverse name'), 'Example User');
     const save = screen.getByRole('button', { name: 'Save and project' });

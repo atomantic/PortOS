@@ -1,8 +1,7 @@
 import FavoritePhrases from './studio/FavoritePhrases';
-import SectionEditor, { BlankScore } from './studio/SectionEditor';
+import { BlankScore } from './studio/SectionEditor';
+import SynthEditors from './studio/SynthEditors';
 import { scoreStarter } from './studio/scoreStarters';
-import LiveRemix from './studio/LiveRemix';
-import StudioRoll from './studio/StudioRoll';
 import CodeSongLibrary from './studio/CodeSongLibrary';
 import StudioEditor from './studio/StudioEditor';
 import ScoreStage from './ScoreStage';
@@ -25,29 +24,42 @@ const extractErrorLine = (message) => {
   return Number.isInteger(line) && line > 0 ? line : null;
 };
 
+const lineStart = (lines, lineNumber) => lines.slice(0, lineNumber - 1).reduce((at, line) => at + line.length + 1, 0);
+
+/** Brings a line of the studio editor into view. Focus and selection stay where they are. */
+export const scrollToLine = (textarea, lineNumber) => {
+  const box = textarea.closest('[data-studio-editor]');
+  const count = textarea.value.split('\n').length;
+  // The field never scrolls itself; its outer box does.
+  if (!box || count < 2) return;
+  const lineHeight = textarea.scrollHeight / count;
+  const top = (lineNumber - 1) * lineHeight;
+  if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - lineHeight * 2) {
+    box.scrollTop = Math.max(0, top - box.clientHeight / 3);
+  }
+};
+
+/** Puts the caret at the start of a line. A selected line would be replaced by the next key, such as Space for Play. */
+export const goToLine = (textarea, lineNumber) => {
+  const start = lineStart(textarea.value.split('\n'), lineNumber);
+  textarea.focus();
+  textarea.setSelectionRange(start, start);
+  scrollToLine(textarea, lineNumber);
+};
+
 export const selectErrorLine = (textarea, message) => {
   if (!textarea) return;
-  const lineNumber = typeof message === 'number' ? message : extractErrorLine(message);
+  const lineNumber = extractErrorLine(message);
   if (!lineNumber) return;
   const lines = textarea.value.split('\n');
   if (lineNumber > lines.length) return;
-  let start = 0;
-  for (let i = 0; i < lineNumber - 1; i += 1) start += lines[i].length + 1;
-  const end = start + lines[lineNumber - 1].length;
+  const start = lineStart(lines, lineNumber);
   const active = document.activeElement;
   if (active !== textarea && (!active || active === document.body || active.tagName === 'BUTTON')) {
     textarea.focus();
   }
-  textarea.setSelectionRange(start, end);
-  // The studio editor's field never scrolls itself; bring the line into its scrolling box.
-  const box = textarea.closest('[data-studio-editor]');
-  if (box && lines.length > 1) {
-    const lineHeight = textarea.scrollHeight / lines.length;
-    const top = (lineNumber - 1) * lineHeight;
-    if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - lineHeight * 2) {
-      box.scrollTop = Math.max(0, top - box.clientHeight / 3);
-    }
-  }
+  textarea.setSelectionRange(start, start + lines[lineNumber - 1].length);
+  scrollToLine(textarea, lineNumber);
 };
 
 function LayerGains({ frame, disabled }) {
@@ -109,17 +121,10 @@ function ScoreTools({ score, focus, onFocusLane, code, starter, disabled, loadLi
         score={scorePlayback?.engineScore} disabled={disabled}
         canCapture={compiled} />
       {children}
-      {compiled && scorePlayback.engineScore && (
-        <>
-          <LiveRemix loop={loop} key={code} score={scorePlayback.engineScore} source={code} onChange={applyStudio}
-            controls={scorePlayback.controls} playing={scorePlayback.playing} disabled={disabled} />
-          <SectionEditor key={code} original={scorePlayback.original ?? scorePlayback.engineScore} score={scorePlayback.engineScore}
-            loop={loop} source={code} disabled={disabled} onChange={applyStudio} />
-          <StudioRoll key={focus?.name} focusLane={focus?.name} focusPart={focus?.part}
-            performed={scorePlayback.engineScore} controls={scorePlayback.controls} playing={scorePlayback.playing}
-            score={scorePlayback.original ?? scorePlayback.engineScore} source={code} disabled={disabled}
-            onChange={(source, name, part) => { onFocusLane(name, part); applyStudio(source); }} />
-        </>
+      {scorePlayback?.engineScore && (
+        <SynthEditors base={{ source: scorePlayback.source, score: scorePlayback.engineScore, original: scorePlayback.original }}
+          source={code} failed={!!scorePlayback.error} loop={loop} controls={scorePlayback.controls} playing={scorePlayback.playing}
+          disabled={disabled} focusLane={focus?.name} focusPart={focus?.part} onFocusLane={onFocusLane} onChange={applyStudio} />
       )}
     </>
   );

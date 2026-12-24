@@ -31,6 +31,7 @@ vi.mock('../../../hooks/useSseProgress', () => ({
   isTerminalSseFrame: (frame) => ['complete', 'error', 'canceled'].includes(frame?.type),
 }));
 vi.mock('../../../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn() }));
+vi.mock('../../../hooks/useMediaAnnotations', () => ({ useAnnotationMap: () => ({ annotations: {}, updateAnnotation: vi.fn() }) }));
 vi.mock('../../../services/apiAlbums.js', () => ({ listAlbums: vi.fn(async () => []) }));
 vi.mock('../../../services/apiArtists.js', () => ({ listArtists: vi.fn(async () => []) }));
 vi.mock('../../../services/apiMusicVideo.js', () => ({ listMusicVideoMidiSources: vi.fn(async () => ({ sources: [] })) }));
@@ -375,7 +376,7 @@ describe('<DawStudio>', () => {
     getDawSession.mockResolvedValue(session());
     renderAt(`/music/daw/${SESSION_ID}`);
 
-    expect(await screen.findByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
     await waitFor(() => expect(engine.current.setSession).toHaveBeenCalledWith(expect.objectContaining({ id: SESSION_ID })));
     await waitFor(() => expect(engine.current.setBuffer).toHaveBeenCalledWith('verse.wav', expect.anything()));
     expect(globalThis.fetch).toHaveBeenCalledWith('/data/music/verse.wav');
@@ -396,7 +397,7 @@ describe('<DawStudio>', () => {
     listDawSessions.mockResolvedValue([]);
     patchDawSession.mockRejectedValueOnce(new Error('Server unavailable'));
     await act(async () => { renderAt(`/music/daw/${SESSION_ID}`); });
-    expect(await screen.findByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
 
     const bpm = screen.getByLabelText('BPM');
     fireEvent.change(bpm, { target: { value: '96' } });
@@ -450,7 +451,7 @@ describe('<DawStudio>', () => {
     patchDawSession.mockRejectedValueOnce(new Error('Server unavailable'));
     let view;
     await act(async () => { view = renderAt(`/music/daw/${SESSION_ID}`); });
-    expect(await screen.findByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
 
     const bpm = screen.getByLabelText('BPM');
     fireEvent.change(bpm, { target: { value: '96' } });
@@ -467,7 +468,7 @@ describe('<DawStudio>', () => {
     getDawSession.mockResolvedValue(session());
     listDawSessions.mockResolvedValue([]);
     renderAt(`/music/daw/${SESSION_ID}`);
-    expect(await screen.findByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
     const saved = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(saved);
     expect(saved.defaultPrevented).toBe(false);
@@ -534,7 +535,7 @@ describe('<DawStudio>', () => {
     const user = userEvent.setup();
     await openSession();
     const mute = screen.getByRole('button', { name: 'Mute Vocal' });
-    for (const control of [screen.getByRole('button', { name: 'Clip Verse' }), mute, screen.getByRole('tab', { name: 'Code' })]) {
+    for (const control of [screen.getByRole('button', { name: 'Clip Verse, bar 2' }), mute, screen.getByRole('tab', { name: 'Code' })]) {
       engine.current.start.mockClear();
       engine.current.seek.mockClear();
       await user.click(control);
@@ -575,13 +576,13 @@ describe('<DawStudio>', () => {
     const two = session();
     two.lanes[0].clips.push({ ...two.lanes[0].clips[0], id: 'clip-2', label: 'Hook', startSec: 8 });
     await openSession(two);
-    fireEvent.click(screen.getByRole('button', { name: 'Clip Verse' }));
-    act(() => screen.getByRole('button', { name: 'Clip Hook' }).focus());
+    fireEvent.click(screen.getByRole('button', { name: 'Clip Verse, bar 2' }));
+    act(() => screen.getByRole('button', { name: 'Clip Hook, bar 5' }).focus());
     fireEvent.keyDown(document.activeElement, { key: 'd' });
-    const copy = screen.getAllByRole('button', { name: 'Clip Hook' })[1];
+    const copy = screen.getByRole('button', { name: 'Clip Hook, bar 7' });
     expect(copy).toHaveFocus();
     fireEvent.keyDown(copy, { key: 'Delete' });
-    expect(screen.getAllByRole('button', { name: /^Clip / }).map((clip) => clip.getAttribute('aria-label'))).toEqual(['Clip Verse', 'Clip Hook']);
+    expect(screen.getAllByRole('button', { name: /^Clip / }).map((clip) => clip.getAttribute('aria-label'))).toEqual(['Clip Verse, bar 2', 'Clip Hook, bar 5']);
   });
 
   it('changes the bars of a Synth track from the inspector and keeps the fields while the song compiles', async () => {
@@ -606,6 +607,36 @@ describe('<DawStudio>', () => {
     set('Last bar', '3');
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes[0].synthSource).toContain('.gain(0.4).during("1-3");'), { timeout: 2000 });
     expect(within(fields).getByLabelText('Last bar')).toHaveValue(3);
+  });
+
+  it('shows the code of a selected Synth track without taking the keys from the song, and jumps to it on request', async () => {
+    const user = userEvent.setup();
+    const saved = session();
+    saved.lanes = [{ id: 'lane-synth', name: 'Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: MULTI_TRACK_SYNTH_SONG }];
+    getDawSession.mockResolvedValue(saved);
+    compiler.compile = vi.fn(async (source) => validateSynthScore({ score: compileSongSynth(source) }, source));
+    renderAt(`/music/daw/${SESSION_ID}`);
+    const bass = await screen.findByTitle('Inspect bass');
+    const editor = screen.getByLabelText('PortOS Synth source');
+    const box = editor.closest('[data-studio-editor]');
+    // Five lines of 20 px in a box that shows three: "bass" on line 3 is at its edge.
+    Object.defineProperty(editor, 'scrollHeight', { value: 100 });
+    Object.defineProperty(box, 'clientHeight', { value: 60 });
+
+    act(() => bass.focus());
+    await user.keyboard('{Enter}');
+    expect(bass).toHaveAttribute('aria-pressed', 'true');
+    expect(bass).toHaveFocus();
+    expect(box.scrollTop).toBe(20);
+
+    await user.click(screen.getByTitle('Inspect kick'));
+    await user.keyboard(' ');
+    await waitFor(() => expect(engine.current.start).toHaveBeenCalledTimes(1));
+    expect(editor).toHaveValue(MULTI_TRACK_SYNTH_SONG);
+
+    await user.click(screen.getByTitle('Jump to lead in code'));
+    expect(editor).toHaveFocus();
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual(Array(2).fill(MULTI_TRACK_SYNTH_SONG.indexOf('const lead')));
   });
 
   it('keeps Apply in place and says what became of the code', async () => {
@@ -652,7 +683,7 @@ describe('<DawStudio>', () => {
   it('splits and duplicates the selected clip from the keyboard', async () => {
     getDawSession.mockResolvedValue(session());
     renderAt(`/music/daw/${SESSION_ID}`);
-    const clip = await screen.findByRole('button', { name: 'Clip Verse' });
+    const clip = await screen.findByRole('button', { name: 'Clip Verse, bar 2' });
     fireEvent.pointerDown(clip, { clientX: 100, pointerId: 1 });
     fireEvent.pointerUp(clip, { clientX: 100, pointerId: 1 });
     expect(await screen.findByRole('region', { name: 'Clip inspector' })).toBeInTheDocument();
@@ -669,7 +700,7 @@ describe('<DawStudio>', () => {
 
   it('trims a clip from the inspector as its edges do', async () => {
     await openSession();
-    fireEvent.click(screen.getByRole('button', { name: 'Clip Verse' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clip Verse, bar 2' }));
     const set = (label, value) => {
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
       fireEvent.blur(screen.getByLabelText(label));
@@ -689,12 +720,12 @@ describe('<DawStudio>', () => {
       act(() => button.focus());
       fireEvent.click(button);
     };
-    press('Clip Verse');
+    press('Clip Verse, bar 2');
     fireEvent.keyDown(document.activeElement, { key: 'Delete' });
-    expect(screen.queryByRole('button', { name: 'Clip Verse' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clip Verse, bar 2' })).toBeNull();
     expect(screen.getByRole('group', { name: two.lanes[0].name })).toHaveFocus();
 
-    press('Clip Hook');
+    press('Clip Hook, bar 2');
     press('Delete');
     expect(screen.getByRole('tabpanel', { name: 'Inspector' })).toHaveFocus();
 
@@ -706,7 +737,7 @@ describe('<DawStudio>', () => {
     for (let step = 0; step < 3; step += 1) press('Undo');
     expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
     expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
   });
 
   it('opens a /music/daw/new take handoff straight into a DAW session without an intermediate form', async () => {
@@ -935,6 +966,66 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource).toBe(original), { timeout: 2000 });
   });
 
+  it('keeps the Synth studio open and the keyboard on the pressed control while an edit compiles, and when it fails', async () => {
+    const user = userEvent.setup();
+    getDawSession.mockResolvedValue({
+      ...session(),
+      lanes: [{ id: 'lane-synth', name: 'Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: MULTI_TRACK_SYNTH_SONG }],
+    });
+    const compile = async (source) => validateSynthScore({ score: compileSongSynth(source) }, source);
+    compiler.compile = vi.fn(compile);
+    renderAt(`/music/daw/${SESSION_ID}`);
+    await user.click(await screen.findByTitle('Inspect bass'));
+    await user.click(screen.getByRole('tab', { name: /Inspector/ }));
+    const studio = await screen.findByRole('region', { name: 'Synth studio' });
+    await user.click(within(studio).getByText(/Sections · 4 bars/));
+    const sections = within(studio).getByText(/Sections · 4 bars/).closest('details');
+    const save = within(studio).getByRole('button', { name: 'Apply arrangement' });
+    const bars = within(studio).getByLabelText('Last bar');
+
+    // The next compile waits for `finish`.
+    let finish;
+    compiler.compile.mockImplementationOnce(async (source) => { await new Promise((resolve) => { finish = resolve; }); return compile(source); });
+    fireEvent.change(bars, { target: { value: '2' } });
+    act(() => save.focus());
+    const calls = compiler.compile.mock.calls.length;
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(compiler.compile).toHaveBeenCalledTimes(calls + 1));
+    expect(within(studio).getByText('Compiling…')).toBeInTheDocument();
+    expect(save).toHaveFocus();
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    await act(async () => finish());
+    expect(await within(studio).findByText(/Sections · 2 bars/)).toBeInTheDocument();
+    expect(compiler.compile).toHaveBeenCalledTimes(calls + 1);
+    expect(sections).toBeInTheDocument();
+    expect(sections.open).toBe(true);
+    expect(save).toHaveFocus();
+    expect(save).not.toHaveAttribute('aria-disabled');
+
+    // A version that does not compile leaves the last one in the editors, to correct and apply again.
+    compiler.compile.mockRejectedValueOnce(new Error('The arrangement is too long.'));
+    fireEvent.change(bars, { target: { value: '3' } });
+    await user.keyboard('{Enter}');
+    expect(await within(studio).findByRole('alert')).toHaveTextContent('The arrangement is too long. The last version keeps playing.');
+    expect(save).toHaveFocus();
+    fireEvent.change(bars, { target: { value: '4' } });
+    await user.keyboard('{Enter}');
+    expect(await within(studio).findByText(/Sections · 4 bars/)).toBeInTheDocument();
+    expect(save).toHaveFocus();
+
+    // An added layer opens in the same piano roll, and undo takes it away again.
+    const addLayer = within(studio).getByRole('button', { name: 'Add layer' });
+    act(() => addLayer.focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(within(studio).getByLabelText('Edit layer')).toHaveDisplayValue('Layer 2'));
+    expect(within(studio).getByLabelText('Edit lane')).toHaveValue('bass');
+    expect(addLayer).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(within(studio).getByLabelText('Edit layer')).toHaveDisplayValue('Layer 1'));
+    expect(addLayer).toBeInTheDocument();
+  });
+
   it('warns in the code panel and the Synth studio when a live lane ducks from a missing kick, and refuses a named unknown source', async () => {
     const song = (duck) => `export default song({ bpm: 120, bars: 1 }, { drums: sound("kick*4 snare"), pad: note("a3").duck(${duck}) });`;
     getDawSession.mockResolvedValue({
@@ -1086,8 +1177,11 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(importDawTrack).toHaveBeenLastCalledWith(SESSION_ID, { trackId: 'track-ai', renderId: 'take-2', laneId }, { silent: true }));
 
     const earlier = (await within(inspector).findByText(/keys-1\.wav/)).closest('li');
-    fireEvent.click(within(earlier).getByRole('button', { name: /^Use / }));
+    within(earlier).getByRole('button', { name: /^Use / }).focus();
+    fireEvent.click(document.activeElement);
     await waitFor(() => expect(importDawTrack).toHaveBeenLastCalledWith(SESSION_ID, { trackId: 'track-ai', renderId: 'take-1', laneId }, { silent: true }));
+    expect(await within(earlier).findByText('On the lane')).toBeInTheDocument();
+    expect(earlier).toHaveFocus();
   });
 
   it('uploads audio as a library track and saves a browser format as WAV first', async () => {
@@ -1113,5 +1207,104 @@ describe('<DawStudio>', () => {
     expect(converted.name).toBe('memo.wav');
     expect(converted.type).toBe('audio/wav');
     expect(engine.current.decode).toHaveBeenCalled();
+  });
+
+  describe('DAW workspace layout menu', () => {
+    const DOCK_KEY = 'portos.dock.music-daw.v2';
+    const PRESETS = [
+      { label: 'Arrange (3-column)', panel: 'Arrangement' },
+      { label: 'Mix console', panel: 'Mixer' },
+      { label: 'Synth & code', panel: 'Code' },
+    ];
+    let widthSpy;
+    const setWidth = (px) => {
+      widthSpy?.mockRestore();
+      widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(px);
+    };
+    // One panel mounts at a time here, so the Play button is not on screen: wait for the layout menu instead.
+    const openNarrowSession = async () => {
+      getDawSession.mockResolvedValue(session());
+      renderAt(`/music/daw/${SESSION_ID}`);
+      await screen.findByRole('button', { name: 'DAW workspace layout' });
+    };
+    const choose = async (name) => {
+      fireEvent.click(screen.getByRole('button', { name: 'DAW workspace layout' }));
+      // Presets are radio items; panels and reset are plain menu items.
+      await screen.findByRole('menu');
+      const item = screen.queryByRole('menuitemradio', { name }) ?? screen.getByRole('menuitem', { name });
+      fireEvent.click(item);
+    };
+    const shownPanel = () => screen.getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true')?.textContent;
+
+    afterEach(() => {
+      widthSpy?.mockRestore();
+      widthSpy = null;
+    });
+
+    describe('in a narrow window (390 px, one panel on screen)', () => {
+      beforeEach(() => setWidth(390));
+
+      it.each(PRESETS)('opens the main panel of $label when it is chosen', async ({ label, panel }) => {
+        await openNarrowSession();
+        await choose(label);
+        await waitFor(() => expect(shownPanel()).toMatch(panel));
+      });
+
+      it('opens the main panel again when the active preset is chosen after another panel was shown', async () => {
+        await openNarrowSession();
+        await choose('Mix console');
+        await waitFor(() => expect(shownPanel()).toMatch('Mixer'));
+        await choose('Track');
+        await waitFor(() => expect(shownPanel()).toMatch('Track'));
+        await choose('Mix console');
+        await waitFor(() => expect(shownPanel()).toMatch('Mixer'));
+      });
+
+      it('shows the Arrangement panel again when the layout is reset', async () => {
+        await openNarrowSession();
+        await choose('Synth & code');
+        await waitFor(() => expect(shownPanel()).toMatch('Code'));
+        await choose('Reset layout');
+        await waitFor(() => expect(shownPanel()).toMatch('Arrangement'));
+      });
+
+      it('marks the chosen preset and keeps it as the saved layout', async () => {
+        await openNarrowSession();
+        await choose('Mix console');
+        await waitFor(() => expect(JSON.parse(window.localStorage.getItem(DOCK_KEY)).presetId).toBe('mix'));
+        fireEvent.click(screen.getByRole('button', { name: 'DAW workspace layout' }));
+        expect(await screen.findByRole('menuitemradio', { name: 'Mix console' })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('menuitemradio', { name: 'Arrange (3-column)' })).toHaveAttribute('aria-checked', 'false');
+      });
+    });
+
+    describe('in a wide window (1440 px)', () => {
+      beforeEach(() => setWidth(1440));
+
+      it.each(PRESETS)('applies the $label layout and marks it active', async ({ label }) => {
+        await openSession();
+        await choose(label);
+        await waitFor(() => expect(JSON.parse(window.localStorage.getItem(DOCK_KEY)).presetId).toBe(
+          { 'Arrange (3-column)': 'arrange', 'Mix console': 'mix', 'Synth & code': 'synth' }[label],
+        ));
+        fireEvent.click(screen.getByRole('button', { name: 'DAW workspace layout' }));
+        expect(await screen.findByRole('menuitemradio', { name: label })).toHaveAttribute('aria-checked', 'true');
+      });
+
+      it('keeps a preset chosen while narrow as the wide layout, and a later wide choice still applies', async () => {
+        await openSession();
+        // Narrow choice, then back to wide: the wide view shows the chosen preset, not a stale one.
+        setWidth(390);
+        await choose('Mix console');
+        await waitFor(() => expect(JSON.parse(window.localStorage.getItem(DOCK_KEY)).presetId).toBe('mix'));
+        cleanup();
+        setWidth(1440);
+        await openSession();
+        fireEvent.click(screen.getByRole('button', { name: 'DAW workspace layout' }));
+        expect(await screen.findByRole('menuitemradio', { name: 'Mix console' })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Synth & code' }));
+        await waitFor(() => expect(JSON.parse(window.localStorage.getItem(DOCK_KEY)).presetId).toBe('synth'));
+      });
+    });
   });
 });

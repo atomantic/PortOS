@@ -28,6 +28,7 @@ import { createMutex } from '../../lib/asyncMutex.js';
 import { createSettingsStore } from '../../lib/settingsStore.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { hasMarkedSection, replaceMarkedSection } from '../../lib/markedSection.js';
+import { removeDailyLogFromNote, writeDailyLogNote } from '../../lib/brain/dailyLogNote.js';
 import * as brainStorage from './brainStorage.js';
 import { brainEvents, now } from './brainStorage.js';
 import * as obsidian from '../obsidian.js';
@@ -72,7 +73,8 @@ const storeMutex = createMutex();
 // ── Local Obsidian-location sidecar (NOT synced) ─────────────────────────────
 // Read/write the machine-local map of where each day was mirrored. Kept out of
 // the synced journal record (see OBSIDIAN_LOCATIONS_FILE rationale above).
-// Bulk mirrors stage their locations here until one sidecar write at the end.
+// Bulk mirrors stage their locations here until one sidecar write at the end;
+// null stages the removal of a deleted day's location.
 const pendingBulkLocations = new Map();
 let locationsRevision = 0;
 let obsidianLocationsCache = null;
@@ -121,6 +123,9 @@ async function saveObsidianLocation(date, { obsidianPath, obsidianVaultId }) {
   obsidianLocationsCacheTime = Date.now();
 }
 
+// A day whose record cannot be read is not a deleted one.
+const isDayDeleted = (date) => brainStorage.getByIdStrict('journals', date).then((day) => day === null, () => false);
+
 // Apply a bulk re-sync's changed locations in one sidecar write. Re-check each
 // record under the same mutex as individual writes so a day deleted while the
 // foreground re-sync was running cannot be resurrected in the local map.
@@ -130,6 +135,13 @@ async function saveObsidianLocations() {
     const map = { ...(await loadObsidianLocations()) };
     let changed = false;
     for (const [date, location] of pendingBulkLocations) {
+      if (!location) {
+        if (map[date] && await isDayDeleted(date)) {
+          delete map[date];
+          changed = true;
+        }
+        continue;
+      }
       if (!(await brainStorage.getById('journals', date))) continue;
       if (map[date]?.obsidianPath === location.obsidianPath && map[date]?.obsidianVaultId === location.obsidianVaultId) continue;
       map[date] = location;
@@ -455,17 +467,7 @@ export async function deleteJournal(date) {
     if (!entry) return null;
     // Reserve the unlink in tombstone order before another write can recreate the day.
     await brainStorage.remove('journals', date);
-    const cleanup = queueObsidian(date, async (queue) => {
-      const location = queue.location === undefined ? entry : queue.location;
-      if (location?.obsidianPath) {
-        await removeFromObsidian({ ...location, date }).catch((err) => console.error(`📓 Obsidian delete failed: ${err.message}`));
-      }
-      await storeMutex(async () => {
-        await saveObsidianLocation(date, { obsidianPath: null, obsidianVaultId: null });
-        pendingBulkLocations.delete(date);
-      });
-      queue.location = null;
-    });
+    const cleanup = queueObsidian(date, queue => dropMirror({ date, content: entry.content }, entry, queue));
     brainEvents.emit('journals:deleted', { date, entry });
     return { cleanup };
   });
@@ -476,21 +478,6 @@ export async function deleteJournal(date) {
 
 // ─── Obsidian mirror ───────────────────────────────────────────────────────
 
-function buildMarkdown(entry) {
-  const lines = [
-    '---',
-    `date: ${entry.date}`,
-    `tags: [daily-log, portos]`,
-    '---',
-    '',
-    `# Daily Log — ${entry.date}`,
-    '',
-    entry.content || '',
-    '',
-  ];
-  return lines.join('\n');
-}
-
 function buildObsidianNotePath(settings, date) {
   const folder = (settings.obsidianFolder || '').replace(/^\/+|\/+$/g, '');
   const filename = `${date}.md`;
@@ -498,9 +485,9 @@ function buildObsidianNotePath(settings, date) {
 }
 
 /**
- * Write the entry's markdown to the configured Obsidian vault. If the file
- * doesn't exist yet, create it; otherwise update. Records the path on the
- * entry so delete can unlink it later.
+ * Mirror the entry into its note in the configured Obsidian vault, changing only
+ * PortOS's own region (see lib/brain/dailyLogNote.js). Records the path on the
+ * entry so delete can find the note later.
  *
  * `force: true` bypasses the autoSync check — used by the manual "Re-sync
  * all entries now" action so users who turn off auto-sync can still trigger
@@ -522,10 +509,7 @@ async function mirrorJournal(date, { force, batch }, queue) {
   const vaultId = settings.obsidianVaultId;
   const notePath = buildObsidianNotePath(settings, entry.date);
 
-  // upsertNote owns the update-then-create ordering (createNote errors when the
-  // file exists) and the missing-vault-folder no-op — both properties of the
-  // Obsidian adapter, not of this caller.
-  const written = await obsidian.upsertNote(vaultId, notePath, buildMarkdown(entry));
+  const written = await obsidian.editNote(vaultId, notePath, (note) => writeDailyLogNote(note, entry));
   if (!written) return null;
 
   const location = { obsidianPath: notePath, obsidianVaultId: vaultId };
@@ -562,16 +546,67 @@ async function removeFromObsidian(entry) {
     );
     return false;
   }
-  const result = await obsidian.deleteNote(settings.obsidianVaultId, entry.obsidianPath);
-  return result === true;
+  return obsidian.editNote(settings.obsidianVaultId, entry.obsidianPath,
+    (note) => (note === null ? null : removeDailyLogFromNote(note, entry)));
+}
+
+// Caller holds the date's queue turn. The location outlives a failed removal, so
+// a later sync or re-sync can try again.
+async function dropMirror(day, stored, queue, { batch = false } = {}) {
+  const location = queue.location === undefined ? stored : queue.location;
+  if (location?.obsidianPath) {
+    const removed = await removeFromObsidian({ ...location, ...day }).catch((err) => {
+      console.error(`📓 Obsidian delete failed: ${err.message}`);
+      return false;
+    });
+    if (!removed) return;
+  }
+  await storeMutex(async () => {
+    queue.location = null;
+    if (batch) {
+      pendingBulkLocations.set(day.date, null);
+      return;
+    }
+    await saveObsidianLocation(day.date, { obsidianPath: null, obsidianVaultId: null });
+    pendingBulkLocations.delete(day.date);
+  });
+}
+
+// For a day deleted elsewhere: only its date and stored location are left, so a
+// note without the marked region stays as it is. `force` as in syncToObsidian.
+function removeDeletedDayMirror(date, { force = false, batch = false } = {}) {
+  return queueObsidian(date, async (queue) => {
+    const settings = await getSettings();
+    if (!settings.obsidianVaultId || (!force && !settings.autoSync)) return;
+    if (!(await isDayDeleted(date))) return;
+    const stored = await getObsidianLocation(date);
+    if ((queue.location ?? stored).obsidianPath) await dropMirror({ date }, stored, queue, { batch });
+  });
+}
+
+// Days that brain sync wrote or deleted, which no local save ever mirrors.
+async function mirrorSyncedDays(records = []) {
+  const dates = records.filter(({ type, id }) => type === 'journals' && isIsoDate(id)).map(({ id }) => id);
+  for (const date of new Set(dates)) {
+    await syncToObsidian({ date }, { batch: true })
+      .then((path) => path || removeDeletedDayMirror(date, { batch: true }))
+      .catch((err) => console.error(`📓 Obsidian sync failed for ${date}: ${err.message}`));
+  }
+  await saveObsidianLocations();
+}
+
+export function initObsidianMirror() {
+  brainEvents.on('sync:applied', ({ records } = {}) => mirrorSyncedDays(records).catch((err) => {
+    console.error(`📓 Obsidian sync after Brain sync failed: ${err.message}`);
+  }));
 }
 
 /**
  * Rewrite every existing daily-log entry to the currently-configured Obsidian
- * vault. Used when the user first points the daily log at a vault or changes
- * which vault it targets.
+ * vault, and clear the notes of days that no longer exist. Used when the user
+ * first points the daily log at a vault or changes which vault it targets.
  */
-// Consecutive failed upserts that mean "the vault is gone", not "this entry is odd".
+// Consecutive failed mirrors that mean "the vault is gone", not "this entry is odd".
 // Sized so an ordinary transient blip cannot trip it but a systemic outage does.
 const MAX_CONSECUTIVE_RESYNC_SKIPS = 25;
 
@@ -595,7 +630,9 @@ export async function resyncAllToObsidian() {
   let skipped = 0;
   let consecutiveSkips = 0;
   let stoppedEarly = false;
+  const walked = new Set();
   for await (const entry of iterateJournals()) {
+    walked.add(entry.id);
     // force:true so this bulk resync still writes even when the user has
     // turned off the per-write autoSync — they explicitly clicked "Re-sync
     // all entries now", which is the manual-sync escape hatch.
@@ -607,18 +644,24 @@ export async function resyncAllToObsidian() {
     }
     skipped += 1;
     consecutiveSkips += 1;
-    // Circuit breaker. This is a FOREGROUND request over all entries,
-    // and an evicted note now costs up to MATERIALIZE_TIMEOUT_MS (20s) before it
-    // is refused (#3706) — so a wedged iCloud or an unplugged vault would turn
-    // "Re-sync all entries now" into a multi-hour request the user cannot cancel.
+    // Circuit breaker. This is a FOREGROUND request over all entries, so a
+    // wedged iCloud or an unplugged vault must not keep it walking every day
+    // while the user cannot cancel it.
     // A run of failures means the VAULT is unavailable, not that one entry is
-    // odd: inside this loop a null is always a failed upsert (the vault is
+    // odd: inside this loop a null is always a failed mirror (the vault is
     // configured, and force:true bypasses the autoSync check), so there is no
     // legitimate run of skips to confuse it with. Stop and report instead.
     if (consecutiveSkips >= MAX_CONSECUTIVE_RESYNC_SKIPS) {
       stoppedEarly = true;
       console.warn(`⚠️ Daily-log resync stopped after ${consecutiveSkips} consecutive failures — vault unavailable?`);
       break;
+    }
+  }
+  if (!stoppedEarly) {
+    const unwalked = Object.keys(await loadObsidianLocations()).filter(date => isIsoDate(date) && !walked.has(date));
+    for (const date of unwalked) {
+      await removeDeletedDayMirror(date, { force: true, batch: true })
+        .catch((err) => console.error(`📓 Obsidian delete failed for ${date}: ${err.message}`));
     }
   }
   await saveObsidianLocations();

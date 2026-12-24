@@ -176,8 +176,8 @@ export default function SeriesReviewPanel({ series }) {
       }
     } else if (fixLatest.type === 'rejected') {
       toast.error(fixLatest.mode === 'dry-run'
-        ? 'Fixing is preview-only right now (CoS auto-run is in dry-run) — set it to execute to apply fixes.'
-        : (fixLatest.reason || 'Autonomous fixing is disabled — set the CoS auto-run domain to execute.'));
+        ? 'Fixing is preview-only right now (Chief of Staff auto-run is in dry-run) — set it to execute to apply fixes.'
+        : (fixLatest.reason || 'Autonomous fixing is disabled — set Chief of Staff auto-run to execute.'));
     } else if (fixLatest.type === 'canceled') {
       toast.success('Fixing canceled');
     } else {
@@ -482,7 +482,7 @@ export default function SeriesReviewPanel({ series }) {
                     type="button"
                     onClick={startFix}
                     disabled={fixStarting || !canFix || isTextOverLimit(feedback, FEEDBACK_LIMIT)}
-                    title={canFix ? 'Patch each finding at its anchor via the per-finding manuscript fixer' : 'Auto-fixing needs the CoS auto-run domain set to execute'}
+                    title={canFix ? 'Patch each finding at its anchor via the per-finding manuscript fixer' : 'Auto-fixing needs Chief of Staff auto-run set to execute'}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-port-accent border border-port-border bg-port-bg hover:border-port-accent/40 disabled:opacity-40"
                   >
                     {fixStarting ? <Loader2 size={12} className="animate-spin" /> : <Wrench size={12} />} Fix these issues
@@ -492,8 +492,8 @@ export default function SeriesReviewPanel({ series }) {
               {hasFixableFindings && !canFix ? (
                 <p className="w-full text-[11px] text-gray-500 mt-1">
                   {fixAvail?.mode === 'dry-run'
-                    ? 'Auto-fixing is preview-only right now (CoS auto-run is in dry-run — it makes no changes). Set it to execute, or open each finding above and fix it manually.'
-                    : 'Auto-fixing is off (CoS auto-run domain is disabled). You can still open each finding above and fix it manually.'}
+                    ? 'Auto-fixing is preview-only right now (Chief of Staff auto-run is in dry-run — it makes no changes). Set it to execute, or open each finding above and fix it manually.'
+                    : 'Auto-fixing is off (Chief of Staff auto-run is disabled). You can still open each finding above and fix it manually.'}
                 </p>
               ) : null}
               {!hasFixableFindings ? (

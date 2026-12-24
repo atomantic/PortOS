@@ -196,7 +196,7 @@ function Selection({
         <button
           type="button"
           onClick={() => onFocus(node.id)}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg bg-port-accent/20 text-port-accent border border-port-accent/30"
+          className="port-btn port-btn-tint flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg"
         >
           <Crosshair size={12} /> Focus neighbourhood
         </button>

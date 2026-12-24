@@ -84,12 +84,6 @@ export const INSTANCE_FEATURES = Object.freeze([
     defaultEnabled: true,
   }),
   Object.freeze({
-    id: 'gsd',
-    label: 'GSD',
-    description: 'Get Stuff Done project planning and progress tracking for managed apps.',
-    defaultEnabled: false,
-  }),
-  Object.freeze({
     id: 'cos-task-templates',
     label: 'CoS task templates',
     description: 'Quick reusable task templates in the Chief of Staff task form.',
@@ -184,10 +178,80 @@ export const INSTANCE_FEATURE_GROUPS = Object.freeze([
 
 export const INSTANCE_FEATURE_GROUP_IDS = Object.freeze(INSTANCE_FEATURE_GROUPS.map((group) => group.id));
 
+// Optional top-level sidebar domains whose visibility can be tailored by
+// first-run missions or toggled in Settings > Features. Kept strictly separate
+// from INSTANCE_FEATURES so hiding a domain from navigation never disables
+// functional instance features (e.g. POST reminders/metrics or Health sync).
+// Every domain defaults to `true` so existing installs see no behavior change.
+export const NAV_DOMAINS = Object.freeze([
+  Object.freeze({
+    id: 'create',
+    label: 'Create',
+    description: 'Creative studio tools for film, games, writing, music, and media generation.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'brain',
+    label: 'Brain',
+    description: 'Personal knowledge inbox, notes, wiki, links, feeds, and memory graph.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'models',
+    label: 'Models',
+    description: 'Local and cloud AI providers, runtimes, model library, benchmarks, and usage.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'devtools',
+    label: 'Dev Tools',
+    description: 'Developer workflows, processes, shell, GitHub, API explorer, and system utilities.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'identity',
+    label: 'Identity',
+    description: 'Digital twin, personas, insights, privacy vault, and character profile.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'calendar',
+    label: 'Calendar',
+    description: 'Agenda, schedule views, lifetime calendar, review, and calendar sync.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'cos',
+    label: 'Chief of Staff',
+    description: 'Autonomous agent queue, briefings, tasks, schedules, and orchestration diagnostics.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'comms',
+    label: 'Comms',
+    description: 'Unified messaging inbox, drafts, contacts, and communication channels.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'health',
+    label: 'Health',
+    description: 'Health navigation in the sidebar and command palette (does not alter Health tracking or sync).',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'brain-training',
+    label: 'Brain Training',
+    description: 'Brain Training navigation in the sidebar and command palette (does not alter POST reminders or metrics).',
+    defaultEnabled: true,
+  }),
+]);
+
+export const NAV_DOMAIN_IDS = Object.freeze(NAV_DOMAINS.map((domain) => domain.id));
+
 // These are the feature tabs shown on a managed app. POST is install-wide only;
 // it has no app-level tab or override. Keep this list next to the registry so
 // the app schema and client resolver cannot drift from the feature catalog.
-export const APP_FEATURE_IDS = Object.freeze(['datadog', 'jira', 'gsd']);
+export const APP_FEATURE_IDS = Object.freeze(['datadog', 'jira']);
 
 // Features whose runtime state can auto-enable via a detector in
 // `server/services/instanceFeatures.js`. Kept in this pure leaf so post-listen
@@ -235,6 +299,29 @@ export const storedInstanceFeatureGroupEnabled = (groupId, settings) => {
   if (stored === undefined) return true;
   return typeof stored === 'boolean' ? stored : false;
 };
+
+// Navigation domain visibility flag: default `true` so existing installs see
+// every optional sidebar domain until the user picks a mission or hides one.
+// Malformed shapes fail closed toward `false`, matching storedInstanceFeatureGroupEnabled.
+export const storedNavDomainEnabled = (domainId, settings) => {
+  const domains = settings?.navDomains;
+  if (domains === undefined) return true;
+  if (!isPlainObject(domains)) return false;
+  if (!Object.hasOwn(domains, domainId)) return true;
+
+  const domainSettings = domains[domainId];
+  if (!isPlainObject(domainSettings)) return false;
+  const stored = domainSettings.enabled;
+  if (stored === undefined) return true;
+  return typeof stored === 'boolean' ? stored : false;
+};
+
+export const resolveNavDomains = (settings = {}) => (
+  NAV_DOMAINS.map((domain) => ({
+    ...domain,
+    enabled: storedNavDomainEnabled(domain.id, settings),
+  }))
+);
 
 const resolveFeatureState = (feature, settings, { corrupt = false, detected = {}, hasDetector = false } = {}) => {
   if (corrupt) return { enabled: false, source: 'default' };

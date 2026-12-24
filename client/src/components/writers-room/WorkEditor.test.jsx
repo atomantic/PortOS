@@ -12,6 +12,11 @@ import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 // jsdom doesn't apply Tailwind, so these assert the class contract that drives
 // the layout plus the behaviour that must survive the regroup.
 
+// Ratings stay unloaded (a pending read) unless a test sets them.
+vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  listMediaAnnotations: vi.fn(() => new Promise(() => {})),
+}));
 vi.mock('./StoryboardPanel', () => ({
   default: function StoryboardPanelStub() { return <div data-testid="storyboard-panel" />; },
   STORYBOARD_TAB: {
@@ -362,6 +367,103 @@ describe('Writers Room focused writing', () => {
   });
 });
 
+describe('WorkEditor Work menu on a phone (390 x 664)', () => {
+  it('moves Tab from the open trigger into the first entry', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    const menuButton = screen.getByLabelText('Work menu');
+    await user.click(menuButton);
+
+    // The menu is portaled to the end of <body>; Tab must still reach its first entry.
+    await user.keyboard('{Tab}');
+    expect(screen.getByRole('button', { name: /Run Adapt/ })).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(menuButton).toHaveFocus();
+  });
+
+  it('walks every entry with Tab, and leaves the menu only past either end', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    const menuButton = screen.getByLabelText('Work menu');
+    await user.click(menuButton);
+    const entries = [...screen.getByRole('button', { name: 'Versions' }).closest('.overflow-y-auto').querySelectorAll('button:not(:disabled)')];
+    expect(entries.length).toBeGreaterThan(5);
+    for (const entry of entries) {
+      await user.keyboard('{Tab}');
+      expect(entry).toHaveFocus();
+    }
+    await user.keyboard('{Tab}');
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+
+    await user.click(menuButton);
+    await user.keyboard('{Tab}{Shift>}{Tab}{/Shift}');
+    expect(menuButton).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Versions' })).toBeInTheDocument();
+  });
+
+  it('closes the menu when the header collapses and does not reopen it on expand', async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [collapsed, setCollapsed] = useState(false);
+      return (
+        <>
+          <button onClick={() => setCollapsed((v) => !v)}>Toggle header</button>
+          <WorkEditor work={work} onChange={() => {}} headerCollapsed={collapsed} />
+        </>
+      );
+    }
+    const router = createMemoryRouter([{ path: '/writers-room', element: <Harness /> }], { initialEntries: ['/writers-room'] });
+    render(<RouterProvider router={router} />);
+    await act(async () => {});
+
+    await user.click(screen.getByLabelText('Work menu'));
+    expect(screen.getByRole('button', { name: 'Versions' })).toBeInTheDocument();
+
+    // fireEvent, not user.click: a real pointer press outside the menu would close it and hide the bug.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Toggle header' })); });
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Toggle header' })); });
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+  });
+
+  // The menu is portaled to <body> and capped to the real space below its
+  // trigger, so a short phone viewport scrolls the menu instead of clipping it.
+  it('caps the menu height to the space left below the trigger and scrolls inside it', async () => {
+    const prevHeight = window.innerHeight;
+    window.innerHeight = 664;
+    try {
+      await renderEditor();
+      const menuButton = screen.getByLabelText('Work menu');
+      // Trigger 50px from the top: below space = 664 - 50 - 4 (gap) - 8 (padding) = 602px.
+      menuButton.getBoundingClientRect = () => ({ top: 10, bottom: 50, left: 300, right: 340, width: 40, height: 40, x: 300, y: 10, toJSON() {} });
+      await act(async () => { fireEvent.click(menuButton); });
+
+      const menu = screen.getByRole('button', { name: 'Versions' }).closest('.overflow-y-auto');
+      expect(menu).not.toBeNull();
+      expect(menu.style.maxHeight).toBe('602px');
+      expect(menu.className).toContain('overflow-y-auto');
+    } finally {
+      window.innerHeight = prevHeight;
+    }
+  });
+
+  it('runs the last entry instead of treating the press as an outside click', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    await user.click(screen.getByLabelText('Work menu'));
+    const before = localStorage.getItem('wr.readingTheme');
+
+    // The last entry in the View section toggles the reading theme.
+    const last = screen.getByRole('button', { name: /reading theme/i });
+    await user.click(last);
+
+    expect(localStorage.getItem('wr.readingTheme')).not.toBe(before);
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+  });
+});
+
 // #9738: async Format / Polish results must not clobber newer local edits.
 describe('WorkEditor async buffer ownership (#9738)', () => {
   const deferred = () => {
@@ -512,7 +614,7 @@ describe('Writers Room metadata and draft transition safety', () => {
     fireEvent.click(screen.getByLabelText('Work menu'));
     fireEvent.click(screen.getByRole('button', { name: 'Versions' }));
     // The Versions panel is a lazy chunk; wait for it to resolve past the loading fallback.
-    await screen.findByRole('button', { name: /v2/ });
+    await screen.findByRole('button', { name: /^v2/ });
   };
 
   it('merges delayed metadata without restoring prose after a newer save or overwriting unrelated fields', async () => {
@@ -548,7 +650,7 @@ describe('Writers Room metadata and draft transition safety', () => {
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'drafting' } });
     setWritersRoomActiveDraft.mockResolvedValueOnce(destination);
     await versions();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /v2/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^v2/ })); });
     await act(async () => { stale.resolve({ ...versioned, status: 'drafting' }); });
     expect(area).toHaveValue('Destination prose.');
     expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled();
@@ -560,8 +662,8 @@ describe('Writers Room metadata and draft transition safety', () => {
     const { area, router } = await renderPage();
     const snapshot = screen.getByRole('button', { name: 'Snapshot' });
     await versions();
-    fireEvent.click(screen.getByRole('button', { name: /v2/ }));
-    fireEvent.click(screen.getByRole('button', { name: /v2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^v2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^v2/ }));
     expect(area).toHaveAttribute('readonly');
     expect(snapshot).toBeDisabled();
     expect(snapshot.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
@@ -583,20 +685,20 @@ describe('Writers Room metadata and draft transition safety', () => {
     setWritersRoomActiveDraft.mockReturnValueOnce(pending.promise);
     const { area } = await renderPage();
     await versions();
-    fireEvent.click(screen.getByRole('button', { name: /v2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^v2/ }));
     await act(async () => { pending.reject(new Error('offline')); });
     expect(area).not.toHaveAttribute('readonly');
     expect(area).toHaveValue(work.activeDraftBody);
-    expect(screen.getByRole('button', { name: /v2/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^v2/ })).toBeEnabled();
     const save = deferred();
     saveWritersRoomDraft.mockReturnValueOnce(save.promise);
     fireEvent.change(area, { target: { value: 'New prose' } });
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
-    expect(screen.getByRole('button', { name: /v2/ })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: /v2/ }));
+    expect(screen.getByRole('button', { name: /^v2/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^v2/ }));
     expect(setWritersRoomActiveDraft).toHaveBeenCalledOnce();
     await act(async () => { save.resolve({ ...versioned, activeDraftBody: 'New prose' }); });
-    expect(screen.getByRole('button', { name: /v2/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^v2/ })).toBeEnabled();
   });
 
   const openExercise = async () => {
@@ -621,8 +723,8 @@ describe('Writers Room metadata and draft transition safety', () => {
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
     fireEvent.click(screen.getByRole('button', { name: 'Snapshot' }));
     await versions();
-    expect(screen.getByRole('button', { name: /v2/ })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: /v2/ }));
+    expect(screen.getByRole('button', { name: /^v2/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^v2/ }));
     expect(saveWritersRoomDraft).not.toHaveBeenCalled();
     expect(snapshotWritersRoomDraft).not.toHaveBeenCalled();
     expect(setWritersRoomActiveDraft).not.toHaveBeenCalled();
@@ -642,7 +744,7 @@ describe('Writers Room metadata and draft transition safety', () => {
     const promote = await openExercise();
     await versions();
     act(() => {
-      fireEvent.click(screen.getByRole('button', { name: /v2/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^v2/ }));
       fireEvent.click(promote);
     });
     expect(promoteWritersRoomExercise).not.toHaveBeenCalled();

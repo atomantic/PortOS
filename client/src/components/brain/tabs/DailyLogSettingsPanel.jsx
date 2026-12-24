@@ -70,6 +70,9 @@ export default function DailyLogSettingsPanel({
         Re-sync all entries now
       </button>
       <p className="text-[10px] text-gray-600">
+        In a note, PortOS changes only its own marked part. Your other text stays.
+      </p>
+      <p className="text-[10px] text-gray-600">
         Entries embed into the Chief-of-Staff memory system automatically so agents can search
         across daily logs.
       </p>
@@ -154,6 +157,7 @@ export default function DailyLogSettingsPanel({
             : digestProvider
             ? `Scheduled drafts will call ${digestProvider.name || digestProvider.id}. Use the Draft action in the toolbar to run it now.`
             : 'No AI provider selected — drafts are a deterministic structured summary with zero AI calls.'}
+          {' '}Google Calendar and Gmail events are listed in the digest, but they stay out of the AI narrative and out of the copy that Ask and agents read.
         </p>
         </>)}
       </div>

@@ -26,7 +26,7 @@ export function writeSelectionFile({ scope, include, exclude }) {
 }
 
 /**
- * Per-file outcomes from Vitest's JSON report, including the names of skipped cases.
+ * Per-file outcomes from Vitest's JSON report, including the names of skipped cases and what each failure says.
  * Any read or schema problem yields an empty list — nothing gets memoized.
  */
 export function fileResultsFromReport(reportPath) {
@@ -38,12 +38,16 @@ export function fileResultsFromReport(reportPath) {
       // Summed test time per top-level describe: a structural guard runner's checks (#16996).
       const checks = {};
       const skipped = [];
+      // The file's own message is the one of a failure outside its cases, such as an import that does not resolve.
+      const failures = suite.message ? [{ name: '', message: String(suite.message) }] : [];
       let passed = 0;
       let failed = 0;
-      for (const { ancestorTitles, duration, status, title, fullName } of assertions) {
+      for (const { ancestorTitles, duration, status, title, fullName, failureMessages } of assertions) {
         if (status === 'passed') passed++;
-        else if (status === 'failed') failed++;
-        else {
+        else if (status === 'failed') {
+          failed++;
+          failures.push({ name: String(fullName ?? title), message: [failureMessages].flat().join('\n') });
+        } else {
           // The JSON fullName joins titles with spaces. Vitest's pattern
           // matches the same titles joined by " > ".
           const name = typeof fullName === 'string' && fullName.length > 0
@@ -56,7 +60,7 @@ export function fileResultsFromReport(reportPath) {
           checks[ancestorTitles[0]] = (checks[ancestorTitles[0]] ?? 0) + duration;
         }
       }
-      return { file: String(suite.name ?? ''), status: suite.status, durationMs: Number.isFinite(suite.endTime - suite.startTime) ? suite.endTime - suite.startTime : null, checks, passed, failed, skipped };
+      return { file: String(suite.name ?? ''), status: suite.status, durationMs: Number.isFinite(suite.endTime - suite.startTime) ? suite.endTime - suite.startTime : null, checks, passed, failed, skipped, failures };
     }).filter((result) => result.file);
   } catch {
     return [];
@@ -64,16 +68,21 @@ export function fileResultsFromReport(reportPath) {
 }
 
 /**
- * Files a run proved green: the Vitest process exited 0 and its run-level
- * report (`scripts/vitestRunDiagnostics.js`) ended `passed` with no
- * unhandled error — a late rejection after the last test still marks every
- * file `passed` in the JSON report — then per file: status passed, at least
+ * Files a run proved green. Its run-level report
+ * (`scripts/vitestRunDiagnostics.js`) must show no unhandled error — a late
+ * rejection after the last test still marks every file `passed` in the JSON
+ * report — and either the process exited 0 and the run ended `passed`, or it
+ * exited 1, ended `failed` and is `settled`: the process reached its own exit
+ * with nothing failing it outside the tests (a leak found at teardown also
+ * exits 1, and a failed test would hide it). Then per file: status passed, at least
  * one passed case, no failed case, and every skipped case outside the
  * active browser profile's name pattern. Host capability skips among the
  * selected cases leave coverage incomplete.
  */
 export function passedTestFiles(fileResults, { repoRoot, caseFilter = [], status, runReport }) {
-  if (status !== 0 || !runReport || runReport.reason !== 'passed' || runReport.errorCount !== 0) return [];
+  const green = status === 0 && runReport?.reason === 'passed';
+  const testsFailed = status === 1 && runReport?.reason === 'failed' && runReport.settled === true;
+  if (!(green || testsFailed) || runReport.errorCount !== 0) return [];
   const prefix = '--testNamePattern=';
   const patternArg = caseFilter.find(arg => arg.startsWith(prefix));
   const namePattern = patternArg && new RegExp(patternArg.slice(prefix.length));

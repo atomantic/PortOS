@@ -12,6 +12,7 @@ import { cliExitFailure, cliProcessExited, createCliMediaJobRunner, harvestStage
 import { atomicWrite, copyFileGuarded, PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
 import { autoCleanGeneratedImage } from '../../lib/image/imageClean.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
+import { getNavPageForPath } from '../../lib/navManifest.js';
 import { renderTimingFields } from '../../lib/renderTiming.js';
 import { broadcastSse, closeJobAfterDelay, dispatchTerminalEvent } from '../../lib/sseUtils.js';
 import { imageGenEvents } from '../imageGenEvents.js';
@@ -21,14 +22,56 @@ import { imageDeliveryShortfall } from '../../lib/video/deliveryShortfall.js';
 
 const VERSION_RE = /(\d+\.\d+\.\d+)/;
 
+function formatCliProbeError(label, error) {
+  const raw = error?.message || String(error);
+  const code = error?.code || (/\bENOENT\b/i.test(raw) ? 'ENOENT' : /\bEACCES\b/i.test(raw) ? 'EACCES' : null);
+  if (code === 'ENOENT') {
+    return {
+      reason: `${label} is not installed on this machine. Install it under ${getNavPageForPath('/ai/harnesses')?.breadcrumb}, or choose another provider.`,
+      technicalDetail: raw,
+    };
+  }
+  if (code === 'EACCES') {
+    return {
+      reason: `${label} could not be run because permission was denied. Check its permissions or path in Media Gen Settings.`,
+      technicalDetail: raw,
+    };
+  }
+  return {
+    reason: `${label} could not be started on this machine. Check its path in Media Gen Settings.`,
+    technicalDetail: raw,
+  };
+}
+
 export async function checkCliVersionConnection({ bin, mode, label, modelPrefix, versionRegex, env }) {
   const { command, args } = prepareCliSpawn(bin, ['--version']);
   const result = await bufferedSpawn(command, args, { timeoutMs: 15_000, shell: false, ...(env ? { env } : {}) });
   if (result.error) {
-    return { connected: false, mode, reason: `${label} CLI not found (${result.error?.message || String(result.error)})` };
+    const { reason, technicalDetail } = formatCliProbeError(label, result.error);
+    console.log(`ℹ️ Image gen ${mode} probe failed: ${technicalDetail}`);
+    return { connected: false, mode, reason, technicalDetail };
   }
-  if (result.timedOut) return { connected: false, mode, reason: `${mode} --version timed out` };
-  if (result.code !== 0) return { connected: false, mode, reason: `${mode} --version exited ${result.code}` };
+  if (result.timedOut) {
+    const technicalDetail = `${command} --version timed out after 15s`;
+    console.log(`ℹ️ Image gen ${mode} probe timed out: ${technicalDetail}`);
+    return {
+      connected: false,
+      mode,
+      reason: `${label} took too long to respond. Try refreshing or check its configuration in Media Gen Settings.`,
+      technicalDetail,
+    };
+  }
+  if (result.code !== 0) {
+    const outputSnippet = `${result.stderr || ''}${result.stdout || ''}`.trim().split(/\r?\n/)[0];
+    const technicalDetail = `${command} --version exited with code ${result.code}${outputSnippet ? `: ${outputSnippet}` : ''}`;
+    console.log(`ℹ️ Image gen ${mode} probe exited non-zero: ${technicalDetail}`);
+    return {
+      connected: false,
+      mode,
+      reason: `${label} reported an error during the readiness check. Check its configuration in Media Gen Settings.`,
+      technicalDetail,
+    };
+  }
 
   const output = `${result.stdout}${result.stderr}`;
   const version = (versionRegex && output.match(versionRegex)) || output.match(VERSION_RE);

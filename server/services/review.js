@@ -452,22 +452,6 @@ export async function updateItem(id, { title, description }) {
   });
 }
 
-export function createMemoryApprovalItem(mem, agentId, taskId) {
-  return createItem({
-    type: 'alert',
-    title: `Memory approval: ${mem.content?.slice(0, 80) || 'New memory entry'}`,
-    description: `Type: ${mem.type ?? 'unknown'} | Confidence: ${mem.confidence ?? 'N/A'}`,
-    metadata: {
-      referenceId: mem.id,
-      category: 'memory-approval',
-      actionKind: 'memory.approval',
-      sourceOwned: true,
-      agentId,
-      taskId,
-    }
-  });
-}
-
 async function updateStatusByReferenceId(referenceId, status) {
   assertItemStatus(status);
 

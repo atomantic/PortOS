@@ -165,6 +165,11 @@ export const applyMusicVideoAudioTiming = (id, data, options = {}) => request(`/
   method: 'POST', body: JSON.stringify(data), ...options,
 });
 
+// Take `{ startSec, endSec }` out of the song and the edit. `preview: true` answers what would change and the `basis` to apply with.
+export const removeMusicVideoSongRange = (id, data, options = {}) => request(`/music-video/${encodeURIComponent(id)}/audio-timing/remove-range`, {
+  method: 'POST', body: JSON.stringify(data), ...options,
+});
+
 // Drafting is free; generation and candidate selection are separate explicit actions.
 export const saveMusicVideoSongRevision = (id, fields, options = {}) => request(`/music-video/${encodeURIComponent(id)}/song-revision`, { method: 'POST', body: JSON.stringify(fields), ...options });
 export const actOnMusicVideoSongRevision = (id, action, data, options = {}) => {
@@ -175,7 +180,7 @@ export const actOnMusicVideoSongRevision = (id, action, data, options = {}) => {
   return Promise.reject(new Error('Unknown song revision action'));
 };
 
-// Revise the song from a library track (an imported Suno link): forks a new version on it and starts its re-time job.
+// Revise the song from a library track (an imported Suno link): saves the current edit as a cut, then starts the re-time job.
 export const reviseMusicVideoSongFromTrack = (id, trackId, options = {}) => request(`/music-video/${encodeURIComponent(id)}/song-revision/track`, { method: 'POST', body: JSON.stringify({ trackId }), ...options });
 // Act on the shots a song revision flagged: `replan` (LLM), `remove` (cut shots) or `dismiss`.
 export const actOnMusicVideoSongRevisionScenes = (id, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/song-revision/scenes`, { method: 'POST', body: JSON.stringify(body), ...options });

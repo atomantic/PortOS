@@ -8,9 +8,11 @@ import { Router } from '../lib/http/index.js';
 import { createReadStream } from 'node:fs';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { withoutPaths } from '../lib/objects.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { streamAttachment } from '../lib/streamAttachment.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { modelListQuerySchema } from '../lib/queryValidation.js';
+import { listViewQuerySchema } from '../lib/queryValidation.js';
 import {
   createBlenderModelCameraSchema, createBlenderModelDifferenceSchema, patchBlenderModelCameraSchema, patchBlenderModelDifferenceSchema,
   blenderModelBuildSchema, blenderModelReviewSchema, blenderModelFileQuerySchema, blenderModelFileWriteSchema, blenderModelPublishSchema,
@@ -27,7 +29,7 @@ const reviews = () => import('../services/blenderModels/review.js');
 const compare = () => import('../services/blenderModels/compare.js');
 
 router.get('/', asyncHandler(async (req, res) => {
-  const { view } = validateRequest(modelListQuerySchema, req.query);
+  const { view } = validateRequest(listViewQuerySchema, req.query);
   const { listBlenderModels } = await models();
   res.json(await listBlenderModels({ summary: view === 'summary' }));
 }));
@@ -41,7 +43,8 @@ router.post('/', asyncHandler(async (req, res) => {
 
 router.get('/:id', asyncHandler(async (req, res) => {
   const { getBlenderModelState } = await models();
-  res.json(await getBlenderModelState(req.params.id));
+  const state = await getBlenderModelState(req.params.id);
+  res.json(requestHasHostControl(req) ? state : withoutPaths(state, 'workspace.path'));
 }));
 
 router.patch('/:id', asyncHandler(async (req, res) => {

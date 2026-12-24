@@ -29,7 +29,7 @@ import {
   __resetLocalEndpointSpawnReservations,
   readEndpointCapacity,
 } from './cosLocalEndpointSlots.js';
-import { PENDING_MERGE_SWEEP_INTERVAL_MS, MAX_PENDING_MERGE_TICKS } from '../prWatcher.js';
+import { PENDING_MERGE_SWEEP_INTERVAL_MS, MAX_PENDING_MERGE_TICKS } from '../mergeQueue.js';
 import { PERSISTENT_MIND_SCHEMA_VERSION } from '../../lib/persistent/persistentMind.js';
 
 // ─── Real capacity/gate exports driven by a thin harness ───────────────────
@@ -1265,11 +1265,9 @@ describe('perpetualRefillPlan — manual vs scheduled drain lane', () => {
     )).toEqual({ lane: 'skip' });
   });
 
-  it('does not refill a QUOTA BURN run — a burn invokes exactly one unit', () => {
-    // The burn has its own continuation (quotaBurnRunner#onBurnAgentCompleted)
-    // behind the window/reserve/cap ladder. Letting the perpetual drain refill
-    // too would walk the whole backlog outside every one of those gates, on the
-    // very subscription the plan was rationing.
+  it('does not refill a SCHEDULED STEP run — a step invokes exactly one unit', () => {
+    // The maintenance run has its own continuation (maintenanceRun.js); refilling
+    // here too would drain the backlog twice.
     expect(perpetualRefillPlan(
       agent({ taskAnalysisType: 'claim-issue', taskApp: 'app-42', taskOnDemand: true, taskOnDemandOrigin: 'quota-burn' }),
       schedule,

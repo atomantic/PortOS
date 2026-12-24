@@ -6,9 +6,24 @@ PortOS checks upstream releases and updates from the configured origin. Forks ke
 
 Use **Update Now** for a newer release, **Reconcile Now** for an out-of-sync installation, or the managed app's **Update app** action to refresh after advancing its checkout. Terminal entry points are `bash update.sh`, `./update.ps1` and `npm run update`.
 
-Manual updates close intake, stop PortOS before source/dependency changes and recheck executing work under the hold. If current work would be interrupted, the UI or terminal requests explicit consent. For a noninteractive run, `--interrupt` supplies that consent. Interrupted work retains failure or recovery evidence, and queued durable jobs stay queued. An active database maintenance operation, live installer, surviving runtime or unsafe checkout can still block the update. An existing Git rebase or patch marker blocks the update before PM2 is stopped. A lone `REBASE_HEAD` marker also blocks the update without changing Git state; investigate it rather than assuming a rebase is still active.
+Manual updates close intake and recheck executing work under the hold, then follow the same order as automatic updates. If current work would be interrupted, the UI or terminal requests explicit consent. For a noninteractive run, `--interrupt` supplies that consent, and that update stops PortOS before it touches the checkout. Interrupted work retains failure or recovery evidence, and queued durable jobs stay queued. An active database maintenance operation, live installer, surviving runtime or unsafe checkout can still block the update. An existing Git rebase or patch marker blocks the update before PM2 is stopped. A lone `REBASE_HEAD` marker also blocks the update without changing Git state; investigate it rather than assuming a rebase is still active.
 
 If an older UI cannot show the continuation, open the confirmation URL printed in the waiting step on the same instance and sign in. The URL is bound to its attempt and checkout. If the old server refuses to launch fresh scripts, **Dev Tools → Code → Command** (`/devtools/runner`) in the PortOS workspace can invoke `node scripts/manual-update-recovery.mjs --request`. That uses the normal path and retains interruption consent checks.
+
+## What runs while PortOS is stopped
+
+An update does everything that does not need a stopped server first. PortOS keeps answering while the update:
+
+1. pulls the commit and its submodules, and checks the Node.js version
+2. decides which workspaces keep their installed packages
+3. checks the browser, terminal, certificate, ffmpeg, MuScriptor and slash-do setup
+4. builds the client into a staging folder
+
+A failure in any of these steps leaves the running server and the client it serves as they were, and the update reports the failure. The checkout can already be at the new commit, so run the update again after fixing the cause. The update also refuses to stop PortOS if the checkout moved while it was preparing.
+
+PortOS is then stopped for the package installs, trusted native rebuilds, data and database setup, migrations and publishing the staged client. Migrations never run beside a live server, and the new client is never served by the old one. If a workspace needs a package install, the client build waits for it and also runs while PortOS is stopped.
+
+The last line of each update gives the length of the stopped window: the time until PortOS was started again and the time until it answered. It is also in `data/update.log`.
 
 ## Which commit an update installs
 
@@ -78,7 +93,7 @@ The Update tab reports the running Node version and supported alternatives, plus
 
 The server workspace supplies PM2 for startup, updates and the root `pm2:*` commands. During the first update from an older release, the updater can create a compatibility link at the previous CLI location so it can complete the restart with the server copy.
 
-Workspace dependencies can be reused when the install receipt, manifests, lockfile, project npm configuration and installed packages agree. Stale or unknown state triggers repair. Trusted native rebuilds, client build, restart and verification still run. A primary-install update is separate from dependency linking in a CoS worktree.
+Workspace dependencies can be reused when the install receipt, manifests, lockfile, project npm configuration and installed packages agree, also when the update reuses the checked-out commit and has no earlier commit to compare. A changed lockfile, manifest or npm configuration, a pending dependency repair, a forced clean install, a damaged tree or a missing receipt still causes an install. Trusted native rebuilds, client build, restart and verification still run. A primary-install update is separate from dependency linking in a CoS worktree.
 
 ## Image-bearing Persistent Mind work must drain before source transitions
 

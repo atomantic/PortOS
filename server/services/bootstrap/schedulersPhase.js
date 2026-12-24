@@ -6,7 +6,6 @@ import { startBackupScheduler } from '../backupScheduler.js';
 import { startAutoUpdateScheduler } from '../autoUpdateScheduler.js';
 import { startSoftwareAutoMaintenanceScheduler } from '../software/softwareAutoMaintenance.js';
 import { startPrivacyRecheckScheduler } from '../privacy/privacyRecheckScheduler.js';
-import { startQuotaBurnScheduler } from '../quotaBurnRunner.js';
 import { startMaintenanceRunScheduler } from '../maintenanceRun.js';
 import { startNotificationResolveListener } from '../github/githubNotificationResolveTask.js';
 import { startProjectReviewListener } from '../projectReview/projectReviewService.js';
@@ -32,9 +31,10 @@ import { startOrphanedPartialGc } from '../orphanedPartialGc.js';
 import { startTribePurge } from '../tribePurge.js';
 import { startScreenshotsGc } from '../screenshotsGc.js';
 import { startContinuityReportFrameGc } from '../continuityAudit/reportFrameGc.js';
-import { initBridge as initBrainMemoryBridge } from '../brain/brainMemoryBridge.js';
+import { initBridge as initBrainMemoryBridge, refreshDailyLogMemories } from '../brain/brainMemoryBridge.js';
 import { initBrainAskErasure } from '../brain/brainAskSources.js';
 import { initConversationErasure } from '../brain/conversationErasure.js';
+import { initObsidianMirror } from '../brain/brainJournal.js';
 import { initDrillCache } from '../meatspace/meatspacePostDrillCache.js';
 import { registerPostReminderSchedule } from '../meatspace/meatspacePostReminder.js';
 import { registerAutobiographyReminderSchedule } from '../autobiographyReminder.js';
@@ -64,10 +64,14 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   startTasteMemoryScheduler().catch(err => logBootstrapFailure('❌ Taste memory scheduler init failed', err));
   // Initialize brain→memory bridge (mirrors brain data into CoS memory for semantic search)
   initBrainMemoryBridge();
+  // Memory copies of old Daily Log days still quote Google events (#26186). Text only, no provider call.
+  refreshDailyLogMemories().catch(err => logBootstrapFailure('❌ Daily Log memory refresh failed', err));
   // Deleting a Brain record also blanks its copies in saved Ask conversations.
   initBrainAskErasure();
   // Deleting an imported conversation on another machine also removes its text and images here.
   void initConversationErasure();
+  // Days that arrive from, or are deleted on, another machine reach the Obsidian mirror.
+  initObsidianMirror();
   // Load any on-disk POST drill cache into memory. Does NOT trigger LLM calls —
   // cache fill only happens on explicit user request (see meatspacePostRoutes.js).
   initDrillCache().catch(err => logBootstrapFailure('❌ POST drill cache init failed', err));
@@ -97,12 +101,6 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // re-runs the broker scan + opt-out pass when the user opts in via
   // Settings → Privacy (sanctioned scheduled-automation exception) (#2145).
   startPrivacyRecheckScheduler({ catchUpMissedSlot: true }).catch(err => logBootstrapFailure('❌ Privacy recheck scheduler init failed', err));
-  // Quota-burn loop — ONE install-level loop that spends subscription quota that
-  // would otherwise expire. OFF by default: the tick returns before touching a
-  // provider unless the user enabled it on the Quota Burn page, where the
-  // family, provider, model, and work are all named first (sanctioned
-  // scheduled-automation exception).
-  startQuotaBurnScheduler();
   // Manual maintenance runs (Schedule tab → "Run maintenance now"): arms a
   // listener and a slow sweep; dispatches only for a run the user started.
   startMaintenanceRunScheduler();

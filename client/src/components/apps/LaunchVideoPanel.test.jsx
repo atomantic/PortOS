@@ -85,7 +85,7 @@ describe('launch video drawer', () => {
     }, { silent: true });
     finish({ taskId: 'task-example' });
     await waitFor(() => expect(screen.getByText('Launch video queued. Closing this drawer leaves the run active.')).toBeTruthy());
-    expect(screen.getByRole('link', { name: /Open CoS agents/ }).getAttribute('href')).toBe('/cos/agents');
+    expect(screen.getByRole('link', { name: /Open Chief of Staff → Agents/ }).getAttribute('href')).toBe('/cos/agents');
     fireEvent.click(screen.getByRole('button', { name: /Close/ }));
     expect(screen.queryByText('Launch video queued. Closing this drawer leaves the run active.')).toBeNull();
     expect(createAppLaunchVideo).toHaveBeenCalledTimes(1);

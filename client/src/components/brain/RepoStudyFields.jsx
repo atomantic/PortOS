@@ -35,7 +35,7 @@ export default function RepoStudyFields({
   targetAppLabel = 'File study issues against',
   contextLabel = 'Study context',
   contextPlaceholder = 'What should the agent look for, and where might an implementation fit?',
-  providerHint = 'Optional override for this study only. Leave it on the default to use the configured CoS provider.',
+  providerHint = 'Optional override for this study only. Leave it on the default to use the configured Chief of Staff provider.',
 }) {
   return (
     <>

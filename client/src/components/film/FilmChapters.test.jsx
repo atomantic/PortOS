@@ -6,13 +6,14 @@ import { filmScript } from '../../lib/filmScript.js';
 
 const copy = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard: copy }));
-vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: [], updateData: vi.fn() }) }));
+const cuts = vi.hoisted(() => ({ list: [] }));
+vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: cuts.list, updateData: vi.fn() }) }));
 
 const chapter = (id, seconds) => `[[CHAPTER ${id} | ${id[0].toUpperCase()}${id.slice(1)}]]\n[[SHOT ${id}1 ${seconds}s | wide]]\nAction.\n`;
 const show = (body) => render(<MemoryRouter><FilmChapters workId="w" workTitle="Harbor" body={body} plan={filmScript(body)}
   revision={null} onChange={vi.fn()} onJump={vi.fn()} /></MemoryRouter>);
 
-beforeEach(() => copy.mockReset());
+beforeEach(() => { copy.mockReset(); cuts.list = []; });
 
 describe('Copy chapter times', () => {
   it('puts the 0:00 Title lines YouTube accepts on the clipboard', () => {
@@ -26,5 +27,28 @@ describe('Copy chapter times', () => {
     const button = screen.getByRole('button', { name: 'Copy chapter times' });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription(/at least 3 chapters/);
+  });
+});
+
+describe('Cuts of this film', () => {
+  const withCuts = (count) => {
+    cuts.list = Array.from({ length: count }, (_, index) => ({ projectId: `cut-${count - index}`, name: `Cut ${count - index}`, createdAt: '2026-01-02T10:00:00.000Z' }));
+    show(chapter('arrival', 12));
+  };
+  const listed = () => screen.getAllByRole('link', { name: /^Open Cut/ }).map((link) => link.getAttribute('aria-label'));
+
+  it('shows the three newest cuts and the others on request', () => {
+    withCuts(5);
+    expect(listed()).toEqual(['Open Cut 5', 'Open Cut 4', 'Open Cut 3']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 cuts' }));
+    expect(listed()).toHaveLength(5);
+    fireEvent.click(screen.getByRole('button', { name: 'Show only the newest cuts' }));
+    expect(listed()).toHaveLength(3);
+  });
+
+  it('has no button for three cuts', () => {
+    withCuts(3);
+    expect(listed()).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
   });
 });

@@ -8,9 +8,10 @@ vi.mock('../appDeployer.js', () => ({ hasDeployScript: vi.fn(() => false) }));
 vi.mock('../xcodeScripts.js', () => ({ checkScripts: vi.fn(() => ({ missing: [], present: [] })) }));
 vi.mock('../streamingDetect.js', () => ({ parseEcosystemFromPath: vi.fn(async () => ({ processes: [] })) }));
 
-import { enrichAppsWithPm2Status } from '../appListEnrichment.js';
+import { enrichAppsWithPm2Status, INTERACTIVE_PM2_READ_TIMEOUT_MS } from '../appListEnrichment.js';
 import { getAppStatuses, getAppStatusSummary } from '../appProcessStatus.js';
-import { deriveOverallStatus } from './appPm2Status.js';
+import { listProcessesStrict } from '../pm2.js';
+import { deriveOverallStatus, readPm2HomeMaps } from './appPm2Status.js';
 
 const NAMES = ['api', 'worker'];
 const app = { id: 'example', name: 'Example', type: 'express', repoPath: '/tmp/example', pm2ProcessNames: NAMES };
@@ -77,5 +78,50 @@ describe('overall app status derivation', () => {
     await expect(getAppStatusSummary()).resolves.toEqual({
       total: 1, online: 0, stopped: 0, notStarted: 0, error: 1, unknown: 0, degraded: false, unmanaged: 0,
     });
+  });
+
+  it('preserves the default PM2 read budget when enrichAppsWithPm2Status is called without options', async () => {
+    listProcessesStrict.mockClear();
+    mocks.processes = [{ name: 'api', status: 'online' }];
+
+    const enriched = await enrichAppsWithPm2Status([app]);
+    expect(listProcessesStrict).toHaveBeenCalledWith(null);
+    expect(enriched[0].overallStatus).toBe('online');
+  });
+
+  it('threads an explicit interactive PM2 read timeout budget from enrichAppsWithPm2Status', async () => {
+    listProcessesStrict.mockClear();
+    mocks.processes = null;
+
+    const enriched = await enrichAppsWithPm2Status([app], { timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS });
+    expect(INTERACTIVE_PM2_READ_TIMEOUT_MS).toBeLessThanOrEqual(4_000);
+    expect(listProcessesStrict).toHaveBeenCalledWith(null, { timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS });
+    expect(enriched).toEqual([expect.objectContaining({ overallStatus: 'unknown', degraded: true })]);
+  });
+
+  it('reads distinct pm2Home entries concurrently in readPm2HomeMaps', async () => {
+    const resolvers = new Map();
+    listProcessesStrict.mockImplementation((home) => new Promise((resolve) => {
+      resolvers.set(home, resolve);
+    }));
+
+    const pending = readPm2HomeMaps([
+      app,
+      { ...app, id: 'custom-a', pm2Home: '/tmp/pm2-a' },
+      { ...app, id: 'custom-b', pm2Home: '/tmp/pm2-b' },
+    ], { timeoutMs: 3_500 });
+
+    // All three distinct homes should be in-flight simultaneously rather than awaited sequentially.
+    expect([...resolvers.keys()]).toEqual([null, '/tmp/pm2-a', '/tmp/pm2-b']);
+    resolvers.get(null)([{ name: 'api', status: 'online' }]);
+    resolvers.get('/tmp/pm2-a')(null);
+    resolvers.get('/tmp/pm2-b')([]);
+
+    const { procMaps, failedHomes } = await pending;
+    expect(procMaps.get(null).get('api')).toEqual({ name: 'api', status: 'online' });
+    expect(failedHomes.has('/tmp/pm2-a')).toBe(true);
+    expect(failedHomes.has('/tmp/pm2-b')).toBe(false);
+    expect(procMaps.get('/tmp/pm2-b').size).toBe(0);
+    listProcessesStrict.mockImplementation(async () => mocks.processes);
   });
 });

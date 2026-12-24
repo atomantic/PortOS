@@ -193,7 +193,7 @@ export default function GuardCandidateCard() {
                 type="button"
                 onClick={install}
                 disabled={!status || unavailable || status.pythonAvailable !== true || removing}
-                className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+                className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
               >
                 <Download size={12} /> {incomplete ? 'Repair shadow candidate' : 'Install shadow candidate'}
               </button>

@@ -4,7 +4,6 @@ import { isManualOnDemandRequest } from '../../lib/scheduledStepOrigin.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { isImprovementEnabled } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
-import { getAppById } from '../apps.js';
 import { isProgrammaticScheduledTaskType } from '../taskScheduleRegistry.js';
 import { finishPreflightCard, recordPreflightOutcome } from '../preflightTaskCard.js';
 import { checkGhHealth } from '../github/github.js';
@@ -25,12 +24,6 @@ import { checkGhHealth } from '../github/github.js';
  * importing the handler registry statically — see server/AGENTS.md's import
  * scoping rule — and covers requests the drain cleared WITHOUT running (the
  * type was disabled, or Improve is off), which must not fall through either.
- *
- * `force: true` — a manual Run is explicit consent for THIS work, so the run
- * ignores the shared in-flight cooldown that stops the burn rotation re-picking
- * rows whose render hasn't landed yet. `context` is deliberately omitted: with
- * no probe to reuse, `run` does its own scan, which is the contract's
- * `context: undefined` path.
  *
  * Returns the ids of the requests it took responsibility for. Never throws —
  * `runScheduledHandler` converts a handler throw into a non-dispatch, and this
@@ -73,7 +66,6 @@ export async function drainProgrammaticOnDemandRequests({ taskScheduleMod, reque
       taskType: request.taskType,
       params: taskConfig.taskMetadata || {},
       job: { model: taskConfig.model || null, effort: taskConfig.effort || null, providerId: taskConfig.providerId || null, ...(taskConfig.executionOptions ? { executionOptions: taskConfig.executionOptions } : {}) },
-      force: true,
     });
 
     emitLog(outcome?.dispatched ? 'info' : 'debug',
@@ -104,7 +96,7 @@ export async function drainProgrammaticOnDemandRequests({ taskScheduleMod, reque
  *                   `forge` block naming the real fault when the CLI is broken
  *                   in a way that will NOT clear on its own.
  *   - 'idle'      → a non-perpetual task produced no task: a genuine "nothing to
- *                   do", NOT a failure (e.g. pr-watcher with no new PRs).
+ *                   do", NOT a failure (e.g. reference-watch with no new commits).
  *
  * Called from the shared on-demand drain (onDemandDrain.js), which both
  * Priority-0 engines delegate to, so a user Run gets the same feedback no matter
@@ -126,17 +118,8 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     ? 'transient'
     : parkInfo ? 'parked' : (isDetectorDriven ? 'transient' : 'idle');
 
-  // Layered Intelligence skips (e.g. a provider that can't drive an agent) record
-  // an actionable last-run reason. Surface it so a manual "Run" toasts WHY it
-  // produced nothing (e.g. "pick a CLI/TUI provider") instead of a misleading
-  // generic "nothing to do". Read the freshest record — the skip's recordRun
-  // landed after `targetApp` was loaded. Best-effort; a read failure just omits it.
   let reason = null;
   if (skip?.gate === 'reviewer-identity') reason = skip.reason;
-  if (outcome === 'idle' && appId && request.taskType === 'layered-intelligence') {
-    const app = await getAppById(appId).catch(() => null);
-    reason = app?.layeredIntelligence?.lastRunReason || null;
-  }
   if (outcome === 'idle' && request.taskType === 'pr-reviewer') {
     reason = ['security-preflight', 'review-withheld'].includes(skip?.gate) ? skip.reason : null;
   }

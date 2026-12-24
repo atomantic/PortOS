@@ -259,7 +259,7 @@ describe('resumeAgent — requeues the paused agent\'s own task', () => {
       status: 'completed',
       metadata: {
         ...PAUSED_TASK.metadata,
-        analysisType: 'issue-watcher',
+        analysisType: 'pr-reviewer',
         issueWatcher,
         outputHookDispatchedAt: '2026-08-30T00:00:00.000Z',
         totalSpawnCount: 3,
@@ -273,10 +273,10 @@ describe('resumeAgent — requeues the paused agent\'s own task', () => {
       },
     });
 
-    await resumeAgent('agent-paused-1', { description: '[Resume] Issue watcher' });
+    await resumeAgent('agent-paused-1', { description: '[Resume] PR review' });
 
     const [replacement] = addTask.mock.calls[0];
-    expect(replacement.metadata).toMatchObject({ analysisType: 'issue-watcher', issueWatcher });
+    expect(replacement.metadata).toMatchObject({ analysisType: 'pr-reviewer', issueWatcher });
     expect(replacement.metadata).not.toHaveProperty('outputHookDispatchedAt');
     expect(replacement.metadata).not.toHaveProperty('totalSpawnCount');
     for (const key of [
@@ -345,6 +345,42 @@ describe('resumeAgent — requeues the paused agent\'s own task', () => {
     expect(taskType).toBe('user');
     expect(replacement.metadata).not.toHaveProperty('featureAgentId');
     expect(replacement.metadata).not.toHaveProperty('featureAgentRun');
+  });
+
+  describe('an equivalent task is already queued', () => {
+    beforeEach(() => {
+      getAgentRecord.mockResolvedValue({ ...PAUSED_AGENT, metadata: { ...PAUSED_AGENT.metadata, configClaimFlow: false } });
+      getTaskById.mockResolvedValue(null);
+    });
+
+    it.each([
+      ['pending', {}],
+      ['in_progress', { resumedFromAgentId: PAUSED_AGENT.id }],
+      ['blocked', { resumedFromAgentId: PAUSED_AGENT.id }],
+    ])('refuses a %s duplicate and keeps the run paused', async (status, metadata) => {
+      addTask.mockResolvedValueOnce({ id: 'task-existing', status, metadata, duplicate: true });
+
+      await expect(resumeAgent(PAUSED_AGENT.id, { context: 'synthetic note' })).rejects.toMatchObject({
+        status: 409,
+        code: 'AGENT_RESUME_TASK_CONFLICT',
+        message: expect.stringContaining(`task-existing is already ${status}`),
+      });
+      expect(appendRunEvent).not.toHaveBeenCalled();
+      expect(markAgentComplete).not.toHaveBeenCalled();
+      expect(forceSpawnTask).not.toHaveBeenCalled();
+    });
+
+    it('adopts the pending replacement an earlier attempt of this resume queued', async () => {
+      // Store the first attempt's replacement as intake would, then lose the response.
+      let stored;
+      addTask.mockImplementationOnce(async (...args) => { stored = buildQueuedTask(...args); return stored; });
+      appendRunEvent.mockRejectedValueOnce(new Error('synthetic ledger failure'));
+      await expect(resumeAgent(PAUSED_AGENT.id)).rejects.toThrow('synthetic ledger failure');
+      addTask.mockResolvedValueOnce({ ...stored, duplicate: true });
+
+      await expect(resumeAgent(PAUSED_AGENT.id)).resolves.toMatchObject({ mode: 'new-task', taskId: stored.id });
+      expect(markAgentComplete).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('missing Feature Agent task', () => {
@@ -514,7 +550,7 @@ describe('resumeAgent — requeues the paused agent\'s own task', () => {
       ...PAUSED_TASK,
       status: 'completed',
       taskType: 'internal',
-      metadata: { ...PAUSED_TASK.metadata, analysisType: 'issue-watcher', app: 'app-example' },
+      metadata: { ...PAUSED_TASK.metadata, analysisType: 'pr-reviewer', app: 'app-example' },
     });
     getAgentRecord.mockResolvedValue({
       ...PAUSED_AGENT,
@@ -536,7 +572,7 @@ describe('resumeAgent — requeues the paused agent\'s own task', () => {
 
     const [replacement, taskType] = addTask.mock.calls[0];
     expect(taskType).toBe('internal');
-    expect(replacement.metadata.analysisType).toBe('issue-watcher');
+    expect(replacement.metadata.analysisType).toBe('pr-reviewer');
     expect(replacement.metadata).not.toHaveProperty('reconcileAssignment');
   });
 

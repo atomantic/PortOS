@@ -9,8 +9,12 @@
 // chips are a `role="group"` of `aria-pressed` buttons — the same semantics the
 // app's other toggle filters use — while sharing this component's styling.
 //
-// `mobileCompact` is the phone treatment for a bar with more tabs than fit at
-// 375px. It collapses to an icon row below `sm`, showing the active label
+// `mobileCompact` defaults to `'auto'`: for `underline` and `pills` variants,
+// phone compaction activates below `sm` automatically when a bar has at least
+// `MOBILE_COMPACT_THRESHOLD` (4) tabs or overflows its container. `filter` and
+// `dock` variants are excluded from automatic compaction, and callers may still
+// pass explicit `mobileCompact={true}` or `mobileCompact={false}` overrides.
+// Compaction collapses the bar to an icon row below `sm`, showing the active label
 // unless the caller opts out to keep icons centered. The tablist and accessible
 // names are unchanged, with trailing chevrons for the
 // available scroll directions. The same controls show on a labelled underline or pills
@@ -39,6 +43,7 @@
 // count (e.g. PipelineIssue's per-stage status dot).
 import { useRef, useEffect, useLayoutEffect, useState, useCallback, useId } from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from '../icons';
+import SectionErrorBoundary from '../SectionErrorBoundary';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 
 const SIZE = {
@@ -51,6 +56,8 @@ const SIZE = {
 // available scroll directions change. 44px is the phone touch target.
 const ARROW_CLASS = 'shrink-0 flex min-w-[44px] min-h-[44px] items-center justify-center self-stretch px-1 text-gray-400 hover:text-white';
 
+export const MOBILE_COMPACT_THRESHOLD = 4;
+
 export const tabButtonId = (prefix, id) => `${prefix}-tab-${id}`;
 export const tabPanelId = (prefix, id) => `${prefix}-${id}`;
 
@@ -59,11 +66,15 @@ export const tabPanelId = (prefix, id) => `${prefix}-${id}`;
 // existing content wrapper can become the panel by swapping its tag. A null
 // `tabId` means the strip is not showing (a record kind with no tab bar), so
 // the wrapper stays a plain `div` rather than a panel naming a missing tab.
-export function TabPanel({ prefix, tabId, children, ...rest }) {
+export function TabPanel({ prefix, tabId, children, errorLabel, isolate = true, resetKey, ...rest }) {
   if (tabId == null) return <div {...rest}>{children}</div>;
   return (
     <div {...rest} role="tabpanel" id={tabPanelId(prefix, tabId)} aria-labelledby={tabButtonId(prefix, tabId)}>
-      {children}
+      {isolate ? (
+        <SectionErrorBoundary variant="panel" label={errorLabel} resetKey={resetKey ?? tabId}>
+          {children}
+        </SectionErrorBoundary>
+      ) : children}
     </div>
   );
 }
@@ -76,7 +87,7 @@ export default function TabPills({
   size = 'md',
   stretch = false,
   runningKind = null,
-  mobileCompact = false,
+  mobileCompact = 'auto',
   showActiveMobileLabel = true,
   mobileSelectId,
   mobileSelectClassName = '',
@@ -93,11 +104,18 @@ export default function TabPills({
   const visibleTabs = tabs.filter(Boolean);
   const tabRefs = useRef([]);
   const stripRef = useRef(null);
+  const dockStripRef = useCallback((node) => {
+    stripRef.current = node;
+    onStripRef?.(node);
+  }, [onStripRef]);
   // Widest scrollLeft the strip can reach. Held in a ref because it only moves
   // on resize or a tab-count change — reading `scrollWidth` per scroll event
   // would force a layout flush on every frame of a momentum scroll.
   const maxScrollRef = useRef(0);
+  const uncompressedWidthRef = useRef(0);
+  const autoCompactOverflowRef = useRef(false);
   const [hasOverflow, setHasOverflow] = useState(false);
+  const [autoCompactOverflow, setAutoCompactOverflow] = useState(false);
   const lastRevealOverflow = useRef(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
@@ -111,12 +129,23 @@ export default function TabPills({
     ? activeIndex
     : (enabledTabIndexes[0] ?? -1);
 
-  // Icons ARE the row in compact mode, so one iconless tab disqualifies the
-  // whole bar rather than rendering a gap the user can't aim at.
-  const iconRow = mobileCompact && visibleTabs.every((t) => t.icon);
-  const selectFallback = mobileCompact && !iconRow;
   // Filter chips wrap; dock pane tabs sit inside a compact 34px header beside pane actions.
   const scrollCue = variant !== 'filter' && variant !== 'dock';
+  const isAutoCompact = mobileCompact === 'auto';
+  const effectiveMobileCompact = isAutoCompact
+    ? (scrollCue && (visibleTabs.length >= MOBILE_COMPACT_THRESHOLD || autoCompactOverflow))
+    : Boolean(mobileCompact);
+
+  // Signature of inputs that affect the uncompressed strip width (excludes activeTab
+  // so switching tabs in a compacted icon row does not reset compaction).
+  const tabsMeasureKey = `${variant}|${size}|${stretch}|${isAutoCompact}|${visibleTabs.map((t) => `${t.id}\0${t.label ?? ''}\0${t.count ?? ''}\0${Boolean(t.icon)}`).join('\x1f')}`;
+  const prevTabsMeasureKeyRef = useRef(tabsMeasureKey);
+
+  // Icons ARE the row in compact mode, so one iconless tab disqualifies the
+  // whole bar rather than rendering a gap the user can't aim at.
+  const iconRow = effectiveMobileCompact && visibleTabs.every((t) => t.icon);
+  const selectFallback = effectiveMobileCompact && !iconRow;
+  const resolvedMobileSelectId = mobileSelectId || (isAutoCompact && selectFallback ? `${instanceId}-select` : undefined);
 
   // Scroll path: position only, against the cached extent.
   const syncPosition = useCallback(() => {
@@ -132,15 +161,40 @@ export default function TabPills({
     const strip = stripRef.current;
     if (!strip) return;
     const { scrollWidth, clientWidth } = strip;
+    // When the strip is hidden (e.g. `hidden sm:flex` during selectFallback below `sm`),
+    // layout boxes report 0x0 — preserve the last measured overflow state rather than
+    // clearing it and oscillating between select fallback and hidden strip.
+    if (clientWidth === 0 && scrollWidth === 0) return;
     maxScrollRef.current = scrollWidth - clientWidth;
     // Measure against the whole bar so the chevron slots cannot cause overflow.
-    setHasOverflow(scrollWidth > Math.max(clientWidth, strip.parentElement.clientWidth));
+    const availableWidth = Math.max(clientWidth, strip.parentElement?.clientWidth ?? 0);
+    setHasOverflow(scrollWidth > availableWidth);
+    // Track uncompressed overflow separately from `hasOverflow`: compacting 2-3 icon
+    // tabs hides inactive labels below `sm`, shrinking `scrollWidth`. Comparing against
+    // the latched uncompressed width prevents compact -> fits -> uncompact oscillation.
+    if (isAutoCompact && visibleTabs.length < MOBILE_COMPACT_THRESHOLD) {
+      if (!autoCompactOverflowRef.current || scrollWidth > uncompressedWidthRef.current) {
+        uncompressedWidthRef.current = scrollWidth;
+      }
+      const nextAutoCompact = uncompressedWidthRef.current > availableWidth;
+      autoCompactOverflowRef.current = nextAutoCompact;
+      setAutoCompactOverflow(nextAutoCompact);
+    }
     syncPosition();
-  }, [syncPosition]);
+  }, [syncPosition, isAutoCompact, visibleTabs.length]);
 
   useLayoutEffect(() => {
+    if (prevTabsMeasureKeyRef.current !== tabsMeasureKey) {
+      prevTabsMeasureKeyRef.current = tabsMeasureKey;
+      uncompressedWidthRef.current = 0;
+      if (autoCompactOverflowRef.current) {
+        autoCompactOverflowRef.current = false;
+        setAutoCompactOverflow(false);
+        return;
+      }
+    }
     if (scrollCue) measure();
-  }, [scrollCue, measure, visibleTabs.length, variant, hasOverflow]);
+  }, [scrollCue, measure, tabsMeasureKey, hasOverflow, autoCompactOverflow]);
 
   // Fit the selected tab after the chevron slots change the strip width,
   // before painting. User scrolling changes only chevron visibility.
@@ -222,16 +276,20 @@ export default function TabPills({
   // by both variants so `mobileCompact` works regardless of `variant`.
   const mobileSelect = selectFallback ? (
     <div className={mobileSelectClassName || 'sm:hidden'}>
-      {mobileSelectId && <label htmlFor={mobileSelectId} className="sr-only">{ariaLabel || 'Section'}</label>}
+      {resolvedMobileSelectId && <label htmlFor={resolvedMobileSelectId} className="sr-only">{ariaLabel || 'Section'}</label>}
       <select
-        id={mobileSelectId}
+        id={resolvedMobileSelectId}
         value={activeTab}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={mobileSelectId ? undefined : (ariaLabel || 'Section')}
-        className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-port-accent min-h-[44px]"
+        onChange={(e) => {
+          const next = visibleTabs.find((t) => String(t.id) === e.target.value);
+          if (next?.disabled) return;
+          onChange(e.target.value);
+        }}
+        aria-label={resolvedMobileSelectId ? undefined : (ariaLabel || 'Section')}
+        className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-port-text text-sm focus:outline-none focus:border-port-accent min-h-[44px]"
       >
         {visibleTabs.map((t) => (
-          <option key={t.id} value={t.id}>
+          <option key={t.id} value={t.id} disabled={t.disabled}>
             {t.label}{t.count != null && t.count > 0 ? ` (${t.count})` : ''}
           </option>
         ))}
@@ -244,16 +302,17 @@ export default function TabPills({
   // strip keeps only what makes it the scroller. A select fallback hides this
   // whole bar below `sm` — hiding only the strip would leave an empty flex row
   // beside the select.
+  // The arrows are for the mouse and touch: the arrow keys already reach every tab, and an arrow that ran out would drop the keyboard's place.
   const withArrows = (strip) => (scrollCue ? (
     <div className={`${selectFallback ? 'hidden sm:flex' : 'flex'} min-w-0 items-stretch ${variant === 'underline' ? 'border-b border-port-border' : ''} ${className}`}>
       {strip}
       {hasOverflow && (
-        <button type="button" onClick={() => scrollStrip(-1)} aria-label="Scroll tabs left" aria-hidden={!canScrollLeft} disabled={!canScrollLeft} className={`${ARROW_CLASS} ${canScrollLeft ? '' : 'invisible'}`}>
+        <button type="button" tabIndex={-1} onClick={() => scrollStrip(-1)} aria-label="Scroll tabs left" aria-hidden={!canScrollLeft} disabled={!canScrollLeft} className={`${ARROW_CLASS} ${canScrollLeft ? '' : 'invisible'}`}>
           <ChevronLeft size={18} />
         </button>
       )}
       {hasOverflow && (
-        <button type="button" onClick={() => scrollStrip(1)} aria-label="Scroll tabs right" aria-hidden={!canScrollRight} disabled={!canScrollRight} className={`${ARROW_CLASS} ${canScrollRight ? '' : 'invisible'}`}>
+        <button type="button" tabIndex={-1} onClick={() => scrollStrip(1)} aria-label="Scroll tabs right" aria-hidden={!canScrollRight} disabled={!canScrollRight} className={`${ARROW_CLASS} ${canScrollRight ? '' : 'invisible'}`}>
           <ChevronRight size={18} />
         </button>
       )}
@@ -263,10 +322,7 @@ export default function TabPills({
   if (variant === 'dock') {
     return (
       <div
-        ref={(node) => {
-          stripRef.current = node;
-          onStripRef?.(node);
-        }}
+        ref={dockStripRef}
         role="tablist"
         aria-label={ariaLabel}
         className={`port-dock-tabs ${className}`.trim()}

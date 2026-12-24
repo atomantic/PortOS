@@ -36,7 +36,8 @@ import { getAgentKeyStatus, rotateAgentKey, setAgentKeyEnabled } from '../servic
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { logSecurityEvent } from '../lib/securityAuditLog.js';
-import { isRemoteRequest } from '../lib/requestOrigin.js';
+import { withoutPaths } from '../lib/objects.js';
+import { isRemoteRequest, requestHasHostControl } from '../lib/requestOrigin.js';
 
 const router = Router();
 
@@ -228,10 +229,11 @@ router.delete('/sessions/:id', asyncHandler(async (req, res) => {
 
 // Local agent API key (services/agent/agentKey.js): a revocable session token kept in
 // a mode-0600 file so an agent PortOS did not spawn can call the API. GET shows
-// state only — never the token. Turning it on or rotating it mints an operator
+// state only — never the token, and the file's path only to an operator. Turning it on or rotating it mints an operator
 // session, so both sit on the host-control list beside POST /password.
-router.get('/agent-key', asyncHandler(async (_req, res) => {
-  res.json(await getAgentKeyStatus());
+router.get('/agent-key', asyncHandler(async (req, res) => {
+  const status = await getAgentKeyStatus();
+  res.json(requestHasHostControl(req) ? status : withoutPaths(status, 'path'));
 }));
 
 router.put('/agent-key', asyncHandler(async (req, res) => {

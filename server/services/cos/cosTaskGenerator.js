@@ -78,18 +78,11 @@ export function exceedsMaxSpawns(task) {
  *   - **Overlapping scheduled issue batches** — cron slots, live claim
  *     ownership and available agent slots throttle these overlapping swarms.
  *     A review cooldown would hold new swarm runs instead of dispatching.
- *   - **Quota burns** (`metadata.quotaBurnFamily`) — the throttle is the burn
- *     plan's own gate ladder: the reset-window horizon, the family's reserve, and
- *     `maxDispatchesPerWindow`, all checked before the task is ever queued. The
- *     app cooldown is re-stamped by EVERY completed task on that app, so on an app
- *     carrying any other recurring CoS work (a perpetual drain, which is itself
- *     exempt and therefore keeps completing) it never lapses — and the burn task
- *     sits in Pending until its window resets unspent, which is the exact outcome
- *     quota burn exists to prevent. (Tasks queued before this stamp existed are
- *     back-filled by migration 225, so the predicate reads metadata only.) Read
- *     through `hasStepProvenance` rather than the raw key so this gate stays
- *     tied to the one block definition in `lib/scheduledStepOrigin.js` — a task
- *     written by any release, in either the flat or the block shape, is exempt.
+ *   - **Scheduled steps** (`hasStepProvenance`) — the maintenance run that asked
+ *     paces them by completion. The app cooldown is re-stamped by EVERY completed
+ *     task on that app, so a run on a busy app would never reach its next step.
+ *     Read through `hasStepProvenance` rather than a raw key, so a task written by
+ *     any release, in either the flat or the block shape, is exempt.
  *
  * `metadata.perpetual` is a bare boolean set upstream, but rows stored before #16407 and peers on older versions
  * hold it as the STRING `"true"`. So accept BOTH — a `=== true` check alone would
@@ -564,9 +557,9 @@ export async function evaluateTasks(options) {
     return s;
   }, 'evaluateTasks');
 
-  // Drain merge-only PRs here rather than on the `pr-watcher` task's schedule,
-  // which most installs leave disabled — that coupling stranded every green
-  // PortOS-opened PR at `ticks: 0` forever. This is the OPPORTUNISTIC drain:
+  // Drain merge-only PRs here rather than on a scheduled task, which the user
+  // can turn off and strand every green PortOS-opened PR. This is the
+  // OPPORTUNISTIC drain:
   // the cadence-bearing one is the `cos-pending-merge-sweep` timer (#3630).
   // Runs BEFORE spawn admission because a deterministic merge claims no lane,
   // so a full agent roster must not also wedge the merge queue.
@@ -577,8 +570,8 @@ export async function evaluateTasks(options) {
   // not consulted — it meters agent RUNS, and a deterministic merge spawns
   // nothing — while the mode is the user's "may PortOS act on its own" switch.
   if (!paused && getDomainMode(state.config, 'cos') === 'execute') {
-    const prWatcher = await import('../prWatcher.js');
-    const sweep = await prWatcher.sweepPendingMergePrs();
+    const mergeQueue = await import('../mergeQueue.js');
+    const sweep = await mergeQueue.sweepPendingMergePrs();
     if (sweep.merged || sweep.escalated || sweep.timedOut) {
       emitLog('info', `🤖 Pending merges: ${sweep.merged} merged, ${sweep.escalated} escalated, ${sweep.timedOut} timed out`);
     }

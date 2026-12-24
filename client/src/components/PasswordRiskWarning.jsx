@@ -17,6 +17,7 @@ import socket from '../services/socket.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import Banner from './ui/Banner.jsx';
+import { useRegisterGlobalAdvisory } from './GlobalAdvisoryBar.jsx';
 
 // Keep Modal out of the cold-load bundle unless the unacknowledged risk prompt must be shown.
 const LazyPasswordRiskModal = lazyWithReload(() => import('./PasswordRiskModal.jsx'));
@@ -26,6 +27,8 @@ const CHECK_DISMISSED_KEY = 'portos-password-check-dismissed-v1';
 
 // null while the first check is in flight, then whether the warning is shown.
 export const PasswordRiskBlocksWelcome = createContext(false);
+// Host password protection posture: 'checking' | 'protected' | 'risk_accepted' | 'unprotected' | 'unknown'.
+export const HostSecurityStatus = createContext('unknown');
 
 export default function PasswordRiskWarning({ children }) {
   const { pathname } = useLocation();
@@ -109,6 +112,9 @@ export default function PasswordRiskWarning({ children }) {
         generation.current += 1;
         applyStatus({ enabled });
       } else if (enabled === false) {
+        // Invalidate a previously confirmed protected posture before rechecking so an
+        // unreachable refresh cannot leave HostSecurityStatus stuck on 'protected'.
+        setStatus((prev) => (prev?.enabled === true ? null : prev));
         load();
       }
     };
@@ -152,39 +158,71 @@ export default function PasswordRiskWarning({ children }) {
   // Leave the password form usable without silently acknowledging the risk.
   // Leaving this route rechecks server state; a failed/cancelled setup warns again.
   const required = !onSecurityPage && status?.enabled === false && acknowledgedRevision !== status.revision;
+  const hostSecurityStatus = initialCheckPending
+    ? 'checking'
+    : status?.enabled === true
+      ? 'protected'
+      : status?.enabled === false
+        ? (acknowledgedRevision === status.revision ? 'risk_accepted' : 'unprotected')
+        : 'unknown';
   // A failed check is a diagnostic; only confirmed, unacknowledged risk blocks the app.
   const showCheckError = !onSecurityPage && !required && error && !checkDismissed;
   const bannerButton = 'min-h-[44px] rounded px-3 py-2 text-xs pointer-fine:lg:min-h-0 lg:py-1';
+  const checkErrorActions = (
+    <div className="flex flex-col gap-1 sm:flex-row sm:gap-2">
+      <button type="button" onClick={load}
+        className={`${bannerButton} bg-port-warning font-medium text-black hover:bg-port-warning/80`}>Retry</button>
+      <Link to="/settings/security"
+        className={`${bannerButton} bg-gray-600 text-center text-white hover:bg-gray-500`}>Open Security settings</Link>
+      <button type="button" onClick={dismissCheck}
+        className={`${bannerButton} bg-gray-600 text-white hover:bg-gray-500`}>Dismiss</button>
+    </div>
+  );
+  const coordinated = useRegisterGlobalAdvisory(
+    'password-risk-check-error',
+    showCheckError
+      ? {
+          severity: 'warning',
+          order: 30,
+          tone: 'warning',
+          icon: CircleAlert,
+          role: 'alert',
+          content: error,
+          actions: (
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <button type="button" onClick={load}
+                className={`${bannerButton} bg-port-warning font-medium text-black hover:bg-port-warning/80`}>Retry</button>
+              <Link to="/settings/security"
+                className={`${bannerButton} inline-flex items-center bg-gray-600 text-center text-white hover:bg-gray-500`}>Open Security settings</Link>
+              <button type="button" onClick={dismissCheck}
+                className={`${bannerButton} bg-gray-600 text-white hover:bg-gray-500`}>Dismiss</button>
+            </div>
+          ),
+        }
+      : null,
+  );
   return (
     <PasswordRiskBlocksWelcome.Provider value={initialCheckPending ? null : required}>
-      {showCheckError && (
-        <div className="shrink-0 px-3 pt-2 print:hidden">
-          <Banner tone="warning" icon={CircleAlert} align="center" role="alert"
-            actions={(
-              <div className="flex flex-col gap-1 sm:flex-row sm:gap-2">
-                <button type="button" onClick={load}
-                  className={`${bannerButton} bg-port-warning font-medium text-black hover:bg-port-warning/80`}>Retry</button>
-                <Link to="/settings/security"
-                  className={`${bannerButton} bg-gray-600 text-center text-white hover:bg-gray-500`}>Open Security settings</Link>
-                <button type="button" onClick={dismissCheck}
-                  className={`${bannerButton} bg-gray-600 text-white hover:bg-gray-500`}>Dismiss</button>
-              </div>
-            )}>
-            {error}
-          </Banner>
-        </div>
-      )}
-      {required && (
-        <Suspense fallback={null}>
-          <LazyPasswordRiskModal
-            error={error}
-            accepted={accepted}
-            onAcceptedChange={setAccepted}
-            onAcknowledge={acknowledge}
-          />
-        </Suspense>
-      )}
-      {children}
+      <HostSecurityStatus.Provider value={hostSecurityStatus}>
+        {!coordinated && showCheckError && (
+          <div className="shrink-0 px-3 pt-2 print:hidden">
+            <Banner tone="warning" icon={CircleAlert} align="center" role="alert" actions={checkErrorActions}>
+              {error}
+            </Banner>
+          </div>
+        )}
+        {required && (
+          <Suspense fallback={null}>
+            <LazyPasswordRiskModal
+              error={error}
+              accepted={accepted}
+              onAcceptedChange={setAccepted}
+              onAcknowledge={acknowledge}
+            />
+          </Suspense>
+        )}
+        {children}
+      </HostSecurityStatus.Provider>
     </PasswordRiskBlocksWelcome.Provider>
   );
 }

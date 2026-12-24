@@ -22,8 +22,9 @@ here so it runs exactly once, in order, and is recorded.
 ## File format
 
 Files are applied in **lexical filename order**, so prefix with a zero-padded
-sequence: `001-`, `002-`, … Each filename is the migration **id** recorded in
-the `schema_migrations` table — never rename or reuse an id once shipped.
+sequence: `001-`, `002-`, … Take a number above every migration yours depends
+on. Each filename is the migration **id** recorded in the `schema_migrations`
+table, so two files may share a number, and a shipped file is never renamed.
 
 Two formats are supported:
 
@@ -71,12 +72,10 @@ export async function up(client) {
 - Prefer `.sql` for plain DDL; reach for `.js` only when you need to read rows,
   branch, or transform data.
 
-The CoS feedback reference migration is input-gated: it derives rows from the
-install's existing `state.json` and therefore has no `data.reference` seed. A
-seed would be copied before the migration and could overwrite the meaning of a
-user's existing state.
-
-The CoS agent migrations follow the same input-gated shape: 020 imports the
+The CoS agent migrations are input-gated: they derive rows from the install's
+existing `state.json` and therefore have no `data.reference` seed. A seed would
+be copied before the migration and could overwrite the meaning of a user's
+existing state. 020 imports the
 `agents` map from `data/cos/state.json` into `cos_agents` and verifies every
 record byte for byte before committing; 021, which runs only after 020 has
 committed, re-verifies, keeps the original file as `state.json.imported`, and

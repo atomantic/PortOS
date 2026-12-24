@@ -108,6 +108,21 @@ describe('buildMusicTasteRecipe', () => {
     expect(combo(next)).toBe(combo(first));
   });
 
+  it.each([
+    [undefined, 70],
+    [2, 40],
+    [0, 20],
+  ])('counts the last tunes that the commission asks for (window %s: %i%% exploration)', (feedbackWindow, explorationPercent) => {
+    const feedback = ['a', 'b', 'c', 'd', 'e', 'f', 'f'].map((run) => ({ runId: `run-${run}`, rating: 'down', tags: [] }));
+    expect(buildMusicTasteRecipe(sourceArgs({ feedback, feedbackWindow })).recipe.explorationPercent).toBe(explorationPercent);
+  });
+
+  it('does not keep the rated anchors when the commission steers by no reactions', () => {
+    const recentRuns = [{ id: 'run-previous', tasteRecipe: buildMusicTasteRecipe(sourceArgs({ config: config({ anchorCount: 2 }) })).recipe }];
+    const next = (feedback) => buildMusicTasteRecipe(sourceArgs({ config: config({ anchorCount: 2 }), recentRuns, feedback, feedbackWindow: 0 }));
+    expect(next([{ runId: 'run-previous', rating: 'up', tags: ['keep-anchors'] }])).toEqual(next([]));
+  });
+
   it('returns an explicit unavailable result without observed anchors', () => {
     expect(buildMusicTasteRecipe(sourceArgs({ observed: null })))
       .toEqual({ status: 'unavailable', reason: 'taste-source-unavailable' });

@@ -111,6 +111,12 @@ describe.skipIf(!canRun)('film look finishing with hardware WebCodecs', () => {
       const result = await encodeFilmLookWeb(page, { width: W, height: H, fps: 24, durationSec: 1 }, output);
       expect(result.timing).toMatchObject({ frames: 24, gpuFrames: 24, svgFrames: 0 });
       expect(await probeVideoGeometry(output)).toMatchObject({ width: W, height: H, fps: 24, numFrames: 24 });
+      // A lost context must end this pass: the caller then starts over with PNG frames instead of keeping black ones.
+      const loseAtFrame10 = async (target, n) => {
+        if (n === 10) await target.evaluate("document.getElementById('film').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()");
+      };
+      await expect(encodeFilmLookWeb(page, { width: W, height: H, fps: 24, durationSec: 1 }, output, { captureReference: loseAtFrame10 }))
+        .rejects.toThrow('lost its graphics context');
     } finally { await page.close(); }
   }, 120000);
 });

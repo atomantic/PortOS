@@ -80,7 +80,7 @@ export default function PlotBeatsDrawer({ open, board, onClose, onBoard }) {
         </div>
         <MusicVideoLlmPicker idPrefix="storyboard-plot" label="Model" value={pick} onChange={setPick}
           emptyProviderOption="Default (active provider)" fallbackName="The active provider" hint={null} />
-        <button type="button" onClick={extract} disabled={running || !plot.trim() || over} className={`${actionButton} bg-port-accent/20 border-port-accent/50`}>
+        <button type="button" onClick={extract} disabled={running || !plot.trim() || over} className={`port-btn port-btn-tint ${actionButton}`}>
           {running ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
           {running ? 'Reading the plot…' : 'Draw beats'}
         </button>
@@ -112,7 +112,7 @@ export default function PlotBeatsDrawer({ open, board, onClose, onBoard }) {
                 );
               })}
             </ol>
-            <button type="button" onClick={add} disabled={adding || !kept.size} className={`${actionButton} bg-port-accent/20 border-port-accent/50`}>
+            <button type="button" onClick={add} disabled={adding || !kept.size} className={`port-btn port-btn-tint ${actionButton}`}>
               <Plus size={16} aria-hidden="true" /> Add {plural(kept.size, 'beat')}
             </button>
           </div>

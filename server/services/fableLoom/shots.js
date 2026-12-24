@@ -4,11 +4,12 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { shotGroupsSchema } from '../../lib/fableLoom/fableLoomValidation.js';
 import { analyzeEpisodeShots, estimatedShotSeconds } from '../../lib/fableLoom/fableLoomShots.js';
 import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
+import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
 import { analyzeStoryOutline, fableLoomEpisodeChallenges } from '../../lib/fableLoom/fableLoomOutline.js';
-import { findLinkedUniverse } from './linkedRecords.js';
-import { startAIOp } from '../aiStatusEvents.js';
+import { findLoomUniverse } from './linkedRecords.js';
 import { runStagedLLM, resolveStageRoute } from '../stageRunner.js';
 import { getLoom, findEpisode, mutateLoom } from './records.js';
+import { createLoomAiStatus } from './weaveShared.js';
 
 const fingerprint = (loom, episode) => createHash('sha256').update(JSON.stringify({ episode, seriesPlan: loom.seriesPlan, protagonist: loom.protagonistCharacterId })).digest('hex');
 const requireSource = async (id, episodeId) => {
@@ -43,6 +44,8 @@ function compile(loom, episode, groups) {
       visualCanon: scene.visualCanon ? { ...scene.visualCanon, characterAppearances: shot.visibleCharacterIds ? appearances.filter((appearance) => shot.visibleCharacterIds.includes(appearance.characterId)) : appearances, storyboardImageApproved: false, continuitySourceNodeId: null } : null,
       playbackMode: last ? scene.playbackMode : 'cut', isEnding: last && scene.isEnding,
       endingLabel: last ? scene.endingLabel : '',
+      // The viewer talks over a decision's hold loop, and only the last shot has one.
+      interactionWindow: last && sceneTakesChoice(scene) ? scene.interactionWindow : null,
       // Preparatory dialogue for a decision belongs to setup, not the loop.
       challengePhase: decision && !last ? 'setup' : scene.challengePhase,
       transitions: last ? scene.transitions.map((t) => ({ ...t, id: `tr-${randomUUID()}`, targetNodeId: ids.get(t.targetNodeId)?.[0] || t.targetNodeId }))
@@ -83,7 +86,7 @@ export async function applyEpisodeShots(id, episodeId, { sourceFingerprint, grou
 
 /** Checkpoints are supplied only by the local run service, never by HTTP callers. */
 export async function runEpisodeShotAutopilot(id, episodeId, options = {}) {
-  const status = options.operationId ? startAIOp({ op: 'fableloom-shots', label: 'Planning timed shots', operationId: options.operationId, localOnly: true, silent: true }) : null;
+  const status = createLoomAiStatus(options, { action: 'shots', label: 'Planning timed shots' });
   return planEpisodeShotAttempt(id, episodeId, options, status).then(result => {
     status?.complete(options.apply ? 'Timed shots applied' : 'Shot plan ready to preview', { shellReady: false });
     return result;
@@ -105,7 +108,7 @@ async function planEpisodeShotAttempt(id, episodeId, {
   checkpoint.sourceFingerprint = sourceFingerprint;
   checkpoint.scenes ||= {};
   checkpoint.consistency ||= [];
-  const universe = loom.universeId ? await findLinkedUniverse(loom.universeId) : null;
+  const universe = await findLoomUniverse(loom);
   const cast = (universe?.characters || []).map(({ id, name, physicalDescription }) => ({ id, name, physicalDescription }));
   // The rest of the episode supplies graph context, never another scene's teleplay.
   const context = { cast, synopsis: episode.synopsis, startNodeId: episode.startNodeId,

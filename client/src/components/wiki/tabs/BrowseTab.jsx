@@ -270,7 +270,7 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
               type="button"
               onClick={() => toggleTag(activeTag)}
               aria-label={`Clear tag filter #${activeTag}`}
-              className="inline-flex min-h-[44px] min-w-0 max-w-full items-center gap-1.5 rounded border border-port-accent/40 bg-port-accent/15 px-2.5 text-sm text-port-accent hover:text-white"
+              className="port-btn port-btn-tint min-h-[44px] min-w-0 max-w-full gap-1.5 rounded px-2.5 text-sm hover:text-white"
             >
               <span className="truncate">#{activeTag}</span> <X size={14} className="shrink-0" />
             </button>

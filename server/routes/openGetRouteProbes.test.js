@@ -11,7 +11,7 @@
  * fixed route by route (#21919, #23136, #24006, #24184, #24476, #24478) and kept returning.
  *
  * It lives outside test/guards/ because mounting every router exceeds the always-run guard
- * budget; scripts/lib/ciPlanRules.js selects it for every server source change.
+ * budget. A pull request runs it only when it edits this file; `main` runs it after every merge.
  *
  * Runtime (#25636): the 6 s target for the main case is not met (12.4 s of a 33.6 s file in the
  * hosted run after #25541), and what is left is the coverage itself. Local proportions, under load:
@@ -359,8 +359,23 @@ const readOneByOne = async (read, paths) => {
   return offenders;
 };
 
+/**
+ * Runs `probe` with `Date.now` held still, so a short cache the first read fills cannot expire before
+ * the repeat on a slow host (#25296). Timers keep real time: the timeout and the quiet wait use only those.
+ */
+const withClockHeld = async (probe) => {
+  const realNow = Date.now;
+  const now = realNow();
+  Date.now = () => now;
+  try {
+    return await probe();
+  } finally {
+    Date.now = realNow;
+  }
+};
+
 /** `get` must not settle per read. */
-const probeRepeatedReads = async (get, paths) => {
+const probeRepeatedReads = (get, paths) => withClockHeld(async () => {
   const timedOut = new Set();
   const unexercised = [];
   // Every pass reads through here: a repeat that never answers shows nothing about its cost.
@@ -396,7 +411,7 @@ const probeRepeatedReads = async (get, paths) => {
     offenders.push(...(named.length ? named : [`no single route repeats it: ${unattributed.join('; ')}`]));
   }
   return { timedOut: [...timedOut].sort(), unexercised, offenders };
-};
+});
 
 describe('open GET routes', () => {
   it('spawn nothing and send no credential on a repeated remote read', async () => {
@@ -453,6 +468,29 @@ describe('open GET routes', () => {
       .toEqual(['GET /api/fixture/every: spawned fixture-every']);
     expect((await probeRepeatedReads(get, ['/api/fixture/once'])).offenders)
       .toEqual(['no single route repeats it: spawned fixture-once']);
+  });
+
+  it('lets no cache expire between the passes on a slow host, and still names work done on every read', async () => {
+    const { execFile } = await import('node:child_process');
+    const { Router } = await import('../lib/http/index.js');
+    const router = Router();
+    let filledAt = -Infinity;
+    router.get('/cached', (_req, res) => {
+      if (Date.now() - filledAt >= 10_000) {
+        execFile('fixture-cached', []);
+        filledAt = Date.now();
+      }
+      res.json({});
+    });
+    router.get('/every', (_req, res) => { execFile('fixture-every', []); res.json({}); });
+    const get = await serve(harness.REMOTE_ADDRESS, { routers: [['/api/fixture', router]], settled: false });
+    // Every look at this host's clock finds 11 s gone.
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => { now += 11_000; return now; });
+
+    const { offenders } = await probeRepeatedReads(get, ['/api/fixture/cached', '/api/fixture/every']);
+    clock.mockRestore();
+    expect(offenders).toEqual(['GET /api/fixture/every: spawned fixture-every']);
   });
 
   const peerCredential = async () => {

@@ -138,23 +138,6 @@ export default function NodeInteractionFields({
                 </select>
               </FormField>
             </div>
-
-            <FormField label={`Ambience ducking: ${form.interactionWindow.ambientDuckDb ?? -8} dB`} labelClassName={labelClass}>
-              <input
-                type="range"
-                min="-60"
-                max="0"
-                step="1"
-                className="w-full cursor-pointer accent-port-accent"
-                value={form.interactionWindow.ambientDuckDb ?? -8}
-                onChange={(e) => {
-                  const next = { ...form.interactionWindow, ambientDuckDb: parseInt(e.target.value, 10) };
-                  setForm((p) => ({ ...p, interactionWindow: next }));
-                }}
-                onMouseUp={() => patchNode({ interactionWindow: form.interactionWindow })}
-                onTouchEnd={() => patchNode({ interactionWindow: form.interactionWindow })}
-              />
-            </FormField>
           </div>
         )}
 

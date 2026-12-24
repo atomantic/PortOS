@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Trash2, Loader2 } from '../icons';
+import { Trash2 } from '../icons';
 import { getTimelineSources, eraseTimelineSource } from '../../services/apiTimeline.js';
 import toast from '../ui/Toast';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
+import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import useMounted from '../../hooks/useMounted';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { formatCount, formatDateNumeric } from '../../lib/formatters';
@@ -27,6 +28,7 @@ export default function ManageImportedDataPanel({ reloadKey, onChanged }) {
   const [removing, setRemoving] = useState(null);
   const pending = useRef(false);
   const generation = useRef(0);
+  const triggerRefs = useRef(new Map());
   const mounted = useMounted();
   // Syncs and imports from elsewhere change the per-source counts.
   const [liveKey, setLiveKey] = useState(0);
@@ -47,7 +49,14 @@ export default function ManageImportedDataPanel({ reloadKey, onChanged }) {
     return () => { active = false; };
   }, [reloadKey, liveKey]);
 
-  const cancel = () => { setTarget(null); setTyped(''); };
+  const cancel = (restoreFocus = false) => {
+    const prevTarget = target;
+    setTarget(null);
+    setTyped('');
+    if (restoreFocus && prevTarget) {
+      queueMicrotask(() => triggerRefs.current.get(prevTarget)?.focus());
+    }
+  };
 
   const erase = async () => {
     const source = target;
@@ -125,6 +134,10 @@ export default function ManageImportedDataPanel({ reloadKey, onChanged }) {
                 {s.earliestAt && ` · ${formatDateNumeric(s.earliestAt)} – ${formatDateNumeric(s.latestAt)}`}
               </span>
               <button
+                ref={(el) => {
+                  if (el) triggerRefs.current.set(s.source, el);
+                  else triggerRefs.current.delete(s.source);
+                }}
                 type="button"
                 disabled={busy || !!removing}
                 onClick={() => { setTarget(s.source); setTyped(''); setError(null); }}
@@ -134,7 +147,15 @@ export default function ManageImportedDataPanel({ reloadKey, onChanged }) {
               </button>
             </div>
             {target === s.source && (
-              <div className="mt-2 flex flex-wrap items-center gap-2">
+              <div
+                className="mt-2 flex flex-wrap items-center gap-2"
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape' || event.defaultPrevented || busy) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  cancel(true);
+                }}
+              >
                 <label htmlFor={`erase-${s.source}`} className="text-gray-400">
                   Type <span className="font-mono text-gray-200">{s.source}</span> to delete all {formatCount(s.eventCount)} events
                 </label>
@@ -145,17 +166,17 @@ export default function ManageImportedDataPanel({ reloadKey, onChanged }) {
                   onChange={(e) => setTyped(e.target.value)}
                   className="rounded border border-port-border bg-port-bg px-2 py-1 text-gray-200"
                 />
-                <button
-                  type="button"
-                  disabled={typed !== s.source || busy}
-                  onClick={erase}
-                  className="inline-flex items-center gap-1 rounded bg-port-error px-2 py-1 text-white disabled:opacity-40"
-                >
-                  {busy && <Loader2 size={12} className="animate-spin" />} Confirm delete
-                </button>
-                <button type="button" disabled={busy} onClick={cancel} className="px-2 py-1 text-gray-400 hover:text-gray-200">Cancel</button>
+                <ConfirmButtonPair
+                  confirmText="Confirm delete"
+                  busy={busy}
+                  confirmDisabled={typed !== s.source}
+                  ariaLabel={`Confirm delete ${s.source} imported data`}
+                  onConfirm={erase}
+                  onCancel={() => cancel(true)}
+                />
                 <p className="w-full text-gray-400">
-                  Sync will not bring these events back. {NEW_ACTIVITY[s.source] ?? `If ${s.source} is still connected, new activity will be added.`}
+                  Sync will not bring these events back. {NEW_ACTIVITY[s.source] ?? `If ${s.source} is still connected, new activity will be added.`}{' '}
+                  Ask conversations saved on your other computers can still quote these events until they expire or you delete them.
                 </p>
               </div>
             )}

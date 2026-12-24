@@ -6,7 +6,7 @@
  * `INSTANCE_FEATURES_CHANGED` window event (the channel the reminder toast and the dashboard widgets
  * already use). Fails open on a fetch error so navigation is never blanked. Use when: Gating a sidebar
  * row, page, palette entry, or widget on an optional instance feature (`post`, `datadog`, `jira`,
- * `gsd`). Pair with `lib/navFeatures.js` for manifest entries.
+ * `eidoverse`). Pair with `lib/navFeatures.js` for manifest entries.
  */
 
 import { useCallback, useSyncExternalStore } from 'react';
@@ -16,7 +16,7 @@ import * as systemApi from '../services/apiAppShell.js';
 
 // One snapshot and event bridge for every mounted consumer. `null` means not
 // loaded (or failed), while [] is a successfully loaded empty feature list.
-const INITIAL_STATE = { features: null, groups: null, error: null };
+const INITIAL_STATE = { features: null, groups: null, domains: null, error: null };
 let snapshot = INITIAL_STATE;
 let inFlight = null;
 let generation = 0;
@@ -44,11 +44,14 @@ const loadInstanceFeatures = (initial = false) => {
         // exactly as before, since a grouped feature's `enabled` already carries
         // its group's effect.
         groups: Array.isArray(data?.groups) ? data.groups : [],
+        // Navigation domain visibility — kept separate from functional features
+        // so hiding a sidebar domain never turns off reminders, sync, or metrics.
+        domains: Array.isArray(data?.domains) ? data.domains : null,
         error: null,
       }))
       .catch((error) => {
         console.warn(`⚠️ instance features fetch failed: ${error?.message || error}`);
-        return { features: null, groups: null, error };
+        return { features: null, groups: null, domains: null, error };
       })
       .then((result) => {
         if (inFlight === request) inFlight = null;
@@ -69,6 +72,7 @@ const onFeaturesChanged = (event) => {
     commitSnapshot({
       features,
       groups: Array.isArray(event?.detail?.groups) ? event.detail.groups : snapshot.groups,
+      domains: Array.isArray(event?.detail?.domains) ? event.detail.domains : snapshot.domains,
       error: null,
     });
   } else {
@@ -96,7 +100,9 @@ const reload = () => {
   inFlight = null;
   return loadInstanceFeatures().then(() => {
     // Preserve the public success announcement for non-hook event listeners.
-    if (requested === generation && snapshot.features) publishInstanceFeatures(snapshot.features, { groups: snapshot.groups });
+    if (requested === generation && snapshot.features) {
+      publishInstanceFeatures(snapshot.features, { groups: snapshot.groups, domains: snapshot.domains });
+    }
   });
 };
 
@@ -120,7 +126,7 @@ const reload = () => {
  * already carries a grouped feature's effective (group-aware) state.
  */
 export function useInstanceFeatures() {
-  const { features, groups, error } = useSyncExternalStore(subscribe, getSnapshot);
+  const { features, groups, domains, error } = useSyncExternalStore(subscribe, getSnapshot);
 
   const isFeatureEnabled = useCallback((featureId) => {
     if (!featureId) return true;
@@ -130,22 +136,31 @@ export function useInstanceFeatures() {
     return feature ? feature.enabled !== false : true;
   }, [features, error]);
 
-  return { features, groups, error, isFeatureEnabled, reload };
+  const isDomainEnabled = useCallback((domainId) => {
+    if (!domainId) return true;
+    if (error) return true;
+    if (features === null) return false;
+    if (!Array.isArray(domains)) return true;
+    const domain = domains.find((item) => item?.id === domainId);
+    return domain ? domain.enabled !== false : true;
+  }, [features, domains, error]);
+
+  return { features, groups, domains, error, isFeatureEnabled, isDomainEnabled, reload };
 }
 
 /**
  * Announce a feature change on the shared channel. Pass the server's fresh
  * `features` list so every listener applies it without a second round-trip.
- * `groups` is optional — most publishers (a plain feature toggle) don't carry
- * it, and listeners fall back to whatever groups they already have cached.
+ * `groups` and `domains` are optional — listeners fall back to cached values.
  */
-export const publishInstanceFeatures = (features, { featureId, enabled, groups } = {}) => {
+export const publishInstanceFeatures = (features, { featureId, enabled, groups, domains } = {}) => {
   window.dispatchEvent(new CustomEvent(INSTANCE_FEATURES_CHANGED, {
     detail: {
       featureId,
       enabled,
       features: Array.isArray(features) ? features : undefined,
       groups: Array.isArray(groups) ? groups : undefined,
+      domains: Array.isArray(domains) ? domains : undefined,
     },
   }));
 };

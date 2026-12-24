@@ -973,8 +973,7 @@ describe('fileForgeIssue', () => {
     expect(execGlab).toHaveBeenNthCalledWith(2, ['issue', 'create', '--title', 'T', '--description', 'B', '--label', 'plan'], '/repo', undefined, { env: undefined, rejectOnError: true });
   });
 
-  // #7687 — a filer that never called its own scrub (the Layered Intelligence
-  // loop's `fileProposalToForge`) is protected the same as one that did, since
+  // #7687 — a filer that never called its own scrub is protected the same as one that did, since
   // the strip is enforced here rather than trusted to each caller's memory.
   it('strips the home-directory prefix and credential-shaped tokens from the title and body', async () => {
     const home = homedir();

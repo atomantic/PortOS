@@ -2,13 +2,15 @@ import { StrictMode, useLayoutEffect } from 'react';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { awaitPageLoaded } from '../test/pageLoadBarrier';
 import { MockEventSource, lastEventSource } from '../test/mockEventSource';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
+import socket from '../services/socket';
 
-const undoToastState = vi.hoisted(() => ({ onUndo: null }));
+const undoToastState = vi.hoisted(() => ({ message: null, onUndo: null }));
 vi.mock('../components/ui/BoardUndoToast.jsx', () => ({
-  showBoardUndoToast: (_message, onUndo) => { undoToastState.onUndo = onUndo; },
+  showBoardUndoToast: (message, onUndo) => { undoToastState.message = message; undoToastState.onUndo = onUndo; },
 }));
 
 // The editor's pure rules live in lib/videoTimelineModel.js and its blocks in
@@ -16,13 +18,16 @@ vi.mock('../components/ui/BoardUndoToast.jsx', () => ({
 // here is the page's own wiring: which lanes render, what counts as a missing
 // source, and the lane caps.
 
+// Each clip on the timeline calls it once when it renders.
+const clipRender = vi.hoisted(() => vi.fn());
 vi.mock('../lib/dnd/index.js', async () => {
   const actual = await vi.importActual('../lib/dnd/index.js');
   return {
     ...actual,
-    useSortable: () => ({
-      attributes: {}, listeners: {}, setNodeRef: () => {}, transform: null, transition: null, isDragging: false,
-    }),
+    useSortable: ({ id }) => {
+      clipRender(id);
+      return { attributes: {}, listeners: {}, setNodeRef: () => {}, transform: null, transition: null, isDragging: false };
+    },
   };
 });
 
@@ -172,6 +177,302 @@ describe('timeline block removal undo', () => {
     await act(async () => undoToastState.onUndo());
     expect(await screen.findByRole('button', { name: 'Remove plate.png from timeline' })).toBeInTheDocument();
     expect(screen.getByText('Clip 2 of 2')).toBeInTheDocument();
+  });
+});
+
+describe('undo of timeline edits (#26090)', () => {
+  const undoButton = () => screen.getByRole('button', { name: /^Undo/ });
+  const pressUndo = () => fireEvent.click(undoButton());
+  const setField = (name, value) => {
+    const field = screen.getByLabelText(name);
+    fireEvent.change(field, { target: { value: String(value) } });
+    fireEvent.blur(field);
+  };
+  const select = (name) => fireEvent.click(screen.getByRole('button', { name }));
+  const CLIP = /^A dramatic sunrise/;
+  const saved = () => api.updateTimelineProject.mock.lastCall[1];
+  const lanesOf = ({ segments, overlays, audio }) => ({ segments, overlays, audio });
+  const announce = (payload) => act(async () => {
+    for (const handler of socket.listeners('video-timeline:changed')) handler(payload);
+  });
+
+  it('takes back every kind of edit in reverse order, names each one, and saves the first state', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment], overlays: [overlayEntry], audio: { clipVolume: 1, tracks: [bedEntry] } });
+    await renderEditor();
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
+
+    select(CLIP);
+    setField('Out (s)', 3);
+    setField('Fade in (s)', 0.5);
+    setField('Volume (×)', 2);
+    select('Move later');
+    setField('Clip audio (×)', 0.5);
+    select('logo.png');
+    setField('X (0–1)', 0.4);
+    setField('Duration (s)', 1);
+    select('Bed');
+    setField('Start (s)', 1);
+    select('Remove Bed from timeline');
+    select('Add to timeline');
+
+    for (const label of [
+      'adding A dramatic sunrise', 'removal of Bed', 'start change of Bed', 'length change of logo.png', 'position change of logo.png',
+      'clip audio change', 'move of A dramatic sunrise', 'volume change of A dramatic sunrise', 'fade change of A dramatic sunrise', 'trim of A dramatic sunrise',
+    ]) {
+      expect(undoButton()).toHaveAccessibleName(`Undo ${label}`);
+      pressUndo();
+    }
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+    expect(lanesOf(saved())).toEqual(lanesOf(api.project));
+  });
+
+  it('makes no step and no save of an edit that ends where it began', async () => {
+    const { volume: _default, ...plainClip } = clipSegment;
+    api.project = project({ segments: [plainClip] });
+    const view = renderEditorRoute();
+    fireEvent.click(await screen.findByRole('button', { name: CLIP }));
+    setField('Volume (×)', '1.0');
+    setField('Out (s)', 99); // the clip is 4 s long
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
+    view.unmount();
+    expect(api.updateTimelineProject).not.toHaveBeenCalled();
+  });
+
+  it('takes the moves of a held Enter back in one step, and separate presses one by one', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment, { ...stillSegment, assetFile: 'logo.png' }] });
+    await renderEditor();
+    select(CLIP);
+    const position = () => screen.getByText(/^Clip \d of \d$/).textContent;
+    const later = screen.getByRole('button', { name: 'Move later' });
+    for (const repeat of [false, true]) {
+      fireEvent.keyDown(later, { key: 'Enter', repeat });
+      fireEvent.click(later);
+    }
+    fireEvent.keyUp(later, { key: 'Enter' });
+    expect(position()).toBe('Clip 3 of 3');
+    pressUndo();
+    expect(position()).toBe('Clip 1 of 3');
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
+
+    fireEvent.click(later);
+    fireEvent.click(later);
+    undoButton().focus();
+    pressUndo();
+    expect(position()).toBe('Clip 2 of 3');
+    pressUndo();
+    expect(position()).toBe('Clip 1 of 3');
+    // Nothing is left to undo, and the keyboard is still on the button.
+    expect(undoButton()).toHaveFocus();
+  });
+
+  it('leaves Cmd/Ctrl+Z to a text field and undoes the cut outside one', async () => {
+    api.project = project({ segments: [clipSegment] });
+    await renderEditor();
+    select(CLIP);
+    setField('Out (s)', 3);
+    const out = screen.getByLabelText('Out (s)');
+    expect(fireEvent.keyDown(out, { key: 'z', metaKey: true })).toBe(true);
+    expect(out).toHaveValue(3);
+    // The playhead slider has the focus after a scrub.
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Playhead position' }), { key: 'z', ctrlKey: true });
+    expect(out).toHaveValue(4);
+  });
+
+  it('keeps the selected clip selected, and clears the selection when the undo takes its clip away', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment] });
+    await renderEditor();
+    select('Add to timeline');
+    expect(screen.getByText('Clip 3 of 3')).toBeInTheDocument();
+    pressUndo();
+    expect(screen.getByText(/^Select a clip, overlay or audio track/)).toBeInTheDocument();
+
+    select(CLIP);
+    setField('Out (s)', 3);
+    select(/^plate\.png/);
+    pressUndo();
+    expect(screen.getByText('Clip 2 of 2')).toBeInTheDocument();
+  });
+
+  it('empties the list for a save from outside the page and keeps it for the page’s own', async () => {
+    api.project = project({ segments: [clipSegment] });
+    const save = deferred();
+    api.updateTimelineProject.mockReturnValueOnce(save.promise);
+    await renderEditor();
+    select(CLIP);
+    setField('Out (s)', 3);
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce());
+    // The announcement of the page's own save overtakes the answer to it.
+    await announce({ id: 'p1', updatedAt: 'u2' });
+    await act(async () => { save.resolve({ updatedAt: 'u2' }); });
+    await announce({ id: 'p1', updatedAt: 'u2' });
+    await announce({ id: 'other', updatedAt: 'u9' });
+    expect(undoButton()).not.toHaveAttribute('aria-disabled');
+
+    await announce({ id: 'p1', updatedAt: 'u3' });
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    expect(screen.getByLabelText('Out (s)')).toHaveValue(3);
+    expect(api.updateTimelineProject).toHaveBeenCalledOnce();
+  });
+
+  it('empties the list when the server refuses a save because the cut changed elsewhere', async () => {
+    api.project = project({ segments: [clipSegment] });
+    api.updateTimelineProject.mockRejectedValueOnce(Object.assign(new Error('conflict'), { code: 'CONFLICT', context: { current: 'u9' } }));
+    await renderEditor();
+    select(CLIP);
+    setField('Out (s)', 3);
+    expect(await screen.findByRole('button', { name: 'Keep my version' })).toBeInTheDocument();
+    expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('saves an undo made while a save runs after it, on the new revision', async () => {
+    api.project = project({ segments: [clipSegment] });
+    const save = deferred();
+    api.updateTimelineProject.mockReturnValueOnce(save.promise).mockResolvedValue({ updatedAt: 'u3' });
+    const view = renderEditorRoute();
+    fireEvent.click(await screen.findByRole('button', { name: CLIP }));
+    setField('Out (s)', 3);
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce());
+    pressUndo();
+    view.unmount();
+    expect(api.updateTimelineProject).toHaveBeenCalledOnce();
+    await act(async () => { save.resolve({ updatedAt: 'u2' }); });
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(2));
+    expect(saved()).toEqual({ ...lanesOf(api.project), expectedUpdatedAt: 'u2' });
+  });
+
+  it('renders one clip when one is selected, also with steps in the list', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment, { ...stillSegment, assetFile: 'logo.png' }] });
+    await renderEditor();
+    setField('Clip audio (×)', 0.5);
+    clipRender.mockClear();
+    select(CLIP);
+    expect(clipRender).toHaveBeenCalledOnce();
+  });
+});
+
+describe('where an added clip goes (#26296)', () => {
+  const position = () => screen.getByText(/^Clip \d of \d$/).textContent;
+  const press = (name) => fireEvent.click(screen.getByRole('button', { name }));
+  const add = (index) => fireEvent.click(screen.getAllByRole('button', { name: 'Add to timeline' })[index]);
+  const savedOrder = async () => {
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+    return api.updateTimelineProject.mock.lastCall[1].segments.map((segment) => segment.clipId ?? segment.assetFile);
+  };
+  const logo = { ...stillSegment, assetFile: 'logo.png' };
+
+  beforeEach(() => {
+    api.catalog = ['b', 'c'].map((id) => ({ ...api.history[0], id, prompt: `Shot ${id}`, filename: `${id}.mp4` }));
+  });
+
+  it('goes after the selected clip and is shown, several keep their order, and undo takes them out one by one', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment, logo] });
+    await renderEditor();
+    press(/^A dramatic sunrise/);
+    add(0);
+    expect(position()).toBe('Clip 2 of 4');
+    // The preview stands at the start of the new clip, behind the first one of 4 s.
+    expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('4');
+    add(1);
+    expect(position()).toBe('Clip 3 of 5');
+    expect(await savedOrder()).toEqual([CLIP_A, 'b', 'c', 'plate.png', 'logo.png']);
+
+    press(/^Undo/);
+    expect(position()).toBe('Clip 2 of 4');
+    press(/^Undo/);
+    expect(position()).toBe('Clip 1 of 3');
+    await waitFor(async () => expect(await savedOrder()).toEqual([CLIP_A, 'plate.png', 'logo.png']));
+  });
+
+  it('goes to the end when no clip is selected, also with an overlay selected', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment], overlays: [overlayEntry] });
+    await renderEditor();
+    press('logo.png');
+    add(0);
+    expect(position()).toBe('Clip 3 of 3');
+    press('Remove Shot b from timeline');
+    add(1);
+    expect(position()).toBe('Clip 3 of 3');
+    expect(await savedOrder()).toEqual([CLIP_A, 'plate.png', 'c']);
+  });
+});
+
+describe('loading a timeline that cannot be read', () => {
+  it('offers Retry after a failed load, which opens the timeline', async () => {
+    api.project = project({ segments: [clipSegment] });
+    api.getTimelineProject.mockRejectedValueOnce(Object.assign(new Error('Example failure'), { status: 500 }));
+    await renderEditor();
+    expect(screen.getByRole('alert')).toHaveTextContent('Example failure');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByDisplayValue('Example Project')).toBeInTheDocument();
+  });
+
+  it('offers no Retry for a timeline that was deleted', async () => {
+    api.getTimelineProject.mockRejectedValue(Object.assign(new Error('Project not found'), { status: 404 }));
+    await renderEditor();
+    expect(screen.getByRole('alert')).toHaveTextContent('This timeline no longer exists.');
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Enter in a field', () => {
+  it('saves a number and the name once each', async () => {
+    api.project = project({ segments: [clipSegment] });
+    api.updateTimelineProject.mockImplementation(async (_id, patch) => ({ updatedAt: 'u2', ...patch }));
+    await renderEditor();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /^A dramatic sunrise/ }));
+    const out = screen.getByLabelText('Out (s)');
+    await user.clear(out);
+    await user.type(out, '3{Enter}');
+    expect(screen.getByRole('button', { name: 'Undo trim of A dramatic sunrise' })).toBeInTheDocument();
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce());
+
+    await user.type(screen.getByRole('textbox', { name: 'Project name' }), ' 2{Enter}');
+    await user.tab();
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(2));
+    expect(api.updateTimelineProject.mock.lastCall[1]).toEqual({ name: 'Example Project 2', expectedUpdatedAt: 'u2' });
+  });
+
+  it('renders only after the new name is saved', async () => {
+    api.project = project({ segments: [clipSegment] });
+    const rename = deferred();
+    api.updateTimelineProject.mockReturnValueOnce(rename.promise);
+    api.renderTimelineProject.mockResolvedValue(undefined);
+    await renderEditor();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox', { name: 'Project name' }), ' 2');
+    await user.click(screen.getByRole('button', { name: 'Render' }));
+    expect(api.updateTimelineProject).toHaveBeenCalledOnce();
+    expect(api.renderTimelineProject).not.toHaveBeenCalled();
+    await act(async () => rename.resolve({ name: 'Example Project 2', updatedAt: 'u2' }));
+    await waitFor(() => expect(api.renderTimelineProject).toHaveBeenCalledOnce());
+  });
+});
+
+describe('the length of an added song', () => {
+  const addSong = async (name) => {
+    fireEvent.click(await screen.findByRole('tab', { name: /Audio/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[name === 'Song' ? 0 : 1]);
+    return screen.getByLabelText('Duration (s)').value;
+  };
+
+  it('is the song, cut to what is left of the timeline, and 10 s when it is unknown', async () => {
+    api.project = project({ segments: [{ ...stillSegment, durationSec: 148 }] });
+    api.music = { tracks: [{ filename: 'song.mp3', label: 'Song', durationSec: 180 }, { filename: 'bed.mp3', label: 'Bed', durationSec: null }] };
+    await renderEditor();
+    expect(await addSong('Song')).toBe('148.00');
+    expect(await addSong('Bed')).toBe('10.00');
+    fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: '120' } });
+    expect(await addSong('Song')).toBe('28.00');
+  });
+
+  it('is the whole song on an empty timeline, up to the longest track a save accepts', async () => {
+    api.music = { tracks: [{ filename: 'song.mp3', label: 'Song', durationSec: 180 }, { filename: 'mix.mp3', label: 'Mix', durationSec: 900 }] };
+    await renderEditor();
+    expect(await addSong('Song')).toBe('180.00');
+    expect(await addSong('Mix')).toBe('600.00');
   });
 });
 
@@ -380,6 +681,8 @@ describe('timeline render jobs', () => {
       expect(router.state.location.pathname).toBe('/media/timeline/p1');
       expect(name).toHaveFocus();
       expect(name).toHaveValue('Half a na');
+      // A press on Render takes the focus from the field, which saves the name first.
+      await act(async () => name.blur());
       expect(screen.getByRole('link', { name: 'Open last render (just now)' }))
         .toHaveAttribute('href', '/media/history?preview=' + encodeURIComponent('video:rendered-clip'));
 
@@ -397,6 +700,31 @@ describe('timeline render jobs', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Render again' }));
       await waitFor(() => expect(api.renderTimelineProject).toHaveBeenLastCalledWith('p1', { again: true }, { silent: true }));
       expect(toastError).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('returns the keyboard to Render when a render is cancelled or ends', async () => {
+    api.project = project({ segments: [clipSegment], activeRenderJobId: 'j1' });
+    MockEventSource.reset();
+    vi.stubGlobal('EventSource', MockEventSource);
+    try {
+      const user = userEvent.setup();
+      await renderEditor();
+      const button = (name) => screen.getByRole('button', { name });
+
+      const cancel = await screen.findByRole('button', { name: 'Cancel render' });
+      act(() => cancel.focus());
+      await user.keyboard('{Enter}');
+      expect(api.cancelTimelineRender).toHaveBeenCalledWith('j1', expect.anything());
+      act(() => lastEventSource().emit({ type: 'canceled' }));
+      expect(button('Render')).toHaveFocus();
+
+      await user.keyboard('{Enter}');
+      act(() => button('Cancel render').focus());
+      act(() => lastEventSource().emit({ type: 'complete', result: { id: 'rendered-clip' } }));
+      expect(button('Render')).toHaveFocus();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -567,6 +895,24 @@ describe('workspace layout', () => {
     inspectorRect.mockReturnValue({ top: 250 });
     fireEvent.click(clip);
     expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it('keeps the page on the library after an add on a phone, confirms it, and still reveals the inspector on a lane tap', async () => {
+    api.project = project({ segments: [clipSegment] });
+    await renderEditor();
+
+    const inspector = screen.getByRole('region', { name: 'Inspector' });
+    vi.spyOn(inspector.parentElement, 'getBoundingClientRect').mockReturnValue({ top: 250 });
+    vi.spyOn(inspector, 'getBoundingClientRect').mockReturnValue({ top: 900 });
+    const reveal = vi.spyOn(inspector, 'scrollIntoView');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+    expect(undoToastState.message).toBe('Clip added');
+    expect(reveal).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^A dramatic sunrise/ })[0]);
+    expect(reveal).toHaveBeenCalledWith(expect.objectContaining({ block: 'nearest' }));
   });
 
   it('starts with the library hidden and keeps the workspace before it when opened', async () => {

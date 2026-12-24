@@ -17,6 +17,7 @@ import {
   matchCharactersInText, matchObjectsInText, matchPlacesInText,
 } from '../../lib/scenePrompt.js';
 import { resolveFableLoomProtagonistPresence } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { resolveContinuitySources } from '../../lib/fableLoom/fableLoomGraph.js';
 import { IMAGE_GEN_PROVIDER_CAPABILITIES, maxInputImages } from '../../lib/image/imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT } from '../../lib/generationModes.js';
 import { imageRuntimeFor } from '../imageGen/isolatedRuntimes.js';
@@ -24,7 +25,7 @@ import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { isFlux2 } from '../../lib/runners.js';
 import { buildFableLoomVisualPrompts } from '../../lib/fableLoom/fableLoomVisualPrompts.js';
 import { resolveCharacterLoras } from '../characterLoraResolver.js';
-import { findLinkedSeries, findLinkedUniverse } from './linkedRecords.js';
+import { findLinkedSeries, findLoomUniverse } from './linkedRecords.js';
 import { getLoom } from './records.js';
 import { assertReactorNegativePromptSupported } from '../videoGen/negativePrompt.js';
 
@@ -51,17 +52,11 @@ export const fableLoomAdapterDigest = async (path, hashFile = sha256File) => {
   return sha256;
 };
 
-const resolveTemporalNode = (episode, node, explicitId) => {
-  if (episode.startNodeId === node.id) return { node: null, reason: 'opening-scene' };
-  const incoming = episode.nodes.filter((candidate) => candidate.id !== node.id
-    && candidate.transitions?.some((transition) => transition.targetNodeId === node.id));
-  if (explicitId) {
-    const explicit = incoming.find((candidate) => candidate.id === explicitId);
-    return explicit ? { node: explicit, reason: 'explicit' } : { node: null, reason: 'invalid-explicit-source' };
-  }
-  if (incoming.length === 1) return { node: incoming[0], reason: 'single-predecessor' };
-  return { node: null, reason: incoming.length > 1 ? 'ambiguous-convergence' : 'no-predecessor' };
-};
+const TEMPORAL_SOURCE_FAILURES = Object.freeze({
+  'invalid-explicit-source': 'explicit temporal source is not an incoming graph predecessor',
+  'circular-source': 'explicit temporal source itself follows from this scene',
+  'ambiguous-convergence': 'convergent scene needs an explicit incoming temporal source',
+});
 
 const bindScene = ({ node, episode, universe, loom }) => {
   const declared = node.visualCanon;
@@ -247,14 +242,17 @@ const resolveCharacterAdapters = async ({ bindings, capability, locked, resolveL
 };
 
 const videoReferenceCandidates = ({ node, sourceImagePath, locked, resolveAsset }) => {
-  const approvedStoryboardPath = resolveAsset(node.image);
-  const requestedCurrentStoryboard = approvedStoryboardPath && sourceImagePath
-    && basename(approvedStoryboardPath) === basename(sourceImagePath);
-  if (requestedCurrentStoryboard && node.visualCanon?.storyboardImageApproved) {
+  const storyboardPath = resolveAsset(node.image);
+  const requestedCurrentStoryboard = storyboardPath && sourceImagePath
+    && basename(storyboardPath) === basename(sourceImagePath);
+  const approved = node.visualCanon?.storyboardImageApproved === true;
+  // Only locked canon needs the approval. Any other scene starts from its image and says it is not approved.
+  if (requestedCurrentStoryboard && (approved || !locked)) {
     return {
-      candidates: [publicAsset(approvedStoryboardPath, 'storyboard-first-frame', node.id, locked)],
+      candidates: [publicAsset(storyboardPath, 'storyboard-first-frame', node.id, locked)],
       omitted: [],
       failures: [],
+      warnings: approved ? [] : ['Storyboard image is not approved'],
     };
   }
   return {
@@ -268,18 +266,16 @@ const imageReferenceCandidates = ({ bindings, temporal, locked, resolveAsset }) 
   const candidates = [];
   const omitted = [];
   const failures = [];
-  if (temporal.node) {
-    const path = temporal.node.image ? resolveAsset(temporal.node.image) : null;
-    if (path) candidates.push(publicAsset(path, 'temporal-predecessor', temporal.node.id, locked));
+  if (temporal.source) {
+    const path = temporal.source.image ? resolveAsset(temporal.source.image) : null;
+    if (path) candidates.push(publicAsset(path, 'temporal-predecessor', temporal.source.id, locked));
     else {
-      omitted.push({ role: 'temporal-predecessor', bindingId: temporal.node.id, reason: 'asset-unavailable' });
+      omitted.push({ role: 'temporal-predecessor', bindingId: temporal.source.id, reason: 'asset-unavailable' });
       if (locked) failures.push('temporal predecessor image is unavailable');
     }
-  } else if (temporal.reason === 'invalid-explicit-source' || temporal.reason === 'ambiguous-convergence') {
+  } else if (TEMPORAL_SOURCE_FAILURES[temporal.reason]) {
     omitted.push({ role: 'temporal-predecessor', bindingId: null, reason: temporal.reason });
-    if (locked) failures.push(temporal.reason === 'invalid-explicit-source'
-      ? 'explicit temporal source is not an incoming graph predecessor'
-      : 'convergent scene needs an explicit incoming temporal source');
+    if (locked) failures.push(TEMPORAL_SOURCE_FAILURES[temporal.reason]);
   }
   const characterAssets = [];
   for (const { character, appearance } of bindings.boundCharacters) {
@@ -368,8 +364,7 @@ export async function compileFableLoomVisualRequest({
   const node = episode?.nodes?.find((item) => item.id === tag.nodeId);
   if (!loom || !episode || !node) throw new ServerError('FableLoom scene not found', { status: 404, code: 'NOT_FOUND' });
   const series = loom.seriesId ? await findLinkedSeries(loom.seriesId, loadSeries) : null;
-  const universeId = loom.universeId || series?.universeId || null;
-  const loadedUniverse = universeId ? await findLinkedUniverse(universeId, loadUniverse) : null;
+  const loadedUniverse = await findLoomUniverse(loom, { loadUniverse, loadSeries: () => series });
   const universe = loadedUniverse ? { ...loadedUniverse, visualProfile: resolveUniverseVisualProfile(loadedUniverse, visualProfileOverride, series) } : null;
   // Legacy/unlinked scenes keep their pre-compiler prompt-only behavior. A
   // scene carrying explicit canon bindings must resolve the canon it names.
@@ -378,16 +373,19 @@ export async function compileFableLoomVisualRequest({
 
   const bindings = bindScene({ node, episode, universe, loom });
   const locked = bindings.declared && node.visualCanon.mode !== 'draft';
-  const warnings = bindings.declared ? [] : ['Bindings inferred from scene text; render is draft-only'];
   const bindingStep = bindingConditioning({ bindings, locked, capability });
   const adapterStep = await resolveCharacterAdapters({ bindings, capability, locked, resolveLoras, hashFile });
   const { adapters, adapterTriggerWords } = adapterStep;
 
-  const temporal = resolveTemporalNode(episode, node, node.visualCanon?.continuitySourceNodeId);
+  const temporal = resolveContinuitySources(episode).get(node.id);
   const referenceStep = kind === 'video'
     ? videoReferenceCandidates({ node, sourceImagePath, locked, resolveAsset })
     : imageReferenceCandidates({ bindings, temporal, locked, resolveAsset });
   const { candidates } = referenceStep;
+  const warnings = [
+    ...(bindings.declared ? [] : ['Bindings inferred from scene text; render is draft-only']),
+    ...(referenceStep.warnings || []),
+  ];
   const omitted = [...bindingStep.omitted, ...adapterStep.omitted, ...referenceStep.omitted];
   const failures = [...bindingStep.failures, ...adapterStep.failures, ...referenceStep.failures];
 
@@ -400,7 +398,7 @@ export async function compileFableLoomVisualRequest({
   const { supportsNegativePrompt, appliesReferenceStrength, ...recordedCapability } = capability;
   const strengths = referenceStrengths(allocation.accepted, appliesReferenceStrength);
   const { prompt: positive, negativePrompt, promptAdditions } = buildFableLoomVisualPrompts({
-    node, universe, series, bindings, references: allocation.accepted, temporalSourceNode: temporal.node,
+    node, universe, series, bindings, references: allocation.accepted, temporalSourceNode: temporal.source,
     adapterTriggerWords, kind, capability, authoredPrompt, authoredNegativePrompt, supportsNegativePrompt, clipSeconds,
   });
   const manifest = {
@@ -422,7 +420,7 @@ export async function compileFableLoomVisualRequest({
     adapters,
     omitted,
     warnings,
-    temporalSourceNodeId: temporal.node?.id || null,
+    temporalSourceNodeId: temporal.source?.id || null,
     compiledPrompt: positive,
     compiledNegativePrompt: negativePrompt,
     referenceImageStrengths: strengths,

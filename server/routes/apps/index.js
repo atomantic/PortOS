@@ -10,7 +10,7 @@
  *   viteTls    — upgrade-tls, vite-host-check, fix-vite-hosts (config repair)
  *   xcode      — xcode-scripts/install
  *   icons      — icon serving + detection
- *   taskTypes  — per-app task-type overrides, work-tracker, layered-intelligence
+ *   taskTypes  — per-app task-type overrides, work-tracker
  *   forgeBatch — cross-app GET /pull-requests and /issues for App Maintenance (mounted first)
  *   issues     — open GitHub/GitLab issues for the Issues tab
  *   pullRequests — open GitHub/GitLab PRs/MRs and review-loop actions

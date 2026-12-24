@@ -51,11 +51,10 @@ export function buildSceneRenderPayload({ prompt, promptAdditions = [], negative
 }
 
 // Resolve the per-scene render config. When the user hasn't pinned a Writers
-// Room mode, prefer Codex if enabled — cloud models render storyboard scenes
-// more reliably than local diffusion when both are available. If the stored
-// mode points at a backend that's no longer available (codex disabled, local
-// pythonPath cleared), fall back to the first available backend so the form
-// always reflects something that will actually run.
+// Room mode, or the pinned provider is switched off, show the backend the server
+// would pick. If that one is not available here (local pythonPath cleared), fall
+// back to the first available backend so the form always reflects something that
+// will actually run.
 export function readWrImageSettings(settings, availableBackends = null) {
   const stored = settings?.writersRoom?.imageGen || {};
   let mode = resolveStoredImageMode(stored.mode, settings);

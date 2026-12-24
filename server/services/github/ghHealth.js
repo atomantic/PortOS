@@ -30,7 +30,7 @@ const githubPinnedEnv = (token, baseEnv = process.env) => {
 // nothing" into "we could not ask the forge" — the exact conflation the root
 // AGENTS.md's sentinel-and-validate rule exists to prevent. In practice it means
 // a `gh` that cannot reach api.github.com is indistinguishable from a quiet
-// repo: prWatcher sees no PRs, branchReconcile sees no branches, and an agent
+// repo: the PR reviewer sees no PRs, branchReconcile sees no branches, and an agent
 // told to open a PR reports success having opened nothing.
 //
 // This probe answers the question those call sites cannot: is `gh` actually
@@ -136,7 +136,7 @@ export function classifyGhError(error) {
 export function ghRemedy(status, { hostname = null } = {}) {
   switch (status) {
     case 'not-installed':
-      return 'Install the GitHub CLI (brew install gh) to let PortOS read pull requests and issues.';
+      return 'Install the GitHub CLI from Settings › Software to let PortOS read pull requests and issues.';
     case 'not-authenticated':
       // gh keeps one credential per host, and SSH access to a repo's git remote
       // grants no API access — so an enterprise host needs its own login.
@@ -157,7 +157,7 @@ export function ghRemedy(status, { hostname = null } = {}) {
 // Keyed by hostname (`''` = gh's default host). An operator commonly has a
 // working github.com credential and a broken enterprise one (or the reverse), so
 // one process-wide verdict would report the wrong forge's health — the same
-// host-keying prWatcher's self-login cache already needs.
+// host-keying the self-login cache (ghSelfLogin.js) already needs.
 const healthProbes = createSingleFlight();
 const ghHealthCache = new Map();
 // Successful `api user` results only, so signing in shows on the next read.
@@ -342,10 +342,13 @@ export async function getPinnedGitHubAuth() {
 }
 
 /** Test seam — drops the memoized probe results. */
-export function __resetGhHealthCache() {
+/** Drop cached verdicts after the active login changes (an account switch). */
+export function forgetGitHubAuthStatus() {
   ghHealthCache.clear();
   ghAuthStatusCache.clear();
 }
+
+export const __resetGhHealthCache = forgetGitHubAuthStatus;
 
 /**
  * Gate for a forge-dependent scheduled job (#3358). Runs the probe and, when the
@@ -356,7 +359,7 @@ export function __resetGhHealthCache() {
  * A probe that itself blows up is reported as `error` rather than silently
  * passing: "we could not even ask whether we can ask" is still not `ok`.
  *
- * @param {string} label - job name for the log line (e.g. 'pr-watcher')
+ * @param {string} label - job name for the log line (e.g. 'merge-queue')
  * @param {{ hostname?: string|null }} [opts] - the forge host this job actually
  *   talks to. Pass it whenever the caller knows the repo's host: a bare probe
  *   hits github.com, so an enterprise job would otherwise be gated on the health

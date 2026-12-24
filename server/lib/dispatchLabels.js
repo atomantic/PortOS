@@ -33,7 +33,7 @@ export const DISPATCH_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'x
 
 /** Explicit prerequisites, never inferred from prose or host detection. Unscoped
  * labels let combined requirements coexist on GitLab as well as GitHub. */
-export const HELP_WANTED_NON_REQUIREMENT_REASONS = Object.freeze(['user-perspectives', 'hardware-alternatives']);
+const HELP_WANTED_NON_REQUIREMENT_REASONS = Object.freeze(['user-perspectives', 'hardware-alternatives']);
 export const HARDWARE_REQUIREMENTS = Object.freeze(['windows', 'macos', 'linux', 'cuda', 'apple-silicon']);
 const HARDWARE_LABEL_COLORS = Object.freeze(Object.fromEntries(HARDWARE_REQUIREMENTS.map((name) => [name, '0366D6'])));
 const HARDWARE_LABEL_DESCRIPTIONS = Object.freeze({
@@ -45,7 +45,7 @@ const HARDWARE_LABEL_DESCRIPTIONS = Object.freeze({
 });
 
 /** Missing metadata remains compatible; malformed metadata must not disappear. */
-export function normalizeIssueHardwareRequirements(value = [], { helpWanted, helpWantedReason } = {}) {
+function normalizeIssueHardwareRequirements(value = [], { helpWanted, helpWantedReason } = {}) {
   if (!Array.isArray(value) || value.some((name) => !HARDWARE_REQUIREMENTS.includes(name))) return null;
   const requirements = [...new Set(value)];
   // Independent OS targets and macOS/CUDA validation must be split before filing.
@@ -128,9 +128,6 @@ export const DISPATCH_LABEL_DESCRIPTIONS = Object.freeze({
 export const GOOD_FIRST_ISSUE_LABEL = 'good first issue';
 export const HELP_WANTED_LABEL = 'help wanted';
 
-/** Jira-safe (no spaces) equivalents. */
-export const JIRA_GOOD_FIRST_ISSUE_LABEL = 'good-first-issue';
-export const JIRA_HELP_WANTED_LABEL = 'help-wanted';
 
 /** GitHub's default colors so a lazily-created label matches the platform convention. */
 export const CONTRIBUTOR_LABEL_COLORS = Object.freeze({
@@ -183,8 +180,8 @@ export function titleMarksEpic(title) {
 
 /**
  * The claim marker: 'this issue is claimed and being worked'. Written by every
- * flow that takes ownership of an issue — a CoS claim, and the issue-watcher's
- * deterministic volunteer assignment — and read as a hard skip by the claim
+ * flow that takes ownership of an issue — a CoS claim and a volunteer
+ * assignment — and read as a hard skip by the claim
  * queue (`perpetualWork.js#NON_ACTIONABLE_ISSUE_LABELS`) and by the zombie scan
  * in `issueReconcile.js`. One spelling here so an assigning flow and a
  * releasing flow can never drift apart.
@@ -193,9 +190,9 @@ export const IN_PROGRESS_LABEL = 'in-progress';
 
 /**
  * External-issue intake marker: 'untrusted external issue awaiting maintainer
- * scope/alignment/usefulness triage'. Stamped by issue-watcher when an external
- * issue clears Abuse Guard and enters triage, and read as a hard skip by the
- * claim queue (`perpetualWork.js#NON_ACTIONABLE_ISSUE_LABELS`).
+ * scope/alignment/usefulness triage'. No automation stamps it; an issue carrying
+ * it is read as a hard skip by the claim queue
+ * (`perpetualWork.js#NON_ACTIONABLE_ISSUE_LABELS`).
  */
 export const TRIAGE_LABEL = 'triage';
 
@@ -228,7 +225,6 @@ export const WORKFLOW_LABEL_DESCRIPTIONS = Object.freeze({
  * axes do — a colon is unsafe on some Jira versions.
  */
 export const PLANNER_LABEL_PREFIX = 'planner:';
-export const JIRA_PLANNER_LABEL_PREFIX = 'planner-';
 export const PLANNER_LABEL_COLOR = 'C2185B';
 
 /** Longest planner slug kept; both forges allow far more, this keeps chips readable. */
@@ -288,12 +284,6 @@ export function forgePlannerLabel(value) {
   return id ? `${PLANNER_LABEL_PREFIX}${id}` : null;
 }
 
-/** Jira-safe planner label (`planner-opus-5`), or null. */
-export function jiraPlannerLabel(value) {
-  const id = normalizePlannerId(value);
-  return id ? `${JIRA_PLANNER_LABEL_PREFIX}${id}` : null;
-}
-
 /** True when `name` is a forge planner label with a non-empty value, in either separator. */
 export function isPlannerLabel(name) {
   if (typeof name !== 'string') return false;
@@ -337,9 +327,8 @@ function implementerLabelSpec(name) {
  * `resolvePlannerId`); returns '' when it doesn't resolve, so a run PortOS can't
  * attribute says nothing rather than inventing an author.
  *
- * Forge-only, because injecting this instruction is: a Jira ticket gets its
- * planner label from `jiraIssueLabels` at create time, not from prose an agent
- * has to act on. `cli` only picks the `label create` dialect (`gh` / `glab`).
+ * Forge-only: the Jira guidance names its own `planner-<model>` label.
+ * `cli` only picks the `label create` dialect (`gh` / `glab`).
  */
 export function formatPlannerLabelGuidance(plannerId, { cli = 'gh' } = {}) {
   const label = forgeLabelName(forgePlannerLabel(plannerId), { cli });
@@ -465,25 +454,11 @@ export function forgeDispatchLabel(axis, value) {
 }
 
 /**
- * Jira-safe label for one axis (`model-light`, `effort-max`). Colon-free so it
- * survives Jira versions that reject `:`. Null when the value is unrecognized.
- */
-export function jiraDispatchLabel(axis, value) {
-  const forge = forgeDispatchLabel(axis, value);
-  return forge ? forge.replace(':', '-') : null;
-}
-
-/**
  * Valid forge labels for the supplied hints, omitting any unjustified axis.
  * Never invents a default; never derives one axis from the other.
  */
 export function forgeDispatchLabels({ model, effort } = {}) {
   return [forgeDispatchLabel('model', model), forgeDispatchLabel('effort', effort)].filter(Boolean);
-}
-
-/** Jira-safe equivalents of `forgeDispatchLabels`. */
-export function jiraDispatchLabels({ model, effort } = {}) {
-  return [jiraDispatchLabel('model', model), jiraDispatchLabel('effort', effort)].filter(Boolean);
 }
 
 /**
@@ -496,13 +471,6 @@ export function forgeContributorLabels({ goodFirstIssue, helpWanted } = {}) {
   const labels = [];
   if (goodFirstIssue === true) labels.push(GOOD_FIRST_ISSUE_LABEL);
   if (helpWanted === true) labels.push(HELP_WANTED_LABEL);
-  return labels;
-}
-
-export function jiraContributorLabels({ goodFirstIssue, helpWanted } = {}) {
-  const labels = [];
-  if (goodFirstIssue === true) labels.push(JIRA_GOOD_FIRST_ISSUE_LABEL);
-  if (helpWanted === true) labels.push(JIRA_HELP_WANTED_LABEL);
   return labels;
 }
 
@@ -531,10 +499,8 @@ export function formatContributorLabelReleaseCommands(issueRef, { cli = 'gh' } =
 }
 
 /**
- * The forge state a VOLUNTEER claim writes — one policy, shared by both paths
- * that observe the same event (a human comment on an unassigned issue saying
- * they intend to do the work): the issue-watcher's deterministic gather pass
- * (`issueWatcher/handbackAndVolunteers.js#assignVolunteer`) and the claim agent's Phase 1 handoff.
+ * The forge state a VOLUNTEER claim writes: the claim agent's Phase 1 handoff,
+ * when a human comment on an unassigned issue says they intend to do the work.
  *
  * A volunteer claim IS a claim: assignee + `in-progress` + the contributor
  * invitations retired. `in-progress` is what the Issues tab hides on and what
@@ -588,16 +554,6 @@ export function forgeIssueLabels({ model, effort, goodFirstIssue, helpWanted, he
     ...hardwareRequirementLabels(hardwareRequirements, { helpWanted, helpWantedReason }),
     forgePlannerLabel(planner),
   ].filter(Boolean).map((name) => forgeLabelName(name, { cli }));
-}
-
-/** Dispatch hints + contributor labels for one Jira ticket. */
-export function jiraIssueLabels({ model, effort, goodFirstIssue, helpWanted, helpWantedReason, hardwareRequirements, planner } = {}) {
-  return [
-    ...jiraDispatchLabels({ model, effort }),
-    ...jiraContributorLabels({ goodFirstIssue, helpWanted }),
-    ...hardwareRequirementLabels(hardwareRequirements, { helpWanted, helpWantedReason }),
-    jiraPlannerLabel(planner),
-  ].filter(Boolean);
 }
 
 /** The fixed label tables, in precedence order, as `[colors, descriptions]` pairs. */

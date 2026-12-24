@@ -78,7 +78,6 @@ export async function listMusicEngineCapabilities() {
       recommendedVramGb: vram.recommendedVramGb,
       maxVramGb: vram.maxVramGb,
       installEnv: engine.installEnv,
-      venvDefault: engine.venvDefault,
     };
     return { ...capabilities, ready: musicEngineReadinessReason(capabilities, modelReady) === null };
   }));

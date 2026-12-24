@@ -8,9 +8,10 @@
  */
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { CLIP_LABEL } from '../designerStyles';
 import { fitCanvas } from '../studio/studioCanvas';
 import {
-  clipPassSeconds, clipPlaySeconds, mapClip, moveClip, setClipFades, snapSeconds, trimClipEnd, trimClipStart,
+  barNumberAt, clipPassSeconds, clipPlaySeconds, mapClip, moveClip, setClipFades, snapSeconds, trimClipEnd, trimClipStart,
 } from './dawArrangement.js';
 import { synthBufferKey, synthClip } from './dawAudioEngine.js';
 
@@ -141,7 +142,7 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
             key={clip.id}
             data-clip-id={clip.id}
             // Isolated: the trim and fade handles of a clip scrolled under the lane header must not cover its buttons.
-            className={`isolate absolute inset-y-1 overflow-hidden rounded border ${selected ? 'border-white' : 'border-black/30'} ${derived ? 'opacity-80' : ''}`}
+            className={`isolate absolute inset-y-1 overflow-hidden rounded border ${selected ? 'border-port-text' : 'border-black/30'} ${derived ? 'opacity-80' : ''}`}
             style={{ left: clip.startSec * pxPerSec, width: Math.max(2, clip.durationSec * pxPerSec), backgroundColor: `color-mix(in srgb, ${color} 25%, transparent)` }}
           >
             <ClipWave clip={clip} source={source} pxPerSec={pxPerSec} color={color} />
@@ -151,12 +152,12 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
                 style={{ left: (index + 1) * clipPassSeconds(clip) * pxPerSec }} />
             ))}
             {derived ? (
-              <span className="absolute left-1 top-1 truncate text-[10px] text-white/80">{clip.label}</span>
+              <span className={`${CLIP_LABEL} absolute left-1 top-1`}>{clip.label}</span>
             ) : (
               <>
                 <button
                   type="button"
-                  aria-label={`Clip ${clip.label}`}
+                  aria-label={`Clip ${clip.label}, bar ${barNumberAt(clip.startSec, session)}`}
                   aria-pressed={selected}
                   aria-describedby={source?.status === 'loading' || source?.status === 'error' ? `${statusId}-${clip.id}` : undefined}
                   className="absolute inset-0 cursor-grab touch-pan-y text-left active:cursor-grabbing"
@@ -165,10 +166,10 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
                   onClick={(event) => { if (event.detail === 0) onSelect(clip.id); }}
                 />
                 {/* Beside the button, not in it: a button's contents are never announced. */}
-                <div className="pointer-events-none absolute inset-0 flex flex-col justify-center">
-                  <span aria-hidden="true" className="block truncate px-2 pt-0.5 text-[10px] font-medium text-white drop-shadow">{clip.label}</span>
-                  {source?.status === 'loading' && <span id={`${statusId}-${clip.id}`} className="block px-2 text-[10px] text-gray-300">Loading audio…</span>}
-                  {source?.status === 'error' && <span id={`${statusId}-${clip.id}`} role="status" className="block px-2 text-[10px] text-port-error">{source.error}</span>}
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-start justify-center px-1">
+                  <span aria-hidden="true" className={`${CLIP_LABEL} font-medium`}>{clip.label}</span>
+                  {source?.status === 'loading' && <span id={`${statusId}-${clip.id}`} className="block px-1 text-[10px] text-port-text">Loading audio…</span>}
+                  {source?.status === 'error' && <span id={`${statusId}-${clip.id}`} role="status" className="block px-1 text-[10px] text-port-error">{source.error}</span>}
                 </div>
                 <span aria-hidden="true" className={`${EDGE} left-0`} onPointerDown={begin(stored, 'start')} />
                 <span aria-hidden="true" className={`${EDGE} right-0`} onPointerDown={begin(stored, 'end')} />

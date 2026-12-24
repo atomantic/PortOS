@@ -100,8 +100,8 @@ async function buildPortosApp() {
 export { appsEvents };
 
 // Every apps.json read-modify-write runs under this mutex. Without it, two
-// writers that both missed the cache (or that interleave across an await such
-// as resetWatchersIfDisabled) each mutate their own snapshot and the later
+// writers that both missed the cache (or that interleave across an await)
+// each mutate their own snapshot and the later
 // atomicWrite silently reverts the earlier writer's change.
 const withAppsLock = createMutex();
 // Cache misses can normalize the baseline even on read-only calls. Keep those
@@ -397,7 +397,6 @@ async function createAppUnlocked(appData) {
       ? { prReviewerAuthorPolicy: await bindPrReviewerAuthorPolicy(appData.repoPath, appData.prReviewerAuthors) } : {}),
     ...(appData.trustedIssueAuthors?.length
       ? { trustedIssueAuthorPolicy: await bindTrustedIssueAuthorPolicy(appData.repoPath, appData.trustedIssueAuthors) } : {}),
-    ...(appData.skillDiscovery === true ? { skillDiscovery: true } : {}),
     ...(typeof appData.publishQualitySnapshot === 'boolean'
       ? { publishQualitySnapshot: appData.publishQualitySnapshot }
       : {}),
@@ -407,14 +406,6 @@ async function createAppUnlocked(appData) {
     createdAt: now,
     updatedAt: now
   };
-
-  // Persist an explicitly-provided Layered Intelligence config on create; when
-  // omitted the app has no key and the config accessor supplies the baseline on
-  // first read (no per-app seed write). Only set it when present so absent stays
-  // absent — createApp otherwise builds the object field-by-field and would drop it.
-  if (appData.layeredIntelligence && typeof appData.layeredIntelligence === 'object') {
-    app.layeredIntelligence = appData.layeredIntelligence;
-  }
 
   // An absent map means every managed-app feature inherits the install-wide
   // setting. Preserve an explicitly supplied (possibly empty) map so create
@@ -567,7 +558,7 @@ function commitTaskTypeOverrides(data, id, edits, apply) {
   const appRecord = ownRecord(data.apps, id);
   const overrides = appRecord.taskTypeOverrides || {};
   const previous = { ...overrides };
-  apply(overrides, appRecord);
+  apply(overrides);
   for (const taskType of new Set([...Object.keys(previous), ...Object.keys(overrides)])) {
     const changed = key => (previous[taskType]?.[key] ?? null) !== (overrides[taskType]?.[key] ?? null);
     const recadenced = changed('interval') || changed('intervalMs');
@@ -587,13 +578,11 @@ function commitTaskTypeOverrides(data, id, edits, apply) {
 async function withTaskTypeWrite(write) {
   const edits = [];
   const result = await withAppsWrite(() => write(edits));
-  for (const { taskType, appId } of edits.filter(edit => edit.resetCooldown)) await resetWatcherCooldown(taskType, appId);
-  const rescheduled = edits.filter(edit => !edit.resetCooldown);
-  if (rescheduled.length > 0) {
-    await import('./taskScheduleStore.js').then(({ clearHeldSlots }) => clearHeldSlots(rescheduled))
+  if (edits.length > 0) {
+    await import('./taskScheduleStore.js').then(({ clearHeldSlots }) => clearHeldSlots(edits))
       .catch(err => console.error(`❌ Failed to drop waiting schedule slots after an app schedule edit: ${err.message}`));
   }
-  const recadenced = rescheduled.filter(edit => edit.recadenced);
+  const recadenced = edits.filter(edit => edit.recadenced);
   for (const appId of new Set(recadenced.map(edit => edit.appId))) {
     await restampParks(appId, recadenced.filter(edit => edit.appId === appId).map(edit => edit.taskType));
   }
@@ -616,53 +605,6 @@ export async function getAppWorkTracker(id) {
   const app = await getAppById(id);
   if (!app) return null;
   return resolveAppWorkTracker(app);
-}
-
-/**
- * Get an app's effective Layered Intelligence config (the loop's per-app
- * settings). Merges the stored `layeredIntelligence` over the defaults so a
- * partial/absent config still yields a complete, safe config. PortOS gets the
- * meta/self scopes. Returns null when the app id is unknown.
- *
- * `isPortos` is passed to the merge so a missing config picks up the right
- * default scopes without a per-app seed write — an install adopts the baseline
- * the first time the loop reads it.
- */
-export async function getAppLayeredIntelligenceConfig(id) {
-  const app = await getAppById(id);
-  if (!app) return null;
-  const { getEffectiveConfig } = await import('./layeredIntelligence/config.js');
-  return getEffectiveConfig({ ...app, isPortos: id === PORTOS_APP_ID });
-}
-
-/**
- * Update an app's Layered Intelligence config. Shallow-merges `updates` over the
- * *stored* config only (with `sources` merged one level deep) so a partial PATCH
- * doesn't wipe untouched fields. We deliberately merge over the raw stored value,
- * NOT the effective (defaults-filled) config — persisting the full default set to
- * disk would freeze this install against future default changes (the config
- * accessor's "adopt baseline on read" forward-compat property). Untouched fields
- * stay absent and keep resolving to the shipped default via getEffectiveConfig.
- * Returns the updated app, or null if unknown.
- */
-export function updateAppLayeredIntelligence(id, updates = {}) {
-  return withAppsWrite(() => updateAppLayeredIntelligenceUnlocked(id, updates));
-}
-
-async function updateAppLayeredIntelligenceUnlocked(id, updates) {
-  const app = await getAppById(id);
-  if (!app) return null;
-  const stored = (app.layeredIntelligence && typeof app.layeredIntelligence === 'object' && !Array.isArray(app.layeredIntelligence))
-    ? app.layeredIntelligence
-    : {};
-  const merged = { ...stored, ...updates };
-  if (updates.sources && typeof updates.sources === 'object') {
-    merged.sources = { ...(stored.sources && typeof stored.sources === 'object' ? stored.sources : {}), ...updates.sources };
-  }
-  if (updates.handoff && typeof updates.handoff === 'object') {
-    merged.handoff = { ...(stored.handoff && typeof stored.handoff === 'object' ? stored.handoff : {}), ...updates.handoff };
-  }
-  return updateAppUnlocked(id, { layeredIntelligence: merged });
 }
 
 /**
@@ -694,11 +636,9 @@ export async function getAppTaskTypeInterval(appId, taskType) {
 }
 
 /**
- * Get a per-app numeric intervalMs override for a task type (null = none). Used
- * by handler-backed tasks (e.g. layered-intelligence) whose per-app cadence can
- * be sub-daily — the string `interval` enum ('daily'/'weekly'/…) can't express
- * that, so those override entries also carry a numeric `intervalMs` that the
- * scheduler's CUSTOM branch honors. Returns null for a missing/invalid value.
+ * Get a per-app numeric intervalMs override for a task type (null = none). The string `interval` enum ('daily'/'weekly'/…) can't express
+ * a sub-daily cadence, so an override can also carry a numeric `intervalMs` that
+ * the scheduler's CUSTOM branch honors. Returns null for a missing/invalid value.
  */
 export async function getAppTaskTypeIntervalMs(appId, taskType) {
   const overrides = await getAppTaskTypeOverrides(appId);
@@ -713,8 +653,6 @@ export async function getAppTaskTypeIntervalMs(appId, taskType) {
  * schedule form rewrites ~26 types at once) apply IDENTICAL field semantics —
  * the alternative was a second copy of the absent-vs-null ladder below, which
  * is exactly where "cleared back to inherit" and "left alone" drift apart.
- * Returns nothing; callers clear watcher state separately via
- * resetWatchersIfDisabled.
  */
 function mergeTaskTypeOverride(overrides, taskType, { enabled, interval, intervalMs, providerId, model, taskMetadata } = {}) {
   taskType = auditDomainFor(taskType);
@@ -722,8 +660,7 @@ function mergeTaskTypeOverride(overrides, taskType, { enabled, interval, interva
   const updated = { ...ownRecord(overrides, taskType) };
   if (typeof enabled === 'boolean') updated.enabled = enabled;
   if (interval !== undefined) updated.interval = interval;
-  // intervalMs / providerId / model are the per-app scheduling fields for
-  // handler-backed tasks (layered-intelligence, option A). `null` clears the
+  // intervalMs / providerId / model: `null` clears the
   // stored value (back to "inherit / use default").
   if (intervalMs !== undefined) {
     if (intervalMs === null) delete updated.intervalMs;
@@ -757,26 +694,6 @@ function mergeTaskTypeOverride(overrides, taskType, { enabled, interval, interva
 }
 
 /**
- * Disabling pr-watcher/issue-watcher clears the high-water mark AND the
- * execution cooldown so a later re-enable baselines promptly (like first
- * enable) instead of dispatching the backlog opened while it was off. See
- * prWatcher.js / cosTaskGenerator.js.
- */
-function resetWatchersIfDisabled(appRecord, id, taskType, patch, edits) {
-  // Only an explicit `enabled: false` is a disable; undefined (a non-toggling
-  // patch) and true must leave watcher state alone.
-  if (patch?.enabled !== false) return;
-  if (taskType === 'pr-watcher') {
-    delete appRecord.prWatcherState;
-    edits.push({ taskType, appId: id, resetCooldown: true });
-  }
-  if (taskType === 'issue-watcher') {
-    delete appRecord.issueWatcherState;
-    edits.push({ taskType, appId: id, resetCooldown: true });
-  }
-}
-
-/**
  * Update a task type override for a specific app (enable/disable + optional interval)
  */
 export async function updateAppTaskTypeOverride(id, taskType, patch = {}) {
@@ -801,10 +718,9 @@ export function updateAppTaskTypeOverrides(id, patches = {}) {
     const data = await loadApps();
     if (!ownRecord(data.apps, id)) return null;
 
-    const appRecord = commitTaskTypeOverrides(data, id, edits, (overrides, record) => {
+    const appRecord = commitTaskTypeOverrides(data, id, edits, (overrides) => {
       for (const [taskType, patch] of Object.entries(patches)) {
         mergeTaskTypeOverride(overrides, taskType, patch);
-        resetWatchersIfDisabled(record, id, taskType, patch, edits);
       }
     });
     await saveAndAnnounceTaskTypes(data);
@@ -828,67 +744,6 @@ async function restampParks(appId, taskTypes) {
 }
 
 /**
- * Reset the schedule execution cooldown for an app's pr-watcher so a re-enable
- * baselines on the next tick instead of waiting out the prior 30-min custom
- * interval — otherwise PRs opened in that delayed window slip past the firstRun
- * baseline. Imported from the schedule store, not taskSchedule.js, which imports
- * this module (#17499). Best-effort: a missing history is a no-op and a
- * storage failure must not block the primary app-disable write, but it is logged
- * with app context instead of disappearing.
- */
-async function resetWatcherCooldown(taskType, appId) {
-  try {
-    const { resetExecutionHistory } = await import('./taskScheduleStore.js');
-    const result = await resetExecutionHistory(taskType, appId);
-    if (result?.error && result.error !== 'No execution history found') {
-      console.error(`❌ Failed to reset ${taskType} cooldown for app ${appId}: ${result.error}`);
-    }
-    return result;
-  } catch (err) {
-    console.error(`❌ Failed to reset ${taskType} cooldown for app ${appId}: ${err.message}`);
-    return { error: err.message };
-  }
-}
-
-/**
- * Clear the pr-watcher high-water mark on every app. Called when pr-watcher is
- * disabled GLOBALLY (CoS → Schedule), the counterpart to the per-app disable
- * clears in updateAppTaskTypeOverride/bulk/toggle-all — so a later global
- * re-enable baselines silently instead of dispatching the backlog of PRs
- * opened while it was paused. See prWatcher.js.
- */
-export function clearAllPrWatcherState() {
-  return withAppsWrite(async () => {
-    const data = await loadApps();
-    let changed = false;
-    for (const app of Object.values(data.apps)) {
-      if (app.prWatcherState) {
-        delete app.prWatcherState;
-        changed = true;
-      }
-    }
-    if (changed) await saveApps(data);
-    return { changed };
-  });
-}
-
-/** Clear issue-watcher cursors/pending approvals on global disable. */
-export function clearAllIssueWatcherState() {
-  return withAppsWrite(async () => {
-    const data = await loadApps();
-    let changed = false;
-    for (const app of Object.values(data.apps)) {
-      if (app.issueWatcherState) {
-        delete app.issueWatcherState;
-        changed = true;
-      }
-    }
-    if (changed) await saveApps(data);
-    return { changed };
-  });
-}
-
-/**
  * Bulk update a task type override for all active (non-archived) apps
  */
 export function bulkUpdateAppTaskTypeOverride(taskType, { enabled } = {}) {
@@ -899,9 +754,8 @@ export function bulkUpdateAppTaskTypeOverride(taskType, { enabled } = {}) {
       .map(([id]) => id);
 
     for (const id of activeIds) {
-      commitTaskTypeOverrides(data, id, edits, (overrides, record) => {
+      commitTaskTypeOverrides(data, id, edits, (overrides) => {
         mergeTaskTypeOverride(overrides, taskType, { enabled });
-        resetWatchersIfDisabled(record, id, taskType, { enabled }, edits);
       });
     }
 
@@ -919,15 +773,10 @@ export function toggleAllAppTaskTypes(id, enabled) {
     const data = await loadApps();
     if (!ownRecord(data.apps, id)) return null;
 
-    const appRecord = commitTaskTypeOverrides(data, id, edits, (overrides, record) => {
+    const appRecord = commitTaskTypeOverrides(data, id, edits, (overrides) => {
       for (const taskType of SELF_IMPROVEMENT_TASK_TYPES) {
         const existing = overrides[taskType] || {};
         overrides[taskType] = { ...existing, enabled };
-      }
-      // Disabling everything disables the watchers too — same reset as any other
-      // path that moves their gate, so a later re-enable baselines promptly.
-      for (const watcher of ['pr-watcher', 'issue-watcher']) {
-        resetWatchersIfDisabled(record, id, watcher, { enabled }, edits);
       }
     });
     await saveAndAnnounceTaskTypes(data);

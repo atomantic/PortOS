@@ -28,15 +28,15 @@ const isStoppedForReset = (task, resetSpawnBudget) => resetSpawnBudget && ['in_p
  * the user asking for this retry, so it lifts the timed backoff that exists to
  * pace automatic ones. The other outcomes are verdicts, and it reports them.
  *
- * @returns {Promise<{ task: object } | { error: string }>}
+ * @returns {Promise<{ task: object } | { error: string, code: string }>}
  */
 async function taskAfterHolderRetired(taskId, holder, resetSpawnBudget) {
   const task = await getTaskById(taskId);
-  if (!task) return { error: 'Task not found' };
+  if (!task) return { error: 'Task not found', code: 'NOT_FOUND' };
   if (task.status === 'pending' || isStoppedForReset(task, resetSpawnBudget)) return { task };
   const { blockedCategory, blockedReason, lastOrphanedAgentId } = task.metadata || {};
   if (task.status !== 'blocked' || blockedCategory !== 'orphan-cooldown' || lastOrphanedAgentId !== holder.id) {
-    return { error: `Agent ${holder.id} is no longer running and its task is now ${task.status}${blockedReason ? ` (${blockedReason})` : ''}` };
+    return { error: `Agent ${holder.id} is no longer running and its task is now ${task.status}${blockedReason ? ` (${blockedReason})` : ''}`, code: 'TASK_NOT_PENDING' };
   }
   const taskType = task.taskType || 'user';
   // Same field set the cooldown sweeper clears (unblockExpiredCooldowns), and
@@ -53,8 +53,8 @@ async function taskAfterHolderRetired(taskId, holder, resetSpawnBudget) {
     expectedMetadata: { blockedCategory: 'orphan-cooldown', lastOrphanedAgentId: holder.id },
     suppressDequeue: true,
   });
-  if (revived?.error) return { error: revived.error };
-  if (!revived || revived.statusChanged) return { error: 'Task changed while its dead agent was being retired' };
+  if (revived?.error) return { error: revived.error, code: 'TASK_CHANGED' };
+  if (!revived || revived.statusChanged) return { error: 'Task changed while its dead agent was being retired', code: 'TASK_CHANGED' };
   return { task: { ...revived, taskType } };
 }
 
@@ -65,25 +65,25 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
   maintenance.assertOpen();
   // Before the budget-reset write and the `task:ready` emit: an owner registered
   // after the shutdown marker snapshot is charged as an orphan next boot (#14170).
-  if (isHostShuttingDown()) return { error: 'PortOS is shutting down — run the task again after it restarts' };
+  if (isHostShuttingDown()) return { error: 'PortOS is shutting down — run the task again after it restarts', code: 'HOST_SHUTTING_DOWN' };
   let task = await getTaskById(taskId);
-  if (!task) return { error: 'Task not found' };
-  if (task.metadata?.preflight?.requestId) return { error: 'Preflight progress cards cannot be spawned' };
+  if (!task) return { error: 'Task not found', code: 'NOT_FOUND' };
+  if (task.metadata?.preflight?.requestId) return { error: 'Preflight progress cards cannot be spawned', code: 'PREFLIGHT_NOT_SPAWNABLE' };
   let resetStopped = isStoppedForReset(task, resetSpawnBudget);
   const retryWaiting = !resetSpawnBudget && task.status === 'blocked' && task.metadata?.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY;
-  if (task.status !== 'pending' && !resetStopped && !retryWaiting) return { error: `Task is ${task.status}, not pending` };
-  if (task.approvalRequired) return { error: 'Task requires approval before it can be spawned' };
+  if (task.status !== 'pending' && !resetStopped && !retryWaiting) return { error: `Task is ${task.status}, not pending`, code: 'TASK_NOT_PENDING' };
+  if (task.approvalRequired) return { error: 'Task requires approval before it can be spawned', code: 'APPROVAL_REQUIRED' };
 
-  if (!isDaemonRunning()) return { error: 'CoS daemon is stopped — start it before force-spawning tasks' };
+  if (!isDaemonRunning()) return { error: 'Chief of Staff is stopped — start it before force-spawning tasks', code: 'COS_NOT_RUNNING' };
 
   const state = await loadState();
-  if (state.paused) return { error: 'CoS daemon is paused — resume before force-spawning tasks' };
+  if (state.paused) return { error: 'Chief of Staff is paused — resume it before force-spawning tasks', code: 'COS_PAUSED' };
   // Dispatch HOLDS a task while the runner is down rather than failing it —
   // right for the autonomous queue, wrong for an explicit "Run now", which would
   // get `{ success: true }` and a "Spawning" toast for a task that quietly stays
   // pending. Say what is actually wrong instead.
   if (await isRunnerHolding()) {
-    return { error: 'CoS Runner is not reachable — start the cos-runner app before force-spawning tasks' };
+    return { error: 'Chief of Staff Runner is not reachable — start the portos-cos app before force-spawning tasks', code: 'RUNNER_UNREACHABLE' };
   }
   let running = Object.values(state.agents).filter(a => a.status === 'running');
   // An agent is registered as running BEFORE spawnAgentForTask flips its task off
@@ -94,9 +94,9 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
   // caller (UI, voice, API) sees the same honest answer.
   const runningAgents = runningAgentsByTaskId(running);
   const holder = runningAgents.get(taskId);
-  if (resetStopped && holder) return { error: `Agent ${holder.id} still owns this task` };
+  if (resetStopped && holder) return { error: `Agent ${holder.id} still owns this task`, code: 'TASK_OWNER_HELD' };
   if (spawningAgentForTask(taskId, runningAgents)) {
-    return { error: `Agent ${holder.id} is already running this task` };
+    return { error: `Agent ${holder.id} is already running this task`, code: 'TASK_OWNER_HELD' };
   }
   // Past the spawn window (lib/cos/cosSpawnWindow.js), a `pending` task under a
   // `running` agent is either a zombie record or a live run whose task write
@@ -123,12 +123,12 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
   }
   if (holder) {
     const settled = await taskAfterHolderRetired(taskId, holder, resetSpawnBudget);
-    if (settled.error) return { error: settled.error };
+    if (settled.error) return { error: settled.error, code: settled.code };
     task = settled.task;
     resetStopped = isStoppedForReset(task, resetSpawnBudget);
   }
   if (running.length >= state.config.maxConcurrentAgents) {
-    return { error: `No available agent slots (${running.length}/${state.config.maxConcurrentAgents})` };
+    return { error: `No available agent slots (${running.length}/${state.config.maxConcurrentAgents})`, code: 'NO_CAPACITY' };
   }
 
   // Pre-validate provider/model resolution before emitting `task:ready`. The
@@ -140,7 +140,7 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
   // (which provider to use) synchronously instead of lying to the user.
   const resolution = await resolveAgentProviderAndModel(task);
   if (!resolution.ok) {
-    return { error: resolution.error };
+    return { error: resolution.error, code: 'PROVIDER_UNRESOLVED' };
   }
 
   // Same reason as the resolution pre-check above: the local-endpoint cap
@@ -150,7 +150,7 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
   // never refuses a run that would have swapped to a cloud provider anyway.
   const localCapacityError = await localEndpointCapacityError(resolution.provider, ownerAgents, taskId);
   if (localCapacityError) {
-    return { error: localCapacityError };
+    return { error: localCapacityError, code: 'NO_CAPACITY' };
   }
 
   // Same reason once more: the spawn cap is enforced inside the `task:ready`
@@ -166,10 +166,10 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
   if (resetSpawnBudget) {
     // The store refuses a reset under a live claim lease; say so instead of the
     // generic "changed" refusal, and when the lease frees up.
-    if (isLeaseLive(task.metadata)) return { error: `A claim lease on this task is live until ${task.metadata.leaseExpiresAt}; reset after it expires` };
+    if (isLeaseLive(task.metadata)) return { error: `A claim lease on this task is live until ${task.metadata.leaseExpiresAt}; reset after it expires`, code: 'TASK_LEASE_LIVE' };
     const orphan = resetStopped ? await import('../explicitSpawnBudgetReset.js')
       .then(({ prepareExplicitOrphanBudgetReset }) => prepareExplicitOrphanBudgetReset(task)) : null;
-    if (orphan?.error) return { error: orphan.error };
+    if (orphan?.error) return { error: orphan.error, code: 'ORPHAN_RESET_REFUSED' };
     const saved = await updateTask(task.id, { ...(resetStopped ? { status: 'pending' } : {}),
       metadata: { ...orphan?.pointer, totalSpawnCount: undefined } }, task.taskType || 'user', {
       expectedStatus: task.status, expectedTask: { description: task.description, priority: task.priority, metadata: task.metadata },
@@ -177,15 +177,15 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
         ...(orphan?.owner ? { requireRegistered: true, expectedOwnerMetadata: structuredClone(orphan.owner.metadata) } : {}) },
       spawnBudgetOperation: { kind: 'reset', requireInactive: true }, suppressDequeue: true, preserveRetryBudget: true,
     });
-    if (saved?.error) return { error: saved.error };
-    if (!saved || saved.statusChanged) return { error: 'Task or ownership changed before spawn budget reset' };
+    if (saved?.error) return { error: saved.error, code: 'TASK_CHANGED' };
+    if (!saved || saved.statusChanged) return { error: 'Task or ownership changed before spawn budget reset', code: 'TASK_CHANGED' };
     task = { ...saved, taskType: task.taskType || 'user' };
   }
   if (retryWaiting && task.status === 'blocked') {
     const taskType = task.taskType || 'user';
     const revived = await reviveTaskCooldown(task, taskType, { suppressDequeue: true });
-    if (revived?.error) return { error: revived.error };
-    if (revived?.status !== 'pending') return { error: 'Task or ownership changed before retry' };
+    if (revived?.error) return { error: revived.error, code: 'TASK_CHANGED' };
+    if (revived?.status !== 'pending') return { error: 'Task or ownership changed before retry', code: 'TASK_CHANGED' };
     task = { ...revived, taskType };
   }
 

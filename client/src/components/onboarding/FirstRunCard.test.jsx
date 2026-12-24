@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 const mock = vi.hoisted(() => ({
@@ -7,6 +7,7 @@ const mock = vi.hoisted(() => ({
   updateSettings: vi.fn(),
   getInstanceFeatures: vi.fn(),
   updateInstanceFeature: vi.fn(),
+  updateNavDomains: vi.fn(),
   getCapabilities: vi.fn(),
 }));
 
@@ -17,28 +18,32 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   updateSettings: mock.updateSettings,
   getInstanceFeatures: mock.getInstanceFeatures,
   updateInstanceFeature: mock.updateInstanceFeature,
+  updateNavDomains: mock.updateNavDomains,
   getCapabilities: mock.getCapabilities,
 }));
 vi.mock('../ui/Toast');
 
+import toast from '../ui/Toast';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 import {
   FIRST_RUN_HIDE_SETTING,
   FIRST_RUN_MISSIONS,
   FIRST_RUN_SESSION_KEY,
+  OPTIONAL_NAV_DOMAIN_IDS,
 } from '../../lib/firstRunMissions.js';
-import { PasswordRiskBlocksWelcome } from '../PasswordRiskWarning.jsx';
+import { HostSecurityStatus } from '../PasswordRiskWarning.jsx';
 import FirstRunCard from './FirstRunCard.jsx';
 
 const FEATURES = [
-  { id: 'health', enabled: false },
-  { id: 'gsd', enabled: false },
+  { id: 'health', enabled: true },
   { id: 'post', enabled: true },
 ];
 
+const DOMAINS = OPTIONAL_NAV_DOMAIN_IDS.map((id) => ({ id, enabled: true }));
+
 const heading = 'Where do you want to start?';
 
-const renderCard = async (path = '/', { passwordRisk = false } = {}) => {
+const renderCard = async (path = '/', { hostSecurityStatus = 'protected' } = {}) => {
   const router = createMemoryRouter([
     { path: '/', element: <FirstRunCard /> },
     { path: '/apps', element: <FirstRunCard /> },
@@ -50,9 +55,9 @@ const renderCard = async (path = '/', { passwordRisk = false } = {}) => {
     { path: '/capabilities', element: <div>Capabilities</div> },
   ], { initialEntries: [path] });
   render(
-    <PasswordRiskBlocksWelcome.Provider value={passwordRisk}>
+    <HostSecurityStatus.Provider value={hostSecurityStatus}>
       <RouterProvider router={router} />
-    </PasswordRiskBlocksWelcome.Provider>,
+    </HostSecurityStatus.Provider>,
   );
   await act(async () => {});
   return router;
@@ -64,16 +69,17 @@ beforeEach(() => {
   __resetInstanceFeatureCache();
   mock.getSettings.mockResolvedValue({});
   mock.updateSettings.mockResolvedValue({ [FIRST_RUN_HIDE_SETTING]: true });
-  mock.getInstanceFeatures.mockResolvedValue({ features: FEATURES });
+  mock.getInstanceFeatures.mockResolvedValue({ features: FEATURES, domains: DOMAINS });
   mock.getCapabilities.mockResolvedValue({
     capabilities: [
       { id: 'providers', status: 'unconfigured', setupComplete: false, settingsPath: '/ai/presets' },
       { id: 'network', status: 'unconfigured', setupComplete: false, settingsPath: '/capabilities' },
     ],
   });
-  mock.updateInstanceFeature.mockImplementation(async (id) => ({
-    features: FEATURES.map((feature) => (
-      feature.id === id ? { ...feature, enabled: true } : feature
+  mock.updateNavDomains.mockImplementation(async (domainMap) => ({
+    features: FEATURES,
+    domains: DOMAINS.map((domain) => (
+      Object.hasOwn(domainMap, domain.id) ? { ...domain, enabled: domainMap[domain.id] } : domain
     )),
   }));
 });
@@ -157,64 +163,111 @@ describe('FirstRunCard durable suppress', () => {
   });
 });
 
-describe('FirstRunCard mission feature writes', () => {
-  it('writes only the matching Features toggles, then lands on the mission path', async () => {
+describe('FirstRunCard mission domain writes', () => {
+  it('atomically updates navDomains for Personal knowledge without mutating functional features, then lands on /brain/inbox', async () => {
     const router = await renderCard('/');
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Personal knowledge/ }));
     await waitFor(() => {
-      expect(mock.updateInstanceFeature).toHaveBeenCalledWith('health', true, { silent: true });
-    });
-    expect(mock.updateInstanceFeature).toHaveBeenCalledTimes(1);
-    expect(mock.updateInstanceFeature.mock.calls.every(([id]) => id === 'health')).toBe(true);
-    expect(mock.updateSettings).toHaveBeenCalledWith(
-      { [FIRST_RUN_HIDE_SETTING]: true },
-      { silent: true },
-    );
-    await waitFor(() => {
       expect(router.state.location.pathname).toBe('/brain/inbox');
     });
+    expect(mock.updateNavDomains).toHaveBeenCalledTimes(1);
+    expect(mock.updateNavDomains).toHaveBeenCalledWith({
+      brain: true,
+      calendar: true,
+      cos: false,
+      comms: false,
+      create: false,
+      devtools: false,
+      health: true,
+      models: false,
+      identity: true,
+      'brain-training': false,
+    }, { hideFirstRunCard: true, silent: true });
+    expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
+    expect(mock.updateSettings).not.toHaveBeenCalled();
   });
 
-  it('does not PATCH features for a mission that has none', async () => {
+  it('scopes navDomains for Creative studio without touching post/health/gsd functional toggles and navigates to /start-story', async () => {
     const router = await renderCard('/');
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Creative studio/ }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/start-story');
     });
+    expect(mock.updateNavDomains).toHaveBeenCalledTimes(1);
+    expect(mock.updateNavDomains).toHaveBeenCalledWith({
+      brain: false,
+      calendar: false,
+      cos: false,
+      comms: false,
+      create: true,
+      devtools: false,
+      health: false,
+      models: true,
+      identity: false,
+      'brain-training': false,
+    }, { hideFirstRunCard: true, silent: true });
     expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
-    expect(mock.updateSettings).toHaveBeenCalledWith(
-      { [FIRST_RUN_HIDE_SETTING]: true },
-      { silent: true },
-    );
   });
 
-  it('persists the mission choice even when its feature cannot be enabled', async () => {
-    mock.updateInstanceFeature.mockRejectedValue(new Error('feature unavailable'));
+  it('highlights the active mission card when current navDomains match its scope', async () => {
+    mock.getInstanceFeatures.mockResolvedValue({
+      features: FEATURES,
+      domains: DOMAINS.map((domain) => ({
+        ...domain,
+        enabled: domain.id === 'create' || domain.id === 'models',
+      })),
+    });
+    await renderCard('/');
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+    const creativeButton = screen.getByRole('button', { name: /Creative studio/ });
+    expect(creativeButton).toHaveAttribute('aria-pressed', 'true');
+    expect(creativeButton).toHaveTextContent('Active');
+  });
+
+  it('keeps the selector open and enabled for retry without persisting or navigating when mission application fails', async () => {
+    mock.updateNavDomains.mockRejectedValueOnce(new Error('settings write failed'));
     const router = await renderCard('/');
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Personal knowledge/ }));
+    const initialReads = mock.getInstanceFeatures.mock.calls.length;
+
+    const creativeButton = screen.getByRole('button', { name: /Creative studio/ });
+    fireEvent.click(creativeButton);
+
     await waitFor(() => {
-      expect(mock.updateSettings).toHaveBeenCalledWith(
-        { [FIRST_RUN_HIDE_SETTING]: true },
-        { silent: true },
-      );
+      expect(toast.error).toHaveBeenCalledWith('settings write failed');
     });
+    // Selector remains open, enabled, on /, with no session dismissal or settings persistence.
+    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+    expect(creativeButton).not.toBeDisabled();
+    expect(router.state.location.pathname).toBe('/');
+    expect(sessionStorage.getItem(FIRST_RUN_SESSION_KEY)).toBe(null);
+    expect(mock.updateSettings).not.toHaveBeenCalled();
+    // Reconciles actual saved state from server after failure.
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/brain/inbox');
+      expect(mock.getInstanceFeatures.mock.calls.length).toBeGreaterThan(initialReads);
     });
+
+    // Retry succeeds and navigates.
+    fireEvent.click(creativeButton);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/start-story');
+    });
+    expect(mock.updateNavDomains).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('FirstRunCard essential setup checklist', () => {
-  it('renders inline without opening a modal and navigates to /settings/security when passwordRisk is true', async () => {
-    const router = await renderCard('/', { passwordRisk: true });
+  it('renders inline without opening a modal and navigates to /settings/security when unprotected', async () => {
+    const router = await renderCard('/', { hostSecurityStatus: 'unprotected' });
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('Essential setup')).toBeInTheDocument();
     expect(screen.getByText('Host security')).toBeInTheDocument();
-    expect(screen.getByText('Action needed')).toBeInTheDocument();
+    const statusText = screen.getByText('Action needed');
+    expect(statusText).toBeInTheDocument();
+    expect(statusText).toHaveClass('text-port-warning');
     expect(screen.getByText('AI provider')).toBeInTheDocument();
     expect(screen.getByText('Not connected')).toBeInTheDocument();
     expect(screen.getByText('Tailscale HTTPS')).toBeInTheDocument();
@@ -228,6 +281,27 @@ describe('FirstRunCard essential setup checklist', () => {
     });
   });
 
+  it('shows amber Risk accepted and Set password link when risk is accepted without a password', async () => {
+    await renderCard('/', { hostSecurityStatus: 'risk_accepted' });
+    const statusText = await screen.findByText('Risk accepted');
+    expect(statusText).toHaveClass('text-port-warning');
+    expect(screen.queryByText('Protected')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Set password' })).toHaveAttribute('href', '/settings/security');
+  });
+
+  it('shows neutral Status unknown and Checking… for unknown and checking postures', async () => {
+    await renderCard('/', { hostSecurityStatus: 'unknown' });
+    const unknownText = await screen.findByText('Status unknown');
+    expect(unknownText).toHaveClass('text-port-text-muted');
+    expect(screen.getByRole('link', { name: 'Set password' })).toHaveAttribute('href', '/settings/security');
+    cleanup();
+
+    await renderCard('/', { hostSecurityStatus: 'checking' });
+    const checkingText = await screen.findByText('Checking…');
+    expect(checkingText).toHaveClass('text-port-text-muted');
+    expect(screen.getByRole('link', { name: 'Set password' })).toHaveAttribute('href', '/settings/security');
+  });
+
   it('reflects ready capabilities and protected host security status', async () => {
     mock.getCapabilities.mockResolvedValue({
       capabilities: [
@@ -235,8 +309,9 @@ describe('FirstRunCard essential setup checklist', () => {
         { id: 'network', status: 'ok', setupComplete: true, settingsPath: '/capabilities' },
       ],
     });
-    await renderCard('/', { passwordRisk: false });
-    expect(await screen.findByText('Protected')).toBeInTheDocument();
+    await renderCard('/', { hostSecurityStatus: 'protected' });
+    const protectedText = await screen.findByText('Protected');
+    expect(protectedText).toHaveClass('text-port-success');
     expect(await screen.findAllByText('Ready')).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/settings/security');
   });

@@ -56,11 +56,11 @@ export default function QueueInvestigationButton({ task: { label, ...task }, cla
       onClick={queueTask}
       disabled={queueing || queueResult !== null}
       title={queueResult === 'queued'
-        ? 'Queued — track it in Agent Ops'
+        ? 'Queued — track it in Chief of Staff'
         : queueResult === 'duplicate'
-          ? 'A CoS task for this failure already exists — see Agent Ops'
+          ? 'A task for this failure already exists — see Chief of Staff'
           : 'Queue a PortOS agent task to investigate this failure'}
-      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors bg-port-accent text-port-on-accent hover:bg-port-accent/80 disabled:opacity-50 disabled:hover:bg-port-accent ${className}`}
+      className={`port-btn port-btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-50 ${className}`}
     >
       {queueResult ? <Check size={14} /> : <Bot size={14} />}
       {queueResult === 'queued'

@@ -51,11 +51,11 @@ import { fetchMediaRecord, mediaRecordRef, mergeMediaRecord } from '../component
  * stays `compact` and gains `detailError: true`, and closing then reopening it
  * retries. The lightbox withholds prompt editing while an item is compact.
  *
- * Same `[preview, setPreview]` shape as `usePreviewRoute`; `options` passes
+ * Same `[preview, setPreview, missing]` shape as `usePreviewRoute`; `options` passes
  * straight through (`paramName`, `resolveItem`).
  */
 export default function useHydratedPreviewRoute(items, options) {
-  const [preview, setPreview] = usePreviewRoute(items, options);
+  const [preview, setPreview, missing] = usePreviewRoute(items, options);
   // An item with no filename/id (a synthetic entry backed by no gallery
   // record) has nothing to hydrate from and passes through untouched.
   const kind = preview?.kind;
@@ -135,7 +135,7 @@ export default function useHydratedPreviewRoute(items, options) {
     return preview?.compact && failed.has(lookupKey) ? { ...preview, detailError: true } : preview;
   }, [preview, kind, ref, records, failed]);
 
-  return [hydrated, setPreview];
+  return [hydrated, setPreview, missing];
 }
 
 function withoutKey(set, key) {

@@ -8,8 +8,10 @@ import { RUN_STATUS_LABELS, RUN_STATUS_TONES } from '../../lib/musicVideoRunStat
 
 const CHECK_TONES = { pass: 'bg-port-success/20 text-port-success', fail: 'bg-port-error/20 text-port-error', unverified: 'bg-port-border text-port-text-muted' };
 const CHECK_LABELS = { composition: 'Composition', continuity: 'Continuity', motion: 'Motion', audioSync: 'Stream-duration parity', lipSync: 'Temporal lip-sync' };
+const MAINTENANCE_LABEL = 'Waiting for maintenance to end…';
 const ACTION_LABELS = {
   wait: (a) => {
+    if (a.on === 'maintenance') return MAINTENANCE_LABEL;
     if (a.on !== 'generation') return 'Rendering the draft…';
     // The server submitted these itself (#10014) — no tab has to stay open.
     const n = a.submitted?.length || 0;
@@ -108,7 +110,10 @@ export default function AutoReviewPanel({ project, startSec, endSec, rangeValid,
   const limitsValid = Number.isInteger(attempts) && attempts >= 1 && attempts <= 10
     && Number.isInteger(generations) && generations >= 0 && generations <= 100;
   const busy = autoReview.busy;
-  const actionLabel = run?.status === 'running' && autoReview.action && ACTION_LABELS[autoReview.action.type]?.(autoReview.action);
+  // The record says so after a reload, when no event has reported a step yet.
+  const waitingForMaintenance = run?.status === 'running' && run.waitingForMaintenance;
+  const actionLabel = waitingForMaintenance ? MAINTENANCE_LABEL
+    : run?.status === 'running' && autoReview.action && ACTION_LABELS[autoReview.action.type]?.(autoReview.action);
 
   const resume = () => {
     const limits = {};
@@ -165,7 +170,7 @@ export default function AutoReviewPanel({ project, startSec, endSec, rangeValid,
             )}
             <button type="button" disabled={busy || rendering || !rangeValid || !limitsValid}
               onClick={() => autoReview.start(startSec, endSec, { maxAttempts: attempts, maxGenerations: generations }, { providerId: selectedProviderId, model: selectedModel })}
-              className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
+              className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
               <Play size={12} /> Start auto-review
             </button>
           </div>
@@ -182,7 +187,7 @@ export default function AutoReviewPanel({ project, startSec, endSec, rangeValid,
             {active && (
               <div className="flex items-center gap-2">
                 {/* The server generates a run's revised sections itself; Continue re-derives the step of a run that stalled (e.g. across a restart). */}
-                {run.status === 'running' && !autoReview.action && (
+                {run.status === 'running' && !autoReview.action && !waitingForMaintenance && (
                   <button type="button" disabled={busy} onClick={() => autoReview.resume(run.id)} className="flex items-center gap-1 text-port-accent disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0"><Play size={12} /> Continue</button>
                 )}
                 {run.status === 'running'

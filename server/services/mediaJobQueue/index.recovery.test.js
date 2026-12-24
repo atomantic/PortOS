@@ -5,6 +5,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { tempDataDir, atomicWriteSpy, queueSnapshotJobs, stubs, mediaJobQueue, videoGenEvents, imageGenEvents, importFresh, flush, waitFor } from './index.test.fixture.js';
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { GROK_OUTPUT_UNAVAILABLE_CODE } from '../../lib/grok/restrictedVideo.js';
 
 describe('mediaJobQueue', () => {
   it('refuses a missing queued segment parent and receipt persistence failure before launch', async () => {
@@ -587,6 +588,7 @@ describe('mediaJobQueue', () => {
       await mediaJobQueue.initMediaJobQueue();
       expect(mediaJobQueue.getJob(id)).toMatchObject({ status: 'running' });
       expect(mediaJobQueue.getJob(id).error).toBeUndefined();
+      expect(mediaJobQueue.listQueueJobs()).toEqual([]);
       expect(mediaJobQueue.getMediaRecoveryActivity()).toEqual({ trusted: true, pending: true });
       const [saved] = JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs;
       expect(saved).toMatchObject({ id, status: 'running' });
@@ -1100,6 +1102,39 @@ describe('mediaJobQueue', () => {
       await waitFor(() => !existsSync(interruptedMask));
       expect(existsSync(outsideFile)).toBe(true);
       expect(existsSync(queuedMask)).toBe(true);
+    });
+  });
+
+  describe('Grok output-unavailable refusal across a restart (#26222)', () => {
+    const jobsOnDisk = () => JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs;
+
+    // The provider itself refuses here. A `failed` event sent once the job reads `running` can come
+    // before the queue listens, because it saves that state first.
+    it('keeps errorCode on a refused restricted render so retry still refuses after restart', async () => {
+      stubs.generateVideoGrok.mockRejectedValueOnce(Object.assign(new Error('This Grok build cannot save clips'), { code: GROK_OUTPUT_UNAVAILABLE_CODE }));
+      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'grok', prompt: 'draft', mindResearch: true } });
+      await waitFor(() => jobsOnDisk().some((job) => job.id === jobId && job.status === 'failed'));
+
+      await importFresh();
+      await mediaJobQueue.initMediaJobQueue();
+      const restored = mediaJobQueue.getJob(jobId);
+      expect(restored).toMatchObject({ status: 'failed', errorCode: GROK_OUTPUT_UNAVAILABLE_CODE });
+      expect(restored.params.mindResearch).toBe(true);
+
+      const { retryMediaJob } = await import('../mediaJobRetry/retryMediaJob.js');
+      await expect(retryMediaJob(restored, {}))
+        .rejects.toMatchObject({ status: 409, code: GROK_OUTPUT_UNAVAILABLE_CODE });
+      await flush();
+      expect(jobsOnDisk().map((job) => job.id)).toEqual([jobId]);
+    });
+
+    it('writes no errorCode key for a job that failed without a code', async () => {
+      stubs.generateVideoGrok.mockRejectedValueOnce(new Error('Render failed without a provider code'));
+      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'grok', prompt: 'plain' } });
+      await waitFor(() => jobsOnDisk().some((job) => job.id === jobId && job.status === 'failed'));
+
+      const saved = jobsOnDisk().find((job) => job.id === jobId);
+      expect(saved).not.toHaveProperty('errorCode');
     });
   });
 });

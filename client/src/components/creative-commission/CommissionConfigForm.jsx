@@ -24,22 +24,24 @@ import { supportsToolFreeOneShot } from '../../lib/providers/providerSelection.j
 import { getSketchWriter } from '../../services/apiCreativeCommission.js';
 import { isCompositeProviderId } from '../../lib/providers/providerRef';
 import { getProviders } from '../../services/apiProviders.js';
-import { getSettings } from '../../services/apiSystem.js';
+import { Link } from '../../lib/router/index.js';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';
-import { listMusicEngines } from '../../services/apiMusic.js';
-import { musicEngineReadinessReason, musicEngineReadinessMessage } from '../../../../server/lib/generationModes.js';
 import { HOSTED_CHOSEN_SECONDS_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 import UniverseMoodBoardPicker, { useStyleSourceLists } from '../media/UniverseMoodBoardPicker';
-import { deriveAvailableBackends } from '../../lib/imageGenBackends';
 import CronSchedulePicker from '../CronSchedulePicker';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
 import {
   inputCls, labelCls,
   ABILITY_OPTIONS, GENERATION_FIELDS_BY_ABILITY, mergeGenerationForAbility,
-  backendFieldsForAbility, longestClipSeconds, RENDER_BACKEND_AUTO,
+  backendFieldsForAbility, longestClipSeconds, MEDIA_SETTINGS_PATH, RENDER_BACKEND_AUTO,
   COMMISSION_NAME_MAX, COMMISSION_INTENT_MAX, COMMISSION_SEED_REFS_USED, COMMISSION_STYLE_SPEC_MAX, COMMISSION_BRIEF_TAG_MAX,
 } from './commissionForm.js';
 import SketchSetSection from './SketchSetSection.jsx';
+import useMissingBackend from './useMissingBackend.js';
+import useCommissionMusicEngine from './useCommissionMusicEngine.js';
+
+// A limit without `seconds` only says something about the length.
+const isOverLimit = (value, limit) => !!limit?.seconds && Number(value) > limit.seconds;
 
 // Multi-line so the field reads as room for DIRECTION rather than a tagline.
 const INTENT_PLACEHOLDER = `something surreal, dreamlike, unsettlingly beautiful
@@ -53,10 +55,17 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
   const models = useBackendModels(form.sketchSet ? [] : backendFieldsForAbility(form.targetAbility));
   const videoModel = generation.videoMode === 'local' ? models.video.find((model) => model.id === generation.videoModelId) : null;
   const longest = longestClipSeconds(videoModel, generation.quality);
-  const clipLimit = longest && { seconds: longest, text: `${videoModel.name || videoModel.id} makes at most ${longest} seconds.` };
+  const clipLimit = longest && {
+    seconds: longest, text: `${videoModel.name || videoModel.id} makes at most ${longest} seconds.`, advice: 'Enter a shorter duration or choose another model.',
+  };
+  const music = useCommissionMusicEngine(form);
+  const tasteOn = form.targetAbility === 'music' && form.musicTaste.enabled;
+  // The longest each length field may be, for what will make it.
+  const limits = { targetDurationSeconds: generation.durationMode === 'auto' ? null : clipLimit, lengthSeconds: music.limit };
   const save = () => {
-    if (clipLimit && generation.durationMode !== 'auto' && Number(generation.targetDurationSeconds) > longest) {
-      toast.error(`${clipLimit.text} Enter a shorter duration or choose another model.`);
+    const passed = Object.entries(limits).find(([key, limit]) => isOverLimit(generation[key], limit))?.[1];
+    if (passed) {
+      toast.error(`${passed.text} ${passed.advice}`);
       return;
     }
     onSave();
@@ -210,10 +219,10 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
       {!form.sketchSet && schedule}
 
       {/* Generation — fields adapt to the selected output type (#2769) */}
-      {!form.sketchSet && <GenerationSection ability={form.targetAbility} generation={generation} clipLimit={clipLimit} patchForm={patchForm} />}
+      {!form.sketchSet && <GenerationSection ability={form.targetAbility} generation={generation} limits={limits} warning={tasteOn ? null : music.warning} patchForm={patchForm} />}
 
       {form.targetAbility === 'music' && (
-        <MusicTasteSection musicTaste={form.musicTaste} patchForm={patchForm} />
+        <MusicTasteSection musicTaste={form.musicTaste} music={music} patchForm={patchForm} />
       )}
 
       {/* Render backend — which image/video backend actually renders (#3135) */}
@@ -366,7 +375,7 @@ function StyleSourceSection({ styleSource, sketchSet, patchForm }) {
 // field descriptors (GENERATION_FIELDS_BY_ABILITY) generically so all five types
 // share one layout — a select for enum fields, a bounded number input otherwise.
 // The label names the type so it's clear which output these knobs drive.
-function GenerationSection({ ability, generation, clipLimit, patchForm }) {
+function GenerationSection({ ability, generation, limits, warning, patchForm }) {
   // Backend pins (#3135) are rendered by RenderBackendSection — they need a
   // conditional model picker and live availability data the generic grid has no
   // room for, so they're excluded here rather than squeezed into a bare select.
@@ -376,13 +385,13 @@ function GenerationSection({ ability, generation, clipLimit, patchForm }) {
   return (
     <section className="space-y-3 border-t border-port-border pt-4">
       <h3 className="text-sm font-semibold text-gray-200">Generation ({abilityLabel})</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className={`grid grid-cols-1 gap-3 ${fields.length > 1 ? 'sm:grid-cols-3' : ''}`}>
         {fields.map((field) => {
           if (field.key === 'targetDurationSeconds' && generation?.durationMode === 'auto') return null;
           const id = `commission-gen-${field.key}`;
           const value = generation?.[field.key] ?? '';
-          const limit = field.key === 'targetDurationSeconds' ? clipLimit : null;
-          const tooLong = !!limit && Number(value) > limit.seconds;
+          const limit = limits[field.key];
+          const tooLong = isOverLimit(value, limit);
           return (
             <div key={field.key}>
               <label className={labelCls} htmlFor={id}>{field.label}</label>
@@ -416,34 +425,15 @@ function GenerationSection({ ability, generation, clipLimit, patchForm }) {
           );
         })}
       </div>
+      {warning && <p className="text-xs text-port-warning">{warning}</p>}
     </section>
   );
 }
 
-function MusicTasteSection({ musicTaste, patchForm }) {
-  const [catalog, setCatalog] = useState(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    listMusicEngines({ silent: true })
-      .then((value) => { if (!cancelled) setCatalog(value); })
-      .catch(() => { if (!cancelled) setCatalog({ engines: [], defaultEngine: null, error: true }); });
-    return () => { cancelled = true; };
-  }, []);
-
-  const selectedEngineId = musicTaste.musicEngineId || catalog?.defaultEngine || '';
-  const selectedEngine = catalog?.engines?.find((engine) => engine.id === selectedEngineId) || null;
-  const selectedModelId = musicTaste.musicModelId || selectedEngine?.defaultModelId;
-  const selectedModel = selectedEngine?.models?.find((model) => model.id === selectedModelId);
-  const modelReady = !!selectedModel
-    && (!selectedEngine.fixedModelInstall || selectedEngine.modelReadyById?.[selectedModel.id] === true);
-  const reason = selectedEngine && musicEngineReadinessReason(selectedEngine, modelReady);
-  let readiness = null;
-  if (catalog?.error) readiness = 'Music engine readiness could not be checked. Open Music → Generate before enabling this commission.';
-  else if (catalog && !selectedEngine) readiness = 'The configured music engine is no longer available. Choose an installed engine before enabling this commission.';
-  else if (reason === 'runtime-unavailable') readiness = `${musicEngineReadinessMessage(selectedEngine, reason)} Install its runtime from Music → Generate.`;
-  else if (reason === 'model-unavailable' && !selectedModel) readiness = 'The configured music model is no longer available. Choose an installed model before enabling this commission.';
-  else if (reason) readiness = musicEngineReadinessMessage(selectedEngine, reason);
+function MusicTasteSection({ musicTaste, music, patchForm }) {
+  const { catalog, engine: selectedEngine, warning } = music;
+  // A model saved without its engine is one of the default engine's.
+  const pickedEngineId = musicTaste.musicEngineId || (musicTaste.musicModelId && catalog?.defaultEngine) || '';
 
   return (
     <section className="space-y-3 border-t border-port-border pt-4">
@@ -507,13 +497,13 @@ function MusicTasteSection({ musicTaste, patchForm }) {
             <select
               id="commission-music-taste-engine"
               className={inputCls}
-              value={musicTaste.musicEngineId}
+              value={pickedEngineId}
               onChange={(e) => {
                 patchForm(['musicTaste', 'musicEngineId'], e.target.value);
                 patchForm(['musicTaste', 'musicModelId'], '');
               }}
             >
-              <option value="">Default music engine</option>
+              <option value="">Automatic</option>
               {(catalog?.engines || []).map((engine) => <option key={engine.id} value={engine.id}>{engine.name}</option>)}
             </select>
           </div>
@@ -523,15 +513,19 @@ function MusicTasteSection({ musicTaste, patchForm }) {
               id="commission-music-taste-model"
               className={inputCls}
               value={musicTaste.musicModelId}
-              onChange={(e) => patchForm(['musicTaste', 'musicModelId'], e.target.value)}
+              onChange={(e) => {
+                // A model belongs to one engine, so picking it picks that engine too.
+                if (e.target.value && selectedEngine) patchForm(['musicTaste', 'musicEngineId'], selectedEngine.id);
+                patchForm(['musicTaste', 'musicModelId'], e.target.value);
+              }}
             >
-              <option value="">Default model{selectedEngine?.defaultModelId ? ` (${selectedEngine.defaultModelId})` : ''}</option>
+              <option value="">{pickedEngineId ? `Default model${selectedEngine ? ` (${selectedEngine.defaultModelId})` : ''}` : 'Automatic'}</option>
               {(selectedEngine?.models || []).map((model) => <option key={model.id} value={model.id}>{model.name || model.id}</option>)}
             </select>
           </div>
         </div>
       )}
-      {musicTaste.enabled && readiness && <p className="text-xs text-port-warning">{readiness}</p>}
+      {musicTaste.enabled && warning && <p className="text-xs text-port-warning">{warning}</p>}
     </section>
   );
 }
@@ -570,25 +564,8 @@ function useBackendModels(fields) {
  */
 function RenderBackendSection({ ability, generation, models, patchForm }) {
   const fields = backendFieldsForAbility(ability);
-  const [settings, setSettings] = useState(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    // Silent: an unavailable list degrades to "Auto only + a Default model
-    // option", which is still a usable form — no toast for that.
-    getSettings({ silent: true })
-      .then((s) => { if (!cancelled) setSettings(s); })
-      .catch(() => { /* availability hints omitted */ });
-    return () => { cancelled = true; };
-  }, []);
-
-  // Which backends this install can actually render on. Used to warn (not to
-  // hide) — a pin for a currently-disabled backend must stay visible and editable,
-  // otherwise the user can't tell why their choice stopped applying.
-  const availableIds = useMemo(
-    () => new Set(deriveAvailableBackends(settings).map((b) => b.id)),
-    [settings],
-  );
+  const pins = (kind) => fields.some(({ modelKind }) => modelKind === kind);
+  const missingBackend = useMissingBackend({ image: pins('image'), video: pins('video') });
 
   if (fields.length === 0) return null;
 
@@ -608,10 +585,9 @@ function RenderBackendSection({ ability, generation, models, patchForm }) {
           const mode = generation?.[field.key] || RENDER_BACKEND_AUTO;
           const showModel = field.modelModes.includes(mode);
           const list = models[field.modelKind] || [];
-          // Only warn about a cloud CLI the settings say is off. `local` is
-          // reported unavailable purely for a missing pythonPath, which the
-          // local-model picker below already makes obvious.
-          const unavailable = mode !== RENDER_BACKEND_AUTO && mode !== 'local' && settings && !availableIds.has(mode);
+          // Warn, never hide: a pin that stopped applying must stay visible and editable. `local` counts as
+          // missing only without a pythonPath, which the local-model picker below already makes obvious.
+          const unavailable = ![RENDER_BACKEND_AUTO, 'local'].includes(mode) && missingBackend(field.modelKind, mode);
           return (
             <div key={field.key} className="space-y-2">
               <div>
@@ -632,7 +608,7 @@ function RenderBackendSection({ ability, generation, models, patchForm }) {
                 </select>
                 {unavailable && (
                   <p className="text-xs text-port-warning mt-1">
-                    This backend is disabled in Media Gen Settings — runs fall back to the default until you enable it.
+                    This backend is not set up. Runs use the default until you set it up in <Link to={MEDIA_SETTINGS_PATH} className="underline">Media Gen Settings</Link>.
                   </p>
                 )}
               </div>

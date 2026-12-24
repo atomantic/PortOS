@@ -27,6 +27,13 @@ const getCommissionMusicContextForProject = vi.fn(async () => null);
 vi.mock('../../creativeCommissions/store.js', () => ({
   getCommissionMusicContextForProject: (...args) => getCommissionMusicContextForProject(...args),
 }));
+const musicEngine = (id, maxDurationSec, more) => ({
+  id, maxDurationSec, platformSupported: true, runtimeReady: true, defaultModelId: `${id}-model`, models: [{ id: `${id}-model`, repo: `example/${id}` }], ...more,
+});
+const musicgen = musicEngine('musicgen', 30);
+const acestep = musicEngine('acestep', 240);
+let musicEngines = [musicgen, acestep];
+vi.mock('../../musicEngineCapabilities.js', () => ({ listMusicEngineCapabilities: async () => ({ defaultEngine: 'musicgen', engines: musicEngines }) }));
 // The real catalog differs per platform. One model lists its frame counts, one has a frame grid, one takes any length.
 vi.mock('../../../lib/mediaModels.js', () => ({
   getDefaultVideoModelId: () => 'example-open',
@@ -210,6 +217,14 @@ describe('render-backend pin — the auto/unpinned path is a strict no-op (#3135
     expect(enqueued().params).toEqual({ prompt: 'p' });
   });
 
+  it('keeps what the planner wrote on a configured install when nothing is pinned', async () => {
+    getSettings.mockResolvedValue({ imageGen: { mode: 'codex', codex: { enabled: true }, cleanC2PA: true, local: { pythonPath: '/py', modelId: 'saved-model' } } });
+    getProject.mockResolvedValue(projectWithPin(null));
+    const params = { prompt: 'p', mode: 'local', modelId: 'planner-model' };
+    await run('media_enqueueImageJob', params, { projectId: 'cd-1' });
+    expect(enqueued().params).toEqual(params);
+  });
+
   it('applies the creative-agent renderDefaults pin when the project has none (#3231)', async () => {
     getSettings.mockResolvedValue({
       imageGen: { codex: { enabled: true, codexPath: '/bin/codex', model: 'example-model', effort: 'low' } },
@@ -347,6 +362,22 @@ describe('render-backend pin — image (#3135)', () => {
     getProject.mockResolvedValue(projectWithPin({ image: { mode: 'local' } }));
     await run('media_enqueueImageJob', { prompt: 'p', modelId: 'planner-model' }, { projectId: 'cd-1' });
     expect(enqueued().params.modelId).toBe('planner-model');
+  });
+
+  it('never sends the pinned local model, or the planner\'s own backend settings, to a cloud backend', async () => {
+    getSettings.mockResolvedValue({ imageGen: { codex: { enabled: true, codexPath: '/bin/codex', model: 'saved-model', effort: 'low' } } });
+    getProject.mockResolvedValue(projectWithPin({ image: { mode: 'codex', modelId: 'pinned-local-model' } }));
+    await run('media_enqueueImageJob', { prompt: 'p', mode: 'grok', model: 'planner-model', codexPath: '/planner/codex' }, { projectId: 'cd-1' });
+    expect(enqueued().params).toEqual({
+      prompt: 'p', mode: 'codex', model: 'saved-model', codexPath: '/bin/codex', effort: 'low', modelIsShippedDefault: false,
+    });
+  });
+
+  it('queues a pinned local render without a local runtime, and adds no saved cleaner settings', async () => {
+    getSettings.mockResolvedValue({ imageGen: { cleanC2PA: true, denoise: true } });
+    getProject.mockResolvedValue(projectWithPin({ image: { mode: 'local', modelId: 'pinned-model' } }));
+    await run('media_enqueueImageJob', { prompt: 'p' }, { projectId: 'cd-1' });
+    expect(enqueued().params).toEqual({ prompt: 'p', mode: 'local', pythonPath: null, modelId: 'pinned-model' });
   });
 
   // The backend PIN still falls through untouched on an unreadable read — but
@@ -660,17 +691,35 @@ describe('audio enqueues', () => {
     expect(getSettings).not.toHaveBeenCalled();
   });
 
-  it('locks a non-taste music commission to its form duration and install renderer', async () => {
-    getProject.mockResolvedValue({
-      id: 'cd-1', targetDurationSeconds: 75,
-      directive: { constraints: { targetAbility: 'music', generation: { lengthSeconds: 75 } } },
+  describe('of a commission without taste', () => {
+    const hosted = musicEngine('gemini-web', 300, { hosted: true });
+    const commission = (targetAbility, targetDurationSeconds, durationMode) => getProject.mockResolvedValue({
+      id: 'cd-1', targetDurationSeconds, directive: { constraints: { targetAbility, generation: { durationMode } } },
     });
-    await run('media_enqueueAudioJob', {
-      prompt: 'a mournful synth score', engine: 'planner-engine', modelId: 'planner-model', durationSec: 5,
-    }, { projectId: 'cd-1' });
-    expect(enqueued().params).toEqual({
-      prompt: 'a mournful synth score', durationSec: 75,
-      creativeDirectorMusicBed: { projectId: 'cd-1' },
+    afterEach(() => { musicEngines = [musicgen, acestep]; });
+    const planned = { prompt: 'a mournful synth score', engine: 'gemini-web', modelId: 'planner-model', repo: 'planner/repo', durationSec: 40 };
+
+    it.each([
+      ['a long track goes to the engine that can make it', 'music', 180, undefined, [musicgen, hosted, acestep], 'acestep', 180],
+      ['a short track stays on the first engine', 'music', 20, undefined, [musicgen, acestep], 'musicgen', 20],
+      ['the only installed engine makes its longest track', 'music', 180, undefined, [musicgen, hosted], 'musicgen', 30],
+      ['an engine that is not installed is passed over', 'music', 20, undefined, [musicEngine('musicgen', 30, { runtimeReady: false }), acestep], 'acestep', 20],
+      ['the bed of a music video', 'music-video', 60, 'manual', [musicgen, acestep], 'acestep', 60],
+      ['the bed of a music video whose length the planner chose', 'music-video', 10, 'auto', [musicgen, acestep], 'acestep', 40],
+    ])('%s', async (_what, ability, seconds, durationMode, engines, id, durationSec) => {
+      musicEngines = engines;
+      commission(ability, seconds, durationMode);
+      await run('media_enqueueAudioJob', planned, { projectId: 'cd-1', targetAbility: ability });
+      expect(enqueued().params).toEqual({
+        prompt: 'a mournful synth score', engine: id, modelId: `${id}-model`, durationSec, creativeDirectorMusicBed: { projectId: 'cd-1' },
+      });
+    });
+
+    it('queues nothing on a hosted engine nobody picked', async () => {
+      musicEngines = [hosted];
+      commission('music', 20);
+      await expect(run('media_enqueueAudioJob', planned, { projectId: 'cd-1' })).rejects.toThrow('not ready on this machine');
+      expect(enqueueJob).not.toHaveBeenCalled();
     });
   });
 
@@ -751,6 +800,14 @@ describe('federated default provider routing (#4348)', () => {
     expect(params.remoteMedia.request.prompt).toBe('a lighthouse');
     // The route's model wins: a peer advertises its own ids, not the planner's.
     expect(params.modelId).toBe('sdxl-remote');
+  });
+
+  it('routes a render pinned to local on a machine with no local runtime', async () => {
+    getSettings.mockResolvedValue(routedSettings({ image: route }));
+    getProject.mockResolvedValue(projectWithPin({ image: { mode: 'local', modelId: 'pinned-model' } }));
+    await run('media_enqueueImageJob', { prompt: 'a lighthouse' }, { projectId: 'cd-1' });
+    expect(enqueued().params.remoteMedia.request.prompt).toBe('a lighthouse');
+    expect(enqueued().params.modelId).toBe('sdxl-remote');
   });
 
   it('keeps the owner tag so a routed render stays attributable to its project', async () => {

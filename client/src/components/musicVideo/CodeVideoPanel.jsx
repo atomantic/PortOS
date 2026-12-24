@@ -199,7 +199,7 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
             </select>
           </div>
         )}
-        <button type="button" className={`${buttonCls} bg-port-accent text-port-on-accent`} disabled={!!busy || !doc || !canGenerate}
+        <button type="button" className={`port-btn port-btn-primary ${buttonCls}`} disabled={!!busy || !doc || !canGenerate}
           onClick={() => run(null)}>
           <Film size={14} /> {busy === 'all' ? 'Generating…' : 'Generate code video'}
         </button>
@@ -213,6 +213,7 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
       {(preview.status === 'unavailable' || preview.status === 'error') && (
         <p className="text-xs text-port-error" role="alert">{preview.reason || 'Isolated preview is unavailable.'}</p>
       )}
+      {preview.pageError && <p className="text-xs text-port-error break-words" role="alert">{preview.pageError}</p>}
       <div title="Code-rendered preview" className="overflow-hidden rounded border border-port-border bg-black" style={{ aspectRatio: doc?.width && doc?.height ? `${doc.width} / ${doc.height}` : '16 / 9', maxHeight: '70vh' }}>
         {preview.frameUrl ? (
           <img alt="" src={preview.frameUrl} className="h-full w-full object-contain" />
@@ -221,7 +222,7 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {doc && preview.status === 'idle' && <button type="button" className={buttonCls} onClick={preview.resume}>Resume preview</button>}
+        {doc && (preview.status === 'idle' || preview.pageError) && <button type="button" className={buttonCls} onClick={preview.resume}>{preview.pageError ? 'Reload preview' : 'Resume preview'}</button>}
         <button type="button" className={buttonCls} onClick={togglePlay} disabled={!doc}>{playing ? 'Pause' : 'Play'}</button>
         <button type="button" className={buttonCls} aria-pressed={looping} onClick={() => setLooping((value) => !value)}>
           {looping ? 'Looping section' : 'Loop section'}
@@ -229,7 +230,7 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
         <label htmlFor="mv-code-scrub" className="sr-only">Scrub preview</label>
         <input id="mv-code-scrub" type="range" min={0} max={duration || 0} step={1 / fps} value={Math.min(t, duration || 0)}
           onChange={(e) => { if (audioRef.current) audioRef.current.pause(); setPlaying(false); seek(Number(e.target.value)); }}
-          className="min-w-0 flex-1" />
+          className="min-w-32 flex-1" />
         <span className="text-xs text-port-text-muted">{section ? section.label || section.id : 'No section'} · {t.toFixed(2)}s</span>
       </div>
       <p className="text-[11px] text-port-text-muted">, and . step one frame. [ and ] change section. l loops the section.</p>

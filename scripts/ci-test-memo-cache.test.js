@@ -87,7 +87,11 @@ describe('trusted CI test-memo cache reuse', () => {
     expect(publish).toContain("github.event_name != 'pull_request'");
     expect(publish).toContain('uses: actions/cache/save@');
     const stepId = jobId === 'windows-server' ? 'windows-tests' : `${jobId}-tests`;
-    expect(save).toContain(`steps.${stepId}.outcome == 'success' && steps.${stepId}.outputs.memo-written == 'true'`);
+    // Server and client keep the passed files of a red test step; the others save only after a green one.
+    const afterRed = jobId === 'server' || jobId === 'client';
+    expect(save).toContain(afterRed
+      ? `if: \${{ !cancelled() && steps.${stepId}.outputs.memo-written == 'true' }}`
+      : `steps.${stepId}.outcome == 'success' && steps.${stepId}.outputs.memo-written == 'true'`);
   });
 
   it.each([

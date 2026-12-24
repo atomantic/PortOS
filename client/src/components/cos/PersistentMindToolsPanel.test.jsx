@@ -18,6 +18,7 @@ vi.mock('../../services/apiAgents.js', () => ({
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
 vi.mock('../ui/Toast');
 
+import toast from '../ui/Toast';
 import PersistentMindTools from './PersistentMindToolsPanel';
 
 const response = (overrides = {}) => ({
@@ -111,11 +112,11 @@ describe('PersistentMindTools', () => {
       }));
     renderPage();
 
-    const toggle = await screen.findByRole('checkbox', { name: 'Allow mind to queue CoS agent tasks' });
+    const toggle = await screen.findByRole('checkbox', { name: 'Allow mind to queue agent tasks' });
     await user.click(toggle);
 
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
-      { persistentMindCapabilities: { schemaVersion: 12, createTasks: true, fileIssues: false, auditReports: false, manageMind: false, manageToolRecipes: false, manageEidoverse: false, visitEidoversePeers: false, promoteEidoverseFoundations: false, installEidoverseControllers: false, callUser: false, adjustLocalContext: false, manageSkills: false, readPortos: false, writePortos: false, taskModelAllowlist: [] } },
+      { persistentMindCapabilities: { schemaVersion: 12, createTasks: true, fileIssues: false, auditReports: false, manageMind: false, manageToolRecipes: false, manageEidoverse: false, visitEidoversePeers: false, promoteEidoverseFoundations: false, installEidoverseControllers: false, callUser: false, adjustLocalContext: false, readPortos: false, writePortos: false, taskModelAllowlist: [] } },
       { silent: true },
     ));
     expect(await screen.findByText(/persistent-mind capabilities granted/)).toHaveTextContent('1 of 1');
@@ -158,7 +159,6 @@ describe('PersistentMindTools', () => {
         installEidoverseControllers: false,
         callUser: false,
         adjustLocalContext: false,
-        manageSkills: false,
         readPortos: false,
         writePortos: false,
         taskModelAllowlist: [],
@@ -219,7 +219,6 @@ describe('PersistentMindTools', () => {
         installEidoverseControllers: false,
         callUser: false,
         adjustLocalContext: false,
-        manageSkills: false,
         readPortos: false,
         writePortos: false,
         taskModelAllowlist: [],
@@ -241,7 +240,7 @@ describe('PersistentMindTools', () => {
       }));
     renderPage();
 
-    const toggle = await screen.findByRole('checkbox', { name: 'Allow mind to queue CoS agent tasks' });
+    const toggle = await screen.findByRole('checkbox', { name: 'Allow mind to queue agent tasks' });
     await user.click(toggle);
     await waitFor(() => expect(api.getPersistentMindTools).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(toggle).toBeChecked());
@@ -324,6 +323,55 @@ describe('PersistentMindTools', () => {
     }, { silent: true }));
   });
 
+  describe('a tap that leaves the retention field and presses another control', () => {
+    const holdSaves = () => {
+      const held = [];
+      api.updateCosConfig.mockImplementation(() => new Promise((resolve, reject) => { held.push({ resolve, reject }); }));
+      return held;
+    };
+    const sent = () => api.updateCosConfig.mock.calls.map(([config]) => config.persistentMindCapabilities);
+    const settle = (run) => act(async () => run());
+    const editRetentionThenTap = async (name) => {
+      await act(async () => { renderPage(); });
+      const retention = await screen.findByLabelText('Retention window (extra turns)');
+      await userEvent.click(retention);
+      fireEvent.change(retention, { target: { value: '5' } });
+      await userEvent.click(screen.getByRole('checkbox', { name }));
+      return retention;
+    };
+
+    it('saves the retention window first and then the checkbox', async () => {
+      const held = holdSaves();
+      const retention = await editRetentionThenTap(/Send every schema/);
+      expect(screen.getByRole('checkbox', { name: /Send every schema/ })).toBeChecked();
+      expect(sent()).toEqual([{ toolExposureRetentionTurns: 5 }]);
+      await settle(() => held[0].resolve({ success: true }));
+      expect(sent()[1]).toEqual({ toolExposureAllSchemas: true });
+      await settle(() => held[1].resolve({ success: true }));
+      expect(retention).toHaveValue(5);
+      expect(screen.getByRole('checkbox', { name: /Send every schema/ })).toBeChecked();
+    });
+
+    it('still saves the checkbox when the retention save fails', async () => {
+      const held = holdSaves();
+      await editRetentionThenTap(/Send every schema/);
+      await settle(() => held[0].reject(new Error('Not saved')));
+      expect(toast.error).toHaveBeenCalledWith('Not saved');
+      expect(sent()[1]).toEqual({ toolExposureAllSchemas: true });
+      await settle(() => held[1].resolve({ success: true }));
+      expect(screen.getByRole('checkbox', { name: /Send every schema/ })).toBeChecked();
+    });
+
+    it('keeps a grant that was saved while the retention save was still running', async () => {
+      const held = holdSaves();
+      const retention = await editRetentionThenTap('Allow mind to manage saved tool recipes');
+      await settle(() => held[1].resolve({ persistentMindCapabilities: { ...response().capabilities, manageToolRecipes: true } }));
+      await settle(() => held[0].resolve({ success: true }));
+      expect(screen.getByRole('checkbox', { name: 'Allow mind to manage saved tool recipes' })).toBeChecked();
+      expect(retention).toHaveValue(5);
+    });
+  });
+
   it('keeps the failure visible instead of presenting an empty inventory', async () => {
     api.getPersistentMindTools.mockRejectedValue(new Error('Server unreachable'));
     renderPage();
@@ -356,7 +404,6 @@ describe('PersistentMindTools', () => {
         installEidoverseControllers: false,
         callUser: true,
         adjustLocalContext: false,
-        manageSkills: false,
         readPortos: false,
         writePortos: false,
         taskModelAllowlist: [],

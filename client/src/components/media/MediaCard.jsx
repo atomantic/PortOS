@@ -6,12 +6,14 @@ import MediaHostsChip from './MediaHostsChip';
 import MediaUsageChip from './MediaUsageChip';
 import PinToMoodBoardMenu from './PinToMoodBoardMenu';
 import { AssetReferenceFeedback, useAssetReferenceCopy } from './AssetReferenceActions.jsx';
+import { isAssembledVideo } from '../../../../server/lib/video/assembledVideo.js';
+import { historySourceDuration } from '../../../../server/lib/video/videoTimelineSourceSpans.js';
 import { mediaRecordRef, resolveMoodBoardPin } from './mediaDetail.js';
 import MediaDeleteConfirm from './MediaDeleteConfirm';
 import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
 import OverflowMenu from '../ui/OverflowMenu.jsx';
 import { loraDisplayName } from './normalize';
-import { formatBytes, formatDurationMs } from '../../lib/formatters';
+import { formatBytes, formatDateTime, formatDurationMs, formatDurationSec } from '../../lib/formatters';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 import { tileAriaLabel } from './tileAriaLabel';
@@ -100,7 +102,7 @@ export function buildCreateActions(item, isVideo, {
       key: 'vertical', placement: 'menu', group: 'Create', icon: Smartphone, label: 'Make vertical',
       title: 'Make a vertical copy (blurred fill)', onClick: onToggleVerticalPicker,
     },
-    isVideo && onRemix && {
+    isVideo && onRemix && !isAssembledVideo(item) && {
       key: 'remix', placement: 'menu', group: 'Create', icon: Sparkles, label: 'Remix',
       title: 'Reuse prompt and settings', onClick: () => onRemix(item),
     },
@@ -265,8 +267,13 @@ function MediaCardMetadata({ item, isVideo, hosts, usages, hideActions }) {
           <span title="Under 720p: upscale it before a 1080p render" className="px-1.5 py-0.5 bg-port-warning/20 text-port-warning rounded">low-res</span>
         )}
         {item.steps && <span className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{item.steps}st</span>}
-        {item.numFrames && <span className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{item.numFrames}f</span>}
-        {item.fps && <span className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{item.fps}fps</span>}
+        {/* Renders of one film share their name, model and size: the length and the date tell them apart. */}
+        {(isAssembledVideo(item)
+          ? [historySourceDuration(item) && formatDurationSec(historySourceDuration(item)), formatDateTime(item.createdAt, null)]
+          : [item.numFrames && `${item.numFrames}f`, item.fps && `${item.fps}fps`]
+        ).filter(Boolean).map((text) => (
+          <span key={text} className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{text}</span>
+        ))}
         {item.fileSizeBytes != null && (
           <span title="Original file size" className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{formatBytes(item.fileSizeBytes)}</span>
         )}

@@ -9,7 +9,7 @@ import {
   fableLoomPlotPointKind,
 } from '../../lib/fableLoom/fableLoomOutline.js';
 import { participationContractForPrompt } from '../../lib/fableLoom/fableLoomParticipation.js';
-import { findLinkedUniverse } from './linkedRecords.js';
+import { findLoomUniverse } from './linkedRecords.js';
 import { loomFormatLabel } from '../../lib/fableLoom/fableLoomFormats.js';
 import { trimTo } from '../../lib/textUtils.js';
 
@@ -30,8 +30,7 @@ import { trimTo } from '../../lib/textUtils.js';
  * `background`/`personality` and the psychology block both withheld (#6426).
  */
 export async function buildCanonDigest(loom) {
-  if (!loom.universeId) return '';
-  const universe = await findLinkedUniverse(loom.universeId);
+  const universe = await findLoomUniverse(loom);
   if (!universe) return '';
   return renderStoryCanonDigest(universe, { protagonistCharacterId: loom.protagonistCharacterId });
 }

@@ -4,7 +4,7 @@
  * Mirrors the image/video gen MediaCard: an inline player, the prompt + the
  * generation metadata (engine / model / duration) as badges, and opt-in actions
  * (open the detail modal, make this render active, remix from its settings,
- * open in the DAW, download, delete). The ACTIVE render — the one the top-level track pointer
+ * open in the DAW, rate and annotate, download, delete). The ACTIVE render — the one the top-level track pointer
  * plays — is highlighted and labelled. Action callbacks are opt-in: pass only
  * the ones the parent wants rendered.
  */
@@ -13,6 +13,7 @@ import { useRef, useState } from 'react';
 import { Maximize2, Sparkles, Download, Trash2, CheckCircle2, Music2, Upload, Film, AudioWaveform } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { focusGroup } from '../../lib/a11yKeyboard';
+import TrackTakeJudgement from './TrackTakeJudgement';
 import { formatTimecode, timeAgo } from '../../lib/formatters';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { renderSourceLabel, sunoRenderHref } from '../../lib/trackProvenance';
@@ -26,6 +27,7 @@ export default function TrackRenderCard({
   onDelete,
   onSendToVideo,
   onOpenInDaw,
+  onAnnotate,
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const deleteRef = useRef(null);
@@ -44,7 +46,8 @@ export default function TrackRenderCard({
           {isUpload
             ? <Upload size={13} className="text-gray-500 shrink-0" aria-hidden="true" />
             : <Music2 size={13} className="text-port-accent shrink-0" aria-hidden="true" />}
-          <span className="text-[11px] text-gray-500 truncate" title={audioFilename}>
+          <span className="text-[11px] text-port-text-muted truncate" title={audioFilename}>
+            {render.title ? <span className="text-port-text">{render.title} · </span> : null}
             {createdAt ? timeAgo(createdAt) : audioFilename}
           </span>
         </div>
@@ -75,6 +78,8 @@ export default function TrackRenderCard({
         {modelId ? <span className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded truncate max-w-[140px]" title={modelId}>{modelId}</span> : null}
         {durationSec ? <span className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{formatTimecode(durationSec)}</span> : null}
       </div>
+
+      {onAnnotate ? <TrackTakeJudgement render={render} onAnnotate={(changes) => onAnnotate(render, changes)} /> : null}
 
       {confirmingDelete && onDelete ? (
         <InlineConfirmRow
@@ -116,7 +121,7 @@ export default function TrackRenderCard({
             <button
               type="button"
               onClick={() => onRemix(render)}
-              className="shrink-0 px-1.5 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
+              className="port-studio-btn port-btn-tint shrink-0 px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
               title="Reuse these settings for a new render"
             >
               <Sparkles className="w-3 h-3" /> Remix
@@ -126,7 +131,7 @@ export default function TrackRenderCard({
             <button
               type="button"
               onClick={() => onSendToVideo(render)}
-              className="shrink-0 px-1.5 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
+              className="port-studio-btn port-btn-tint shrink-0 px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
               title="Send this render to Audio-to-Video"
             >
               <Film className="w-3 h-3" /> <span className="truncate">Audio → Video</span>
@@ -136,7 +141,7 @@ export default function TrackRenderCard({
             <button
               type="button"
               onClick={() => onOpenInDaw(render)}
-              className="shrink-0 px-1.5 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
+              className="port-studio-btn port-btn-tint shrink-0 px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
               title="Arrange this take in the multi-track DAW"
             >
               <AudioWaveform className="w-3 h-3" /> <span className="truncate">Open in DAW</span>

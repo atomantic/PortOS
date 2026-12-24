@@ -171,8 +171,8 @@ describe('XSavedPanel', () => {
     renderPanel();
     await user.click(await screen.findByRole('button', { name: 'Research the software for PortOS' }));
     expect(await screen.findByText('Pending')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open CoS task' })).toHaveAttribute('href', '/cos/tasks?task=task-research');
-    expect(screen.getByText('Research the software for PortOS: CoS task queued.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open agent task' })).toHaveAttribute('href', '/cos/tasks?task=task-research');
+    expect(screen.getByText('Research the software for PortOS: Agent task queued.')).toBeInTheDocument();
 
     api.getXSaved.mockResolvedValue({ watch, posts: [{ ...videoPost, actions: [{ ...pending, status: 'done' }] }] });
     const onChanged = socket.on.mock.calls.find(([name]) => name === 'x:saved:changed')[1];
@@ -591,15 +591,15 @@ describe('XSavedPanel', () => {
     renderPanel();
     const items = within(await screen.findByRole('article')).getAllByRole('listitem');
     expect(items.map((item) => item.firstChild.textContent)).toEqual(['Done', 'Done', 'Blocked', 'Failed', 'In progress', 'Failed']);
-    expect(within(items[0]).getByRole('link', { name: 'Open CoS task' })).toHaveAttribute('href', '/cos/tasks?task=task-legacy');
+    expect(within(items[0]).getByRole('link', { name: 'Open agent task' })).toHaveAttribute('href', '/cos/tasks?task=task-legacy');
     expect(within(items[0]).queryByRole('link', { name: 'Open test render' })).toBeNull();
-    expect(within(items[1]).getByRole('link', { name: 'Open CoS task' })).toHaveAttribute('href', '/cos/tasks?task=sys-task-1&source=internal');
+    expect(within(items[1]).getByRole('link', { name: 'Open agent task' })).toHaveAttribute('href', '/cos/tasks?task=sys-task-1&source=internal');
     expect(within(items[1]).getByRole('link', { name: 'Open test render' })).toHaveAttribute('href', '/media/history?preview=video%3Arender-1');
     expect(within(items[1]).getByText('Prompt: Grainy handheld night footage')).toBeInTheDocument();
     await user.click(within(items[1]).getByRole('button', { name: 'Copy prompt' }));
     expect(clipboard.copyToClipboard).toHaveBeenCalledWith('Grainy handheld night footage', 'Prompt copied');
     expect(within(items[2]).getByText('No default video model is configured')).toBeInTheDocument();
-    expect(within(items[5]).queryByRole('link', { name: 'Open CoS task' })).toBeNull();
+    expect(within(items[5]).queryByRole('link', { name: 'Open agent task' })).toBeNull();
     for (const item of items.slice(2)) expect(within(item).queryByRole('link', { name: 'Open test render' })).toBeNull();
   });
 });

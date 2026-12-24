@@ -145,7 +145,7 @@ export default function DirectiveComposer({
 
       <div>
         <label htmlFor={`${idPrefix}-budget`} className="block text-sm text-port-text-muted mb-1">
-          Budget cap (autonomous actions/day — stricter of project cap and shared CoS daily cap applies; blank = shared cap only)
+          Budget cap (autonomous actions/day — stricter of project cap and shared Chief of Staff daily cap applies; blank = shared cap only)
         </label>
         <DraftNumber value={constraints.budgetCap} min={0} max={100000} integer blankable onCommit={(cap) => patch({ constraints: { budgetCap: cap ?? null } })}>
           {(field) => (

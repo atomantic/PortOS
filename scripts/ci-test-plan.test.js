@@ -7,10 +7,11 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDbTestFiles } from './lib/dbTestFiles.js';
-import { CLIENT_FANOUT_TEST_FILES, emitGitHubPlan, githubPlanOutput } from './lib/ciPlanOutput.js';
+import { CLIENT_FANOUT_TEST_FILES, emitGitHubPlan, githubPlanOutput, MAX_TARGETED_TEST_FILES, PR_DB_TEST_FILES } from './lib/ciPlanOutput.js';
 import { buildCiTestPlan, isGeneratedSnapshotPush } from './ci-test-plan.js';
 import { planTestMemo, serverShardSlice } from './lib/testMemoRunner.js';
 import {
+  DB_SCHEMA_TEST_RE,
   getAlwaysRunTests,
   FIXTURE_OWNERS,
   DOCKER_CONTAINMENT_LIVE_ENTRIES,
@@ -23,7 +24,6 @@ import {
   TOOLING_TESTS,
   WINDOWS_CONTRACT_TESTS,
 } from './lib/ciPlanRules.js';
-import { IRREVERSIBLE_RULES } from './lib/ciPlanRiskRules.js';
 import { classifyDependencyChange } from './lib/ciPlanDependencies.js';
 import { collectPlanInputs, collectSuperColliderLiveInputs } from './lib/ciPlanInputs.js';
 import { LOCK_PROFILES } from '../server/lib/pythonLockProfiles.js';
@@ -67,9 +67,9 @@ const REAL_TREE_SOURCES = [
 let realTreeInputs;
 const realTree = () => (realTreeInputs ??= collectPlanInputs({ baseSha: 'HEAD', changedFiles: REAL_TREE_SOURCES, cwd: REPO_ROOT }));
 
-it('requires every fixture owner and irreversible-source rule to match a tracked file', () => {
+it('requires every fixture owner and the schema test rule to match a tracked file', () => {
   const { trackedFiles } = realTree();
-  for (const re of [...FIXTURE_OWNERS.map((owner) => owner.re), ...IRREVERSIBLE_RULES]) {
+  for (const re of [...FIXTURE_OWNERS.map((owner) => owner.re), DB_SCHEMA_TEST_RE]) {
     expect(trackedFiles.some((path) => re.test(path)), String(re)).toBe(true);
   }
 });
@@ -157,7 +157,10 @@ it('recognizes a release only when a commit changes the root version', () => {
   }));
   const detectPushVersion = () => {
     writeFileSync(output, '');
-    execFileSync(process.execPath, [detect], { cwd: root, env: { ...process.env, GITHUB_OUTPUT: output } });
+    // Pin the push path: on workflow_dispatch the script reports the current version without a diff.
+    execFileSync(process.execPath, [detect], {
+      cwd: root, env: { ...process.env, GITHUB_EVENT_NAME: 'push', GITHUB_OUTPUT: output },
+    });
     return readFileSync(output, 'utf8').trim();
   };
   try {
@@ -499,7 +502,7 @@ it('projects test-only shared re-exports and retains unresolved consumers withou
 
 it('resolves the bounded dynamic imports so an unrelated edit does not poison DB or browser dependencies', () => {
   const inputs = realTree();
-  expect(inputs.dbDependencies).not.toBeNull();
+  expect(inputs.dbLiveRestoreInputs).not.toBeNull();
   expect(Object.entries(inputs.browserDependencies).filter(([, deps]) => deps === null)).toEqual([]);
 });
 
@@ -605,13 +608,10 @@ describe('late-bound hubs keep unrelated suites out of browser and DB plans (#17
     ]));
     // Reached only through a lazy import, several modules below the suite.
     expect(inputs.browserDependencies['server/services/musicVideo/composition/documentVignette.browser.test.js']).toContain('server/services/htmlComposition/index.js');
-    expect(inputs.dbDependencies).toEqual(expect.arrayContaining([
-      'server/services/catalog/catalogSync.js', 'server/services/syncCursors.js', 'server/services/instanceFeatures.js',
-    ]));
   });
 });
 
-it('follows DB-only deferred dependencies through the pre-install CLI and preserves conservative and unrelated plans', () => {
+it('plans the DB job for what the live restore test can load, never for what another database test imports (#26153)', () => {
   const root = mkdtempSync(join(tmpdir(), 'portos-ci-db-deps-'));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
   const write = (path, source) => {
@@ -634,15 +634,18 @@ it('follows DB-only deferred dependencies through the pre-install CLI and preser
       "export const load = () => import('./example/leaf.js');",
     ].join('\n'));
     write(contract, "import '../services/bridge.js';\n");
-    write(liveRestore, '// No shared dependencies.\n');
+    write(liveRestore, "import './bridge.js';\n");
     write('server/services/unrelated.js', 'export const value = 2;\n');
     git('add', '--all');
 
-    // The contract neither names leaf.js nor shares its feature; only the
-    // dependency walk can request the otherwise excluded database suite.
+    // Nothing names leaf.js or shares its feature; only the live restore
+    // test's deferred import can request the DB job.
     const related = plan([leaf]);
-    expect(related).toMatchObject({ full: false, db: true, db_live_restore: false, server_mode: 'related' });
+    expect(related).toMatchObject({ full: false, db: true, db_live_restore: true, server_mode: 'related' });
     expect(related.server_files).not.toContain(contract);
+    write(liveRestore, '// No shared dependencies.\n');
+    expect(plan([leaf])).toMatchObject({ full: false, db: false, db_live_restore: false, server_mode: 'related' });
+    expect(plan([contract])).toMatchObject({ full: false, db: true, db_live_restore: false });
     expect(plan(['server/services/unrelated.js'])).toMatchObject({ full: false, db: false });
     expect(plan(['docs/README.md'])).toMatchObject({ full: false, db: false });
 
@@ -664,9 +667,12 @@ it('follows DB-only deferred dependencies through the pre-install CLI and preser
     expect(plan(['server/services/decks/leaf.js'])).toMatchObject({ full: false, db: true });
 
     for (const importExpression of ["'./missing.js'", 'modulePath']) {
-      write(contract, "import '../services/bridge.js';\n");
       write('server/services/bridge.js', `export const load = () => import(${importExpression});\n`);
-      expect(plan([leaf])).toMatchObject({ full: false, db: true });
+      write(contract, "import '../services/bridge.js';\n");
+      write(liveRestore, '// No shared dependencies.\n');
+      expect(plan([leaf])).toMatchObject({ full: false, db: false });
+      write(liveRestore, "import './bridge.js';\n");
+      expect(plan([leaf])).toMatchObject({ full: false, db: true, db_live_restore: true });
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -1702,13 +1708,12 @@ describe('tiered CI placement (docs/TESTING_STRATEGY.md)', () => {
     'package.json',
   ];
 
-  it('pr tier defers browser, native, containment, stylistic client guards and transitive DB off ordinary PRs', () => {
+  it('pr tier defers browser, native, containment and transitive DB off ordinary PRs, and keeps the client guards', () => {
     const plan = buildCiTestPlan(
       ['server/lib/bufferedSpawn.js', 'server/lib/darwinAgentSupervisor.py', 'client/src/components/settings/SettingsPanel.jsx'],
       {
         trackedFiles,
         ciTier: 'pr',
-        dbDependencies: ['server/lib/bufferedSpawn.js'],
         browserDependencies: { [BROWSER_SUITES[0]]: ['server/lib/bufferedSpawn.js'] },
       },
     );
@@ -1721,9 +1726,7 @@ describe('tiered CI placement (docs/TESTING_STRATEGY.md)', () => {
     expect(plan.supercolliderLive).toBe(false);
     expect(plan.nodeMinimum).toBe(false);
     expect(plan.skipClientBrowser).toBe(true);
-    expect(plan.client.files).not.toContain('client/src/test/guards/a11y.guard.test.js');
-    expect(plan.client.files).not.toContain('client/src/test/guards/ui.guard.test.js');
-    expect(plan.client.files).not.toContain('client/src/components/settings/SettingsPanel.browser.test.js');
+    expect(plan.client.files).toEqual(['client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js']);
     expect(githubPlanOutput(plan).skip_client_browser).toBe(true);
 
     // Direct DB-risk edits still run DB tests on PRs, and so does a new record version.
@@ -1750,43 +1753,69 @@ describe('tiered CI placement (docs/TESTING_STRATEGY.md)', () => {
     }
   });
 
-  it('pr tier runs the tests a pull request edits, its contracts and the guards, and leaves the other tests that reach a source to main', () => {
-    const files = [
-      ...trackedFiles, 'server/lib/apiRouteParity.test.js', 'server/test/guards/repo.guard.test.js',
-      'server/services/weather/forecast.js', 'server/services/weather/forecast.test.js', 'server/routes/weather.test.js',
-      'client/src/components/settings/SettingsPanel.helpers.test.js',
-    ];
+  it('pr tier runs the tests a pull request edits and the guards, then the nearest tests while its one runner has room', () => {
+    const own = ['server/lib/apiRouteParity.test.js', 'server/routes/weather.test.js', 'server/test/guards/repo.guard.test.js'];
+    const nearest = Array.from({ length: MAX_TARGETED_TEST_FILES }, (_, i) => `server/services/near${i}.test.js`);
+    const page = 'client/src/pages/Settings.test.jsx';
     const changed = [
       'server/services/weather/forecast.js', 'server/services/weather/removed.js', 'server/routes/weather.test.js',
       'client/src/components/settings/SettingsPanel.jsx', 'client/src/components/settings/SettingsPanel.test.jsx',
     ];
-    const pathContractTests = { 'server/services/weather/forecast.js': ['server/services/weather/forecast.test.js'] };
-    const plan = buildCiTestPlan(changed, { trackedFiles: files, pathContractTests, ciTier: 'pr' });
+    const plan = buildCiTestPlan(changed, {
+      trackedFiles: [...trackedFiles, ...own, ...nearest, page, 'server/services/weather/forecast.js'],
+      nearestTests: [page, 'client/src/components/settings/SettingsPanel.browser.test.js', ...nearest],
+      ciTier: 'pr',
+    });
 
-    expect(plan).toMatchObject({ full: false, build: true, smoke: true, lint: { mode: 'files' } });
+    expect(plan).toMatchObject({ full: false, build: true, smoke: true, db: false, lint: { mode: 'files' }, shards: { server: [1], client: [1] } });
     expect(plan.server).toEqual({
-      mode: 'files', sources: [],
-      files: ['server/lib/apiRouteParity.test.js', 'server/routes/weather.test.js', 'server/test/guards/repo.guard.test.js'],
+      mode: 'files', sources: [], files: [...own, ...nearest.slice(0, MAX_TARGETED_TEST_FILES - own.length)].sort(),
     });
-    expect(plan.client).toEqual({ mode: 'files', sources: [], files: ['client/src/components/settings/SettingsPanel.test.jsx'] });
-
-    // Outside the PR tier the same diff keeps every test that reaches it.
-    expect(buildCiTestPlan(changed, { trackedFiles: files, pathContractTests })).toMatchObject({
-      full: true, reason: 'deleted executable source: server/services/weather/removed.js',
-    });
+    expect(plan.client.files).toEqual([
+      'client/src/components/settings/SettingsPanel.test.jsx', page,
+      'client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js',
+    ]);
   });
 
-  it('pr tier still runs every test that reaches a source whose damage a later fix cannot undo', () => {
-    const files = [...trackedFiles, 'server/services/weather/forecast.js', 'server/services/auth.sessions.test.js'];
-    const plan = buildCiTestPlan(['server/services/auth.js', 'server/services/weather/forecast.js'], {
-      trackedFiles: files, ciTier: 'pr', pathContractTests: { 'server/services/auth.js': ['server/services/auth.sessions.test.js'] },
-    });
-    expect(plan.server).toMatchObject({ mode: 'related', sources: ['server/services/auth.js'] });
-    expect(plan.server.files).toContain('server/services/auth.sessions.test.js');
+  it.each([
+    ['a file no test names', ['server/tools/helper.py']],
+    ['an unclassified file', ['docker/umbrel/entrypoint.sh']],
+    ['a deleted source', ['server/services/weather/removed.js']],
+    ['a change to a hundred sources', Array.from({ length: 100 }, (_, i) => `server/lib/wide${i}.js`)],
+    ['a module everything imports', ['server/index.js', 'server/lib/fileUtils.js']],
+    ['a CI script', ['scripts/run-ci-tests.js', 'scripts/ci-test-plan.js', '.github/workflows/release.yml']],
+  ])('pr tier keeps %s on one runner, and main runs every test', (_, changed) => {
+    const guard = 'server/test/guards/repo.guard.test.js';
+    expect(buildCiTestPlan(changed, { trackedFiles: [...trackedFiles, guard], ciTier: 'pr' }))
+      .toMatchObject({ full: false, server: { mode: 'files' }, shards: { server: [1], client: [1] } });
+    expect(buildCiTestPlan([], { trackedFiles: [...trackedFiles, guard], forceFull: true, ciTier: 'push', gatedChangedFiles: changed }))
+      .toMatchObject({ full: true, server: { mode: 'full' } });
+  });
 
-    expect(buildCiTestPlan(['server/services/auth.js'], {
-      trackedFiles: files.filter((path) => path !== 'server/services/auth.js'), ciTier: 'pr',
-    })).toMatchObject({ server: { mode: 'full' }, reason: 'deleted executable source: server/services/auth.js' });
+  it('pr tier still proves a change to its own workflow against both suites, since a broken one stops every pull request', () => {
+    const plan = (path) => buildCiTestPlan([path], { trackedFiles: [...trackedFiles, path], ciTier: 'pr' });
+    for (const path of ['.github/workflows/ci.yml', '.github/actions/test-memo/action.yml']) expect(plan(path).full, path).toBe(true);
+    // Another workflow needs only the workflow linter, which is the one check GitHub never makes.
+    const release = plan('.github/workflows/release.yml');
+    expect(release).toMatchObject({ full: false, build: false, smoke: false });
+    expect(githubPlanOutput(release)).toMatchObject({ workflow_lint: true, shell_lint: false });
+  });
+
+  it('pr tier runs the schema and migration tests and the nearest database tests for a database source', () => {
+    const schema = ['server/lib/db/schema/index.db.test.js', 'server/scripts/db-migrations/001-notes.db.test.js'];
+    const nearest = Array.from({ length: PR_DB_TEST_FILES }, (_, i) => `server/services/near${i}.db.test.js`);
+    const options = { trackedFiles: [...trackedFiles, ...schema, ...nearest], nearestTests: nearest };
+    const plan = buildCiTestPlan(['server/services/catalog/catalogDB.js'], { ...options, ciTier: 'pr' });
+    expect(plan).toMatchObject({ db: true, dbFiles: [...schema, ...nearest.slice(0, PR_DB_TEST_FILES - schema.length)].sort() });
+    expect(githubPlanOutput(plan)).toMatchObject({ db_mode: 'files', db_files: plan.dbFiles });
+
+    // An edited database test needs its job, not the schema tests; a source elsewhere needs neither.
+    const edited = 'server/services/catalog/catalogDB.db.test.js';
+    expect(buildCiTestPlan([edited], { ...options, nearestTests: [], ciTier: 'pr' })).toMatchObject({ db: true, dbFiles: [edited] });
+    expect(buildCiTestPlan(['server/services/auth.js'], { ...options, ciTier: 'pr' }).db).toBe(false);
+
+    const push = buildCiTestPlan([], { ...options, forceFull: true, ciTier: 'push', gatedChangedFiles: [edited] });
+    expect(githubPlanOutput(push)).toMatchObject({ db: true, db_mode: 'full', db_files: [] });
   });
 
   it('push tier runs full primary server + 2-shard happy-dom client and defers browser/native to schedule', () => {

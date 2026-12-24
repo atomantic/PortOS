@@ -37,7 +37,7 @@ router.post('/series/:id/autopilot/start', asyncHandler(async (req, res) => {
     .catch((err) => { throw mapServiceError(err); });
   if (result.rejected) {
     throw new ServerError(
-      'Autonomous spend is disabled — set the CoS auto-run domain to dry-run or execute to run autopilot.',
+      'Autonomous spend is disabled — set Chief of Staff auto-run to dry-run or execute to run autopilot.',
       { status: 409, code: 'PIPELINE_AUTOPILOT_DISABLED' },
     );
   }

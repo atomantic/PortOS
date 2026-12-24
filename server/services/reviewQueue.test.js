@@ -12,7 +12,6 @@ const brainStorage = { getInboxLog: vi.fn(), getThreadListRows: vi.fn(), getThre
 const brainQuestion = { getDailyQuestion: vi.fn(), answerQuestion: vi.fn() };
 const askConversations = { listConversations: vi.fn() };
 const cosTaskStore = { getCosApprovalView: vi.fn(), approveTask: vi.fn(), getTaskById: vi.fn() };
-const cosAgentFeedback = { getPendingAgentFeedback: vi.fn(), submitAgentFeedback: vi.fn() };
 const messageDrafts = { listDrafts: vi.fn(), approveDraft: vi.fn() };
 const proactiveAlerts = { generateNonProductAlerts: vi.fn(), resolveHealthAlert: vi.fn() };
 const productMetrics = { getProductEngagement: vi.fn() };
@@ -64,7 +63,6 @@ vi.mock('./brain/brainStorage.js', () => brainStorage);
 vi.mock('./brain/brainQuestion.js', () => brainQuestion);
 vi.mock('./askConversations.js', () => askConversations);
 vi.mock('./cos/cosTaskStore.js', () => cosTaskStore);
-vi.mock('./cos/cosAgentFeedback.js', () => cosAgentFeedback);
 vi.mock('./messageDrafts.js', () => messageDrafts);
 vi.mock('./proactiveAlertSources.js', () => proactiveAlerts);
 vi.mock('./portosProductMetrics.js', () => productMetrics);
@@ -124,8 +122,6 @@ function resetEmpty() {
   brainStorage.updateWith.mockResolvedValue(null);
   askConversations.listConversations.mockResolvedValue([]);
   cosTaskStore.getCosApprovalView.mockResolvedValue({ awaitingApproval: [] });
-  cosAgentFeedback.getPendingAgentFeedback.mockResolvedValue({ agents: [], unavailable: [], count: 0 });
-  cosAgentFeedback.submitAgentFeedback.mockResolvedValue({ success: true });
   messageDrafts.listDrafts.mockResolvedValue([]);
   proactiveAlerts.generateNonProductAlerts.mockResolvedValue([]);
   productMetrics.getProductEngagement.mockResolvedValue({ actions: [] });
@@ -588,55 +584,6 @@ describe('reviewQueue.buildQueue', () => {
     });
   });
 
-  it('surfaces pending CoS feedback with a required source-owned Rate operation', async () => {
-    cosAgentFeedback.getPendingAgentFeedback.mockResolvedValue({
-      count: 1,
-      agents: [{
-        id: 'agent-feedback-1',
-        status: 'completed',
-        completedAt: '2026-09-20T10:00:00.000Z',
-        metadata: { taskDescription: 'Review the example change', taskType: 'user' },
-      }],
-      unavailable: [],
-    });
-
-    const queue = await buildQueue({ query: { view: 'all' } });
-    expect(queue.items.find((item) => item.id === 'feedback:agent-feedback-1')).toMatchObject({
-      source: 'feedback',
-      actionKind: 'cos.feedback',
-      drillTo: '/cos/agents/agent-feedback-1?feedback=needs-feedback',
-      required: true,
-      operations: [{
-        id: 'rate',
-        label: 'Rate',
-        available: true,
-        input: { type: 'rating', required: true, options: ['positive', 'negative', 'neutral'] },
-      }],
-    });
-  });
-
-  it('keeps unavailable feedback history rows non-actionable', async () => {
-    cosAgentFeedback.getPendingAgentFeedback.mockResolvedValue({
-      count: 0,
-      agents: [],
-      unavailable: [{
-        id: 'agent-deleted',
-        agentId: 'agent-deleted',
-        availability: 'unavailable',
-        unavailableReason: 'deleted',
-      }],
-    });
-
-    const queue = await buildQueue({ query: { view: 'history' } });
-    expect(queue.items.find((item) => item.id === 'feedback:agent-deleted')).toMatchObject({
-      availability: 'unavailable',
-      available: false,
-      nextAction: 'Unavailable',
-      operations: [],
-    });
-    expect(queue.items.find((item) => item.id === 'feedback:agent-deleted')).not.toHaveProperty('drillTo');
-  });
-
   it('projects active Brain commitments and manual todos into the all view', async () => {
     brainStorage.getThreadListRows.mockResolvedValue([
       {
@@ -942,15 +889,6 @@ describe('reviewQueue.buildQueue', () => {
     ]);
     notifications.getNotifications.mockResolvedValue([
       {
-        id: 'memory-notification',
-        type: 'memory_approval',
-        title: 'Memory approval',
-        description: 'Same obligation',
-        timestamp: '2026-09-20T00:00:00.000Z',
-        link: '/cos/memory',
-        metadata: { memoryId: 'memory-1' },
-      },
-      {
         id: 'plan-notification',
         type: 'plan_question',
         historyHidden: true,
@@ -1024,6 +962,19 @@ describe('reviewQueue.buildQueue', () => {
     expect(row.investigation.prompt).toContain('health:learning_skipped:all');
     expect(row.investigation.prompt).toContain('FALSE ALARM');
     expect(row.investigation.prompt).toContain('/api/review/queue/resolve');
+  });
+
+  it('never offers an agent task on an alert about a person', async () => {
+    proactiveAlerts.generateNonProductAlerts.mockResolvedValue([
+      { id: 'tribe_unanswered:example', type: 'tribe_unanswered', severity: 'high', title: 'Unanswered: Example Person', detail: 'You never replied to “Example message” (8 days ago)', link: '/tribe?tab=care&outreach=example', metadata: { handle: 'person@example.com' } },
+      { id: 'tribe_cadence:all', type: 'tribe_cadence', severity: 'high', title: '3 people are overdue for contact', detail: 'Reach out to Example Person', link: '/tribe' },
+    ]);
+    const rows = (await buildQueue()).items.filter((item) => item.source === 'health');
+    expect(rows.map((row) => row.drillTo).sort()).toEqual(['/tribe', '/tribe?tab=care&outreach=example']);
+    for (const row of rows) {
+      expect(row).not.toHaveProperty('investigation');
+      expect(row).toMatchObject({ nextAction: 'Reply or mark resolved', operations: [{ id: 'complete', label: 'Mark resolved', available: true }] });
+    }
   });
 
   it('offers a process investigation in the registered owning app with full evidence', async () => {
@@ -1513,7 +1464,7 @@ describe('reviewQueue triage', () => {
       { id: 'history:h1', source: 'history', isRecommendation: false },
       { id: 'threads:t1', source: 'threads', meta: { localStatus: 'done' }, isRecommendation: false },
       { id: 'todo:t1', source: 'todo', meta: { status: 'completed' }, isRecommendation: false },
-      { id: 'feedback:f1', source: 'feedback', availability: 'unavailable', available: false, isRecommendation: false },
+      { id: 'media:m1', source: 'media', availability: 'unavailable', available: false, isRecommendation: false },
     ]);
 
     expect(rows).toHaveLength(4);
@@ -1562,7 +1513,6 @@ describe('reviewQueue triage', () => {
   });
 
   it.each([
-    ['memory', 'memory_approval', { memoryId: 'target' }, '/cos/memory', 'memory.approval'],
     ['cos', 'task_approval', { taskId: 'target' }, '/cos/tasks', 'task.approval'],
   ])('gathers the adapter producers for %s IDs', async (source, type, metadata, link, actionKind) => {
     notifications.getNotifications.mockResolvedValue([{ id: 'record', type, metadata, link }]);
@@ -1602,10 +1552,10 @@ describe('reviewQueue triage', () => {
   it('triages an adapted row found by a healthy producer during a backing source outage', async () => {
     reviewService.getItems.mockRejectedValue(new Error('review unavailable'));
     notifications.getNotifications.mockResolvedValue([{
-      id: 'record', type: 'memory_approval', metadata: { memoryId: 'target' }, link: '/cos/memory',
+      id: 'record', type: 'task_approval', metadata: { taskId: 'target' }, link: '/cos/tasks',
     }]);
 
-    await expect(triageQueueItem('memory:target', 'unsnooze')).resolves.toMatchObject({ triaged: true });
+    await expect(triageQueueItem('cos:target', 'unsnooze')).resolves.toMatchObject({ triaged: true });
   });
 
   it('arms snooze expiry without a queue read and preserves it when another row is snoozed', async () => {
@@ -1948,13 +1898,6 @@ describe('reviewQueue.resolveQueueItem', () => {
     expect(cosTaskStore.approveTask).toHaveBeenCalledWith('sys-1');
     expect(reviewService.dismissByReferenceId).toHaveBeenCalledWith('sys-1');
     expect(result).toMatchObject({ source: 'cos', id: 'cos:sys-1', operation: 'approve', resolved: true });
-  });
-
-  it('rates feedback rows through the source service and has no generic resolve', async () => {
-    await expect(resolveQueueItem('feedback:agent-1', 'rate', { rating: 'positive' }))
-      .resolves.toMatchObject({ source: 'feedback', operation: 'rate', resolved: true });
-    expect(cosAgentFeedback.submitAgentFeedback).toHaveBeenCalledWith('agent-1', { rating: 'positive' });
-    await expect(resolveQueueItem('feedback:agent-1')).rejects.toMatchObject({ status: 400 });
   });
 
   it('keeps a successful CoS approval successful when legacy cleanup fails', async () => {

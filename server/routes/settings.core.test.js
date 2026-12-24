@@ -302,6 +302,18 @@ describe('Settings routes — apiAccess slice', () => {
     expect(store.usageNativeAccountSelections).toBeUndefined();
   });
 
+  // A tab from before the memory scan was removed, or a restore dump, still carries its model assignment (#25801).
+  it('loads and saves settings that still contain the retired memoryClassifier assignment', async () => {
+    const memoryClassifier = { providerId: 'ollama', model: 'example-model' };
+    store = { ...store, memoryClassifier };
+    const loaded = await request(buildApp()).get('/api/settings');
+    expect(loaded.status).toBe(200);
+
+    const saved = await request(buildApp()).put('/api/settings').send({ ...loaded.body, theme: 'dark', memoryClassifier });
+    expect(saved.status).toBe(200);
+    expect(store.theme).toBe('dark');
+  });
+
   it('saves other settings on an install with a stored onboarding value, and never writes one an older client echoes', async () => {
     store = { onboarding: { welcomeRevision: 1, recipes: {} } };
     const saved = await request(buildApp()).put('/api/settings').send({ theme: 'dark', onboarding: { welcomeRevision: 0 } });
@@ -380,8 +392,6 @@ describe('Settings routes — instance feature participation', () => {
       enabled: false,
       setup: expect.objectContaining({ installed: false }),
     }));
-    // GSD ships disabled by default; the install opts in.
-    expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'gsd', enabled: false }));
     expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'cos-task-templates', enabled: false, source: 'default' }));
     expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'health', enabled: true }));
     // #40 — iMessage and Signal join the comms group, defaulting to enabled
@@ -777,6 +787,57 @@ describe('Settings routes — instance feature participation', () => {
 
     expect(unknown.status).toBe(400);
     expect(malformed.status).toBe(400);
+    expect(unknown.body.code).toBe('VALIDATION_ERROR');
+    expect(malformed.body.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('updates navDomains and hideFirstRunCard atomically via PUT /api/settings/features/domains without mutating instanceFeatures', async () => {
+    store.instanceFeatures = { post: { enabled: true }, health: { enabled: true } };
+
+    const res = await request(buildApp())
+      .put('/api/settings/features/domains')
+      .send({
+        domains: {
+          create: true,
+          models: true,
+          health: false,
+          'brain-training': false,
+          devtools: false,
+        },
+        hideFirstRunCard: true,
+      });
+
+    expect(res.status).toBe(200);
+    expect(store.hideFirstRunCard).toBe(true);
+    expect(store.navDomains).toMatchObject({
+      create: { enabled: true },
+      models: { enabled: true },
+      health: { enabled: false },
+      'brain-training': { enabled: false },
+      devtools: { enabled: false },
+    });
+    expect(store.instanceFeatures).toEqual({ post: { enabled: true }, health: { enabled: true } });
+    expect(res.body.domains).toContainEqual(expect.objectContaining({ id: 'health', enabled: false }));
+    expect(res.body.domains).toContainEqual(expect.objectContaining({ id: 'brain-training', enabled: false }));
+    expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'post', enabled: true }));
+    expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'health', enabled: true }));
+  });
+
+  it('rejects malformed or unknown domain updates on PUT /api/settings/features/domains', async () => {
+    const empty = await request(buildApp())
+      .put('/api/settings/features/domains')
+      .send({ domains: {} });
+    const unknown = await request(buildApp())
+      .put('/api/settings/features/domains')
+      .send({ domains: { 'not-a-domain': false } });
+    const malformed = await request(buildApp())
+      .put('/api/settings/features/domains')
+      .send({ domains: { create: 'false' } });
+
+    expect(empty.status).toBe(400);
+    expect(unknown.status).toBe(400);
+    expect(malformed.status).toBe(400);
+    expect(empty.body.code).toBe('VALIDATION_ERROR');
     expect(unknown.body.code).toBe('VALIDATION_ERROR');
     expect(malformed.body.code).toBe('VALIDATION_ERROR');
   });

@@ -8,13 +8,14 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { CLIP_LABEL } from '../designerStyles';
 import { fitCanvas } from '../studio/studioCanvas';
 import { studioColor } from '../studio/studioCode';
 import { dragTrackWindow, writeTrackWindows } from '../studio/trackWindows';
 import { CommitSlider } from './DawFields';
 import { mapLane, synthTrackMixOf, synthTrackSilentNames, updateSynthTrackMix } from './dawArrangement.js';
 
-const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 const DRAG_SLOP_PX = 4;
 
 function SynthTrackMeter({ engine, laneId, trackIndex, color, playing }) {
@@ -153,9 +154,8 @@ export default function DawSynthTrackRow({
 
   return (
     <div className="flex border-b border-port-border last:border-b-0" data-synth-lane-id={lane.id} data-synth-track={track.name}>
-      <div className={`sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card ${selected ? 'bg-port-accent/10' : ''}`}
-        style={{ width: `${headerWidthRem}rem` }}>
-        <div className="space-y-1 p-2">
+      <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card port-opaque-surface" style={{ width: `${headerWidthRem}rem` }}>
+        <div className={`h-full space-y-1 p-2 ${selected ? 'bg-port-accent/10' : ''}`}>
           <div className="flex min-w-0 items-center gap-1.5">
             <SynthTrackMeter engine={engine} laneId={lane.id} trackIndex={trackIndex} color={color} playing={playing} />
             <button
@@ -202,7 +202,7 @@ export default function DawSynthTrackRow({
         }}
       >
         <div
-          className={`isolate absolute inset-y-1 left-0 overflow-hidden rounded border ${selected ? 'border-white' : 'border-black/25'}`}
+          className={`isolate absolute inset-y-1 left-0 overflow-hidden rounded border ${selected ? 'border-port-text' : 'border-black/25'}`}
           style={{ width: spanPx, backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)` }}
           onPointerUp={(event) => {
             if (event.button > 0 || event.target.closest('[data-synth-regions]')) return;
@@ -222,7 +222,7 @@ export default function DawSynthTrackRow({
               onEdit={canEditWindows ? commitWindows : null}
             />
           )}
-          <span className="pointer-events-none absolute left-1.5 top-0.5 truncate font-mono text-[10px] font-medium text-white/90 drop-shadow">
+          <span className={`${CLIP_LABEL} pointer-events-none absolute left-1 top-0.5 font-mono font-medium`}>
             {track.name}
           </span>
         </div>

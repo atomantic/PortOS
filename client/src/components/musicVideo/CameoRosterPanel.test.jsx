@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { openDisclosure } from '../../test/openDisclosure.js';
 import CameoRosterPanel from './CameoRosterPanel.jsx';
 import SceneCameoLink from './scene/SceneCameoLink.jsx';
 import toast from '../ui/Toast';
-import { createMusicVideoCameos, linkMusicVideoCameoShots, removeMusicVideoCameoReference, updateMusicVideoCameo } from '../../services/apiMusicVideo.js';
+import { createMusicVideoCameos, deleteMusicVideoCameo, linkMusicVideoCameoShots, removeMusicVideoCameoReference, updateMusicVideoCameo } from '../../services/apiMusicVideo.js';
 
 vi.mock('../../services/apiMusicVideo.js', () => ({
   createMusicVideoCameos: vi.fn(), updateMusicVideoCameo: vi.fn(), deleteMusicVideoCameo: vi.fn(),
@@ -87,7 +88,69 @@ describe('music video cameos', () => {
     await waitFor(() => expect(updateMusicVideoCameo).toHaveBeenCalledWith('mv-1', 'mvcam-1', { research: { status: 'verified' } }, { silent: true }));
   });
 
+  it('requires explicit ConfirmButtonPair confirmation to remove a cameo and restores focus on Escape', async () => {
+    let finishDelete;
+    deleteMusicVideoCameo.mockImplementation(() => new Promise((resolve) => { finishDelete = resolve; }));
+    const onApply = vi.fn();
+    render(<MemoryRouter initialEntries={['/music-video/mv-1/cast-sets?cameo=mvcam-1']}><CameoRosterPanel project={project} onApply={onApply} /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove cameo' }));
+    expect(deleteMusicVideoCameo).not.toHaveBeenCalled();
+    const confirmGroup = screen.getByRole('group', { name: 'Confirm remove cameo Example Dog' });
+    expect(within(confirmGroup).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
+    confirmGroup.focus();
+    fireEvent.keyDown(confirmGroup, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Confirm remove cameo Example Dog' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove cameo' })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove cameo' }));
+    const armedGroup = screen.getByRole('group', { name: 'Confirm remove cameo Example Dog' });
+    fireEvent.click(within(armedGroup).getByRole('button', { name: 'Remove cameo' }));
+    expect(within(armedGroup).getByRole('button', { name: 'Removing' })).toBeDisabled();
+    expect(within(armedGroup).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    finishDelete({ cameos: [], scenes: project.scenes, updatedAt: 'now' });
+    await waitFor(() => expect(deleteMusicVideoCameo).toHaveBeenCalledWith('mv-1', 'mvcam-1', { silent: true }));
+  });
+
   // Uniquely catches the shot editor picker linking the wrong shot or dropping the answer.
+  describe('a tap that leaves a text field and presses another control', () => {
+    // The stand-in stores each patch when the request arrives, as the project's write queue does; `held[i]` answers it.
+    const mount = async ({ failLabel = false } = {}) => {
+      const held = [];
+      let stored = { ...cameo, stillImageId: 'still.png' };
+      updateMusicVideoCameo.mockImplementation((_project, _cameo, patch) => new Promise((resolve, reject) => {
+        const refused = failLabel && 'label' in patch;
+        if (!refused) stored = { ...stored, ...patch };
+        const reply = { cameos: [stored], scenes: project.scenes, updatedAt: `2026-01-01T00:00:0${held.length}.000Z` };
+        held.push(() => act(async () => (refused ? reject(new Error('Not saved')) : resolve(reply))));
+      }));
+      render(<StatefulPanel entry="/music-video/mv-1/cast-sets?cameo=mvcam-1" start={{ ...project, cameos: [stored] }} />);
+      await userEvent.type(screen.getByLabelText(/On-screen label/), 'Spoodle');
+      await userEvent.click(screen.getByRole('button', { name: 'Clear still' }));
+      return { held, sent: updateMusicVideoCameo.mock.calls.map(([, , patch]) => patch) };
+    };
+
+    it('saves both, and drops an older answer that lands last', async () => {
+      const { held, sent } = await mount();
+      expect(sent).toEqual([{ label: 'Spoodle' }, { stillImageId: null }]);
+      await held[1]();
+      await held[0]();
+      expect(screen.getByLabelText(/On-screen label/)).toHaveValue('Spoodle');
+      expect(screen.queryByRole('button', { name: 'Clear still' })).not.toBeInTheDocument();
+    });
+
+    it('reports a failed label and still clears the still', async () => {
+      const { held, sent } = await mount({ failLabel: true });
+      await held[0]();
+      await held[1]();
+      expect(toast.error).toHaveBeenCalledWith('Not saved');
+      expect(sent[1]).toEqual({ stillImageId: null });
+      expect(screen.queryByRole('button', { name: 'Clear still' })).not.toBeInTheDocument();
+    });
+  });
+
   it('links a shot to a cameo from the shot editor', async () => {
     const onApplyCameos = vi.fn();
     render(<SceneCameoLink project={project} scene={project.scenes[1]} onApplyCameos={onApplyCameos} />);

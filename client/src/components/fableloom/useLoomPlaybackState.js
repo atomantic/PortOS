@@ -10,6 +10,7 @@ import {
   resolveFableLoomProtagonistPresence,
   resolvePlaybackPhaseAsset,
 } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
+import { initialPlaybackPhase, resolveSceneClips } from '../../../../server/lib/fableLoom/fableLoomClips.js';
 
 const findNode = (episode, id) => episode?.nodes.find((n) => n.id === id) || null;
 const hasPlayableStart = (episode) => !!findNode(episode, episode?.startNodeId);
@@ -32,17 +33,6 @@ const asPublic = (node, loom) => (node ? {
   endingLabel: node.endingLabel,
   choices: (node.transitions || []).map((t) => ({ id: t.id, intent: t.intent })),
 } : null);
-
-const initialPhaseForNode = (node) => {
-  if (!node) return 'ended';
-  if (node.isEnding) return 'ended';
-  if (node.playbackAssets?.entryVideoHistoryId) return 'entry';
-  if (node.playbackAssets?.holdLoopVideoHistoryIds?.length) return 'hold';
-  if (node.videoHistoryId) {
-    return node.playbackMode === 'cut' ? 'entry' : 'hold';
-  }
-  return 'hold';
-};
 
 const bestAvailablePreviewMode = (node, videoId, videoFailed) => {
   if (videoId && !videoFailed) return 'video';
@@ -86,9 +76,12 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     [episode.id, episode.startNodeId, loom.participationMode, loom.protagonistCharacterId],
   );
   const [scene, setScene] = useState(start);
-  const [playbackPhase, setPlaybackPhase] = useState(() => initialPhaseForNode(start));
+  const [playbackPhase, setPlaybackPhase] = useState(() => initialPlaybackPhase(start));
   const [activeHoldIndex, setActiveHoldIndex] = useState(0);
-  const [pendingTransition, setPendingTransition] = useState(null);
+  // A move that has arrived while the exit clip of the scene being left still plays:
+  // `{ node, phase, transitionId, hosted }`.
+  const [arrival, setArrival] = useState(null);
+  const arriveRef = useRef(null);
   const [transcript, setTranscript] = useState(() => (start ? [{ role: 'scene', node: start }] : []));
   const [message, setMessage] = useState('');
   const [previewMode, setPreviewMode] = useState('auto');
@@ -179,16 +172,11 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     });
 
     listen('hosted:story:transition', (data) => {
-      // The move already committed on the server. Hold index, a rehearsed
-      // exit, and a failed render belong to the scene being left (#17269).
-      setActiveHoldIndex(0);
-      setPendingTransition(null);
-      setFailedVideoIds(new Set());
       setHostedTurnPhase('idle');
       if (data.node) {
-        setScene(data.node);
-        setPlaybackPhase(data.playbackPhase || 'hold');
-        setTranscript((prev) => [...prev, { role: 'scene', node: data.node }]);
+        arriveRef.current({
+          node: data.node, phase: data.playbackPhase || 'hold', transitionId: data.transitionId, hosted: true,
+        });
       }
     });
 
@@ -242,8 +230,11 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     hostedSocketRef.current?.emit('hosted:episode:switch', { episodeId: episode.id });
   }, [episode.id, episode.number, episodeIndex, hostedSession?.id]);
 
-  // Sync playback phase & scene updates to hosted audience
+  // Sync playback phase & scene updates to hosted audience. A spoken choice has
+  // already moved the server, so naming the scene whose exit clip still plays
+  // would move the session back.
   useEffect(() => {
+    if (arrival?.hosted) return;
     if (hostedSocketRef.current && hostedSession?.id && scene?.id) {
       hostedSocketRef.current.emit('hosted:playback:update', {
         nodeId: scene.id,
@@ -251,7 +242,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
         activeHoldIndex,
       });
     }
-  }, [scene?.id, playbackPhase, activeHoldIndex, hostedSession?.id]);
+  }, [scene?.id, playbackPhase, activeHoldIndex, hostedSession?.id, arrival]);
   // Mirrors the server's terminal rule: an ending, or a dead-end scene with
   // no paths out, ends the read-through.
   const ended = !!scene && (scene.isEnding || !scene.choices?.length);
@@ -265,20 +256,51 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     node: scene,
     phase: playbackPhase,
     activeHoldIndex,
-    transitionId: pendingTransition?.id || null,
-  }), [scene, playbackPhase, activeHoldIndex, pendingTransition]);
-  const currentVideoId = currentAsset.videoHistoryId || scene?.videoHistoryId || null;
+    transitionId: arrival?.transitionId || null,
+  }), [scene, playbackPhase, activeHoldIndex, arrival]);
+  const clips = resolveSceneClips(scene);
+  const currentVideoId = currentAsset.videoHistoryId || clips.entry;
   const currentVideoFailed = failedVideoIds.has(currentVideoId);
   const activePreviewMode = previewMode === 'auto'
     ? bestAvailablePreviewMode(scene, currentVideoId, currentVideoFailed)
     : previewMode;
 
+  const enterScene = ({ node, phase }) => {
+    setArrival(null);
+    setScene(node);
+    setPlaybackPhase(phase);
+    setActiveHoldIndex(0);
+    setFailedVideoIds(new Set());
+    setTranscript((prev) => [...prev, { role: 'scene', node }]);
+  };
+
+  // Every move ends here, tapped, typed or spoken: the exit clip of the choice
+  // plays first when the preview can show it. A second move that arrives during
+  // an exit clip starts from the scene that was still to be entered.
+  const arrive = (next) => {
+    if (arrival) enterScene(arrival);
+    const exitClipId = resolveSceneClips(arrival?.node || scene).exits[next.transitionId];
+    if (exitClipId && !failedVideoIds.has(exitClipId) && activePreviewMode === 'video') {
+      setArrival(next);
+      setPlaybackPhase('exit');
+    } else {
+      enterScene(next);
+    }
+  };
+  // A move arrives long after its turn was sent, so it needs the latest state.
+  useEffect(() => { arriveRef.current = arrive; });
+
+  // Without the video there is no clip whose end enters the scene.
+  useEffect(() => {
+    if (arrival && activePreviewMode !== 'video') enterScene(arrival);
+  }, [arrival, activePreviewMode]);
+
   const restart = () => {
     sessionGenerationRef.current += 1;
     setScene(start);
-    setPlaybackPhase(initialPhaseForNode(start));
+    setPlaybackPhase(initialPlaybackPhase(start));
     setActiveHoldIndex(0);
-    setPendingTransition(null);
+    setArrival(null);
     setTranscript(start ? [{ role: 'scene', node: start }] : []);
     setMessage('');
     setFailedVideoIds(new Set());
@@ -299,7 +321,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
   // resolves off the graph with no provider call; `message` is free text the
   // play stage matches. The panel never resolves a move itself — one owner for
   // the rule, on the side that holds the authored graph.
-  const [runTurn, sending] = useAsyncAction(async (turn, history) => {
+  const [runTurn, turnRunning] = useAsyncAction(async (turn, history) => {
     const generation = sessionGenerationRef.current;
     const result = await playLoomTurn(loom.id, episode.id, {
       nodeId: scene.id,
@@ -314,41 +336,32 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     }, { silent: true });
     if (sessionGenerationRef.current !== generation) return;
 
-    const additions = [];
-    if (result.narration) additions.push({ role: 'narrator', text: result.narration });
-    if (result.action === 'move' && result.node) {
-      setScene(result.node);
-      setPlaybackPhase(initialPhaseForNode(result.node));
-      setActiveHoldIndex(0);
-      setPendingTransition(null);
-      setFailedVideoIds(new Set());
-      additions.push({ role: 'scene', node: result.node });
-    }
+    const moved = result.action === 'move' && result.node;
     // A turn that moves nowhere and says nothing would read as the app
     // ignoring the reader. It happens for real: a path whose target scene the
     // author deleted stays on the graph (the editor surfaces it as an error
     // rather than silently rewriting edges), and the server answers 'stay'
     // with no narration.
-    if (!additions.length) additions.push({ role: 'narrator', text: 'Nothing comes of it.' });
-    setTranscript((prev) => [...prev, ...additions]);
+    const text = result.narration || (moved ? '' : 'Nothing comes of it.');
+    if (text) setTranscript((prev) => [...prev, { role: 'narrator', text }]);
+    if (moved) {
+      arriveRef.current({
+        node: result.node, phase: initialPlaybackPhase(result.node), transitionId: result.transitionId,
+      });
+    }
   }, { errorMessage: 'The narrator lost the thread — try again' });
 
+  // The scene on screen takes no input once the reader has left it.
+  const sending = turnRunning || Boolean(arrival);
+
   // Tapping a path: the reader already named the transition, so the turn
-  // carries its id. If a transition-specific exit clip exists, rehearse the exit
-  // clip before committing the move.
+  // carries its id.
   const takePath = (choice) => {
     if (sending || !scene) return;
     setMessage('');
     const history = [...transcript, { role: 'reader', text: choice.intent }];
     setTranscript(history);
-
-    const exitClipId = scene.playbackAssets?.exitByTransition?.[choice.id];
-    if (exitClipId && !failedVideoIds.has(exitClipId) && activePreviewMode === 'video') {
-      setPendingTransition(choice);
-      setPlaybackPhase('exit');
-    } else {
-      runTurn({ transitionId: choice.id }, history);
-    }
+    runTurn({ transitionId: choice.id }, history);
   };
 
   const advanceCut = () => {
@@ -361,13 +374,6 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     setActiveHoldIndex(0);
   };
 
-  const commitExit = () => {
-    if (!pendingTransition) return;
-    setPendingTransition(null);
-    setPlaybackPhase('hold');
-    runTurn({ transitionId: pendingTransition.id }, transcript);
-  };
-
   const handleVideoEnded = () => {
     if (playbackPhase === 'entry') {
       if (automaticCut) {
@@ -376,19 +382,18 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
         enterHold();
       }
     } else if (playbackPhase === 'hold') {
-      const holdLoops = scene?.playbackAssets?.holdLoopVideoHistoryIds || [];
-      if (holdLoops.length > 1) {
-        setActiveHoldIndex((prev) => (prev + 1) % holdLoops.length);
+      if (clips.holds.length > 1) {
+        setActiveHoldIndex((prev) => (prev + 1) % clips.holds.length);
       }
-    } else if (playbackPhase === 'exit') {
-      commitExit();
+    } else if (arrival) {
+      enterScene(arrival);
     }
   };
 
   const handleVideoError = () => {
     setFailedVideoIds((prev) => new Set(prev).add(currentVideoId));
-    if (playbackPhase === 'exit') {
-      commitExit();
+    if (arrival) {
+      enterScene(arrival);
     } else if (playbackPhase === 'entry' && !automaticCut) {
       enterHold();
     }

@@ -218,7 +218,7 @@ describe('ImageGen backend-probe gating', () => {
     expect(generate.compareDocumentPosition(options) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('opens Options and preserves the two-column form at desktop width', async () => {
+  it('collapses Options by default and preserves the two-column form at desktop width', async () => {
     window.matchMedia = vi.fn(() => ({
       matches: true,
       addEventListener: vi.fn(),
@@ -226,8 +226,10 @@ describe('ImageGen backend-probe gating', () => {
     }));
     await mount();
 
-    const options = screen.getByText('Options').closest('details');
-    expect(options).toHaveAttribute('open');
+    const summary = screen.getByText('Options').closest('summary');
+    const options = summary.closest('details');
+    expect(options).not.toHaveAttribute('open');
+    expect(summary.className).not.toContain('lg:hidden');
     expect(options.closest('form').className).toContain('lg:grid-cols-[3fr_2fr]');
     expect(screen.getByText('Preview')).toBeInTheDocument();
   });

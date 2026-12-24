@@ -3,8 +3,8 @@
  * Assist, a thread in one of the operator's managed apps is handed to the lane
  * that already owns that work: a review request from an outside author to
  * `pr-reviewer` (the same targeted run as the Pull Requests tab's
- * Untrusted:Review button), outside issue activity to `issue-watcher`, and a
- * security alert to `dependency-updates`. A security alert in a repo of yours
+ * Untrusted:Review button) and a security alert to `dependency-updates`.
+ * Outside issue activity has no lane and stays in the inbox. A security alert in a repo of yours
  * that no app manages, or a global advisory, goes to a one-off `security-fix`
  * task (githubSecurityFixTask.js). Any other review request goes to a
  * review-only `/do:review` run (prDoReviewTask.js) once an agent rule switches
@@ -55,7 +55,6 @@ function candidateFilter(rules, first = 2) {
   const scopes = [
     agentRuleScope(rules, 'review-request'),
     agentRuleScope(rules, 'review-request', { optIn: true }),
-    agentRuleScope(rules, 'issue-activity'),
     agentRuleScope(rules, 'security-alert'),
   ];
   const generic = GENERIC_RULE_KINDS.map((kind) => agentRuleScope(rules, kind, { optIn: true }));
@@ -64,10 +63,7 @@ function candidateFilter(rules, first = 2) {
   const sql = `((${KIND_SQL} = 'review-request' AND ${NOT_FINISHED_SQL} AND ${PULL_URL_SQL} AND (
       (decision = 'suggest-untrusted-review' AND COALESCE(trust, '') NOT IN ('yours', 'trusted') AND (evidence->>'repoManaged')::boolean IS TRUE AND ${inScope(at(0))})
       OR (decision IN ('suggest-review', 'suggest-untrusted-review', 'needs-you', 'surface') AND trust IN ('yours', 'trusted') AND ${inScope(at(1))})))
-  OR (${KIND_SQL} = 'issue-activity' AND decision IN ('needs-you', 'surface')
-    AND (trust = 'outside' OR (evidence->>'commenter' IS NOT NULL AND COALESCE(evidence->>'commenterTrust', '') NOT IN ('yours', 'trusted')))
-    AND (evidence->>'repoManaged')::boolean IS TRUE AND ${inScope(at(2))})
-  OR (${KIND_SQL} = 'security-alert' AND decision = 'surface-high' AND ${inScope(at(3))})
+  OR (${KIND_SQL} = 'security-alert' AND decision = 'surface-high' AND ${inScope(at(2))})
   OR (COALESCE(decision, '') NOT IN (${sqlList([...FINISHED_DECISIONS, 'handed-off'])}) AND ${NOT_FINISHED_SQL} AND (${genericSql})))`;
   // A reason rule (done, mute or leave) keeps a thread from every lane, as `autopilotHandoff` does.
   const reasonRuled = reasonRuledFilter(rules, first + (scopes.length + generic.length) * 3);
@@ -252,7 +248,7 @@ export async function autopilotAccountNotifications(account, env = null, { manag
 const REFUSED_MESSAGES = {
   'private-account': 'Private accounts never hand threads to an agent: the agents use their own AI providers',
   'no-managed-app': 'No PortOS app manages this repo, so no agent can work on it',
-  'outside-content': 'Outside content goes only to the screened Untrusted:Review and issue watcher lanes',
+  'outside-content': 'Outside content goes only to the screened Untrusted:Review lane',
   'comment-unchecked': 'The latest comment has not been checked yet; new activity re-checks it',
   'deployment-approval': 'Only you can approve or reject a deployment',
   invitation: 'Only you can accept or decline an invitation',

@@ -158,7 +158,7 @@ const SUBMISSION_SECTIONS = [
  * fields are listed as missing, never filled with a guess, so an agent leaves
  * the matching form field for the human instead of inventing an answer.
  */
-export function buildSubmissionProfile(artist) {
+export function buildSubmissionProfile(artist, { operator = true } = {}) {
   const fields = [
     { key: 'name', label: 'Artist name', section: 'identity' },
     { key: 'genre', label: 'Genre', section: 'identity' },
@@ -166,7 +166,7 @@ export function buildSubmissionProfile(artist) {
     ...SUBMISSION_FIELD_SPECS.filter(({ section }) => section === 'bio'),
     { key: 'bio', label: 'Full bio', section: 'bio' },
     ...SUBMISSION_FIELD_SPECS.filter(({ section }) => !['identity', 'bio'].includes(section)),
-  ];
+  ].filter(({ operatorOnly }) => operator || !operatorOnly);
   const value = (key) => (isStr(artist?.[key]) ? artist[key].trim() : '');
   const profile = Object.fromEntries(fields.map(({ key }) => [key, value(key)]));
   // A missing Bandcamp page is a choice, not a gap: links count as one entry,

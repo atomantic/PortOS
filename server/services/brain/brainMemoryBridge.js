@@ -27,6 +27,7 @@ import * as embeddings from '../memory/memoryEmbeddings.js';
 import { atomicWrite, ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { BRAIN_BRIDGE_SOURCE_AGENT_ID } from '../../lib/brainBridgeSource.js';
+import { dailyLogTextForModels } from '../../lib/brain/activityDigestSection.js';
 import { iterateJournals, getJournal } from './brainJournal.js';
 
 const BRIDGE_MAP_PATH = join(PATHS.brain, 'memory-bridge-map.json');
@@ -168,10 +169,9 @@ function composeJournalContent(r) {
   return parts.join('\n');
 }
 
+// Ask and the agents read this copy, so it holds the day without its Google Calendar and Gmail lines.
 function composeDailyLogContent(r) {
-  const parts = [`Daily Log — ${r.date}`];
-  if (r.content) parts.push(r.content);
-  return parts.join('\n');
+  return [`Daily Log — ${r.date}`, dailyLogTextForModels(r.content)].filter(Boolean).join('\n');
 }
 
 // SongBook repertoire entry (brain type `songs`). The sheet body
@@ -293,6 +293,45 @@ export async function syncBrainRecord(brainType, record, {
     console.log(`🧠🔗 Synced brain→memory: ${brainType}/${record.id} → ${saved.id}`);
     return saved.id;
   });
+}
+
+/**
+ * Bring the memory copy of one Daily Log day in line with its entry at once, for an erase that cannot wait for the
+ * queued resync. Text only: no provider call, and the resync still gets the new vector.
+ */
+export function refreshDailyLogMemory(date, memoryId) {
+  const key = bridgeKey('journals', date);
+  return queueBridgeCommit(key, async () => {
+    const entry = await getJournal(date);
+    if (!entry || entry.archived) return;
+    await memory.upsertBrainMemory(key, brainRecordToMemory('journals', entry), null, memoryId);
+  });
+}
+
+/**
+ * Write the memory copy of each Daily Log day with an Activity Digest again, where it differs from what the bridge
+ * writes now. A copy from before #26115 still quotes Google Calendar and Gmail, and Ask and agents read it. Only the
+ * text changes: no provider call, and the vector stays, so the day can still be found by meaning. The digest also goes
+ * from the history of the copy (#26184). What is already right is not written, so every start can run this. The
+ * reconcile handles the text of a day without a live entry.
+ */
+export async function refreshDailyLogMemories() {
+  await loadBridgeMap(); // Copies the links of an older install into the database, where the list reads them.
+  let refreshed = 0;
+  for (const { date, id, content, status } of await memory.listDailyLogDigestMemories()) {
+    const key = bridgeKey('journals', date);
+    await queueBridgeCommit(key, async () => {
+      const entry = await getJournal(date);
+      const data = entry && !entry.archived && brainRecordToMemory('journals', entry);
+      if (!data || data.content === content) return memory.removeDigestFromHistory(id);
+      await memory.upsertBrainMemory(key, { ...data, status }, null, id);
+      refreshed += 1;
+    }).catch((err) => {
+      // The message of a failed read or write can quote the entry.
+      console.error(`❌ Daily Log memory refresh failed for ${date}: ${err.code || err.name}`);
+    });
+  }
+  if (refreshed) console.log(`🧠🔗 Refreshed the text of ${refreshed} Daily Log memor${refreshed === 1 ? 'y' : 'ies'}`);
 }
 
 /**

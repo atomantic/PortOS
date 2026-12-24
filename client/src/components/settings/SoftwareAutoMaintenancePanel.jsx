@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Bot, Check, ChevronRight, Clock, Loader } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
 import ToggleSwitch from '../ToggleSwitch';
 import { getSoftwareAutoMaintenanceStatus, patchSettingsSlice } from '../../services/apiSystem.js';
+import { useSaveQueue } from '../../hooks/useSaveQueue';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatDateTime, timeAgo } from '../../lib/formatters';
 
@@ -14,7 +15,7 @@ const SKIP_LABELS = {
   busy: 'Waiting for the system to go idle',
   'no-categories-enabled': 'No maintenance categories enabled',
   'up-to-date': 'Everything enabled is current',
-  'harness-busy': 'Skipped a harness with an active CoS agent',
+  'harness-busy': 'Skipped a harness with an active agent',
   'activity-unknown': 'Could not read the activity snapshot',
   'launch-failed': 'The last automatic run failed',
   'runtime-persistence-unavailable': 'Could not save maintenance state',
@@ -43,7 +44,7 @@ const CATEGORIES = [
     key: 'updateHarnesses',
     homebrew: false,
     label: 'Update coding-agent harnesses',
-    hint: 'Updates installed, enabled CLI harnesses when no active CoS agent is running on that harness.',
+    hint: 'Updates installed, enabled CLI harnesses when no active agent is running on that harness.',
   },
 ];
 
@@ -62,18 +63,21 @@ export default function SoftwareAutoMaintenancePanel() {
   const activity = status?.activity;
   const homebrewSupported = status?.platform?.homebrewSupported === true;
   const bounds = status?.bounds?.minIntervalHours || { min: 6, max: 168 };
-  const [draft, setDraft] = useState(config || null);
-  const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState(false);
-
-  const lastServerConfig = useRef(null);
-  useEffect(() => {
-    if (!config) return;
-    const serialized = JSON.stringify(config);
-    if (serialized === lastServerConfig.current) return;
-    lastServerConfig.current = serialized;
-    setDraft(config);
-  }, [config]);
+  // The hours as typed; null outside an edit, so an update from the server never replaces a half-typed value.
+  const [typedHours, setTypedHours] = useState(null);
+  const { value: draft, save, saving } = useSaveQueue(config, async (patch, current) => {
+    const next = { ...current, ...patch };
+    const saved = await patchSettingsSlice('softwareAutoMaintenance', next, { silent: true }).catch((err) => {
+      toast.error(`Could not save automatic maintenance: ${err.message}`);
+      return null;
+    });
+    if (!saved) return null;
+    const stored = saved.softwareAutoMaintenance || next;
+    updateData((previous) => ({ ...previous, config: stored }));
+    refetch();
+    return stored;
+  });
 
   if (!draft) return null;
 
@@ -81,24 +85,6 @@ export default function SoftwareAutoMaintenancePanel() {
   const enabledCategoryCount = visibleCategories.filter((category) => draft[category.key]).length;
   const blockers = activity?.blockers || [];
   const skip = runtime?.lastSkip;
-
-  const save = async (patch) => {
-    const next = { ...draft, ...patch };
-    next.minIntervalHours = Math.min(bounds.max, Math.max(bounds.min, Number(next.minIntervalHours) || bounds.min));
-    setDraft(next);
-    setSaving(true);
-    const saved = await patchSettingsSlice('softwareAutoMaintenance', next, { silent: true }).catch((err) => {
-      toast.error(`Could not save automatic maintenance: ${err.message}`);
-      return null;
-    });
-    setSaving(false);
-    if (!saved) {
-      setDraft(config);
-      return;
-    }
-    updateData((previous) => ({ ...previous, config: saved.softwareAutoMaintenance || next }));
-    refetch();
-  };
 
   return (
     <section className="rounded-lg border border-port-border bg-port-card">
@@ -138,8 +124,7 @@ export default function SoftwareAutoMaintenancePanel() {
               ariaLabel="Automatic maintenance"
               size="sm"
               enabled={draft.enabled}
-              disabled={saving}
-              onChange={() => save({ enabled: !draft.enabled })}
+              onChange={() => save(() => ({ enabled: !draft.enabled }))}
             />
           </div>
 
@@ -150,12 +135,12 @@ export default function SoftwareAutoMaintenancePanel() {
               type="number"
               min={bounds.min}
               max={bounds.max}
-              value={draft.minIntervalHours}
-              disabled={saving}
-              onChange={(e) => setDraft({ ...draft, minIntervalHours: Number(e.target.value) })}
+              value={typedHours ?? draft.minIntervalHours}
+              onChange={(e) => setTypedHours(Number(e.target.value))}
               onBlur={(e) => {
                 const hours = Math.min(bounds.max, Math.max(bounds.min, Number(e.target.value) || bounds.min));
-                if (hours !== config.minIntervalHours) save({ minIntervalHours: hours });
+                setTypedHours(null);
+                if (hours !== draft.minIntervalHours) save(() => ({ minIntervalHours: hours }));
               }}
               className="min-h-[32px] w-20 rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-white"
             />
@@ -177,8 +162,7 @@ export default function SoftwareAutoMaintenancePanel() {
                       id={inputId}
                       type="checkbox"
                       checked={Boolean(draft[category.key])}
-                      disabled={saving}
-                      onChange={(e) => save({ [category.key]: e.target.checked })}
+                      onChange={(e) => { const { checked } = e.target; save(() => ({ [category.key]: checked })); }}
                       className="mt-0.5 h-4 w-4 shrink-0 accent-port-accent"
                     />
                     <span className="min-w-0 flex-1 space-y-0.5">

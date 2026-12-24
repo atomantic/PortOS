@@ -272,6 +272,36 @@ describe('genome capture', () => {
     expect(diff.changes).toContainEqual({ field: 'Autobiography stories', before: 0, after: 2 });
   });
 
+  it('reports each changed trait by name, and none when only the analysis was run again (#26132)', async () => {
+    const traits = {
+      bigFive: { O: 0.8, C: 0.6 },
+      valuesHierarchy: [{ value: 'Honesty', priority: 1 }, { value: 'Family', priority: 2 }],
+      communicationProfile: { formality: 3, verbosity: 5, emojiUsage: 'rare' },
+      lastAnalyzed: '2026-01-01T00:00:00.000Z',
+      analysisVersion: '1.0',
+    };
+    const save = (next) => writeTwinJson('meta.json', { documents: [], traits: next });
+    save(traits);
+    const first = await createSnapshot('first');
+    save({ ...traits, lastAnalyzed: '2026-02-01T00:00:00.000Z', analysisVersion: '1.1' });
+    const again = await createSnapshot('analyzed again');
+    save({
+      ...traits,
+      bigFive: { O: 0.7, C: 0.6 },
+      valuesHierarchy: [{ value: 'Honesty', priority: 2 }, { value: 'Family', priority: 1 }],
+      communicationProfile: { formality: 3, verbosity: 5, emojiUsage: 'rare', preferredTone: 'warm' },
+    });
+    const later = await createSnapshot('later');
+
+    expect(first.summary).not.toHaveProperty('confidenceScores');
+    expect((await compareSnapshots(first.id, again.id)).changes).toEqual([]);
+    expect((await compareSnapshots(first.id, later.id)).changes).toEqual([
+      { field: 'Openness', before: '80/100', after: '70/100' },
+      { field: 'Values in order', before: 'Honesty, Family', after: 'Family, Honesty' },
+      { field: 'Preferred tone', before: null, after: 'warm' },
+    ]);
+  });
+
   it('reports a genome marker change between snapshots taken before and after upload', async () => {
     const before = await createSnapshot('before upload');
     writeMeatspaceGenome({ savedMarkers: { rs1: { id: 'rs1' } } });

@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { delimiter, join } from 'path';
 import { stripVTControlCharacters } from 'node:util';
@@ -173,6 +173,45 @@ describe('structured failure diagnostics', () => {
       rmSync(fixture, { recursive: true, force: true });
     }
   }, 35_000);
+
+  it('keeps the passed files of a red run unless something outside the tests failed it (#26281)', () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'portos-diagnostics-'));
+    try {
+      const sources = {
+        'pass.test.js': "test('passes', () => {});",
+        'fail.test.js': "test('fails', () => { expect(1).toBe(2); });",
+        'hook.test.js': "describe('outer', () => { describe('inner', () => { afterAll(() => { throw new Error('hook'); }); it('passes', () => {}); }); });",
+        'leak.test.js': "import { mkdtempSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os';\n"
+          + "test('leaks', () => { writeFileSync(mkdtempSync(tmpdir() + '/leaked-') + '/file', 'x'); });",
+        'crash.test.js': "test('crashes', () => { process.kill(process.pid, 'SIGKILL'); });",
+      };
+      for (const [name, source] of Object.entries(sources)) writeFileSync(join(fixture, name), source);
+      writeFileSync(join(fixture, 'vitest.config.mjs'), FIXTURE_CONFIG);
+      const env = { ...process.env, NODE_ENV: 'test', NODE_DISABLE_COMPILE_CACHE: '1' };
+      delete env.PORTOS_TEST_TEMP_ROOT;
+      delete env.PORTOS_TEMP_LEAK_WARN_ONLY;
+      const passedFrom = (...names) => {
+        const args = ['--config', join(fixture, 'vitest.config.mjs'), '--root', fixture, ...names.map(name => `./${name}`)];
+        const result = spawnSync(process.execPath, ['--input-type=module', '-e',
+          `import { runNpm } from ${JSON.stringify(new URL('./run-ci-tests.js', import.meta.url).href)};
+           import { passedTestFiles } from ${JSON.stringify(new URL('./lib/testMemoRunner.js', import.meta.url).href)};
+           const result = await runNpm('server', 'test:ci', ${JSON.stringify(args)});
+           console.log('MEMO ' + JSON.stringify({ status: result.status,
+             passed: passedTestFiles(result.fileResults, { repoRoot: ${JSON.stringify(realpathSync(fixture))}, status: result.status, runReport: result.runReport }) }));`,
+        ], { encoding: 'utf8', timeout: 30_000, env });
+        return JSON.parse(result.stdout.split('\n').find(line => line.startsWith('MEMO ')).slice(5));
+      };
+
+      expect(passedFrom('pass.test.js', 'fail.test.js', 'hook.test.js')).toEqual({ status: 1, passed: ['pass.test.js'] });
+      expect(passedFrom('pass.test.js', 'fail.test.js', 'leak.test.js')).toEqual({ status: 1, passed: [] });
+      // Windows has no SIGKILL for a worker to send itself.
+      if (process.platform !== 'win32') {
+        expect(passedFrom('pass.test.js', 'crash.test.js')).toEqual({ status: 1, passed: [] });
+      }
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  }, 100_000);
 
   it('reports every failing file in one run, with default and GitHub reporters even if their summary is incomplete', () => {
     const fixture = mkdtempSync(join(tmpdir(), 'portos-diagnostics-'));

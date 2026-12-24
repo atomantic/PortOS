@@ -316,7 +316,7 @@ describe('UpdateTab — active CoS manual update availability', () => {
     render(<UpdateTab />);
 
     await screen.findByText(/Updating will interrupt active work/i);
-    expect(screen.getByText(/2 CoS agents are currently running/i)).toBeTruthy();
+    expect(screen.getByText(/2 agents are currently running/i)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Reconcile Now' })).toBeTruthy();
   });
 

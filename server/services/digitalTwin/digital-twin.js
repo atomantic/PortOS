@@ -6,7 +6,7 @@
  *   digital-twin-helpers.js    — generateId, now, ensureSoulDir, callProviderAI
  *   digital-twin-meta.js       — loadMeta, saveMeta, updateMeta, updateSettings, events
  *   digital-twin-documents.js  — getDocuments, getDocumentById, createDocument, updateDocument, deleteDocument
- *   digital-twin-testing.js    — parseTestSuite, runTests, getTestHistory
+ *   digital-twin-testing.js    — parseTestSuite, addTestsToSuite, runTests, getTestHistory
  *   digital-twin-values-testing.js — parseValuesAlignmentSuite, runValuesAlignmentTests, getValuesAlignmentHistory
  *   digital-twin-adversarial-testing.js — parseAdversarialSuite, runAdversarialTests, getAdversarialTestHistory
  *   digital-twin-multi-turn-testing.js — parseMultiTurnSuite, runMultiTurnTests, getMultiTurnTestHistory
@@ -32,6 +32,7 @@ export {
 
 export {
   parseTestSuite,
+  addTestsToSuite,
   runTests,
   getTestHistory
 } from './digital-twin-testing.js';

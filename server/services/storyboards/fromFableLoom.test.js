@@ -16,6 +16,7 @@ vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
 const { default: storyboardRoutes } = await import('../../routes/storyboards.js');
 const looms = await import('../fableLoom/records.js');
+const pipelineSeries = await import('../pipeline/series.js');
 
 const app = express();
 app.use(express.json());
@@ -62,6 +63,16 @@ describe('storyboard from a FableLoom path', () => {
     expect(sent.body.target).toMatchObject({ loomId: loom.id, sceneId: 'node-c' });
     const after = await looms.getLoom(loom.id);
     expect(after.episodes[0].nodes.map((n) => n.image)).toEqual(['harbor.png', null, 'market.png']);
+  });
+
+  it('gives the board the universe that the story has through its series', async () => {
+    vi.spyOn(pipelineSeries, 'getSeries').mockResolvedValue({ id: 'series-example', universeId: 'universe-example' });
+    const loom = await looms.createLoom({ name: 'Series Story', seriesId: 'series-example' });
+    const { episodes: [{ id: episodeId }] } = await looms.addEpisode(loom.id, { title: 'Pilot' });
+    await looms.addNode(loom.id, episodeId, { title: 'Opening', isEnding: true });
+    const made = await request(app).post(`/api/storyboards/from-fableloom/${loom.id}/${episodeId}`).send({});
+    expect(made.body.universeId).toBe('universe-example');
+    vi.restoreAllMocks();
   });
 
   it('refuses a missing episode', async () => {

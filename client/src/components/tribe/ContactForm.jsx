@@ -196,7 +196,7 @@ export default function ContactForm({
         <button
           type="submit"
           disabled={saving || !draft.name.trim()}
-          className="inline-flex items-center gap-2 rounded bg-port-accent px-3 py-2 text-sm font-medium text-black hover:bg-port-accent/90"
+          className="port-btn port-btn-primary gap-2 rounded"
         >
           <Save size={15} aria-hidden="true" />
           {saving ? 'Saving' : 'Save'}

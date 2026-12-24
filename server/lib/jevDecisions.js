@@ -73,9 +73,9 @@ export const JEV_MAX_CHOICE_WORDS = 24;
  * fails without them, and `fast` may not be declared on wording nobody measured.
  */
 export const JEV_DECISIONS = Object.freeze({
-  // Every new external issue comment costs a chat completion today, and the
-  // overwhelmingly common answer is `none`. This is the highest-volume and
-  // least destructive of the decisions, so it is the first real cutover.
+  // No automatic integration asks this one since the issue watcher was retired.
+  // It stays registered for the decide call (`decisionId`) and for the labelled
+  // examples and heads an install has already saved against it.
   'issue-comment-reply': Object.freeze({
     source: 'github-issue',
     label: 'Issue comment reply gate',
@@ -266,43 +266,6 @@ export const JEV_DECISIONS = Object.freeze({
         value: 'suggest-mute',
         hypothesis: 'This GitHub notification is recurring noise from a thread its recipient does not need to follow: a scheduled automated report, a repeated +1, or off-topic chatter.',
         choice: 'mute: recurring noise such as a scheduled automated report, a repeated +1, or off-topic chatter',
-        minMargin: 0.6,
-      }),
-    ]),
-  }),
-
-  // The gate in front of agent memory extraction
-  // (`services/memory/memoryExtractionGate.js`). It has no ingress channel and
-  // authorizes nothing: `skip` only avoids the extraction chat call, and
-  // `extract` only allows the call that would have run anyway.
-  //
-  // The two mistakes are not alike. A wrong `extract` costs one chat call. A
-  // wrong `skip` loses a memory for good, because nothing revisits a finished
-  // run. So `skip` alone carries a wide floor.
-  //
-  // The `skip` hypothesis says what the report IS, not what it lacks. The pinned
-  // checkpoint gives a statement of absence ("contains no preference") an
-  // entailment near zero on every text, so that wording could never win.
-  //
-  // The premise is the task description followed by the agent's report. A rule
-  // stated only in the description keeps `extract` close to `skip` however
-  // routine the report is, and the gap stays far inside the `skip` floor.
-  'memory-worth-extracting': Object.freeze({
-    source: null,
-    label: 'Agent memory extraction gate',
-    minMargin: 0.3,
-    profile: 'accurate',
-    question: 'Does this task or its agent report contain anything to remember for future tasks?',
-    options: Object.freeze([
-      Object.freeze({
-        value: 'extract',
-        hypothesis: 'The user expressed a preference, gave a standing rule, or made a decision, or the agent learned a lesson for future tasks.',
-        choice: 'remember: a user preference, standing rule or decision, or a lesson for future tasks',
-      }),
-      Object.freeze({
-        value: 'skip',
-        hypothesis: 'The report is about the outcome of one task: what was changed, tested, or checked.',
-        choice: 'routine: only what was changed, tested, or checked in this one task',
         minMargin: 0.6,
       }),
     ]),

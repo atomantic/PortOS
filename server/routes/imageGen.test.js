@@ -19,7 +19,9 @@ import {
 import { basename, join as pathJoin } from 'path';
 import { tmpdir } from 'os';
 import { request, startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { repoToDirName } from '../lib/hfCache.js';
+import imageGenRoutes from './imageGen.js';
 
 describe('Image Gen Routes', () => {
   describe('pinned Hugging Face snapshots', () => {
@@ -307,14 +309,23 @@ describe('Image Gen Routes', () => {
   });
 
   describe('GET /api/image-gen/gallery', () => {
-    it('preserves legacy arrays and pages/searches the test disk fallback', async () => {
+    it('answers a first page of 50, under 400 KB, without parameters', async () => {
+      imageGen.local.listGallery.mockResolvedValue(Array.from({ length: 500 }, (_, i) => ({
+        filename: `example-${i}.png`, path: `/data/images/example-${i}.png`, prompt: 'p'.repeat(4_200),
+      })));
+      const response = await request(app).get('/api/image-gen/gallery');
+      expect(response.body).toMatchObject({ total: 500, limit: 50, offset: 0 });
+      expect(response.body.items).toHaveLength(50);
+      expect(Buffer.byteLength(response.text)).toBeLessThan(400_000);
+    });
+
+    it('pages and searches the test disk fallback', async () => {
       const items = [
         { filename: 'a.png', prompt: 'red fox', path: '/data/images/a.png', seed: 42 },
         { filename: 'b.png', prompt: 'red fox', path: '/data/images/b.png' },
         { filename: 'c.png', prompt: 'blue fox', hidden: true },
       ];
       imageGen.local.listGallery.mockResolvedValue(items);
-      expect((await request(app).get('/api/image-gen/gallery')).body).toEqual(items);
       const page = await request(app).get('/api/image-gen/gallery?limit=1&offset=1&q=red&hidden=false');
       expect(page.status).toBe(200);
       expect(page.body).toEqual({ items: [items[1]], total: 2, limit: 1, offset: 1 });
@@ -323,7 +334,7 @@ describe('Image Gen Routes', () => {
       const preview = await request(app).get('/api/image-gen/gallery?limit=1&filename=c.png');
       expect(preview.body).toEqual({ items: [items[2]], total: 1, limit: 1, offset: 0 });
       const empty = await request(app).get('/api/image-gen/gallery?q=missing');
-      expect(empty.body).toEqual({ items: [], total: 0, limit: 60, offset: 0 });
+      expect(empty.body).toEqual({ items: [], total: 0, limit: 50, offset: 0 });
     });
 
     it('excludes timeline renders from clip search totals and pages when requested', async () => {
@@ -450,6 +461,15 @@ describe('Image Gen Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body.connected).toBe(false);
+    });
+
+    it('gives the paths of a runtime remedy and the raw cause to an operator only', async () => {
+      const status = { connected: false, mode: 'local', reason: 'Not installed', remedy: { kind: 'install-torch-venv', label: 'Install runtime' } };
+      imageGen.checkConnection.mockResolvedValue({
+        ...status, technicalDetail: 'spawn /example/HOST-bin/codex ENOENT', remedy: { ...status.remedy, venvPath: '/example/HOST-venv', pythonPath: '/example/HOST-python' },
+      });
+      const { device } = await expectHostDetailsHidden(['/api/image-gen', imageGenRoutes], '/status', /HOST-/);
+      expect(device).toEqual(status);
     });
 
     it('forwards a valid ?mode= query into checkConnection', async () => {

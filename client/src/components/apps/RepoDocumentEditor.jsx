@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Loader2, Save, X } from '../icons';
-import InlineConfirmRow from '../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 
 /** The open draft of a `useRepoDocumentEditor`: the text, Save & Commit, and the questions a save or an exit can raise. */
 export default function RepoDocumentEditor({ editor }) {
@@ -10,18 +10,16 @@ export default function RepoDocumentEditor({ editor }) {
 
   return (
     <div className="space-y-3">
-      {editor.discardAsked && (
-        <InlineConfirmRow
-          autoFocus
-          aria-label={`Confirm discarding unsaved changes to ${filename}`}
-          question={`Discard your unsaved changes to ${filename}?`}
-          confirmText="Discard"
-          cancelText="Keep editing"
-          onConfirm={editor.confirmDiscard}
-          onCancel={editor.keepEditing}
-          dismissOnEscape
-        />
-      )}
+      <UnsavedChangesConfirm
+        guard={editor.exit}
+        variant="box"
+        tone="error"
+        className=""
+        question={`Discard your unsaved changes to ${filename}?`}
+        label={`Confirm discarding unsaved changes to ${filename}`}
+        onDiscard={editor.confirmDiscard}
+        dismissOnEscape
+      />
       {editor.conflict && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded border border-port-warning/40 bg-port-warning/10 px-3 py-2 text-sm text-port-warning">
           <span className="min-w-0 flex-1 basis-56">

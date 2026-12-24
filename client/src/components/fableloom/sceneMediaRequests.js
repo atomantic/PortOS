@@ -10,33 +10,21 @@
  * they never pre-flatten canon into an untyped browser reference list.
  *
  * The browser sends the scene's own text, the loom's style notes and the
- * camera direction, each listed as a labeled addition (#11317). A linked loom's
+ * camera direction, each listed as a labeled addition (#11317) by the composer
+ * the episode batch also uses (`fableLoomPromptAdditions.js`). A linked loom's
  * universe and series style is the compiler's to add (server-side, from the
  * same `universeStylePreset`), so it is not prefixed here; an unlinked loom has
  * no universe style to add.
  */
 
-import { FABLELOOM_CAMERA_MOVEMENTS } from '../../../../server/lib/fableLoom/fableLoomCameraMovements.js';
 import {
   asFableLoomRenderPreferences,
   asFableLoomRenderSettings,
 } from '../../../../server/lib/fableLoom/fableLoomProduction.js';
-
-// The scene's text plus each addition after it, as `{ prompt, promptAdditions }`.
-const withAdditions = (authored, additions) => {
-  const listed = additions.filter((item) => item.text);
-  return {
-    prompt: [authored, ...listed.map((item) => item.text)].filter(Boolean).join('\n\n'),
-    ...(listed.length ? { promptAdditions: listed } : {}),
-  };
-};
-const loomStyle = (loom) => {
-  const notes = typeof loom?.styleNotes === 'string' ? loom.styleNotes.trim() : '';
-  return { id: 'loom-style', label: 'Loom style', text: notes ? `Style: ${notes}` : '' };
-};
+import { composeFableLoomPrompt } from '../../../../server/lib/fableLoom/fableLoomPromptAdditions.js';
 
 export function buildFableLoomImageRequest({ loom, episodeId, node }) {
-  const composed = withAdditions((node?.imagePrompt || '').trim(), [loomStyle(loom)]);
+  const composed = composeFableLoomPrompt((node?.imagePrompt || '').trim(), { loom });
   const render = asFableLoomRenderSettings(loom?.renderSettings);
   const preferences = asFableLoomRenderPreferences(loom?.renderSettings);
   return {
@@ -55,12 +43,7 @@ export function buildFableLoomImageRequest({ loom, episodeId, node }) {
 /** `backend` is the provider the scene names on screen (useSceneVideo.js), so Auto cannot move between the label and the click. */
 export function buildFableLoomVideoRequest({ loom, episodeId, node, backend }) {
   const authoredPrompt = (node?.videoPrompt || '').trim() || (node?.prose || '').trim();
-  const movement = FABLELOOM_CAMERA_MOVEMENTS.find((move) => move.value === node?.cameraMovement);
-  const direction = movement?.prompt || (node?.cameraMovement || '').trim();
-  const composed = withAdditions(authoredPrompt, [
-    { id: 'camera-direction', label: 'Camera direction', text: direction ? `Camera direction: ${direction}` : '' },
-    loomStyle(loom),
-  ]);
+  const composed = composeFableLoomPrompt(authoredPrompt, { loom, cameraMovement: node?.cameraMovement });
   const render = asFableLoomRenderSettings(loom?.renderSettings);
   const preferences = asFableLoomRenderPreferences(loom?.renderSettings);
   return {

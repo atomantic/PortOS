@@ -118,7 +118,6 @@ export function setupCosBridge(subscribers) {
       emitToOperators('video:audio-track-limit', {});
     }
     const nextMemoryModels = JSON.stringify([
-      settings?.memoryClassifier?.providerId, settings?.memoryClassifier?.model,
       settings?.embeddings?.provider, settings?.embeddings?.model,
     ]);
     if (nextMemoryModels !== memoryModels) {
@@ -157,7 +156,7 @@ export function setupCosBridge(subscribers) {
     'goals:changed', 'status', 'config:changed', 'status:paused', 'status:resumed',
     'log', 'tasks:changed', 'maintenance:updated',
     'agent:output', 'agent:feedback', 'reviewer-verdict:recorded',
-    'memory:created', 'memory:updated', 'memory:deleted', 'memory:extracted', 'memory:approval-needed',
+    'memory:created', 'memory:updated', 'memory:deleted',
     'health:check', 'space-recovery:changed', 'feature-agent:status', 'feature-agent:run-complete',
     'schedule:on-demand-empty', 'schedule:on-demand-handled',
   ]) {

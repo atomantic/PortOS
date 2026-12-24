@@ -15,7 +15,7 @@ import MediaImage from '../MediaImage';
 import { X, Film, Plus, Pause, Play } from '../icons';
 import { formatDurationSec } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
-import { assetUrl, historySourceDuration, laneRows, segmentDuration } from '../../lib/videoTimelineModel';
+import { assetUrl, historySourceDuration, laneRows, segmentDuration, segmentLabel } from '../../lib/videoTimelineModel';
 
 // Below this width a block has no room for its text and buttons: it only selects, and the inspector holds the actions.
 const CONTROLS_MIN_PX = 56;
@@ -23,12 +23,6 @@ const LANE_ROW_PX = 32;
 // A finger needs 44px to select the block beside the 44px button.
 const TOUCH_CONTROLS_MIN_PX = 100;
 const touchControls = (width) => (width < TOUCH_CONTROLS_MIN_PX ? 'pointer-coarse:hidden' : '');
-
-const segmentLabel = (segment, meta) => {
-  if (!segment) return 'clip';
-  if (segment.type === 'still') return segment.assetFile || 'still';
-  return meta?.prompt?.trim().slice(0, 40) || meta?.title?.trim().slice(0, 40) || 'clip';
-};
 
 // Black wedge over the head or tail of a block, sized to the fade's share of
 // the segment — the cut reads at a glance without opening the inspector.
@@ -93,7 +87,7 @@ export const TimelineBlock = memo(function TimelineBlock({
     <div
       ref={setNodeRef}
       style={style}
-      className={`absolute inset-y-0 select-none group focus-within:z-10 ${corners} ${isDragging ? 'z-10' : ''} ${isMissing ? 'bg-port-error/20' : 'bg-port-card'}`}
+      className={`always-dark absolute inset-y-0 select-none group focus-within:z-10 ${corners} ${isDragging ? 'z-10' : ''} ${isMissing ? 'bg-port-error/20' : 'bg-port-card'}`}
     >
       {/* Enter clicks the native button; the keyboard sensor owns Space. */}
       <button
@@ -107,7 +101,6 @@ export const TimelineBlock = memo(function TimelineBlock({
         {thumbSrc && (
           <MediaImage thumbnail src={thumbSrc} alt="" draggable={false} className={`w-full h-full object-cover opacity-80 ${corners}`} />
         )}
-        {roomy && <span className="absolute inset-0 rounded-md bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />}
         <FadeRamp side="in" fadeSec={clip.fadeInSec} duration={dur} />
         <HoldTail holdSec={clip.holdSec} duration={dur} />
         <FadeRamp side="out" fadeSec={clip.fadeOutSec} duration={dur} />
@@ -119,7 +112,8 @@ export const TimelineBlock = memo(function TimelineBlock({
               : `${roomy ? 'border-2' : 'border'} border-port-border group-hover:border-port-accent/50`
         }`}
         />
-        <span className={roomy ? 'absolute bottom-1 left-1.5 right-1.5 text-[10px] text-white truncate font-medium' : 'sr-only'}>
+        {/* The name brings its own dark strip: a picture can be white, and the hold tail and the selection tint lie over it. */}
+        <span className={roomy ? 'absolute inset-x-0.5 bottom-0.5 rounded-b px-1 pb-0.5 pt-3 bg-gradient-to-t from-black/80 via-black/65 via-60% to-transparent text-[10px] text-white truncate font-medium' : 'sr-only'}>
           {caption}
         </span>
         <span className={roomy ? 'absolute top-1 left-1.5 text-[9px] port-media-overlay px-1 rounded' : 'sr-only'}>
@@ -235,9 +229,9 @@ export const FloatingLane = memo(function FloatingLane({
   );
 });
 
+const ADD_CLIP_HINT = 'Adds after the selected clip, or at the end';
+
 // Library tile — renders a clip from history with an "Add to timeline" button.
-// Click-to-add-at-end is simpler than DnD here and equally functional;
-// reordering on the timeline itself uses sortable.
 export const LibraryTile = memo(function LibraryTile({ clip, onAdd }) {
   const dur = historySourceDuration(clip);
   const label = clip.prompt || clip.title || '';
@@ -262,7 +256,8 @@ export const LibraryTile = memo(function LibraryTile({ clip, onAdd }) {
         <button
           type="button"
           onClick={() => onAdd(clip)}
-          className="w-full flex items-center justify-center gap-1 px-1.5 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded"
+          title={ADD_CLIP_HINT}
+          className="port-studio-btn port-btn-tint w-full flex items-center justify-center gap-1 px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded"
         >
           <Plus className="w-3 h-3" /> Add to timeline
         </button>
@@ -287,7 +282,8 @@ export const StillTile = memo(function StillTile({ image, onAddStill, onAddOverl
           <button
             type="button"
             onClick={() => onAddStill(image)}
-            className="flex-1 px-1 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded"
+            title={ADD_CLIP_HINT}
+            className="port-studio-btn port-btn-tint flex-1 px-1 py-1 text-[10px] pointer-coarse:min-h-11 rounded"
           >
             Still
           </button>
@@ -328,7 +324,7 @@ export const AudioRow = memo(function AudioRow({ track, isPlaying, onToggleAudit
       <button
         type="button"
         onClick={() => onAdd(track)}
-        className="px-1.5 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded shrink-0"
+        className="port-studio-btn port-btn-tint px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded shrink-0"
       >
         Add
       </button>

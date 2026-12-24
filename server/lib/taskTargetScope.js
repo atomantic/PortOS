@@ -3,7 +3,7 @@
  *
  * (`INSTALL_WIDE_TASK_TYPES`, `MANAGED_APP_TARGET_TASK_TYPES`, `PROGRAMMATIC_SCHEDULED_TASK_TYPES`, `isProgrammaticScheduledTaskType`, `requiresManagedAppTarget`, `requiresInstallWideTarget`.)
  *
- * Pure data + two predicates in `lib/` because three tiers need one answer and only one is a service: `services/taskScheduleRegistry.js` re-exports it (the on-demand request gate and global generator keep one contract), `lib/onDemandEligibility.js` resolves a step's reference against it, and `lib/quota/quotaBurnValidation.js` rejects a wrong-scope reference BEFORE it reaches disk;
+ * Pure data + two predicates in `lib/` because two tiers need one answer and only one is a service: `services/taskScheduleRegistry.js` re-exports it (the on-demand request gate and global generator keep one contract), and `lib/onDemandEligibility.js` resolves a step's reference against it;
  * `server/lib` can't import upward into `server/services` (`server/test/guards/modules/libLayering.test.js`).
  */
 
@@ -21,7 +21,7 @@ export const isQueuedWithoutApp = (taskType) =>
   INSTALL_WIDE_TASK_TYPES.has(taskType) || GLOBAL_CRON_HANDLER_TASK_TYPES.has(taskType);
 
 // Task types that only make sense pointed at a managed app; beside the install-wide registry so the on-demand request gate and global generator share one target-scope contract rather than inferring from a task name or generator.
-export const MANAGED_APP_TARGET_TASK_TYPES = new Set(['private-security-assessment', 'pr-reviewer', 'issue-watcher', 'pr-watcher', 'issue-reconcile', 'branch-reconcile', 'repo-maintenance']);
+export const MANAGED_APP_TARGET_TASK_TYPES = new Set(['private-security-assessment', 'pr-reviewer', 'issue-reconcile', 'branch-reconcile', 'repo-maintenance']);
 
 export function requiresManagedAppTarget(taskType) {
   return MANAGED_APP_TARGET_TASK_TYPES.has(taskType);

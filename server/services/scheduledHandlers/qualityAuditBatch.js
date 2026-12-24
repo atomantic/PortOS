@@ -23,14 +23,7 @@ async function plan(params, job) {
   return { settings, batches, reason };
 }
 
-export async function countPending({ params, job, family } = {}) {
-  if (family) return { count: 0, detail: 'Configure quality batches on their schedule card' };
-  const { batches, reason } = await plan(params, job);
-  return { count: batches.length, detail: batches.length ? 'Quality batches ready' : reason };
-}
-
-export async function run({ params, job, family } = {}) {
-  if (family) return { dispatched: false, reason: 'Configure quality batches on their schedule card' };
+export async function run({ params, job } = {}) {
   const { batches, settings, reason } = await plan(params, job);
   if (!batches.length) return { dispatched: false, reason };
   const { startMaintenanceRun } = await import('../maintenanceRun.js');

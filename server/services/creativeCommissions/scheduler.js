@@ -20,12 +20,13 @@ import { getUserTimezone } from '../userTimezone.js';
 import { getSettings } from '../settings.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { COMMISSION_SEED_REFS_USED } from '../../lib/creative/creativeBriefLimits.js';
+import { commissionSkipReason } from '../../lib/creative/commissionSkipReasons.js';
 import { renderTargetDefaults } from '../imageGen/cloudProviderConfig.js';
 import { resolveVideoMode, VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { listCommissions, getCommission, recordCommissionRun, commissionEvents, ERR_NOT_FOUND } from './store.js';
 import { commissionToCron, commissionToRecurrence } from './directive.js';
 import { buildCommissionDirective, getAbilityAdapter } from './abilityAdapters.js';
-import { buildMusicTasteRecipe } from './musicTasteRecipe.js';
+import { buildMusicTasteRecipe, MUSIC_TASTE_RECIPE_MAX_CONTEXT } from './musicTasteRecipe.js';
 import { surfaceCommissionBlocked, surfaceCommissionHistoryLoss } from './surface.js';
 import { registerCommissionProjectReconciler } from './projectControl.js';
 
@@ -225,15 +226,28 @@ async function resolveCommissionSeeds(commission) {
   return buildCastFromIngredients(found.slice(0, COMMISSION_SEED_REFS_USED));
 }
 
-// Source reads are intentionally lazy and machine-local. The recipe receives
-// only the bounded stated summary and observed rollup; raw Digital Twin answers,
-// Spotify caches, and activity events never enter a commission record or CD
-// project. A source read failure is treated exactly like absent taste data so an
-// opted-in commission records an explicit skip instead of generating generically.
+// What the user likes and avoids in music, strongest first in whole entries, or null when the taste memory says nothing about it.
+async function readMusicLikes() {
+  const [{ readTasteMemory }, { renderTasteMemory }] = await Promise.all([
+    import('../taste-questionnaire.js'),
+    import('../../lib/digitalTwin/tasteMemory.js'),
+  ]);
+  const entries = (await readTasteMemory()).entries.filter(({ domain }) => domain === 'music' || domain === 'any');
+  const summary = renderTasteMemory({ entries }, { maxChars: MUSIC_TASTE_RECIPE_MAX_CONTEXT, headings: { like: 'Likes:', dislike: 'Avoid:' } });
+  return summary ? { summary, updatedAt: entries.map(({ updatedAt }) => updatedAt).sort().at(-1) } : null;
+}
+
+// Source reads are intentionally lazy and machine-local. The recipe receives only
+// the bounded likes and dislikes (or the stated summary) and the observed rollup;
+// raw Digital Twin answers, Spotify caches, and activity events never enter a
+// commission record or CD project. A source read failure is treated exactly like
+// absent taste data so an opted-in commission records an explicit skip instead of
+// generating generically.
 async function resolveMusicTasteRecipe(commission) {
   const config = commission?.targetAbility === 'music' ? commission?.brief?.musicTaste : null;
   if (!config) return null;
-  const [profile, observed] = await Promise.all([
+  const [likes, profile, observed] = await Promise.all([
+    readMusicLikes().catch(() => null),
     import('../taste-questionnaire.js')
       .then(({ getTasteProfile }) => getTasteProfile())
       .catch(() => null),
@@ -245,12 +259,13 @@ async function resolveMusicTasteRecipe(commission) {
   return buildMusicTasteRecipe({
     commissionId: commission.id,
     config,
-    stated: {
+    stated: likes ?? {
       summary: musicSection?.summary || null,
       lastSessionAt: profile?.lastSessionAt || null,
     },
     observed,
     feedback: commission.feedback,
+    feedbackWindow: commission.feedbackWindow,
     recentRuns: commission.runs,
   });
 }
@@ -287,7 +302,7 @@ async function fireCommission(commission, trigger) {
     if (persisted.historyWarning) await surfaceCommissionHistoryLoss(commission, persisted.historyWarning).catch(() => {});
     return { ...base, ...persisted };
   };
-  const skip = async (reason) => {
+  const skipBecause = async (reason) => {
     const persisted = await persistRun(commissionId, { status: 'skipped', reason, trigger });
     // The store counts a repeat on the previous row, so a streak announces once.
     // A manual skip is already answered on screen.
@@ -296,6 +311,7 @@ async function fireCommission(commission, trigger) {
     }
     return outcome({ status: 'skipped', reason }, persisted);
   };
+  const skip = (code) => skipBecause(commissionSkipReason(code));
   // A run that failed before it made a project has nothing else to announce it, so the
   // first one of a streak does.
   const fail = async (error, entry = {}) => {
@@ -329,7 +345,7 @@ async function fireCommission(commission, trigger) {
       const { runId, sketchIds, status, reason, busy } = await runSketchSet({ commission, charge: () => recordDomainUsage('cos', { actions: 1 }) });
       // The set being written answers this tick, so nothing is blocked.
       if (busy && trigger === 'schedule') return { status, reason, run: null };
-      if (status === 'skipped') return skip(reason);
+      if (status === 'skipped') return skipBecause(reason);
       if (status === 'failed') return fail(reason, { id: runId, sketchIds });
       return outcome({ status, sketchIds }, await persistRun(commissionId, { id: runId, status, reason, trigger, sketchIds }));
     }
@@ -343,22 +359,21 @@ async function fireCommission(commission, trigger) {
 
     const { stageProviderProblem } = await import('../creativeDirector/agentBridge.js');
     const providerProblem = await stageProviderProblem('plan', { commissionId });
-    if (providerProblem) return skip(providerProblem);
+    if (providerProblem) return skipBecause(providerProblem);
 
     const tasteResult = await resolveMusicTasteRecipe(commission);
     if (tasteResult?.status === 'unavailable') return skip(tasteResult.reason);
     startedTasteRecipe = tasteResult?.recipe || null;
-    if (startedTasteRecipe) {
+    if (commission.targetAbility === 'music' || commission.targetAbility === 'music-video') {
       const { resolveMusicEngineSelection } = await import('../musicEngineCatalog.js');
       const engineResult = await resolveMusicEngineSelection({
-        engineId: commission.brief.musicTaste.musicEngineId,
-        modelId: commission.brief.musicTaste.musicModelId,
+        engineId: startedTasteRecipe && commission.brief.musicTaste.musicEngineId,
+        modelId: startedTasteRecipe && commission.brief.musicTaste.musicModelId,
+        seconds: commission.generation.lengthSeconds,
       }).catch(() => ({ status: 'unavailable', reason: 'music-engine-unavailable' }));
       if (engineResult.status !== 'ready') return skip(engineResult.reason);
-      startedMusicGeneration = {
-        ...engineResult.selection,
-        durationSec: commission.generation.lengthSeconds,
-      };
+      // Without a taste recipe the length can still be the planner's, so the audio step chooses the engine (creative/tools/media.js).
+      if (startedTasteRecipe) startedMusicGeneration = engineResult.selection;
     }
 
     // NOTE: we deliberately do NOT pre-charge the cos budget here. The planner
@@ -450,7 +465,7 @@ async function fireCommission(commission, trigger) {
     // A taste-aware audio enqueue resolves its authoritative prompt/renderer
     // from this local run. If the write failed, advancing would make that lookup
     // look legitimately absent and silently release planner defaults instead.
-    if (startedTasteRecipe && !run) throw new Error('taste-run-persistence-unavailable');
+    if (startedTasteRecipe && !run) throw new Error('This run could not be saved, so its track was not made. Run the commission again.');
 
     // Kick the planner → plan → execute loop. Fire-and-forget within this
     // try/catch (already outside the request lifecycle).

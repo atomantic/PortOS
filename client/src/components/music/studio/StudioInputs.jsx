@@ -8,6 +8,7 @@ import { downloadBlob } from '../../../lib/downloadBlob';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import { Parameters } from './SynthControls';
 import useMounted from '../../../hooks/useMounted';
+import useSwapFocus from '../../../hooks/useSwapFocus';
 import LimitedTextarea from '../../ui/LimitedTextarea';
 import toast from '../../ui/Toast';
 
@@ -29,10 +30,10 @@ export function ImportSample({ onReady }) {
 const sampleSpecs = { root: { min: 0, max: 127 }, start: { min: 0, max: 1 }, end: { min: 0, max: 1 },
   stretch: { min: 0.1, max: 8 }, grain: { min: 0, max: 1 } };
 
-function VocalPhrase({ phrase, change }) {
+function VocalPhrase({ phrase, change, lyricsRef }) {
   return <div className="grid min-w-0 gap-2">
     <label>Lyrics
-      <LimitedTextarea autoSize className={FIELD_CLASS} rows={2} limit={512} value={phrase.lyrics}
+      <LimitedTextarea ref={lyricsRef} autoSize className={FIELD_CLASS} rows={2} limit={512} value={phrase.lyrics}
         onChange={(e) => change({ lyrics: e.target.value })} />
     </label>
     <label>Vocal melody
@@ -59,6 +60,7 @@ function VocalPhrase({ phrase, change }) {
 function LibrarySamplePreview({ filename }) {
   const mounted = useMounted();
   const [preview, setPreview] = useState(null);
+  const swapRef = useSwapFocus(!!preview);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
@@ -74,9 +76,9 @@ function LibrarySamplePreview({ filename }) {
       if (mounted.current) setLoading(false);
     }
   };
-  if (preview) return <audio aria-label="Library sample preview" className="max-w-full" controls src={preview} />;
+  if (preview) return <audio ref={swapRef} aria-label="Library sample preview" className="max-w-full" controls src={preview} />;
   return <div>
-    <button type="button" className={GHOST_BTN} disabled={loading} onClick={load}>{loading ? 'Loading preview…' : 'Preview sample'}</button>
+    <button ref={swapRef} type="button" className={GHOST_BTN} disabled={loading} onClick={load}>{loading ? 'Loading preview…' : 'Preview sample'}</button>
     {error && <p role="alert">{error}</p>}
   </div>;
 }
@@ -140,6 +142,8 @@ export function Sampler({ sample, update, bpm, vocoder }) {
   const mounted = useMounted();
   const [recording, setRecording] = useState(false);
   const [pickingLibrary, setPickingLibrary] = useState(false);
+  const pickRef = useSwapFocus(pickingLibrary);
+  const voiceRef = useSwapFocus(sample?.origin);
   useEffect(() => {
     if (!recording) return undefined;
     // Leave a little room for container padding in a two-minute sample.
@@ -186,14 +190,14 @@ export function Sampler({ sample, update, bpm, vocoder }) {
   };
   return <details className="space-y-2">
     <summary className="cursor-pointer break-all py-2">Sampler · {sampleName(sample)}</summary>
-    <button type="button" className={GHOST_BTN} aria-expanded={pickingLibrary} onClick={() => setPickingLibrary((value) => !value)}>
+    <button ref={pickRef} type="button" className={GHOST_BTN} aria-expanded={pickingLibrary} onClick={() => setPickingLibrary((value) => !value)}>
       {pickingLibrary ? 'Close library picker' : 'Pick from Library'}
     </button>
     {pickingLibrary && <LibrarySamplePicker onPick={(descriptor) => { set(descriptor); setPickingLibrary(false); }} />}
     <p>Chimera sings on the PortOS host. The score keeps the lyrics and notes for up to 60 seconds per phrase. Choose this lane as a vocoder source for a robotic voice.</p>
     {sample?.origin === 'chimera'
-      ? <VocalPhrase phrase={sample.phrase} change={(fields) => update({ sample: { ...sample, phrase: { ...sample.phrase, ...fields } } })} />
-      : <button type="button" className={GHOST_BTN} onClick={() => update({ table: undefined, sample: { origin: 'chimera',
+      ? <VocalPhrase lyricsRef={voiceRef} phrase={sample.phrase} change={(fields) => update({ sample: { ...sample, phrase: { ...sample.phrase, ...fields } } })} />
+      : <button ref={voiceRef} type="button" className={GHOST_BTN} onClick={() => update({ table: undefined, sample: { origin: 'chimera',
         phrase: { lyrics: 'Moon light', melody: '60 57', body: 'male', bpm: Math.max(40, Math.min(240, bpm)), vibrato: 10 } } })}>
         Use Chimera voice
       </button>}
@@ -236,7 +240,7 @@ export function MidiCapture({ append, controls, playing, score, performed = scor
   const disconnect = useRef(null);
   const mounted = useMounted();
   const live = useRef();
-  live.current = { append, playing };
+  live.current = { append, playing, score, performed };
   useEffect(() => () => disconnect.current?.(), []);
   const toggle = async () => {
     if (armed) { disconnect.current(); arm(false); return; }
@@ -251,7 +255,7 @@ export function MidiCapture({ append, controls, playing, score, performed = scor
         const [status, n, velocity] = event.data;
         const type = status & 240;
         const key = [event.target.id, status & 15, n].join('/');
-        const at = capturePosition(score, performed, controls.position());
+        const at = capturePosition(live.current.score, live.current.performed, controls.position());
         if (type === 144 && velocity > 0) held.set(key, { ...at, n: Math.max(0, Math.min(135, n - at.nudge)), velocity: Number((velocity / 127).toFixed(3)) });
         else if ((type === 128 || type === 144) && held.has(key)) {
           const note = held.get(key);

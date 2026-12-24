@@ -8,7 +8,7 @@ import { findAuditMetadataError } from '../auditWorkflow.js';
 import { effortUpdateSchema } from './cosSharedValidation.js';
 import { emptyToUndefined, emptyToNull, providerRefFieldSchema, } from '../zodCompat.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
-import { PR_COMPLETION_VALUES, } from '../prDisposition.js';
+import { TASK_PR_COMPLETION_VALUES } from '../prDisposition.js';
 import { HHMM_RE, recurrenceRuleSchema } from '../recurrenceValidation.js';
 import { JOB_INTERVAL_VALUES } from '../autonomousJobIntervals.js';
 import { jobFormFieldsSchema, jobFormValuesSchema } from '../jobFormFields.js';
@@ -36,7 +36,7 @@ export const taskDataInputsSchema = z.array(z.enum(TASK_DATA_INPUT_IDS))
 export const cosJobTaskMetadataSchema = z.object({
   useWorktree: z.boolean().optional(),
   openPR: z.boolean().optional(),
-  prCompletion: z.enum(PR_COMPLETION_VALUES).optional(),
+  prCompletion: z.enum(TASK_PR_COMPLETION_VALUES).optional(),
   simplify: z.boolean().optional(),
   // Absent = true for code-shaped work. `false` marks a report-shaped job whose
   // deliverable is intentionally outside the worktree (#3102).
@@ -61,7 +61,7 @@ export const cosJobTaskMetadataSchema = z.object({
   // instruction is stripped from the prompt. `discardWorktree` = it wants a
   // scratch checkout but nothing in it may land — without which
   // `useWorktree` + `openPR: false` is the AUTO-MERGE posture. Both are
-  // carried by a job converted from a legacy quota-burn step (#6381), and Zod
+  // carried by a job migration 359 converted from a quota-burn step (#6381), and Zod
   // strips unknown keys, so without these rows the posture would silently
   // vanish the first time the user saved that job.
   noCodeOutput: z.boolean().optional(),

@@ -9,7 +9,7 @@ the impact job summary for selection and reasons.
 
 | Event | Coverage |
 | --- | --- |
-| PR into `main` (`pr` tier) | Light PR gate: combined `Lint & build`, server smoke boot with a sign-in check, guards, contracts and the tests the PR edits (happy-dom only, up to 2 client shards, no stylistic client guards), every test that reaches a source whose damage a later fix cannot undo, and `DB tests` only on direct DB-risk paths. Browser, native, containment and Node-minimum jobs are deferred to `schedule` and `release` (see [testing strategy](../TESTING_STRATEGY.md)). |
+| PR into `main` (`pr` tier) | Light PR gate: combined `Lint & build`, server smoke boot with a sign-in check, guards, contracts, the tests the PR edits and those nearest to its sources, on one runner per suite, and `DB tests` only on direct DB-risk paths. Browser, native, containment and Node-minimum jobs are deferred to `schedule` and `release` (see [testing strategy](../TESTING_STRATEGY.md)). |
 | Push to `main` (`push` tier) | Full primary server (4 shards), happy-dom client (2 shards), combined `Lint & build`, direct-path `DB tests`, and merged server/client test-memo seeding. Browser and native/container jobs run on `schedule` and `release`. |
 | PR into `main` with a root version bump (`full` tier) | Full primary, native, DB and browser coverage |
 | Push to `main` with a root version bump | Release workflow reuses a full gate for the same tree or runs full CI before publishing |
@@ -17,12 +17,12 @@ the impact job summary for selection and reasons.
 
 ## Seeded checkout
 
-The impact job restores a cached `.git` holding a recent `main` before
-`actions/checkout`, which then fetches only what changed since (#25504). The lint
-job writes it, at most once a day, on default-branch non-PR runs: a depth-1
-checkout with `persist-credentials: false`, about 65 MB, under
-`git-seed-v1-<os>-<UTC date>`. A run that skips the lint job writes nothing and
-the impact job restores the newest earlier entry. A dispatch on another branch
+The impact, server, client and DB jobs restore a cached `.git` holding a recent
+`main` before `actions/checkout`, which then fetches only what changed since
+(#25504, #26282). The lint job writes it, at most once a day, on default-branch
+non-PR runs: a depth-1 checkout with `persist-credentials: false`, about 65 MB,
+under `git-seed-v1-<os>-<UTC date>`. A run that skips the lint job writes nothing
+and those jobs restore the newest earlier entry. A dispatch on another branch
 does not restore: the entry's stale `origin/main` would become the
 hidden-content scan's base.
 
@@ -33,22 +33,36 @@ in it. Keep a ref on the saved commit: the fetch offers ref tips only.
 
 Measured on `ubuntu-latest` (median, 2026-12-23): checkout 12.2 s unseeded,
 3.6 s with a current entry and 5.3 s with one 696 commits old, plus 1.4 to 1.9 s
-to restore. Other jobs check out unseeded.
+to restore. The lint, browser, Windows, macOS and native jobs check out unseeded.
 
 ## Test selection
 
 `scripts/ci-test-plan.js` and `scripts/lib/ciPlan*.js` own the impact rules.
-For a PR, the planner uses the merge-base diff. It selects changed tests, contracts
-and guards. For a source in `IRREVERSIBLE_RULES`, or one whose code deletes files,
-rows or git work (`DELETION_RE`), it also selects feature tests, tests that name the source, and
-its importers through static, dynamic and mock edges. Removing a listed source
-requires full CI. The push to `main` runs the tests that reach any other source.
-Python sidecars select tests that name those scripts. Unknown artifacts, unmapped
-sidecars, test infrastructure or dependency changes, and broad diffs can require
-full CI. A manifest or configuration change needs only its own workspace's suite
-when the whole diff is inside `client/`, or inside `server/` but not `server/lib/`.
-DB adapter, schema, migration and restore paths can require the serial database
-suite or live restore probe against `portos_test`.
+For a PR, the planner uses the merge-base diff. `pullRequestSuitePlan` selects the
+changed tests, the contracts and the guards, then adds the nearest tests from
+`scripts/lib/nearestTests.js` until a suite's one runner is full
+(`MAX_TARGETED_TEST_FILES`, and `PR_DB_TEST_FILES` for the serial database suite).
+It reads no module graph: `git grep` narrows the files that can name a changed one,
+and quoted relative paths decide. An unknown, deleted or widely imported file does
+not widen the plan. `ci.yml`, its composite actions, dependency manifests and test,
+lint or build configuration still require full CI. A manifest or configuration
+change needs only its own workspace's suite when the whole diff is inside `client/`,
+or inside `server/` but not `server/lib/`. DB adapter, schema, migration and restore
+paths also select the live restore probe against `portos_test`.
+
+The push to `main` runs every test in both primary suites.
+
+When tests fail, the job runs those files a second time (`scripts/lib/ownFailures.js`).
+A failure that does not come back is flaky and does not count. The job then passes
+with a warning and a step named `Some tests passed only when run again`. A test file
+that the PR changes gets no second run.
+
+On a PR, the server and client jobs also run what still fails on the PR's base
+commit, in a temporary worktree. A test that fails there with the same message does
+not count. The job ends by naming the failures the PR caused, or passes with a
+warning when there are none. Every failure counts when a run crashed, when the PR
+changes the failing test file or a dependency manifest (every release does), and in
+the DB, browser and Windows jobs.
 
 The impact job emits a JSON plan, shard matrices and the DB image. Jobs read
 selection from that plan. `scripts/run-ci-tests.js` resolves exact workspace paths
@@ -113,15 +127,10 @@ session. Route suites mount the gates on their own apps, so nothing else fails w
 `server/index.js` stops mounting one. Client lint and production
 build run together in the combined `Lint & build` (`lint`) job.
 
-Scoped plans start with one job per selected workspace. Over-budget explicit
-or related selections fan out that workspace only (125 server or 400 client
-tests). The impact job measures the import reach of the sources it traces. If
-server related selectors and reach fit on one shard, it counts diff-dependent
-related candidates — tests whose static or dynamic import graph, bounded
-loaders, or path/non-JS inputs actually reach the changed sources, excluding
-diff-independent cold open-read or unresolved-edge baselines — stopping once the
-count exceeds the cap. Full local pregate runs the same server and client slices
-sequentially.
+A pull request plan has one job per selected workspace. `npm run pregate -- --full`
+still traces a scoped diff through the module graph, and runs over-budget explicit
+or related selections (125 server or 400 client tests) as the shards CI used to
+start for them, one after another.
 A matrix uses `fail-fast: false`, so sibling shards finish and their results
 remain visible when one fails.
 
@@ -155,7 +164,8 @@ stand-ins. Broad functional coverage stays on the primary jobs.
 
 macOS runs `MACOS_NATIVE_TESTS` on `macos-latest` and first probes a real
 launchd job with `darwinAgentSupervisor.py --probe`. For a local reproduction
-on macOS, pregate runs the same live probe and test file when selected.
+on macOS, `npm run pregate -- --tests` runs the same live probe and test file
+when selected.
 The native job is limited to changes to the supervision path, native
 dependencies, test harness and CI configuration. Server manifest/lockfile
 diffs proven platform-neutral by the dependency classifier do not queue a
@@ -232,14 +242,21 @@ Dispatch the hosted enforcement pass with
    use workflow dispatch on the intended ref. `[skip ci]` applies to pushes.
    PR checks still run.
 
-`main-health.yml` requests a failed-job rerun on the first red attempt and
-records the failures in the step summary. A failed rerun request or another
-red attempt opens an alert with failing jobs, a run link and the merge range
-since the nearest recorded green run. A red attempt updates any existing
-alert immediately. A conclusive green run closes the alert. A green rerun
-with no open alert names the first-attempt failures in its summary.
-Cancellation leaves the alert unchanged. Bisect the reported range with the
-failing suite if several merges are candidates.
+`main-health.yml` reads every finished run on `main`. A red run opens or updates the
+`main is red` issue at once, with the failed jobs and tests, a run link and the merge
+range since the nearest recorded green run. The test jobs have already run their
+failed tests twice, so the report does not wait for a rerun. It used to, and a newer
+push cancelled the rerun: 33 of the 73 red runs from December 19 to 24, 2026 had no
+issue for that reason. Agents claim this issue before all others, whatever its age
+(`isMainRedIssue` in `server/lib/cos/githubActionsIssueAuthor.js`).
+
+- A run that fails outside the tests, like an install, gets one failed-job rerun
+  first, unless the run before it was red too. A green rerun with no open alert names
+  the first-attempt failures in its summary.
+- A red run that was queued before a fix merged files nothing, because a newer run
+  has the fix.
+- A conclusive green run closes the alert. Cancellation leaves it unchanged.
+- Tests that passed only in the second run are filed as `Flaky on main: <file>`.
 
 When the only blocking jobs were cancelled before GitHub assigned a runner,
 CI Gate names those jobs and remains red. `main-health.yml` requests a
@@ -278,8 +295,9 @@ held update. Tests must pass before merging.
 
 ## Reviewer request workflow (`auto-reviewer.yml`)
 
-This separate workflow requests a human reviewer on PRs opened by the design
-bot from a branch in this repository. Other PRs show a skipped job. It runs on
+This separate workflow requests a reviewer on PRs opened by the design bot from
+a branch in this repository. After a review that requests changes, each push
+requests that reviewer again. Other PRs show a skipped job. It runs on
 `pull_request`, never checks out PR code and grants `pull-requests: write` to
 that one job. No workflow may use `pull_request_target`: GitHub restricts it on
 public repositories and the run ends in `startup_failure`.

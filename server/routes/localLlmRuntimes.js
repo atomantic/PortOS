@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Router } from '../lib/http/index.js'
 import { asyncHandler, ServerError } from '../lib/errorHandler.js'
+import { withoutPaths } from '../lib/objects.js'
 import { validateRequest } from '../lib/validateRequest.js'
 import {
   localLlmLlamaAutoStartSchema, localLlmLlamaServerStartSchema, localLlmMtplxStartSchema, localLlmSlotstreamStartSchema,
@@ -136,11 +137,17 @@ const normalizeOperation = (operation) => {
   return null
 }
 
+// The model files of the running and the saved launch, which Settings keeps for an operator too.
+const LAUNCH_FILES = ['config', 'savedLaunch', 'launch']
+  .flatMap((launch) => ['model', 'draftModel', 'projector'].map((file) => `${launch}.${file}`))
+
 // A runtime summary is available to ordinary readers. Host logs can include
 // local paths and are only collected for an operator.
 const statusRoute = (runtime) => asyncHandler(async (req, res) => {
   const { status: readStatus, background } = runtimeAdapters[runtime]
-  const status = await readStatus({ includeLogs: requestHasHostControl(req) })
+  const hostControl = requestHasHostControl(req)
+  const report = await readStatus({ includeLogs: hostControl })
+  const status = hostControl ? report : withoutPaths(report, ...LAUNCH_FILES)
   res.json(background ? {
     ...status,
     operation: bundleOperations.get(runtime)?.operation ?? normalizeOperation(status?.operation),

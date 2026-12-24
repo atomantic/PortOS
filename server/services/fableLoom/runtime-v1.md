@@ -16,16 +16,18 @@ keyword/intent/id match and accepts only packaged `media/<sha256>.<ext>` URLs.
 Phases are `entry | hold | exit | ended`. Entry plays once. A decision loops
 its hold. A cut takes its automatic continuation on media end. A selected edge
 may play its exit before entering the target. Use typed entry, ordered holds
-and transition-keyed exits, with legacy `videoHistoryId` as entry/hold fallback.
-Missing playback mode defaults to `decision`.
+and transition-keyed exits. A decision without a hold loops its entry clip.
+Hold and exit clips belong to decision scenes: cuts and endings play their entry
+clip only. Missing playback mode defaults to `decision`.
 
 ## Live input and commitment
 
 Admit only active sessions at a connected, non-ending decision in `hold`,
 with an offscreen or unspecified protagonist. An enabled window's explicit
 presence overrides the node. Reject occupied holds with character dialogue,
-blocking effects, clipping or explicit `safeForLiveVoice: false`. Occupancy
-intervals are half-open milliseconds. Evaluate the active asset anew.
+blocking effects, clipping or explicit `safeForLiveVoice: false`. Occupancy is
+optional: admit a hold without it. Its intervals are half-open milliseconds.
+Evaluate the active asset anew.
 
 Reserve one turn through `idle → listening → thinking → speaking`. Accept
 input only while listening. Recheck session, episode, scene, turn and edge after

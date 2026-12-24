@@ -125,7 +125,7 @@ export default function CatalogModelCard({
           )}
           {!m.reducedSafeguards && m.publisherReview !== 'unreviewed' && isAgentRecommendedModel(m.capabilities) && (
             <span
-              title="Recommended for agent & CoS tasks — has native tool calling plus coding strength, so it can actually drive multi-step agent work (unlike chat-only or tool-less models)."
+              title="Recommended for agent tasks — has native tool calling plus coding strength, so it can actually drive multi-step agent work (unlike chat-only or tool-less models)."
               className="ml-1.5 align-middle inline-flex items-center gap-0.5 text-[10px] px-1 py-0.5 rounded border border-port-accent/50 text-port-accent"
             >
               <Star size={9} className="fill-current" /> Agents
@@ -227,7 +227,7 @@ export default function CatalogModelCard({
                 onClick={() => install(chosenId, { force: true })}
                 disabled={busy}
                 title="Pull this build again. Updated GGUF files keep the same name, so an existing install will not refresh until you redownload."
-                className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+                className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
               >
                 {actionInProgress === `install-${chosenId}` ? <BrailleSpinner /> : <RefreshCw size={12} />}
                 Redownload
@@ -243,7 +243,7 @@ export default function CatalogModelCard({
             onClick={() => (isAudio ? installAudio(m) : install(chosenId))}
             disabled={busy || !!chosenUnsupported}
             title={chosenUnsupported || undefined}
-            className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+            className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
           >
             {actionInProgress === `install-${chosenId}` ? <BrailleSpinner /> : <Download size={12} />}
             Install

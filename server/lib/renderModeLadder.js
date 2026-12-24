@@ -10,6 +10,7 @@
 import {
   CLOUD_IMAGE_GEN_MODES,
   IMAGE_GEN_MODE,
+  METERED_IMAGE_GEN_MODES,
   QUEUEABLE_IMAGE_MODES,
   configuredSdUrl,
 } from './generationModes.js';
@@ -66,6 +67,27 @@ function installImageMode(settings, target, needsInputImages) {
   return needsInputImages && !isEditCapableMode(derived) ? null : derived;
 }
 
+const withoutSavedMode = (settings) => ({ ...settings, imageGen: { ...settings?.imageGen, mode: null } });
+
+/**
+ * The install rung for a surface that takes a usable fallback (#26101). A saved provider that cannot
+ * run (switched off, or External with no URL, #26233) counts as no saved mode, and any free backend
+ * that can run the request comes before `pickUsableMode`'s tail, so a paid provider the user never
+ * chose renders only when nothing free can. A surface without the fallback reads `installImageMode`
+ * and refuses the saved one.
+ */
+function fallbackInstallMode(settings, target, needsInputImages) {
+  const install = installImageMode(settings, target, needsInputImages);
+  if (HOSTED_FIRST_TARGETS.includes(target)) return install;
+  if (install && isModeUsable(settings, install)) return install;
+  const unsaved = withoutSavedMode(settings);
+  // Local is always "usable", so ask the derived default whether its settings alone name a runtime.
+  const localReady = resolveDefaultImageMode({ imageGen: { local: settings?.imageGen?.local } }) === IMAGE_GEN_MODE.LOCAL;
+  return installImageMode(unsaved, target, needsInputImages)
+    ?? CLOUD_IMAGE_GEN_MODES.find((mode) => !METERED_IMAGE_GEN_MODES.includes(mode) && isModeUsable(settings, mode))
+    ?? (localReady ? IMAGE_GEN_MODE.LOCAL : null);
+}
+
 /** First usable mode from an ordered candidate list, falling back to the cloud providers (`CLOUD_IMAGE_GEN_MODES` order) then local. A pin to a DISABLED backend falls through (the enforceRenderBackendPin contract); LOCAL is always usable, so the tail resolves. */
 export function pickUsableMode(settings, candidates = []) {
   const ordered = [...candidates, ...CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE.LOCAL];
@@ -75,16 +97,15 @@ export function pickUsableMode(settings, candidates = []) {
 /**
  * The queue-capable image mode for a render request: the per-request override (a cloud backend only while enabled), else the install default when it can run (a saved External with an endpoint included), else the `pickUsableMode` tail.
  * A requested External stays exact so callers can report a missing endpoint or unsupported inputs.
- * The install rung is `installImageMode`'s, except that an image-input request never defaults to
- * External (saved or derived): it takes no input images, and this ladder never sent such a request
- * there before #23018. A saved External is honoured for a text-only request.
+ * The install rung is `fallbackInstallMode`'s. External takes no input images, so for a request that
+ * carries them a saved External counts as no saved mode; it is honoured for a text-only request.
  */
 export function resolveQueueImageMode(requested, settings, { needsInputImages } = {}) {
   assertInputImagesFact('resolveQueueImageMode', needsInputImages);
   if (requested === IMAGE_GEN_MODE.LOCAL || requested === IMAGE_GEN_MODE.EXTERNAL) return requested;
   if (CLOUD_IMAGE_GEN_MODES.includes(requested) && isModeUsable(settings, requested)) return requested;
-  const install = installImageMode(settings, null, needsInputImages);
-  return pickUsableMode(settings, [needsInputImages && install === IMAGE_GEN_MODE.EXTERNAL ? null : install]);
+  const savedTakesNoImages = needsInputImages && settings?.imageGen?.mode === IMAGE_GEN_MODE.EXTERNAL;
+  return pickUsableMode(settings, [fallbackInstallMode(savedTakesNoImages ? withoutSavedMode(settings) : settings, null, needsInputImages)]);
 }
 
 /** The user's saved per-surface pins for one render target (#3231 Phase 2), `settings.renderDefaults[target]` normalized: the `'auto'` sentinel and blanks collapse to null ("no pin"). */
@@ -100,7 +121,7 @@ export function renderTargetDefaults(settings, target) {
 
 /**
  * The image-mode candidate order for every "auto-resolve a backend" caller, declared ONCE so a new rung can't drift between the server resolver and a UI's display of it (#6815):
- *   1. `record`'s own persisted pin (a series/universe/sprite's `imageMode`); 2. the render target's saved `renderDefaults` pin (#3231 Phase 2); 3. the install default (`resolveDefaultImageMode`, #23018; the saved mode only, for a hosted-first target).
+ *   1. `record`'s own persisted pin (a series/universe/sprite's `imageMode`); 2. the render target's saved `renderDefaults` pin (#3231 Phase 2); 3. the install default (`fallbackInstallMode`; the saved mode only, for a hosted-first target).
  * `record` is optional. Usability gating (`pickUsableMode`/`isModeUsable`) happens when the caller resolves the list, not here; the caller's explicit per-request override isn't part of this list: `pickUsableMode(settings, [explicitMode, ...imageModeCandidates(...)])`.
  */
 export function imageModeCandidates(settings, target, record = null, { needsInputImages } = {}) {
@@ -108,7 +129,7 @@ export function imageModeCandidates(settings, target, record = null, { needsInpu
   return [
     recordRenderPin(record).mode,
     renderTargetDefaults(settings, target).imageMode,
-    installImageMode(settings, target, needsInputImages),
+    fallbackInstallMode(settings, target, needsInputImages),
   ];
 }
 
@@ -137,18 +158,17 @@ export function resolveRenderTargetPins(settings, target, {
   const usable = (candidate) => candidate === IMAGE_GEN_MODE.EXTERNAL || isModeUsable(settings, candidate);
   const pin = resolveRenderPins(sources, { usable });
   const installMode = installImageMode(settings, target, needsInputImages);
-  // A saved cloud preference may outlive its enable toggle: opt-in callers fall through the
-  // usable ladder, batch callers keep it exact so they can skip it; a saved External stays
-  // exact so dispatch reports a missing endpoint. With no install rung, the pre-#23018 unset
-  // ladder runs unchanged: opt-in callers take the first usable hosted backend when one is
-  // enabled, then each caller's own `fallbackMode` (its declared "nothing resolved" answer:
+  // A saved cloud preference may outlive its enable toggle: opt-in callers take
+  // `fallbackInstallMode`'s answer, batch callers keep it exact so they can skip it; a saved
+  // External stays exact so dispatch reports a missing endpoint. With no install rung, opt-in
+  // callers do the same when a hosted backend is enabled, then each caller's own `fallbackMode` (its declared "nothing resolved" answer:
   // External for an immediate "configure this" refusal, local for image-input surfaces, or
   // none for callers that refuse a null route themselves).
   const needsUsableFallback = installMode
     ? CLOUD_IMAGE_GEN_MODES.includes(installMode) && !usable(installMode)
     : CLOUD_IMAGE_GEN_MODES.some(usable);
   const installFallback = usableInstallFallback && needsUsableFallback
-    ? pickUsableMode(settings) : installMode;
+    ? pickUsableMode(settings, [fallbackInstallMode(settings, target, needsInputImages)]) : installMode;
   const finalMode = mode || pin.mode || installFallback || fallbackMode;
   const resolved = resolveRenderPins(sources, { mode: finalMode, usable });
   const requestedModel = typeof model === 'string' && model.trim() ? model.trim() : null;

@@ -61,8 +61,13 @@ export async function readActiveDraftText(manifest) {
   const activeId = manifest.activeDraftVersionId;
   if (!activeId) return { body: '', textPending: false };
   const body = await readDraftFile(manifest.id, activeId);
-  const expected = manifest.drafts?.find((d) => d.id === activeId)?.contentHash;
-  return { body, textPending: Boolean(expected) && contentHash(body) !== expected };
+  return { body, textPending: isActiveTextPending(manifest, body) };
+}
+
+/** Whether `body`, read from the active draft's file, is not the text the row describes. */
+export function isActiveTextPending(manifest, body) {
+  const expected = manifest.drafts?.find((d) => d.id === manifest.activeDraftVersionId)?.contentHash;
+  return Boolean(expected) && contentHash(body) !== expected;
 }
 
 export async function getWorkWithBody(id) {

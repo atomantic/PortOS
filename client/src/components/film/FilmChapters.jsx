@@ -11,10 +11,12 @@ import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { filmChapterText } from '../../../../server/lib/primitives/filmChapterText.js';
 import { filmCutIsStale } from '../../lib/filmChecklist.js';
-import { formatDateShort, formatDurationSec, plural } from '../../lib/formatters.js';
+import { formatDateTime, formatDurationSec, plural } from '../../lib/formatters.js';
 import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
+import FfmpegSettingsLink from '../ui/FfmpegSettingsLink.jsx';
 
 const CUT_EVENTS = ['writers-room:film-cuts'];
+const NEWEST_CUTS = 3;
 
 // The server lists a cut's saved identity; the create response is the whole project, so reduce it to the same row.
 const cutRow = project => ({
@@ -31,6 +33,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
   // `shortShotIds` are the shots a refusal named; `retry` is the cut to run again once Hold last frame has saved.
   const [cut, setCut] = useState({ pending: false });
   const [retry, setRetry] = useState(null);
+  const [showAllCuts, setShowAllCuts] = useState(false);
   const { data: cuts, updateData: updateCuts } = useSocketResource(
     ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
     { events: CUT_EVENTS, resourceKey: workId, matchesEvent: event => event?.workId === workId },
@@ -154,9 +157,9 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
   }
 
   return (
-    <details className="relative">
+    <details>
       <summary className="port-studio-btn cursor-pointer">Chapters</summary>
-      <div className="absolute right-0 z-30 mt-1 w-80 max-w-[calc(100vw-1rem)] max-sm:fixed max-sm:inset-x-2 max-sm:top-24 max-sm:w-auto space-y-3 rounded border border-port-border bg-port-card p-3 shadow-lg">
+      <div className="mt-1.5 space-y-3 rounded border border-port-border bg-port-bg/40 p-2">
         <div className="space-y-1">
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => prepareCut(null)}>Prepare full-film cut</button>
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => exportTimeline(null)}>Export timeline (.otio)</button>
@@ -164,7 +167,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
           {cutDisabled && <p className="text-xs text-port-warning">Save the script and soundtrack before preparing a cut.</p>}
           {auditioning && <p role="status" className="text-xs text-port-warning">The cut uses each shot's default take.</p>}
           {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
-          {cut.error && <p role="alert" className="text-xs text-port-error">{cut.error}</p>}
+          {cut.error && <p role="alert" className="text-xs text-port-error">{cut.error}<FfmpegSettingsLink error={cut.error} /></p>}
           {cut.error && cut.shortShotIds?.length > 0 && onHoldShots && (
             <button type="button" className="port-studio-btn" onClick={holdAndRetry}>
               Hold the last frame on {cut.shortShotIds.length === 1 ? 'this shot' : `these ${plural(cut.shortShotIds.length, 'shot')}`}
@@ -173,16 +176,16 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
           {cuts?.length > 0 && (
             <div className="space-y-1 pt-1">
               <p className="text-xs font-semibold">Cuts of this film</p>
-              <ul className="max-h-40 space-y-1 overflow-y-auto">
-                {cuts.map(item => {
+              <ul id={`${formId}-cuts`} className="space-y-1">
+                {(showAllCuts ? cuts : cuts.slice(0, NEWEST_CUTS)).map(item => {
                   const stale = filmCutIsStale(item, revision);
                   return (
                     <li key={item.projectId} className="flex flex-wrap items-center justify-between gap-1 text-xs">
                       <span className="min-w-0 break-words">
-                        {item.name} <span className="text-port-text-muted">{formatDateShort(item.createdAt)}</span>
+                        {item.name} <span className="text-port-text-muted">{formatDateTime(item.createdAt)}</span>
                         {stale && <span className="ml-1 rounded border border-port-warning px-1 text-port-warning" title="The script, soundtrack, or finishing changed since this cut was prepared.">Stale</span>}
                       </span>
-                      <span className="flex gap-1">
+                      <span className="flex flex-wrap gap-1">
                         {stale && <button type="button" className="port-studio-btn" disabled={cutBlocked} aria-label={`Update ${item.name}`} onClick={() => updateCut(item)}>Update cut</button>}
                         <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open</Link>
                         {item.lastRender && <Link className="port-studio-btn" aria-label={`Open render of ${item.name}`} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>Open render</Link>}
@@ -192,6 +195,11 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                   );
                 })}
               </ul>
+              {cuts.length > NEWEST_CUTS && (
+                <button type="button" className="port-studio-btn" aria-expanded={showAllCuts} aria-controls={`${formId}-cuts`} onClick={() => setShowAllCuts(shown => !shown)}>
+                  {showAllCuts ? 'Show only the newest cuts' : `Show all ${cuts.length} cuts`}
+                </button>
+              )}
             </div>
           )}
         </div>

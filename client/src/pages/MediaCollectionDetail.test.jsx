@@ -113,6 +113,7 @@ vi.mock('../components/media/MediaPreview', () => ({
   ),
 }));
 vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
+vi.mock('../components/media/MediaJobsQueue', () => ({ default: ({ kind }) => <div data-testid="queue">{kind}</div> }));
 // The page logic under test, not the row window (MediaLibraryGrid.test covers it).
 vi.mock('../components/media/MediaHistoryGrid', () => ({ default: ({ items, children }) => <div>{items.map(children)}</div> }));
 
@@ -384,6 +385,23 @@ describe('MediaCollectionDetail — regular collection view', () => {
     expect(screen.getByText('a.png')).toBe(card);
   });
 
+  it('shows upscale and erase jobs above the items', async () => {
+    renderReal();
+    const card = await screen.findByText('a.png');
+    const queues = screen.getAllByTestId('queue');
+    expect(queues.map((queue) => queue.textContent)).toEqual(['video-upscale', 'video-erase']);
+    for (const queue of queues) expect(queue.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('starts a rename from the current name after a rename elsewhere', async () => {
+    renderReal();
+    await screen.findByRole('button', { name: 'My Collection' });
+    mockGetMediaCollection.mockResolvedValue({ ...REAL_COLLECTION, name: 'Renamed Collection' });
+    await act(async () => socketHandler('media-collection:changed')({ id: REAL_COLLECTION.id }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Renamed Collection' }));
+    expect(screen.getByRole('textbox', { name: 'Collection name' })).toHaveValue('Renamed Collection');
+  });
+
   it('removes the card of an image deleted elsewhere', async () => {
     renderReal();
     await screen.findByText('a.png');
@@ -430,6 +448,49 @@ describe('MediaCollectionDetail — regular collection view', () => {
     renderReal();
     await waitFor(() => screen.getByText('My Collection'));
     expect(screen.queryByRole('button', { name: /pull missing prompts/i })).toBeNull();
+  });
+});
+
+describe('MediaCollectionDetail — a read that fails', () => {
+  const failure = (status, message = 'Example failure') => Object.assign(new Error(message), { status });
+  const EMPTY = /This collection is empty/;
+
+  it('says that the items did not load, never that there are none, and Retry brings them back', async () => {
+    mockListImageGallery.mockRejectedValue(failure(500));
+    renderReal();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the items — Example failure');
+    expect(screen.getByRole('heading', { level: 1, name: 'My Collection' })).toBeInTheDocument();
+    expect(screen.queryByText(EMPTY)).toBeNull();
+    mockListImageGallery.mockResolvedValue([IMAGE_A, IMAGE_B]);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('a.png')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the failure of the collection itself on the page, and Retry opens it', async () => {
+    mockGetMediaCollection.mockImplementation((id) => (id ? Promise.reject(failure(500)) : Promise.resolve(REAL_COLLECTION)));
+    renderReal();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the collection');
+    mockGetMediaCollection.mockResolvedValue(REAL_COLLECTION);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('a.png')).toBeInTheDocument();
+  });
+
+  it('says that a deleted collection is gone, without Retry', async () => {
+    mockGetMediaCollection.mockRejectedValue(failure(404, 'Collection not found'));
+    renderReal();
+    expect(await screen.findByRole('alert')).toHaveTextContent('This collection no longer exists.');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.getByRole('link', { name: /Back to collections/ })).toHaveAttribute('href', '/media/collections');
+  });
+
+  it('keeps the loaded items when a later read of them fails', async () => {
+    renderReal();
+    await screen.findByText('a.png');
+    mockListImageGallery.mockRejectedValue(failure(500));
+    const [, onHistoryChanged] = socket.on.mock.calls.findLast(([event]) => event === 'media:history:changed');
+    await act(async () => onHistoryChanged({ kind: 'image', op: 'upsert', ids: ['other.png'] }));
+    expect(screen.getByText('a.png')).toBeInTheDocument();
   });
 });
 

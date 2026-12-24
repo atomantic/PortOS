@@ -45,28 +45,15 @@ export function parseVideoMetadata(json) {
 }
 
 /**
- * Decide what the ingest index should record for the Obsidian mirror.
+ * Where the ingest index says a video's Obsidian note is.
  *
- * `putIngest` MERGES (`{...existing, ...patch}`), so writing an explicit
- * `obsidian: null` erases `prior.obsidian.path` — stranding the existing note
- * where `deleteIngest` can never unlink it, and letting the next re-ingest mint a
- * second note at a fresh dated path. That is exactly the orphan the note-path
- * reuse in `runIngest` exists to prevent.
- *
- * So a mirror that was ATTEMPTED and FAILED keeps the old pointer. This became
- * reachable when `updateNote` gained a TRANSIENT failure (NOTE_EVICTED, #3706):
- * a note iCloud has offloaded is refused, and `upsertNote` reports that as the
- * same `null` a hard failure gives — so without this, one evicted note would
- * silently orphan itself on the next ingest.
- *
- * Nulling out is still correct when no mirror was attempted at all (no vault
- * configured / autoSync off): there is no attempt whose failure we'd be papering
- * over, and an explicit null is the honest record.
+ * Only a run that wrote a note replaces the pointer. The earlier note still
+ * exists when the mirror failed (an evicted iCloud note is refused, #3706) or
+ * was not attempted (no vault configured), and a lost pointer would strand it
+ * where `deleteIngest` can never reach it.
  */
-export function resolveObsidianPointer({ written, vaultId, notePath, prior }) {
-  if (written) return { path: written, vaultId };
-  if (notePath && prior?.obsidian) return prior.obsidian;
-  return null;
+export function resolveObsidianPointer({ written, vaultId, prior }) {
+  return written ? { path: written, vaultId } : prior?.obsidian ?? null;
 }
 
 // Characters that are illegal or hostile in a filename on macOS/Windows, plus
@@ -139,6 +126,36 @@ export function buildIngestNote({ meta, url, transcript, tags, agentPrompt, capt
   ];
 
   return [...frontmatter, ...body].join('\n');
+}
+
+// The note is one the user writes in too, so PortOS owns only the text it last
+// wrote there (`previous`). Line ends are compared as LF; the note keeps its own.
+const toLf = (text) => text.replace(/\r\n/g, '\n');
+const withEolOf = (note, text) => (note.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text);
+
+/** True when `note` holds `part` unchanged. */
+export const noteHasPart = (note, part) => !!part && toLf(note).includes(toLf(part));
+
+/**
+ * The note text that carries `next`. `note` is null when there is no note.
+ * Returns `note` itself when `previous` is no longer in it, so a transcript the
+ * user edited is never overwritten.
+ */
+export function writeIngestNote(note, previous, next) {
+  if (note === null) return next;
+  if (!noteHasPart(note, previous)) return note;
+  return withEolOf(note, toLf(note).replace(toLf(previous), () => toLf(next)));
+}
+
+/**
+ * The note text once the ingest is forgotten: null when only PortOS's text was
+ * there (delete the file), and `note` itself when `previous` is not in it.
+ */
+export function removeIngestNote(note, previous) {
+  if (note === null) return null;
+  if (!noteHasPart(note, previous)) return note;
+  const rest = toLf(note).replace(toLf(previous), '');
+  return rest.trim() ? withEolOf(note, rest) : null;
 }
 
 /**

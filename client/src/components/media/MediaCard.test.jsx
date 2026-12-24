@@ -5,6 +5,7 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import MediaCard, { buildCreateActions } from './MediaCard';
 import MediaGalleryTile from './MediaGalleryTile';
 import { normalizeImage, normalizeVideo } from './normalize';
+import { formatDateTime } from '../../lib/formatters.js';
 
 function openMoreMenu(scope = screen) {
   fireEvent.click(scope.getByRole('button', { name: 'More actions' }));
@@ -248,6 +249,21 @@ describe('MediaCard', () => {
     expect(onRemix).toHaveBeenCalledWith(videoItem);
   });
 
+  it('omits Remix for a video that no model made from a prompt, and keeps Continue', () => {
+    render(
+      <MediaCard
+        item={{ ...imageItem, kind: 'video', key: 'video:cut', id: 'cut', filename: 'cut.mp4', prompt: 'Timeline: Example', modelId: 'timeline' }}
+        onRemix={vi.fn()}
+        onContinue={vi.fn()}
+        showCollectionMenu={false}
+        showMoodBoardMenu={false}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Continue/ })).toBeInTheDocument();
+    openMoreMenu();
+    expect(screen.queryByRole('menuitem', { name: /Remix/i })).toBeNull();
+  });
+
   it('omits Remix when no handler is provided — including for videos', () => {
     render(
       <MediaCard
@@ -418,6 +434,26 @@ describe('low-res video chip', () => {
     expect(screen.queryByText('low-res')).not.toBeInTheDocument();
     rerender(<MediaCard item={normalizeImage({ ...imageItem, width: 720, height: 416 })} />);
     expect(screen.queryByText('low-res')).not.toBeInTheDocument();
+  });
+});
+
+describe('what tells two videos apart', () => {
+  const chips = (modelId) => {
+    const { container } = render(<MediaCard item={normalizeVideo({
+      id: 'example', filename: 'example.mp4', prompt: 'Timeline: Example', modelId, numFrames: 3450, fps: 24, createdAt: '2026-01-02T15:04:00.000Z',
+    })} />);
+    return container.textContent;
+  };
+
+  it('is the length and the date for a render of a cut, and the frames for a generated clip', () => {
+    const cut = chips('timeline');
+    expect(cut).toContain('2:23');
+    expect(cut).toContain(formatDateTime('2026-01-02T15:04:00.000Z'));
+    expect(cut).not.toContain('3450f');
+    const clip = chips('example-model');
+    expect(clip).toContain('3450f');
+    expect(clip).toContain('24fps');
+    expect(clip).not.toContain('2:23');
   });
 });
 

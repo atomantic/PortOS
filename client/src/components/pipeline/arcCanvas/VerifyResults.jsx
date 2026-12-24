@@ -18,7 +18,7 @@ export default function VerifyResults({ issues, onDismiss, onResolveAll, onResol
               type="button"
               onClick={onResolveAll}
               disabled={busy}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium border bg-port-accent/10 text-port-accent border-port-accent/40 hover:bg-port-accent/20 disabled:opacity-40"
+              className="port-studio-btn port-btn-tint gap-1 px-2 py-1 rounded text-xs font-medium disabled:opacity-40"
               title="Run an LLM pass that rewrites the arc to resolve every finding"
             >
               {resolvingAll ? <Loader2 size={12} className="animate-spin" /> : <Wand2 size={12} />}

@@ -239,7 +239,7 @@ export default function JevPanel() {
                 type="button"
                 onClick={install}
                 disabled={!status || status.pythonAvailable !== true}
-                className="min-h-11 px-3 py-1 text-sm bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+                className="port-btn port-btn-tint min-h-11 px-3 py-1 text-sm rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
               >
                 <Download size={12} /> {incomplete ? 'Repair jev' : 'Install jev'}
               </button>
@@ -392,7 +392,7 @@ export default function JevPanel() {
                               type="button"
                               onClick={() => adoptHead(row.decisionId)}
                               disabled={row.beatsBaselines !== true || row.compatible === false}
-                              className="px-2 py-0.5 text-[11px] bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="port-studio-btn port-btn-tint px-2 py-0.5 text-[11px] rounded disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               Adopt
                             </button>
@@ -437,7 +437,7 @@ export default function JevPanel() {
               type="button"
               onClick={runTraining}
               disabled={!ready || trainingActive || cancellingTraining || !headState || headStatusError}
-              className="min-h-11 px-3 py-1 text-sm bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+              className="port-btn port-btn-tint min-h-11 px-3 py-1 text-sm rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
             >
               <GraduationCap size={12} /> {trainingActive ? 'Training…' : 'Train a project head'}
             </button>
@@ -517,7 +517,7 @@ export default function JevPanel() {
               type="button"
               onClick={runScore}
               disabled={!canScore || scoring}
-              className="min-h-11 px-3 py-1 text-sm bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed"
+              className="port-btn port-btn-tint min-h-11 px-3 py-1 text-sm rounded disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {scoring ? 'Scoring…' : 'Score'}
             </button>

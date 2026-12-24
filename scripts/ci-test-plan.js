@@ -14,16 +14,16 @@ import { browserTestProfileFiles } from './lib/browserTestProfiles.js';
 import { formatReachSummary, isClientBrowserSuite } from './lib/importReach.js';
 import { guardRunnerFor, isGuardCheck } from './lib/guardScanners.js';
 import {
-  DB_RISK_RULES, DOCKER_CONTAINMENT_LIVE_PATH_RE, LINUX_CONTAINMENT_PATH_RE, MACOS_NATIVE_PATH_RE,
+  DB_RISK_RULES, DB_SCHEMA_TEST_RE, DOCKER_CONTAINMENT_LIVE_PATH_RE, LINUX_CONTAINMENT_PATH_RE, MACOS_NATIVE_PATH_RE,
   MAX_CHANGED_CODE_FILES, NODE_MINIMUM_PATH_RE, SLASHDO_CONTRACT_SOURCE_FILES, SLASHDO_CONTRACT_TEST_FILES,
   SUPERCOLLIDER_LIVE_PATH_RE, browserSuitesIn, featureDirectory, fixtureOwnerFor,
   fullTriggersFor, getAlwaysRunTests, hasWindowsRiskFile, isDocumentationOnly, isExecutable, isGateToolingTest, isGeneratedData,
   isKnownByName, isLintSurface, isServerRunnerFile, isServerSeed, isSharedClientDependency,
   isTestFile, pathMatchesFeature, runnerForTest, serverSeedTestsFor, splitByRunner,
-  structuralTestsFor, toolingTestsFor, touchesJobInputs, tracedSources, uniqueSorted, windowsContractTests, windowsSelectionFor,
+  structuralTestsFor, toolingTestsFor, touchesJobInputs, uniqueSorted, windowsContractTests, windowsSelectionFor,
 } from './lib/ciPlanRules.js';
 import {
-  FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, emitGitHubPlan, reachCount, runnerShardCount, shardIndexes,
+  FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, PR_DB_TEST_FILES, emitGitHubPlan, reachCount, runnerShardCount, shardIndexes,
   suiteReasonsFor,
 } from './lib/ciPlanOutput.js';
 import { collectPlanInputs } from './lib/ciPlanInputs.js';
@@ -50,6 +50,8 @@ export const needsSlashdoSubmodule = (plan) => Boolean(
 const alwaysRunTests = (trackedSet) => getAlwaysRunTests([...trackedSet]).filter((path) => trackedSet.has(path));
 
 const skippedRunner = () => ({ mode: 'skip', files: [], sources: [] });
+
+const isDatabaseRisk = (path) => DB_RISK_RULES.some((rule) => rule.test(path));
 
 /**
  * Build a conservative PR test plan.
@@ -101,7 +103,7 @@ export function buildCiTestPlan(changedFiles, options = {}) {
   const {
     forceFull = false, linuxContainmentInputs = null, supercolliderLiveInputs = null,
     dockerContainmentLiveInputs = null, serverReach = null, clientReach = null, trackedFiles = [],
-    gatedChangedFiles = null, gatedDependencyChanges = {}, dbLiveRestoreInputs = [],
+    gatedChangedFiles = null, gatedDependencyChanges = {},
   } = effectiveOptions;
   const gatedFull = forceFull && Array.isArray(gatedChangedFiles);
   const gateFiles = gatedFull ? uniqueSorted(gatedChangedFiles.filter(Boolean)) : plan.changedFiles;
@@ -115,57 +117,31 @@ export function buildCiTestPlan(changedFiles, options = {}) {
     reachNotes[suite] ? `${reason}; ${reachNotes[suite]}` : reason]));
 
   // Tiered CI placement (docs/TESTING_STRATEGY.md):
-  // - `pr`: fast PR gate — no server/client real-Chromium browser suites, no
-  //   native/container/Node-minimum jobs, direct-path DB gating only, and
-  //   stylistic client guards deferred to main/schedule.
+  // - `pr`: fast PR gate — the tests nearest to the diff (pullRequestSuitePlan), no
+  //   server/client real-Chromium browser suites, no native/container/Node-minimum
+  //   jobs, and direct-path DB gating only.
   // - `push`: post-merge main verification — full server + 2-shard happy-dom
   //   client + lint/build + merged test-memo seeding, direct-path DB only, and
   //   browser/native/container coverage left to schedule/release.
   // - `full` (schedule, dispatch, release, workflow_call): complete matrix.
   if (ciTier === 'pr' || (ciTier === 'push' && !snapshotScoped)) {
-    const dbTests = new Set(resolveDbTestFiles(trackedFiles));
-    const dbFiles = ciTier === 'push'
-      ? (Array.isArray(gatedChangedFiles) ? uniqueSorted(gatedChangedFiles.filter(Boolean)) : null)
-      : plan.changedFiles;
-    const directDb = dbFiles === null
-      || dbFiles.some((path) => DB_RISK_RULES.some((rule) => rule.test(path))
-        || dbTests.has(path)
-        || (dbLiveRestoreInputs === null || dbLiveRestoreInputs.includes(path)));
-    const directDbLiveRestore = dbFiles === null
-      || dbFiles.some((path) => DB_RISK_RULES.some((rule) => rule.test(path))
-        || (dbLiveRestoreInputs === null || dbLiveRestoreInputs.includes(path)));
-    const prClient = ciTier === 'pr' && plan.client.mode !== 'full' && plan.client.mode !== 'skip'
-      ? {
-        ...plan.client,
-        files: plan.client.files.filter((path) => !/^client\/src\/test\/guards\/(?:a11y|ui)\.guard\.test\.js$/.test(path)
-          && !isClientBrowserSuite(path)),
-      }
-      : plan.client;
-    const nextClient = prClient.mode === 'files' && prClient.files.length === 0 ? skippedRunner() : prClient;
-    const basePlan = {
-      ...plan,
-      client: nextClient,
-      skipClientBrowser: true,
-      browserFiles: [],
-      db: directDb,
-      dbLiveRestore: directDbLiveRestore,
-      windows: false,
-      windowsFiles: [],
-      windowsNote: ciTier === 'pr'
-        ? 'deferred to schedule and release (docs/TESTING_STRATEGY.md)'
-        : 'deferred to schedule and release on ordinary main pushes (docs/TESTING_STRATEGY.md)',
-    };
-    const finalized = finishPlan(basePlan, {
-      ...effectiveOptions,
-      skipClientBrowser: true,
-    });
+    // null: a push with no green base to compare with runs every DB test.
+    const dbFiles = ciTier === 'pr' ? plan.changedFiles
+      : Array.isArray(gatedChangedFiles) ? gatedChangedFiles.filter(Boolean) : null;
+    const dbLiveRestore = dbFiles === null || dbFiles.some(isDatabaseRisk);
     return {
-      ...finalized,
-      suiteReasons: {
-        ...finalized.suiteReasons,
-        server: reachNotes.server ? `${finalized.suiteReasons.server}; ${reachNotes.server}` : finalized.suiteReasons.server,
-        client: reachNotes.client ? `${finalized.suiteReasons.client}; ${reachNotes.client}` : finalized.suiteReasons.client,
-      },
+      ...finishPlan({
+        ...plan,
+        skipClientBrowser: true,
+        browserFiles: [],
+        db: dbLiveRestore || resolveDbTestFiles(dbFiles).some((path) => trackedFiles.includes(path)),
+        dbLiveRestore,
+        windows: false,
+        windowsFiles: [],
+        windowsNote: ciTier === 'pr'
+          ? 'deferred to schedule and release (docs/TESTING_STRATEGY.md)'
+          : 'deferred to schedule and release on ordinary main pushes (docs/TESTING_STRATEGY.md)',
+      }, { ...effectiveOptions, skipClientBrowser: true }),
       nativeGated: ciTier === 'push',
       releaseVersionChanged: Boolean(options.releaseVersionChanged),
       snapshotScoped,
@@ -231,11 +207,12 @@ function buildSuitePlan(changedFiles, {
   // Client test → shared dependencies; null conservatively retains that test.
   // Kept separate from production dependencies so fixtures never force a build.
   clientTestDependencies = {},
-  // Includes literal deferred imports; null means discovery was inconclusive.
-  dbDependencies = [],
+  // What the live restore test can load, literal deferred imports included; null means
+  // discovery was inconclusive. The other database tests' imports never select the DB job
+  // (docs/TESTING_STRATEGY.md, decision 3).
   dbLiveRestoreInputs = [],
-  // Changed sources that delete files or rows, which a pull request traces.
-  deletingSources = [],
+  // The tests nearest to the diff, nearest first (scripts/lib/nearestTests.js); read by the `pr` tier only.
+  nearestTests = [],
   // Registered suite → reachable files; null retains that suite conservatively.
   browserDependencies = {},
   // Changed dependency manifest → classifyDependencyChange() verdict. A
@@ -250,6 +227,9 @@ function buildSuitePlan(changedFiles, {
     ciTier, forceFull, forceFullReason, dependencyChanges, browserProfile: effectiveBrowserProfile,
   });
   if (earlyPlan) return earlyPlan;
+  if (ciTier === 'pr') {
+    return pullRequestSuitePlan(changed, relevant, trackedSet, { nearestTests, browserProfile: effectiveBrowserProfile });
+  }
 
   const { executable, fixtureTests, unknown, missingFixtureOwners } = classifyNonExecutableChanges(relevant, trackedSet);
   if (unknown.length > 0) {
@@ -267,43 +247,36 @@ function buildSuitePlan(changedFiles, {
   // file passed as an exact Vitest selector makes the runner exit non-zero on
   // an otherwise-valid deletion PR — trackedSet (git ls-files) excludes it.
   const directTests = executable.filter(isTestFile).filter((path) => trackedSet.has(path));
-  const traced = (sources) => tracedSources(sources, ciTier, deletingSources);
   const { jsSources, namedSources, serverSources, clientSources, serverSeeds, unscopedReason } =
-    classifySources(executable, trackedSet, clientDependencies, traced);
+    classifySources(executable, trackedSet, clientDependencies);
   if (unscopedReason) return fullPlan(changed, unscopedReason, { trackedSet, browserProfile: effectiveBrowserProfile });
 
   const hasServerSource = serverSources.length > 0;
   const hasClientSource = clientSources.length > 0;
   const hasServerSeed = serverSeeds.length > 0;
-  const tracedServer = traced(serverSources);
-  const tracedClient = traced(clientSources);
-  const tracedJs = traced(jsSources);
-  const serverFeatures = uniqueSorted(tracedServer.map(featureDirectory).filter(Boolean));
-  const clientFeatures = uniqueSorted(tracedClient.map(featureDirectory).filter(Boolean));
+  const serverFeatures = uniqueSorted(serverSources.map(featureDirectory).filter(Boolean));
+  const clientFeatures = uniqueSorted(clientSources.map(featureDirectory).filter(Boolean));
   const { selectedTests, serverFiles, clientFiles, unnamedSource } = collectExplicitTests({
     changed, trackedFiles, trackedSet, directTests, fixtureTests, serverSeeds,
-    serverFeatures, clientFeatures, namedSources, jsSources: tracedJs, clientTestDependencies, pathContractTests,
+    serverFeatures, clientFeatures, namedSources, jsSources, clientTestDependencies, pathContractTests,
   });
   if (unnamedSource) {
     return fullPlan(changed, `no test names this file: ${unnamedSource}`, { trackedSet, browserProfile: effectiveBrowserProfile });
   }
 
-  const server = buildRunnerSelection(serverFiles, tracedServer);
-  const client = buildRunnerSelection(clientFiles, tracedClient);
+  const server = buildRunnerSelection(serverFiles, serverSources);
+  const client = buildRunnerSelection(clientFiles, clientSources);
 
   const dbTests = new Set(resolveDbTestFiles(trackedFiles));
-  const dbLiveRestore = executable.some((path) => DB_RISK_RULES.some((rule) => rule.test(path)))
+  const dbLiveRestore = executable.some(isDatabaseRisk)
     || serverSources.some((path) => dbLiveRestoreInputs === null || dbLiveRestoreInputs.includes(path));
-  const db = dbLiveRestore || selectedTests.some((path) => dbTests.has(path))
-    || serverSources.some((path) => dbDependencies === null || dbDependencies.includes(path));
+  const db = dbLiveRestore || selectedTests.some((path) => dbTests.has(path));
 
   const windows = hasWindowsRiskFile(changed);
 
-  const reason = jsSources.length > 0 && tracedJs.length === 0
-    ? 'light PR gate: edited tests, contracts and guards'
-    : selectScopedReason({
-      serverFeatures, clientFeatures, serverSources, clientSources, namedSources, jsSources, fixtureTests, serverSeeds,
-    });
+  const reason = selectScopedReason({
+    serverFeatures, clientFeatures, serverSources, clientSources, namedSources, jsSources, fixtureTests, serverSeeds,
+  });
 
   // Deleted paths cannot be passed as exact lint selectors.
   const lintFiles = changed.filter((path) => isLintSurface(path) && trackedSet.has(path));
@@ -333,6 +306,52 @@ function buildSuitePlan(changedFiles, {
   });
 }
 
+/**
+ * A pull request's plan: its own tests and the guards, then the tests nearest to its sources while each suite's
+ * single runner has room. No file widens it to a full run, however many modules import it: `main` runs every test
+ * after the merge, and no automatic update installs a commit it did not pass (docs/TESTING_STRATEGY.md).
+ */
+function pullRequestSuitePlan(changed, relevant, trackedSet, { nearestTests, browserProfile }) {
+  const sources = relevant.filter((path) => isExecutable(path) && !isTestFile(path));
+  const own = [
+    ...relevant.filter(isTestFile),
+    ...relevant.flatMap((path) => fixtureOwnerFor(path)?.tests ?? []),
+    ...relevant.flatMap((path) => serverSeedTestsFor(path, trackedSet)),
+    ...structuralTestsFor(changed, trackedSet),
+    ...alwaysRunTests(trackedSet),
+    ...(sources.some(isDatabaseRisk) ? [...trackedSet].filter((path) => DB_SCHEMA_TEST_RE.test(path)) : []),
+  ];
+  // A structural guard check runs only inside its runner (#16996).
+  const selectable = (paths, runner) => uniqueSorted(paths.map((path) => guardRunnerFor(path) ?? path))
+    .filter((path) => trackedSet.has(path) && runnerForTest(path) === runner && !isClientBrowserSuite(path) && !BROWSER_SUITES.includes(path));
+  const select = (runner, cap = MAX_TARGETED_TEST_FILES) => {
+    const files = new Set(selectable(own, runner));
+    for (const path of nearestTests) {
+      if (files.size >= cap) break;
+      selectable([path], runner).forEach((test) => files.add(test));
+    }
+    return uniqueSorted(files);
+  };
+  const lintFiles = changed.filter((path) => isLintSurface(path) && trackedSet.has(path));
+  return finishPlan({
+    full: false,
+    reason: 'pull request check: edited tests, guards and the nearest tests',
+    changedFiles: changed,
+    server: buildRunnerSelection(select('server'), []),
+    client: buildRunnerSelection(select('client'), []),
+    dbFiles: select('db', PR_DB_TEST_FILES),
+    browserFiles: [],
+    db: false,
+    dbLiveRestore: false,
+    lint: { mode: lintFiles.length > 0 ? 'files' : 'skip', files: lintFiles },
+    // The browser bundle imports server/lib modules too.
+    build: sources.some((path) => path.startsWith('client/') || path.startsWith('server/lib/')),
+    smoke: sources.some((path) => isServerSeed(path) || (isServerRunnerFile(path) && !isKnownByName(path))),
+    windows: false,
+    windowsFiles: [],
+  }, { browserProfile, skipClientBrowser: true });
+}
+
 function selectEarlySuitePlan(changed, trackedSet, {
   ciTier, forceFull, forceFullReason, dependencyChanges, browserProfile,
 }) {
@@ -344,7 +363,7 @@ function selectEarlySuitePlan(changed, trackedSet, {
 
   // The first trigger determines the reason; Windows considers all triggers, so
   // an earlier client-only one never hides a lockfile change in the same diff.
-  const { fullTriggers, windowsNote } = fullTriggersFor(changed, dependencyChanges);
+  const { fullTriggers, windowsNote } = fullTriggersFor(changed, dependencyChanges, { ciTier });
   const relevant = changed.filter((path) => !isDocumentationOnly(path) && !isGeneratedData(path));
   if (fullTriggers.length > 0) {
     const reason = `${fullTriggers[0].reason}: ${fullTriggers[0].path}`;
@@ -421,7 +440,7 @@ function classifyNonExecutableChanges(relevant, trackedSet) {
   return { executable, fixtureTests, unknown, missingFixtureOwners };
 }
 
-function classifySources(executable, trackedSet, clientDependencies, traced) {
+function classifySources(executable, trackedSet, clientDependencies) {
   const sourceFiles = executable.filter((path) => !isTestFile(path));
   const unsupportedSource = sourceFiles.find((path) => (
     !isKnownByName(path) && !isServerRunnerFile(path) && !isServerSeed(path) && !path.startsWith('client/')
@@ -429,7 +448,7 @@ function classifySources(executable, trackedSet, clientDependencies, traced) {
   if (unsupportedSource) {
     return { unscopedReason: `unmapped executable surface: ${unsupportedSource}` };
   }
-  const deletedSource = traced(sourceFiles).find((path) => !trackedSet.has(path));
+  const deletedSource = sourceFiles.find((path) => !trackedSet.has(path));
   if (deletedSource) {
     // `vitest related` needs a real source path. A deleted module can still
     // affect importers, so widening is safer than silently dropping its side of
@@ -642,7 +661,7 @@ async function main() {
   let moduleGraph = null;
   const {
     changedFiles, trackedFiles, pathContractTests, clientDependencies, clientTestDependencies,
-    dbDependencies, dbLiveRestoreInputs, deletingSources, browserDependencies,
+    dbLiveRestoreInputs, browserDependencies,
     dependencyChanges, linuxContainmentInputs, supercolliderLiveInputs, dockerContainmentLiveInputs, serverReach,
     clientReach, clientBrowserReach, gatedChangedFiles, gatedDependencyChanges,
   } = collectPlanInputs({
@@ -663,9 +682,7 @@ async function main() {
     pathContractTests,
     clientDependencies,
     clientTestDependencies,
-    dbDependencies,
     dbLiveRestoreInputs,
-    deletingSources,
     browserDependencies,
     dependencyChanges,
     linuxContainmentInputs,
@@ -679,6 +696,11 @@ async function main() {
     gatedBaseSha,
     predecessorGreenSha,
   };
+  if (ciTier === 'pr' && !forceFull) {
+    const { nearestTests } = await import('./lib/nearestTests.js');
+    ({ tests: options.nearestTests } = await nearestTests(trackedFiles, changedFiles, undefined,
+      { pathContractTests, workingTreeFiles: [], database: true, cwd: process.cwd() }));
+  }
   let plan = buildCiTestPlan(changedFiles, options);
   if (plan.server.mode === 'related' && plan.shards.server.length === 1) {
     const { countServerRelatedTests } = await import('./lib/testMemoRunner.js');

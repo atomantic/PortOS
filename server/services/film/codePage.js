@@ -21,6 +21,11 @@ function toBase64(bytes) {
   for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
   return btoa(binary);
 }
+// The page host (htmlComposition/browser.js) knows whether a canvas lost its graphics context.
+function finish(spec, pixels) {
+  if (globalThis.__portosBlankPicture()) return { problem: 'The graphics context was lost while drawing frame ' + spec.frame + ', for example because graphics memory ran out. Render the shot again.' };
+  return toBase64(pixels);
+}
 try {
   const mod = await import(entry);
   if (typeof mod.render !== 'function') throw new Error('The code module must export render(ctx, env)');
@@ -55,12 +60,12 @@ try {
       const row = spec.width * 4;
       const flipped = new Uint8Array(pixels.length);
       for (let y = 0; y < spec.height; y += 1) flipped.set(pixels.subarray((spec.height - 1 - y) * row, (spec.height - y) * row), y * row);
-      return toBase64(flipped);
+      return finish(spec, flipped);
     }
     context2d.setTransform(1, 0, 0, 1, 0, 0);
     context2d.clearRect(0, 0, spec.width, spec.height);
     await render(context2d, env);
-    return toBase64(context2d.getImageData(0, 0, spec.width, spec.height).data);
+    return finish(spec, context2d.getImageData(0, 0, spec.width, spec.height).data);
   };
   globalThis.portosFilm.ready = true;
 } catch (error) {

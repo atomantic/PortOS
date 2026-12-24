@@ -3,7 +3,7 @@ import { useSearchParams } from '../../../lib/router/index.js';
 import { ArrowRight, Scissors, Square } from '../../icons';
 import Pill from '../../ui/Pill';
 import ProgressBar from '../../ui/ProgressBar';
-import { blenderFilmSummary, blenderJobPercent, isBlenderJobActive } from '../../../lib/musicVideoBlender.js';
+import { blenderFilmSummary, blenderJobPercent, blenderPlayableRender, isBlenderJobActive } from '../../../lib/musicVideoBlender.js';
 import { useFilmApi } from './FilmApiContext.jsx';
 import { formatCount, formatDateTime, formatDurationSec, timeAgo } from '../../../lib/formatters.js';
 import { buttonCls, noticeCls, primaryCls } from './blenderStyles.js';
@@ -13,7 +13,7 @@ const QUALITY_LABELS = { preview: 'Preview', final: 'Final' };
 const shotList = (ids) => (ids.length > 6 ? `${ids.slice(0, 6).join(', ')} and ${formatCount(ids.length - 6)} more` : ids.join(', '));
 
 // What one cut is missing: shots that had no render (black frames), shots whose render was out
-// of date when it was cut, and shots rendered again since (the cut still shows their old picture).
+// of date when it was cut, and shots rendered since it was started (the cut still shows their old picture, or black).
 function CutWarnings({ cut }) {
   const missing = cut.missing || [];
   const stale = cut.stale || [];
@@ -25,7 +25,7 @@ function CutWarnings({ cut }) {
       {stale.length > 0 && <p className="break-words">{formatCount(stale.length)} {stale.length === 1 ? 'shot was' : 'shots were'} out of date when this was cut: {shotList(stale)}.</p>}
       {rerendered.length > 0 && (
         <p className="break-words">
-          {formatCount(rerendered.length)} {rerendered.length === 1 ? 'shot was' : 'shots were'} rendered again after this cut: {shotList(rerendered)}. Assemble a new cut to see {rerendered.length === 1 ? 'it' : 'them'}.
+          {formatCount(rerendered.length)} {rerendered.length === 1 ? 'shot' : 'shots'} finished rendering after this cut was started: {shotList(rerendered)}. Assemble a new cut to see {rerendered.length === 1 ? 'it' : 'them'}.
         </p>
       )}
     </div>
@@ -62,7 +62,7 @@ export default function BlenderCutTab({ blender, onGoToFinalRender, standalone =
   const cut = cuts.find((entry) => entry.id === requested) || cuts[0] || null;
   const cutJobs = (state.jobs || []).filter((job) => job.kind === 'cut' && isBlenderJobActive(job));
   const progress = blenderFilmSummary(state);
-  const rendered = (quality) => shots.filter((shot) => state.renders?.[shot.id]?.[quality]?.complete).length;
+  const rendered = (quality) => shots.filter((shot) => blenderPlayableRender(state.renders?.[shot.id]?.[quality])).length;
   const select = (id) => setSearchParams((previous) => {
     const next = new URLSearchParams(previous);
     next.set(BLENDER_CUT_PARAM, id);

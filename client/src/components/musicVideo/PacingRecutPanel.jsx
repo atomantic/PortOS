@@ -60,7 +60,7 @@ export default function PacingRecutPanel({ project, disabled, onApplied }) {
         </>}
         <div className="flex gap-2">
           <button type="button" onClick={readPreview} disabled={busy || disabled} className={buttonClass}>Preview again</button>
-          <button type="button" onClick={apply} disabled={busy || disabled || !preview?.added || stale} className={`${buttonClass} bg-port-accent text-port-on-accent`}>Apply cuts</button>
+          <button type="button" onClick={apply} disabled={busy || disabled || !preview?.added || stale} className={`port-btn port-btn-primary ${buttonClass}`}>Apply cuts</button>
         </div>
       </div>
     </Drawer>

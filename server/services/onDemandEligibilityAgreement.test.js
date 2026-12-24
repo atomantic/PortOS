@@ -1,13 +1,13 @@
 /**
- * The Quota Burn page and the schedule's on-demand lane must give the SAME
+ * A scheduled step and the schedule's on-demand lane must give the SAME
  * answer about the SAME task, rung for rung (#6405).
  *
  * Both sides read one ladder now (`evaluateOnDemandEligibility`), but they fill
- * its inputs from different places — the page through
+ * its inputs from different places — the step through
  * `getScheduledStepCatalog`, dispatch through the live schedule — and that is
  * where a drift would reappear. So this suite runs BOTH real implementations
- * over one mocked world and asserts they agree: the page's `reason` is exactly
- * the error `triggerOnDemandTask` refuses with, and a step the page clears is a
+ * over one mocked world and asserts they agree: the step's `reason` is exactly
+ * the error `triggerOnDemandTask` refuses with, and a step the catalog clears is a
  * request the schedule actually queues.
  *
  * It exists as its own file because no single module owns the contract: the
@@ -36,8 +36,6 @@ vi.mock('./apps.js', () => ({
   isTaskTypeEnabledForApp: vi.fn(async () => true),
   getAppTaskTypeInterval: vi.fn(async () => null),
   getAppTaskTypeIntervalMs: vi.fn(async () => null),
-  clearAllPrWatcherState: vi.fn(async () => ({ changed: false })),
-  clearAllIssueWatcherState: vi.fn(async () => ({ changed: false })),
 }));
 
 vi.mock('./instanceFeatures.js', () => ({
@@ -49,7 +47,6 @@ vi.mock('./cos/cosState.js', async () => {
   return { ...actual, loadState: vi.fn(async () => ({ config: { improvementEnabled: world.improvementEnabled } })) };
 });
 
-vi.mock('./autonomousJobs.js', () => ({ getAllJobs: vi.fn(async () => []) }));
 vi.mock('./cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn() }, emitLog: vi.fn() }));
 vi.mock('./userActions.js', () => ({ recordUserAction: vi.fn() }));
 
@@ -128,7 +125,7 @@ describe('on-demand eligibility, page vs schedule', () => {
   it('agrees that nothing runs while master Improve is off', async () => {
     world.improvementEnabled = false;
     const verdict = await agreedVerdict('security');
-    expect(verdict).toMatchObject({ code: 'improvement-disabled', reason: expect.stringContaining('CoS → Config') });
+    expect(verdict).toMatchObject({ code: 'improvement-disabled', reason: expect.stringContaining('Chief of Staff → Config') });
   });
 
   // The reference's own problem outranks the master switch: a user who turns

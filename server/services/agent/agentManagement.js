@@ -746,6 +746,13 @@ async function replacePausedTask({ agentId, agent, task, taskType, overrides }) 
     created = await queueFeatureAgentReplacement(replacement, agent);
   } else {
     created = await addTask(replacement, taskType);
+    // Only this resume's own pending write is safe to adopt on a retry. Any other
+    // duplicate would retire the paused run and discard the dialog's choices.
+    if (created?.duplicate && (created.status !== 'pending' || created.metadata?.resumedFromAgentId !== agentId)) {
+      throw new ServerError(`Resume blocked: equivalent task ${created.id} is already ${created.status}. Resolve that task in the CoS queue, then retry.`, {
+        status: 409, code: 'AGENT_RESUME_TASK_CONFLICT'
+      });
+    }
   }
   if (created?.error) {
     throw new ServerError(`Failed to queue resume task: ${created.error}`, {

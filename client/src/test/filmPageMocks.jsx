@@ -202,7 +202,8 @@ export const panel = (key) => within(screen.getByRole('tabpanel', { name: PANELS
 
 // The header has no landmark role; its bar is the only one on the page.
 const header = () => within(document.querySelector('.port-studio-bar'));
-export const saveScriptButton = () => header().getByRole('button', { name: 'Save script' });
+// Shown only while there are unsaved changes.
+export const saveScriptButton = () => header().queryByRole('button', { name: 'Save script' });
 export const saveScript = () => fireEvent.click(saveScriptButton());
 export const newVersionButton = () => header().getByRole('button', { name: 'New version' });
 export const rehearseButton = () => header().getByRole('button', { name: 'Rehearse' });
@@ -214,7 +215,14 @@ export const switchVersion = (label) => {
   if (activeVersion().getAttribute('aria-expanded') !== 'true') fireEvent.click(activeVersion());
   fireEvent.click(within(header().getByRole('list', { name: 'Versions' })).getByRole('button', { name: new RegExp(label) }));
 };
-export const openProjectMenu = async () => fireEvent.click(await screen.findByText('Project', { selector: 'summary' }));
+// Each label below is written once here; the suites and the helpers share it.
+export const projectSummary = (scope = screen) => scope.getByText('Project', { selector: 'summary' });
+export const openProjectMenu = async () => fireEvent.click(await waitFor(() => projectSummary()));
+export const workspaceLayoutButton = (scope = screen) => scope.getByRole('button', { name: 'Film workspace layout' });
+export const exportBundleSummary = (scope = screen) => scope.getByText('Export bundle', { selector: 'summary' });
+// The review drawer's title. Its stand-in in Film.test.jsx reads it at render time, so the mock can use it.
+export const REQUEST_REVIEW = 'Request review';
+export const requestReviewButton = (scope = screen) => scope.getByRole('button', { name: REQUEST_REVIEW });
 export const openChapters = async (work, path = '/film/example/script') => {
   if (work) open(path, work);
   fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
@@ -229,6 +237,8 @@ export const fullCutButton = () => header().getByRole('button', { name: 'Prepare
 export const exportButtons = () => header().getAllByRole('button', { name: 'Export timeline (.otio)' });
 export const cutLink = (name) => header().getByRole('link', { name: `Open ${name}` });
 export const staleBadges = () => header().queryAllByText('Stale');
+// One side of the Shot editor's take comparison, 'Left' or 'Right'.
+export const compareSide = (dialog, side) => within(dialog.getByRole('region', { name: `${side} take` }));
 export const screenplay = () => within(screen.getByRole('region', { name: 'Screenplay' }));
 export const shotText = (id = 'pier') => screenplay().getByLabelText(`Shot ${id} text`);
 export const editButton = () => screenplay().getByRole('button', { name: 'Edit shot pier' });

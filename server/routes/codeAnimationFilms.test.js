@@ -2,10 +2,11 @@
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, symlinkSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { createFakeBlender, exampleManifest } from '../services/musicVideo/blender/__blenderFixture.js';
 
 function ROOT() { return lazyTempDataRoot('code-film-route-'); }
@@ -231,6 +232,31 @@ it('explicitly analyzes attached library audio, requires its last frame, and joi
   expect((await request(app).get(api())).body.manifest.problems.length).toBeGreaterThan(0);
   expect((await post(api('/cut'), { quality: 'final' })).status).toBe(409);
   expect(runPromptThroughProvider).not.toHaveBeenCalled();
+});
+
+it.each([['a 2-second lead-in', 2], ['no lead-in', 0]])('starts the soundtrack on song time 0 of a preview cut and a final with %s', async (_name, leadSec) => {
+  await create(); mkdirSync(join(ROOT(), 'music'), { recursive: true }); writeFileSync(join(ROOT(), 'music', 'example.wav'), 'audio');
+  expect((await post(`${base()}/audio`, { source: 'track', trackId: 'track' })).status).toBe(200);
+  const { shots } = state.blender.control.manifest;
+  shots.at(-1).end = 145 / 24;
+  if (leadSec) shots.unshift({ ...shots[0], id: 's005', label: 'Lead-in', start: -leadSec, end: 0, deps: ['film.py', 'shots/s005.py'] });
+  await scaffoldAndSync();
+  for (const quality of ['preview', 'final']) {
+    const renders = await post(api('/render'), { quality }); await settled(renders.body.jobs);
+    const cut = await post(api('/cut'), { quality });
+    expect(cut.status, JSON.stringify(cut.body)).toBe(202); await settled([cut.body.job]);
+    const sound = state.ffmpeg.at(-1)[state.ffmpeg.at(-1).indexOf('-filter_complex') + 1];
+    // The whole song from its start, behind the silent lead-in when there is one.
+    expect(sound).toMatch(/atrim=start=0:end=6\.04/);
+    expect(sound.match(/adelay=(\d+)/)?.[1]).toBe(leadSec ? '2000' : undefined);
+  }
+});
+
+it('keeps the workspace path on this machine from another device', async () => {
+  await create();
+  const { device, operator } = await expectHostDetailsHidden(['/api/code-animation/films', routes], `/${id}/blender`, new RegExp(basename(ROOT())));
+  expect(device.workspace.dir).toBe(`data/code-animation/films/${id}`);
+  expect(operator.workspace.path).toBe(join(ROOT(), 'code-animation', 'films', id));
 });
 
 it('preserves host-control refusal and the same contained-Blender explanation', async () => {

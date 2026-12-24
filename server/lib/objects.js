@@ -1,5 +1,5 @@
 /**
- * Object utilities: `isPlainObject`, `deepMerge`, `isEmptyScalar`, `POLLUTING_KEYS`, canonical JSON and prefix-fitting helpers.
+ * Object utilities: `isPlainObject`, `deepMerge`, `withoutPath`, `isEmptyScalar`, `POLLUTING_KEYS`, canonical JSON and prefix-fitting helpers.
  *
  * Object utilities. `isPlainObject(v)`: the project standard for "is this a `{...}`-shaped value?" (non-null, non-array `object`), gating JSON sanitizers, deep-merge recursion and LLM-response shape guards; `Date`, `Map` and class instances
  * also return `true` (matching every call site it replaced, which runs on `JSON.parse` output or LLM payloads).
@@ -54,6 +54,31 @@ const isCanonicalSortable = (v) => {
   const proto = Object.getPrototypeOf(v);
   return proto === Object.prototype || proto === null;
 };
+
+/**
+ * Copy of `object` without the value at a key path (`['a', 'b']`). A parent on the path that is absent or is not a
+ * plain object (a malformed legacy array) is returned as is.
+ */
+export const withoutPath = (object, [key, ...rest]) => {
+  if (!isPlainObject(object) || !Object.hasOwn(object, key)) return object;
+  if (rest.length) return { ...object, [key]: withoutPath(object[key], rest) };
+  const { [key]: _removed, ...kept } = object;
+  return kept;
+};
+
+/** `withoutPath` for several dotted paths: `withoutPaths(status, 'config.model', 'savedLaunch.model')`. */
+export const withoutPaths = (object, ...paths) =>
+  paths.reduce((next, path) => withoutPath(next, path.split('.')), object);
+
+/**
+ * The fields of `record` that `access` opens: `'open'` as they are, a function as its projection. A field with no row,
+ * or with any other rule, is left out, so a new field starts private.
+ */
+export const openFields = (record, access) => Object.fromEntries(Object.entries(record).flatMap(([key, value]) => {
+  const rule = Object.hasOwn(access, key) ? access[key] : null;
+  if (typeof rule === 'function') return [[key, rule(value)]];
+  return rule === 'open' ? [[key, value]] : [];
+}));
 
 export const canonicalStringify = (value) => {
   if (Array.isArray(value)) {

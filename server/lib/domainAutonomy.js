@@ -24,13 +24,8 @@ export const AUTONOMY_DOMAINS = [
     description: 'Auto-classify captured thoughts and file them.'
   },
   {
-    id: 'memory',
-    label: 'Memory auto-extract',
-    description: 'Auto-store high-confidence memories from agent runs.'
-  },
-  {
     id: 'cos',
-    label: 'CoS auto-run',
+    label: 'Chief of Staff auto-run',
     description: 'Auto-spawn autonomous (non-user) tasks without approval.'
   },
   {
@@ -89,7 +84,7 @@ export const CREATIVE_DOMAIN = Object.freeze({
   id: CREATIVE_DOMAIN_ID,
   label: 'Creative orchestrator',
   description:
-    'Automatically run creative-suite tools (universe, story, pipeline, media) from an orchestrating agent. Defaults to mirror the CoS auto-run mode.'
+    'Automatically run creative-suite tools (universe, story, pipeline, media) from an orchestrating agent. Defaults to mirror the Chief of Staff auto-run mode.'
 });
 
 /**

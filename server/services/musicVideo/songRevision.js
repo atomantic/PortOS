@@ -1,8 +1,7 @@
-/** Explicit, fork-scoped song revision. Never advances on boot or selects audio automatically. */
+/** Explicit song revision: a library track in place, or Suno candidates on a fork. Never advances on boot or selects audio automatically. */
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getProject, listProjects, mutateProjectRecord } from './projects/projects.js';
-import { cloneProject } from './projects/projectFilmActions.js';
 import { requireProject } from './requireProject.js';
 import { applyProjectPatch, addScenes } from './projects/projectsLogic.js';
 import { parseLyricCues } from './timedText.js';
@@ -10,6 +9,8 @@ import { musicVideoEvents } from './events.js';
 import { diffLyricLines, songBaseline, remapSongTimeline, remapStoryboardShots } from './songRemap.js';
 import { getTrack } from '../tracks/index.js';
 import { getReservedLyricAlignJobId } from './lyrics/lyricJobRegistry.js';
+import { nextRevisionSequence } from './cuts/cutRecord.js';
+import { saveCutOf } from './cuts/cuts.js';
 
 const inflight = new Map();
 const inflightRetime = new Set();
@@ -17,7 +18,6 @@ const fail = (message, code = 'SONG_REVISION_CONFLICT') => { throw new ServerErr
 const defaults = {
   generate: async (...args) => (await import('./autonomous/autonomousSuno.js')).generateSunoSong(...args),
   getTrack: async (...args) => getTrack(...args),
-  cloneProject,
   proposeShotRevisions: async (...args) => (await import('./planner.js')).proposeShotRevisions(...args),
   startRetime: async (id) => (await import('./lyrics/lyricAlignJob.js')).startLyricAlign(id, { retimeSong: true, retime: retimeRevisedSong }),
   getActiveLyricAlignJobId: (id) => getReservedLyricAlignJobId(id),
@@ -36,15 +36,14 @@ let deps = defaults;
 export const __setSongRevisionDepsForTests = (overrides = {}) => { deps = { ...defaults, ...overrides }; };
 
 function requireRevision(project, id) {
-  if (!project.parentProjectId) fail('Fork a version before revising its song');
   if (!project.songRevision || project.songRevision.id !== id) fail('This song revision is no longer current');
   return project.songRevision;
 }
 async function mutate(id, fn) {
-  const out = await mutateProjectRecord(id, (current) => {
-    const next = fn(current);
+  const out = await mutateProjectRecord(id, async (current, context) => {
+    const next = await fn(current, context);
     return { ...next, project: { ...next.project, updatedAt: new Date().toISOString(),
-      songRevision: { ...next.project.songRevision, sequence: (current.songRevision?.sequence || 0) + 1 } } };
+      songRevision: { ...next.project.songRevision, sequence: nextRevisionSequence(current) } } };
   });
   musicVideoEvents.emit('song-revision', { projectId: id, project: out.project });
   return out;
@@ -215,24 +214,34 @@ export async function cancelSongRevision(projectId, revisionId) {
 const productionActive = (project) => project.status === 'rendering' || project.autonomousRun?.status === 'running'
   || project.productionRuns?.some((r) => r.status === 'running');
 
+/** Why this project's song and shots cannot be swapped right now, or null. */
+export function songWorkBlocker(project) {
+  if (productionActive(project)) return 'Stop active production first';
+  if (inflight.has(project.id)) return 'Wait for song generation to finish, or cancel it';
+  if (isRetimeActive(project.id)) return 'Wait for lyric alignment to finish, or cancel it';
+  return null;
+}
+
 /**
  * Put a revised song on the project as its master: compare the new lyric
  * sheet with the current lines (unchanged lines keep their cue ids), snapshot
  * the old timeline so the board can follow the song once it is re-timed, and
- * mark everything timed against the old audio as provisional. Returns the next
+ * mark everything timed against the old audio as provisional. `keepApprovals`
+ * leaves the recorded approvals and proof, which read as stale on the new song
+ * and current again once a cut brings the approved edit back. Returns the next
  * project and the fields the revision records.
  */
-function applyRevisedMaster(project, { trackId = null, uploadedAudioFilename = null, lyrics = '', instrumental = false }) {
+function applyRevisedMaster(project, { trackId = null, uploadedAudioFilename = null, lyrics = '', instrumental = false, keepApprovals = false }) {
   const baseline = songBaseline(project);
   // No sheet came with the new song (lyrics null): keep the current lines and re-time them on it.
   const { cues, markers } = lyrics == null
     ? { cues: (project.lyricCues || []).map(({ text }) => ({ text })), markers: project.lyricMarkers || [] }
     : parseLyricCues(instrumental ? '' : lyrics);
   const diff = diffLyricLines(project.lyricCues || [], cues);
-  const next = applyProjectPatch(project, { trackId, uploadedAudioFilename, lyricCues: diff.cues, lyricMarkers: markers, phrases: [] });
+  const next = applyProjectPatch(project, { trackId, ...(project.trackRenderId ? { trackRenderId: null } : {}), uploadedAudioFilename, lyricCues: diff.cues, lyricMarkers: markers, phrases: [] });
   if (next.productionReview) next.productionReview = { ...next.productionReview,
     draft: { ...next.productionReview.draft, timingStatus: 'provisional' }, alignmentBasis: null,
-    approvals: next.productionReview.approvals?.art ? { art: next.productionReview.approvals.art } : {}, proof: null,
+    ...(keepApprovals ? {} : { approvals: next.productionReview.approvals?.art ? { art: next.productionReview.approvals.art } : {}, proof: null }),
   };
   return { project: next, revision: { baseline, cueStatus: diff.cueStatus, changedFrom: diff.changedFrom,
     removedLines: diff.removed, lyricDiff: diff.counts, retime: { status: 'pending' }, sceneReview: null, sceneCounts: null,
@@ -258,29 +267,38 @@ export async function selectSongRevision(projectId, revisionId, songId) {
 
 /**
  * Revise the song from a track already in the music library (a Suno link the
- * director imported). Forks a new version, so the current version keeps its
- * song and video, and puts the track on the fork as its master with its lyric
- * sheet, then starts re-timing it. Resolves `{ project, retimeJobId }`.
+ * director imported). Saves the current edit as a cut, puts the track and its
+ * lyric sheet on this project in the same write, then starts re-timing it.
+ * Resolves `{ project, retimeJobId, cut }`.
  */
 export async function reviseSongFromTrack(projectId, { trackId }) {
-  const source = await requireProject(projectId);
-  if (productionActive(source)) fail('Stop active production before revising the song');
+  await requireProject(projectId);
   const track = await deps.getTrack(trackId);
   if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
   if (!track.audioFilename) fail('That track has no audio yet', 'SONG_REVISION_NO_AUDIO');
-  if (track.id === source.trackId) fail('That is already this version\'s song', 'SONG_REVISION_SAME_TRACK');
+  const title = String(track.title || 'Song').slice(0, 80);
   const lyrics = typeof track.lyrics === 'string' ? track.lyrics : '';
-  const fork = await deps.cloneProject(projectId, { variant: 'revision', includeGeneratedMedia: true });
-  return startRetime(await mutate(fork.id, (project) => {
-    const applied = applyRevisedMaster(project, { trackId: track.id, lyrics: lyrics.trim() ? lyrics : null });
+  const out = await mutate(projectId, async (project, { storedProject, client }) => {
+    const blocker = songWorkBlocker(project);
+    if (blocker) fail(blocker);
+    if (track.id === project.trackId && !project.trackRenderId) fail('That is already this version\'s song', 'SONG_REVISION_SAME_TRACK');
+    const applied = applyRevisedMaster(project, { trackId: track.id, lyrics: lyrics.trim() ? lyrics : null, keepApprovals: true });
     const now = new Date().toISOString();
     // The new song brings its own Suno style for the planners to design from.
     const songStyle = typeof track.prompt === 'string' ? track.prompt.trim().slice(0, 2000) : '';
-    return { project: { ...applied.project, concept: { ...applied.project.concept, songStyle }, songRevision: { id: `mvsr-${randomUUID()}`, source: 'track', trackId: track.id,
-      fields: { title: String(track.title || project.name || 'Song').slice(0, 80), style: String(track.prompt || '').slice(0, 1000),
-        lyrics: (lyrics.trim() ? lyrics : (project.lyricCues || []).map((c) => c.text).join('\n')).slice(0, 5000), instrumental: false },
-      status: 'selected', songIds: [], candidates: [], createdAt: now, selectedAt: now, ...applied.revision } } };
-  }));
+    const previous = project.songRevision;
+    return { cut: await saveCutOf(storedProject, { label: `Before changing the song to ${title}` }, { client }),
+      project: { ...applied.project, concept: { ...applied.project.concept, songStyle },
+        ...(previous ? { songRevisionHistory: [...(project.songRevisionHistory || []), previous] } : {}),
+        songRevision: { id: `mvsr-${randomUUID()}`, source: 'track', trackId: track.id,
+          fields: { title, style: String(track.prompt || '').slice(0, 1000),
+            lyrics: (lyrics.trim() ? lyrics : (project.lyricCues || []).map((c) => c.text).join('\n')).slice(0, 5000), instrumental: false },
+          status: 'selected', songIds: [], candidates: [], createdAt: now, selectedAt: now, ...applied.revision } } };
+  });
+  // Board Undo holds snapshots of shots timed on the previous song; the cut is the way back to them.
+  (await import('./boardUndo.js')).clearBoardUndo(projectId);
+  musicVideoEvents.emit('cuts', { projectId });
+  return startRetime(out);
 }
 
 const reviewable = (revision) => revision?.status === 'selected' && revision.baseline;

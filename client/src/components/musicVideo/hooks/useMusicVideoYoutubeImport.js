@@ -12,7 +12,7 @@
 
 import { useEffect, useState } from 'react';
 import toast from '../../ui/Toast';
-import { updateMusicVideoProject } from '../../../services/apiMusicVideo.js';
+import { saveMusicVideoCutBeforeSongChange, updateMusicVideoProject } from '../../../services/apiMusicVideo.js';
 import useYoutubeTrackImport from '../../../hooks/useYoutubeTrackImport.js';
 
 // Every surface that blocks a project switch during an in-flight import says the
@@ -61,9 +61,10 @@ export default function useMusicVideoYoutubeImport({
   });
   const editJob = useYoutubeTrackImport({
     onError,
-    onComplete: (track, projectId) => {
+    onComplete: (track, { projectId, saveCut }) => {
       onTrackImported?.(track);
-      updateMusicVideoProject(projectId, { trackId: track.id }, { silent: true })
+      const cut = saveCut ? saveMusicVideoCutBeforeSongChange(projectId, { silent: true }) : Promise.resolve();
+      cut.then(() => updateMusicVideoProject(projectId, { trackId: track.id }, { silent: true }))
         .then((proj) => onProjectUpdated?.(proj))
         .catch((err) => toast.error(err?.message || 'Imported the track but failed to attach it to the project'));
       setEditUrl('');
@@ -92,9 +93,9 @@ export default function useMusicVideoYoutubeImport({
     editJob,
     switchBlockedMessage: SWITCH_BLOCKED_MESSAGE,
     startCreate: () => createJob.start(createUrl),
-    startEdit: (projectId) => {
+    startEdit: (projectId, { saveCut = false } = {}) => {
       setEditProjectId(projectId);
-      editJob.start(editUrl, projectId);
+      editJob.start(editUrl, { projectId, saveCut });
     },
   };
 }

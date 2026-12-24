@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { findEnabledByRole } from '../../../test/enabledBarrier.js';
 
@@ -129,6 +129,40 @@ describe('IssuesTab', () => {
 
     expect(await screen.findByText('Crash on save')).toBeInTheDocument();
     expect(search).toHaveValue('');
+  });
+
+  it('shows the default-hidden issues from the empty state, and resets to the defaults after a search', async () => {
+    getAppIssues.mockResolvedValue(okPayload([
+      { ...ISSUE, number: 1, title: 'Being worked on', labels: [{ name: 'in-progress' }] },
+      { ...ISSUE, number: 2, title: 'Waiting on another', labels: [{ name: 'blocked' }] },
+    ]));
+    await renderTab();
+    expect(screen.queryByText('Being worked on')).not.toBeInTheDocument();
+    const emptyState = () => screen.getByText(/No open issues match/).parentElement;
+
+    const search = screen.getByRole('searchbox', { name: 'Filter issues' });
+    fireEvent.change(search, { target: { value: 'nothing' } });
+    fireEvent.click(within(emptyState()).getByRole('button', { name: 'Reset filters' }));
+    expect(search).toHaveValue('');
+    expect(screen.queryByText('Being worked on')).not.toBeInTheDocument();
+
+    fireEvent.click(within(emptyState()).getByRole('button', { name: 'Show all labels' }));
+    expect(screen.getByText('Being worked on')).toBeInTheDocument();
+    expect(screen.getByText('Waiting on another')).toBeInTheDocument();
+  });
+
+  it.each([
+    [true, '1+ open', ' among the 1 loaded'],
+    [false, '1 open', ''],
+    [undefined, '1 open', ''],
+  ])('says the list is cut only when capped is %s', async (capped, count, scope) => {
+    getAppIssues.mockResolvedValue({ ...okPayload([ISSUE]), ...(capped === undefined ? {} : { enumeration: { capped } }) });
+    await renderTab();
+
+    expect(screen.getByText(count)).toBeInTheDocument();
+    expect(screen.queryByText(/Search and labels cover only these/) !== null).toBe(capped === true);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter issues' }), { target: { value: 'nothing' } });
+    expect(screen.getByText(/No open issues match/).textContent).toBe(`No open issues match \u201cnothing\u201d${scope}.`);
   });
 
   it('auto-queries open issues on mount and renders title, labels, and assignees', async () => {
@@ -1141,6 +1175,15 @@ describe('IssuesTab replan', () => {
     const [, , payload] = createSlashdoTask.mock.calls.at(-1);
     expect(payload.prCompletion).toBe('merge-on-green');
     expect(payload.reviewers).toBeUndefined();
+  });
+
+  it('keeps the reviewers of a claim that reviews after its merge', async () => {
+    await renderTab({ open: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit reviewers' }));
+    fireEvent.change(screen.getByLabelText('After PR'), { target: { value: 'merge-then-review' } });
+    // Without a reviewer this policy has nothing to run, so the claim stays blocked as it is for review-then-merge.
+    fireEvent.click(await screen.findByRole('button', { name: /Remove Antigravity/i }));
+    expect(screen.getByRole('button', { name: /Claim/ })).toBeDisabled();
   });
 
   it('unblocks claim when switching to merge-on-green even after removing all reviewers', async () => {

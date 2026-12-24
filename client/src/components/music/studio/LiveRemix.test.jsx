@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { readStudio, writeStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import { busValue } from '../../../../../server/lib/songSynth/songSynthEngine.js';
@@ -102,10 +104,36 @@ it('creates reusable links and prevents ambiguous targets before saving', () => 
   turn('Control name', 'Distance');
   click('Link target');
   fireEvent.change(screen.getAllByLabelText('Linked effect')[1], { target: { value: 'buslpf' } });
-  expect(screen.getByText('Save mappings to song').disabled).toBe(true);
+  click('Save mappings to song');
+  expect(onChange).not.toHaveBeenCalled();
   fireEvent.change(screen.getAllByLabelText('Linked layer')[1], { target: { value: '1' } });
   click('Save mappings to song');
   expect(load(onChange.mock.calls[0][0]).macros[0]).toMatchObject({ name: 'Distance', targets: [{ track: 'bass' }, { track: 'pad' }] });
+});
+
+it('keeps its buttons and their focus when the song takes a saved mapping, and drops a pass made on another version', () => {
+  const controls = { setRemix: vi.fn(), position: vi.fn(() => 1), seek: vi.fn() };
+  function Host() {
+    const [code, setCode] = useState(source);
+    return <><button type="button" onClick={() => setCode(source)}>Undo</button>
+      <LiveRemix playing score={load(code)} source={code} controls={controls} onChange={setCode} /></>;
+  }
+  render(<Host />);
+  click('Add linked control');
+  turn('Control name', 'Distance');
+  const save = screen.getByText('Save mappings to song');
+  save.focus();
+  fireEvent.click(save);
+  expect(save).toHaveFocus();
+  expect(save).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByLabelText('Control name')).toHaveValue('Distance');
+
+  turn('Room', '0.4');
+  expect(screen.getByLabelText('Room')).toHaveValue('0.4');
+  click('Undo');
+  expect(screen.queryByLabelText('Control name')).toBeNull();
+  expect(screen.getByLabelText('Room')).toHaveValue('0.2');
+  expect(controls.setRemix).toHaveBeenLastCalledWith('bass', 0, null);
 });
 
 it('performs, records and resets mix-group linked controls', () => {
@@ -129,4 +157,16 @@ it('performs, records and resets mix-group linked controls', () => {
   expect(next.groups[0].automation.buslpf.points[0][1]).toBe(3500);
   click('Discard / reset');
   expect(controls.setGroupRemix).toHaveBeenLastCalledWith(0, null);
+});
+
+it('hands the keyboard on when a linked control or its last target goes away', async () => {
+  const user = userEvent.setup();
+  setup();
+  click('Add linked control');
+  click('Link target');
+  const press = async (button) => { act(() => button.focus()); await user.keyboard('{Enter}'); };
+  await press(screen.getAllByText('Unlink')[1]);
+  expect(screen.getByText('Link target')).toHaveFocus();
+  await press(screen.getByText('Remove control'));
+  expect(screen.getByText('Add linked control')).toHaveFocus();
 });

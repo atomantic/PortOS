@@ -29,25 +29,45 @@ export default function ShotColorMatch({ project, scene, onApplied, fieldId }) {
   const stored = take?.colorMatch || null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Typed numbers and the amount (`strength`), each shown until its save is answered.
   const [drafts, setDrafts] = useState({});
-  const [amount, setAmount] = useState(null);
+  const sending = useRef({});
+  const newestAnswer = useRef('');
 
-  const applyLocal = (resultScene) => {
-    setDrafts({});
-    setAmount(null);
+  const applyLocal = (answer, resultScene) => {
+    // Each answer carries the whole take, so an older one that lands late would bring old numbers back.
+    if (answer?.updatedAt < newestAnswer.current) return;
+    newestAnswer.current = answer?.updatedAt;
     if (resultScene?.takes && resultScene.sceneId === latest.current.scene.sceneId && project?.id === latest.current.projectId) {
       onApplied?.({ takes: mergeTakeColorMatch(latest.current.scene, resultScene.takes) });
     }
   };
 
-  const save = (patch) => {
+  const send = (patch) => {
+    setError('');
+    return updateMusicVideoTakeColorMatch(project.id, scene.sceneId, take.takeId, patch, { silent: true })
+      .then((result) => applyLocal(result, result?.scene))
+      .catch((err) => setError(err.message || 'Could not save the color match'));
+  };
+
+  const saveEnabled = (enabled) => {
     if (!project?.id || !take?.takeId) return;
     setBusy(true);
-    setError('');
-    updateMusicVideoTakeColorMatch(project.id, scene.sceneId, take.takeId, patch, { silent: true })
-      .then((result) => applyLocal(result?.scene))
-      .catch((err) => setError(err.message || 'Could not save the color match'))
-      .finally(() => setBusy(false));
+    send({ enabled }).finally(() => setBusy(false));
+  };
+
+  const dropDraft = (key) => setDrafts(({ [key]: _dropped, ...rest }) => rest);
+  // The tap that leaves a field also presses the next control, so this save switches nothing off. It sends
+  // only the edited number: the project's write queue puts it on top of the save before it.
+  const saveEdit = (key, value, savedValue, patch) => {
+    if (!project?.id || !take?.takeId || sending.current[key] === value) return;
+    if (value === savedValue && !(key in sending.current)) { dropDraft(key); return; }
+    const shown = drafts[key];
+    sending.current[key] = value;
+    send(patch).finally(() => {
+      if (sending.current[key] === value) delete sending.current[key];
+      setDrafts((current) => { const { [key]: now, ...rest } = current; return now === shown ? rest : current; });
+    });
   };
 
   const measure = () => {
@@ -55,7 +75,10 @@ export default function ShotColorMatch({ project, scene, onApplied, fieldId }) {
     setBusy(true);
     setError('');
     measureMusicVideoColorMatch(project.id, { sceneId: scene.sceneId }, { silent: true })
-      .then((result) => applyLocal((result?.scenes || []).find((entry) => entry.sceneId === scene.sceneId)))
+      .then((result) => {
+        setDrafts({});
+        applyLocal(result, (result?.scenes || []).find((entry) => entry.sceneId === scene.sceneId));
+      })
       .catch((err) => setError(err.message || 'Could not measure this shot'))
       .finally(() => setBusy(false));
   };
@@ -77,21 +100,13 @@ export default function ShotColorMatch({ project, scene, onApplied, fieldId }) {
       return;
     }
     setError('');
-    setDrafts((current) => {
-      const next = { ...current };
-      delete next[key];
-      return next;
-    });
-    if (value === stored.correction[key]) return;
-    save({ correction: { ...stored.correction, [key]: value } });
+    saveEdit(key, value, stored.correction[key], { correction: { [key]: value } });
   };
 
-  const shownAmount = amount ?? (Number.isFinite(stored?.strength) ? stored.strength : 1);
+  const storedAmount = Number.isFinite(stored?.strength) ? stored.strength : 1;
+  const amount = drafts.strength ?? storedAmount;
   const commitAmount = () => {
-    if (amount == null) return;
-    const next = amount;
-    setAmount(null);
-    if (next !== (Number.isFinite(stored?.strength) ? stored.strength : 1)) save({ strength: next });
+    if (drafts.strength != null) saveEdit('strength', amount, storedAmount, { strength: amount });
   };
 
   return (
@@ -101,7 +116,7 @@ export default function ShotColorMatch({ project, scene, onApplied, fieldId }) {
         {stored && (
           <label htmlFor={id('color-match-on')} className="inline-flex min-h-[44px] items-center gap-1 text-[11px] pointer-fine:sm:min-h-0">
             <input id={id('color-match-on')} type="checkbox" checked={stored.enabled !== false} disabled={busy}
-              onChange={(event) => save({ enabled: event.target.checked })} />
+              onChange={(event) => saveEnabled(event.target.checked)} />
             On
           </label>
         )}
@@ -115,8 +130,8 @@ export default function ShotColorMatch({ project, scene, onApplied, fieldId }) {
             <label htmlFor={id('color-match-amount')} className="text-[11px] text-port-text-muted">Amount</label>
             <input id={id('color-match-amount')} type="range" min="0" max="1" step="0.05" aria-label="Color match amount"
               className="min-h-[44px] min-w-[8rem] flex-1 pointer-fine:sm:min-h-0"
-              value={shownAmount} disabled={busy}
-              onChange={(event) => setAmount(Number(event.target.value))}
+              value={amount} disabled={busy}
+              onChange={(event) => setDrafts((current) => ({ ...current, strength: Number(event.target.value) }))}
               onPointerUp={commitAmount} onKeyUp={commitAmount} onBlur={commitAmount} />
           </div>
           <div className="grid gap-2 sm:grid-cols-3">

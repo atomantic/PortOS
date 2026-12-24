@@ -10,6 +10,7 @@ import { DEFAULT_SHUTTER_TOLERANCE } from '../../lib/htmlCompositionValidation.j
 import { sumExpr } from '../../lib/ffmpegExpr.js';
 import { filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
 import { FFMPEG_SCAN_TIMEOUT_MS, findFfmpeg, runFfmpegProcess, probeVideoDuration, vfrSyncArgs, H264_ENCODE_ARGS, AAC_ENCODE_ARGS, BT709_CONTAINER_ARGS, bt709TagFilter, planLoudnessMaster, reportMasteredLoudness } from '../../lib/ffmpeg.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 // Size the viewport for this format, then let the composition reframe itself
 // (#8960) before any seek captures it. A composition without a layout hook
@@ -47,11 +48,11 @@ const SCREENSHOT = Object.freeze({ format: 'png', optimizeForSpeed: true, fromSu
 // comparison at each seam sees the real neighbouring frame instead of treating
 // the window edge as an edge of the song.
 // A stalled or lost browser (a CDP command past its deadline on an overloaded
-// host, a crashed target) is not the document's fault, and seeks are
-// deterministic, so a fresh browser can redraw the same frame (#10839). A
-// film-look page's video seek that never settles is the same stall.
+// host, a crashed target, a lost graphics context) is not the document's fault,
+// and seeks are deterministic, so a fresh browser can redraw the same frame
+// (#10839). A film-look page's video seek that never settles is the same stall.
 // Anything else (a script error, a refused asset) fails as before.
-export const RECOVERABLE_PAGE_FAILURE = /Browser command timed out|Composition browser target crashed|Composition browser target closed|Managed browser disconnected|render seek timed out/;
+export const RECOVERABLE_PAGE_FAILURE = /Browser command timed out|Composition browser target crashed|Composition browser target closed|Managed browser disconnected|render seek timed out|The page lost its graphics context/;
 const MAX_FRAME_RETRIES = 2;
 
 // `reopenPage(failedPage)` resolves a fresh page when a capture hits a
@@ -61,8 +62,7 @@ const MAX_FRAME_RETRIES = 2;
 export async function encodeComposition(page, contract, outputPath, { musicPath, signal, onProgress, onLifecycle, offsetSec = 0, continuous = false, followed = false, videoFilter = null, videoArgs = H264_ENCODE_ARGS, master = false, reopenPage = null, onRetry = null, runFfmpeg = runFfmpegProcess, spawnProcess = spawn, locateFfmpeg = findFfmpeg, tagFilter = bt709TagFilter } = {}) {
   const { default: sharp } = await import('sharp');
   onLifecycle?.({ phase: 'encoder-preflight' });
-  const ffmpeg = await locateFfmpeg();
-  if (!ffmpeg) throw new Error('ffmpeg not found on PATH');
+  const ffmpeg = requireFfmpeg(await locateFfmpeg());
   const tag = await tagFilter();
   signal?.throwIfAborted();
   const { fps, durationSec, width, height, motionBlur } = contract;
@@ -325,8 +325,7 @@ export async function encodeCompositionSegments(page, contract, outputPath, { op
       await released(slot);
     }
   }
-  const ffmpeg = await locateFfmpeg();
-  if (!ffmpeg) throw new Error('ffmpeg not found on PATH');
+  const ffmpeg = requireFfmpeg(await locateFfmpeg());
   // One failed segment stops the rest instead of letting them run to the end.
   const controller = new AbortController();
   const relay = () => controller.abort(signal.reason);
@@ -421,8 +420,7 @@ export function proofTimes(durationSec, everySec, { boundaries = [], fps, poster
 // phone-sized (360px wide, 240px for vertical) so the sheet doubles as the
 // readability check a reviewer runs before committing to a full render.
 export async function encodeContactSheet(page, contract, outputPath, { times, boundaryTiles, posterTime, signal } = {}) {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new Error('ffmpeg not found on PATH');
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   signal?.throwIfAborted();
   const { width, height } = contract;
   const tileWidth = width < height ? 240 : 360;
@@ -501,8 +499,7 @@ export async function encodeContactSheet(page, contract, outputPath, { times, bo
  * caller treats a style reference as a hard input, not a best-effort extra.
  */
 export async function encodeReferenceContactSheet(videoPath, outputPath, { everySec = 0.5, timeoutMs = FFMPEG_SCAN_TIMEOUT_MS, bin = null, durationSec: knownDurationSec = null, inputOptions = [] } = {}) {
-  const ffmpeg = bin || await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 503, code: 'FFMPEG_UNAVAILABLE' });
+  const ffmpeg = requireFfmpeg(bin || await findFfmpeg());
   const durationSec = knownDurationSec ?? await probeVideoDuration(videoPath, { inputOptions });
   if (!durationSec) throw new ServerError('Could not read the style reference video duration', { status: 400, code: 'INVALID_STYLE_REFERENCE' });
   const { times } = proofTimes(durationSec, everySec);
@@ -531,8 +528,7 @@ export async function encodeReferenceContactSheet(videoPath, outputPath, { every
 // window can match several consecutive frames, overfilling the tile before
 // later boundary times are ever reached.
 export async function encodeFileContactSheetAtTimes(videoPath, outputPath, times, { width, height, fps, columns: requestedColumns } = {}) {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new Error('ffmpeg not found on PATH');
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   if (!Array.isArray(times) || times.length === 0) throw new Error('encodeFileContactSheetAtTimes: no sample times');
   if (!(fps > 0)) throw new Error('encodeFileContactSheetAtTimes: fps is required');
   const tileWidth = width && height && width < height ? 240 : 360;

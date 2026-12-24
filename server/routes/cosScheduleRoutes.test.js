@@ -6,6 +6,7 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { remoteRequestHandler } from '../lib/requestOrigin.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-cos-schedule-routes-') }));
@@ -211,6 +212,13 @@ describe('CoS Schedule Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body).toEqual(status);
       expect(annotateSpy).not.toHaveBeenCalled();
+    });
+
+    it('leaves the task settings of each app out for another device', async () => {
+      const example = { enabled: true, appOverrides: { 'example-app': { enabled: true, taskMetadata: { issueExcludeLabels: ['HOST-label'] } } } };
+      taskSchedule.getScheduleStatus.mockImplementation(async () => ({ tasks: { example }, onDemandRequests: [] }));
+      const { device } = await expectHostDetailsHidden(['/api/cos', scheduleRoutes], '/schedule', /HOST-/);
+      expect(device.tasks.example).toEqual({ enabled: true, appOverrides: { 'example-app': { enabled: true } } });
     });
 
     it.each([
@@ -617,17 +625,17 @@ describe('CoS Schedule Routes', () => {
       [{}, null],
     ])('clears the named park scope without queueing a run', async (body, appId) => {
       taskSchedule.clearTaskTypeFailurePark.mockResolvedValue(true);
-      const response = await request(app).post('/api/cos/schedule/task/pr-watcher/unpark').send(body);
+      const response = await request(app).post('/api/cos/schedule/task/reference-watch/unpark').send(body);
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ success: true, taskType: 'pr-watcher', appId, unparked: true });
-      expect(taskSchedule.clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('pr-watcher', appId);
+      expect(response.body).toEqual({ success: true, taskType: 'reference-watch', appId, unparked: true });
+      expect(taskSchedule.clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('reference-watch', appId);
       expect(taskSchedule.triggerOnDemandTask).not.toHaveBeenCalled();
       expect(recordUserAction).toHaveBeenCalledOnce();
     });
 
     it('rejects unknown body fields', async () => {
       app.use(errorMiddleware);
-      const response = await request(app).post('/api/cos/schedule/task/pr-watcher/unpark').send({ appId: 'app-1', run: true });
+      const response = await request(app).post('/api/cos/schedule/task/reference-watch/unpark').send({ appId: 'app-1', run: true });
       expect(response.status).toBe(400);
       expect(taskSchedule.clearTaskTypeFailurePark).not.toHaveBeenCalled();
     });
@@ -717,7 +725,7 @@ describe('CoS Schedule Routes', () => {
     });
 
     it('should return 409 when triggerOnDemandTask returns an error', async () => {
-      taskSchedule.triggerOnDemandTask.mockResolvedValue({ error: 'Improvement is disabled — enable it in CoS → Config to run on-demand tasks' });
+      taskSchedule.triggerOnDemandTask.mockResolvedValue({ error: 'Improvement is disabled — enable it in Chief of Staff → Config to run on-demand tasks' });
 
       const response = await request(app)
         .post('/api/cos/schedule/trigger')

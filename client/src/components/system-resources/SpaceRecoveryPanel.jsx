@@ -116,8 +116,8 @@ export default function SpaceRecoveryPanel() {
           <div>
             <h4 className="text-sm font-medium text-port-text">Rebuildable caches</h4>
             <p className="mt-0.5 text-xs text-port-text-muted">
-              Cleared together by the button above. CoS can also clear them on its own when space runs low.{' '}
-              <Link to="/cos/config" className="text-port-accent hover:underline">Change this in CoS settings</Link>
+              Cleared together by the button above. Chief of Staff can also clear them on its own when space runs low.{' '}
+              <Link to="/cos/config" className="text-port-accent hover:underline">Change this in Chief of Staff → Config</Link>
             </p>
             {plan.recommended.length === 0 && plan.inUse.length === 0 && (
               <p className="mt-2 text-sm text-port-text-muted">

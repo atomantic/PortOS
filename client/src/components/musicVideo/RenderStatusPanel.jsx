@@ -7,6 +7,7 @@ import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { formatDateTime } from '../../lib/formatters.js';
 import { shotNamer } from './shot/shotCardHelpers.js';
 import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
+import FfmpegSettingsLink from '../ui/FfmpegSettingsLink.jsx';
 
 // The final-render surface: a progress bar while the assemble job runs, then the
 // finished MP4's actions once the project carries a renderHistoryId. The docked
@@ -123,6 +124,7 @@ export function RenderFailure({ project, renderJob, onPatchShots }) {
   return (
     <Banner tone="error" title="Render failed" className="break-words">
       {error}
+      <FfmpegSettingsLink error={error} />
       {shots.length > 0 && (
         <p className="mt-2 flex flex-wrap gap-x-3 text-xs">
           <span>Go to:</span>

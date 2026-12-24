@@ -78,6 +78,28 @@ describe('NextActionBanner question load', () => {
     expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps a skipped question skipped after an answer, also when another gap comes first in between', async () => {
+    getDigitalTwinEnrichQuestion.mockImplementation(async (category, _provider, _model, skipped = []) => ({
+      questionId: `${category}-${skipped.length}`, question: `${category} question ${skipped.length}`, questionIndex: skipped.length,
+    }));
+    submitDigitalTwinEnrichAnswer.mockResolvedValue({ ok: true });
+    const { rerender } = renderBanner();
+    const showGaps = (gaps) => rerender(<MemoryRouter><NextActionBanner gaps={gaps} status={{}} traits={{ openness: 0.5 }} /></MemoryRouter>);
+
+    await screen.findByText('core_memories question 0');
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByText('core_memories question 1');
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'An answer.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Submit/ }));
+    await waitFor(() => expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(3));
+    expect(getDigitalTwinEnrichQuestion.mock.lastCall.slice(0, 4)).toEqual(['core_memories', undefined, undefined, [0]]);
+
+    showGaps([GAPS[1], GAPS[0]]);
+    await screen.findByText('values question 0');
+    showGaps(GAPS);
+    expect(await screen.findByText('core_memories question 1')).toBeInTheDocument();
+  });
+
   // Uniquely catches the Overview starting a provider call nobody asked for (#14445).
   it('stops at the structured questions on load and generates one only on a click naming the provider', async () => {
     getActiveProvider.mockResolvedValue({ id: 'example', name: 'Example Provider' });
@@ -107,6 +129,30 @@ describe('NextActionBanner question load', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Generate a follow-up question with Example Provider' }));
     expect(await screen.findByText('A generated follow-up?')).toBeInTheDocument();
     expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('core_memories', undefined, undefined, [0], { silent: true, structuredOnly: false });
+  });
+});
+
+describe('NextActionBanner without analyzed traits', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinEnrichQuestion.mockResolvedValue({ questionId: 'q1', question: 'Describe a formative memory.', questionIndex: 0 });
+  });
+
+  // The shape getDigitalTwinStatus returns: completedCategories is a count.
+  const renderWith = (completedCategories) => renderBanner({
+    traits: null, gaps: [GAPS[0]], status: { enrichmentProgress: { completedCategories, totalCategories: 14 } },
+  });
+
+  it('asks the question of the gap once an enrichment category is complete', async () => {
+    renderWith(1);
+    expect(await screen.findByText('Describe a formative memory.')).toBeInTheDocument();
+    expect(screen.queryByText(/Get started/)).toBeNull();
+  });
+
+  it('suggests an assessment while no category is complete', async () => {
+    renderWith(0);
+    expect(await screen.findByText(/Get started with a personality assessment/)).toBeInTheDocument();
+    expect(screen.queryByText('Describe a formative memory.')).toBeNull();
   });
 });
 

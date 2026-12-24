@@ -69,9 +69,10 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   const selectedProvider = pickedProvider
     ?? (providers[0] ? { providerId: providers[0].id, model: providers[0].defaultModel } : null);
   const [showWizard, setShowWizard] = useState(false);
-  const [traits, setTraits] = useState(null);
-  const [confidence, setConfidence] = useState(null);
-  const [gaps, setGaps] = useState([]);
+  // Undefined until read, so nothing below takes "not loaded" for "never measured" or "no gaps".
+  const [traits, setTraits] = useState();
+  const [confidence, setConfidence] = useState();
+  const [gaps, setGaps] = useState();
   // A failed insights read keeps whatever loaded before and surfaces a Retry
   // instead of rendering as an empty personality map / no gaps.
   const [insightsError, setInsightsError] = useState(null);
@@ -240,12 +241,14 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   return (
     <div className="space-y-6">
       {/* Next Action Banner */}
-      <NextActionBanner
-        gaps={gaps}
-        status={status}
-        traits={traits}
-        onRefresh={handleBannerRefresh}
-      />
+      {traits !== undefined && gaps && (
+        <NextActionBanner
+          gaps={gaps}
+          status={status}
+          traits={traits}
+          onRefresh={handleBannerRefresh}
+        />
+      )}
 
       {/* Health Score Card */}
       <div className="bg-port-card rounded-lg border border-port-border p-6">
@@ -271,9 +274,10 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
                 cy="64"
                 r="56"
                 stroke="currentColor"
+                strokeOpacity="0.2"
                 strokeWidth="8"
                 fill="none"
-                className="text-port-border"
+                className="text-port-text-muted"
               />
               <circle
                 cx="64"
@@ -329,12 +333,13 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
                   onChange={(e) => setSettingsForm({ ...settingsForm, includePrivacyContext: e.target.checked })}
                   className="w-4 h-4 mt-1 rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
                 />
-                <span className="text-white">
+                <span className="text-port-text">
                   Inject Privacy Vault identity facts
-                  <span className="block text-xs text-gray-500 mt-0.5">
+                  <span className="block text-xs text-port-text-muted mt-0.5">
                     Adds vault records you marked &ldquo;share with twin&rdquo; (legal name, contact
-                    details, addresses) plus a one-line org summary to twin prompts and to CoS tasks that include the twin.
-                    Decrypted only at injection time, never cached. Off by default — sharing PII is
+                    details, addresses) plus a one-line org summary to Chief of Staff tasks with <strong>Include Digital
+                    Twin</strong> on. The provider that runs the task receives them. Nothing else gets them, so Ask
+                    does not know them. Decrypted only at injection time, never cached. Off by default — sharing PII is
                     opt-in per-field <em>and</em> globally here.
                   </span>
                 </span>
@@ -371,21 +376,25 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
       )}
 
       {/* Personality Traits & Confidence - New Phase 1 & 2 Components */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <PersonalityMap
-          traits={traits}
-          confidence={confidence}
-          providers={providers}
-          onAnalyze={loadTraitsAndConfidence}
-        />
-        <ConfidenceGauge
-          confidence={confidence}
-          onRecalculate={loadTraitsAndConfidence}
-        />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 empty:hidden">
+        {traits !== undefined && (
+          <PersonalityMap
+            traits={traits}
+            confidence={confidence}
+            providers={providers}
+            onAnalyze={loadTraitsAndConfidence}
+          />
+        )}
+        {confidence !== undefined && (
+          <ConfidenceGauge
+            confidence={confidence}
+            onRecalculate={loadTraitsAndConfidence}
+          />
+        )}
       </div>
 
       {/* Gap Recommendations */}
-      {gaps.length > 0 && (
+      {gaps?.length > 0 && (
         <GapRecommendations gaps={gaps} maxDisplay={3} />
       )}
 
@@ -583,8 +592,9 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
       <div className="bg-port-card rounded-lg border border-port-border p-4 sm:p-6">
         <h2 className="text-lg font-semibold text-white mb-4">Documents by Category</h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-          {Object.entries(DOCUMENT_CATEGORIES).map(([key, config]) => {
-            const count = status.documentsByCategory?.[key] || 0;
+          {/* The server names the categories, so one it did not count gets no tile instead of a 0. */}
+          {Object.entries(status.documentsByCategory ?? {}).map(([key, count]) => {
+            const config = DOCUMENT_CATEGORIES[key] ?? { label: key, color: 'border-port-border', icon: FileText };
             const Icon = config.icon;
             return (
               <Link
@@ -624,7 +634,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         </button>
 
         <button
-          onClick={() => navigate(gaps[0]?.suggestedCategory ? `/digital-twin/enrich?category=${gaps[0].suggestedCategory}` : '/digital-twin/enrich')}
+          onClick={() => navigate(gaps?.[0]?.suggestedCategory ? `/digital-twin/enrich?category=${gaps[0].suggestedCategory}` : '/digital-twin/enrich')}
           className="flex items-center gap-3 sm:gap-4 p-4 min-h-[72px] bg-port-card rounded-lg border border-port-border hover:border-port-accent transition-colors"
         >
           <div className="p-2.5 sm:p-3 rounded-lg bg-port-warning/20 shrink-0">

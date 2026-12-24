@@ -4,10 +4,9 @@
  */
 
 import { asArray } from '../../lib/arrayUtils.js';
-import { ServerError } from '../../lib/errorHandler.js';
 import { analyzeSeriesStoryOutlines, analyzeStoryOutline, analyzeStoryOutlineTeleplaySync, fableLoomEpisodeChallenges, sanitizeStoryOutline } from '../../lib/fableLoom/fableLoomOutline.js';
+import { computeIncomingScenes } from '../../lib/fableLoom/fableLoomGraph.js';
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
-import { computeTopologicalNodeOrder } from '../../lib/fableLoom/fableLoomProduction.js';
 import { isFableLoomPlaybackMode, FABLELOOM_PROTAGONIST_PRESENCE } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { normalizeFableLoomCameraMovement } from '../../lib/fableLoom/fableLoomCameraMovements.js';
 import { sanitizeLoom } from './records.js';
@@ -23,6 +22,7 @@ import {
   outlineErrorIdentities,
   playthroughErrorIdentities,
 } from './editorialDiagnostics.js';
+import { aiShapeError } from './weaveShared.js';
 
 const REVIEW_SEVERITIES = new Set(['high', 'medium', 'low']);
 const REVIEW_CATEGORIES = new Set([
@@ -47,11 +47,6 @@ const hasOwn = (value, key) => Object.hasOwn(value, key);
 const clampScore = (value) => (Number.isFinite(value)
   ? Math.max(0, Math.min(10, Math.round(value * 10) / 10))
   : null);
-
-export const aiShapeError = (message) => new ServerError(message, {
-  status: 502,
-  code: 'AI_RESPONSE_INVALID',
-});
 
 export const analysisStrings = (value) => asArray(value)
   .filter((item) => typeof item === 'string')
@@ -278,11 +273,8 @@ const applyScenePatch = (episode, scene, rawScene) => {
   }
 };
 
-const applyContinuitySourcePatch = (scene, sourceId, predecessorsByNodeId) => {
-  const validPredecessors = new Set(
-    asArray(predecessorsByNodeId.get(scene.id)).map((item) => item.nodeId),
-  );
-  if (sourceId !== null && (!isNonBlankStr(sourceId) || !validPredecessors.has(sourceId))) {
+const applyContinuitySourcePatch = (scene, sourceId, incomingScenes) => {
+  if (sourceId !== null && !incomingScenes.some(({ id }) => id === sourceId)) {
     throw aiShapeError(`The model selected an invalid continuity predecessor for scene ${scene.id}`);
   }
   scene.visualCanon = {
@@ -381,9 +373,9 @@ export function applyFableLoomEditorialPatch(
     }
     // Transition targets are patchable, so predecessor validation must run
     // against the resulting graph rather than the graph the model inspected.
-    const { predecessorsByNodeId } = computeTopologicalNodeOrder(episode);
+    const incomingByNodeId = computeIncomingScenes(episode);
     for (const { scene, sourceId } of continuitySourcePatches) {
-      applyContinuitySourcePatch(scene, sourceId, predecessorsByNodeId);
+      applyContinuitySourcePatch(scene, sourceId, incomingByNodeId.get(scene.id));
     }
     const outlineContractChanged = beforeOutlineContract !== outlineRelevantEpisodeFingerprint(episode);
     if (replacementOutline !== undefined) {

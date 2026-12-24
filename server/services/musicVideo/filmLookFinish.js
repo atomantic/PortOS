@@ -31,6 +31,7 @@ import { filmLookGpuRuntimeSource } from '../../lib/film/filmLookGpu.js';
 import { normalizeTitleCard, titleCardVisible, titleCardWindows } from '../../lib/musicVideo/musicVideoTitleCard.js';
 import { shotCamera, shotFilmLook } from '../../lib/musicVideo/musicVideoFilmLook.js';
 import { admitFilmLookWeb, encodeFilmLookWeb } from './filmLookWebEncoder.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 export const FILM_LOOK_FINISH_SCRATCH_DIR = 'music-video-film-look';
 
@@ -360,8 +361,7 @@ export async function applyFilmLookFinish(options) {
   if (!filmLookFinishNeeded(project, { shotLooks: true })) return false;
   if (typeof jobId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(jobId)) throw new Error('Invalid film look job id');
   const { findFfmpeg, installEncodedVideo, probeVideoGeometry, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const geometry = await probeVideoGeometry(path);
   if (!geometry) throw new ServerError('The rendered video could not be measured for its film look pass', { status: 500, code: 'FILM_LOOK_FINISH_PROBE' });
   const frames = Math.max(1, geometry.numFrames || Math.round(geometry.durationSec * geometry.fps));
@@ -402,8 +402,7 @@ async function finishFilmLookWindow({ project, look: lookInput, path, jobId, sig
   const { findFfmpeg, installEncodedVideo, runFfmpegProcess, probeVideoCodecSignature, probeVideoGeometry } = await import('../../lib/ffmpeg.js');
   const { openComposition } = await import('../htmlComposition/browser.js');
   const { encodeComposition, encodeCompositionSegments } = await import('../htmlComposition/encode.js');
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const geometry = windowGeometry || await probeVideoGeometry(sourcePath);
   if (!geometry) throw new ServerError('The rendered video could not be measured for its film look pass', { status: 500, code: 'FILM_LOOK_FINISH_PROBE' });
   const { width, height, fps } = geometry;

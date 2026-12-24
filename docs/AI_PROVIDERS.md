@@ -50,7 +50,7 @@ Splash serves one model at a time. Check **Models → Runtimes** for the current
 
 In **Models → Providers → Presets → Mixture of Agents**, select one aggregator and one to five reference models from enabled API providers. On a text run, the reference models answer in parallel, then the aggregator receives successful answers as advisory context. Each call is billed separately. An explicit selection can also be saved as a Persistent Mind thinking preset using the aggregator model without an effort pin.
 
-Choose the privacy filter for advisor output. **Display** redacts advisor output shown to the caller. **Full** also redacts the advisory block sent to the aggregator. Run History shows the exact prompts sent to each provider.
+Choose the privacy filter for advisor output. **Display** redacts advisor output shown to the caller. **Full** also redacts the advisory block sent to the aggregator. Chief of Staff → Runs keeps the prompt each run was sent, except for features that keep no text in run records, such as Ask.
 
 ### Harnesses (`/ai/harnesses`)
 
@@ -269,7 +269,7 @@ nvidia/llama-3.1-nemotron-70b-instruct     # an exact pin
   when the policy would exclude it — a picker whose stored value is missing from
   its options renders blank and re-points the provider on the next save. The
   policy governs what can be chosen *next*, not what the record already says.
-- **Execution, accounting and refresh are never scoped.** Quota burn, usage
+- **Execution, accounting and refresh are never scoped.** Usage
   reconciliation, the runner and every harness catalog refresh read the
   unscoped list. The policy is about what a human may pick next, not about what
   already ran or what the upstream advertises.

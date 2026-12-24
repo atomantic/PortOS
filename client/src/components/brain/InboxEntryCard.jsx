@@ -137,7 +137,7 @@ function FixControls({ entry, fix, busy }) {
       <button
         onClick={() => fix.onFix(entry.id)}
         disabled={busy}
-        className={`${TOUCH} px-2 py-1 text-xs rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-50`}
+        className={`port-studio-btn port-btn-tint ${TOUCH} px-2 py-1 text-xs rounded disabled:opacity-50`}
         title="Move to selected destination"
       >
         Move

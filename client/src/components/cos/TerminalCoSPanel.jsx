@@ -182,7 +182,7 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
           ))}
         </div>
         <div className="flex flex-col text-xs pt-0 lg:pt-1 flex-1 min-w-0">
-          <span className={`${termText} font-bold text-xs lg:text-sm`}>CoS Agent v1.0</span>
+          <span className={`${termText} font-bold text-xs lg:text-sm`}>Chief of Staff v1.0</span>
           <span className={`${termTextDim} truncate`}>PortOS · {stateConfig.label}</span>
           <span className={`${termTextMuted} hidden lg:block`}>~/portos/cos</span>
         </div>
@@ -192,7 +192,7 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
             <button
               onClick={onStop}
               className="flex items-center gap-1 px-2 py-1 bg-port-error/20 hover:bg-port-error/30 text-port-error rounded border border-port-error/40 text-xs transition-colors"
-              aria-label="Stop CoS agent"
+              aria-label="Stop Chief of Staff"
             >
               <Square size={10} aria-hidden="true" />
               stop
@@ -201,7 +201,7 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
             <button
               onClick={onStart}
               className="flex items-center gap-1 px-2 py-1 bg-port-success/20 hover:bg-port-success/30 text-port-success rounded border border-port-success/40 text-xs transition-colors"
-              aria-label="Start CoS agent"
+              aria-label="Start Chief of Staff"
             >
               <Play size={10} aria-hidden="true" />
               start
@@ -249,7 +249,7 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
             <button
               onClick={onStop}
               className="flex items-center gap-2 px-3 py-1.5 bg-port-error/20 hover:bg-port-error/30 text-port-error rounded border border-port-error/40 text-xs transition-colors"
-              aria-label="Stop CoS agent"
+              aria-label="Stop Chief of Staff"
             >
               <Square size={12} aria-hidden="true" />
               ./stop
@@ -258,7 +258,7 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
             <button
               onClick={onStart}
               className="flex items-center gap-2 px-3 py-1.5 bg-port-success/20 hover:bg-port-success/30 text-port-success rounded border border-port-success/40 text-xs transition-colors"
-              aria-label="Start CoS agent"
+              aria-label="Start Chief of Staff"
             >
               <Play size={12} aria-hidden="true" />
               ./start

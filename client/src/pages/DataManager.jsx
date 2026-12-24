@@ -243,7 +243,7 @@ function CategoryRow({ onVideoPreview, onMaintenanceComplete, cat, maxSize, onEx
                 <button
                   onClick={() => onArchive(cat.key)}
                   disabled={archiving || !!deletingItem || !!purging}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-port-accent/10 text-port-accent rounded hover:bg-port-accent/20 transition-colors disabled:opacity-50"
+                  className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded disabled:opacity-50"
                 >
                   <Archive size={12} />
                   {cat.key === 'health'

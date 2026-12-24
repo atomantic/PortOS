@@ -32,7 +32,7 @@ export default function GoalPlanSection({
           <button
             onClick={handleGeneratePhases}
             disabled={!goal.targetDate || generatingPhases}
-            className="w-full px-3 py-1.5 text-xs rounded bg-port-accent/20 text-port-accent disabled:opacity-50 flex items-center justify-center gap-1"
+            className="port-btn port-btn-tint w-full px-3 py-1.5 text-xs rounded disabled:opacity-50 flex items-center justify-center gap-1"
           >
             <Wand2 className="w-3 h-3" />
             {generatingPhases ? 'Generating...' : 'Generate Plan'}
@@ -291,7 +291,7 @@ export default function GoalPlanSection({
                   <button
                     onClick={handleReschedule}
                     disabled={schedulingBusy}
-                    className="flex-1 px-2 py-1 text-xs rounded bg-port-accent/20 text-port-accent disabled:opacity-50 flex items-center justify-center gap-1"
+                    className="port-studio-btn port-btn-tint flex-1 px-2 py-1 text-xs rounded disabled:opacity-50 flex items-center justify-center gap-1"
                   >
                     <RefreshCw className="w-3 h-3" />
                     Reschedule

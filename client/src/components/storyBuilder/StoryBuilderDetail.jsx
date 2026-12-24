@@ -15,6 +15,11 @@ import ProviderModelPicker from './ProviderModelPicker';
 import StepPanel from './StoryStepPanels';
 import useStorySessionDetail, { RUN_OP_LABEL } from './useStorySessionDetail';
 import useRecordTitle from '../../hooks/useRecordTitle.js';
+import { useAnnotationMap } from '../../hooks/useMediaAnnotations';
+import { CREATIVE_ANNOTATION_KINDS, storySessionAnnotationKey } from '../../lib/creativeAnnotationKeys.js';
+import CreativeRating from '../media/CreativeRating';
+
+const STORY_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.storySession];
 
 const STEP_ICONS = {
   idea: Lightbulb,
@@ -27,7 +32,7 @@ const STEP_ICONS = {
 };
 
 const STATUS_BADGE = {
-  pending: { label: 'Not started', cls: 'text-gray-500' },
+  pending: { label: 'Not started', cls: 'text-port-text-muted' },
   'in-progress': { label: 'In progress', cls: 'text-port-warning' },
   ready: { label: 'Ready', cls: 'text-port-accent' },
   locked: { label: 'Locked', cls: 'text-port-success' },
@@ -46,6 +51,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
     toggleSync, reconcile,
   } = useStorySessionDetail({ storyId, stepParam });
   useRecordTitle(session && session.id === storyId ? session.title : undefined);
+  const ratings = useAnnotationMap({ kinds: STORY_RATING_KINDS });
 
   const readError = manifestError || sessionError;
   const readNotice = readError && (
@@ -73,7 +79,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
   }
   if (sessionMissing) {
     return (
-      <div className="h-full overflow-y-auto p-6 text-gray-400">
+      <div className="h-full overflow-y-auto p-6 text-port-text-muted">
         Session not found. <Link to="/story-builder" className="text-port-accent">Back to Story Builder</Link>
       </div>
     );
@@ -91,9 +97,11 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
         icon={Wand2}
         title={session.title}
         actions={(
-          <Link to="/story-builder" aria-label="All stories" className="inline-flex items-center py-2 text-xs text-gray-500 hover:text-port-accent">
-            ← All stories
-          </Link>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Link to="/story-builder" aria-label="All stories" className="inline-flex items-center py-2 text-xs text-port-text-muted hover:text-port-accent">
+              ← All stories
+            </Link>
+          </div>
         )}
       />
       <div className="flex-1 min-h-0 overflow-hidden">
@@ -110,8 +118,8 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
                 <div key={run.stepId} className="flex items-center flex-wrap gap-x-3 gap-y-1 text-sm bg-port-card border border-port-accent/40 rounded-lg px-3 py-2">
                   <InlineStatus className="gap-3" iconSize={16} iconClassName="text-port-accent"><span className="min-w-0 break-words">
                     <span className="font-medium">{RUN_OP_LABEL[run.op]?.active || 'Running'} {label}</span>
-                    {run.phase ? <span className="text-gray-400"> — {run.phase}</span> : null}
-                    {run.adopted ? <span className="text-xs text-gray-500"> (resumed monitoring)</span> : null}
+                    {run.phase ? <span className="text-port-text-muted"> — {run.phase}</span> : null}
+                    {run.adopted ? <span className="text-xs text-port-text-muted"> (resumed monitoring)</span> : null}
                   </span></InlineStatus>
                   {run.stepId !== activeStepId && (
                     <button type="button" onClick={() => goToStep(run.stepId)} className="ml-auto text-xs text-port-accent hover:underline">
@@ -162,7 +170,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
                 <button
                   onClick={() => lock.toggle(stepState.locked)} disabled={lock.busy}
                   className={`inline-flex max-w-full min-w-0 items-center gap-2 min-h-[44px] px-2 py-2 rounded text-sm disabled:opacity-50 ${
-                    stepState.locked ? 'bg-port-card border border-port-success text-port-success' : 'bg-port-success hover:bg-port-success/80 text-white'
+                    stepState.locked ? 'bg-port-card border border-port-success text-port-success' : 'bg-port-success hover:bg-port-success/80 text-port-text'
                   }`}
                 >
                   {lock.busy ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" /> : (stepState.locked ? <Unlock className="w-4 h-4 shrink-0" /> : <Check className="w-4 h-4 shrink-0" />)}
@@ -171,7 +179,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
 
                 <div className="flex flex-wrap items-center gap-2">
                   {activeIdx > 0 && (
-                    <button onClick={() => goToStep(stepIds[activeIdx - 1])} className="inline-flex min-w-[44px] min-h-[44px] justify-center items-center gap-1 text-sm text-gray-400 hover:text-white">
+                    <button onClick={() => goToStep(stepIds[activeIdx - 1])} className="inline-flex min-w-[44px] min-h-[44px] justify-center items-center gap-1 text-sm text-port-text-muted hover:text-port-text">
                       <ChevronLeft className="w-4 h-4 shrink-0" /><span className="story-direction-label">Back</span>
                     </button>
                   )}
@@ -187,7 +195,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
                         aria-disabled={nextBlocked || undefined}
                         aria-describedby={nextHintId}
                         title={nextReason}
-                        className={`inline-flex min-w-[44px] min-h-[44px] justify-center items-center gap-1 text-sm bg-port-accent text-port-on-accent px-2 py-2 rounded ${
+                        className={`port-btn port-btn-primary min-w-[44px] min-h-[44px] gap-1 text-sm px-2 py-2 rounded ${
                           nextBlocked ? 'opacity-40 cursor-not-allowed' : 'hover:bg-port-accent/80'
                         }`}
                       >
@@ -200,14 +208,14 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
               </div>
             </header>
             <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3 space-y-3" aria-label="Stage work" role="region" key={activeStepId}>
-              <p className="text-sm text-gray-400">{activeStep?.description}</p>
+              <p className="text-sm text-port-text-muted">{activeStep?.description}</p>
               {isStale && (
                 <Banner tone="warning" size="md" icon={AlertTriangle} align="center">
                   An earlier step changed after you locked this — re-review and re-lock to continue.
                 </Banner>
               )}
               <details className="min-w-0">
-                <summary className="cursor-pointer text-sm text-gray-400 min-h-[44px]">AI: {session.llm?.model || session.llm?.provider || 'stage default'} · Story settings</summary>
+                <summary className="cursor-pointer text-sm text-port-text-muted min-h-[44px]">AI: {session.llm?.model || session.llm?.provider || 'stage default'} · Story settings</summary>
                 <div className="mt-2 min-w-0 space-y-3">
                   {/* Applies to every operation in this story. */}
                   <ProviderModelPicker
@@ -226,7 +234,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
                       className={`inline-flex items-center gap-2 px-3 py-1.5 rounded border disabled:opacity-50 ${
                         session.sync === true
                           ? 'border-port-accent text-port-accent bg-port-bg'
-                          : 'border-port-border text-gray-400 hover:text-white'
+                          : 'border-port-border text-port-text-muted hover:text-port-text'
                       }`}
                       title="Toggle whether this session resumes across your federated machines"
                     >
@@ -236,7 +244,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
 
                     {session.sync === true && (
                       <>
-                        <span className="text-xs text-gray-500">
+                        <span className="text-xs text-port-text-muted">
                           {syncDrift
                             ? 'This machine’s records have drifted from the synced baseline.'
                             : 'Baseline matches this machine.'}
@@ -248,7 +256,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
                           className={`inline-flex items-center gap-2 px-3 py-1.5 rounded border disabled:opacity-40 ${
                             syncDrift
                               ? 'border-port-warning text-port-warning hover:bg-port-bg'
-                              : 'border-port-border text-gray-500'
+                              : 'border-port-border text-port-text-muted'
                           }`}
                           title={syncDrift
                             ? 'Adopt this machine’s current records as the new staleness baseline'
@@ -275,7 +283,12 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
                 onSessionFields={applySessionFields}
                 onUniverseUpdate={setUniverse}
               />
-              {/* After the step panel so the persistent stage keeps its height. */}
+              {/* After the step panel so the persistent stage keeps its height. The rating
+                  wrapped in the header and pushed the step actions below a narrow window (#26270). */}
+              <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+                <CreativeRating annotationKey={storySessionAnnotationKey(session.id)} annotations={ratings.annotations}
+                  onUpdate={ratings.updateAnnotation} label={session.title} />
+              </div>
               <RecordThreadsStrip kind="story-builder" id={session.id} label={session.title} className="mt-4" />
             </div>
           </TabPanel>

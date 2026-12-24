@@ -27,8 +27,10 @@
 //     (SMOKE_BOOT_DISABLED_STEPS in bootstrapSequence.js).
 // The root is removed on every exit path, success or failure.
 //
-// While the server runs, checkSignIn() proves that it refuses callers without
-// the password, and agents where the owner must approve.
+// While the server runs without a password, checkOpenReads() proves that no open
+// read gives another device a value that Settings or the app list hides, private
+// task text, an artist's contact details or the data folder's path. Then checkSignIn() proves that it refuses callers
+// without the password, and agents where the owner must approve.
 
 import { spawn } from 'child_process';
 import { randomUUID } from 'crypto';
@@ -41,6 +43,7 @@ import { DATA_ROOT_ENV, DISPOSABLE_ROOT_MARKER } from '../server/lib/dataRoot.js
 import { io } from '../server/lib/realtime/nodeClient.js';
 import { SMOKE_BOOT_ENV, SMOKE_SHUTDOWN_MESSAGE } from '../server/lib/runtimeEnv.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
+import { checkOpenReads, seedPrivateFiles } from './lib/openReadPrivacy.js';
 import { seedDataDir } from './lib/seedDataDir.js';
 import { rewriteAppsPortosRoot } from './lib/rewriteAppsPortosRoot.js';
 
@@ -281,6 +284,7 @@ async function runSmoke() {
   }
 
   root = createSmokeRoot();
+  seedPrivateFiles(root);
   const env = buildSmokeEnv({ root });
   child = spawn(process.execPath, [SERVER_ENTRY], {
     cwd: root,
@@ -291,9 +295,12 @@ async function runSmoke() {
 
   child.stdout.on('data', (d) => process.stdout.write(`[smoke] ${d}`));
   child.stderr.on('data', (d) => process.stderr.write(`[smoke err] ${d}`));
-  const check = (port) => checkSignIn(port, env[AGENT_KEY_FILE_ENV]);
+  const check = async (port) => {
+    await checkOpenReads(port, root);
+    await checkSignIn(port, env[AGENT_KEY_FILE_ENV]);
+  };
   const result = await monitorSmokeChild(child, { startupMs, windowMs, shutdownMs, postKillMs, check });
-  if (result.ok) console.log(`✅ Server ready, passed the sign-in check, survived ${windowMs}ms, and shut down cleanly.`);
+  if (result.ok) console.log(`✅ Server ready, passed the open read and sign-in checks, survived ${windowMs}ms, and shut down cleanly.`);
   else console.error(`❌ smoke boot: ${result.error}`);
   process.exit(result.ok ? 0 : 1);
 }

@@ -1,23 +1,21 @@
 /**
  * One shared read of the archived agent `metadata.json` files behind the CoS
- * Learning tab's stats (#16593): `scanArchivedAgents()` feeds both the feedback
- * stats and the reviewer verdict stats, so opening the tab reads each record once.
- * The PortOS Metrics outputs block shares the cache, reading only recent buckets.
+ * Learning tab's reviewer verdict stats (#16593). The PortOS Metrics outputs block
+ * shares the cache, reading only recent buckets.
  *
  * Each record is kept between requests as a small projection (its verdicts and,
- * when rated, its feedback, description and precomputed task type), never the
- * whole record: archived metadata can carry megabyte-scale summaries. A new or re-dated
- * index entry is read fresh; any archive write calls `invalidateArchivedRecord`,
- * and targeted invalidations drop only the affected IDs from the cache (falling
- * back to a full reset on an unscoped invalidation or invalidation-history overflow).
+ * for a user run, its completion time and outcome), never the whole record:
+ * archived metadata can carry megabyte-scale summaries. A new or re-dated index
+ * entry is read fresh; any archive write calls `invalidateArchivedRecord`, and
+ * targeted invalidations drop only the affected IDs from the cache (falling back
+ * to a full reset on an unscoped invalidation or invalidation-history overflow).
  * Concurrent callers at one epoch share a single pass. Nothing is filled until a stat asks.
  */
 
 import { join } from 'node:path';
 import { safeJSONParse, tryReadFileStrict } from '../../lib/fileUtils.js';
-import { hasValidAgentFeedback, isAgentFeedbackUpdateTarget } from '../../lib/cos/cosAgentFeedback.js';
+import { isAgentFeedbackTarget } from '../../lib/cos/cosAgentFeedback.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
-import { extractTaskType } from '../../lib/taskTypeBucket.js';
 import * as cosAgentIndex from './cosAgentIndex.js';
 
 // Bounded fan-out so a long-lived install does not open every metadata file at once.
@@ -34,35 +32,16 @@ function invalidationsSince(sinceEpoch) {
   return { reset: sinceEpoch !== cosAgentIndex.archivedRecordCacheEpoch(), ids: [] };
 }
 
-/** The task-type bucket a rated run counts under in the feedback stats. */
-export function feedbackTaskType(agent) {
-  return extractTaskType({
-    description: agent?.metadata?.taskDescription,
-    metadata: agent?.metadata,
-    taskType: agent?.metadata?.taskType,
-  });
-}
-
 function project(agentId, date, raw) {
   return {
     date,
     verdicts: Array.isArray(raw?.metadata?.reviewVerdicts) ? raw.metadata.reviewVerdicts : null,
-    feedbackAgent: hasValidAgentFeedback(raw)
-      ? {
-        id: raw.id || raw.agentId || agentId,
-        feedback: raw.feedback,
-        metadata: { taskDescription: raw.metadata?.taskDescription },
-        feedbackTaskType: feedbackTaskType(raw),
-      }
-      : null,
-    // The output-quality metric's view of a run the user can rate; absent otherwise.
-    ...(isAgentFeedbackUpdateTarget(raw) && {
-      ratable: {
+    // The output-quality metric's view of a finished user run; absent otherwise.
+    ...(isAgentFeedbackTarget(raw) && {
+      userRun: {
         id: raw.id || raw.agentId || agentId,
         completedAt: raw.completedAt,
-        feedback: hasValidAgentFeedback(raw)
-          ? { rating: raw.feedback.rating, submittedAt: raw.feedback.submittedAt }
-          : null,
+        succeeded: raw.result?.success === true,
       },
     }),
   };
@@ -111,7 +90,7 @@ async function readArchive(since) {
 }
 
 /**
- * `{ byId: Map<agentId, { date, verdicts, feedbackAgent, ratable? }>, unreadable }`,
+ * `{ byId: Map<agentId, { date, verdicts, userRun? }>, unreadable }`,
  * where `unreadable` counts archived records that could not be read on this pass.
  * `since` (a `YYYY-MM-DD` bucket) limits which records are read; `byId` may still
  * hold older ones an earlier pass cached, so a windowed caller filters on `date`.

@@ -49,7 +49,9 @@ describe('SetupBanner', () => {
     api.getCapabilities.mockResolvedValue(incomplete);
     renderBanner();
 
-    expect(await screen.findByText('Finish setup: Enable MagicDNS and a ready AI provider.')).toBeInTheDocument();
+    const messageEl = await screen.findByText('Finish setup: Enable MagicDNS and a ready AI provider.');
+    expect(messageEl).toBeInTheDocument();
+    expect(messageEl.className).not.toContain('line-clamp-2');
     await userEvent.click(screen.getByRole('button', { name: 'Review setup' }));
     expect(await screen.findByRole('link', { name: 'Leave setup' })).toBeInTheDocument();
     expect(api.getCapabilities).toHaveBeenCalledTimes(2);
@@ -101,7 +103,8 @@ describe('SetupBanner', () => {
     api.getCapabilities.mockResolvedValue(incomplete);
     renderBanner();
     expect(await screen.findByRole('button', { name: 'Review setup' })).toBeInTheDocument();
-    expect(socket.emit).toHaveBeenCalledWith('readiness:subscribe');
+    // The room is joined in an effect, which can run after the banner is already on screen.
+    await waitFor(() => expect(socket.emit).toHaveBeenCalledWith('readiness:subscribe'));
 
     api.getCapabilities.mockResolvedValue({ ...incomplete, setup: { complete: true } });
     await act(async () => { socket.emit('capabilities:changed', {}); });

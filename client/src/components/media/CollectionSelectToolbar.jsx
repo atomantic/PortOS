@@ -69,7 +69,7 @@ export default function CollectionSelectToolbar({
           type="button"
           onClick={() => togglePicker('move')}
           disabled={bulkBusy || selected.size === 0}
-          className="px-2 py-1 text-[11px] pointer-coarse:min-h-11 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded flex items-center gap-1 disabled:opacity-40"
+          className="port-studio-btn port-btn-tint px-2 py-1 text-[11px] pointer-coarse:min-h-11 rounded flex items-center gap-1 disabled:opacity-40"
           title={isUnsorted ? 'File selected into a collection' : 'Move selected to another collection'}
         >
           <FolderInput className="w-3 h-3" /> {isUnsorted ? 'File…' : 'Move…'}
@@ -81,7 +81,7 @@ export default function CollectionSelectToolbar({
               type="button"
               onClick={() => togglePicker('copy')}
               disabled={bulkBusy || selected.size === 0}
-              className="px-2 py-1 text-[11px] pointer-coarse:min-h-11 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded flex items-center gap-1 disabled:opacity-40"
+              className="port-studio-btn port-btn-tint px-2 py-1 text-[11px] pointer-coarse:min-h-11 rounded flex items-center gap-1 disabled:opacity-40"
               title="Copy selected to another collection"
             >
               <Copy className="w-3 h-3" /> Copy…
@@ -120,7 +120,7 @@ export default function CollectionSelectToolbar({
               bulkVerify();
             }}
             disabled={bulkBusy || selected.size === 0}
-            className="px-2 py-1 text-[11px] pointer-coarse:min-h-11 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded flex items-center gap-1 disabled:opacity-40"
+            className="port-studio-btn port-btn-tint px-2 py-1 text-[11px] pointer-coarse:min-h-11 rounded flex items-center gap-1 disabled:opacity-40"
             title="Verify anatomy and quality of selected images"
           >
             <ShieldCheck className="w-3 h-3" /> Verify

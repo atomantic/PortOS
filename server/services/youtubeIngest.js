@@ -28,6 +28,8 @@
  * federated. Files:
  *   data/brain/youtube/index.json          — machine-local ingest index (paths!)
  *   data/brain/youtube/<videoId>.md        — canonical transcript copy
+ *   data/brain/youtube/<videoId>.note.md   — only while the vault note lags
+ *                                            behind it: the text the note holds
  *   data/brain/youtube/<videoId>.mp3       — audio, when ingestAudio was on
  *   data/brain/youtube-ingest-settings.json — vault/folder + option defaults
  *
@@ -68,6 +70,7 @@ import { createSettingsStore } from '../lib/settingsStore.js';
 import { cleanupYtDlpTemp, downloadAudioToTempMp3 } from './ytdlpAudioImport.js';
 import { downloadVideoIntoLibrary } from './videoDownload.js';
 import { assertYoutubeVideoUrl } from '../lib/youtubeUrlAssert.js';
+import { defaultLinkTitle } from '../lib/repoLinkFields.js';
 // The pure half of the ingest — yt-dlp metadata normalization, the Obsidian
 // note body, the CoS agent prompt, and the index's Obsidian-pointer rule — lives
 // in lib/ so it is unit-testable without this module's spawn/store graph (#6015).
@@ -77,10 +80,13 @@ import {
   compareIngestsDesc,
   decodeIngestCursor,
   formatSecondsClock,
+  noteHasPart,
   paginateIngests,
   parseVideoMetadata,
+  removeIngestNote,
   resolveObsidianPointer,
   sanitizeObsidianFilename,
+  writeIngestNote,
 } from '../lib/youtubeIngestFormat.js';
 import * as obsidian from './obsidian.js';
 import * as brainStorage from './brain/brainStorage.js';
@@ -94,6 +100,7 @@ import { trackedRenderMap } from './renderActivity.js';
 // cos.js listens on to spawn, so queueing behaves identically either way.
 import { addTask } from './cos/cosTaskStore.js';
 import { resolveTrackerFilingBlock } from '../lib/workTracker.js';
+import { requireFfmpeg } from '../lib/ffmpeg/missing.js';
 
 // The accept rule and its validator are canonical in `lib/youtubeUrl.js` (#6014);
 // these aliases keep the ingest's established names for existing importers.
@@ -157,6 +164,43 @@ async function resolveVaultId(settings) {
 // and a slow video job legitimately overlap).
 const indexMutex = createMutex();
 
+// Covers the stored note copies and the vault notes compared against them
+// (`editNote` leaves serializing edits of one path to its caller).
+const noteMutex = createMutex();
+
+const transcriptCopyPath = (videoId) => join(INGEST_DIR, `${videoId}.md`);
+// The stored transcript is replaced even when the note is not written (auto-sync
+// off, note offloaded or edited), so this keeps what the note still holds.
+const laggingNoteCopyPath = (videoId) => join(INGEST_DIR, `${videoId}.note.md`);
+
+const readIfPresent = (path) => readFile(path, 'utf-8').catch((err) => {
+  if (err.code === 'ENOENT') return null;
+  throw err;
+});
+
+/** What PortOS last wrote into this video's vault note, or null if nothing is stored. */
+const readNoteCopy = async (videoId) => await readIfPresent(laggingNoteCopyPath(videoId))
+  ?? readIfPresent(transcriptCopyPath(videoId));
+
+/** Replace the stored transcript and, when `target` is given, carry it into that vault note. */
+async function storeTranscript(videoId, markdown, target) {
+  const previous = await readNoteCopy(videoId);
+  if (previous !== null && previous !== markdown) await atomicWrite(laggingNoteCopyPath(videoId), previous);
+  await atomicWrite(transcriptCopyPath(videoId), markdown);
+  if (!target) return { written: null, kept: false };
+
+  let holdsNew = false;
+  // Best-effort: the transcript is already stored locally, so a vault on an
+  // unplugged drive must not fail the ingest.
+  const edited = await obsidian.editNote(target.vaultId, target.notePath, (note) => {
+    const next = writeIngestNote(note, previous, markdown);
+    holdsNew = noteHasPart(next, markdown);
+    return next;
+  }).catch((err) => { console.error(`📓 Obsidian sync failed for ${videoId}: ${err.message}`); return false; });
+  if (edited && holdsNew) await rm(laggingNoteCopyPath(videoId), { force: true });
+  return { written: edited ? target.notePath : null, kept: edited && !holdsNew };
+}
+
 async function loadIndex() {
   await ensureDir(INGEST_DIR);
   const loaded = await readJSONFile(INDEX_FILE, {}, { strict: true });
@@ -215,11 +259,16 @@ export async function getIngest(videoId) {
  * entry from a "remove this transcript" action would be a nasty surprise.
  */
 export async function deleteIngest(videoId) {
+  return noteMutex(() => forgetIngest(videoId));
+}
+
+async function forgetIngest(videoId) {
   // Read the record and drop it inside ONE lock, then clean up its files:
   // reading outside the lock would unlink paths from a record a concurrent
   // re-ingest had already replaced, and would parse the whole index twice.
   // The index is a data file a cut copies apart from the transcript and audio,
   // so the record drop and the unlinks hold one lease (#9982).
+  let noteCopy = null;
   const record = await withBackupAssetPublication(async () => {
     const dropped = await indexMutex(async () => {
       const index = await loadIndex();
@@ -230,6 +279,12 @@ export async function deleteIngest(videoId) {
       return found;
     });
     if (!dropped) return null;
+    // An unreadable copy leaves the note alone: nothing says which text is ours.
+    noteCopy = await readNoteCopy(videoId).catch((err) => {
+      console.error(`📓 Could not read the stored note of ${videoId}: ${err.message}`);
+      return null;
+    });
+    await rm(laggingNoteCopyPath(videoId), { force: true });
     if (dropped.transcript?.path) await unlink(dropped.transcript.path).catch(() => {});
     if (dropped.audio?.path) await unlink(dropped.audio.path).catch(() => {});
     return dropped;
@@ -237,7 +292,8 @@ export async function deleteIngest(videoId) {
   if (!record) return false;
 
   if (record.obsidian?.path && record.obsidian?.vaultId) {
-    await obsidian.deleteNote(record.obsidian.vaultId, record.obsidian.path).catch(() => {});
+    await obsidian.editNote(record.obsidian.vaultId, record.obsidian.path, (note) => removeIngestNote(note, noteCopy))
+      .catch((err) => console.error(`📓 Obsidian cleanup failed for ${videoId}: ${err.message}`));
   }
   console.log(`🧹 Removed YouTube ingest ${videoId}`);
   return true;
@@ -364,6 +420,13 @@ const buildNotePath = (settings, meta, capturedAt) => {
   return folder ? `${folder}/${filename}` : filename;
 };
 
+// ─── Saved link ────────────────────────────────────────────────────────────
+
+const describeVideo = ({ channel, durationSec }) => [channel, formatSecondsClock(durationSec)].filter(Boolean).join(' · ');
+
+// The text on a saved link belongs to the user unless PortOS put it there.
+const refreshText = (current, next, writtenByPortOS) => (!current || writtenByPortOS.includes(current) ? next : current);
+
 // ─── Job orchestration ─────────────────────────────────────────────────────
 
 // jobId -> { id, clients, lastPayload, process, canceled }
@@ -450,10 +513,7 @@ export async function startYoutubeIngest({
   if (!ytDlp) throw new ServerError('yt-dlp not found on PATH', { status: 500, code: 'YTDLP_MISSING' });
   // ffmpeg is only needed to merge video / transcode audio — a transcript-only
   // ingest must not fail on a machine that has yt-dlp but no ffmpeg.
-  const ffmpeg = (downloadVideo || ingestAudio) ? await findFfmpeg() : null;
-  if ((downloadVideo || ingestAudio) && !ffmpeg) {
-    throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
-  }
+  const ffmpeg = (downloadVideo || ingestAudio) ? requireFfmpeg(await findFfmpeg()) : null;
 
   const jobId = randomUUID();
   const job = { id: jobId, videoId, status: 'running', clients: [], process: null, canceled: false };
@@ -534,8 +594,20 @@ export async function startYoutubeIngest({
         const transcript = await readTranscriptFrom(subsDir, { hasManualCaptions: meta.hasManualCaptions });
         if (transcript) {
           const markdown = buildIngestNote({ meta, url, transcript, tags: cleanTags, agentPrompt: prompt, capturedAt });
-          transcriptPath = join(INGEST_DIR, `${meta.videoId}.md`);
-          await atomicWrite(transcriptPath, markdown);
+          transcriptPath = transcriptCopyPath(meta.videoId);
+          const vaultId = settings.autoSync ? await resolveVaultId(settings) : null;
+          // Re-ingesting on a later day must UPDATE the note this video
+          // already has, not mint a second one at today's date — the index
+          // tracks a single location, so a fresh path would orphan the old
+          // note where deleteIngest can never reach it.
+          const notePath = vaultId
+            ? (prior?.obsidian?.vaultId === vaultId && prior.obsidian.path
+              ? prior.obsidian.path
+              : buildNotePath(settings, meta, capturedAt))
+            : null;
+          const { written, kept } = await noteMutex(() => storeTranscript(
+            meta.videoId, markdown, notePath ? { vaultId, notePath } : null,
+          ));
           landed.transcript = {
             path: transcriptPath,
             language: transcript.language,
@@ -544,24 +616,9 @@ export async function startYoutubeIngest({
           };
 
           if (settings.autoSync) {
-            const vaultId = await resolveVaultId(settings);
-            // Re-ingesting on a later day must UPDATE the note this video
-            // already has, not mint a second one at today's date — the index
-            // tracks a single location, so a fresh path would orphan the old
-            // note where deleteIngest can never reach it.
-            const notePath = vaultId
-              ? (prior?.obsidian?.vaultId === vaultId && prior.obsidian.path
-                ? prior.obsidian.path
-                : buildNotePath(settings, meta, capturedAt))
-              : null;
-            // Best-effort: the transcript is already stored locally, so a vault
-            // on an unplugged drive must not fail the ingest.
-            const written = notePath
-              ? await obsidian.upsertNote(vaultId, notePath, markdown)
-                .catch((err) => { console.error(`📓 Obsidian sync failed for ${meta.videoId}: ${err.message}`); return null; })
-              : null;
             if (notePath && !written) warn('The transcript was saved in PortOS, but its Obsidian note could not be written');
-            landed.obsidian = resolveObsidianPointer({ written, vaultId, notePath, prior });
+            if (kept) warn('The Obsidian note was kept as it is: its transcript no longer matches what PortOS wrote, so the new one is only in PortOS');
+            landed.obsidian = resolveObsidianPointer({ written, vaultId, prior });
           }
         } else {
           // Not fatal — the user still gets the link record, the activity event,
@@ -644,19 +701,23 @@ export async function startYoutubeIngest({
       const existingLink = priorLink || await brainStorage.getLinkByUrl(url).catch(() => null);
       const linkFields = {
         title: meta.title,
-        description: [meta.channel, formatSecondsClock(meta.durationSec)].filter(Boolean).join(' · '),
+        description: describeVideo(meta),
         linkType: 'reference',
         tags: ['youtube', ...cleanTags],
       };
       if (linkNote) linkFields.note = linkNote;
-      // A reused link still has to pick up THIS ingest's tags and the resolved
-      // title/channel — otherwise tags typed on a re-ingest are silently dropped
-      // and a link first saved as a bare URL keeps its hostname title forever.
+      // A reused link still has to pick up THIS ingest's tags, and the video's
+      // title and channel when it was saved as a bare URL or described by the
+      // previous ingest. Decided on the fresh record, so an edit the user makes
+      // while the ingest runs is kept too.
       const link = existingLink
-        ? (await brainStorage.updateLink(existingLink.id, {
+        ? (await brainStorage.updateLinkWith(existingLink.id, (fresh) => ({
           ...linkFields,
-          tags: [...new Set([...(existingLink.tags || []), ...linkFields.tags])],
-        }).catch(() => existingLink)) || existingLink
+          title: refreshText(fresh.title, linkFields.title, [defaultLinkTitle(fresh.url), prior?.title]),
+          description: refreshText(fresh.description, linkFields.description, [describeVideo(prior ?? {})]),
+          linkType: refreshText(fresh.linkType, linkFields.linkType, ['other']),
+          tags: [...new Set([...(fresh.tags || []), ...linkFields.tags])],
+        })).catch(() => existingLink)) || existingLink
         : await createLinkFromUrl(url, { ...linkFields, autoClone: false });
 
       // Machine-local consumption log, so the video shows on the Timeline next
@@ -710,12 +771,11 @@ export async function startYoutubeIngest({
         taskId = task?.id || null;
       }
 
-      // Artifact keys are written only for the switches this run actually ran.
-      // putIngest merges over any prior record, so re-ingesting a video for its
-      // audio alone must not null out the transcript entry whose file is still
-      // sitting on disk — absent means "this run didn't touch it", not "gone".
-      // Within a switch that DID run, an explicit null is meaningful (transcript
-      // requested but the video had no captions), so it is written.
+      // An artifact key is written only when this run wrote that file. putIngest
+      // merges over any prior record, so re-ingesting a video for its audio
+      // alone, or when it has no captions any more, must not null out the entry
+      // of a transcript or note that still exists — absent means "this run didn't
+      // touch it", not "gone".
       const record = await putIngest(meta.videoId, {
         url,
         title: meta.title,
@@ -723,7 +783,8 @@ export async function startYoutubeIngest({
         channelUrl: meta.channelUrl,
         durationSec: meta.durationSec,
         publishedAt: meta.publishedAt,
-        ...(captureTranscript ? { transcript: landed.transcript, obsidian: landed.obsidian } : {}),
+        ...(landed.transcript ? { transcript: landed.transcript } : {}),
+        ...(landed.obsidian ? { obsidian: landed.obsidian } : {}),
         ...(downloadVideo ? { video: landed.video } : {}),
         ...(ingestAudio ? { audio: landed.audio } : {}),
         ...(prompt ? { taskId, agentPrompt: prompt } : {}),
@@ -747,7 +808,8 @@ export async function startYoutubeIngest({
       if (landed.transcript || landed.obsidian || landed.video || landed.audio) {
         await putIngest(resolvedVideoId, {
           url,
-          ...(landed.transcript ? { transcript: landed.transcript, obsidian: landed.obsidian } : {}),
+          ...(landed.transcript ? { transcript: landed.transcript } : {}),
+          ...(landed.obsidian ? { obsidian: landed.obsidian } : {}),
           ...(landed.video ? { video: landed.video } : {}),
           ...(landed.audio ? { audio: landed.audio } : {}),
           tags: cleanTags,

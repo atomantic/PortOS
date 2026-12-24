@@ -9,7 +9,7 @@ import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { buildPageNavGroups } from '../lib/pageNavTabs.js';
 import { useAvatarCapabilities } from '../hooks/useAvatarCapabilities';
 import { Crown, PanelLeftOpen } from '../components/icons';
-import { TABS as GLOSSARY_TABS, WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
+import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import SectionErrorBoundary from '../components/SectionErrorBoundary';
@@ -36,7 +36,6 @@ const TAB_LOADERS = {
   schedule: () => import('../components/cos/tabs/ScheduleTab'),
   workflow: () => import('../components/cos/tabs/WorkflowTab'),
   digest: () => import('../components/cos/tabs/DigestTab'),
-  gsd: () => import('../components/cos/tabs/GsdTab'),
   learning: () => import('../components/cos/tabs/LearningTab'),
   memory: () => import('../components/cos/tabs/MemoryTab'),
   config: () => import('../components/cos/tabs/ConfigTab'),
@@ -69,7 +68,6 @@ const JobsTab = lazyWithReload(TAB_LOADERS.jobs);
 const ScheduleTab = lazyWithReload(TAB_LOADERS.schedule);
 const WorkflowTab = lazyWithReload(TAB_LOADERS.workflow);
 const DigestTab = lazyWithReload(TAB_LOADERS.digest);
-const GsdTab = lazyWithReload(TAB_LOADERS.gsd);
 const LearningTab = lazyWithReload(TAB_LOADERS.learning);
 const MemoryTab = lazyWithReload(TAB_LOADERS.memory);
 const ConfigTab = lazyWithReload(TAB_LOADERS.config);
@@ -148,6 +146,7 @@ export default function ChiefOfStaff() {
       <PageLayout className="@container/cos" bodyClassName="overflow-hidden"
         header={<PageHeader icon={Crown} title={WORKSPACES.chiefOfStaff.label} />}
         navigation={navigation}
+        isolateBody={false}
       >
         <PageSkeleton
           layout="split"
@@ -180,6 +179,7 @@ export default function ChiefOfStaff() {
     <PageLayout className="@container/cos" bodyClassName="overflow-hidden"
       header={<PageHeader icon={Crown} title={WORKSPACES.chiefOfStaff.label} />}
       navigation={navigation}
+      isolateBody={false}
     >
     <div className={`relative flex flex-col cos-wide:grid ${railCols} h-full overflow-hidden transition-[grid-template-columns] duration-200`}>
       {dashboard ? (
@@ -284,11 +284,6 @@ export default function ChiefOfStaff() {
           {activeTab === 'digest' && (
             <Suspense fallback={<TabLoadFallback label="digest" />}>
               <DigestTab />
-            </Suspense>
-          )}
-          {activeTab === 'gsd' && (
-            <Suspense fallback={<TabLoadFallback label={GLOSSARY_TABS.cosGsd.toLowerCase()} />}>
-              <GsdTab />
             </Suspense>
           )}
           {activeTab === 'learning' && (

@@ -281,7 +281,7 @@ export default function QuickBrainCapture() {
           type="submit"
           disabled={!input.trim() || isSubmitting || linkNoteOverLimit || studyOverLimit || (isYoutube && (ingest.active || !settingsReady))}
           aria-label="Capture"
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-3 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50 min-h-[40px]"
+          className="port-btn port-btn-tint pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-3 py-2 rounded-lg text-sm disabled:opacity-50 min-h-[40px]"
         >
           <Send size={14} />
         </button>
@@ -330,7 +330,7 @@ export default function QuickBrainCapture() {
             {...analysis}
             targetAppLabel="Analyze for app"
             contextLabel="What should an agent do with this?"
-            contextPlaceholder="Describe what to learn or improve. A non-empty request queues a CoS agent."
+            contextPlaceholder="Describe what to learn or improve. A non-empty request queues an agent."
           />
           <ToggleChip
             id="quick-brain-youtube-implement"

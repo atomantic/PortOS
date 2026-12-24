@@ -34,6 +34,12 @@ const STATUS_COLORS = {
   unavailable: { dot: 'bg-gray-500', text: 'text-gray-500' }
 };
 
+// Section status from getTasteProfile; any other status has not been started.
+const TASTE_STATUS_DOTS = {
+  completed: 'bg-port-success',
+  in_progress: 'bg-port-warning'
+};
+
 const GOAL_CATEGORY_ICONS = {
   creative: Lightbulb,
   family: Users,
@@ -219,18 +225,9 @@ export default function IdentityTab({ onRefresh }) {
           </div>
 
           {sections.genome?.status === 'active' ? (
-            <div className="space-y-2">
-              {sections.genome.markerCount != null && (
-                <p className="text-sm text-gray-400">
-                  {sections.genome.markerCount} genetic markers loaded
-                </p>
-              )}
-              {sections.genome.variantCount != null && (
-                <p className="text-xs text-gray-500">
-                  {sections.genome.variantCount} variants analyzed
-                </p>
-              )}
-            </div>
+            <p className="text-sm text-gray-400">
+              {sections.genome.markerCount} genetic markers loaded
+            </p>
           ) : readFailed('identity status') ? (
             <ReadFailedNote what="genome status" />
           ) : (
@@ -327,7 +324,7 @@ export default function IdentityTab({ onRefresh }) {
               <button
                 onClick={handleDeriveChronotype}
                 disabled={derivingChronotype || sections.genome?.status !== 'active'}
-                className="text-xs px-3 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
+                className="port-btn port-btn-tint text-xs px-3 py-1.5 rounded disabled:opacity-50"
               >
                 {derivingChronotype ? 'Deriving...' : 'Derive Chronotype'}
               </button>
@@ -405,7 +402,7 @@ export default function IdentityTab({ onRefresh }) {
               <button
                 onClick={handleDeriveLongevity}
                 disabled={derivingLongevity || sections.genome?.status !== 'active'}
-                className="text-xs px-3 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
+                className="port-btn port-btn-tint text-xs px-3 py-1.5 rounded disabled:opacity-50"
               >
                 {derivingLongevity ? 'Deriving...' : 'Derive Longevity'}
               </button>
@@ -450,18 +447,12 @@ export default function IdentityTab({ onRefresh }) {
                 <div className="flex flex-wrap gap-1.5">
                   {taste.sections.map(section => (
                     <div
-                      key={section.id || section.name}
+                      key={section.id}
                       className="flex items-center gap-1 text-xs"
-                      title={`${section.name || section.id}: ${section.completedQuestions ?? 0}/${section.totalQuestions ?? 0}`}
+                      title={`${section.label}: ${section.progress.coreAnswered}/${section.progress.coreTotal}`}
                     >
-                      <div className={`w-2 h-2 rounded-full ${
-                        (section.completedQuestions ?? 0) >= (section.totalQuestions ?? 1)
-                          ? 'bg-port-success'
-                          : (section.completedQuestions ?? 0) > 0
-                            ? 'bg-port-warning'
-                            : 'bg-gray-600'
-                      }`} />
-                      <span className="text-gray-400">{section.name || section.id}</span>
+                      <div className={`w-2 h-2 rounded-full ${TASTE_STATUS_DOTS[section.status] ?? 'bg-port-text-muted'}`} />
+                      <span className="text-gray-400">{section.label}</span>
                     </div>
                   ))}
                 </div>

@@ -6,12 +6,14 @@
  *
  * `main` is tested on every push and twice a day. Each finished run lands here
  * (from `.github/workflows/main-health.yml`, a `workflow_run` consumer, because
- * a workflow called by release.yml cannot hold `issues: write`): a red run writes
- * the failing jobs and the merges since the last GREEN run to the step summary and
- * retries failed jobs before opening a "main is red" issue. A conclusive
- * green run closes the open issue. A cancelled run changes nothing. A run that is green
- * only on a re-run files its first-attempt test failures as `Flaky on main: <file>`
- * issues (scripts/lib/flakyTestRecorder.js).
+ * a workflow called by release.yml cannot hold `issues: write`). A red run writes
+ * the failing jobs and tests and the merges since the last GREEN run to the step
+ * summary, and opens or updates the "main is red" issue at once: each test job has
+ * already run its failed tests a second time. Only a run that is red for another
+ * reason, right after a green one, gets a rerun of its failed jobs first. A conclusive
+ * green run closes the open issue. A cancelled run changes nothing. A test that failed
+ * and then passed in the same job is filed as `Flaky on main: <file>`
+ * (scripts/lib/flakyTestRecorder.js).
  *
  * CI run and job state must be readable before changing the alert. Compare
  * lookups are diagnostic and best-effort. An unreadable base
@@ -28,12 +30,13 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 import {
   currentRunTargetFromEnv, fetchRunJobOutcomes, formatFailedJob, githubJson, githubRequest, isCapacityOnly, isSuccess,
 } from './lib/githubActionsApi.js';
-import { recordFlakyTests } from './lib/flakyTestRecorder.js';
+import { readRedTests, recordFlakyTests, renderTests } from './lib/flakyTestRecorder.js';
 import { safeWorkflowText, writeStepSummary } from './lib/githubOutput.js';
 
 /** The compare API pages at 100 commits; a day's merges plus their parents fit. */
 const COMPARE_PER_PAGE = 100;
 const MAX_LISTED_MERGES = 60;
+const MAX_LISTED_TEST_FILES = 15;
 const API_TIMEOUT_MS = 10_000;
 const ISSUES_PER_PAGE = 100;
 const MAX_ISSUE_PAGES = 5;
@@ -46,6 +49,7 @@ const isMainRun = (run) => run?.head_branch === 'main' && MAIN_EVENTS.has(run.ev
 const positiveInteger = (value) => Number.isSafeInteger(value) && value > 0;
 const HEX_SHA = /^[0-9a-f]{7,40}$/i;
 const CAPACITY_ATTEMPT_LIMIT = 3;
+const RECOVERY_LINE_START = 'Green again at ';
 // The primary server suite runs on every complete main plan and is skipped by the generated-snapshot plan (#18457).
 const FULL_PLAN_EVIDENCE_JOB = /^Server tests \(/;
 
@@ -76,25 +80,35 @@ export function mergedPullRequests(commits) {
   });
 }
 
+/** The failed tests per file, or nothing when the run is red for another reason. */
+function failedTestLines(failedTests) {
+  if (!failedTests?.size) return [];
+  const files = [...failedTests];
+  const listed = files.slice(0, MAX_LISTED_TEST_FILES).flatMap(([file, tests]) => [`\`${file}\``, renderTests(tests), '']);
+  if (files.length > MAX_LISTED_TEST_FILES) listed.push(`And ${files.length - MAX_LISTED_TEST_FILES} more test files.`, '');
+  return ['Failed tests:', '', ...listed];
+}
+
 /**
  * The summary body.
  *
  * @param {object} input
  * @param {Array<{name: string, steps: string[]}>|null} input.failedJobs - null: unreadable
+ * @param {Map<string, Array<{name: string, message: string}>>|null} [input.failedTests] - per file
  * @param {{sha: string, runId: number|string}|null} input.base - last green push or scheduled run, null: none found
  * @param {string} input.head
  * @param {Array<{number: number, title: string, sha: string}>|null} input.pulls - null: range unreadable
  * @param {boolean} [input.truncated] - the compare listing was cut short
  * @returns {string}
  */
-export function buildNightlyReport({ failedJobs, base, head, pulls, truncated = false }) {
+export function buildNightlyReport({ failedJobs, failedTests = null, base, head, pulls, truncated = false }) {
   const short = (sha) => String(sha || '').slice(0, 9);
   const lines = ['## CI on main failed — suspect merges', ''];
 
   if (failedJobs === null) lines.push("Failing jobs: **could not be read** — open the run's job logs.");
   else if (!failedJobs.length) lines.push('Failing jobs: none could be identified — open the run.');
   else lines.push('Failing jobs:', ...failedJobs.map((job) => `- ${formatFailedJob(job)}`));
-  lines.push('');
+  lines.push('', ...failedTestLines(failedTests));
 
   if (!base) {
     lines.push(`No earlier green run was found, so the suspect range is unknown (tested \`${short(head)}\`).`);
@@ -186,27 +200,33 @@ async function ranFullPlan(run, target, fetchImpl) {
 }
 
 /**
- * The issue body: job names, the commit range and the run URL only. The suspect
+ * The issue body: job and test names, the commit range, the run URL and what to do. The suspect
  * pull-request list lives in the run summary, not in a tracker issue.
  *
  * @param {object} input
  * @param {Array<{name: string, steps: string[]}>|null} input.failedJobs
+ * @param {Map<string, Array<{name: string, message: string}>>|null} [input.failedTests] - per file
  * @param {{sha: string, runId: number|string}|null} input.base
  * @param {string} input.head
  * @param {string} input.runUrl
  * @param {string} input.compareBase - `https://<host>/<owner>/<repo>/compare`
  * @returns {string}
  */
-export function buildMainRedIssueBody({ failedJobs, base, head, runUrl, compareBase }) {
+export function buildMainRedIssueBody({ failedJobs, failedTests = null, base, head, runUrl, compareBase }) {
   const short = (sha) => String(sha || '').slice(0, 9);
-  const lines = ['The latest full CI run on `main` failed.', '', `Run: ${runUrl}`, `Tested commit: \`${short(head)}\``, ''];
+  const lines = ['The latest full CI run on `main` failed. Every pull request lands on top of it, so fix this before other work.', '', `Run: ${runUrl}`, `Tested commit: \`${short(head)}\``, ''];
   if (failedJobs === null) lines.push('Failed jobs: could not be read; open the run.');
   else if (!failedJobs.length) lines.push('Failed jobs: none could be identified; open the run.');
   else lines.push('Failed jobs:', ...failedJobs.map((job) => `- ${formatFailedJob(job)}`));
-  lines.push('');
+  lines.push('', ...failedTestLines(failedTests));
   if (!base) lines.push('Commit range: unknown, no earlier green run on `main` was found.');
   else lines.push(`Commit range since the last green run: ${compareBase}/${base.sha}...${head} (\`${short(base.sha)}...${short(head)}\`)`);
-  lines.push('', 'This issue is updated by each further red run and closed by the next green one. The run summary lists the merged pull requests in the range.');
+  lines.push(
+    '',
+    'Find the merge in that range that broke `main`, and correct its code, or the test if the change is intended. If the cause is not clear after a few minutes, revert that merge and reopen its issue.',
+    '',
+    'This issue is updated by each further red run and closed by the next green one. The run summary lists the merged pull requests in the range.',
+  );
   return lines.join('\n');
 }
 
@@ -216,7 +236,7 @@ export function buildMainRedIssueBody({ failedJobs, base, head, runUrl, compareB
  * run, then proves that run and this job's closure through the Actions API, so
  * keep it the body's last line and keep both sides in step.
  */
-export const mainHealthRecoveryLine = (head, runUrl) => `Green again at \`${head.slice(0, 9)}\`: ${runUrl}`;
+export const mainHealthRecoveryLine = (head, runUrl) => `${RECOVERY_LINE_START}\`${head.slice(0, 9)}\`: ${runUrl}`;
 
 /** The open "main is red" issue record, `null` when none, `undefined` when the listing failed. */
 export async function findOpenMainRedIssue(target, fetchImpl, logger) {
@@ -234,6 +254,21 @@ export async function findOpenMainRedIssue(target, fetchImpl, logger) {
     if (issues.length < ISSUES_PER_PAGE) return null;
   }
   return null;
+}
+
+/** Whether someone fixed the last alert after `run` was queued. A green run closes the alert with the recovery line instead. */
+async function wasFixedSince(run, target, fetchImpl, logger) {
+  const url = `${target.repoPath}/issues?state=closed&labels=${encodeURIComponent('area:ci')}&since=${run.created_at}&per_page=${ISSUES_PER_PAGE}`;
+  const issues = await githubJson(fetchImpl, url, target.token, { timeoutMs: API_TIMEOUT_MS, logger });
+  return Array.isArray(issues) && issues.some((issue) => issue?.title === MAIN_RED_TITLE
+    && Date.parse(issue.closed_at) > Date.parse(run.created_at) && !String(issue.body).includes(RECOVERY_LINE_START));
+}
+
+/** Whether the last verdict before `current` was red. A newer push often cancels the rerun of a red run. */
+function followsRedRun(runs, current) {
+  const previous = runs.find((run) => run.run_number < current.run_number
+    && (run.run_attempt > 1 || run.conclusion === 'success' || RED_CONCLUSIONS.has(run.conclusion)));
+  return previous !== undefined && previous.conclusion !== 'success';
 }
 
 async function writeGithub(fetchImpl, target, logger, method, path, payload) {
@@ -312,6 +347,14 @@ export async function reportMainHealth({
   const repoUrl = `${serverUrl}/${env.GITHUB_REPOSITORY}`;
   const runUrl = `${repoUrl}/actions/runs/${runId}`;
 
+  const flaky = await recordFlakyTests({ fetchImpl, target, runId, runAttempt, runUrl, logger });
+  if (flaky.summary) writeSummary(flaky.summary);
+  const alert = await updateAlert({ env, logger, writeSummary, fetchImpl, target, red, conclusion, head, runId, runAttempt, repoUrl, runUrl });
+  return flaky.ok ? alert : { ...alert, syncFailed: true };
+}
+
+/** Open, update or close the alert for one verified run environment. */
+async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, conclusion, head, runId, runAttempt, repoUrl, runUrl }) {
   let report;
   const noChange = { ran: true, action: 'none', syncFailed: false };
   const syncFailure = (message) => {
@@ -347,14 +390,12 @@ export async function reportMainHealth({
     report = `Green on attempt ${runAttempt}. ${detail}`;
     logger.log(report);
     writeSummary(report);
-    // A green re-run hides the flake; leave one tracking issue per failing test file (#23029).
-    const flaky = await recordFlakyTests({ fetchImpl, target, runId, runAttempt, runUrl, logger });
-    if (flaky.summary) writeSummary(flaky.summary);
-    return { ...noChange, report, syncFailed: !flaky.ok };
+    return { ...noChange, report };
   }
 
   let issueBody = '';
   let outcomes;
+  let failedTests = null;
   let capacityOnly = false;
   if (red && listedRun) {
     outcomes = await readRedJobs(current, target, fetchImpl);
@@ -379,8 +420,9 @@ export async function reportMainHealth({
         truncated = Number(compare.total_commits) > compare.commits.length;
       }
     }
-    report = buildNightlyReport({ failedJobs, base: lastGreen, head, pulls, truncated });
-    issueBody = buildMainRedIssueBody({ failedJobs, base: lastGreen, head, runUrl, compareBase: `${repoUrl}/compare` });
+    failedTests = (await readRedTests({ fetchImpl, target, runId, runAttempt, logger }))?.files ?? null;
+    report = buildNightlyReport({ failedJobs, failedTests, base: lastGreen, head, pulls, truncated });
+    issueBody = buildMainRedIssueBody({ failedJobs, failedTests, base: lastGreen, head, runUrl, compareBase: `${repoUrl}/compare` });
     logger.log(report);
     writeSummary(report);
   }
@@ -409,9 +451,17 @@ export async function reportMainHealth({
     }
     existing = await findOpenMainRedIssue(target, fetchImpl, logger);
     if (existing === undefined) return syncFailure('the open issue list could not be read.');
-    if (!capacityOnly && runAttempt === 1 && await writeGithub(fetchImpl, target, logger, 'POST', `/actions/runs/${runId}/rerun-failed-jobs`)) {
-      logger.log(`🔁 Requested a failed-job rerun for CI run #${runId}.`);
-      if (existing === null) return { ...noChange, report };
+    if (existing === null && !capacityOnly) {
+      if (runs[0].run_number > current.run_number && await wasFixedSince(current, target, fetchImpl, logger)) {
+        logger.log(`⏭️ Main health skipped: a fix merged after run #${runId} was queued, and a newer run has it.`);
+        return { ...noChange, report };
+      }
+      // A job has already run its failed tests twice. What fails outside the tests, like an install, gets its second run here.
+      if (runAttempt === 1 && !failedTests?.size && !followsRedRun(runs, current)
+        && await writeGithub(fetchImpl, target, logger, 'POST', `/actions/runs/${runId}/rerun-failed-jobs`)) {
+        logger.log(`🔁 Requested a failed-job rerun for CI run #${runId}.`);
+        return { ...noChange, report };
+      }
     }
   }
 

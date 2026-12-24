@@ -6,6 +6,8 @@ Open **Brain → Inbox** or use the dashboard's **Quick Capture** widget. Captur
 
 Choose an enabled provider and model under **Brain → Config**. A recognized destination at or above the confidence threshold (initially 0.6) can be filed automatically. **Needs Review** holds uncertain or unclassified captures. The local [decision classifier](../JEV_SETUP.md#integration-policy) gives a second opinion on the destination. By default it is only compared with the chat classifier and changes nothing. Set its mode to **Hold disputed captures for review** to also hold a capture when the two differ and the chat classifier's confidence is under 0.8. Use **Trust** to inspect classification results. The Brain autonomy setting can turn automatic classification off, or use dry run to suggest a destination without filing. The daily budget limits automatic actions. Manual retry stays available.
 
+You can move a filed capture to another destination from the Inbox. Changes you made to the filed record go with it: a value the new destination has no field for is added as a line to its text, and the status starts over. The old record is archived. A bookmark the capture created is deleted after its title, description, note and tags are passed on.
+
 ## One question a day
 
 The Brain asks at most one question a day, in the notification bell, on the dashboard and under **Brain → Question**. No model picks it: these kinds take turns, and in each the one that has waited longest comes first:
@@ -21,6 +23,8 @@ The Brain asks at most one question a day, in the notification bell, on the dash
 ## Capture a YouTube video
 
 Paste a single video URL into **Quick Capture**. Open the advanced controls to choose artifacts, tags and a prompt for follow-up. Review captures in **Brain → YouTube**. Downloads and provider calls happen through user actions or configured jobs.
+
+If the video is already in your links, that link keeps the title, description and type you gave it, and gets the new tags.
 
 ## Search an imported ChatGPT conversation
 
@@ -42,9 +46,9 @@ When you delete an imported conversation on any of your machines, the machine th
 
 ## Exchange IdeaLoom lists with Obsidian
 
-Open **Brain → Ideas**. IdeaLoom lists are separate from Brain ideas. Enable the integration and select an existing Obsidian vault to use **Import** and **Export**. Import scans only the vault's `Idea Loom/` folder. Review the per-note result for skipped, conflicted, missing, malformed and unavailable notes.
+Open **Brain → Ideas**. IdeaLoom lists are separate from Brain ideas. Enable the integration and select an existing Obsidian vault to use **Import** and **Export**. Import scans only the vault's `Idea Loom/` folder. Review the per-note result for skipped, conflicted, missing, malformed and unavailable notes. An export keeps the properties, tags and text above the prompt that you added to a note.
 
-If a vault note and local list both changed since their last exchange, neither is overwritten. Merge the changes by hand and rerun the exchange. An externally deleted note is reported as missing and its local list stays available. To restore it, use the button that reads, for example, **Recreate 2 deleted notes**. It appears only after an import or export reports missing notes. Deleting a local list leaves its vault note alone. An undownloaded iCloud file is unavailable and must be downloaded before exchange.
+If a vault note and local list both changed since their last exchange, neither is overwritten. Merge the changes by hand and rerun the exchange. If you only rename or move a note inside `Idea Loom/`, import records its new path, counts it as skipped and keeps your local edits for the next export. An externally deleted note is reported as missing and its local list stays available. To restore it, use the button that reads, for example, **Recreate 2 deleted notes**. It appears only after an import or export reports missing notes. Deleting a local list leaves its vault note alone. An undownloaded iCloud file is unavailable and must be downloaded before exchange.
 
 **Export automatically after an edit** is a separate opt-in. It updates only an existing note without a conflict. Turning off either sync setting cancels pending automatic writes. The lists and vault identifiers remain local.
 

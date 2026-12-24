@@ -218,7 +218,7 @@ export default function LocalPersistentMindSetupCard({
             type="button"
             disabled={Boolean(busy)}
             onClick={() => run('install', () => installLocalLlmBackend('ollama', { silent: true }), 'Ollama install started')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 text-xs font-medium disabled:opacity-50"
+            className="port-btn port-btn-tint gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium disabled:opacity-50"
           >
             {busy === 'install' ? <BrailleSpinner /> : <Download size={12} />}
             Install Ollama
@@ -229,7 +229,7 @@ export default function LocalPersistentMindSetupCard({
             type="button"
             disabled={Boolean(busy)}
             onClick={() => run('start', () => controlOllamaService('start', { silent: true }), 'Ollama start requested')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 text-xs font-medium disabled:opacity-50"
+            className="port-btn port-btn-tint gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium disabled:opacity-50"
           >
             {busy === 'start' ? <BrailleSpinner /> : <Play size={12} />}
             Start Ollama
@@ -244,7 +244,7 @@ export default function LocalPersistentMindSetupCard({
               () => installLocalLlmModel('ollama', modelStep.action.modelId, { silent: true }),
               `Pulling ${recommendation.modelLabel}`,
             )}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 text-xs font-medium disabled:opacity-50"
+            className="port-btn port-btn-tint gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium disabled:opacity-50"
           >
             {busy === 'pull' ? <BrailleSpinner /> : <Download size={12} />}
             Pull {recommendation.modelLabel}
@@ -258,7 +258,7 @@ export default function LocalPersistentMindSetupCard({
             () => applyLocalPersistentMindSetup({ setMindProfile: false }, { silent: true }),
             'Ollama provider enabled',
           )}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 text-xs font-medium disabled:opacity-50"
+          className="port-btn port-btn-tint gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium disabled:opacity-50"
         >
           {busy === 'enable' ? <BrailleSpinner /> : <Wand2 size={12} />}
           Enable Ollama provider

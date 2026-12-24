@@ -266,8 +266,8 @@ export async function inapplicableAuditReasons(app) {
 }
 
 /**
- * The same verdict keyed by app id, for the sequencing lanes (maintenance runs,
- * quota-burn steps) that hold an id rather than a record. Returns WHY the audit
+ * The same verdict keyed by app id, for a scheduled step (a maintenance run) that
+ * holds an id rather than a record. Returns WHY the audit
  * does not apply, or null when it does — or when that cannot be determined, so
  * an unreadable app or a failed detection never blocks work.
  *
@@ -302,9 +302,9 @@ export async function inapplicableAuditReason(appId, taskType) {
  * @param {{ ignoreTaskTypes?: string[] }} [options]
  * @returns {Promise<object[]>} One entry per occupying cron: `{ taskType, cron, origin, days, hours }`
  */
-// Continuous watchers and any cron firing at least this many hours a day
+// The continuous PR reviewer and any cron firing at least this many hours a day
 // would otherwise mark every cell busy and leave the planner with 0 slots.
-export const NON_EXCLUSIVE_SCHEDULE_TASK_TYPES = new Set(['pr-watcher', 'pr-reviewer', 'issue-watcher']);
+export const NON_EXCLUSIVE_SCHEDULE_TASK_TYPES = new Set(['pr-reviewer']);
 export const MAX_BLOCKING_HOURS_PER_DAY = 12;
 
 export async function collectBusyOccupancies(app, { ignoreTaskTypes = [] } = {}) {

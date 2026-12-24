@@ -5,6 +5,8 @@ They are private Git worktree evidence, never committed, synced or copied into
 PR bodies. The installation's `server/scripts/local-review-lifecycle.mjs` records
 branch, origin, base, aggregate status, completion head, actual historical inspection head (when available), and PR/MR URL. Version 2 receipts keep `completedHead` distinct from `reviewedHead`; `inspectionProvenance` is `recorded` or `unavailable`. Version 1 receipts remain unchanged and readable, but their `reviewedHead` is only a completion head: `check` reports `inspectionProvenance: legacy-unknown` in its `inspection` projection. Never infer inspection or approval from that old field.
 It never changes reviewer-model attribution or treats a later commit as reviewed.
+A claim under **Merge, then review** writes no receipt: its reviewers read the
+merged change and nothing waits for them.
 
 Before resetting review state or calling a reviewer, resolve the existing open
 PR/MR for the exact branch/base with the forge CLI. Lookup failure is not absence.

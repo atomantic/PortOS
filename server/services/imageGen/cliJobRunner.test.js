@@ -47,10 +47,61 @@ it('probes the Windows Grok shim using the prepared command with shell disabled'
   });
 });
 
-it('reports the spawn error message without the Error wrapper', async () => {
-  bufferedSpawn.mockResolvedValueOnce({ error: new Error('ENOENT') });
-  await expect(checkGrokConnection()).resolves.toEqual({
-    connected: false, mode: 'grok', reason: 'Grok CLI not found (ENOENT)',
+it('formats ENOENT spawn errors into plain language and moves raw output to technicalDetail', async () => {
+  const err = Object.assign(new Error('spawn grok ENOENT'), { code: 'ENOENT' });
+  bufferedSpawn.mockResolvedValueOnce({ error: err });
+  const res = await checkGrokConnection();
+  expect(res).toEqual({
+    connected: false,
+    mode: 'grok',
+    reason: 'Grok is not installed on this machine. Install it under Models → Harnesses, or choose another provider.',
+    technicalDetail: 'spawn grok ENOENT',
+  });
+  expect(res.reason).not.toMatch(/spawn|ENOENT/i);
+});
+
+it('formats EACCES spawn errors into plain language with technicalDetail', async () => {
+  const err = Object.assign(new Error('spawn grok EACCES'), { code: 'EACCES' });
+  bufferedSpawn.mockResolvedValueOnce({ error: err });
+  const res = await checkGrokConnection();
+  expect(res).toEqual({
+    connected: false,
+    mode: 'grok',
+    reason: 'Grok could not be run because permission was denied. Check its permissions or path in Media Gen Settings.',
+    technicalDetail: 'spawn grok EACCES',
+  });
+});
+
+it('formats generic spawn errors into plain language with technicalDetail', async () => {
+  bufferedSpawn.mockResolvedValueOnce({ error: new Error('unexpected failure') });
+  const res = await checkGrokConnection();
+  expect(res).toEqual({
+    connected: false,
+    mode: 'grok',
+    reason: 'Grok could not be started on this machine. Check its path in Media Gen Settings.',
+    technicalDetail: 'unexpected failure',
+  });
+});
+
+it('formats probe timeouts into plain language with technicalDetail', async () => {
+  bufferedSpawn.mockResolvedValueOnce({ timedOut: true, code: null, stdout: '', stderr: '' });
+  const res = await checkGrokConnection();
+  expect(res).toEqual({
+    connected: false,
+    mode: 'grok',
+    reason: 'Grok took too long to respond. Try refreshing or check its configuration in Media Gen Settings.',
+    technicalDetail: expect.stringContaining('--version timed out'),
+  });
+});
+
+it('formats non-zero probe exits into plain language with technicalDetail', async () => {
+  bufferedSpawn.mockResolvedValueOnce({ code: 2, stdout: '', stderr: 'invalid config flag\nstack trace' });
+  const res = await checkGrokConnection();
+  expect(res).toEqual({
+    connected: false,
+    mode: 'grok',
+    reason: 'Grok reported an error during the readiness check. Check its configuration in Media Gen Settings.',
+    technicalDetail: expect.stringContaining('exited with code 2: invalid config flag'),
   });
 });
 

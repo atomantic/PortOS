@@ -1,10 +1,11 @@
 /** Own pregate stage processes, including signal forwarding and verified process-group teardown. */
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, openSync, writeSync } from 'node:fs';
+import { closeSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { prepareWindowsSafeSpawn, resolveWindowsExecutable } from '../../server/lib/aiToolkit/internal/windowsSafeSpawn.js';
 import { cosWorkerBudget, readMaxConcurrentAgents } from './cosWorkerBudget.js';
+import { acquireTestSlot } from './pregateTestSlot.js';
 
 const IS_WIN32 = process.platform === 'win32';
 
@@ -162,51 +163,6 @@ export async function sweepStageGroup(pgid, {
     }
     if (now() >= deadline) return { settled: false, reason: 'group members remained after SIGKILL' };
     await wait(25);
-  }
-}
-
-const LOCKF_BUSY = 75; // EX_TEMPFAIL: a nonblocking probe found a holder.
-const TEST_SLOT_RETRY_MS = 1000;
-
-/** macOS lockf can lock an inherited descriptor. The kernel releases the slot when its last owner closes it. */
-async function tryTestSlot(fd, owner) {
-  const child = spawn('/usr/bin/lockf', ['-s', '-t', '0', '3'], { stdio: ['ignore', 'ignore', 'inherit', fd] });
-  owner.onSignal = () => child.kill();
-  try {
-    return await new Promise((resolve, reject) => {
-      child.once('error', reject);
-      child.once('close', resolve);
-    });
-  } finally {
-    owner.onSignal = null;
-  }
-}
-
-async function acquireTestSlot(commonDir, owner, name) {
-  // Keep one stable inode for all linked worktrees, including queued waiters.
-  const fd = openSync(join(commonDir, 'portos-pregate-test.lock'), 'a', 0o600);
-  let acquired = false;
-  let waitStarted;
-  try {
-    while (!owner.signal) {
-      const status = await tryTestSlot(fd, owner);
-      if (owner.signal) return null;
-      if (status === 0) {
-        if (waitStarted !== undefined) console.log(`▶️ ${name} waited ${((Date.now() - waitStarted) / 1000).toFixed(1)}s for the shared local test slot.`);
-        acquired = true;
-        return fd;
-      }
-      if (status !== LOCKF_BUSY) throw new Error(`Cannot acquire the shared local test slot (lockf exit ${status ?? 'unknown'}).`);
-      if (waitStarted === undefined) {
-        waitStarted = Date.now();
-        console.log(`⏳ ${name} waiting for the shared local test slot.`);
-      }
-      // The blocking lockf FD mode spins on macOS. Sleep between nonblocking probes so queued gates yield the CPU.
-      await delay(TEST_SLOT_RETRY_MS);
-    }
-    return null;
-  } finally {
-    if (!acquired) closeSync(fd);
   }
 }
 

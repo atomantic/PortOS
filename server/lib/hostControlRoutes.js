@@ -84,19 +84,20 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   // Setup posture probes tailscale, PM2 and provider CLIs and reports genome, account and network metadata (#24418).
   '/api/capabilities': 'operator',
   '/api/catalog': 'open',
-  '/api/character': 'open',
+  // The event log quotes task and ticket text, and the unrounded age gives the birth date (#26188).
+  '/api/character': 'operator',
   '/api/code-animation': 'open',
   '/api/code-animation/execution': 'open',
   // Reviewer identity and defaults reads probe forge hosts and local CLIs (#23947).
   '/api/code-review': 'operator',
   '/api/commands': 'open',
-  '/api/conflict-journal': 'open',
+  // Full snapshots of both versions of a record, with an artist's contact details (#26292).
+  '/api/conflict-journal': 'operator',
   '/api/contacts': 'operator',
   '/api/continuity': 'open',
   '/api/continuous-video': 'open',
   '/api/cos': 'open',
   // Planning documents read from managed host repositories (#19495).
-  '/api/cos/gsd': 'operator',
   '/api/creative-commission': 'open',
   '/api/creative-director': 'open',
   // Sketches quote private notes, boards and the user's own reactions.
@@ -206,8 +207,6 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/provider-fallbacks': 'open',
   '/api/providers': 'open',
   '/api/providers/comparison': 'open',
-  // Reads scrape provider TUIs on demand and expose burn plans, task catalog and runs (#24002).
-  '/api/quota-burn': 'operator',
   '/api/rapid-reader': 'open',
   '/api/remote-desktop': 'operator',
   // Review queues, pending message drafts and migration diagnostics (#23349).
@@ -225,7 +224,6 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/shell': 'open',
   // The Signal Safe Storage keychain secret and the database it decrypts.
   '/api/signal': 'operator',
-  '/api/skills': 'open',
   '/api/spotify': 'operator',
   '/api/sprites': 'open',
   '/api/stacker-news': 'operator',
@@ -281,11 +279,11 @@ export const OPERATOR_MOUNT_OPEN_READS = Object.freeze([
 export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Managed app detail probes.
   'GET /api/apps/:id',
-  // Runs `git remote get-url` on the host, and returns private reviewer usernames
-  // and filed proposal refs with their rejection reasons (#24003).
+  // Runs `git remote get-url` on the host, and returns private reviewer usernames (#24003).
   'GET /api/apps/:id/work-tracker',
   'GET /api/apps/:id/claim-reviewers',
-  'GET /api/apps/:id/layered-intelligence/outcomes',
+  // Per-app task settings, with reviewer names and labels (#26292).
+  'GET /api/apps/:id/task-types',
   // Progress of a forge sign-in the operator started on the host.
   'GET /api/apps/:id/forge-auth/refresh/:jobId/events',
   // Reads files and planning metadata from managed host repositories (#19495).
@@ -315,6 +313,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/tasks/user',
   'GET /api/cos/tasks/internal',
   'GET /api/cos/tasks/:id',
+  // Saved task text (#26292).
+  'GET /api/cos/templates/popular',
   'GET /api/cos/briefings',
   'GET /api/cos/briefings/latest',
   'GET /api/cos/briefings/:date',
@@ -323,9 +323,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // A CoS agent record and its full prompt.txt, including machine-local runs (#23091).
   'GET /api/cos/agents/:id',
   'GET /api/cos/agents/:id/prompt',
-  // Pending-feedback runs (`/agents/completed` already matches `/agents/:id`), live process stats, job prompts and commands, and
-  // task, incident and branch detail (#23946).
-  'GET /api/cos/agents/feedback/pending',
+  // Live process stats, job prompts and commands, and task, incident and branch detail (#23946).
   'GET /api/cos/agents/:id/stats',
   'GET /api/apps/:id/agents',
   'GET /api/cos/jobs',
@@ -343,6 +341,11 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/automation-optimizer/inventory',
   'GET /api/cos/activity/while-away',
   'GET /api/cos/claude-changelog',
+  // Job and scheduled-task prompts, with the user's own edits (#26188).
+  'GET /api/prompts/skills/jobs',
+  'GET /api/prompts/skills/jobs/:name',
+  'GET /api/prompts/skills/jobs/:name/preview',
+  'GET /api/cos/schedule/task/:taskType/prompt',
   // Runs host process, forge and runtime probes (#19495).
   'GET /api/commands/processes',
   'GET /api/apps/:id/issues',
@@ -406,8 +409,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/backup/snapshots/:snapshotId/download',
   // The directory picker lists any readable host directory, not a PortOS record.
   'GET /api/scaffold/directories',
-  // The skill index's external directories are host filesystem paths (#23950).
-  'GET /api/skills/config',
   // Status of a Topaz upscale, part of the gated host upscale workflow (#11076).
   'GET /api/video-gen/upscale/topaz/jobs/:jobId/status',
   // DCP packaging progress, reports and the package's host location.
@@ -432,8 +433,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/settings/credentials',
   // Probes the host Python runtime and lists unshared local model inventory (#24422).
   'GET /api/settings/media-share-candidates',
-  // Which binaries, args and endpoints a provider can run with (#8721).
+  // Which binaries, args and endpoints a provider can run with (#8721), and the launch wrappers' commands (#26189).
   'GET /api/providers/:id/execution-options',
+  'GET /api/providers/bootstraps',
   // The managed browser carries the operator's signed-in sessions and saves
   // downloads silently, so listing its pages/downloads or reading its PM2 logs
   // is operator work (#12488, #18224); browser and harness update checks belong
@@ -443,6 +445,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/browser/logs',
   // Browser configuration includes private host filesystem paths.
   'GET /api/browser/config',
+  // Filled post drafts: a picture of the signed-in account page, and each read may reconnect to its tab (#26131).
+  'GET /api/music-video/:id/making-of/x-drafts',
+  'GET /api/music-video/:id/publish/drafts',
   'GET /api/harnesses/update-reference',
   // The private FableLoom package an export produced.
   'GET /api/fableloom/:id/export/:jobId/download',

@@ -6,7 +6,10 @@ import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDrive, HardDr
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
 import toast from '../components/ui/Toast';
+import ListLoadError from '../components/ui/ListLoadError';
+import LoadFailedState from '../components/ui/LoadFailedState';
 import OverflowMenu from '../components/ui/OverflowMenu';
+import MediaJobsQueue from '../components/media/MediaJobsQueue';
 import MediaLibraryGrid from '../components/media/MediaLibraryGrid';
 import MediaPreview from '../components/media/MediaPreview';
 import VideoUpscaleDrawer from '../components/media/VideoUpscaleDrawer';
@@ -107,6 +110,7 @@ function MediaCollectionDetailContent() {
     items: allCollections, state: collectionsState, error: collectionsError, retry: retryCollections,
   } = collectionsResource;
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [editingName, setEditingName] = useState(false);
   const renameRef = useSwapFocus(editingName);
   const [nameDraft, setNameDraft] = useState('');
@@ -137,8 +141,10 @@ function MediaCollectionDetailContent() {
     retryCollections();
     const c = await (isUnsorted
       ? Promise.resolve(buildUnsortedCollection([], [], []))
-      : getMediaCollection(id, { silent: true }).catch(err => { toast.error(err.message || 'Collection not found'); return null; }));
-    setCollection(c); setNameDraft(c?.name || ''); setLoading(false);
+      : getMediaCollection(id, { silent: true }).catch(err => { toast.error(err.message || 'Collection not found'); setLoadError(err); return null; }));
+    // A failed read keeps the collection that is already on screen.
+    if (c) setCollection(c);
+    setLoading(false);
   }, [id, isUnsorted, page.refresh, retryCollections]);
   useEffect(() => { refresh(); }, [refresh]);
   // Where each item's bytes live (server-annotated): 'local' | 'remote' (hosted
@@ -307,8 +313,11 @@ function MediaCollectionDetailContent() {
     );
   }
   if (!collection) return (
-    <div className="text-gray-500 text-sm">
-      <Link to="/media/collections" className="text-port-accent hover:underline">← Back to collections</Link>
+    <div className="text-center text-sm">
+      {loadError?.status === 404
+        ? <LoadFailedState title="This collection no longer exists." />
+        : <LoadFailedState title="Could not load the collection" hint={loadError?.message} onRetry={refresh} />}
+      <Link to="/media/collections" className="inline-flex items-center text-port-accent hover:underline pointer-coarse:min-h-11">← Back to collections</Link>
     </div>
   );
 
@@ -343,7 +352,7 @@ function MediaCollectionDetailContent() {
         onBlur={handleRename}
         onKeyDown={(e) => {
           if (e.key === 'Enter') handleRename();
-          if (e.key === 'Escape') { setNameDraft(collection.name); setEditingName(false); }
+          if (e.key === 'Escape') setEditingName(false);
         }}
         maxLength={80}
         aria-label="Collection name"
@@ -351,7 +360,7 @@ function MediaCollectionDetailContent() {
       />
     );
     return (
-      <button ref={renameRef} type="button" onClick={() => setEditingName(true)} className="hover:text-port-accent inline-flex items-center gap-2 pointer-coarse:min-h-11">
+      <button ref={renameRef} type="button" onClick={() => { setNameDraft(collection.name); setEditingName(true); }} className="hover:text-port-accent inline-flex items-center gap-2 pointer-coarse:min-h-11">
         {collection.name}
         <Pencil className="w-4 h-4 text-gray-500" />
       </button>
@@ -385,7 +394,7 @@ function MediaCollectionDetailContent() {
                 type="button"
                 onClick={runPullPrompts}
                 disabled={pullingPrompts || unsortedImageFilenames.length === 0}
-                className="px-2.5 py-1 text-xs whitespace-nowrap bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded flex items-center gap-1.5 disabled:opacity-40"
+                className="port-studio-btn port-btn-tint px-2.5 py-1 text-xs whitespace-nowrap rounded flex items-center gap-1.5 disabled:opacity-40"
                 title={unsortedImageFilenames.length === 0
                   ? 'No unsorted images to check'
                   : 'Fetch gen-params sidecars for images that synced without prompts'}
@@ -399,7 +408,7 @@ function MediaCollectionDetailContent() {
                 type="button"
                 onClick={runLocalize}
                 disabled={localizing}
-                className="px-2.5 py-1 text-xs bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded flex items-center gap-1.5 disabled:opacity-40"
+                className="port-studio-btn port-btn-tint px-2.5 py-1 text-xs rounded flex items-center gap-1.5 disabled:opacity-40"
                 title="Download the peer-hosted items so they are stored on this machine"
               >
                 <HardDriveDownload className="w-3.5 h-3.5" />
@@ -450,6 +459,9 @@ function MediaCollectionDetailContent() {
         page.refresh();
       }} />
 
+      <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty />
+      <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty />
+
       {selectMode && (
         <CollectionSelectToolbar
           items={items}
@@ -470,7 +482,9 @@ function MediaCollectionDetailContent() {
         />
       )}
 
-      {items.length === 0 ? (
+      {items.length === 0 && page.error ? (
+        <ListLoadError what="the items" error={{ message: page.error }} onRetry={page.retry} />
+      ) : items.length === 0 ? (
         <div className="text-gray-500 text-sm bg-port-card border border-port-border rounded-lg p-6 text-center">
           {isUnsorted
             ? 'Nothing unsorted — every image and video is in at least one collection.'

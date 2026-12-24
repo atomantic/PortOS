@@ -1,6 +1,8 @@
 /** Shared film routes; the owner resolver verifies domain membership before every operation. */
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
+import { withoutPaths } from '../lib/objects.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { normalizeBlenderRecord } from '../lib/musicVideo/musicVideoBlender.js';
 import {
@@ -23,7 +25,8 @@ const stateOf = async (owner) => {
 };
 
 router.get('/:id/blender', asyncHandler(async (req, res) => {
-  res.json(await stateOf(await ownerOf(req)));
+  const state = await stateOf(await ownerOf(req));
+  res.json(requestHasHostControl(req) ? state : withoutPaths(state, 'workspace.path'));
 }));
 
 router.put('/:id/blender/settings', asyncHandler(async (req, res) => {

@@ -38,14 +38,19 @@ export function computeOverallStatus(statusValues, degraded) {
  * report `unknown` + `degraded` instead of a confident `not_started`.
  *
  * @param {Array<object>} pm2Apps - apps that use PM2 (callers filter)
+ * @param {{ timeoutMs?: number }} [options] - optional read budget per PM2 home
  * @returns {Promise<{ procMaps: Map<string|null, Map<string, object>>, failedHomes: Set<string|null> }>}
  */
-export async function readPm2HomeMaps(pm2Apps) {
-  const homes = new Set(pm2Apps.map(app => app.pm2Home || null));
+export async function readPm2HomeMaps(pm2Apps, { timeoutMs } = {}) {
+  const homes = [...new Set(pm2Apps.map(app => app.pm2Home || null))];
   const procMaps = new Map();
   const failedHomes = new Set();
-  for (const home of homes) {
-    const processes = await listProcessesStrict(home);
+  const readOptions = timeoutMs != null ? { timeoutMs } : null;
+  const results = await Promise.all(homes.map(async (home) => [
+    home,
+    readOptions ? await listProcessesStrict(home, readOptions) : await listProcessesStrict(home),
+  ]));
+  for (const [home, processes] of results) {
     if (processes === null) {
       failedHomes.add(home);
       procMaps.set(home, new Map());

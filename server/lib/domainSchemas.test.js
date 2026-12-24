@@ -434,7 +434,7 @@ describe('domain validation schemas', () => {
       const app = {
         name: 'Feature App',
         repoPath: '/path',
-        featureOverrides: { datadog: true, jira: null, gsd: false },
+        featureOverrides: { datadog: true, jira: null },
       };
       expect(appSchema.safeParse(app).success).toBe(true);
       expect(appSchema.safeParse(app).data.featureOverrides).toEqual(app.featureOverrides);
@@ -545,16 +545,18 @@ describe('domain validation schemas', () => {
         expect(appUpdateSchema.parse({ defaultPrCompletion: policy }).defaultPrCompletion).toBe(policy);
         expect(appSchema.parse({ name: 'Example', repoPath: '/repo', defaultPrCompletion: policy }).defaultPrCompletion).toBe(policy);
       }
-      expect(appUpdateSchema.safeParse({ defaultPrCompletion: 'later' }).success).toBe(false);
+      // An app default reaches ordinary tasks, and only a claim can review after its merge.
+      for (const policy of ['later', 'merge-then-review']) {
+        expect(appUpdateSchema.safeParse({ defaultPrCompletion: policy }).success).toBe(false);
+      }
     });
 
     it('preserves per-app taskTypeOverrides scheduling fields (intervalMs/providerId/model/taskMetadata)', () => {
-      // These are persisted by updateAppTaskTypeOverride for handler-backed tasks
-      // (layered-intelligence). Zod strips unknown keys, so a generic PUT would
+      // These are persisted by updateAppTaskTypeOverride. Zod strips unknown keys, so a generic PUT would
       // silently drop them if the schema didn't declare them.
       const update = {
         taskTypeOverrides: {
-          'layered-intelligence': {
+          'feature-ideas': {
             enabled: true,
             interval: '0 */6 * * *',
             intervalMs: 21600000,
@@ -566,15 +568,15 @@ describe('domain validation schemas', () => {
       };
       const result = appUpdateSchema.safeParse(update);
       expect(result.success).toBe(true);
-      expect(result.data.taskTypeOverrides['layered-intelligence']).toEqual(
-        update.taskTypeOverrides['layered-intelligence']
+      expect(result.data.taskTypeOverrides['feature-ideas']).toEqual(
+        update.taskTypeOverrides['feature-ideas']
       );
     });
 
     it('accepts null taskTypeOverrides scheduling fields (clear-to-inherit)', () => {
       const update = {
         taskTypeOverrides: {
-          'layered-intelligence': { intervalMs: null, providerId: null, model: null }
+          'feature-ideas': { intervalMs: null, providerId: null, model: null }
         }
       };
       const result = appUpdateSchema.safeParse(update);
@@ -588,13 +590,13 @@ describe('domain validation schemas', () => {
       // still pass through untouched.
       for (const interval of ['99 9 * * *', '0 25 * * *']) {
         const result = appUpdateSchema.safeParse({
-          taskTypeOverrides: { 'layered-intelligence': { interval } }
+          taskTypeOverrides: { 'feature-ideas': { interval } }
         });
         expect(result.success, interval).toBe(false);
       }
       for (const interval of ['0 7 * * *', '0 0 29 2 *', 'daily', 'on-demand', null]) {
         const result = appUpdateSchema.safeParse({
-          taskTypeOverrides: { 'layered-intelligence': { interval } }
+          taskTypeOverrides: { 'feature-ideas': { interval } }
         });
         expect(result.success, String(interval)).toBe(true);
       }
@@ -602,7 +604,7 @@ describe('domain validation schemas', () => {
 
     it('accepts partial managed-app feature overrides', () => {
       expect(appUpdateSchema.safeParse({ featureOverrides: { jira: false } }).success).toBe(true);
-      expect(appUpdateSchema.safeParse({ featureOverrides: { gsd: null } }).success).toBe(true);
+      expect(appUpdateSchema.safeParse({ featureOverrides: { datadog: null } }).success).toBe(true);
     });
   });
 
@@ -889,19 +891,6 @@ describe('domain validation schemas', () => {
       expect(sanitizeTaskMetadata({ stallNudge: 'off' })).toBeNull();
     });
 
-    it('normalizes pr-watcher self-managed authors and bounds the stale window', () => {
-      expect(sanitizeTaskMetadata({ selfManagedPrAuthors: [' @Alice ', 'alice', 'bad login', 'x;rm', 7], selfManagedPrStaleMinutes: 90 }))
-        .toEqual({ selfManagedPrAuthors: ['alice'], selfManagedPrStaleMinutes: 90 });
-      // An explicit empty list survives so a per-app override can clear the global one.
-      expect(sanitizeTaskMetadata({ selfManagedPrAuthors: [] })).toEqual({ selfManagedPrAuthors: [] });
-      expect(sanitizeTaskMetadata({ selfManagedPrAuthors: ['renovate[bot]', 'app/dependabot'] }))
-        .toEqual({ selfManagedPrAuthors: ['renovate[bot]', 'app/dependabot'] });
-      // An all-invalid list is not that clear: it is dropped, so the stored list survives.
-      expect(sanitizeTaskMetadata({ selfManagedPrAuthors: ['bad login'] })).toBeNull();
-      expect(sanitizeTaskMetadata({ selfManagedPrStaleMinutes: 0 })).toBeNull();
-      expect(sanitizeTaskMetadata({ selfManagedPrStaleMinutes: 1.5 })).toBeNull();
-    });
-
     it('should return null for null/undefined/non-object input', () => {
       expect(sanitizeTaskMetadata(null)).toBeNull();
       expect(sanitizeTaskMetadata(undefined)).toBeNull();
@@ -962,6 +951,8 @@ describe('domain validation schemas', () => {
         .toEqual({ prCompletion: 'review-then-merge' });
       expect(sanitizeTaskMetadata({ prCompletion: 'leave-open' }))
         .toEqual({ prCompletion: 'leave-open' });
+      expect(sanitizeTaskMetadata({ prCompletion: 'merge-then-review' }))
+        .toEqual({ prCompletion: 'merge-then-review' });
       expect(sanitizeTaskMetadata({ prCompletion: 'later' })).toBeNull();
     });
 

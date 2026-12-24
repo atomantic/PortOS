@@ -15,8 +15,6 @@
  * An idea is a project once a thread links it to one (a run links its idea, and takes
  * the link back if it fails, is stopped or is canceled), and is left alone while a
  * video or film that looks like it waits for the user's Link or Not this.
- *
- * `countPending` is side-effect free and makes no provider call.
  */
 
 import { isDeepStrictEqual } from 'node:util';
@@ -56,12 +54,6 @@ async function inspect(params) {
   const lookMade = await proposeIdeaMatches({ ideas: undeveloped, developed });
   const idea = pickBrainIdea(undeveloped, { usedIdeaIds: [...usedIdeaIds, ...lookMade.map(({ ideaId }) => ideaId)], tags: settings.ideaTags });
   return { settings, idea, live };
-}
-
-export async function countPending({ params } = {}) {
-  const { idea, live } = await inspect(params);
-  if (live) return { count: 0, detail: `waiting on ${blockingOf(live).summary}`, blocking: blockingOf(live) };
-  return { count: idea ? 1 : 0, detail: idea ? `Next idea: ${idea.title}` : 'No unused active Brain ideas' };
 }
 
 async function readApprovalGrant(settings) {

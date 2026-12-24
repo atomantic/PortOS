@@ -113,6 +113,9 @@ function compareLines(state) {
   ];
 }
 
+/** The folder of a model's source: the path on this machine for the operator, else the one inside the PortOS folder. */
+export const blenderModelFolder = (state) => state.workspace?.path || `data/blender-models/${state.id}`;
+
 const findingLine = (finding) => `  ${finding.severity}: ${finding.code}${finding.subjects?.length ? ` (${finding.subjects.join(', ')})` : ''}: ${finding.message}`;
 
 /**
@@ -135,7 +138,7 @@ export function blenderModelAgentBrief(state, { report = null } = {}) {
     `Skill: ${BLENDER_MODEL_SKILL_NAME} (read it first: it holds the full contract and the build loop).`,
     `Model: ${state.name} (${state.id})`,
     ...(state.description ? [`Description: ${state.description}`] : []),
-    `Workspace on this machine: ${state.workspace?.path || `data/blender-models/${state.id}`}`,
+    `Workspace on this machine: ${blenderModelFolder(state)}`,
     '  src/model.py        the entry point you write (durable, backed up)',
     '  builds/<buildId>/   model.blend, model.glb, report.json, build.log: PortOS output, never edit it',
     ...referenceLines(state),

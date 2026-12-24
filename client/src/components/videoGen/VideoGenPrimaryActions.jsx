@@ -5,9 +5,20 @@ import { ListPlus, MonitorOff, Sparkles, X } from '../icons';
  * caption, unrestorable-reference warning, display-sleep warning and the live
  * progress line. `run` is `useVideoGenRun()`; `gates` is `useVideoGenSubmitGates()`.
  */
-export default function VideoGenPrimaryActions({ run, gates, enqueueing, onEnqueue, unavailableReferenceImageNames, rendersSleepDisplay }) {
+export default function VideoGenPrimaryActions({
+  run,
+  gates,
+  enqueueing,
+  onEnqueue,
+  unavailableReferenceImageNames,
+  rendersSleepDisplay,
+  hostedDisclosure = null,
+}) {
   const { generating, submitting, handleCancel, progressPct, error, statusMsg } = run;
   const { canEnqueue, generateTitle, queueTitle, optionsHint, effectiveBatchSize } = gates;
+  const hostedMeta = hostedDisclosure
+    ? [hostedDisclosure.providerLabel, hostedDisclosure.modelLabel, ...(hostedDisclosure.specItems || [])].filter(Boolean).join(' · ')
+    : '';
   return (
     <div
       className="sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-y border-port-border bg-port-card/95 px-4 py-2 backdrop-blur lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
@@ -40,6 +51,23 @@ export default function VideoGenPrimaryActions({ run, gates, enqueueing, onEnque
       >
         <ListPlus className="w-4 h-4" /> {effectiveBatchSize > 1 ? `Add ${effectiveBatchSize} videos to queue` : 'Add to queue'}
       </button>
+      {hostedDisclosure && (
+        <p
+          data-testid="hosted-render-disclosure"
+          className="basis-full text-xs leading-snug text-port-text-muted"
+        >
+          <span className="font-medium text-port-text">{hostedMeta}</span>
+          {hostedDisclosure.costLabel && (
+            <>
+              {' · '}
+              <span className={hostedDisclosure.costUnknown ? 'font-medium text-port-warning' : 'font-medium text-port-text'}>
+                {hostedDisclosure.costLabel}
+              </span>
+            </>
+          )}
+          {hostedDisclosure.billingNote && ` — ${hostedDisclosure.billingNote}.`}
+        </p>
+      )}
       {optionsHint && (
         <span className="basis-full text-xs text-port-warning" role="status">{optionsHint}</span>
       )}

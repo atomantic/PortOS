@@ -199,7 +199,7 @@ export default function AgendaTab({ accounts }) {
           type="button"
           onClick={handleSync}
           disabled={syncing || enabledAccounts.length === 0}
-          className="flex items-center gap-2 px-3 py-2 bg-port-accent/10 text-port-accent rounded-lg text-sm hover:bg-port-accent/20 transition-colors disabled:opacity-50"
+          className="port-btn port-btn-tint flex items-center gap-2 px-3 py-2 rounded-lg text-sm disabled:opacity-50"
         >
           <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} />
           Sync
@@ -314,7 +314,7 @@ export default function AgendaTab({ accounts }) {
               type="button"
               onClick={loadMore}
               disabled={loadingMore}
-              className="px-3 py-2 bg-port-accent/10 text-port-accent rounded-lg text-sm hover:bg-port-accent/20 disabled:opacity-50"
+              className="port-btn port-btn-tint px-3 py-2 rounded-lg text-sm disabled:opacity-50"
             >
               {loadingMore ? 'Loading more…' : 'Load more'}
             </button>

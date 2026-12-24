@@ -52,7 +52,7 @@ export default function LocalLlmInstalledModels({
             <button
               onClick={onCompare}
               disabled={compareTargets.length < 2}
-              className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 flex items-center gap-1"
+              className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 flex items-center gap-1"
             >
               <ArrowRightLeft size={12} />
               Compare selected
@@ -114,7 +114,7 @@ export default function LocalLlmInstalledModels({
                   onClick={() => install(redownloadId, { force: true })}
                   disabled={busy}
                   title="Pull this build again. Updated GGUF files keep the same name, so an existing install will not refresh until you redownload."
-                  className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 flex items-center gap-1 shrink-0"
+                  className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 flex items-center gap-1 shrink-0"
                   aria-label={`Redownload ${model.name || model.id}`}
                 >
                   {actionInProgress === `install-${redownloadId}` ? <BrailleSpinner /> : <RefreshCw size={12} />}
