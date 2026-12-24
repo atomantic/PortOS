@@ -144,7 +144,8 @@ describe('MusicVideo render control (#1760)', () => {
     expect(toast.error).toHaveBeenCalledTimes(1);
     sseState.latest = { type: 'canceled' };
     forceRerender();
-    expect(toast.info).toHaveBeenCalledWith('Render cancelled');
+    // The toast comes from the effect that reads the new SSE state, which can land after this tick on a busy runner.
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Render cancelled'));
     // A cancelled render says nothing about the project's status: the page asks the server (#9940).
     await waitFor(() => expect(getMusicVideoProject).toHaveBeenCalledWith('mv-1', { silent: true }));
     expect(screen.getByRole('button', { name: /^Render final$/ })).toBeEnabled();
