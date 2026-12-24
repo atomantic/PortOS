@@ -154,8 +154,9 @@ function selectAnchors(candidates, config, seed, recentRecipes, explorationPerce
 }
 
 // A run makes one tune, so a reaction from while it was made and one to the finished tune are one: the last.
-const lastReactions = (feedback) => (Array.isArray(feedback) ? feedback : [])
-  .filter((item, index, all) => !item?.runId || index === all.findLastIndex((other) => other?.runId === item.runId)).slice(-5);
+// `window` is how many tunes count; 0 turns steering off.
+const lastReactions = (feedback, window = 5) => (window > 0 && Array.isArray(feedback) ? feedback : [])
+  .filter((item, index, all) => !item?.runId || index === all.findLastIndex((other) => other?.runId === item.runId)).slice(-window);
 
 function anchorFeedbackPreference(reactions, recentRuns) {
   const runs = Array.isArray(recentRuns) ? recentRuns : [];
@@ -233,7 +234,7 @@ export function sanitizeMusicTasteRecipe(raw) {
  * explicit so the scheduler never silently falls back to a generic track when
  * taste mode was enabled but no usable Digital Twin signal exists.
  */
-export function buildMusicTasteRecipe({ commissionId, config: rawConfig, stated, observed, feedback, recentRuns, seed } = {}) {
+export function buildMusicTasteRecipe({ commissionId, config: rawConfig, stated, observed, feedback, feedbackWindow, recentRuns, seed } = {}) {
   const config = normalizeMusicTasteConfig(rawConfig);
   if (!config) return { status: 'unavailable', reason: 'taste-source-unavailable' };
   const observedWindow = observed?.windows?.[config.window] || null;
@@ -244,7 +245,7 @@ export function buildMusicTasteRecipe({ commissionId, config: rawConfig, stated,
   // one bounded observed music anchor rather than quietly generating from prose.
   if (candidates.length === 0) return { status: 'unavailable', reason: 'taste-source-unavailable' };
 
-  const reactions = lastReactions(feedback);
+  const reactions = lastReactions(feedback, feedbackWindow);
   const effectiveExplorationPercent = clampInt(
     config.explorationPercent + feedbackAdjustment(reactions),
     0,
