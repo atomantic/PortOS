@@ -410,7 +410,7 @@ function GenerationSection({ ability, generation, clipLimit, patchForm }) {
               )}
               {limit && <p id={`${id}-limit`} role="status" className={`mt-1 text-xs ${tooLong ? 'text-port-error' : 'text-port-text-muted'}`}>{limit.text}</p>}
               {field.key === 'durationMode' && value === 'auto' && (
-                <p className="text-xs text-gray-500 mt-1">The Creative Director picks a length for each run, at most {HOSTED_CHOSEN_SECONDS_MAX} seconds on a hosted backend.</p>
+                <p className="text-xs text-gray-500 mt-1">The length fits the brief, at most {HOSTED_CHOSEN_SECONDS_MAX} seconds on a cloud backend.</p>
               )}
             </div>
           );
