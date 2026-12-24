@@ -302,11 +302,10 @@ async function completeReleasedPullRequest(context, prResult, resolvedPrCompleti
 }
 
 async function queueWorktreeMerge({ agentId, worktreeBranch, originalTask, description }, prResult, resolvedPrCompletion) {
-  // A merge-only GitHub PR needs no model while CI is healthy. Hand it to
-  // pr-watcher's deterministic tick instead; that tick merges green PRs
-  // directly and recreates this exact follow-up only for a failed check or
+  // A merge-only GitHub PR needs no model while CI is healthy. Hand it to the
+  // merge queue instead; its sweep merges green PRs directly and recreates this exact follow-up only for a failed check or
   // conflict. Non-GitHub forges and unscoped tasks retain the legacy agent
-  // path because pr-watcher intentionally speaks gh against managed apps.
+  // path because the merge queue intentionally speaks gh against managed apps.
   const canQueueDeterministicMerge = resolvedPrCompletion === PR_COMPLETIONS.MERGE_ON_GREEN
     && prResult.cli === 'gh'
     && !!originalTask?.metadata?.app;
@@ -314,7 +313,7 @@ async function queueWorktreeMerge({ agentId, worktreeBranch, originalTask, descr
   if (canQueueDeterministicMerge) {
     const parsedPr = parsePullRequestUrl(prResult.url);
     try {
-      const { queuePendingMerge } = await import('../prWatcher.js');
+      const { queuePendingMerge } = await import('../mergeQueue.js');
       queuedDeterministicMerge = await queuePendingMerge(originalTask.metadata.app, {
         prUrl: prResult.url,
         prNumber: parsedPr?.number,
@@ -338,7 +337,7 @@ async function queueWorktreeMerge({ agentId, worktreeBranch, originalTask, descr
       emitLog('warn', `🤖 Failed to queue deterministic merge for ${prResult.url}: ${err.message}`, { agentId, prUrl: prResult.url });
     }
     if (queuedDeterministicMerge) {
-      emitLog('info', `🤖 Queued ${prResult.url} for deterministic merge on the next pr-watcher tick`, { agentId, prUrl: prResult.url });
+      emitLog('info', `🤖 Queued ${prResult.url} for deterministic merge on the next merge-queue sweep`, { agentId, prUrl: prResult.url });
     }
   }
   return queuedDeterministicMerge;

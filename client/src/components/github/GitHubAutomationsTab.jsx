@@ -36,7 +36,7 @@ function modeHint(account) {
   if (account.mode !== 'autopilot') return assist;
   const handoff = account.trust === 'private' && !account.allowAgents
     ? 'Private accounts hand threads off only after you allow agents on them below.'
-    : 'Also hands outside review requests, outside issues and security alerts in your PortOS apps to Untrusted:Review, the issue watcher and dependency updates when those are on for the app, one run per app for each. A security alert in another repo of yours starts one Agent Ops task per repo that fixes it in a pull request and merges it. Automation rules below turn kinds on or off per repo, mark them done or muted, and pick the provider.';
+    : 'Also hands outside review requests and security alerts in your PortOS apps to Untrusted:Review and dependency updates when those are on for the app, one run per app for each. Outside issues stay in the inbox. A security alert in another repo of yours starts one Agent Ops task per repo that fixes it in a pull request and merges it. Automation rules below turn kinds on or off per repo, mark them done or muted, and pick the provider.';
   return `${assist} ${handoff}`;
 }
 

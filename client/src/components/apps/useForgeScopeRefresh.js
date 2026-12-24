@@ -6,10 +6,12 @@
  * /api/apps/:id/forge-auth/refresh`): `start(scopes)` runs `gh auth refresh` for the app's own forge
  * host (server-derived, enterprise hosts included), `device` is the `{ code, url }` the user approves
  * in a browser (null until gh prints it), `onRefreshed()` fires on confirmation. Returns `{ active,
- * pending, device, start, cancel }`. Use when: Any surface that hits a `FORGE_TOKEN_SCOPE_MISSING`
+ * pending, device, refusal, clearRefusal, start, cancel }` (`refusal` is the `{ message, host }` of a start
+ * refused because another gh login is active). Use when: Any surface that hits a `FORGE_TOKEN_SCOPE_MISSING`
  * error — pair with `<ForgeScopeFix>`.
  */
 
+import { useState } from 'react';
 import { startAppForgeRefresh, appForgeRefreshEventsUrl, cancelAppForgeRefresh } from '../../services/apiApps.js';
 import useSseJobSlot from '../../hooks/useSseJobSlot.js';
 
@@ -22,8 +24,18 @@ import useSseJobSlot from '../../hooks/useSseJobSlot.js';
  * is never stuck "refreshing".
  */
 export default function useForgeScopeRefresh({ appId, onRefreshed } = {}) {
+  const [refusal, setRefusal] = useState(null);
   const { active, pending, latest, start, cancel } = useSseJobSlot({
-    startRequest: (scopes) => startAppForgeRefresh(appId, scopes, { silent: true }),
+    startRequest: (scopes) => {
+      setRefusal(null);
+      return startAppForgeRefresh(appId, scopes, { silent: true });
+    },
+    // Shown inline with the account switch, so it replaces the toast.
+    onKickoffError: (err) => {
+      if (err?.code !== 'FORGE_ACCOUNT_NOT_ACTIVE' || !err.context?.host) return false;
+      setRefusal({ message: err.message, host: err.context.host });
+      return true;
+    },
     eventsUrl: (jobId) => appForgeRefreshEventsUrl(appId, jobId),
     cancelRequest: (jobId, options) => cancelAppForgeRefresh(appId, jobId, options),
     onComplete: () => onRefreshed?.(),
@@ -34,5 +46,5 @@ export default function useForgeScopeRefresh({ appId, onRefreshed } = {}) {
     startErrorFallback: 'Failed to start the token refresh',
   });
   const device = latest?.type === 'device-code' ? { code: latest.code, url: latest.url } : null;
-  return { active, pending, device, start, cancel };
+  return { active, pending, device, refusal, clearRefusal: () => setRefusal(null), start, cancel };
 }

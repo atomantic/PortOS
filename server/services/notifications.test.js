@@ -53,14 +53,14 @@ describe('notifications', () => {
     notifications: [
       {
         id: 'n1',
-        type: NOTIFICATION_TYPES.MEMORY_APPROVAL,
+        type: NOTIFICATION_TYPES.TASK_APPROVAL,
         title: 'Memory needs review',
         description: 'Classify this memory',
         priority: PRIORITY_LEVELS.MEDIUM,
         timestamp: '2025-01-02T00:00:00.000Z',
         link: '/brain/memory',
         read: false,
-        metadata: { memoryId: 'mem-1' }
+        metadata: { taskId: 'task-1' }
       },
       {
         id: 'n2',
@@ -153,22 +153,22 @@ describe('notifications', () => {
     readJSONFile.mockResolvedValue(saved)
     const notes = await getNotifications({ includeHidden: true })
     expect(notes.find(note => note.id === 'n2')).toMatchObject({ read: true, actionCompleted: true })
-    expect(notes.map(adaptNotification).filter(Boolean).map(item => item.id)).toEqual(['memory:mem-1'])
+    expect(notes.map(adaptNotification).filter(Boolean).map(item => item.id)).toEqual(['cos:task-1'])
     await expect(completeNotificationActions(note => note.id === 'n2')).resolves.toEqual([])
     expect(atomicWrite).toHaveBeenCalledOnce()
   })
 
   it('keeps a canonical obligation through read and clear, but removes it on domain completion', async () => {
-    expect(adaptNotification((await getNotifications()).find(n => n.id === 'n1')).id).toBe('memory:mem-1')
+    expect(adaptNotification((await getNotifications()).find(n => n.id === 'n1')).id).toBe('cos:task-1')
     await markAllAsRead()
     expect(await getUnreadCount()).toBe(0)
-    expect(adaptNotification((await getNotifications()).find(n => n.id === 'n1')).id).toBe('memory:mem-1')
+    expect(adaptNotification((await getNotifications()).find(n => n.id === 'n1')).id).toBe('cos:task-1')
     await clearAll()
     expect(await getNotifications()).toEqual([])
     const retained = await getNotifications({ includeHidden: true })
-    expect(retained.map(adaptNotification).filter(Boolean).map(item => item.id)).toEqual(['memory:mem-1', 'content:42'])
-    expect(await exists(NOTIFICATION_TYPES.MEMORY_APPROVAL, 'memoryId', 'mem-1')).toBe(true)
-    await removeByMetadata('memoryId', 'mem-1')
+    expect(retained.map(adaptNotification).filter(Boolean).map(item => item.id)).toEqual(['cos:task-1', 'content:42'])
+    expect(await exists(NOTIFICATION_TYPES.TASK_APPROVAL, 'taskId', 'task-1')).toBe(true)
+    await removeByMetadata('taskId', 'task-1')
     expect((await getNotifications({ includeHidden: true })).map(n => n.id)).toEqual(['n2'])
   })
 
@@ -283,7 +283,7 @@ describe('notifications', () => {
       const counts = await getCountsByType()
       expect(counts.total).toBe(3)
       expect(counts.unread).toBe(2)
-      expect(counts.byType[NOTIFICATION_TYPES.MEMORY_APPROVAL]).toBe(1)
+      expect(counts.byType[NOTIFICATION_TYPES.TASK_APPROVAL]).toBe(1)
       expect(counts.byType[NOTIFICATION_TYPES.CODE_REVIEW]).toBe(1)
       expect(counts.byType[NOTIFICATION_TYPES.HEALTH_ISSUE]).toBe(1)
     })
@@ -390,20 +390,20 @@ describe('notifications', () => {
   describe('removeByMetadata', () => {
     it('retries a failed removal against the persisted notification', async () => {
       atomicWrite.mockRejectedValueOnce(new Error('write failed'))
-      await expect(removeByMetadata('memoryId', 'mem-1')).rejects.toThrow('write failed')
-      expect(await exists(NOTIFICATION_TYPES.MEMORY_APPROVAL, 'memoryId', 'mem-1')).toBe(true)
-      expect(await removeByMetadata('memoryId', 'mem-1')).toEqual({ success: true, removed: 1 })
+      await expect(removeByMetadata('taskId', 'task-1')).rejects.toThrow('write failed')
+      expect(await exists(NOTIFICATION_TYPES.TASK_APPROVAL, 'taskId', 'task-1')).toBe(true)
+      expect(await removeByMetadata('taskId', 'task-1')).toEqual({ success: true, removed: 1 })
       expect(atomicWrite.mock.lastCall[1].notifications.map(n => n.id)).toEqual(['n2', 'n3'])
     })
 
     it('should remove notifications matching metadata field/value', async () => {
-      const result = await removeByMetadata('memoryId', 'mem-1')
+      const result = await removeByMetadata('taskId', 'task-1')
       expect(result.success).toBe(true)
       expect(result.removed).toBe(1)
     })
 
     it('should return 0 removed when no matches', async () => {
-      const result = await removeByMetadata('memoryId', 'nonexistent')
+      const result = await removeByMetadata('taskId', 'nonexistent')
       expect(result.success).toBe(true)
       expect(result.removed).toBe(0)
     })
@@ -414,7 +414,7 @@ describe('notifications', () => {
       notificationEvents.on('removed', removedSpy)
       notificationEvents.on('count-changed', countSpy)
 
-      await removeByMetadata('memoryId', 'mem-1')
+      await removeByMetadata('taskId', 'task-1')
 
       expect(removedSpy).toHaveBeenCalledWith({ id: 'n1' })
       expect(countSpy).toHaveBeenCalled()
@@ -427,7 +427,7 @@ describe('notifications', () => {
       const removedSpy = vi.fn()
       notificationEvents.on('removed', removedSpy)
 
-      await removeByMetadata('memoryId', 'nonexistent')
+      await removeByMetadata('taskId', 'nonexistent')
 
       expect(removedSpy).not.toHaveBeenCalled()
       notificationEvents.off('removed', removedSpy)
@@ -502,7 +502,7 @@ describe('notifications', () => {
 
   describe('exists', () => {
     it('should return true when notification of type exists', async () => {
-      const result = await exists(NOTIFICATION_TYPES.MEMORY_APPROVAL)
+      const result = await exists(NOTIFICATION_TYPES.TASK_APPROVAL)
       expect(result).toBe(true)
     })
 
@@ -512,12 +512,12 @@ describe('notifications', () => {
     })
 
     it('should check metadata field/value when provided', async () => {
-      const result = await exists(NOTIFICATION_TYPES.MEMORY_APPROVAL, 'memoryId', 'mem-1')
+      const result = await exists(NOTIFICATION_TYPES.TASK_APPROVAL, 'taskId', 'task-1')
       expect(result).toBe(true)
     })
 
     it('should return false when metadata does not match', async () => {
-      const result = await exists(NOTIFICATION_TYPES.MEMORY_APPROVAL, 'memoryId', 'mem-999')
+      const result = await exists(NOTIFICATION_TYPES.TASK_APPROVAL, 'taskId', 'task-999')
       expect(result).toBe(false)
     })
   })

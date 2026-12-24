@@ -23,8 +23,6 @@ const h = vi.hoisted(() => ({
   eventHandlers: {},
   sendMessage: null,
   sendMedia: null,
-  answerCallbackQuery: null,
-  editMessageText: null,
   getMe: null,
   stopPolling: null,
 }));
@@ -34,8 +32,6 @@ vi.mock('../lib/telegramClient.js', () => ({
     getMe: (...a) => h.getMe(...a),
     sendMessage: (...a) => h.sendMessage(...a),
     sendMedia: (...a) => h.sendMedia(...a),
-    answerCallbackQuery: (...a) => h.answerCallbackQuery(...a),
-    editMessageText: (...a) => h.editMessageText(...a),
     onText: (regex, fn) => h.textHandlers.push({ regex, fn }),
     on: (event, fn) => { (h.eventHandlers[event] ||= []).push(fn); },
     stopPolling: (...a) => h.stopPolling(...a),
@@ -73,7 +69,6 @@ const notifEmitter = vi.hoisted(() => {
 vi.mock('./notifications.js', () => ({
   notificationEvents: notifEmitter,
   NOTIFICATION_TYPES: {
-    MEMORY_APPROVAL: 'memory_approval',
     TASK_APPROVAL: 'task_approval',
     CODE_REVIEW: 'code_review',
     HEALTH_ISSUE: 'health_issue',
@@ -98,14 +93,6 @@ vi.mock('./domainUsage.js', () => ({
   recordDomainUsage: vi.fn(async () => {}),
 }));
 
-// `memory` is what peekMemory resolves to; held in a hoisted holder because
-// loadTelegram() calls vi.resetModules(), which re-evaluates this factory.
-const mem = vi.hoisted(() => ({ memory: null }));
-vi.mock('./memory/memoryBackend.js', () => ({
-  approveMemory: vi.fn(async () => ({ success: true })),
-  rejectMemory: vi.fn(async () => ({ success: true })),
-  peekMemory: vi.fn(async () => mem.memory),
-}));
 
 // Mutable disk stand-in. `strictRead` is what `readJSONFileStrict` returns when
 // set (null = "fall through to the persisted `store`, or the caller's default
@@ -161,7 +148,6 @@ describe('telegram service', () => {
   beforeEach(() => {
     cfg.settings = defaultSettings();
     fu.strictRead = null;
-    mem.memory = null;
     fu.writes = [];
     fu.store = null;
     active = null;
@@ -170,8 +156,6 @@ describe('telegram service', () => {
     h.sendMessage = vi.fn(async () => ({ message_id: 1 }));
     h.sendMedia = vi.fn(async () => ({ message_id: 2 }));
     dl.attachments = [];
-    h.answerCallbackQuery = vi.fn(async () => {});
-    h.editMessageText = vi.fn(async () => {});
     h.getMe = vi.fn(async () => ({ username: 'example_bot' }));
     h.stopPolling = vi.fn(async () => {});
     logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -320,19 +304,6 @@ describe('telegram service', () => {
       );
     });
 
-    it('rejects a callback_query from a non-authorized chat with an Unauthorized answer', async () => {
-      const telegram = await loadTelegramActive();
-      await telegram.init(false);
-
-      const cbHandler = h.eventHandlers.callback_query[0];
-      expect(cbHandler).toBeTypeOf('function');
-
-      await cbHandler({ id: 'cb-1', message: { chat: { id: 999 } }, data: 'mem_approve:abc' });
-
-      expect(h.answerCallbackQuery).toHaveBeenCalledWith('cb-1', { text: 'Unauthorized' });
-      // The memory action must not run for an unauthorized chat.
-      expect(h.editMessageText).not.toHaveBeenCalled();
-    });
   });
 
   /**
@@ -353,27 +324,6 @@ describe('telegram service', () => {
       await vi.waitFor(() => expect(h.sendMessage).toHaveBeenCalled());
       return h.sendMessage.mock.calls[0];
     }
-
-    it('attaches the memory approve/reject keyboard to a MEMORY_APPROVAL forward', async () => {
-      mem.memory = { summary: 'Remember the example project deadline' };
-      const call = await forward({
-        type: 'memory_approval',
-        title: 'Approve memory?',
-        description: 'ignored once the memory resolves',
-        priority: 'medium',
-        metadata: { memoryId: 'mem-1' },
-      });
-
-      expect(call, 'a memory approval must be forwarded').toBeDefined();
-      const [chatId, text, options] = call;
-      expect(chatId).toBe('42');
-      expect(text).toContain('Remember the example project deadline');
-      expect(text).not.toContain('ignored once the memory resolves');
-      expect(options.reply_markup.inline_keyboard[0]).toEqual([
-        { text: '✅ Approve', callback_data: 'mem_approve:mem-1' },
-        { text: '❌ Reject', callback_data: 'mem_reject:mem-1' },
-      ]);
-    });
 
     it('uploads each validated deliverable to the authorized chat before the text (#17398)', async () => {
       const attachment = { path: '/mock/data/images/d.png', filename: 'd.png', method: 'sendPhoto', field: 'photo', caption: null, size: 3, rawTokens: [] };
@@ -420,12 +370,11 @@ describe('telegram service', () => {
 
     it('truncates a body past the raw cap before escaping it', async () => {
       // '&' sits exactly on the cut: escaping first would leave a split '&am'.
-      mem.memory = { content: `${'a'.repeat(TELEGRAM_MAX_RAW_CHARS - 1)}&${'b'.repeat(200)}` };
       const call = await forward({
-        type: 'memory_approval',
+        type: 'health_issue',
         title: 'Long one',
         priority: 'low',
-        metadata: { memoryId: 'mem-2' },
+        description: `${'a'.repeat(TELEGRAM_MAX_RAW_CHARS - 1)}&${'b'.repeat(200)}`,
       });
 
       const bodyLine = call[1].split('\n')[1];
@@ -607,21 +556,6 @@ describe('telegram service', () => {
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('handler error'));
     });
 
-    it('catches a callback_query handler exception instead of letting it escape', async () => {
-      const telegram = await loadTelegramActive();
-      await telegram.init(false);
-
-      const cbHandler = h.eventHandlers.callback_query[0];
-      // handleCallbackQuery's internal try/catch only guards approveMemory /
-      // rejectMemory; a malformed `data` (not a string, e.g. a corrupt
-      // callback payload) throws synchronously on `.startsWith` before that
-      // try/catch is reached. That escape is exactly what the outer
-      // `safeHandler` wrap exists to contain.
-      await expect(
-        cbHandler({ id: 'cb-1', message: { chat: { id: 42 }, text: 'orig', message_id: 1 }, data: 12345 })
-      ).resolves.toBeUndefined();
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('handler error'));
-    });
   });
 
   /**

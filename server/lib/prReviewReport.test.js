@@ -199,9 +199,8 @@ describe('reviewReportText', () => {
 });
 
 describe('PR_REVIEW_DECISION_CONTRACT', () => {
-  // Two producers ask for this envelope (the pr-reviewer stage-3 body and the
-  // issue-watcher reasoning pass) and both feed normalizeReviewReport /
-  // renderFinding. A field added to the normalizer but not to the contract
+  // The pr-reviewer stage-3 body asks for this envelope, which feeds
+  // normalizeReviewReport / renderFinding. A field added to the normalizer but not to the contract
   // would silently never be asked for.
   it('names every field the normalizer and the finding renderer read', () => {
     for (const field of ['summary', 'scope', 'testEvidence', 'verified', 'concerns', 'findings']) {

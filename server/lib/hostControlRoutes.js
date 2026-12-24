@@ -84,7 +84,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   // Setup posture probes tailscale, PM2 and provider CLIs and reports genome, account and network metadata (#24418).
   '/api/capabilities': 'operator',
   '/api/catalog': 'open',
-  '/api/character': 'open',
+  // The event log quotes task and ticket text, and the unrounded age gives the birth date (#26188).
+  '/api/character': 'operator',
   '/api/code-animation': 'open',
   '/api/code-animation/execution': 'open',
   // Reviewer identity and defaults reads probe forge hosts and local CLIs (#23947).
@@ -335,6 +336,11 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/automation-optimizer/inventory',
   'GET /api/cos/activity/while-away',
   'GET /api/cos/claude-changelog',
+  // Job and scheduled-task prompts, with the user's own edits (#26188).
+  'GET /api/prompts/skills/jobs',
+  'GET /api/prompts/skills/jobs/:name',
+  'GET /api/prompts/skills/jobs/:name/preview',
+  'GET /api/cos/schedule/task/:taskType/prompt',
   // Runs host process, forge and runtime probes (#19495).
   'GET /api/commands/processes',
   'GET /api/apps/:id/issues',
@@ -422,8 +428,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/settings/credentials',
   // Probes the host Python runtime and lists unshared local model inventory (#24422).
   'GET /api/settings/media-share-candidates',
-  // Which binaries, args and endpoints a provider can run with (#8721).
+  // Which binaries, args and endpoints a provider can run with (#8721), and the launch wrappers' commands (#26189).
   'GET /api/providers/:id/execution-options',
+  'GET /api/providers/bootstraps',
   // The managed browser carries the operator's signed-in sessions and saves
   // downloads silently, so listing its pages/downloads or reading its PM2 logs
   // is operator work (#12488, #18224); browser and harness update checks belong

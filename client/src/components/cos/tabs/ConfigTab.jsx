@@ -440,7 +440,9 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
         />
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-port-border bg-port-card p-4">
           <p className="min-w-0 max-w-full break-words text-sm text-port-text">
-            {!mindProfile?.enabled
+            {!mindProfile
+              ? 'The AI profile needs an operator session, or a local connection when no password is set.'
+              : !mindProfile.enabled
               ? 'AI profile disabled'
               : mindProfile.providerId && mindProfile.model
                 ? `AI profile · ${mindProfile.providerId} / ${mindProfile.model}`

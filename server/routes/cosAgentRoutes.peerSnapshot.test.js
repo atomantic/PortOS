@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 
 const agents = vi.hoisted(() => [
   { id: 'ok', status: 'running', taskId: 't1', metadata: {} },
@@ -57,5 +58,22 @@ describe('GET /api/cos/agents peer snapshot', () => {
     expect(ids(await request(appAs('session')).get('/api/cos/agents'))).toEqual(['ok', 'sec', 'local', 'old']);
     expect(ids(await request(appAs('open')).get('/api/cos/agents'))).toEqual(['ok', 'sec', 'local', 'old']);
     await vi.waitFor(() => expect(sweep).toHaveBeenCalled());
+  });
+
+  it('gives the folders and the launch line of an agent to an operator only', async () => {
+    const checkout = { path: '/example/HOST-checkout', repoPath: '/example/HOST-repo', branch: 'claim/example' };
+    agents[0].metadata = {
+      taskDescription: '/do:next 1', workspaceName: 'Example', providerCommand: 'claude',
+      workspacePath: '/example/HOST-workspace', sourceWorkspace: '/example/HOST-source', tuiCommand: 'HOST-wrapper claude',
+      primaryCheckoutBaseline: { path: '/example/HOST-primary', head: 'abc123' }, completedCheckouts: [checkout],
+      cleanupOutcomes: { example: { path: '/example/HOST-cleanup', status: 'removed' } },
+      codexArchiveBinding: { cwd: '/example/HOST-cwd', threadId: 'example' },
+    };
+    const { device } = await expectHostDetailsHidden(['/api/cos', cosAgentRoutes], '/agents', /HOST-/);
+    expect(device[0].metadata).toEqual({
+      taskDescription: '/do:next 1', workspaceName: 'Example', providerCommand: 'claude',
+      primaryCheckoutBaseline: { head: 'abc123' }, completedCheckouts: [{ branch: 'claim/example' }],
+      cleanupOutcomes: { example: { status: 'removed' } }, codexArchiveBinding: { threadId: 'example' },
+    });
   });
 });

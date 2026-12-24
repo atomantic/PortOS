@@ -1,0 +1,398 @@
+/**
+ * The tests nearest to a change: edited ones, those named after a changed file, and those within two imports of it.
+ *
+ * The pull request check and `npm run pregate -- --tests` run this selection; `main` runs every
+ * test. Builtins only: the CI planner runs before `npm ci`.
+ */
+
+import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { EXCLUSIVE_TESTS } from '../vitestCiPool.js';
+import { BROWSER_SUITES } from './browserSuites.js';
+import { isGateToolingTest, TOOLING_OWNER_RE, TOOLING_TESTS } from './ciPlanRules.js';
+import { resolveDbTestFiles } from './dbTestFiles.js';
+import { isClientBrowserSuite } from './importReach.js';
+import { moduleSpecifiers, resolveModuleCandidates } from './moduleGraph.js';
+import { CLIENT_HEAVY_SHARD_OWNERS, SERVER_HEAVY_SHARD_OWNERS } from './testMemoSharding.js';
+import { toRepoPath } from './workspaceTests.js';
+
+const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+
+/** Suites one changed source may add through a differently named import or mock, per hop. */
+export const RELATED_SUITE_CAP = 25;
+
+/** Suites the second hop may add to one run, across every changed source (#16863). */
+export const SECOND_HOP_RUN_CAP = 60;
+
+/** A change reaching more pages than this is shared, so no page's suites are its owners (#25555). */
+export const PAGE_OWNER_CAP = 6;
+
+/** When the caps would leave this many suites or fewer unrun in total, run them all (#25555). */
+export const OVERFLOW_RUN_LIMIT = 30;
+
+const PAGE_MODULE = /^client\/src\/pages\/[^/]+\.jsx$/;
+const isClientSource = path => path.startsWith('client/src/') && MODULE_FILE.test(path)
+  && !/\.(?:test|fixture)\./.test(path) && !path.startsWith('client/src/test/');
+
+// Suites that cost five seconds to minutes each: the ones pinned to a shard for their measured time, and the
+// ones the Vitest pool runs one at a time (nested runners, real git). Only an edit, or a change to the module
+// they are named after, is worth that wait; a gate-tooling suite also joins for a tool it imports.
+const HEAVY_SUITES = new Set([
+  ...Object.keys(SERVER_HEAVY_SHARD_OWNERS), ...Object.keys(CLIENT_HEAVY_SHARD_OWNERS),
+  ...TOOLING_TESTS, ...EXCLUSIVE_TESTS.map(path => toRepoPath('server', path)),
+]);
+
+const MODULE_FILE = /\.[cm]?[jt]sx?$/;
+const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
+const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const baseName = path => path.slice(path.lastIndexOf('/') + 1).replace(MODULE_FILE, '');
+
+// Overlap file reads without queuing an open for every file in the checkout.
+const FOCUSED_READ_LIMIT = 32;
+
+async function scanTexts(files, readText, visit) {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(files.length, FOCUSED_READ_LIMIT) }, async () => {
+    while (next < files.length) {
+      const file = files[next++];
+      const text = await readText(file);
+      if (text != null) visit(file, text);
+    }
+  });
+  await Promise.all(workers);
+}
+
+// A factory mock replaces a module wholesale, so a suite that does it for a module the
+// changed source imports fails at load when the source starts importing a new name
+// (an exhaustive factory; a passthrough one is excluded below).
+const FACTORY_MOCK_RE = /\bvi\.(?:mock|doMock)\(\s*(['"`])([^'"`]+)\1\s*,/g;
+
+/** Identity of a specifier for matching a mock to an import: base name when relative, else the package path. */
+const specifierKey = spec => spec.startsWith('.') ? baseName(spec.split(/[?#]/)[0]) : spec;
+
+// A factory that spreads the real module (`importOriginal`/`importActual`) keeps every export, so a
+// new import name cannot break it. The factory body is read as the text up to the next mock call
+// of any shape (`vi.mock(import(...))` and template specifiers included).
+const PASSTHROUGH_RE = /\bimport(?:Original|Actual)\b/;
+const ANY_MOCK_RE = /\bvi\.(?:mock|doMock)\(/g;
+
+function factoryMockKeys(text) {
+  const starts = [...text.matchAll(ANY_MOCK_RE)].map(match => match.index);
+  const keys = new Set();
+  for (const call of text.matchAll(FACTORY_MOCK_RE)) {
+    const body = text.slice(call.index, starts.find(start => start > call.index));
+    if (!PASSTHROUGH_RE.test(body)) keys.add(specifierKey(call[2]));
+  }
+  return keys;
+}
+
+/** The keys of every static import `source` spells; empty when it cannot be read or tokenized. */
+async function importKeysOf(source, readText) {
+  try {
+    const text = await readText(source);
+    return text == null ? new Set() : new Set(moduleSpecifiers(text, source).statics.map(specifierKey));
+  } catch {
+    return new Set();
+  }
+}
+
+const dirOf = path => path.slice(0, path.lastIndexOf('/'));
+
+/**
+ * Order `tests` by how likely a change to `source` is to break them, keeping the incoming
+ * order within a tier: suites that factory-mock a module `source` imports, then suites beside
+ * it, then the rest. `ownerRank(test)` lets a hop slot its own signal between the two.
+ */
+async function rankByBreakage(source, tests, importKeys, readText, ownerRank = () => 1) {
+  const tiers = new Map();
+  await Promise.all(tests.map(async test => {
+    const mocks = importKeys.size ? factoryMockKeys((await readText(test)) ?? '') : null;
+    const mocking = mocks && [...mocks].some(key => importKeys.has(key));
+    tiers.set(test, [mocking ? 0 : 1, ownerRank(test), dirOf(test) === dirOf(source) ? 0 : 1]);
+  }));
+  const compare = (a, b) => {
+    const [ta, tb] = [tiers.get(a), tiers.get(b)];
+    return ta[0] - tb[0] || ta[1] - tb[1] || ta[2] - tb[2];
+  };
+  return [...tests].sort(compare);
+}
+
+const BARE_INDEX_NEEDLES = ["'.'", '"."', '`.`', "'..'", '".."', '`..`'];
+
+/**
+ * Text a file must contain to name `target`: its base name, or for a directory index
+ * (`dir/index.js`) the directory name or a bare `'.'`/`'..'`, because `import './dir'` never spells "index".
+ */
+function grepImportNeedles(target) {
+  const name = baseName(target);
+  if (!name || name.includes('\n')) return null;
+  if (name !== 'index') return [name];
+  const dir = target.split('/').slice(-2, -1)[0];
+  if (dir?.includes('\n')) return null;
+  return [name, ...(dir ? [dir] : []), ...BARE_INDEX_NEEDLES];
+}
+
+function grepByNeedles(needles, files, { cwd, workingTreeFiles }) {
+  if (!files.length) return files;
+  const unique = [...new Set(needles)];
+  // Past this many names nearly every file matches one, so searching first only adds time.
+  if (!unique.length || unique.length > 60 || unique.some(needle => !needle || needle.includes('\n'))) return files;
+  const args = unique.flatMap(needle => ['-e', needle]);
+  const testOnly = files.every(file => TEST_FILE.test(file));
+  const pathspecs = [...new Set(files.map(file => `*${testOnly ? '.test' : ''}${file.slice(file.lastIndexOf('.'))}`))];
+  const result = spawnSync('git', ['grep', '-F', '-l', '-z', '--no-textconv', ...args, '--', ...pathspecs], {
+    cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+  });
+  if (result.error || result.stderr || (result.status !== 0 && result.status !== 1)) return files;
+  // The index supplies Git's search inventory. Include dirty paths independently,
+  // including untracked files, then retain the planner's own candidate inventory.
+  const matches = new Set([...result.stdout.split('\0'), ...workingTreeFiles]);
+  return files.filter(file => matches.has(file));
+}
+
+function grepCandidates(targets, files, search) {
+  const needles = [];
+  for (const target of targets) {
+    const targetNeedles = grepImportNeedles(target);
+    if (!targetNeedles) return files;
+    needles.push(...targetNeedles);
+  }
+  return grepByNeedles(needles, files, search);
+}
+
+function grepTextCandidates(changed, files, search) {
+  const needles = changed.map(path => path.slice(path.lastIndexOf('/') + 1));
+  return grepByNeedles(needles, files, search);
+}
+
+// Every quoted relative path. A pattern rather than the tokenizer: the walks below read thousands of
+// files, and a path in a comment only widens the result.
+const RELATIVE_PATH_RE = /(['"`])(\.{1,2}(?:\/[^'"`\n]*)?)\1/g;
+
+/** The members of `known` that `text`, written in `file`, names by a relative path: an import, a mock or a file it reads. */
+const namedModules = (file, text, known) => [...text.matchAll(RELATIVE_PATH_RE)]
+  .flatMap(([, , path]) => resolveModuleCandidates(file, path, known)).filter(target => target !== file);
+
+/**
+ * Which of `files` name each of `targets` by a relative path.
+ *
+ * @returns {Map<string, string[]>} target -> sorted, de-duplicated referrers
+ */
+async function referrersOf(targets, files, readText, prefilter) {
+  if (!targets.length) return new Map();
+  const referrers = new Map(targets.map(target => [target, new Set()]));
+  const known = new Set(targets);
+  await scanTexts(prefilter ? prefilter(targets, files) : files, readText, (file, text) => {
+    for (const target of namedModules(file, text, known)) referrers.get(target).add(file);
+  });
+  return new Map([...referrers].map(([target, set]) => [target, [...set].sort()]));
+}
+
+/**
+ * Which of `files` spell each changed non-module file as a quoted string literal, which is how a
+ * test reads it (`readFileSync(join(ROOT, 'package.json'))`) without importing it. A test that
+ * spells the full repo-relative path matches. A bare base name matches only when it cannot be
+ * confused with another file: always for a repo-root file (its base name is its path), otherwise
+ * only while at most RELATED_SUITE_CAP suites spell it, so a nested `server/package.json`
+ * edit is not answered by every suite that mentions `'package.json'`. Tests that spell the
+ * full path or more of the changed files come first when the cap bites.
+ *
+ * @returns {Map<string, string[]>} changed file -> ranked, de-duplicated readers
+ */
+async function textReaders(changed, files, readText, prefilter) {
+  const quoted = name => new RegExp(`['"\`](?:\\.{0,2}/)?${escapeRegExp(name)}['"\`]`);
+  const spells = new Map();
+  for (const path of changed) {
+    const byPath = quoted(path);
+    const byName = quoted(path.slice(path.lastIndexOf('/') + 1));
+    spells.set(path, { byPath, byName, root: !path.includes('/'), full: new Set(), name: new Set() });
+  }
+  await scanTexts(prefilter ? prefilter(changed, files) : files, readText, (file, text) => {
+    for (const entry of spells.values()) {
+      if (entry.byPath.test(text)) entry.full.add(file);
+      else if (entry.byName.test(text)) entry.name.add(file);
+    }
+  });
+  const weight = new Map();
+  for (const { full, name } of spells.values()) for (const file of [...full, ...name]) weight.set(file, (weight.get(file) ?? 0) + 1);
+  const order = (a, b) => (weight.get(b) - weight.get(a)) || (a < b ? -1 : a > b ? 1 : 0);
+  return new Map([...spells].map(([path, { root, full, name }]) => {
+    const byName = root || name.size <= RELATED_SUITE_CAP ? [...name] : [];
+    return [path, [...[...full].sort(order), ...byName.sort(order)]];
+  }));
+}
+
+/** For each of `sources`, the pages that import it, directly or through other client modules. */
+async function pagesReaching(sources, modules, readText) {
+  const known = new Set(modules);
+  const importers = new Map();
+  await scanTexts(modules, readText, (file, text) => {
+    for (const target of namedModules(file, text, known)) {
+      if (!importers.has(target)) importers.set(target, []);
+      importers.get(target).push(file);
+    }
+  });
+  return sources.map(source => {
+    const reached = new Set([source]);
+    // A Set iterates entries added during the loop, so this walks the whole upward closure.
+    for (const path of reached) importers.get(path)?.forEach(file => { reached.add(file); });
+    return [...reached].filter(path => PAGE_MODULE.test(path));
+  });
+}
+
+/**
+ * The edited tests, same-stem siblings, and tests within two import hops of a
+ * changed source (#16863), nearest first. Hop one is a test whose
+ * relative import, `import()` or `vi.mock` specifier resolves to the source (a
+ * route suite mocking the service it fronts); hop two is a test that references
+ * a non-test module that does (a prompt-assembly suite reaching a prompt
+ * section through the builder that imports it). A changed non-module file
+ * (JSON, a shell or PowerShell script, a doc) has no import edge, so a third
+ * selector adds suites that spell its path, or an unambiguous name, as a quoted
+ * string literal (`textReaders`). Deeper reach and broader integration coverage
+ * remain with `main`, which runs every test.
+ *
+ * Caps keep the run short: each hop adds at most RELATED_SUITE_CAP
+ * suites per changed source (the text selector per changed file), and the second hop at most SECOND_HOP_RUN_CAP per
+ * run, nearest hop first (hop one is never displaced) and never a HEAVY_SUITES
+ * member. When a cap bites, suites most likely to break win (`rankByBreakage`): those that
+ * factory-mock a module the changed source imports, then its directory neighbours. Whatever a cap leaves out is
+ * counted in `relatedOverflow`, unless everything the caps left out is at most
+ * OVERFLOW_RUN_LIMIT suites, which then all join. A client change reaching at most
+ * PAGE_OWNER_CAP pages also selects those pages' own `<Page>.*test.*` suites,
+ * whatever the import distance. Client real-Chromium suites are listed apart in
+ * `clientBrowser`: `edited` ones, and `related` ones (same stem, or owned by a reached page).
+ * `database` adds the Postgres suites. `workingTreeFiles` (dirty and untracked paths) lets `git grep`
+ * narrow the files read when no `readText` is given.
+ *
+ * @returns {Promise<{tests: string[], relatedOverflow: object[], clientBrowser: {edited: string[], related: string[]}}>}
+ */
+export async function nearestTests(trackedFiles, changedFiles, readText, {
+  pathContractTests = {}, workingTreeFiles, database = false, cwd = REPO_ROOT,
+} = {}) {
+  // Git searches the checkout, so only a caller that reads the checkout too can search before reading.
+  const search = !readText && workingTreeFiles ? { cwd, workingTreeFiles } : null;
+  readText ??= path => readFile(join(cwd, path), 'utf8').catch(() => null);
+  const tracked = new Set(trackedFiles);
+  const tests = trackedFiles.filter(path => TEST_FILE.test(path));
+  const databaseTests = new Set(resolveDbTestFiles(tests));
+  const resourceTests = new Set([...BROWSER_SUITES, ...databaseTests]);
+  const unitTests = new Set(tests.filter(path => !resourceTests.has(path) && !/(?:\.(?:db|browser|live)\.test\.|\/db\.test\.)/.test(path)));
+  // The Postgres suites run in a job of their own, so they get their own share of every cap.
+  const pools = database ? [unitTests, databaseTests] : [unitTests];
+  const pool = new Set(pools.flatMap(suites => [...suites]));
+  // Suites that spell a changed file's name. A gate-tooling suite names many paths while proving
+  // the planner, so it counts only for a tooling file.
+  const naming = path => (pathContractTests[path] ?? [])
+    .filter(test => pool.has(test) && (isGateToolingTest(test) ? TOOLING_OWNER_RE.test(path) : !HEAVY_SUITES.has(test)));
+  const focused = new Set();
+  const changedSources = [];
+  const changedData = [];
+  for (const path of changedFiles) {
+    if (pool.has(path)) focused.add(path);
+    if (!MODULE_FILE.test(path)) {
+      // No import edge can reach it, so every suite that names it joins.
+      naming(path).forEach(test => { focused.add(test); });
+      if (tracked.has(path) && !Object.hasOwn(pathContractTests, path)) changedData.push(path);
+      continue;
+    }
+    if (/\.test\./.test(path)) continue;
+    // A deleted source counts too: whatever still imports it no longer loads.
+    changedSources.push(path);
+    // `x.test.js`, and the parts of a suite split as `x.<topic>.test.js`.
+    const stem = `${path.replace(MODULE_FILE, '')}.`;
+    pool.forEach(test => { if (test.startsWith(stem)) focused.add(test); });
+  }
+  const relatedOverflow = [];
+  const capDropped = new Set();
+  const testTexts = new Map();
+  const readWithTestMemo = path => {
+    // Only test files are scanned again by later passes.
+    if (!pool.has(path)) return readText(path);
+    if (!testTexts.has(path)) testTexts.set(path, readText(path));
+    return testTexts.get(path);
+  };
+  const addCapped = (source, tests, hop, budgets) => pools.forEach((suites, index) => {
+    const fresh = tests.filter(test => suites.has(test) && !focused.has(test));
+    const take = fresh.slice(0, Math.min(RELATED_SUITE_CAP, budgets?.[index] ?? RELATED_SUITE_CAP));
+    take.forEach(test => { focused.add(test); });
+    fresh.slice(take.length).forEach(test => { capDropped.add(test); });
+    if (fresh.length > take.length) relatedOverflow.push({ source, count: fresh.length - take.length, hop });
+    if (budgets) budgets[index] -= take.length;
+  });
+  const candidateTests = () => [...pool].filter(path => !focused.has(path) && !HEAVY_SUITES.has(path));
+  const prefilter = search && ((targets, files) => grepCandidates(targets, files, search));
+  const textPrefilter = search && ((targets, files) => grepTextCandidates(targets, files, search));
+  if (changedSources.length) {
+    // Direct test references and intermediary modules share one read pass.
+    const changed = new Set(changedSources);
+    const modules = trackedFiles.filter(path => MODULE_FILE.test(path) && !/\.test\./.test(path) && !changed.has(path));
+    const tooling = [...pool].filter(path => isGateToolingTest(path) && !focused.has(path));
+    const firstHop = await referrersOf(changedSources, [...new Set([...candidateTests(), ...tooling, ...modules])], readWithTestMemo, prefilter);
+    const importerSources = new Map();
+    const importKeys = new Map(await Promise.all(changedSources.map(async source => [source, await importKeysOf(source, readText)])));
+    for (const [source, referrers] of firstHop) {
+      const tests = [];
+      for (const file of referrers) {
+        if (pool.has(file)) tests.push(file);
+        else importerSources.set(file, [...(importerSources.get(file) ?? []), source]);
+      }
+      addCapped(source, naming(source).filter(test => !referrers.includes(test)), 'name');
+      addCapped(source, await rankByBreakage(source, tests, importKeys.get(source), readWithTestMemo), 1);
+    }
+
+    // Hop two: tests that reference a non-test module importing a changed source.
+    const viaImporter = await referrersOf([...importerSources.keys()].sort(), candidateTests(), readWithTestMemo, prefilter);
+    // An importer's own suite (same stem) is its owner, so it outranks the rest when a cap bites.
+    const secondHop = new Map(changedSources.map(source => [source, new Map()]));
+    for (const [importer, tests] of viaImporter) {
+      const stem = `${importer.replace(MODULE_FILE, '')}.`;
+      for (const source of importerSources.get(importer)) {
+        for (const test of tests) secondHop.get(source).set(test, Math.min(secondHop.get(source).get(test) ?? 1, test.startsWith(stem) ? 0 : 1));
+      }
+    }
+    const budgets = pools.map(() => SECOND_HOP_RUN_CAP);
+    for (const [source, ranked] of secondHop) {
+      const byPath = [...ranked.keys()].sort();
+      addCapped(source, await rankByBreakage(source, byPath, importKeys.get(source), readWithTestMemo, test => ranked.get(test)), 2, budgets);
+    }
+  }
+  // Text selector: tests that read a changed non-module file leave no import edge, so they are
+  // found by the file's spelled path or name instead (#16866). Runs after the import hops, so a
+  // suite selected for an import never counts against it. Planner fixtures
+  // can name changed paths without reading them.
+  if (changedData.length) {
+    const candidates = candidateTests().filter(test => !isGateToolingTest(test));
+    const found = await textReaders(changedData, candidates, readWithTestMemo, textPrefilter);
+    for (const [source, tests] of found) addCapped(source, tests, 'text');
+  }
+  const pageSources = changedSources.filter(isClientSource);
+  const reachedPages = pageSources.length
+    ? await pagesReaching(pageSources, trackedFiles.filter(isClientSource), readText)
+    : [];
+  const suiteOfAny = (pages, path) => pages.some(page => path.startsWith(`${page.replace(MODULE_FILE, '')}.`));
+  // Unit suites cost a run, so the cap covers the whole change; browser suites are only listed,
+  // so each component keeps its owning page even beside a widely shared one.
+  const allPages = [...new Set(reachedPages.flat())];
+  const runPages = allPages.length <= PAGE_OWNER_CAP ? allPages : [];
+  candidateTests().filter(test => suiteOfAny(runPages, test)).forEach(test => { focused.add(test); });
+  const owningPages = reachedPages.filter(pages => pages.length <= PAGE_OWNER_CAP).flat();
+  const unrun = [...capDropped].filter(test => !focused.has(test));
+  if (unrun.length <= OVERFLOW_RUN_LIMIT) {
+    unrun.forEach(test => { focused.add(test); });
+    relatedOverflow.length = 0;
+  }
+  const clientBrowserSuites = trackedFiles.filter(isClientBrowserSuite);
+  const changed = new Set(changedFiles);
+  const sameStem = path => changedSources.some(source => path.startsWith(`${source.replace(MODULE_FILE, '')}.`));
+  return {
+    tests: [...focused],
+    relatedOverflow,
+    clientBrowser: {
+      edited: clientBrowserSuites.filter(path => changed.has(path)),
+      related: clientBrowserSuites.filter(path => !changed.has(path) && (sameStem(path) || suiteOfAny(owningPages, path))),
+    },
+  };
+}

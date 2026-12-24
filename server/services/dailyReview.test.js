@@ -36,6 +36,8 @@ vi.mock('./calendarSync.js', () => ({
 }));
 vi.mock('./calendarAccounts.js', () => ({ listAccounts: async () => [] }));
 vi.mock('./aiProvider.js', () => ({ callProviderAISimple: vi.fn(), parseLLMJSON: vi.fn() }));
+const purgeRuns = vi.hoisted(() => vi.fn());
+vi.mock('./privacy/runPurge.js', () => ({ purgeStoredRunsBySource: purgeRuns }));
 vi.mock('./meatspace/meatspaceCalendar.js', () => ({ getActivities: async () => [] }));
 vi.mock('./identity.js', () => ({
   // Dynamic forwarding matters after resetModules: the real store queue and the
@@ -72,6 +74,39 @@ beforeEach(async () => {
   goals = await import('./identity/goals.js');
 });
 afterAll(cleanupTempDataRoots);
+
+describe('account erasure and saved goal check-ins (#26185)', () => {
+  beforeEach(() => { purgeRuns.mockReset(); });
+
+  it('removes the saved check-in runs once, before the goal entries that they quote', async () => {
+    await review.confirmEvent(date, input);
+    await review.confirmEvent('2026-01-03', input);
+    let entriesAtPurge = null;
+    purgeRuns.mockImplementation(async () => { entriesAtPurge = (await read(goalsPath)).goals[0].progressLog.length; });
+    await review.eraseAccountReviews('account-a', []);
+    expect(purgeRuns).toHaveBeenCalledExactlyOnceWith('goal-check-in');
+    expect(entriesAtPurge).toBe(3);
+    expect((await read(goalsPath)).goals[0].progressLog).toEqual([expect.objectContaining({ id: 'manual' })]);
+  });
+
+  it('keeps the entries when the runs cannot be removed, so a retry removes both', async () => {
+    await review.confirmEvent(date, input);
+    purgeRuns.mockRejectedValueOnce(new Error('Folder is locked'));
+    await expect(review.eraseAccountReviews('account-a', [])).rejects.toThrow('Folder is locked');
+    await review.eraseAccountReviews('account-a', []);
+    expect(purgeRuns).toHaveBeenCalledTimes(2);
+    expect((await read(goalsPath)).goals[0].progressLog).toHaveLength(1);
+  });
+
+  it('removes no run when the account has no goal entry', async () => {
+    await review.confirmEvent(date, { ...input, goalId: null });
+    await review.confirmEvent(date, { ...input, eventId: 'event-b' });
+    await review.eraseAccountReviews('account-b', []);
+    await review.confirmEvent(date, { ...input, eventId: 'event-b', goalId: null });
+    await review.eraseAccountReviews('account-a', []);
+    expect(purgeRuns).not.toHaveBeenCalled();
+  });
+});
 
 const allProgress = async () => (await read(goalsPath)).goals.flatMap(goal => goal.progressLog || []);
 

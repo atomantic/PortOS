@@ -58,6 +58,7 @@ const { quoteTopaz } = await import('./topazQuote.js');
 const { topazPreparedPath, topazOutputPath, topazFinalPath, registerStaging, releaseTopazStaging, cleanupTopazStaging, cleanupOrphanTopazStaging } = await import('./topazStaging.js');
 const { assertNoPendingTopaz, enqueueTopazUpscale, runVideoUpscale, cancel, recoverTopazResult, reconcileTopazStatus } = await import('./topazJob.js');
 const { videoGenEvents } = await import('./events.js');
+const { enqueueJob } = await import('../mediaJobQueue/index.js');
 const sourceId = '11111111-1111-4111-8111-111111111111';
 const requestId = '22222222-2222-4222-8222-222222222222';
 const jobId = '33333333-3333-4333-8333-333333333333';
@@ -1083,6 +1084,128 @@ describe('Topaz job boundary', () => {
         expect(failed.error).toBe('Topaz completed before cancellation; retrieve the result from the queue.');
         expect(failed.remoteCancellationConfirmed).toBe(false);
       });
+    });
+  });
+
+  describe('charges after a cancel or a second click', () => {
+    const estimateRequest = ['https://api.topazlabs.com/video/', 'POST'];
+    const requestUrl = `https://api.topazlabs.com/video/${requestId}`;
+    const stagingDir = () => join(PATHS.videos, '.topaz-staging');
+    const clearStaging = () => rm(stagingDir(), { recursive: true, force: true });
+    const run = async params => {
+      const failed = vi.fn(); videoGenEvents.once('failed', failed);
+      await runVideoUpscale(params);
+      expect(failed).toHaveBeenCalledOnce();
+      return failed.mock.calls[0][0];
+    };
+    // Changes only the `/status` reply; every other request keeps the default answer and is still recorded.
+    const answerStatus = (...statuses) => {
+      const base = fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
+        if (!url.endsWith('/status')) return base(url, opts);
+        state.fetches.push([url, opts.method || 'GET']);
+        return response({ status: statuses.length > 1 ? statuses.shift() : statuses[0], download: { url: 'https://bucket.s3.amazonaws.com/output' } });
+      }));
+    };
+    beforeEach(async () => { await clearStaging(); vi.mocked(enqueueJob).mockClear(); });
+    afterEach(async () => { videoGenEvents.removeAllListeners('failed'); vi.restoreAllMocks(); await clearStaging(); });
+
+    it('ends as a confirmed cancel without accepting when canceled during the source check', async () => {
+      const { params } = await queued();
+      const failed = vi.fn(); videoGenEvents.once('failed', failed);
+      const running = runVideoUpscale(params);
+      expect(cancel(jobId)).toBe(true);
+      await expect(running).resolves.toBeNull();
+      expect(failed).toHaveBeenCalledExactlyOnceWith({ generationId: jobId, error: 'Canceled before Topaz acceptance.', remoteCancellationConfirmed: true });
+      expect(state.fetches).toEqual([estimateRequest]);
+    });
+
+    it('does not accept after a restart when the cancel was saved before acceptance', async () => {
+      const { params } = await queued();
+      await expect(run({ ...params, topazCancelRequested: true })).resolves.toMatchObject({ error: 'Canceled before Topaz acceptance.', remoteCancellationConfirmed: true });
+      expect(state.fetches).toEqual([estimateRequest]);
+    });
+
+    it('cancels at Topaz after a restart when the request was already accepted', async () => {
+      const { params } = await queued();
+      state.result.topazPhase = 'processing';
+      state.fetches = [];
+      answerStatus('processing', 'canceled');
+      await expect(run({ ...params, topazCancelRequested: true })).resolves.toMatchObject({ error: 'Topaz confirmed cancellation.', remoteCancellationConfirmed: true });
+      expect(state.fetches).toEqual([[`${requestUrl}/status`, 'GET'], [requestUrl, 'DELETE'], [`${requestUrl}/status`, 'GET']]);
+    });
+
+    it('queues one paid upscale when two tabs start the same clip at once', async () => {
+      const quotes = [await quoteTopaz(sourceId), await quoteTopaz(sourceId)];
+      const results = await Promise.allSettled(quotes.map(({ token }) => enqueueTopazUpscale(sourceId, token)));
+      expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(results.find(result => result.status === 'rejected').reason).toMatchObject({ code: 'TOPAZ_PENDING' });
+      expect(enqueueJob).toHaveBeenCalledTimes(1);
+    });
+
+    it('queues one recovery when two tabs ask for the same finished result', async () => {
+      state.job = { kind: 'video-upscale', status: 'failed', params: { mode: 'topaz', requestId, historyId: sourceId }, result: { topazRecoveryAvailable: true } };
+      const results = await Promise.allSettled([recoverTopazResult(jobId), recoverTopazResult(jobId)]);
+      expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(results.find(result => result.status === 'rejected').reason).toMatchObject({ code: 'TOPAZ_PENDING' });
+      expect(enqueueJob).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends nothing when the API key changed since the estimate', async () => {
+      const { params } = await queued();
+      state.key = 'a-different-account-key';
+      await expect(run(params)).resolves.toMatchObject({ error: expect.stringContaining('credential changed since the estimate') });
+      expect(state.fetches).toEqual([estimateRequest]);
+    });
+
+    it('queues nothing and deletes the prepared copy when the source was replaced after the estimate', async () => {
+      const { token } = await quoteTopaz(sourceId);
+      expect(await readdir(stagingDir())).not.toEqual([]);
+      await writeFile(join(PATHS.videos, 'source.mp4'), 'a replaced source');
+      await expect(enqueueTopazUpscale(sourceId, token)).rejects.toMatchObject({ status: 409, code: 'TOPAZ_SOURCE_CHANGED' });
+      expect(enqueueJob).not.toHaveBeenCalled();
+      expect(state.fetches).toEqual([estimateRequest]);
+      expect(await readdir(stagingDir())).toEqual([]);
+    });
+
+    it('deletes the prepared copy when the queue refuses the job', async () => {
+      const { token } = await quoteTopaz(sourceId);
+      vi.mocked(enqueueJob).mockRejectedValueOnce(new Error('synthetic queue refusal'));
+      await expect(enqueueTopazUpscale(sourceId, token)).rejects.toThrow('synthetic queue refusal');
+      expect(state.fetches).toEqual([estimateRequest]);
+      expect(await readdir(stagingDir())).toEqual([]);
+    });
+
+    it('settles the job when Topaz says the render failed, so the clip can be upscaled again', async () => {
+      const { params } = await queued();
+      answerStatus('failed');
+      await expect(run(params)).resolves.toMatchObject({ error: 'Topaz reported that processing failed.' });
+      expect(state.result.topazUncertain).toBe(false);
+      state.related = [{ ...state.job, result: state.result }];
+      expect(() => assertNoPendingTopaz(sourceId)).not.toThrow();
+    });
+
+    it('leaves the job uncertain after an answer Topaz does not document', async () => {
+      const { params } = await queued();
+      // A run that wrongly keeps polling gets `complete` next; skip its poll sleep so it fails on the assertions.
+      const realSetTimeout = globalThis.setTimeout;
+      vi.spyOn(globalThis, 'setTimeout').mockImplementation((fn, ms, ...args) => realSetTimeout(fn, ms === 5000 ? 0 : ms, ...args));
+      answerStatus('paused', 'complete');
+      await expect(run(params)).resolves.toMatchObject({ error: 'Topaz returned an unknown request state.' });
+      expect(state.result.topazUncertain).toBe(true);
+    });
+
+    it('does not confirm an upload Topaz storage refused', async () => {
+      const { params } = await queued();
+      const base = fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
+        if (opts.method !== 'PUT') return base(url, opts);
+        state.fetches.push([url, 'PUT']);
+        return new Response('', { status: 403 });
+      }));
+      await expect(run(params)).resolves.toMatchObject({ error: 'Topaz video transfer failed (HTTP 403).' });
+      expect(state.fetches).toEqual([estimateRequest, [`${requestUrl}/accept`, 'PATCH'], ['https://bucket.s3.amazonaws.com/upload', 'PUT']]);
+      expect(state.result.topazUncertain).toBe(true);
     });
   });
 });

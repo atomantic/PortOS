@@ -36,8 +36,6 @@ vi.mock('./apps.js', () => ({
   isTaskTypeEnabledForApp: vi.fn(async () => true),
   getAppTaskTypeInterval: vi.fn(async () => null),
   getAppTaskTypeIntervalMs: vi.fn(async () => null),
-  clearAllPrWatcherState: vi.fn(async () => ({ changed: false })),
-  clearAllIssueWatcherState: vi.fn(async () => ({ changed: false })),
 }));
 
 vi.mock('./instanceFeatures.js', () => ({
@@ -49,7 +47,6 @@ vi.mock('./cos/cosState.js', async () => {
   return { ...actual, loadState: vi.fn(async () => ({ config: { improvementEnabled: world.improvementEnabled } })) };
 });
 
-vi.mock('./autonomousJobs.js', () => ({ getAllJobs: vi.fn(async () => []) }));
 vi.mock('./cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn() }, emitLog: vi.fn() }));
 vi.mock('./userActions.js', () => ({ recordUserAction: vi.fn() }));
 

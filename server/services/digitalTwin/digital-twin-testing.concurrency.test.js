@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdirSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
@@ -31,8 +31,8 @@ vi.mock('../promptService.js', () => ({
 }));
 
 const { saveMeta, cache } = await import('./digital-twin-meta.js');
-const { createDocument } = await import('./digital-twin-documents.js');
-const { runTests } = await import('./digital-twin-testing.js');
+const { createDocument, getDocuments } = await import('./digital-twin-documents.js');
+const { addTestsToSuite, parseTestSuite, runTests } = await import('./digital-twin-testing.js');
 const { runValuesAlignmentTests } = await import('./digital-twin-values-testing.js');
 const { runAdversarialTests } = await import('./digital-twin-adversarial-testing.js');
 const { runMultiTurnTests } = await import('./digital-twin-multi-turn-testing.js');
@@ -350,5 +350,42 @@ describe('Digital Twin test suite bounded concurrency (#21400)', () => {
     // Full un-clamped transcript is preserved on the returned result.
     expect(result.results[0].transcript).toHaveLength(8);
     expect(result.results[0].transcript[1].content.length).toBeGreaterThan(5000);
+  });
+});
+
+describe('adding generated tests to the behavioral suite (#26128)', () => {
+  const suitePath = join(twinDir, 'BEHAVIORAL_TEST_SUITE.md');
+  const generated = (testName, fields = {}) => ({ testName, prompt: 'Who are you?', expectedBehavior: 'Stays direct', failureSignals: 'Generic voice', ...fields });
+
+  it('reads back the same four fields, also when a field has several lines or looks like the suite', async () => {
+    const tests = [
+      generated('Several lines', { prompt: '"Quoted" first.\n\nThen a second paragraph?', expectedBehavior: '- Says no\n- Says why\n\nKeeps it short', failureSignals: '- Caves in\n\n- Invents a story' }),
+      generated('Looks like a suite', { prompt: 'Rate this:\n\n**Expected Behavior**\nplain', failureSignals: 'Ends early\n---\n### Test 90: Not a test\n## Notes' }),
+      generated('After it'),
+    ];
+    const added = await addTestsToSuite(tests);
+
+    expect(added.map(test => test.testId)).toEqual([7, 8, 9]);
+    expect(added[0]).toEqual({ testId: 7, ...tests[0] });
+    // Only the lines that would end the field get a leading space.
+    expect(added[1]).toEqual({ testId: 8, ...tests[1], prompt: tests[1].prompt.replace('**E', ' **E'), failureSignals: 'Ends early\n ---\n ### Test 90: Not a test\n ## Notes' });
+    expect(added[2]).toEqual({ testId: 9, ...tests[2] });
+    expect(await parseTestSuite()).toHaveLength(9);
+  });
+
+  it('gives overlapping adds their own numbers and lists the document', async () => {
+    const [first, second] = await Promise.all([addTestsToSuite([generated('A'), generated('B')]), addTestsToSuite([generated('C')])]);
+    // Either call may take the lock first; each gets its own tests back.
+    expect([first, second].map(added => added.map(test => test.testName))).toEqual([['A', 'B'], ['C']]);
+    expect([...first, ...second].map(test => test.testId).sort()).toEqual([7, 8, 9]);
+    expect((await parseTestSuite()).map(test => test.testId)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect((await getDocuments()).filter(doc => doc.filename === 'BEHAVIORAL_TEST_SUITE.md')).toEqual([expect.objectContaining({ category: 'behavioral', priority: 100 })]);
+  });
+
+  it('creates the suite when the install has none', async () => {
+    rmSync(suitePath);
+    expect(await parseTestSuite()).toEqual([]);
+    expect(await addTestsToSuite([generated('First')])).toEqual([{ testId: 1, ...generated('First') }]);
+    expect(readFileSync(suitePath, 'utf-8')).toMatch(/^# Behavioral Test Suite\n\n---\n\n### Test 1: First\n/);
   });
 });

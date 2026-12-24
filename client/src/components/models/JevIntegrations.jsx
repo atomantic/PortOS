@@ -11,7 +11,7 @@ const POLICY_EVENTS = ['jev:policy'];
 const loadPolicy = ({ signal }) => getJevPolicy({ silent: true, signal });
 
 const SOURCES = [
-  ['github-issue', 'Issue replies and forge maintenance'],
+  ['github-issue', 'Issue text and forge maintenance'],
   ['github-notification', 'GitHub notification Assist sorting'],
   ['email', 'Message triage action and priority'],
   ['stacker-news', 'Stacker News classification and risk'],
@@ -34,13 +34,6 @@ const OWN_TEXT_DECISIONS = [
       disabled: 'No scoring; the chat model detects the content type.',
       shadow: 'The chat model detects the content type; the classifier is compared afterwards.',
       prefer: 'The classifier answers without a chat call; chat answers when it abstains or cannot run.',
-    } },
-  { id: 'memory-worth-extracting', label: 'Agent memory extraction gate',
-    modes: { disabled: 'Disabled', shadow: 'Shadow', prefer: 'Skip extraction for routine reports' },
-    consequences: {
-      disabled: 'No scoring; every finished agent run is sent to the memory extraction model.',
-      shadow: 'Extraction runs as before; the classifier is compared with whether it stored a memory.',
-      prefer: `When ${LOCAL_MODEL_ENGINES.jev.name} is confident a run's task and report are routine, the extraction model is not called and the run stores no memory. A skipped run is never retried. Any other answer extracts.`,
     } },
   { id: 'agent-failure-class', label: 'Unrecognized agent failures',
     modes: { disabled: 'Disabled', shadow: 'Shadow', prefer: 'Block instead of retrying' },
@@ -79,11 +72,6 @@ function DecisionActivity({ id, source, row, policy, enabled }) {
       {top && (
         <span className="block text-port-warning">
           Most common skip: {SKIP_LABELS[top[0]] ?? top[0]} ({formatCount(top[1])}).
-          {top[0] === 'no-chat-answer' && row.lastChatSkip === 'classifier-unassigned' && (
-            <> No memory classifier was assigned at the last missed comparison.{' '}
-              <Link className="text-port-accent underline" to="/settings/ai-assignments?q=Memory+extraction+model">Choose an extraction model</Link>
-            </>
-          )}
         </span>
       )}
     </p>

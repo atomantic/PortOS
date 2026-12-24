@@ -107,9 +107,9 @@ describe('githubRepoSpec', () => {
 
 describe('githubApiHost', () => {
   it('canonicalizes the documented github.com SSH-over-443 alias to github.com (#2650)', () => {
-    // prWatcher hands this host to getSelfLogin's `gh --hostname`; a raw
+    // Callers hand this host to getSelfLogin's `gh --hostname`; a raw
     // ssh.github.com would query the SSH endpoint and always return null,
-    // wedging every self/others PR gate into self-login-unavailable.
+    // leaving every self-authored check without a login.
     expect(githubApiHost('ssh.github.com')).toBe('github.com');
     expect(githubApiHost('SSH.GitHub.com')).toBe('github.com');
   });

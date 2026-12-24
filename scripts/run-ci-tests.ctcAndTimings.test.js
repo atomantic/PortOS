@@ -146,7 +146,7 @@ describe('ci.yml shard wiring', () => {
         env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`,
           CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: '[]',
           CI_SHARD: '1/1', PORTOS_TEST_MEMO: 'off', PORTOS_CI_TIMINGS_FILE: timingsPath,
-          PORTOS_FAKE_FAIL: fail ? '1' : '0', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
+          PORTOS_FAKE_FAIL: fail ? '1' : '0', CI_BASE_SHA: '', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
       });
 
       const red = run(true);

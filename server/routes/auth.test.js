@@ -2,7 +2,8 @@ import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { basename, join } from 'path';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { bindSettingsFile } from '../lib/settingsTestUtil.js';
 import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
@@ -370,6 +371,14 @@ describe('agent API key through production authorization gates', () => {
     const status = await request(app).get(agentKeyPath);
     expect(status.status).toBe(200);
     expect(status.body).toMatchObject({ enabled: false, active: false, expiresAt: null });
+  });
+
+  it('gives the path of the key file to an operator only', async () => {
+    const { default: router } = await import('./auth.js');
+    const { device, operator } = await expectHostDetailsHidden(['/api/auth', router], '/agent-key', new RegExp(basename(agentKeyFile)));
+    const { path, ...state } = operator;
+    expect(path).toContain(basename(agentKeyFile));
+    expect(device).toEqual(state);
   });
 
   it('refuses remote non-operators and scoped peers from mutating the key', async () => {

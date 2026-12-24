@@ -25,6 +25,7 @@ import { join } from 'path';
 import { PATHS } from '../lib/fileUtils.js';
 import { createSettingsStore } from '../lib/settingsStore.js';
 import { createMutex } from '../lib/asyncMutex.js';
+import { askSourceId } from '../lib/askConversationIds.js';
 import { DIGEST_MARKERS, joinDigestParts } from '../lib/brain/activityDigestSection.js';
 import { isGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js';
 import { hasMarkedSection } from '../lib/markedSection.js';
@@ -338,6 +339,25 @@ function writeDigestSection(date, { forModels, google }, narrative = null) {
   );
 }
 
+// Ask and agents read a memory copy of the day, and a saved Ask conversation
+// keeps the lines of the copy that it cited (#26184). Rewrite the copies here,
+// not in the queued resync, so that no new answer quotes them in between, then
+// blank the cited lines. Every step is attempted; `onError` gets each failure.
+async function refreshMemoryCopies(dates, onError) {
+  const { bridgeKey, loadBridgeMap, refreshDailyLogMemory } = await import('./brain/brainMemoryBridge.js');
+  const links = await loadBridgeMap();
+  const askSources = new Set();
+  for (const date of dates) {
+    const memoryId = links[bridgeKey('journals', date)];
+    if (!memoryId) continue;
+    askSources.add(askSourceId('memory', memoryId));
+    await refreshDailyLogMemory(date, memoryId).catch(onError);
+  }
+  if (!askSources.size) return;
+  const { eraseSources } = await import('./askConversations.js');
+  await eraseSources((source) => askSources.has(source.id));
+}
+
 /**
  * Remove erased Timeline events from the digests that quote them (#26075). Call
  * after the delete has committed, with the `days` it returned. Each day that has
@@ -348,7 +368,11 @@ function writeDigestSection(date, { forModels, google }, narrative = null) {
  * come from events this machine never had.
  *
  * The saved narrative runs quote the same events, so they go too, all of them:
- * they are only a record of what was sent (#26116).
+ * they are only a record of what was sent (#26116). Then the memory copies of
+ * the days, and what saved Ask conversations cited from those (#26184). Another
+ * machine cleans its own memory copy when the entry arrives, but cannot tell an
+ * erase from an edit, so conversations saved in Ask there keep the cited lines
+ * until they expire or are deleted.
  *
  * Every step is attempted; a failure is then thrown so the user learns that a
  * copy may remain.
@@ -359,17 +383,21 @@ export async function refreshDigestsAfterErase(days = []) {
     if (days.includes(draft.date)) draft.erased = true;
   }
   let refreshed = 0;
+  const quoted = [];
   const errors = [];
-  await purgeNarrativeRuns().catch((err) => { errors.push(err); });
+  const onError = (err) => { errors.push(err); };
+  await purgeNarrativeRuns().catch(onError);
   for (const date of days) {
     await withDigestWrite(async () => {
       const entry = await journal.getJournal(date);
       if (!hasMarkedSection(entry?.content, DIGEST_MARKERS)) return;
+      quoted.push(date);
       await writeDigestSection(date, await readDigest(date));
       refreshed += 1;
-    }).catch((err) => { errors.push(err); });
+    }).catch(onError);
   }
   if (refreshed) console.log(`🗓️  Activity digest refreshed for ${refreshed} day(s) after an erase`);
+  if (quoted.length) await refreshMemoryCopies(quoted, onError).catch(onError);
   if (errors.length) {
     console.error(`❌ Activity digest cleanup after an erase failed in ${errors.length} step(s): ${errors[0].message}`);
     throw errors[0];

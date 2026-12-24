@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import toast from '../ui/Toast';
@@ -8,7 +8,7 @@ import { dailySketchSetForm, patchFormState, toForm, toPayload, validateForm } f
 
 const api = vi.hoisted(() => ({
   listMusicEngines: vi.fn(), getProviders: vi.fn(), getSketchWriter: vi.fn(), getSettings: vi.fn(),
-  listImageModels: vi.fn(), listVideoModels: vi.fn(),
+  listImageModels: vi.fn(), listVideoModels: vi.fn(), getVideoGenModelContext: vi.fn(),
   listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(),
   getCatalogIngredientCards: vi.fn(), listCatalogIngredients: vi.fn(),
 }));
@@ -25,6 +25,7 @@ vi.mock('../../services/apiSystem.js', () => ({ getSettings: api.getSettings }))
 vi.mock('../../services/apiImageVideo.js', () => ({
   listImageModels: api.listImageModels,
   listVideoModels: api.listVideoModels,
+  getVideoGenModelContext: api.getVideoGenModelContext,
 }));
 vi.mock('../../services/apiUniverseBuilder.js', () => ({
   listUniverseNames: api.listUniverseNames,
@@ -64,6 +65,7 @@ beforeEach(() => {
   api.getSettings.mockResolvedValue({});
   api.listImageModels.mockResolvedValue([]);
   api.listVideoModels.mockResolvedValue([]);
+  api.getVideoGenModelContext.mockResolvedValue({ models: [], usableBackends: ['local'] });
   api.listUniverseNames.mockResolvedValue([]);
   api.listUniverseStyles.mockResolvedValue([]);
   api.listMoodBoardNames.mockResolvedValue([]);
@@ -267,6 +269,38 @@ it('keeps a newly selected model when that selection clears unsupported effort',
   expect(JSON.parse(screen.getByTestId('assignment').textContent)).toEqual({ providerId: 'agent', model: 'plain', effort: '' });
 });
 
+describe('CommissionConfigForm backends that are not set up', () => {
+  const missing = /backend is not set up/;
+  const renderForm = (record) => render(<CommissionConfigForm form={toForm(record)} patchForm={() => {}} saving={false} onSave={() => {}} />);
+  const videoOn = (videoMode) => renderForm({ targetAbility: 'video', generation: { videoMode } });
+  const settle = () => waitFor(() => expect(api.getVideoGenModelContext).toHaveBeenCalled()).then(() => act(async () => {}));
+
+  // The image switches say nothing about video: these are usable while every one of them is off.
+  it.each(['reactor', 'vivix', 'gemini'])('says nothing about a usable %s video backend', async (videoMode) => {
+    api.getVideoGenModelContext.mockResolvedValue({ usableBackends: ['local', 'reactor', 'vivix', 'gemini'] });
+    videoOn(videoMode);
+    await settle();
+    expect(screen.queryByText(missing)).not.toBeInTheDocument();
+  });
+
+  it('warns about a video backend without a key, also when it makes images', async () => {
+    api.getSettings.mockResolvedValue({ imageGen: { fal: { enabled: true } } });
+    renderForm({ targetAbility: 'music-video', generation: { videoMode: 'fal', imageMode: 'fal' } });
+    expect(await screen.findByText(missing)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Media Gen Settings' })).toHaveAttribute('href', '/media/image?settings=1');
+  });
+
+  it.each([
+    ['is loading', () => new Promise(() => {})],
+    ['could not be read', () => Promise.reject(new Error('offline'))],
+  ])('says nothing while the video context %s', async (_what, answer) => {
+    api.getVideoGenModelContext.mockImplementation(answer);
+    videoOn('fal');
+    await settle();
+    expect(screen.queryByText(missing)).not.toBeInTheDocument();
+  });
+});
+
 describe('CommissionConfigForm sketch set', () => {
   const renderSet = (assignment) => render(<CommissionConfigForm form={toForm({ sketchSet: {}, assignment })} patchForm={() => {}} saving={false} onSave={() => {}} />);
 
@@ -316,6 +350,7 @@ describe('CommissionConfigForm sketch set', () => {
     fireEvent.change(screen.getByLabelText('Clips'), { target: { value: '2' } });
     expect(screen.getByLabelText('Clip backend')).toHaveValue('local');
     fireEvent.change(screen.getByLabelText('Clip backend'), { target: { value: 'runway' } });
+    expect(await screen.findByText(/This clip backend is not set up/)).toBeInTheDocument();
     expect(screen.getByText(/bills 2 clips/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox', { name: /unfinished/ }));

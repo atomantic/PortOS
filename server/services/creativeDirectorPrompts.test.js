@@ -3,6 +3,7 @@ import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { expandPartials } from '../lib/promptPartials.js';
 import { applyTemplate } from '../lib/promptTemplate.js';
+import { CLOUD_VIDEO_GEN_MODES, GENERATION_MODE_LABELS } from '../lib/generationModes.js';
 
 // Resolve the templates from disk so the tests exercise the real Prompts
 // Manager templates — if a future edit breaks an unwrapped {{var}} or a
@@ -100,6 +101,14 @@ describe('buildPlanPrompt — a length left to the Creative Director', () => {
     ['gemini', '10 seconds, the only length it has'],
   ])('offers %s, which costs money, no clip above ten seconds', async (videoBackend, range) => {
     expect(await plan('auto', {}, { videoBackend })).toContain(`one clip of ${range}`);
+  });
+
+  // This machine's default model does not render these, so its name and frame counts are not theirs.
+  it.each(CLOUD_VIDEO_GEN_MODES)('names the renderer of %s, not the local model of the project', async (videoBackend) => {
+    const out = await plan('auto', { modelId: 'minimax_h3_8bit' }, { videoBackend });
+    expect(out).toMatch(new RegExp(`using \\*\\*.*${GENERATION_MODE_LABELS[videoBackend].replace('.', '\\.')}\\*\\*`));
+    expect(out).not.toMatch(/minimax_h3|frameCounts/);
+    expect(out).toContain('"clipSeconds":[');
   });
 
   it('keeps the target of a set length', async () => {

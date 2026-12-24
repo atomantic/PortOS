@@ -21,7 +21,7 @@ const { proposeMindRender } = await import('../services/persistent/mindRenderPro
 const { adaptNotification } = await import('../services/reviewActionAdapters.js');
 const { default: notificationsRoutes } = await import('./notifications.js');
 
-const { MEMORY_APPROVAL, TASK_APPROVAL, BRIEFING_READY } = notifications.NOTIFICATION_TYPES;
+const { HEALTH_ISSUE, TASK_APPROVAL, BRIEFING_READY } = notifications.NOTIFICATION_TYPES;
 
 const note = (id, type, timestamp, read = false) => ({ id, type, title: id, read, timestamp });
 
@@ -50,10 +50,10 @@ const ids = (res) => res.body.map(({ id }) => id);
 describe('notifications routes', () => {
   beforeEach(async () => {
     await seed([
-      note('n1', MEMORY_APPROVAL, '2025-01-01T00:00:00.000Z'),
-      note('n2', MEMORY_APPROVAL, '2025-01-02T00:00:00.000Z', true),
+      note('n1', HEALTH_ISSUE, '2025-01-01T00:00:00.000Z'),
+      note('n2', HEALTH_ISSUE, '2025-01-02T00:00:00.000Z', true),
       note('n3', TASK_APPROVAL, '2025-01-03T00:00:00.000Z'),
-      note('n4', MEMORY_APPROVAL, '2025-01-04T00:00:00.000Z'),
+      note('n4', HEALTH_ISSUE, '2025-01-04T00:00:00.000Z'),
       note('n5', BRIEFING_READY, '2025-01-05T00:00:00.000Z'),
     ]);
   });
@@ -117,8 +117,8 @@ describe('notifications routes', () => {
 
     it('returns the full visible unread count alongside the limited bell list', async () => {
       await seed([
-        note('visible', MEMORY_APPROVAL, '2025-01-01T00:00:00.000Z'),
-        note('newest', MEMORY_APPROVAL, '2025-01-02T00:00:00.000Z'),
+        note('visible', HEALTH_ISSUE, '2025-01-01T00:00:00.000Z'),
+        note('newest', HEALTH_ISSUE, '2025-01-02T00:00:00.000Z'),
         { ...note('hidden', TASK_APPROVAL, '2025-01-03T00:00:00.000Z'), historyHidden: true },
       ]);
       const res = await get('?limit=1&includeCount=true');
@@ -127,8 +127,8 @@ describe('notifications routes', () => {
     });
 
     it('applies type and unreadOnly filters, then limit', async () => {
-      expect(ids(await get(`?type=${MEMORY_APPROVAL}&unreadOnly=true`))).toEqual(['n4', 'n1']);
-      expect(ids(await get(`?type=${MEMORY_APPROVAL}&unreadOnly=true&limit=1`))).toEqual(['n4']);
+      expect(ids(await get(`?type=${HEALTH_ISSUE}&unreadOnly=true`))).toEqual(['n4', 'n1']);
+      expect(ids(await get(`?type=${HEALTH_ISSUE}&unreadOnly=true&limit=1`))).toEqual(['n4']);
     });
 
     it.each(['limit=-1', 'limit=0', 'limit=1001', 'limit=abc', 'limit=1.5', 'type=invalid', 'type=a&type=b', 'unreadOnly=yes'])(
@@ -207,7 +207,7 @@ describe('notification responses match their published contracts', () => {
 
   it('covers list, snapshot, count, read, read-all, remove and clear', async () => {
     await seed([
-      note('n1', MEMORY_APPROVAL, '2025-01-01T00:00:00.000Z'),
+      note('n1', HEALTH_ISSUE, '2025-01-01T00:00:00.000Z'),
       note('n2', BRIEFING_READY, '2025-01-02T00:00:00.000Z'),
       note('n3', BRIEFING_READY, '2025-01-03T00:00:00.000Z'),
     ]);

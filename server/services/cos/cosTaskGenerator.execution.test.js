@@ -30,10 +30,6 @@ vi.mock('../taskSchedule.js', async (actual) => ({
 }));
 vi.mock('../appQualitySchedule.js', () => ({ resolveAuditApplicability: async () => ({ applicable: mocks.applicable, reason: 'No mobile app' }) }));
 vi.mock('../taskTypeHooks.js', () => ({ getTaskInputHook: async () => null }));
-vi.mock('../prWatcher.js', () => ({
-  checkPullRequests: async () => ({ ok: true, firstRun: false, newPrs: [], repoFullName: 'fixture/app', defaultBranch: 'main' }),
-  persistPrWatcherState: async () => {},
-}));
 vi.mock('../taskPromptService.js', async (actual) => ({ ...await actual(), getTaskPrompt: async () => 'Review {appName}' }));
 
 import { generateIdleReviewTask } from './cosImprovementTasks.js';
@@ -41,7 +37,7 @@ import { generateIdleReviewTask } from './cosImprovementTasks.js';
 const state = { config: { improvementEnabled: true, idleReviewPriority: 'MEDIUM', requireApproval: true }, stats: {} };
 describe('idle-review execution ownership (#12570)', () => {
   beforeEach(() => { vi.clearAllMocks(); mocks.applicable = false; });
-  it.each(['mobile-responsive', 'pr-watcher'])('records %s skip once without announcing generation', async (type) => {
+  it.each(['mobile-responsive'])('records %s skip once without announcing generation', async (type) => {
     mocks.type = type;
     const result = await generateIdleReviewTask(state);
     expect(result.task).toBeNull();

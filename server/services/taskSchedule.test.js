@@ -31,7 +31,6 @@ import {
 import { DEFAULT_TASK_PROMPTS } from './taskPromptDefaults.js'
 import { RETIRED_CONSOLE_ERRORS_PROMPT } from './taskPromptDefaults/retiredPromptFixtures.js'
 import { NON_COMMITTING_COORDINATOR_TASK_TYPES } from './taskTypeHooks.js'
-import { enforceManagedAgentOptions } from './taskScheduleRegistry.js'
 import { modeContractFor, defaultFileIssuesFor, auditDoWorkRequiresWorktree, AUDIT_TASK_TYPE_LIST, isAuditTaskType } from '../lib/auditCatalog.js'
 import { NO_CHANGE_SCHEDULED_TYPES } from '../lib/noChangeCompletion.js'
 import { readJSONFile } from '../lib/fileUtils.js'
@@ -135,7 +134,7 @@ describe('taskSchedule', () => {
 
   describe('managed-app target task types', () => {
     it('keeps app-required scope explicit and separate from install-wide scope', () => {
-      expect([...MANAGED_APP_TARGET_TASK_TYPES]).toEqual(['private-security-assessment', 'pr-reviewer', 'issue-watcher', 'pr-watcher', 'issue-reconcile', 'branch-reconcile', 'repo-maintenance'])
+      expect([...MANAGED_APP_TARGET_TASK_TYPES]).toEqual(['private-security-assessment', 'pr-reviewer', 'issue-reconcile', 'branch-reconcile', 'repo-maintenance'])
       expect(requiresManagedAppTarget('pr-reviewer')).toBe(true)
       expect(requiresManagedAppTarget('security')).toBe(false)
       expect(requiresManagedAppTarget('repo-sync')).toBe(false)
@@ -310,24 +309,6 @@ describe('taskSchedule', () => {
       const res = await shouldRunTask('media-render-research', 'app-1');
       expect(res).toMatchObject({ shouldRun: true, cronExpression: '*/30 * * * *' });
       getAppTaskTypeInterval.mockResolvedValue(null);
-    });
-  });
-
-  describe('issue-watcher (programmatic-I/O agent task)', () => {
-    it('ships as an enabled on-demand task with a 30-minute fallback and a runtime-generated prompt', () => {
-      expect(SELF_IMPROVEMENT_TASK_TYPES).toContain('issue-watcher');
-      expect(DEFAULT_TASK_INTERVALS['issue-watcher']).toMatchObject({
-        type: INTERVAL_TYPES.ON_DEMAND, intervalMs: 30 * 60 * 1000, enabled: true, prompt: null
-      });
-      expect(DEFAULT_TASK_PROMPTS['issue-watcher']).toBeUndefined();
-      expect(TASK_TYPE_PROMPT_INFO['issue-watcher']).toMatchObject({ mode: 'runtime-generated' });
-    });
-
-    it('locks the direct no-checkout reasoning posture', () => {
-      expect(MANAGED_AGENT_OPTIONS['issue-watcher']).toEqual(['useWorktree', 'openPR', 'readOnly', 'worktreeChangesExpected']);
-      const config = { taskMetadata: { useWorktree: false, openPR: true, discardWorktree: false } };
-      expect(enforceManagedAgentOptions('issue-watcher', config)).toBe(true);
-      expect(config.taskMetadata).toMatchObject({ useWorktree: false, openPR: false, readOnly: true, worktreeChangesExpected: false });
     });
   });
 

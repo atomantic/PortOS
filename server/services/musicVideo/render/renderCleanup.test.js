@@ -62,6 +62,7 @@ const { unindexVideo } = await import('../../mediaAssetIndex/index.js');
 const { assertSegmentCleanupIdle } = await import('./shotSegmentActivity.js');
 const { createProject, updateProject, listProjects } = await import('../projects/projects.js');
 const { listBoards } = await import('../../moodBoard/db.js');
+const { insertCut } = await import('../cuts/cutStore.js');
 const loomStore = await import('../../fableLoom/store.js');
 const { SEEKED_RENDERERS } = await import('../seekedRenderers.js');
 afterAll(cleanupTempDataRoots);
@@ -301,7 +302,7 @@ describe('derived render retention', () => {
   });
 
   it('removes superseded composites, posters, proof sheets and index rows, preserving sources and referenced renders', async () => {
-    const ids = ['current', 'previous', 'old', 'take', 'clone', 'collection', 'timeline', 'director', 'derived'];
+    const ids = ['current', 'previous', 'old', 'take', 'clone', 'collection', 'timeline', 'director', 'cut', 'derived'];
     await seed([...ids.map(id => entry(id)), entry('source', { modelId: 'video-model' }), entry('other', { musicVideoProjectId: 'another-project' }), entry('child', { sourceId: 'derived', musicVideoProjectId: null })]);
     state.project.scenes = [{ takes: [{ assetId: 'take' }] }];
     state.project.productionRuns = [{ status: 'completed', finalRender: { jobId: 'old' } }];
@@ -310,6 +311,7 @@ describe('derived render retention', () => {
     state.collections = [{ items: [{ ref: 'collection' }] }];
     state.timelines = [{ clips: [{ videoHistoryId: 'timeline' }] }];
     state.director = [{ finalVideoId: 'director' }];
+    await insertCut({ id: 'cut-1', projectId: 'example-project', label: 'Released', note: null, createdAt: '2026-01-01T00:00:00.000Z', data: { scenes: [], renderHistoryId: 'cut' } });
     writeFileSync(join(PATHS.videoThumbnails, 'old-proof.png'), 'proof');
     const inventory = await getRenderCleanup('example-project');
     expect(inventory.finals.filter(item => !item.reason).map(item => item.id)).toEqual(['old']);

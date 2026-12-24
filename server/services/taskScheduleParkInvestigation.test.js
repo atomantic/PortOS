@@ -69,10 +69,10 @@ describe('failure-park investigation', () => {
   });
 
   it('files an investigation bound to the exact park when auto-approve is on', async () => {
-    expect(await fileFailureParkInvestigation('pr-watcher', 'app-1', record)).toEqual({ id: 'task-inv' });
+    expect(await fileFailureParkInvestigation('reference-watch', 'app-1', record)).toEqual({ id: 'task-inv' });
     const [args] = producer.fileInvestigationTask.mock.calls[0];
-    expect(args.fingerprint).toBe(failureParkFingerprint('pr-watcher', 'app-1'));
-    expect(args.metadata.scheduleFailurePark).toEqual({ taskType: 'pr-watcher', appId: 'app-1', parkedAt });
+    expect(args.fingerprint).toBe(failureParkFingerprint('reference-watch', 'app-1'));
+    expect(args.metadata.scheduleFailurePark).toEqual({ taskType: 'reference-watch', appId: 'app-1', parkedAt });
     expect(args.description).toContain('task-blocked');
   });
 
@@ -81,21 +81,21 @@ describe('failure-park investigation', () => {
     ['the cause is missing access', () => {}, { ...record, failureParkReason: 'usage-limit' }],
   ])('files nothing when %s', async (_label, arrange, parkRecord) => {
     arrange();
-    expect(await fileFailureParkInvestigation('pr-watcher', null, parkRecord)).toBeNull();
+    expect(await fileFailureParkInvestigation('reference-watch', null, parkRecord)).toBeNull();
     expect(producer.fileInvestigationTask).not.toHaveBeenCalled();
   });
 
   it('reuses an open investigation for the same park scope', async () => {
-    const open = { id: 'task-open', status: 'pending', metadata: { investigationFingerprint: failureParkFingerprint('pr-watcher', null) } };
+    const open = { id: 'task-open', status: 'pending', metadata: { investigationFingerprint: failureParkFingerprint('reference-watch', null) } };
     producer.tasks = [open];
-    expect(await fileFailureParkInvestigation('pr-watcher', null, record)).toBe(open);
+    expect(await fileFailureParkInvestigation('reference-watch', null, record)).toBe(open);
     expect(producer.fileInvestigationTask).not.toHaveBeenCalled();
   });
 
   const investigation = (overrides = {}) => ({
     id: 'task-inv',
     status: 'completed',
-    metadata: { isInvestigation: true, scheduleFailurePark: { taskType: 'pr-watcher', appId: 'app-1', parkedAt }, ...overrides },
+    metadata: { isInvestigation: true, scheduleFailurePark: { taskType: 'reference-watch', appId: 'app-1', parkedAt }, ...overrides },
   });
 
   const run = (id, completedAt, taskOutcome, success = true) => ({ [id]: {
@@ -111,18 +111,18 @@ describe('failure-park investigation', () => {
   it('keeps a delivered but undeployed fix parked, then releases it once the running boot contains the fix', async () => {
     agentsState.value.agents = delivered();
     expect(await unparkAfterFailureParkInvestigation(investigation())).toBe(false);
-    expect(recordTaskTypeFailureParkFix).toHaveBeenCalledExactlyOnceWith('pr-watcher', 'app-1', { parkedAt, fixCommit: FIX });
+    expect(recordTaskTypeFailureParkFix).toHaveBeenCalledExactlyOnceWith('reference-watch', 'app-1', { parkedAt, fixCommit: FIX });
     expect(clearTaskTypeFailurePark).not.toHaveBeenCalled();
 
-    schedule.value = { executions: { 'task:pr-watcher': { perApp: { 'app-1': { failureParkedAt: parkedAt, failureParkFixCommit: FIX } } } } };
+    schedule.value = { executions: { 'task:reference-watch': { perApp: { 'app-1': { failureParkedAt: parkedAt, failureParkFixCommit: FIX } } } } };
     expect(await sweepFixedFailureParks()).toEqual([]);
     expect(clearTaskTypeFailurePark).not.toHaveBeenCalled();
 
     const updatedBoot = 'c'.repeat(40);
     git.boot = updatedBoot;
     git.ancestry.add(`${FIX}..${updatedBoot}`);
-    expect(await sweepFixedFailureParks()).toEqual([{ taskType: 'pr-watcher', appId: 'app-1', parkedAt }]);
-    expect(clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('pr-watcher', 'app-1', { expectedParkedAt: parkedAt });
+    expect(await sweepFixedFailureParks()).toEqual([{ taskType: 'reference-watch', appId: 'app-1', parkedAt }]);
+    expect(clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('reference-watch', 'app-1', { expectedParkedAt: parkedAt });
   });
 
   it.each([
@@ -146,7 +146,7 @@ describe('failure-park investigation', () => {
     git.boot = FIX;
     git.ancestry.add(`${FIX}..${FIX}`);
     expect(await unparkAfterFailureParkInvestigation(investigation())).toBe(true);
-    expect(clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('pr-watcher', 'app-1', { expectedParkedAt: parkedAt });
+    expect(clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('reference-watch', 'app-1', { expectedParkedAt: parkedAt });
   });
 
   it.each([

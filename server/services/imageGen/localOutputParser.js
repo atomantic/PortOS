@@ -2,6 +2,7 @@ import { PYTHON_NOISE_RE } from '../../lib/sseUtils.js';
 import { extractGatedRepo, isGatedRepoError } from '../../lib/hfErrors.js';
 import { FLUX2_VENV_DEFAULT } from '../../lib/pythonSetup.js';
 import { parseByteProgress, formatDownloadMessage } from '../videoGen/generateVideoHelpers.js';
+import { imagePage } from './imagePage.js';
 
 const IMAGE_EXECUTION_MARKER = 'IMAGE_EXECUTION:';
 const IMAGE_EXECUTION_DEVICES = new Set(['auto', 'mps', 'cuda', 'cpu']);
@@ -148,7 +149,7 @@ export function classifyLocalRenderFailure({ lines, usesTorchVenv }) {
     if (importBroken) {
       invalidateTorchHealth = true;
       userKind = 'torch_runtime_broken';
-      userMessage = `The shared torch image runtime at ${FLUX2_VENV_DEFAULT} could not import its packages. Reinstall it from Media Gen Settings → Local, then retry this render.`;
+      userMessage = `The shared torch image runtime at ${FLUX2_VENV_DEFAULT} could not import its packages. Open ${imagePage()}, pick this model and use Install runtime or Update runtime, then retry this render.`;
     }
   }
   // Legacy mflux-generate is a pre-built binary, so it doesn't emit the

@@ -36,15 +36,15 @@ describe('durable action delivery', () => {
   it('deduplicates correlated forwards across transports/reloads without changing legacy forwarding or type gates', async () => {
     const sendMessage = vi.fn().mockResolvedValue({});
     const deps = { cachedForwardTypes: [], sendMessage };
-    const notice = { type: 'memory_approval', title: 'Review memory', link: '/cos/memory', metadata: { memoryId: 'example-memory' } };
-    mock.buildQueue.mockResolvedValue({ items: [{ id: 'memory:example-memory', occurrence: null, severity: 'high' }] });
+    const notice = { type: 'task_approval', title: 'Approve task', link: '/cos/tasks', metadata: { taskId: 'example-task' } };
+    mock.buildQueue.mockResolvedValue({ items: [{ id: 'cos:example-task', occurrence: null, severity: 'high' }] });
     await forwardNotification(notice, { ...deps, cachedForwardTypes: ['briefing_ready'] });
     expect(await listReviewQueueTriage()).toEqual([]);
     await forwardNotification(notice, deps);
     resetReviewQueueTriageStore();
     await forwardNotification(notice, deps);
     expect(sendMessage).toHaveBeenCalledTimes(1);
-    mock.buildQueue.mockResolvedValue({ items: [{ id: 'memory:example-memory', occurrence: null, severity: 'critical' }] });
+    mock.buildQueue.mockResolvedValue({ items: [{ id: 'cos:example-task', occurrence: null, severity: 'critical' }] });
     await forwardNotification(notice, deps);
     expect(sendMessage).toHaveBeenCalledTimes(2);
     const legacy = { type: 'agent_warning', title: 'Legacy context', metadata: {} };

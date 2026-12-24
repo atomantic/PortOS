@@ -101,27 +101,6 @@ describe('review action adapters', () => {
     expect(item.drillTo).toBe(metadata.link);
   });
 
-  it('correlates a memory notification with the same canonical action id', () => {
-    const item = adaptNotification({
-      id: 'notification-1',
-      type: NOTIFICATION_TYPES.MEMORY_APPROVAL,
-      title: 'Memory needs approval',
-      description: 'Review this memory',
-      timestamp: '2026-09-20T00:00:00.000Z',
-      link: '/cos/memory',
-      metadata: { memoryId: 'memory-1' },
-    });
-
-    expect(item).toMatchObject({
-      id: 'memory:memory-1',
-      sourceRef: 'memory-1',
-      required: true,
-      operations: [
-        { id: 'approve', available: true },
-        { id: 'reject', available: true },
-      ],
-    });
-  });
 
   it('requires a concrete reference and drill-down for actionable notifications', () => {
     expect(adaptNotification({

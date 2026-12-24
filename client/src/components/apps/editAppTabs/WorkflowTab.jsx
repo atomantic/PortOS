@@ -182,7 +182,7 @@ export default function WorkflowTab({
           className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden"
         />
         <p id="edit-app-trusted-issue-authors-help" className="mt-1 text-xs text-gray-500">
-          Non-maintainer GitHub users whose issues skip external triage and are accepted automatically under the collaborators claim filter, for this GitHub repository only. Never grants forge write trust or bypasses PR screening. Leave blank to clear.
+          Non-maintainer GitHub users whose issues are accepted automatically under the collaborators claim filter, for this GitHub repository only. Never grants forge write trust or bypasses PR screening. Leave blank to clear.
         </p>
       </div>
       <label htmlFor="edit-app-publish-quality-snapshot" className="flex items-center gap-2 cursor-pointer">

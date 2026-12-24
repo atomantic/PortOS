@@ -78,7 +78,7 @@ describe('classifyLocalRenderFailure', () => {
     const lines = ['ImportError: cannot import name Pipeline from diffusers'];
     expect(classifyLocalRenderFailure({ lines, usesTorchVenv: true })).toEqual({
       userKind: 'torch_runtime_broken', userRepo: null,
-      userMessage: expect.stringContaining('Reinstall it from Media Gen Settings → Local'), invalidateTorchHealth: true,
+      userMessage: expect.stringContaining('Open Create → Image, pick this model and use Install runtime or Update runtime'), invalidateTorchHealth: true,
     });
     expect(classifyLocalRenderFailure({ lines, usesTorchVenv: false })).toEqual({
       userKind: null, userRepo: null, userMessage: null, invalidateTorchHealth: false,

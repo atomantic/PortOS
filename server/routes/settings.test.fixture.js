@@ -28,7 +28,7 @@ vi.mock('../services/eidoverse/eidoverseRuntime.js', () => ({ reconcileEidoverse
 
 const clearPendingMergeAssessmentHolds = vi.hoisted(() => vi.fn(async () => {}));
 
-vi.mock('../services/prWatcher.js', () => ({ clearPendingMergeAssessmentHolds }));
+vi.mock('../services/mergeQueue.js', () => ({ clearPendingMergeAssessmentHolds }));
 
 const syncSoftwareAutoMaintenanceSchedule = vi.hoisted(() => vi.fn(async () => true));
 

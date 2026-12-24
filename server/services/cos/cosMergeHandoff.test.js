@@ -8,7 +8,7 @@ import { join } from 'node:path';
 registerLateBoundService('agentWorktreeCleanup', () => import('../agent/agentWorktreeCleanup.js'));
 
 // Agent → server pending-merge handoff (#12247), end to end through the real
-// admission service and the real pr-watcher coordinator over synthetic stores.
+// admission service and the real merge queue over synthetic stores.
 const f = vi.hoisted(() => ({
   state: null, tasks: {}, apps: new Map(), checkouts: {}, pr: null, foreign: new Set(), reviewers: [], optionalReviewers: [], queueWriteFailure: false, delivery: null,
 }));
@@ -69,7 +69,7 @@ const cleanupMock = vi.fn();
 vi.mock('../heldCheckoutRecovery.js', () => ({ retirePendingMergeCheckout: (...args) => cleanupMock(...args) }));
 
 import { handoffPendingMerge, hasQueuedMergeHandoff } from './cosMergeHandoff.js';
-import { processPendingMergePrs, readPendingMergePrs, nudgeLocalPendingMergePrs } from '../prWatcher.js';
+import { processPendingMergePrs, readPendingMergePrs, nudgeLocalPendingMergePrs } from '../mergeQueue.js';
 import { addTask } from './cosTaskStore.js';
 
 const HEAD = 'a'.repeat(40);
@@ -86,7 +86,7 @@ const pending = () => readPendingMergePrs(f.apps.get('app1'));
 // ordered. Imported at call time: the restart case resets the module registry.
 const handedOff = async (overrides) => {
   const result = await handoff(overrides);
-  await (await import('../prWatcher.js'))._sweepPendingMergeApp('app1');
+  await (await import('../mergeQueue.js'))._sweepPendingMergeApp('app1');
   return result;
 };
 const greenChecks = () => { f.pr.statusCheckRollup = [{ conclusion: 'SUCCESS' }]; };
@@ -95,8 +95,8 @@ beforeAll(async () => { workspace = await mkdtemp(join(tmpdir(), 'merge-handoff-
 afterAll(async () => { await rm(workspace, { recursive: true, force: true }); });
 
 beforeEach(async () => {
-  (await import('../prWatcher.js')).cancelHandoffFollowUps();
-  (await import('../prWatcher.js')).setHandoffFollowUpGate(async () => null);
+  (await import('../mergeQueue.js')).cancelHandoffFollowUps();
+  (await import('../mergeQueue.js')).setHandoffFollowUpGate(async () => null);
   cleanupMock.mockReset().mockResolvedValue({ ok: true, branchDeleted: true, archiveDir: '/archives/example' });
   f.state = { agents: { 'agent-1': claimAgent('agent-1', 'claim/issue-1'), 'agent-2': claimAgent('agent-2', 'claim/issue-2') } };
   f.tasks = Object.fromEntries(['agent-1', 'agent-2'].map((id) => [`task-${id}`, {
@@ -154,10 +154,10 @@ describe('pending-merge handoff', () => {
   });
 
   it('requires an available successor and a successfully persisted receipt', async () => {
-    const watcher = await import('../prWatcher.js');
-    watcher.cancelHandoffFollowUps();
+    const mergeQueue = await import('../mergeQueue.js');
+    mergeQueue.cancelHandoffFollowUps();
     expect(await handoff()).toMatchObject({ queued: false, reason: 'merge-successor-unavailable' });
-    watcher.setHandoffFollowUpGate(async () => null);
+    mergeQueue.setHandoffFollowUpGate(async () => null);
     f.queueWriteFailure = true;
     expect(await handoff()).toMatchObject({ queued: false, reason: 'queue-write-failed' });
     expect(pending()).toEqual([]);
@@ -167,9 +167,9 @@ describe('pending-merge handoff', () => {
   it('does not run the immediate receipt pass while paused', async () => {
     const result = await handedOff();
     greenChecks();
-    const watcher = await import('../prWatcher.js');
-    watcher.setHandoffFollowUpGate(async () => 'paused');
-    await watcher.followUpHandoffReceipt('app1', result.receipt.id);
+    const mergeQueue = await import('../mergeQueue.js');
+    mergeQueue.setHandoffFollowUpGate(async () => 'paused');
+    await mergeQueue.followUpHandoffReceipt('app1', result.receipt.id);
     expect(mergePrMock).not.toHaveBeenCalled();
     expect(pending()).toHaveLength(1);
   });
@@ -305,7 +305,7 @@ describe('pending-merge handoff', () => {
 
     // A fresh server process drives the persisted queue entry to a pinned merge.
     vi.resetModules();
-    const restarted = await import('../prWatcher.js');
+    const restarted = await import('../mergeQueue.js');
     expect(await restarted.processPendingMergePrs(f.apps.get('app1'))).toMatchObject({ merged: 1 });
     expect(mergePrMock).toHaveBeenCalledWith('/repos/source', 7, { forgeAccount: null, expectedHeadSha: HEAD });
     expect(pending()).toEqual([]);
@@ -473,12 +473,12 @@ describe('pending-merge handoff', () => {
     expect(cleanupMock).toHaveBeenCalledTimes(1);
     // A process restart retains the retry time and the exact cleanup target.
     vi.resetModules();
-    await (await import('../prWatcher.js')).processPendingMergePrs(f.apps.get('app1'));
+    await (await import('../mergeQueue.js')).processPendingMergePrs(f.apps.get('app1'));
     expect(cleanupMock).toHaveBeenCalledTimes(1);
     const app = f.apps.get('app1');
     app.pendingMergePrs[0].cleanup.retryAt = 0;
     cleanupMock.mockResolvedValue({ ok: true, branchDeleted: true, archiveDir: '/archives/example' });
-    await (await import('../prWatcher.js')).processPendingMergePrs(app);
+    await (await import('../mergeQueue.js')).processPendingMergePrs(app);
     expect(pending()).toEqual([]);
   });
 
@@ -508,7 +508,7 @@ describe('pending-merge handoff', () => {
     }] });
 
     // The live module instance, the one the handoff's receipt sweep joins.
-    const timer = (await import('../prWatcher.js')).processPendingMergePrs(f.apps.get('app1'));
+    const timer = (await import('../mergeQueue.js')).processPendingMergePrs(f.apps.get('app1'));
     expect(await handoff()).toMatchObject({ queued: true });
     greenChecks();
     releaseRead();
@@ -559,7 +559,7 @@ describe('pending-merge handoff', () => {
 
   it('keeps the head binding when an unbound duplicate is queued for the same PR', async () => {
     await handedOff();
-    const { queuePendingMerge } = await import('../prWatcher.js');
+    const { queuePendingMerge } = await import('../mergeQueue.js');
     const { handoff: _binding, followUp: _roster, ...unbound } = pending()[0];
     expect(await queuePendingMerge('app1', unbound)).toBe(true);
     expect(pending()[0].handoff).toMatchObject({ headSha: HEAD });
@@ -579,7 +579,7 @@ describe('pending-merge handoff', () => {
 // waiting up to a whole 30-minute timer interval after CI turns green.
 describe('handoff follow-up poll', () => {
   let gate;
-  let prWatcher;
+  let mergeQueue;
   // setImmediate stays real: it drains the poll's promise chain between ticks.
   const settle = async () => { for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r)); };
   const forgeViews = () => execGhMock.mock.calls.filter(([args]) => args[0] === 'pr' && args[1] === 'view').length;
@@ -591,16 +591,16 @@ describe('handoff follow-up poll', () => {
 
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    prWatcher = await import('../prWatcher.js');
+    mergeQueue = await import('../mergeQueue.js');
     gate = vi.fn(async () => null);
-    prWatcher.setHandoffFollowUpGate(gate);
+    mergeQueue.setHandoffFollowUpGate(gate);
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
-    prWatcher.cancelHandoffFollowUps();
+    mergeQueue.cancelHandoffFollowUps();
     // Spies first: one captured under fake timers must not outlive them.
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -617,12 +617,12 @@ describe('handoff follow-up poll', () => {
     expect(vi.getTimerCount()).toBe(1);
     expect(mergePrMock).not.toHaveBeenCalled();
 
-    await minutes(prWatcher.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
+    await minutes(mergeQueue.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
     expect(mergePrMock).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(1);
 
     greenChecks();
-    await minutes(prWatcher.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
+    await minutes(mergeQueue.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
     expect(mergePrMock).toHaveBeenCalledWith('/repos/source', 7, { forgeAccount: null, expectedHeadSha: HEAD });
     expect(pending()).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
@@ -643,19 +643,19 @@ describe('handoff follow-up poll', () => {
     expect(vi.getTimerCount()).toBe(1);
 
     greenChecks();
-    await minutes(prWatcher.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
+    await minutes(mergeQueue.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
     expect(mergePrMock).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('backs off, spends no tick budget, and hands back to the timer sweep at the cap', async () => {
     await handOffPending();
-    await minutes(prWatcher.HANDOFF_FOLLOW_UP_FAST_POLLS);
+    await minutes(mergeQueue.HANDOFF_FOLLOW_UP_FAST_POLLS);
     const fastReads = forgeViews();
-    await minutes(prWatcher.HANDOFF_FOLLOW_UP_BACKOFF_MS / 60000 / 2);
+    await minutes(mergeQueue.HANDOFF_FOLLOW_UP_BACKOFF_MS / 60000 / 2);
     expect(forgeViews()).toBe(fastReads);
 
-    await minutes(prWatcher.HANDOFF_FOLLOW_UP_CAP_MS / 60000);
+    await minutes(mergeQueue.HANDOFF_FOLLOW_UP_CAP_MS / 60000);
     expect(vi.getTimerCount()).toBe(0);
     expect(pending()).toEqual([expect.objectContaining({ ticks: 0 })]);
     // Handing back to the timer sweep at the cap is the designed bounded wait, not a fault: stdout.
@@ -670,7 +670,7 @@ describe('handoff follow-up poll', () => {
     await handOffPending();
     const reads = forgeViews();
     gate.mockResolvedValue('daemon paused');
-    await minutes(prWatcher.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
+    await minutes(mergeQueue.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
     expect(forgeViews()).toBe(reads);
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('skipped: daemon paused'));
     expect(console.warn).not.toHaveBeenCalled();
@@ -680,7 +680,7 @@ describe('handoff follow-up poll', () => {
   it('stops when the daemon stops', async () => {
     const armed = await handOffPending();
     const reads = forgeViews();
-    prWatcher.cancelHandoffFollowUps();
+    mergeQueue.cancelHandoffFollowUps();
     expect(vi.getTimerCount()).toBe(0);
     await minutes(10);
     expect(forgeViews()).toBe(reads);
@@ -689,7 +689,7 @@ describe('handoff follow-up poll', () => {
     await handOffPending();
     expect(vi.getTimerCount()).toBe(0);
     // Declining to arm is the designed handoff to the timer sweep: stdout, not stderr.
-    await prWatcher.followUpHandoffReceipt('app1', armed.receipt.id);
+    await mergeQueue.followUpHandoffReceipt('app1', armed.receipt.id);
     expect(vi.getTimerCount()).toBe(0);
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('not armed: CoS daemon is stopped'));
     expect(console.warn).not.toHaveBeenCalled();
@@ -699,13 +699,13 @@ describe('handoff follow-up poll', () => {
     await handOffPending();
     const read = f.apps.get.bind(f.apps);
     f.apps.get = () => { throw new Error('apps store unreadable'); };
-    await minutes(prWatcher.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
+    await minutes(mergeQueue.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('apps store unreadable'));
     expect(vi.getTimerCount()).toBe(1);
 
     f.apps.get = read;
     greenChecks();
-    await minutes(prWatcher.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
+    await minutes(mergeQueue.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
     expect(mergePrMock).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -714,7 +714,7 @@ describe('handoff follow-up poll', () => {
   it('drops the poll without a fault when the gate reports the daemon stopped', async () => {
     await handOffPending();
     gate.mockResolvedValue('daemon-stopped');
-    await minutes(prWatcher.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
+    await minutes(mergeQueue.HANDOFF_FOLLOW_UP_INTERVAL_MS / 60000);
     expect(vi.getTimerCount()).toBe(0);
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('stopped: CoS daemon is stopped'));
     expect(console.warn).not.toHaveBeenCalled();
@@ -723,7 +723,7 @@ describe('handoff follow-up poll', () => {
   it('hands a poll that keeps throwing back to the timer sweep at the cap, logging each throw as an error', async () => {
     await handOffPending();
     f.apps.get = () => { throw new Error('apps store unreadable'); };
-    await minutes(prWatcher.HANDOFF_FOLLOW_UP_CAP_MS / 60000 + prWatcher.HANDOFF_FOLLOW_UP_BACKOFF_MS / 60000);
+    await minutes(mergeQueue.HANDOFF_FOLLOW_UP_CAP_MS / 60000 + mergeQueue.HANDOFF_FOLLOW_UP_BACKOFF_MS / 60000);
     expect(vi.getTimerCount()).toBe(0);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('apps store unreadable'));
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('reached its cap; the timer sweep owns its entries'));

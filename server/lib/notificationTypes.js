@@ -5,7 +5,6 @@
 
 /** Notification vocabulary and labels shared by producers and forwarding settings. */
 export const NOTIFICATION_CATALOG = {
-  MEMORY_APPROVAL: { key: 'memory_approval', label: 'Memory Approvals' },
   TASK_APPROVAL: { key: 'task_approval', label: 'Task Approvals' },
   REQUIRED_CI_MIGRATION: { key: 'required_ci_migration', label: 'Required CI Check Changes' },
   CODE_REVIEW: { key: 'code_review', label: 'Code Reviews' },
@@ -36,18 +35,6 @@ export const NOTIFICATION_TYPES = Object.fromEntries(
 // queue. Everything else remains history/context until its owning domain adds
 // an explicit source adapter and mutation contract.
 export const NOTIFICATION_ACTION_POLICY = Object.freeze({
-  [NOTIFICATION_TYPES.MEMORY_APPROVAL]: {
-    label: 'Memory approval',
-    category: 'memory-approval',
-    actionSource: 'memory',
-    actionKind: 'memory.approval',
-    referenceFields: ['memoryId'],
-    required: true,
-    operations: [
-      { id: 'approve', label: 'Approve', available: true },
-      { id: 'reject', label: 'Reject', available: true },
-    ],
-  },
   [NOTIFICATION_TYPES.TASK_APPROVAL]: {
     label: 'Task approval',
     category: 'task-approval',

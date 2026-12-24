@@ -66,6 +66,10 @@ export const withoutPath = (object, [key, ...rest]) => {
   return kept;
 };
 
+/** `withoutPath` for several dotted paths: `withoutPaths(status, 'config.model', 'savedLaunch.model')`. */
+export const withoutPaths = (object, ...paths) =>
+  paths.reduce((next, path) => withoutPath(next, path.split('.')), object);
+
 export const canonicalStringify = (value) => {
   if (Array.isArray(value)) {
     // Array.from (not .map) so SPARSE-array holes serialize as `null` like JSON.stringify ([1,,2] → "[1,null,2]"); `.map` keeps holes and `.join` would emit invalid JSON, diverging the cross-machine hash.

@@ -1020,8 +1020,11 @@ export async function checkInGoal(goalId, { providerId, model, background = fals
     `- ${m.title}${m.completedAt ? ' (DONE)' : m.targetDate ? ` (due ${m.targetDate})` : ''}`
   ).join('\n');
 
+  // The note of a reviewed calendar event starts as its title, and calendar events stay out of AI prompts
+  // (lib/googleWorkspaceAccess.js). The entry does not say whose calendar it was, so the rule is for all of them.
+  const promptNote = (entry) => (entry.sourceKey?.startsWith('calendar-review:') ? 'Calendar event attended' : entry.note);
   const recentProgress = (goal.progressLog || []).slice(-5).map(e =>
-    `- ${e.date}: ${e.note}${e.durationMinutes ? ` (${e.durationMinutes}min)` : ''}`
+    `- ${e.date}: ${promptNote(e)}${e.durationMinutes ? ` (${e.durationMinutes}min)` : ''}`
   ).join('\n');
 
   const prompt = `You are a goal coaching assistant doing a check-in assessment. Analyze the current state of this goal and provide honest, actionable feedback.

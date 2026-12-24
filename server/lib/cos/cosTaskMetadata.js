@@ -6,7 +6,6 @@ import { z } from '../schema/index.js';
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
 import { findAuditMetadataError } from '../auditWorkflow.js';
 import { isPlainObject } from '../objects.js';
-import { isValidSelfManagedPrStaleMinutes, normalizeSelfManagedPrAuthors } from '../selfManagedPrAuthors.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { isValidSlashdoCommand } from '../slashdoInvocation.js';
 import { PR_COMPLETION_VALUES } from '../prDisposition.js';
@@ -196,7 +195,6 @@ const UNIVERSE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const isBibleUniverseId = (value) =>
   value === 'all' || (typeof value === 'string' && UNIVERSE_ID_PATTERN.test(value));
 
-const PR_AUTHOR_FILTERS = ['trusted', 'any', 'self', 'others'];
 export const ISSUE_AUTHOR_FILTERS = ['self', 'collaborators', 'owner', 'any'];
 export const REPO_SYNC_VERIFY_MODES = ['always', 'when-changed', 'never'];
 export const DEFAULT_REPO_SYNC_VERIFY_MODE = 'when-changed';
@@ -252,7 +250,6 @@ const ENUM_METADATA_RULES = [
   ['auditDepth', ['quick', 'deep']],
   ['reviewStopMode', REVIEW_STOP_MODES],
   ['whenDone', ['commit-push', 'leave-uncommitted']],
-  ['prAuthorFilter', PR_AUTHOR_FILTERS],
   ['verifyMode', REPO_SYNC_VERIFY_MODES],
   ['depfreeMode', DEPFREE_MODES],
   ['issueAuthorFilter', ISSUE_AUTHOR_FILTERS],
@@ -326,15 +323,6 @@ export function sanitizeTaskMetadata(raw) {
   for (const [key, normalizeMap] of KEYED_REVIEWER_PINS) {
     if (!isPlainObject(raw[key])) continue;
     clean[key] = normalizeMap(raw[key]) || {};
-  }
-  if (Array.isArray(raw.selfManagedPrAuthors)) {
-    const authors = normalizeSelfManagedPrAuthors(raw.selfManagedPrAuthors);
-    if (authors.length || raw.selfManagedPrAuthors.length === 0) {
-      clean.selfManagedPrAuthors = authors;
-    }
-  }
-  if (isValidSelfManagedPrStaleMinutes(raw.selfManagedPrStaleMinutes)) {
-    clean.selfManagedPrStaleMinutes = raw.selfManagedPrStaleMinutes;
   }
   if (Array.isArray(raw.issueExcludeLabels)) {
     clean.issueExcludeLabels = normalizeIssueExcludeLabels(raw.issueExcludeLabels);

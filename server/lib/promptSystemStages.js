@@ -15,7 +15,6 @@ import { readFileSync } from 'node:fs';
 export const SYSTEM_STAGE_USAGE = Object.freeze({
   'cos-task-enhance': Object.freeze(['CoS task prompt enhancement']),
   'brain-classifier': Object.freeze(['Brain thought classification']),
-  'memory-evaluate': Object.freeze(['Memory extraction from agent output']),
 });
 
 /** Derived, never restated — the DELETE guard and the API response both read this. */

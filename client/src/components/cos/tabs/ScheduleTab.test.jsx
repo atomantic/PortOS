@@ -241,13 +241,13 @@ describe('ScheduleTab on-demand feedback', () => {
     const app = { id: 'app-1', name: 'Example App' };
     api.getCodeReviewDefaults.mockResolvedValue({});
     api.getCosSchedule
-      .mockResolvedValueOnce({ tasks: { 'pr-watcher': {
+      .mockResolvedValueOnce({ tasks: { 'reference-watch': {
         type: 'on-demand', enabled: true,
         failureParks: [{ appId: app.id, appName: app.name, parkedAt, reason: 'task-blocked', consecutiveFailures: 5 }],
       } } })
       .mockReturnValueOnce(new Promise(() => {}));
     api.triggerCosOnDemandTask.mockResolvedValue({ success: true, request: {
-      id: 'request-retry', taskType: 'pr-watcher', appId: app.id, clearedFailureParkAt: parkedAt,
+      id: 'request-retry', taskType: 'reference-watch', appId: app.id, clearedFailureParkAt: parkedAt,
     } });
     render(
       <MemoryRouter initialEntries={['/cos/schedule?filter=parked']}>
@@ -256,7 +256,7 @@ describe('ScheduleTab on-demand feedback', () => {
     );
     expect(await screen.findByText(/Parked after 5 failures/)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Retry (Example App)' }));
-    expect(api.triggerCosOnDemandTask).toHaveBeenCalledWith('pr-watcher', app.id, { silent: true });
+    expect(api.triggerCosOnDemandTask).toHaveBeenCalledWith('reference-watch', app.id, { silent: true });
     expect(await screen.findByText('No parked tasks.')).toBeVisible();
     expect(screen.queryByRole('button', { name: /Retry \(Example App\)/ })).not.toBeInTheDocument();
   });
@@ -265,21 +265,21 @@ describe('ScheduleTab on-demand feedback', () => {
     const user = userEvent.setup();
     const app = { id: 'app-1', name: 'Example App' };
     api.getCodeReviewDefaults.mockResolvedValue({});
-    api.getCosSchedule.mockResolvedValueOnce({ tasks: { 'pr-watcher': {
+    api.getCosSchedule.mockResolvedValueOnce({ tasks: { 'reference-watch': {
       type: 'on-demand', enabled: true,
       failureParks: [{ appId: app.id, appName: app.name, parkedAt: '2026-09-01T12:00:00.000Z', reason: 'task-blocked', consecutiveFailures: 5 }],
     } } });
-    api.unparkCosScheduledTask.mockResolvedValue({ success: true, taskType: 'pr-watcher', appId: app.id, unparked: true });
+    api.unparkCosScheduledTask.mockResolvedValue({ success: true, taskType: 'reference-watch', appId: app.id, unparked: true });
     render(
       <MemoryRouter initialEntries={['/cos/schedule?filter=parked']}>
         <ScheduleTab apps={[app]} appsStatus="ready" providers={[]} />
       </MemoryRouter>,
     );
     await user.click(await screen.findByRole('button', { name: 'Unpark (Example App)' }));
-    expect(api.unparkCosScheduledTask).toHaveBeenCalledWith('pr-watcher', app.id, { silent: true });
+    expect(api.unparkCosScheduledTask).toHaveBeenCalledWith('reference-watch', app.id, { silent: true });
     expect(api.triggerCosOnDemandTask).not.toHaveBeenCalled();
     expect(await screen.findByText('No parked tasks.')).toBeVisible();
-    expect(toast.success).toHaveBeenCalledWith('Unparked pr-watcher');
+    expect(toast.success).toHaveBeenCalledWith('Unparked reference-watch');
   });
 
   it('warns instead of celebrating a queued request when the CoS daemon is stopped', async () => {

@@ -395,7 +395,9 @@ const RETIRED_JOB_PROMPT_SHA256 = {
   'job-automation-optimizer': [
     '36ea7729b048288eb768201cb542f88485d45182332a35bfbfb8845378536424',
     // Before self-starting tasks were called out as needing a cron inside the run window.
-    '3af3e4f325ad8f7cdefbac96393382dc0e7acb3cdede15986d205bfa5139697f'
+    '3af3e4f325ad8f7cdefbac96393382dc0e7acb3cdede15986d205bfa5139697f',
+    // Named the retired PR watcher and issue watcher lanes.
+    '0c0d90431dc0d16804449074578d81ef2aa300abf6f2a8af5b2cee140721d82f'
   ],
   'job-daily-briefing': [
     'b2ae5d3b7ad6de4a7d2b1e1b20f700b164f5f3b18344488a4d562093989908c3',

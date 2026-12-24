@@ -69,7 +69,7 @@ vi.mock('./branchReconcile.js', async () => ({
   retireMergedCheckouts: vi.fn(async () => ({ cleaned: [], skipped: [], inFlight: [] }))
 }))
 vi.mock('./cos/cosClaimOwnershipState.js', () => ({ readClaimOwnershipAgents: vi.fn(async () => []) }))
-vi.mock('./prWatcher.js', () => ({ readPendingMergePrs: (app) => app.pendingMergePrs }))
+vi.mock('./mergeQueue.js', () => ({ readPendingMergePrs: (app) => app.pendingMergePrs }))
 
 vi.mock('./cos/cosAgentRepository.js', () => ({ listStoredAgentStatuses: vi.fn(async () => []) }))
 vi.mock('./agent/agentState.js', () => ({

@@ -311,6 +311,13 @@ describe('Rigged avatar records in the Default Avatar dropdown', () => {
 });
 
 describe('persistent mind status', () => {
+  it('does not call the profile disabled when this device may not read it', async () => {
+    await act(async () => { renderConfig(); });
+
+    expect(screen.queryByText('AI profile disabled')).not.toBeInTheDocument();
+    expect(screen.getByText(/^The AI profile needs an operator session/)).toBeInTheDocument();
+  });
+
   it('summarizes the saved profile and links to Mind Settings without attaching a second Mind subscriber', async () => {
     await act(async () => {
       renderConfig({

@@ -179,6 +179,19 @@ describe('Grok duration chain', () => {
     expect(progress.events.map((event) => event.progress)).toEqual([0, 0.5, 0.97]);
   });
 
+  it('passes each clip\'s activity to the parent job, once per clip, and never for another job', async () => {
+    const activity = collect('activity', 'parent-job');
+    const renderClip = vi.fn(async (clip) => {
+      videoGenEvents.emit('activity', { generationId: clip.jobId });
+      videoGenEvents.emit('activity', { generationId: 'unrelated-job' });
+      videoGenEvents.emit('completed', { generationId: clip.jobId });
+    });
+    await runGrokDurationChain({ jobId: 'parent-job', prompt: 'A walk.', chainDurations: [15, 15] }, renderClip);
+    activity.stop();
+    expect(renderClip).toHaveBeenCalledTimes(2);
+    expect(activity.events).toEqual([{ generationId: 'parent-job' }, { generationId: 'parent-job' }]);
+  });
+
   describe.each([
     ['cancelGrokChain', (cancelClip) => cancelGrokChain('parent-job', cancelClip), null],
     ['cancelAllGrokChains', cancelAllGrokChains, false],

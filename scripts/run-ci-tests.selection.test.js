@@ -167,24 +167,25 @@ it('runs the db scope through the server workspace\'s test:db:ci script with the
   }
 }, 150_000);
 
-it('hands the full DB plan to the runner and reuses PR facts without writing to the memo', () => {
+it('hands the DB plan, whole or by file, to the runner and reuses PR facts without writing to the memo', () => {
   const fixture = mkdtempSync(join(tmpdir(), 'portos-preplanned-db-'));
   const memoDir = join(fixture, 'memo');
   const preplanned = join(fixture, 'db-run.json');
   const output = join(fixture, 'github-output');
   try {
     installFakeNpm(fixture, REPORTING_NPM);
-    const invoke = (...args) => spawnSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'db', ...args], {
+    const invoke = (args = [], env = {}) => spawnSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'db', ...args], {
       encoding: 'utf8', timeout: 120000,
       env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, CI: '',
         // Exercise the full DB inventory path without analyzing all DB suites twice.
         CI_TEST_MODE: 'full', CI_SHARD: '1/64', CI_TEST_FILES: '[]', CI_TEST_SOURCES: '[]',
         GITHUB_EVENT_NAME: 'pull_request', GITHUB_OUTPUT: output, GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '',
         PORTOS_TEST_MEMO: '', PORTOS_TEST_MEMO_DIR: memoDir, PORTOS_TEST_MEMO_READ_DIRS: '',
-        PORTOS_CI_PREPLANNED_RUN: preplanned, RUNNER_TEMP: fixture,
+        PORTOS_CI_PREPLANNED_RUN: preplanned, RUNNER_TEMP: fixture, ...env,
       },
     });
-    const plan = invoke('--check-remaining');
+    const selectionOf = (result) => JSON.parse(result.stdout.split('\n').find(line => line.startsWith('{"args"')));
+    const plan = invoke(['--check-remaining']);
     expect(plan.status, plan.stderr).toBe(0);
     const coldParses = Number(plan.stdout.match(/Parsed (\d+) files/)?.[1]);
     expect(coldParses).toBeGreaterThan(0);
@@ -195,7 +196,7 @@ it('hands the full DB plan to the runner and reuses PR facts without writing to 
     expect(existsSync(join(fixture, 'portos-facts-cache', 'facts', 'db.json'))).toBe(true);
     expect(existsSync(memoDir)).toBe(false);
 
-    const warm = invoke('--check-remaining');
+    const warm = invoke(['--check-remaining']);
     expect(warm.status, warm.stderr).toBe(0);
     const [, warmParses, reused] = warm.stdout.match(/Parsed (\d+) files, reused (\d+)/) ?? [];
     expect(Number(warmParses)).toBeLessThan(coldParses);
@@ -206,10 +207,16 @@ it('hands the full DB plan to the runner and reuses PR facts without writing to 
     const executed = invoke();
     expect(executed.status, executed.stderr).toBe(0);
     expect(executed.stdout).toContain(`Using the preplanned selection of ${run.length} DB test files.`);
-    const { args, selection } = JSON.parse(executed.stdout.split('\n').find(line => line.startsWith('{"args"')));
+    const { args, selection } = selectionOf(executed);
     expect(args).not.toContain('--experimental.recordDependencies');
     expect(selection.include).toEqual(run.map(rel => toWorkspacePath('db', rel)));
     expect(existsSync(memoDir)).toBe(false);
+
+    // A pull request names its DB files.
+    const named = { CI_TEST_MODE: 'files', CI_SHARD: '', CI_TEST_FILES: JSON.stringify([run[0]]) };
+    expect(invoke(['--check-remaining'], named).status).toBe(0);
+    expect(JSON.parse(readFileSync(preplanned, 'utf8')).run).toEqual([run[0]]);
+    expect(selectionOf(invoke([], named)).selection.include).toEqual([toWorkspacePath('db', run[0])]);
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

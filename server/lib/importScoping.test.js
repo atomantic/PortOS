@@ -171,12 +171,12 @@ it.each([
 });
 
 it.each(['services/prReviewerSecurity.js', 'services/prConflictReview.js'])(
-  '%s resolves the login without loading the pending-merge engine or handoff poller',
+  '%s resolves the login without loading the merge queue',
   (entry) => {
     const closure = staticImportClosure(abs(entry)).files;
-    expect(closure.has(abs('services/prWatcher/discovery.js'))).toBe(true);
-    expect(closure.has(abs('services/prWatcher/pendingMerge.js'))).toBe(false);
-    expect(closure.has(abs('services/prWatcher/handoffFollowUp.js'))).toBe(false);
+    expect(closure.has(abs('services/github/ghSelfLogin.js'))).toBe(true);
+    expect(closure.has(abs('services/mergeQueue/pendingMerge.js'))).toBe(false);
+    expect(closure.has(abs('services/mergeQueue/handoffFollowUp.js'))).toBe(false);
   },
 );
 
@@ -198,8 +198,6 @@ const SELECTION_CUTS = [
     'owns the shared state fence without importing its reconciliation consumers'],
   ['services/systemActivityNotify.js', 'services/systemActivityWatchers.js',
     'never re-exports boot observers into notification producers'],
-  ['services/memory/memoryConfig.js', /^services\/cos\//,
-    'updates memory approval counts through lib/lateBoundServices.js without importing CoS'],
   ['services/sharing/version.js', 'services/updateChecker.js',
     'reads package.json directly so sharing leaves stay off updateChecker/github/CoS'],
   ['services/codeAnimation/export.js', 'services/codeAnimation/soundtrack.js',
@@ -264,7 +262,7 @@ const SELECTION_CUTS = [
     ['services/creativeDirector/stopProject.js', 'services/agent/agentManagement.js'],
     ['services/instanceFeatures.js', /^services\/eidoverse(?:Runtime)?\.js$/],
     ['services/mindToolRecipes.js', 'services/cos/cosToolRegistry.js'],
-    ['services/prWatcher/pendingMerge.js', 'services/agent/agentWorktreeCleanup.js'],
+    ['services/mergeQueue/pendingMerge.js', 'services/agent/agentWorktreeCleanup.js'],
     ['services/telegram.js', 'services/agent/agentManagement.js'],
   ].map(([entry, target]) => [entry, target, 'loads it by name through lib/lateBoundServices.js']),
   ['services/backupRestoreRecovery.js', 'services/syncOrchestrator.js',

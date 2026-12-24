@@ -7,7 +7,7 @@ import { readClaimOwnershipAgents } from './cos/cosClaimOwnership.js';
 import { buildActiveOwnerIds } from './branchRetirementDecision.js';
 
 /**
- * The branches queued for the pr-watcher merge coordinator (#12258), which
+ * The branches queued for the merge queue (#12258), which
  * reconcile counts as owned. Undefined when nothing is queued (no hint), null
  * when the app record is unreadable (reconcile then holds every branch).
  * `nudge` first wakes the exact local successor of each saved receipt:
@@ -20,11 +20,11 @@ import { buildActiveOwnerIds } from './branchRetirementDecision.js';
  */
 export async function readPendingMergeBranches(app, { nudge = false, rereadApp = nudge } = {}) {
   if (!app) return null;
-  const prWatcher = await import('./prWatcher.js');
-  const { readPendingMergePrs } = prWatcher;
+  const mergeQueue = await import('./mergeQueue.js');
+  const { readPendingMergePrs } = mergeQueue;
   if (!readPendingMergePrs(app)?.length) return undefined;
   const nudged = nudge
-    ? await prWatcher.nudgeLocalPendingMergePrs(app.id).catch(() => ({ ok: false, reason: 'pending-merge-nudge-unavailable' }))
+    ? await mergeQueue.nudgeLocalPendingMergePrs(app.id).catch(() => ({ ok: false, reason: 'pending-merge-nudge-unavailable' }))
     : { ok: true };
   const current = rereadApp ? await (await import('./apps.js')).getAppById(app.id).catch(() => null) : app;
   if (!nudged?.ok) {

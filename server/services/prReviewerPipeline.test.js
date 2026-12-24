@@ -11,7 +11,7 @@ const { reportInfrastructureFailure, clearIncidents } = vi.hoisted(() => ({
 }));
 vi.mock('./reviewInfrastructureFailure.js', () => ({ reportReviewInfrastructureFailure: reportInfrastructureFailure, clearReviewInfrastructureIncidents: clearIncidents }));
 
-const issueWatcherMock = vi.hoisted(() => ({
+const reviewOutputMock = vi.hoisted(() => ({
   isTaskOutputPayload: vi.fn((payload) => Boolean(payload?.issueComments || payload?.pullRequests)),
   processTaskOutput: vi.fn(),
 }));
@@ -33,7 +33,7 @@ const taskStoreMock = vi.hoisted(() => ({
 }));
 
 const stateMock = vi.hoisted(() => ({ persistState: vi.fn() }));
-vi.mock('./issueWatcher/state.js', () => ({
+vi.mock('./prReviewer/state.js', () => ({
   readState: (app) => app.issueWatcherState ?? {},
   persistState: stateMock.persistState,
 }));
@@ -41,7 +41,7 @@ const taskScheduleMock = vi.hoisted(() => ({
   triggerOnDemandTask: vi.fn(async () => ({ id: 'demand-next' })),
 }));
 vi.mock('./taskSchedule.js', () => taskScheduleMock);
-vi.mock('./issueWatcher.js', () => issueWatcherMock);
+vi.mock('./prReviewer/processOutput.js', () => reviewOutputMock);
 vi.mock('./prReviewerSecurity.js', () => securityMock);
 vi.mock('./modelAbuseGuard.js', () => guardMock);
 vi.mock('./cos/cosTaskStore.js', () => taskStoreMock);
@@ -352,8 +352,8 @@ describe('pr-reviewer eligibility output', () => {
 });
 
 describe('pr-reviewer output routing', () => {
-  it('routes the final actions stage to the deterministic issue-watcher coordinator', async () => {
-    issueWatcherMock.processTaskOutput.mockResolvedValueOnce({ action: 'reviewed', accepted: true });
+  it('routes the final actions stage to the deterministic review coordinator', async () => {
+    reviewOutputMock.processTaskOutput.mockResolvedValueOnce({ action: 'reviewed', accepted: true });
     const task = {
       metadata: {
         pipeline: {
@@ -370,7 +370,7 @@ describe('pr-reviewer output routing', () => {
 
     await expect(processTaskOutput(args, { execGh: vi.fn() }))
       .resolves.toEqual({ action: 'reviewed', accepted: true });
-    expect(issueWatcherMock.processTaskOutput).toHaveBeenCalledWith({
+    expect(reviewOutputMock.processTaskOutput).toHaveBeenCalledWith({
       ...args,
       requireEligibilityFacts: true,
       toolFreeReview: true,
@@ -390,7 +390,7 @@ describe('pr-reviewer output routing', () => {
       });
   });
 
-  it('fails an exit-zero actions stage permanently too, without consulting issue-watcher', async () => {
+  it('fails an exit-zero actions stage permanently too, without consulting the coordinator', async () => {
     const task = {
       metadata: {
         pipeline: {
@@ -400,11 +400,11 @@ describe('pr-reviewer output routing', () => {
       },
     };
 
-    issueWatcherMock.processTaskOutput.mockClear();
+    reviewOutputMock.processTaskOutput.mockClear();
     const outcome = await processTaskOutput({ appId: 'app-example', success: true, payload: null, task }, { execGh: vi.fn() });
 
     expect(outcome).toMatchObject({ accepted: false, permanent: true, reason: 'stage-produced-no-output' });
-    expect(issueWatcherMock.processTaskOutput).not.toHaveBeenCalled();
+    expect(reviewOutputMock.processTaskOutput).not.toHaveBeenCalled();
   });
 
   it('keeps a RETRYABLE rejection for a payload that arrived but failed validation', async () => {
@@ -738,12 +738,12 @@ describe('runPrReviewerSecurityPreflight', () => {
         },
       },
     };
-    issueWatcherMock.processTaskOutput.mockResolvedValueOnce({ action: 'processed', reviewed: 1, merged: 0, handedBack: 0 });
+    reviewOutputMock.processTaskOutput.mockResolvedValueOnce({ action: 'processed', reviewed: 1, merged: 0, handedBack: 0 });
     await processTaskOutput({ appId: APP.id, success: true, payload: { issueComments: [], pullRequests: [] }, task: actionsTask });
     expect(taskScheduleMock.triggerOnDemandTask).toHaveBeenCalledExactlyOnceWith('pr-reviewer', APP.id, { origin: 'refill' });
 
     taskScheduleMock.triggerOnDemandTask.mockClear();
-    issueWatcherMock.processTaskOutput.mockResolvedValueOnce({ action: 'processed', reviewed: 0, merged: 0, rebased: 0, handedBack: 0, dropped: [{ number: 12, reason: 'it changed' }] });
+    reviewOutputMock.processTaskOutput.mockResolvedValueOnce({ action: 'processed', reviewed: 0, merged: 0, rebased: 0, handedBack: 0, dropped: [{ number: 12, reason: 'it changed' }] });
     await expect(processTaskOutput({ appId: APP.id, success: true, payload: { issueComments: [], pullRequests: [] }, task: actionsTask }))
       .resolves.toMatchObject({ reviewWithheld: 'PR #12: it changed' });
     expect(taskScheduleMock.triggerOnDemandTask).not.toHaveBeenCalled();

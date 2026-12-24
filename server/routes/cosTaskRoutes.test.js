@@ -820,7 +820,7 @@ describe('GET /api/cos/tasks — bounded view routing (#9677)', () => {
     getTaskView.mockResolvedValue({ user: empty, cos: { ...empty, tasks: [
       blocked,
       { ...blocked, id: 'sys-expired', metadata: { ...blocked.metadata, blockedAt: new Date(now - 3 * 60 * 60_000).toISOString() } },
-      { ...blocked, id: 'sys-coordinator', metadata: { ...blocked.metadata, analysisType: 'pr-watcher' } },
+      { ...blocked, id: 'sys-coordinator', metadata: { ...blocked.metadata, analysisType: 'stash-cleanup' } },
     ] } });
     const res = await request(buildApp()).get('/api/cos/tasks?view=queue');
     expect(res.status).toBe(200);

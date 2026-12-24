@@ -170,8 +170,8 @@ async function getOpenPrsByHead(repoPath, providedOrigin, { forgeExec = null, fo
   const origin = providedOrigin === undefined
     ? await getOriginInfo(repoPath).catch(() => null)
     : providedOrigin;
-  // Accept any GitHub-family host (github.com AND enterprise github.*), mirroring
-  // prWatcher.checkPullRequests. `origin.isGithub` is github.com-only, so gating
+  // Accept any GitHub-family host (github.com AND enterprise github.*), as
+  // githubRepoSpec does. `origin.isGithub` is github.com-only, so gating
   // on it silently skipped enterprise repos. githubRepoSpec pairs that gate with
   // the host-qualified `HOST/OWNER/REPO` selector (null for a non-GitHub origin).
   const repoSpec = githubRepoSpec(origin);
@@ -583,7 +583,7 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
       // keeps the source repository as its workspace, so neither the basename
       // set nor the branch name can see it (#10089).
       //
-      // A branch queued for the pr-watcher's merge coordinator (an agent handoff
+      // A branch queued for the merge queue's coordinator (an agent handoff
       // receipt or a merge-on-green PR) has an open PR and no live agent, yet the
       // coordinator owns its merge: a reconcile agent waiting on CI or rebasing
       // would race it and invalidate the handoff's head binding.
@@ -619,7 +619,7 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
  *   caller must pass it. `readAgents` re-reads the registry right before each
  *   retirement, because a claim run can bind a branch after the scan.
  *   `pendingMergeBranches` (Set, or null for an unreadable app record) holds the
- *   branches queued for the pr-watcher merge coordinator — see `gatheredHoldReason`.
+ *   branches in the merge queue — see `gatheredHoldReason`.
  *   `forgeAccount` is the managed app record's explicit gh
  *   account pin, so an app whose repo belongs to another GitHub account is
  *   polled with a credential that can actually see it (#7540); unset, the

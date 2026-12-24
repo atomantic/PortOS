@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   repository,
-  persistPrWatcherState,
   mock,
   getUserTasks,
   getCosTasks,
@@ -244,7 +243,6 @@ describe('forge maintenance queue recovery', () => {
       expect(tasks.find(t => t.id === id)).toMatchObject({ status: 'completed', metadata: { resolution: 'superseded' } });
       expect(tasks.find(t => t.id === id).metadata.forgeMaintenanceVersion).toBeUndefined();
     }
-    expect(persistPrWatcherState).toHaveBeenCalledWith('example', { activityByPr: {} });
     expect(await reconcileLegacyForgeMaintenanceTasks({ instanceId: 'local' })).toEqual({ recovered: 0, retired: 0 });
   });
 

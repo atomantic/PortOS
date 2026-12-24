@@ -7,7 +7,7 @@
  * path, and writes a synthetic stage-0 result into the task metadata so the
  * rest of task creation cannot tell it from a real agent hand-off. The
  * Eligibility Gate is a reasoning-only, tool-free stage whose only durable
- * result is a boolean allowlist. The Actions stage reuses issue-watcher's
+ * result is a boolean allowlist. The Actions stage reuses the reviewer output processor's
  * deterministic forge coordinator after the eligible set has been narrowed.
  *
  * `ensurePrReviewerPipeline` normalizes the stage list; `processTaskOutput`
@@ -29,10 +29,10 @@ import { createPrReviewerDefaultStages } from './taskScheduleRegistry.js';
 import { getCosTasks } from './cos/cosTaskStore.js';
 import { emitLog } from './cos/cosEvents.js';
 import {
-  isTaskOutputPayload as isIssueWatcherPayload,
-  processTaskOutput as processIssueWatcherOutput,
-} from './issueWatcher.js';
-import { persistState, readState } from './issueWatcher/state.js';
+  isTaskOutputPayload as isReviewPayload,
+  processTaskOutput as processReviewOutput,
+} from './prReviewer/processOutput.js';
+import { persistState, readState } from './prReviewer/state.js';
 import { handlePreflightDisposition, HEAD_SHA_RE, notePassedPullRequest, queueSweepContinuation, securityScanRejections } from './prReviewer/scanDisposition.js';
 export { buildSecurityScanPipelineOutput } from './prReviewer/scanDisposition.js';
 
@@ -570,7 +570,7 @@ export function isEligibilityPayload(payload) {
 }
 
 export function isTaskOutputPayload(payload) {
-  return isEligibilityPayload(payload) || isIssueWatcherPayload(payload);
+  return isEligibilityPayload(payload) || isReviewPayload(payload);
 }
 
 export async function processTaskOutput(args = {}, deps) {
@@ -582,7 +582,7 @@ export async function processTaskOutput(args = {}, deps) {
   if (args.payload == null) return stageProducedNoOutput(role);
   if (role === 'eligibility') return processEligibilityTaskOutput(args);
   if (role === 'actions') {
-    const outcome = await processIssueWatcherOutput({ ...args, requireEligibilityFacts: true, toolFreeReview: true }, deps);
+    const outcome = await processReviewOutput({ ...args, requireEligibilityFacts: true, toolFreeReview: true }, deps);
     if (args.task?.metadata?.pipeline?.sweepContinue === true
       && outcome?.action === 'processed'
       && (outcome.reviewed > 0 || outcome.merged > 0 || outcome.handedBack > 0)) {

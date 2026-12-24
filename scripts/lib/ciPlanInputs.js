@@ -20,9 +20,8 @@ import { BROWSER_SERVED_SHARED_INPUTS } from './browserServedFiles.js';
 import {
   DOCKER_CONTAINMENT_LIVE_ENTRIES, LINUX_CONTAINMENT_ENTRIES, SUPERCOLLIDER_LIVE_ENTRIES, TEST_FILE_GLOBS,
   browserSuitesIn, fullTriggersFor, isDocumentationOnly, isExecutable, isGeneratedData,
-  isServerRunnerFile, isSharedClientDependency, isTestFile, sourceReferencePattern, tracedSources, uniqueSorted,
+  isServerRunnerFile, isSharedClientDependency, isTestFile, sourceReferencePattern, uniqueSorted,
 } from './ciPlanRules.js';
-import { DELETION_RE } from './ciPlanRiskRules.js';
 import { DEPENDENCY_MANIFEST_RE, classifyDependencyChange } from './ciPlanDependencies.js';
 
 /**
@@ -283,9 +282,9 @@ const isClientBrowserSharedInput = (path) => BROWSER_SERVED_SHARED_INPUTS.client
 // Matches `selectEarlySuitePlan()` in `scripts/ci-test-plan.js`: when any of
 // these hold, `buildSuitePlan` returns before consulting path-contract tests,
 // dependency closures or import-reach walks, so collecting them is wasted work.
-const isEarlyExitDiff = (changed, { forceFull, dependencyChanges }) => {
+const isEarlyExitDiff = (changed, { forceFull, dependencyChanges, ciTier }) => {
   if (forceFull) return true;
-  if (fullTriggersFor(changed, dependencyChanges).fullTriggers.length > 0) return true;
+  if (fullTriggersFor(changed, dependencyChanges, { ciTier }).fullTriggers.length > 0) return true;
   return changed.every((path) => isDocumentationOnly(path) || isGeneratedData(path));
 };
 
@@ -302,8 +301,8 @@ const isEarlyExitDiff = (changed, { forceFull, dependencyChanges }) => {
  * against it. A diff that git cannot produce leaves `gatedChangedFiles` null,
  * which runs every gated job.
  *
- * `ciTier: 'pr'` skips the walks a pull request's plan never reads: the browser
- * suites' closures, and the reach of sources it does not trace.
+ * `ciTier: 'pr'` skips every module-graph walk: a pull request's plan reads only the
+ * tests that name its files, and the nearest tests its caller selects.
  */
 export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, gatedBaseSha, ciTier = null, cwd = process.cwd(), onModuleGraph = null }) {
   const hasChangedFilesOverride = changedFiles !== undefined;
@@ -350,17 +349,20 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   const getGraph = () => (moduleGraph ??= createModuleGraph(dependencyFiles, (path) => readFileSync(join(cwd, path), 'utf8')));
 
   const normalizedChanged = collectedChangedFiles.filter(Boolean);
-  const earlyExit = isEarlyExitDiff(normalizedChanged, { forceFull, dependencyChanges });
+  const earlyExit = isEarlyExitDiff(normalizedChanged, { forceFull, dependencyChanges, ciTier });
 
   let pathContractTests = {};
   let clientDependencies = [];
   let clientTestDependencies = {};
   let dbLiveRestoreInputs = [];
-  let deletingSources = [];
   let browserDependencies = {};
   let serverReach = null;
   let clientReach = null;
   let clientBrowserReach = null;
+
+  const relatedServerSources = collectedChangedFiles.filter((path) => isServerRunnerFile(path)
+    && MODULE_SOURCE_RE.test(path) && !isTestFile(path));
+  const hasRelatedServerSource = relatedServerSources.length > 0;
 
   if (!earlyExit) {
     // Every changed executable, non-test source — not only files known by name — gets
@@ -375,13 +377,17 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
     // narrowSharedBasenameHits (#11870).
     const changedSources = collectedChangedFiles.filter((path) => isExecutable(path) && !isTestFile(path));
     pathContractTests = collectPathContractTests(changedSources, presentFiles, { cwd, useGitGrep: true });
+  }
 
+  if (!earlyExit && ciTier !== 'pr') {
     const graph = getGraph();
     clientDependencies = collectedChangedFiles.some((path) => path.startsWith('server/lib/')
       && isExecutable(path) && !isTestFile(path))
       ? collectClientDependencies(graph)
       : [];
-
+    dbLiveRestoreInputs = hasRelatedServerSource
+      ? graph.suiteClosure('server/services/backupDatabaseDump.restore.live.test.js')
+      : [];
     // Include test fixtures and literal deferred imports, unlike the production
     // projection. Keep uncertainty per test so one unresolved/computed fixture
     // retains its consumer without widening every resolved test.
@@ -391,17 +397,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
         && isTestFile(path)), isSharedClientDependency)
       : {};
 
-    const relatedServerSources = collectedChangedFiles.filter((path) => isServerRunnerFile(path)
-      && MODULE_SOURCE_RE.test(path) && !isTestFile(path));
-    const hasRelatedServerSource = relatedServerSources.length > 0;
-    if (ciTier === 'pr') {
-      deletingSources = relatedServerSources.filter((path) => existsSync(join(cwd, path))
-        && DELETION_RE.test(readFileSync(join(cwd, path), 'utf8')));
-    }
-    dbLiveRestoreInputs = hasRelatedServerSource
-      ? graph.suiteClosure('server/services/backupDatabaseDump.restore.live.test.js')
-      : [];
-    browserDependencies = hasRelatedServerSource && ciTier !== 'pr'
+    browserDependencies = hasRelatedServerSource
       ? Object.fromEntries(browserSuitesIn(presentFiles).map((suite) => [suite,
         graph.suiteClosure(suite)]))
       : {};
@@ -419,18 +415,18 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
         return null;
       }
     };
-    serverReach = measureReach('server', tracedSources(relatedServerSources, ciTier, deletingSources), serverRunnerTestPredicate(), isServerReachFile);
+    serverReach = measureReach('server', relatedServerSources, serverRunnerTestPredicate(), isServerReachFile);
     // The client runner's related sources (buildSuitePlan's isClientSource): any
     // client source, plus a shared server/lib module the browser bundle imports.
     const clientDependencySet = new Set(clientDependencies ?? []);
-    clientReach = measureReach('client', tracedSources(collectedChangedFiles, ciTier, deletingSources).filter((path) => MODULE_SOURCE_RE.test(path)
+    clientReach = measureReach('client', collectedChangedFiles.filter((path) => MODULE_SOURCE_RE.test(path)
       && !isTestFile(path) && (path.startsWith('client/') || clientDependencySet.has(path))),
     clientRunnerTestPredicate(), isClientReachFile);
     // Real-Chromium client suites cost tens of seconds each, so a handful of them
     // fans the client runner out where the file count alone would not (#17616).
     // Only a client file, a shared client/test dependency, or a served shared
     // input can reach one; server-only diffs skip the edge walk (#21766).
-    const reachesClientBrowser = ciTier !== 'pr' && collectedChangedFiles.some((path) => path.startsWith('client/')
+    const reachesClientBrowser = collectedChangedFiles.some((path) => path.startsWith('client/')
       || clientDependencySet.has(path)
       || isClientBrowserSharedInput(path)
       || Object.entries(clientTestDependencies).some(
@@ -447,9 +443,9 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
     }
   }
 
-  // A forced-full run with no gated diff runs every gated job, so it skips the walks.
-  // Doc-only and generated-data-only diffs cannot reach any gated module closure.
-  const walkGates = !forceFull || gatedChangedFiles !== null;
+  // A forced-full run with no gated diff runs every gated job, and a pull request none, so both skip
+  // the walks. Doc-only and generated-data-only diffs cannot reach any gated module closure.
+  const walkGates = ciTier !== 'pr' && (!forceFull || gatedChangedFiles !== null);
   const gateFiles = forceFull ? (gatedChangedFiles ?? []) : normalizedChanged;
   const gateInputsEmpty = gateFiles.every((path) => isDocumentationOnly(path) || isGeneratedData(path));
   const linuxContainmentInputs = !walkGates ? null : gateInputsEmpty ? [] : collectLinuxContainmentInputs(cwd, getGraph());
@@ -459,7 +455,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   if (onModuleGraph && moduleGraph) onModuleGraph(moduleGraph);
 
   return { changedFiles: collectedChangedFiles, trackedFiles: presentFiles, pathContractTests,
-    clientDependencies, clientTestDependencies, dbLiveRestoreInputs, deletingSources, browserDependencies, dependencyChanges,
+    clientDependencies, clientTestDependencies, dbLiveRestoreInputs, browserDependencies, dependencyChanges,
     linuxContainmentInputs, supercolliderLiveInputs, dockerContainmentLiveInputs, serverReach, clientReach, clientBrowserReach,
     gatedChangedFiles, gatedDependencyChanges };
 }

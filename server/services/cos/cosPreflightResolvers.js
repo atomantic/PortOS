@@ -1,11 +1,9 @@
-/** Scan repo sync, issue reconciliation, reference repositories and pull requests before CoS dispatch. */
+/** Scan repo sync, issue reconciliation and reference repositories before CoS dispatch. */
 
 import { FORGE_MAINTENANCE_VERSION } from '../../lib/forgeMaintenanceTasks.js';
 import { emitLog } from './cosEvents.js';
 import { getActiveApps } from '../apps.js';
-import { prWatcherTargetsMetadata } from '../prWatcherCompletion.js';
-import { resolveAppWorkTracker, githubApiHost } from '../../lib/workTracker.js';
-import { getOriginInfo } from '../../lib/gitRemote.js';
+import { resolveAppWorkTracker } from '../../lib/workTracker.js';
 import { resolveReconcileDrainGate } from './cosPerpetualDrainGates.js';
 
 // Preflight services import CoS orchestration. Load them at the point of use to avoid cycles.
@@ -129,8 +127,8 @@ export async function resolveIssueReconcileBlock(app, taskType, metadata, taskSc
   // null = unsupported remote OR transient failure → skip WITHOUT parking.
   if (!result) return { skip: true };
   // An abandoned volunteer claim needs no model to resolve — release it here and
-  // now, before the zombie gate, so the `in-progress` marker the claim prompt and
-  // the issue-watcher stamp always has a releaser (issue #6112). Failures are
+  // now, before the zombie gate, so the `in-progress` marker the claim prompt
+  // stamps always has a releaser (issue #6112). Failures are
   // logged inside and simply retried next pass.
   const releasedCount = await releaseAbandonedClaims(result.abandoned, {
     forge: result.forge, repoSpec: result.repoSpec, fullName: result.fullName, repoPath: app.repoPath, forgeAccount: app.forgeAccount,
@@ -277,107 +275,4 @@ export async function resolveReferenceWatchBlock(app, taskType) {
     return { skip: true };
   }
   return { skip: false, block: blocks.join('\n\n---\n\n'), pins };
-}
-
-/**
- * pr-watcher: poll the app's GitHub repo for newly actionable PRs against the
- * default branch, gated on authorship. The gh poll IS the cadence-bearing work,
- * so every no-dispatch path records execution before returning `{ skip }`.
- * Returns `{ skip: false, block, repoFullName, defaultBranch }` on dispatch
- * (injects {prData}/{repoFullName}/{defaultBranch}). Empty for other types.
- */
-export async function resolvePrWatcherBlock(app, taskType, metadata, taskSchedule) {
-  if (taskType !== 'pr-watcher') return { skip: false, block: '', repoFullName: '', defaultBranch: '' };
-  const prWatcher = await import('../prWatcher.js');
-  // Merge-only PRs are NOT drained here — `evaluateTasks` sweeps them every
-  // cycle instead, so a disabled `pr-watcher` task can't strand them (see
-  // `sweepPendingMergePrs`). This function owns only PR *discovery*.
-  // prAuthorFilter was already merged + value-constrained into `metadata`.
-  const authorFilter = metadata.prAuthorFilter === 'self' ? 'self' : 'trusted';
-  const check = await prWatcher.checkPullRequests(app, {
-    authorFilter,
-    selfManagedPrAuthors: metadata.selfManagedPrAuthors,
-    selfManagedPrStaleMinutes: metadata.selfManagedPrStaleMinutes,
-  });
-  const checkedAt = new Date().toISOString();
-  // The gh poll IS the cadence-bearing work — a poll that dispatches nothing
-  // still has to advance the interval, else a CUSTOM task re-polls every tick.
-  const recordPoll = () => taskSchedule.recordExecution(taskType, app.id);
-
-  if (!check.ok) {
-    await prWatcher.persistPrWatcherState(app.id, { lastCheckedAt: checkedAt, lastError: check.reason });
-    await recordPoll();
-    emitLog('info', `Skipping pr-watcher for ${app.name}: ${check.reason}`, { appId: app.id });
-    return { skip: true };
-  }
-
-  let screeningError = null;
-  if (!check.firstRun && check.newPrs.length) {
-    const origin = await getOriginInfo(app.repoPath);
-    const { screenForgeMaintenance } = await import('../forgeMaintenanceEvidence.js');
-    const { execGh } = await import('../github/github.js');
-    const { resolveForgeExecOptions } = await import('../forgeExecOptions.js');
-    // The screening `gh api` reads hit the SAME private repo the poll just read,
-    // so they need the same per-repo credential — ambient gh 404s on a repo owned
-    // by another account and the whole dispatch is held every tick (#7540).
-    const { cwd, env } = await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount });
-    const runGh = (args, timeoutMs) => execGh(args, timeoutMs, { cwd, env });
-    const screened = await screenForgeMaintenance({
-      records: check.newPrs, kind: 'pr', host: githubApiHost(origin.host),
-      repoFullName: check.repoFullName, runGh,
-    });
-    if (!screened.ok) {
-      await prWatcher.persistPrWatcherState(app.id, { lastCheckedAt: checkedAt, lastError: screened.code });
-      await recordPoll();
-      emitLog('warn', `pr-watcher held: ${screened.code}`, { appId: app.id });
-      return { skip: true };
-    }
-    const accepted = new Set(screened.records.map(record => record.number));
-    check.newPrs = check.newPrs.filter(record => accepted.has(record.number));
-    const priorActivity = prWatcher.readPrWatcherState(app).activityByPr || {};
-    for (const held of screened.withheld || []) {
-      if (priorActivity[held.number]) check.activityByPr[held.number] = priorActivity[held.number];
-      else delete check.activityByPr[held.number];
-    }
-    screeningError = screened.code || null;
-  }
-
-  // Always advance the high-water mark + clear any prior error.
-  await prWatcher.persistPrWatcherState(app.id, {
-    lastSeenPrNumber: check.newLastSeen,
-    activityByPr: check.activityByPr,
-    lastCheckedAt: checkedAt,
-    lastError: screeningError
-  });
-
-  const waiting = check.waitingPrs?.length
-    ? `; waiting PRs: ${check.waitingPrs.map(({ number, reason }) => `#${number} (${reason})`).join(', ')}`
-    : '';
-  if (check.firstRun) {
-    await recordPoll();
-    emitLog('info', `pr-watcher baselined ${app.name} at PR #${check.newLastSeen} — no dispatch on first run${waiting}`, { appId: app.id });
-    return { skip: true };
-  }
-  const held = check.selfManagedHeld?.length
-    ? `; leaving ${check.selfManagedHeld.length} self-managed PR(s) to their author until stale (#${check.selfManagedHeld.join(', #')})`
-    : '';
-  const external = check.externalPrs?.length
-    ? `; ${check.externalPrs.length} external contributor PR(s) belong to pr-reviewer (#${check.externalPrs.join(', #')})`
-    : '';
-  if (check.newPrs.length === 0) {
-    await recordPoll();
-    emitLog('info', `Skipping pr-watcher for ${app.name}: no new actionable PRs (author filter: ${authorFilter})${held}${external}${waiting}`, { appId: app.id });
-    return { skip: true };
-  }
-
-  metadata.forgeMaintenanceVersion = FORGE_MAINTENANCE_VERSION;
-  // Finalize checks this selection on the forge when the watcher reports
-  // delivery or a stale selection.
-  const targets = prWatcherTargetsMetadata(check.newPrs, check.repoFullName, check.repoHost);
-  if (targets) metadata.prWatcherTargets = targets;
-  const block = prWatcher.formatPullRequestsForPrompt(check.newPrs, {
-    repoFullName: check.repoFullName, defaultBranch: check.defaultBranch
-  });
-  emitLog('info', `pr-watcher dispatching for ${app.name}: ${check.newPrs.length} new PR(s)${held}`, { appId: app.id, analysisType: taskType });
-  return { skip: false, block, repoFullName: check.repoFullName, defaultBranch: check.defaultBranch };
 }
