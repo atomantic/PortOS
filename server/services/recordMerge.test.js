@@ -14,7 +14,7 @@ vi.mock('./sharing/peerSync.js', () => mockNoPeerSync());
 let uuidCounter = 0;
 vi.mock('node:crypto', async () => {
   const actual = await vi.importActual('node:crypto');
-  return { ...actual, randomUUID: () => `uuid-${String(++uuidCounter).padStart(8, '0')}` };
+  return { ...actual, randomUUID: () => `0000-${String(++uuidCounter).padStart(8, '0')}` };
 });
 
 const merge = await import('./recordMerge.js');
@@ -23,6 +23,7 @@ const seriesSvc = await import('./pipeline/series.js');
 const issuesSvc = await import('./pipeline/issues.js');
 const seasonsSvc = await import('./pipeline/seasons.js');
 const collectionsSvc = await import('./mediaCollections.js');
+const worksSvc = await import('./writersRoom/local.js');
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
@@ -158,6 +159,35 @@ describe('recordMerge — pure union helpers', () => {
     expect(unionSummary.map((r) => r.field)).toEqual(['Style prompt (embrace)', 'Negative prompt (avoid)']);
   });
 
+  it('buildUniverseUnion keeps the pictures, notes, names and style material of the folded copy', () => {
+    const base = { name: 'W', categories: {}, compositeSheets: [], influences: {}, places: [], objects: [] };
+    const survivor = {
+      ...base, styleImageRefs: ['current.png'],
+      characters: [{ id: 's1', name: 'Ada', physicalDescription: 'Tall', notes: '', imageRefs: ['s.png'], evidence: ['ch. 1'], locked: true, source: 'user' }],
+    };
+    const loser = {
+      ...base, moodBoardId: 'mb-1', visualProfile: { version: 1, generation: { lighting: 'dusk' } }, styleImageRefs: ['older.png'],
+      styleReferences: [{ id: 'style-ref-1', title: 'Ink', imageRefs: ['ink.png'] }],
+      characters: [
+        { id: 'l1', name: 'Ada Vale', aliases: ['Ada', 'Ace'], physicalDescription: 'Short', notes: 'Hates boats', imageRefs: ['l.png'], evidence: [] },
+        { id: 'l2', name: 'Bly', source: 'user', imageRefs: ['b.png'] },
+      ],
+    };
+    const { record, unionSummary } = merge.buildUniverseUnion(survivor, loser);
+    expect(record.characters).toEqual([
+      expect.objectContaining({
+        id: 's1', name: 'Ada', aliases: ['Ace', 'Ada Vale'], physicalDescription: 'Tall', notes: 'Hates boats',
+        imageRefs: ['l.png', 's.png'], evidence: ['ch. 1'], locked: true,
+      }),
+      { id: 'l2', name: 'Bly', source: 'user', imageRefs: ['b.png'] },
+    ]);
+    expect(record).toMatchObject({
+      moodBoardId: 'mb-1', visualProfile: loser.visualProfile, styleReferences: loser.styleReferences, styleImageRefs: ['older.png', 'current.png'],
+    });
+    expect(survivor.characters).toHaveLength(1);
+    expect(unionSummary).toContainEqual({ field: 'Characters', survivor: 1, merged: 2, added: 1 });
+  });
+
   it('buildUniverseUnion fieldOverrides honor empty-string clears', () => {
     const { conflicts, record } = merge.buildUniverseUnion(
       { name: 'Dup', starterPrompt: 'A', categories: {}, influences: {}, characters: [], places: [], objects: [] },
@@ -208,6 +238,7 @@ describe('recordMerge — mergeUniverses (integration)', () => {
   it('executes: unions canon, re-points child series + collection, tombstones loser', async () => {
     const { survivor, loser } = await seed();
     const child = await seriesSvc.createSeries({ name: 'Child', universeId: loser.id });
+    const work = await worksSvc.createWork({ title: 'Chapter one', universeId: loser.id });
 
     // Loser owns a collection with an item; survivor's collection starts empty.
     const loserCol = await collectionsSvc.findOrCreateUniverseCollection({ universeId: loser.id, universeName: 'Clandestiny' });
@@ -223,6 +254,9 @@ describe('recordMerge — mergeUniverses (integration)', () => {
 
     // Child series re-pointed to survivor.
     expect((await seriesSvc.getSeries(child.id)).universeId).toBe(survivor.id);
+
+    // So is a Writers Room work that names the loser.
+    expect((await worksSvc.getWork(work.id)).universeId).toBe(survivor.id);
 
     // Loser tombstoned.
     await expect(universeSvc.getUniverse(loser.id)).rejects.toMatchObject({ code: universeSvc.ERR_NOT_FOUND });

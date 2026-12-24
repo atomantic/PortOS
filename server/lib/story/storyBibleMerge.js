@@ -202,6 +202,14 @@ function lookupExisting(map, incoming, keyFields) {
   return null;
 }
 
+/** The entry of `list` that names the same character, place or object as `entry`, or null. */
+export function findSameBibleEntry(list, entry, kind) {
+  const { keyFields } = MERGE_CONFIG[kind];
+  const map = new Map();
+  for (const existing of list) indexEntry(map, existing, keyFields);
+  return lookupExisting(map, entry, keyFields);
+}
+
 // Sort key per kind. Places can legitimately have an empty `name` while
 // `slugline` is the primary identifier (scene-matcher keys on it), so a
 // pure name-sort drifts all slugline-only entries to the top of the list

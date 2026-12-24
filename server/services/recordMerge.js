@@ -10,9 +10,11 @@
  * List-shaped fields are UNIONED (no data loss):
  *   - universe.categories  — variations deduped by id OR normalizeLabelKey(label)
  *   - universe.compositeSheets — by id OR label
- *   - universe.characters/places/objects — via storyBible.mergeExtractedBible
- *     (dedupes by name + aliases, the same identity the importer uses)
+ *   - universe.characters/places/objects — by name + aliases (the identity the
+ *     importer uses); a matched entry fills its blanks from the loser's and
+ *     unions imageRefs, aliases and reference sheets
  *   - universe.influences.{embrace,avoid} — case-insensitive dedupe
+ *   - universe.styleReferences — by id; styleImageRefs — by filename
  *   - series.seasons — by season `number`
  *   - imageRefs[] on matched variations/sheets — unioned so render history survives
  *
@@ -29,8 +31,11 @@ import {
   normalizeLabelKey,
   VARIATIONS_PER_CATEGORY_MAX, COMPOSITE_SHEETS_MAX, INFLUENCES_PER_LIST_MAX, IMAGE_REFS_PER_ENTRY_MAX,
 } from './universeBuilder.js';
-import { mergeExtractedBible, BIBLE_KIND } from '../lib/story/storyBible.js';
-import { canonicalStringify, isEmptyScalar } from '../lib/objects.js';
+import { BIBLE_KIND, sortKey } from '../lib/story/storyBible.js';
+import { findSameBibleEntry } from '../lib/story/storyBibleMerge.js';
+import { BIBLE_LIMITS } from '../lib/bibleLimits.js';
+import { STYLE_REFERENCES_MAX } from '../lib/universe/universeBibleLimits.js';
+import { canonicalStringify, isEmptyScalar, isPlainObject } from '../lib/objects.js';
 import { getSeries, updateSeries, deleteSeries, listSeries } from './pipeline/series.js';
 import { reassignIssuesToSeries, recomputeIssueNumbersForSeries, listIssues } from './pipeline/issues.js';
 import {
@@ -177,6 +182,39 @@ export const unionInfluences = (survivor = {}, loser = {}) => {
   };
 };
 
+const isBlank = (v) => isEmptyScalar(v) || (isPlainObject(v) && Object.values(v).every(isBlank));
+
+// A lock and a render in flight belong to the entry they were set on.
+const NOT_CARRIED = new Set(['locked', 'referenceSheetRequests']);
+
+/**
+ * Union two canon lists of one `kind`. Both sides are the user's work, so unlike the prose extractor's
+ * merge every blank field of a matched survivor entry is filled, also on a locked one, and pictures,
+ * sheets and names of both are kept. Where both hold a different text the survivor's stays.
+ */
+const unionCanon = (survivor, loser, kind) => {
+  const out = (Array.isArray(survivor) ? survivor : []).map((entry) => ({ ...entry }));
+  for (const entry of Array.isArray(loser) ? loser : []) {
+    const match = findSameBibleEntry(out, entry, kind);
+    if (!match) {
+      if (out.length < BIBLE_LIMITS.ENTRIES_PER_BIBLE_MAX) out.push({ ...entry });
+      continue;
+    }
+    for (const [key, value] of Object.entries(entry)) {
+      if (!NOT_CARRIED.has(key) && isBlank(match[key]) && !isBlank(value)) match[key] = value;
+    }
+    if (entry.imageRefs?.length) match.imageRefs = unionImageRefs(entry.imageRefs, match.imageRefs);
+    if (entry.referenceSheets) match.referenceSheets = { ...entry.referenceSheets, ...match.referenceSheets };
+    if (kind !== BIBLE_KIND.PLACE) {
+      const known = new Set([lc(match.name)]);
+      match.aliases = [...(match.aliases || []), entry.name, ...(entry.aliases || [])]
+        .filter((name) => lc(name) && !known.has(lc(name)) && known.add(lc(name)));
+    }
+  }
+  const keyOf = sortKey(kind);
+  return out.sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
+};
+
 // Union series seasons by `number`: survivor seasons first; loser seasons whose
 // number isn't already present get appended. On a number collision the loser
 // season is NOT dropped — its non-empty fields gap-fill the survivor season (the
@@ -257,7 +295,7 @@ const resolveScalars = (fields, survivor, loser, fieldChoices = {}, fieldOverrid
   return { values, conflicts, autoResolved };
 };
 
-const UNIVERSE_SCALARS = ['name', 'starterPrompt', 'logline', 'premise', 'styleNotes'];
+const UNIVERSE_SCALARS = ['name', 'starterPrompt', 'logline', 'premise', 'styleNotes', 'visualProfile'];
 const SERIES_SCALARS = [
   'name', 'logline', 'premise', 'styleNotes', 'styleGuide', 'titleLogo', 'author',
   'stylePromptOverride', 'stylePromptOverrideMode', 'targetFormat', 'issueCountTarget', 'arc',
@@ -299,6 +337,7 @@ export const summarizeUniverseUnion = (survivor, record) => [
   listRow('Negative prompt (avoid)', survivor.influences?.avoid, record.influences?.avoid),
   summaryRow('Categories', categoryVariationCount(survivor.categories), categoryVariationCount(record.categories)),
   listRow('Composite sheets', survivor.compositeSheets, record.compositeSheets),
+  listRow('Art references', survivor.styleReferences, record.styleReferences),
   listRow('Characters', survivor.characters, record.characters),
   listRow('Places', survivor.places, record.places),
   listRow('Objects', survivor.objects, record.objects),
@@ -316,9 +355,14 @@ export const buildUniverseUnion = (survivor, loser, fieldChoices = {}, fieldOver
     categories: unionCategories(survivor.categories, loser.categories),
     compositeSheets: unionEntryList(survivor.compositeSheets, loser.compositeSheets, COMPOSITE_SHEETS_MAX),
     influences: unionInfluences(survivor.influences, loser.influences),
-    characters: mergeExtractedBible(survivor.characters, loser.characters, BIBLE_KIND.CHARACTER),
-    places: mergeExtractedBible(survivor.places, loser.places, BIBLE_KIND.PLACE),
-    objects: mergeExtractedBible(survivor.objects, loser.objects, BIBLE_KIND.OBJECT),
+    // A link, not text: the survivor's board stays, and only a survivor without one takes the loser's.
+    moodBoardId: survivor.moodBoardId || loser.moodBoardId,
+    styleReferences: unionEntryList(survivor.styleReferences, loser.styleReferences, STYLE_REFERENCES_MAX),
+    // The last one is the universe's current picture, so the survivor's come last.
+    styleImageRefs: unionImageRefs(loser.styleImageRefs, survivor.styleImageRefs),
+    characters: unionCanon(survivor.characters, loser.characters, BIBLE_KIND.CHARACTER),
+    places: unionCanon(survivor.places, loser.places, BIBLE_KIND.PLACE),
+    objects: unionCanon(survivor.objects, loser.objects, BIBLE_KIND.OBJECT),
   };
   return { record, conflicts, autoResolved, unionSummary: summarizeUniverseUnion(survivor, record) };
 };
@@ -390,6 +434,12 @@ export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { d
   for (const s of childSeries) {
     await updateSeries(s.id, { universeId: survivorId })
       .catch((err) => repointFailed.push({ id: s.id, name: s.name, error: err?.message || String(err) }));
+  }
+  // Writers Room works name their universe too; a link to the tombstone would be lost.
+  const { listWorks, updateWork } = await import('./writersRoom/local.js');
+  for (const work of (await listWorks()).filter((w) => w.universeId === loserId)) {
+    await updateWork(work.id, { universeId: survivorId })
+      .catch((err) => repointFailed.push({ id: work.id, name: work.title, error: err?.message || String(err) }));
   }
   if (repointFailed.length > 0) {
     throw cascadeError('Universe', survivorId, loserId, repointFailed);
