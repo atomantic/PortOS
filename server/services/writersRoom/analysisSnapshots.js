@@ -8,7 +8,7 @@ import { writersRoomEvents } from '../writersRoomEvents.js';
 import { assertValidWorkId, nowIso } from './_shared.js';
 
 // Analysis id == kind. Each work keeps at most one snapshot per kind on disk
-// (re-running a kind overwrites the previous snapshot via atomicWrite).
+// (a successful re-run overwrites the previous snapshot via atomicWrite).
 export const isValidAnalysisId = (id) => typeof id === 'string' && ANALYSIS_KINDS.includes(id);
 const LEGACY_ANALYSIS_ID_RE = /^wr-analysis-[0-9a-f-]+$/i;
 
@@ -120,8 +120,8 @@ async function migrateLegacyAnalyses(workId) {
  * Boot-time housekeeping for analyses:
  *   1. Migrate any legacy wr-analysis-<uuid>.json snapshots into the per-kind
  *      layout (one snapshot per kind, file named <kind>.json).
- *   2. Mark any `running` snapshots as `failed` — a server restart kills
- *      in-flight LLM calls but the pre-call snapshot is already on disk, so
+ *   2. Mark any `running` snapshot or `attempt` as `failed` — a server restart
+ *      kills in-flight LLM calls but the pre-call record is already on disk, so
  *      without this the UI would spin forever on a phantom row.
  * Idempotent; called fire-and-forget at boot.
  */
@@ -136,17 +136,15 @@ export async function recoverStuckAnalyses() {
       .map(async (entry) => {
         migrated += await migrateLegacyAnalyses(entry.name).catch(() => 0);
         const ids = await listAnalysisIds(entry.name).catch(() => []);
-        await Promise.all(ids.map(async (id) => {
+        await Promise.all(ids.map((id) => withAnalysisLock(`${entry.name}:${id}`, async () => {
           const a = await loadAnalysis(entry.name, id);
-          if (a?.status !== 'running') return;
-          await saveAnalysis(entry.name, {
-            ...a,
-            status: 'failed',
-            error: 'Server restarted while this analysis was running',
-            completedAt: nowIso(),
-          });
+          const failed = { status: 'failed', error: 'Server restarted while this analysis was running', completedAt: nowIso() };
+          if (a?.status === 'running') await saveAnalysis(entry.name, { ...a, ...failed });
+          else if (a?.attempt?.status === 'running') {
+            await saveAnalysis(entry.name, { ...a, attempt: { ...failed, createdAt: a.attempt.createdAt } });
+          } else return;
           recovered += 1;
-        }));
+        })));
       })
   );
   if (migrated > 0) console.log(`📝 wr: migrated ${migrated} legacy analysis file(s) to per-kind layout`);

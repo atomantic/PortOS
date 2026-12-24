@@ -85,7 +85,8 @@ export default function AnalysisHistory({ work, activeHash, onApplyFormat }) {
                 <span className="flex-1 truncate">
                   {KIND_LABEL[a.kind] || a.kind}
                   {a.status === 'failed' && <span className="text-port-error"> · failed</span>}
-                  {a.status === 'running' && <span className="text-port-accent"> · running…</span>}
+                  {a.attempt?.status === 'failed' && <span className="text-port-error"> · last run failed</span>}
+                  {(a.status === 'running' || a.attempt?.status === 'running') && <span className="text-port-accent"> · running…</span>}
                 </span>
                 {stale && (
                   <span title="Source draft has changed since this analysis ran" className="text-port-warning">
@@ -96,6 +97,11 @@ export default function AnalysisHistory({ work, activeHash, onApplyFormat }) {
               </button>
               {isOpen && (
                 <div className="border-t border-port-border bg-port-bg/40 p-2 space-y-2">
+                  {a.attempt?.status === 'failed' && (
+                    <div role="status" className="text-port-error text-[11px] whitespace-pre-wrap">
+                      The last run failed; this is the earlier result. {a.attempt.error || 'Unknown error'}
+                    </div>
+                  )}
                   {!full && <BrailleSpinner text="Loading…" />}
                   {full?.status === 'failed' && (
                     <div role="status" className="text-port-error text-[11px] whitespace-pre-wrap">{full.error || 'Unknown error'}</div>
