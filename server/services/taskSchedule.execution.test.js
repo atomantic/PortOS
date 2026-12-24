@@ -7,7 +7,7 @@ import {
   getTaskInterval,
   updateTaskInterval,
   recordExecution,
-  claimMusicVideoAutopilotCron,
+  claimProgrammaticCron,
   claimIssueBatchCron,
   recordRecommendedAudits,
   shouldRunTask,
@@ -751,12 +751,12 @@ describe('taskSchedule', () => {
       readJSONFile.mockResolvedValue(JSON.parse(body));
     });
 
-    const claims = await Promise.all([claimMusicVideoAutopilotCron(slot), claimMusicVideoAutopilotCron(slot + 500)]);
+    const claims = await Promise.all([claimProgrammaticCron(taskType, slot), claimProgrammaticCron(taskType, slot + 500)]);
     expect(claims).toMatchObject([{ taskMetadata: params }, null]);
     const stored = JSON.parse(writeFile.mock.calls.at(-1)[1]);
     expect(stored.executions[`task:${taskType}`]).toMatchObject({ count: 1, lastRun: new Date(slot).toISOString() });
     mockSchedule({ tasks: { [taskType]: { enabled: false } } });
-    expect(await claimMusicVideoAutopilotCron(slot)).toBeNull();
+    expect(await claimProgrammaticCron(taskType, slot)).toBeNull();
   });
 
   it('consumes a parallel claim slot once even with two racing ticks, but permits the next ten-minute slot', async () => {
