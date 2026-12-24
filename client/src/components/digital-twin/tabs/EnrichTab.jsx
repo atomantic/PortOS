@@ -21,6 +21,7 @@ import {
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import RunAgainAlert from '../RunAgainAlert';
 import { startingSelection } from '../../../lib/providers/providerModels.js';
@@ -106,6 +107,7 @@ export default function EnrichTab({ onRefresh }) {
 
   // Active session state
   const [activeCategory, setActiveCategory] = useState(null);
+  const [lastCategory, setLastCategory] = useState(null);
   // The trait of the gap this session was opened for: its questions come first and its text answers raise it.
   const [dimension, setDimension] = useState();
   const [currentQuestion, setCurrentQuestion] = useState(null);
@@ -231,6 +233,7 @@ export default function EnrichTab({ onRefresh }) {
     sessionRef.current += 1;
     setSkippedIndices([]);
     setActiveCategory(categoryId);
+    setLastCategory(categoryId);
     setDimension(gapDimension);
     // Only load question for non-list-based categories
     if (!config?.listBased) {
@@ -319,6 +322,16 @@ export default function EnrichTab({ onRefresh }) {
     setScaleValue(null);
   };
 
+  const showQuestionSpinner = loadingQuestion && !(currentQuestion && submitting);
+  let view = 'categories';
+  if (activeCategory) {
+    if (ENRICHMENT_CATEGORIES[activeCategory].listBased) view = 'list';
+    else if (showQuestionSpinner) view = 'loading';
+    else view = currentQuestion?.questionId ?? 'end';
+  }
+  // The keys below keep React from reusing one view's focused group for the next view.
+  const viewRef = useSwapFocus(view);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -331,19 +344,21 @@ export default function EnrichTab({ onRefresh }) {
   const activeCategoryConfig = activeCategory ? ENRICHMENT_CATEGORIES[activeCategory] : null;
   if (activeCategory && activeCategoryConfig?.listBased) {
     return (
-      <ListEnrichment
-        categoryId={activeCategory}
-        onBack={exitCategory}
-        onRefresh={() => {
-          loadData({ background: true });
-          onRefresh?.();
-        }}
-        providers={providers}
-        providersError={providerList.state === 'error' ? providerList.error : null}
-        onRetryProviders={providerList.retry}
-        selectedProvider={selectedProvider}
-        setSelectedProvider={setSelectedProvider}
-      />
+      <div key="list" ref={viewRef} role="group" aria-label={activeCategoryConfig.label}>
+        <ListEnrichment
+          categoryId={activeCategory}
+          onBack={exitCategory}
+          onRefresh={() => {
+            loadData({ background: true });
+            onRefresh?.();
+          }}
+          providers={providers}
+          providersError={providerList.state === 'error' ? providerList.error : null}
+          onRetryProviders={providerList.retry}
+          selectedProvider={selectedProvider}
+          setSelectedProvider={setSelectedProvider}
+        />
+      </div>
     );
   }
 
@@ -351,7 +366,7 @@ export default function EnrichTab({ onRefresh }) {
   // falling back to the category grid, where another click would race this one.
   if (activeCategory && !currentQuestion && loadingQuestion) {
     return (
-      <div className="flex items-center justify-center h-64">
+      <div key="loading" ref={viewRef} role="group" aria-label="Next question" className="flex items-center justify-center h-64">
         <BrailleSpinner text="Loading question" />
       </div>
     );
@@ -379,13 +394,15 @@ export default function EnrichTab({ onRefresh }) {
           </div>
         </div>
         {questionError ? (
-          <ListLoadError
-            what="the next question"
-            error={questionError.error}
-            onRetry={() => loadQuestion(questionError.categoryId, questionError.skipList, questionError.gapDimension)}
-          />
+          <div key="error" ref={viewRef} role="group" aria-label="Next question">
+            <ListLoadError
+              what="the next question"
+              error={questionError.error}
+              onRetry={() => loadQuestion(questionError.categoryId, questionError.skipList, questionError.gapDimension)}
+            />
+          </div>
         ) : (
-          <div className="p-4 bg-port-success/10 border border-port-success/30 rounded-lg">
+          <div key="end" ref={viewRef} role="group" aria-label="No more questions" className="p-4 bg-port-success/10 border border-port-success/30 rounded-lg">
             <div className="flex items-center gap-3">
               <Check className="w-5 h-5 shrink-0 text-port-success" />
               <span className="text-port-success">
@@ -453,12 +470,13 @@ export default function EnrichTab({ onRefresh }) {
 
         {/* Question */}
         {/* After a submit the form stays mounted while the next question loads. */}
-        {loadingQuestion && !submitting ? (
-          <div className="flex items-center justify-center h-48">
+        {showQuestionSpinner ? (
+          <div key="loading" ref={viewRef} role="group" aria-label="Next question" className="flex items-center justify-center h-48">
             <BrailleSpinner text="Loading" />
           </div>
         ) : (
-          <div className="bg-port-card rounded-lg border border-port-border p-6">
+          // Remount per question: focus moves on with it (autoFocus in the answer box, else the rating).
+          <div key={currentQuestion.questionId} className="bg-port-card rounded-lg border border-port-border p-6">
             <div className="mb-6">
               <span className="text-xs text-gray-500 uppercase tracking-wider">
                 {currentQuestion.questionType === 'scale' ? 'Rate This Statement' : currentQuestion.isGenerated ? 'AI Generated Follow-up' : 'Core Question'}
@@ -470,6 +488,7 @@ export default function EnrichTab({ onRefresh }) {
             <div className="mb-6">
               {currentQuestion.questionType === 'scale' ? (
                 <ScaleInput
+                  ref={viewRef}
                   groupLabel={currentQuestion.question}
                   labels={currentQuestion.labels}
                   value={scaleValue}
@@ -479,8 +498,6 @@ export default function EnrichTab({ onRefresh }) {
               ) : (
                 <>
                   <textarea
-                    // Remount per question so autoFocus returns to the answer box.
-                    key={currentQuestion.questionId}
                     aria-label="Your answer"
                     readOnly={submitting}
                     value={answer}
@@ -609,6 +626,7 @@ export default function EnrichTab({ onRefresh }) {
 
               <h3 className="font-semibold text-white mb-1">
                 <button
+                  ref={key === lastCategory ? viewRef : undefined}
                   type="button"
                   onClick={() => startCategory(key)}
                   className="text-left focus-visible:outline-hidden after:absolute after:inset-0 after:rounded-lg"
