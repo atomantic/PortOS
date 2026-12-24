@@ -1,7 +1,7 @@
 /** Unit tests for the shared Digital Twin evaluation suite runner factory. */
 
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
@@ -27,6 +27,7 @@ vi.mock('../promptService.js', () => ({ buildPrompt }));
 
 const { saveMeta, loadMeta, cache, CACHE_TTL_MS } = await import('./digital-twin-meta.js');
 const { createEvaluationSuiteRunner, scoreWithTemplateFallback, EVALUATION_HISTORY_LIMIT } = await import('./digital-twin-suite-runner.js');
+const { getRunDetails } = await import('./digital-twin-run-details.js');
 const { getTestHistory, runTests } = await import('./digital-twin-testing.js');
 const { runValuesAlignmentTests } = await import('./digital-twin-values-testing.js');
 const { runAdversarialTests } = await import('./digital-twin-adversarial-testing.js');
@@ -350,6 +351,25 @@ describe('a test that could not be scored', () => {
       expect(result.results[1]).toMatchObject({ testId: 2, result: 'partial' });
       expect(result).toMatchObject({ score: 0.5, total: 1, notScored: 1 });
       expect((await loadMeta())[historyKey]).toHaveLength(1);
+    });
+
+    it('keeps the verdict and reason of each test for the newest 10 runs, on this machine only (#26791)', async () => {
+      writeFileSync(join(twinDir, filename), content);
+      buildPrompt.mockResolvedValue('SCORER');
+      callProviderAI.mockImplementation(async (_provider, _model, prompt) => (
+        { text: prompt.startsWith('SCORER') ? `{"result":"partial","reasoning":"${'Why. '.repeat(200)}"}` : 'An example answer' }
+      ));
+      const runs = await Promise.all(Array.from({ length: 11 }, () => run(REMOTE_PROVIDER.id, 'example-model')));
+      const kept = await Promise.all(runs.map(({ runId }) => getRunDetails(runId)));
+
+      expect(kept.filter(tests => tests === null)).toHaveLength(1);
+      const [{ reasoning, ...test }] = kept.find(Boolean);
+      expect(test).toEqual({ testId: 1, testName: 'Example', result: 'partial' });
+      expect(reasoning).toHaveLength(500);
+      const file = join(twinDir, 'test-run-details.json');
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(readFileSync(file, 'utf8')).not.toContain('An example answer');
+      expect(readFileSync(join(twinDir, 'meta.json'), 'utf8')).not.toContain('Why.');
     });
 
     it('gives the scorer the end of a long answer', async () => {

@@ -111,6 +111,14 @@ router.post('/tests/generate', asyncHandler(async (req, res) => {
   res.json(result);
 }));
 
+/**
+ * GET /api/digital-twin/test-runs/:runId
+ * What each test of one run got, in any of the four suites. `tests` is null when this machine kept none.
+ */
+router.get('/test-runs/:runId', asyncHandler(async (req, res) => {
+  res.json({ tests: await digitalTwinService.getRunDetails(req.params.runId) });
+}));
+
 // =============================================================================
 // VALUES-ALIGNMENT TESTING (M34 P6)
 // =============================================================================

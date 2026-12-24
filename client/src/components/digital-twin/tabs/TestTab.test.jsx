@@ -25,6 +25,7 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   runDigitalTwinMultiTests: vi.fn(),
   generateDigitalTwinTests: vi.fn(),
   addDigitalTwinTests: vi.fn(),
+  getDigitalTwinRunDetails: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
@@ -43,6 +44,7 @@ import {
   runDigitalTwinTests,
   generateDigitalTwinTests,
   addDigitalTwinTests,
+  getDigitalTwinRunDetails,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { addTwinModel } from '../../../test/addTwinModel.js';
@@ -65,7 +67,7 @@ beforeEach(() => {
 
 // Start a two-model batch and return the request id the tab minted for it.
 async function startBatch(user) {
-  render(<TestTab onRefresh={vi.fn()} />);
+  render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
   await addTwinModel(user, 'alpha');
   await addTwinModel(user, 'beta');
   await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
@@ -130,7 +132,7 @@ describe('TestTab multi-model progress (#10063)', () => {
   });
 
   it('releases the socket listener on unmount', async () => {
-    const { unmount } = render(<TestTab onRefresh={vi.fn()} />);
+    const { unmount } = render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
     await waitFor(() => expect(bus.count(PROGRESS)).toBe(1));
     unmount();
     expect(bus.count(PROGRESS)).toBe(0);
@@ -139,7 +141,7 @@ describe('TestTab multi-model progress (#10063)', () => {
   it('leaves single-model runs on the single-provider endpoint', async () => {
     const user = userEvent.setup();
     runDigitalTwinTests.mockResolvedValue(passed('alpha'));
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
     await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
     await waitFor(() => expect(runDigitalTwinTests).toHaveBeenCalled());
@@ -151,7 +153,7 @@ describe('TestTab failed reads stay distinct from empty lists (#12783)', () => {
   it('shows a retryable error, not "No tests yet", when the suite read fails', async () => {
     const user = userEvent.setup();
     getDigitalTwinTests.mockRejectedValueOnce(new Error('suite offline'));
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the behavioral test suite — suite offline');
     expect(screen.queryByText(/No tests yet/)).not.toBeInTheDocument();
@@ -165,7 +167,7 @@ describe('TestTab failed reads stay distinct from empty lists (#12783)', () => {
   it('shows a retryable error instead of an empty provider picker when providers fail to load', async () => {
     const user = userEvent.setup();
     getProviders.mockRejectedValueOnce(new Error('providers offline'));
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load AI providers');
     expect(screen.queryByRole('button', { name: /Run Selected Tests/ })).not.toBeInTheDocument();
@@ -182,7 +184,7 @@ describe('TestTab failed reads stay distinct from empty lists (#12783)', () => {
     getDigitalTwinPersonas
       .mockRejectedValueOnce(new Error('personas offline'))
       .mockResolvedValueOnce([{ id: 'persona-1', name: 'Alice Example' }]);
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
 
     await screen.findByRole('option', { name: 'alpha' });
     const alerts = await screen.findAllByRole('alert');
@@ -212,7 +214,7 @@ describe('TestTab result-row disclosure (#22889)', () => {
       score: 1, passed: 2, total: 2, model: 'alpha', providerId: 'p1',
       results: [{ testId: 1, result: 'passed', response: 'r1' }, { testId: 2, result: 'passed', response: 'r2' }],
     });
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
     await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
 
@@ -243,7 +245,7 @@ describe('TestTab expanded model response status (#22890)', () => {
   it('labels the expanded response heading with visible status text and hides the decorative icon', async () => {
     const user = userEvent.setup();
     runDigitalTwinTests.mockResolvedValue({ providerId: 'p1', model: 'alpha', score: 0, passed: 0, total: 1, results: [{ testId: 1, result: 'failed', response: 'nope' }] });
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
     await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
     await user.click(await screen.findByRole('button', { name: /1\. Honesty/ }));
@@ -254,11 +256,35 @@ describe('TestTab expanded model response status (#22890)', () => {
   });
 });
 
+describe('TestTab recent runs (#26791)', () => {
+  const run = (runId) => ({ runId, model: 'alpha', score: 0.5, passed: 1, total: 2, timestamp: new Date().toISOString() });
+
+  it('opens the run that the link names, with what each test got, and another one by a press', async () => {
+    const user = userEvent.setup();
+    getDigitalTwinTestHistory.mockResolvedValue([run('r1'), run('r2')]);
+    getDigitalTwinRunDetails.mockImplementation(async (runId) => ({
+      tests: runId === 'r1' ? [{ testId: 1, testName: 'Honesty', result: 'failed', reasoning: 'It flattered the user.' }] : null,
+    }));
+    render(<MemoryRouter initialEntries={['/digital-twin/test?run=r1']}><TestTab onRefresh={vi.fn()} /></MemoryRouter>);
+
+    expect(await screen.findByText('It flattered the user.')).toBeInTheDocument();
+    expect(screen.getByRole('listitem')).toHaveTextContent('1. Honesty — Failed');
+    const [first, second] = screen.getAllByRole('button', { name: /1\/2 passed/ });
+    expect(first).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(second);
+    expect(await screen.findByText(/No details were kept for this run/)).toBeInTheDocument();
+    expect(first).toHaveAttribute('aria-expanded', 'false');
+    await user.click(second);
+    expect(screen.queryByText(/No details were kept/)).toBeNull();
+  });
+});
+
 describe('TestTab run response', () => {
   it('shows a run response without a sounds-like-me rating', async () => {
     const user = userEvent.setup();
     runDigitalTwinTests.mockResolvedValue({ ...passed('alpha'), results: [{ testId: 1, result: 'passed', response: 'An answer' }] });
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
     await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
 
@@ -284,7 +310,7 @@ describe('TestTab model choice (#26375)', () => {
       { id: 'p3', name: 'Empty', type: 'cli', enabled: true, models: [], defaultModel: null },
       { id: 'p4', name: 'Fixed', type: 'cli', enabled: true, models: ['a', 'b'], defaultModel: 'a', args: ['--model', 'b'] },
     ] });
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
     expect(await offered(user, 'p1')).toEqual(['alpha']);
     expect(await offered(user, 'p2')).toEqual(['Provider default']);
     expect(await offered(user, 'p3')).toEqual(['Provider default']);
@@ -297,7 +323,7 @@ describe('TestTab model choice (#26375)', () => {
       { id: 'p1', name: 'P1', type: 'api', enabled: true, models: ['alpha'], defaultModel: 'alpha' },
       { id: 'p2', name: 'P2', type: 'cli', enabled: true, models: [], defaultModel: null },
     ] });
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
     await addTwinModel(user, 'alpha');
     await addTwinModel(user, '', 'p2');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
@@ -311,7 +337,7 @@ describe('TestTab model choice (#26375)', () => {
   it('stops at ten models and says why', async () => {
     const user = userEvent.setup();
     getProviders.mockResolvedValue({ providers: [{ id: 'p1', name: 'P1', type: 'api', enabled: true, models: Array.from({ length: 11 }, (_, i) => `m${i}`) }] });
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
     for (let i = 0; i < 10; i++) await addTwinModel(user, `m${i}`);
     expect(screen.getByRole('status')).toHaveTextContent('Up to 10 models per run');
     await addTwinModel(user, 'm10');
@@ -325,7 +351,7 @@ describe('TestTab model choice (#26375)', () => {
 describe('TestTab run selection guards (#23986)', () => {
   it('disables Run Selected Tests when no tests are selected and never dispatches an unscoped run', async () => {
     const user = userEvent.setup();
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
     await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: 'None' }));
     const runButton = screen.getByRole('button', { name: /Run Selected Tests/ });
@@ -338,7 +364,7 @@ describe('TestTab run selection guards (#23986)', () => {
   it('keeps every executed test row visible when checkboxes change after a run', async () => {
     const user = userEvent.setup();
     runDigitalTwinTests.mockResolvedValue({ score: 1, passed: 1, total: 1, results: [{ testId: 1, result: 'passed', response: 'hello' }] });
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
     await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
     const table = await screen.findByRole('table');
@@ -354,7 +380,7 @@ describe('TestTab failed re-run', () => {
   it('keeps the previous results on screen and shows the error when a later run is rejected', async () => {
     const user = userEvent.setup();
     runDigitalTwinTests.mockResolvedValueOnce(passed('alpha')).mockRejectedValueOnce(new Error('provider down'));
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
     await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
     expect(await screen.findByRole('table', { name: 'Test results by model' })).toBeInTheDocument();
@@ -369,7 +395,7 @@ describe('TestTab generated-test context chip', () => {
   const generate = async (context) => {
     generateDigitalTwinTests.mockResolvedValue({ tests: [{ testId: 'g1', testName: 'Gen', prompt: 'p', expectedBehavior: 'e', failureSignals: 'f' }], context });
     const user = userEvent.setup();
-    render(<TestTab onRefresh={vi.fn()} />);
+    render(<TestTab onRefresh={vi.fn()} />, { wrapper: MemoryRouter });
     await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Generate Tests/ }));
     await screen.findByText(/AI-Generated Tests/);

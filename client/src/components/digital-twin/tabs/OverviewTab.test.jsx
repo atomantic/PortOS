@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinTraits: vi.fn(),
@@ -289,6 +289,17 @@ describe('OverviewTab contradiction context chip', () => {
     expect(await screen.findByText('No contradictions detected', { ignore: '.sr-only' })).toBeInTheDocument();
     expect(screen.queryByTestId('twin-context-chip')).toBeNull();
   });
+});
+
+it('View Details links the run it stands beside (#26791)', async () => {
+  const user = userEvent.setup();
+  const lastTestRun = { runId: 'run-1', score: 0.2, passed: 3, total: 15, model: 'm1', timestamp: new Date().toISOString() };
+  function Location() { const { pathname, search } = useLocation(); return <p>{pathname + search}</p>; }
+  render(
+    <MemoryRouter><OverviewTab status={{ ...STATUS, lastTestRun }} settings={{}} onRefresh={() => {}} onSettingsChange={() => {}} /><Location /></MemoryRouter>
+  );
+  await user.click(await screen.findByRole('button', { name: 'View Details' }));
+  expect(screen.getByText('/digital-twin/test?run=run-1')).toBeInTheDocument();
 });
 
 describe('OverviewTab CoS integration', () => {

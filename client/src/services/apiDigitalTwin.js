@@ -39,6 +39,8 @@ export const runDigitalTwinMultiTests = (providers, testIds = null, personaId = 
   body: JSON.stringify({ providers, testIds, personaId, requestId })
 });
 export const getDigitalTwinTestHistory = (limit = 10, options) => request(`/digital-twin/tests/history?${new URLSearchParams({ limit })}`, options);
+// `{ tests }` of one run in any suite; `tests` is null when this machine kept none.
+export const getDigitalTwinRunDetails = (runId, options) => request(`/digital-twin/test-runs/${encodeURIComponent(runId)}`, options);
 
 // Digital Twin - Values-Alignment Testing (M34 P6)
 export const getValuesAlignmentTests = (options = {}) => request('/digital-twin/values-tests', options);

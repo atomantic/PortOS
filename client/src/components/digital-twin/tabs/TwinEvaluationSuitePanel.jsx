@@ -11,10 +11,8 @@ import {
 } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
-import PersonaBadge from '../PersonaBadge';
-import { scoreToColor } from '../constants';
+import RunHistoryList from '../RunHistoryList';
 import RunScore from '../RunScore';
-import { timeAgo } from '../../../lib/formatters';
 import { modelOrProviderDefault } from '../../../lib/providers/providerModels.js';
 import { useTwinEvaluationSuite } from './useTwinEvaluationSuite';
 
@@ -268,26 +266,7 @@ export default function TwinEvaluationSuitePanel({
                 <History size={16} />
                 {historyTitle}
               </h3>
-              <div className="space-y-2">
-                {history.map(entry => (
-                  <div key={entry.runId} className="flex items-center justify-between p-3 rounded bg-port-bg">
-                    <div className="flex items-center gap-4">
-                      <span className={`text-xl font-bold ${scoreToColor(entry.score)}`}>
-                        {Math.round(entry.score * 100)}%
-                      </span>
-                      <div>
-                        <div className="text-sm text-white flex items-center gap-2">
-                          {modelOrProviderDefault(entry.model)}
-                          <PersonaBadge name={entry.personaName} />
-                        </div>
-                        <div className="text-xs text-gray-500">
-                          {entry[countField]}/{entry.total} {countField}{entry.notScored > 0 && ` • ${entry.notScored} not scored`} • {timeAgo(entry.timestamp)}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <RunHistoryList history={history} countField={countField} statusMap={statusMap} />
             </div>
           )}
         </>

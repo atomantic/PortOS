@@ -118,6 +118,11 @@ export const DOCUMENT_CATEGORIES = {
   }
 };
 
+// The search param of the Test tab that names the open run.
+export const RUN_PARAM = 'run';
+// As many runs as the server keeps details for.
+export const RECENT_RUNS = 10;
+
 // A test whose scorer gave no verdict, in every suite.
 const UNSCORED_STATUS = {
   label: 'Not scored',

@@ -35,7 +35,8 @@ import {
   DOCUMENT_CATEGORIES,
   enrichGapPath,
   getHealthColor,
-  getHealthLabel
+  getHealthLabel,
+  RUN_PARAM
 } from '../constants';
 import { plural, timeAgo } from '../../../lib/formatters';
 import SoulWizard from '../SoulWizard';
@@ -710,7 +711,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
               </div>
             </div>
             <button
-              onClick={() => navigate('/digital-twin/test')}
+              onClick={() => navigate(`/digital-twin/test?${RUN_PARAM}=${encodeURIComponent(status.lastTestRun.runId)}`)}
               className="px-3 py-1.5 text-sm text-port-accent hover:text-white transition-colors"
             >
               View Details

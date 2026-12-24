@@ -15,7 +15,7 @@ const fnMap = vi.hoisted(() => (names) => Object.fromEntries(names.map((n) => [n
 
 vi.mock('../../services/digitalTwin/digital-twin.js', () => fnMap([
   'getDigitalTwinStatus', 'getDocuments', 'getDocumentById', 'createDocument', 'updateDocument', 'deleteDocument',
-  'parseTestSuite', 'runTests', 'runMultiTests', 'getTestHistory', 'parseValuesAlignmentSuite', 'runValuesAlignmentTests',
+  'parseTestSuite', 'runTests', 'runMultiTests', 'getTestHistory', 'getRunDetails', 'parseValuesAlignmentSuite', 'runValuesAlignmentTests',
   'getValuesAlignmentHistory', 'parseAdversarialSuite', 'runAdversarialTests', 'getAdversarialTestHistory',
   'parseMultiTurnSuite', 'runMultiTurnTests', 'getMultiTurnTestHistory', 'getEnrichmentProgress',
   'generateEnrichmentQuestion', 'processEnrichmentAnswer', 'analyzeEnrichmentList', 'saveEnrichmentListDocument',

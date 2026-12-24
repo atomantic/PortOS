@@ -10,6 +10,7 @@
  *   digital-twin-values-testing.js — parseValuesAlignmentSuite, runValuesAlignmentTests, getValuesAlignmentHistory
  *   digital-twin-adversarial-testing.js — parseAdversarialSuite, runAdversarialTests, getAdversarialTestHistory
  *   digital-twin-multi-turn-testing.js — parseMultiTurnSuite, runMultiTurnTests, getMultiTurnTestHistory
+ *   digital-twin-run-details.js — getRunDetails
  *   digital-twin-personas.js   — getPersonas, createPersona, updatePersona, deletePersona, setActivePersona, getActivePersona
  *   digital-twin-enrichment.js — generateEnrichmentQuestion, processEnrichmentAnswer, …
  *   digital-twin-export.js     — getExportFormats, exportDigitalTwin
@@ -54,6 +55,8 @@ export {
   runMultiTurnTests,
   getMultiTurnTestHistory
 } from './digital-twin-multi-turn-testing.js';
+
+export { getRunDetails } from './digital-twin-run-details.js';
 
 export {
   getPersonas,

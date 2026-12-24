@@ -34,7 +34,7 @@ describe('useTwinEvaluationSuite', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     expect(cfg.getTests).toHaveBeenCalledWith({ silent: true });
-    expect(cfg.getHistory).toHaveBeenCalledWith(5, { silent: true });
+    expect(cfg.getHistory).toHaveBeenCalledWith(10, { silent: true });
     expect(result.current.items).toHaveLength(1);
   });
 
@@ -172,15 +172,15 @@ describe('useTwinEvaluationSuite', () => {
     });
   });
 
-  it('caps prepended history at 5 entries', async () => {
-    const existing = Array.from({ length: 5 }, (_, i) => ({ runId: `old-${i}`, score: 0.5, aligned: 1, total: 2 }));
+  it('caps prepended history at the 10 runs that keep details', async () => {
+    const existing = Array.from({ length: 10 }, (_, i) => ({ runId: `old-${i}`, score: 0.5, aligned: 1, total: 2 }));
     const cfg = baseCfg({ getHistory: vi.fn().mockResolvedValue(existing) });
     const { result } = renderHook(() => useTwinEvaluationSuite(cfg));
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     await act(async () => { await result.current.run(); });
 
-    expect(result.current.history).toHaveLength(5);
+    expect(result.current.history).toHaveLength(10);
     expect(result.current.history[0].runId).toBe('r1');
   });
 

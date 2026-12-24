@@ -28,16 +28,15 @@ import { uuidv4 } from '../../../lib/uuid';
 import ValuesAlignmentPanel from './ValuesAlignmentPanel';
 import AdversarialBoundaryPanel from './AdversarialBoundaryPanel';
 import MultiTurnPanel from './MultiTurnPanel';
-import PersonaBadge from '../PersonaBadge';
+import RunHistoryList from '../RunHistoryList';
 import TwinModelList from '../TwinModelList.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useProviderList from '../../../hooks/useProviderList';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
-import { TEST_STATUS } from '../constants';
+import { RECENT_RUNS, TEST_STATUS } from '../constants';
 import TwinContextChip from '../TwinContextChip';
 import RunScore, { toastRunDone } from '../RunScore';
-import { timeAgo } from '../../../lib/formatters';
 import { modelOrProviderDefault } from '../../../lib/providers/providerModels.js';
 import { MAX_MODELS_PER_TEST_RUN } from '../../../../../server/lib/digitalTwin/inputLimits.js';
 
@@ -46,7 +45,7 @@ const pairKey = (providerId, model) => `${providerId}:${model || ''}`;
 
 // Silent: each read below renders its own <ListLoadError>, so a toast would double up.
 const fetchTests = () => getDigitalTwinTests({ silent: true });
-const fetchHistory = () => getDigitalTwinTestHistory(5, { silent: true });
+const fetchHistory = () => getDigitalTwinTestHistory(RECENT_RUNS, { silent: true });
 const fetchPersonas = () => getDigitalTwinPersonas({ silent: true });
 
 
@@ -668,32 +667,7 @@ export default function TestTab({ onRefresh }) {
             <History size={18} />
             Recent Test Runs
           </h2>
-          <div className="space-y-3">
-            {history.map(run => (
-              <div
-                key={run.runId}
-                className="flex items-center justify-between p-3 rounded bg-port-bg"
-              >
-                <div className="flex items-center gap-4">
-                  <span className={`text-xl font-bold ${
-                    run.score >= 0.8 ? 'text-port-success' :
-                    run.score >= 0.5 ? 'text-port-warning' : 'text-port-error'
-                  }`}>
-                    {Math.round(run.score * 100)}%
-                  </span>
-                  <div>
-                    <div className="text-sm text-white flex items-center gap-2">
-                      {modelOrProviderDefault(run.model)}
-                      <PersonaBadge name={run.personaName} />
-                    </div>
-                    <div className="text-xs text-gray-500">
-                      {run.passed}/{run.total} passed{run.notScored > 0 && ` • ${run.notScored} not scored`} • {timeAgo(run.timestamp)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+          <RunHistoryList history={history} countField="passed" statusMap={TEST_STATUS} />
         </div>
       )}
 
