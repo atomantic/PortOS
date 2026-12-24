@@ -60,6 +60,7 @@ vi.mock('../components/media/MediaPreview', () => ({ default: ({ preview, setPre
 vi.mock('../components/media/MediaCard', () => ({ default: ({ item, onDelete, onToggleHidden, onToggleStar, onPreview, onClick, onAnnotate, onCancelPendingDelete, pendingPeerName }) => <div>{onClick && <button type="button" onClick={() => onClick(item)}>Pick {item.filename}</button>}<button type="button" onClick={() => onPreview(item)}>{item.prompt}</button><button type="button" onClick={() => onToggleStar(item)}>Favorite {item.filename}</button><button type="button" onClick={() => onDelete(item)}>Delete {item.filename}</button><button type="button" onClick={() => onToggleHidden?.(item)}>Hide or unhide {item.filename}</button><button type="button" onClick={() => onAnnotate?.(item)}>Annotate {item.filename}</button>{item.pendingDelete && <button type="button" onClick={() => onCancelPendingDelete(item)}>Cancel {item.filename} pending on {pendingPeerName}</button>}</div> }));
 vi.mock('../components/media/MediaHistoryGrid', () => ({ default: ({ items, gap, estimateExtra, children }) => <div data-testid="grid" data-gap={gap} data-estimate-extra={estimateExtra}>{items.map(children)}</div> }));
 import MediaHistory from './MediaHistory';
+import useBusyControlFocus from '../hooks/useBusyControlFocus.js';
 
 let rows;
 beforeEach(() => {
@@ -290,6 +291,23 @@ describe('Made on or before (#26668)', () => {
     await screen.findByRole('checkbox', { name: 'Pick 0.png for deletion' });
     fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
     await waitFor(() => expect(lastFilters()).toMatchObject({ limit: 200, before: new Date(2025, 10, 3).toISOString() }));
+  });
+});
+
+describe('an empty list', () => {
+  it.each([['Clear filters', '?until=2020-01-02'], ['Show hidden (2)', '?q=fox']])('keeps the keyboard on the page when %s goes away with it', async (name, search) => {
+    fetchPage.mockImplementation(async ({ before, q, hidden }) => {
+      const none = before || (q && !hidden);
+      return { items: none ? [] : rows.slice(0, 2), total: none ? 0 : 2, hiddenTotal: q ? 2 : 0, offset: 0, limit: 60, counts: {} };
+    });
+    // `App` mounts `useBusyControlFocus` for every page.
+    const Page = () => { useBusyControlFocus(); return <main><MediaHistory /></main>; };
+    render(<MemoryRouter initialEntries={[`/media/history${search}`]}><Page /></MemoryRouter>);
+    (await screen.findByRole('button', { name })).focus();
+    await userEvent.keyboard('{Enter}');
+    await screen.findByRole('button', { name: 'Picture 0' });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.getByRole('main')).toContainElement(document.activeElement);
   });
 });
 
