@@ -122,39 +122,44 @@ function closestFormIssues(forms) {
     const messages = [...new Set(forms.map(([issue]) => issue.message))];
     const expected = [...new Set(forms.map(([issue]) => issue.expected))];
     const received = messages[0].match(/, received .*$/)?.[0] ?? '';
-    return [{ ...forms[0][0], message: messages.length === 1 ? messages[0] : `Invalid input: expected ${expected.join(' or ')}${received}` }];
+    // `expected` carries the whole list, so an enclosing union keeps every type.
+    const list = expected.join(' or ');
+    return [{ ...forms[0][0], expected: list, message: messages.length === 1 ? messages[0] : `Invalid input: expected ${list}${received}` }];
   }
 
+  // A field some form does not have at all cannot tell the forms apart.
+  const unknownKeys = new Set(typed.flatMap((form) => form
+    .filter((issue) => issue.code === 'unrecognized_keys')
+    .flatMap((issue) => issue.keys.map((key) => issuePathKey({ path: [...issue.path, key] })))));
   const rejections = new Map();
   typed.forEach((form, index) => {
     for (const issue of form.filter(rejectedFixedValue)) {
       const key = issuePathKey(issue);
+      if (unknownKeys.has(key)) continue;
       if (!rejections.has(key)) rejections.set(key, new Map());
       rejections.get(key).set(index, issue);
     }
   });
-  // A field every form refuses for the same values does not tell the forms apart.
-  // Widest disagreement first; on a tie, the narrower value set is the likelier tag.
-  const tags = [...rejections.values()]
-    .map((byForm) => {
-      const issues = [...byForm.values()];
-      const values = [...new Set(issues.flatMap((issue) => issue.values))];
-      const narrowest = Math.min(...issues.map((issue) => issue.values.length));
-      const shared = byForm.size === typed.length && issues.every((issue) => issue.values.length === values.length);
-      return { byForm, values, narrowest, shared };
-    })
-    .filter((tag) => !tag.shared)
-    .sort((a, b) => b.byForm.size - a.byForm.size || a.narrowest - b.narrowest);
+  // A field some form accepts goes first, so a field every form rejects (`mode`
+  // beside `kind`) is judged among the forms still fitting. Then the widest
+  // disagreement; on a tie, the narrower value set is the likelier tag.
+  const narrowest = (byForm) => Math.min(...[...byForm.values()].map((issue) => issue.values.length));
+  const rank = (byForm) => (byForm.size < typed.length ? byForm.size : 0);
+  const tags = [...rejections.values()].sort((a, b) => rank(b) - rank(a) || narrowest(a) - narrowest(b));
 
   let fitting = typed.map((_, index) => index);
-  for (const { byForm, values } of tags) {
+  for (const byForm of tags) {
     const next = fitting.filter((index) => !byForm.has(index));
-    if (next.length) fitting = next;
-    else if (byForm.size === typed.length) {
-      const [first] = byForm.values();
-      const allowed = values.map((value) => JSON.stringify(value) ?? String(value)).join('|');
-      return [{ ...first, values, message: `Invalid option: expected one of ${allowed}` }];
+    if (next.length) {
+      fitting = next;
+      continue;
     }
+    const issues = fitting.map((index) => byForm.get(index));
+    const values = [...new Set(issues.flatMap((issue) => issue.values))];
+    // Forms that all refuse the field for the same values do not differ on it.
+    if (issues.every((issue) => issue.values.length === values.length)) continue;
+    const allowed = values.map((value) => JSON.stringify(value) ?? String(value)).join('|');
+    return [{ ...issues[0], values, message: `Invalid option: expected one of ${allowed}` }];
   }
   return fitting.map((index) => typed[index]).reduce((best, form) => (form.length < best.length ? form : best));
 }

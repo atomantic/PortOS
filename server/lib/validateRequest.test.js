@@ -109,6 +109,27 @@ describe('validateRequest on a union no form accepts', () => {
       .toEqual([{ path: '', message: 'Invalid input: expected string or number, received boolean' }]);
   });
 
+  it('judges a second fixed field only among the forms the first one selects', () => {
+    const schema = z.union([
+      z.object({ kind: z.literal('a'), mode: z.literal('x') }).strict(),
+      z.object({ kind: z.literal('b'), mode: z.literal('y') }).strict(),
+    ]);
+    expect(detailsFor(schema, { kind: 'a', mode: 'bad' }))
+      .toEqual([{ path: 'mode', message: 'Invalid input: expected "x"' }]);
+  });
+
+  it('lists the kinds when another fixed field is wrong too', () => {
+    const [detail] = detailsFor(startWorldRunSchema, { kind: 'bogus', conceptType: 'bogus' });
+    expect(detail.path).toBe('kind');
+    expect(detail.message).toContain('"concept"');
+  });
+
+  it('keeps every type of a nested union', () => {
+    const schema = z.union([z.union([z.string(), z.number()]), z.boolean()]);
+    expect(detailsFor(schema, null))
+      .toEqual([{ path: '', message: 'Invalid input: expected string or number or boolean, received null' }]);
+  });
+
   it('keeps a message the schema wrote for the union', () => {
     expect(detailsFor(z.union([z.string(), z.number()], 'pick a name or an id'), true))
       .toEqual([{ path: '', message: 'pick a name or an id' }]);
