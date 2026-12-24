@@ -1,5 +1,5 @@
 /** One line of the aesthetic memory, and the editor that opens under it. */
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Pin, PinOff, ThumbsDown, ThumbsUp, Trash2 } from '../../icons';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
@@ -37,13 +37,19 @@ export function TasteEvidence({ evidence }) {
   );
 }
 
-/** Text, like or avoid, and domain. `onSave` gets all three. */
-export function TasteEntryEditor({ entry = { kind: 'like', domain: 'any', text: '' }, saveLabel = 'Save', autoFocus = false, onSave, onCancel, children }) {
+/** Text, like or avoid, and domain. `onSave` gets all three. `onTextChanged(textId, changed)` says whether typed text is unsaved. */
+export function TasteEntryEditor({ entry = { kind: 'like', domain: 'any', text: '' }, saveLabel = 'Save', autoFocus = false, textId, onTextChanged, onSave, onCancel, children }) {
   const id = useId();
   const [draft, setDraft] = useState({ kind: entry.kind, domain: entry.domain, text: entry.text });
   const [save, saving] = useAsyncAction(() => onSave({ ...draft, text: draft.text.trim() }));
   const change = (patch) => setDraft((current) => ({ ...current, ...patch }));
   const unchanged = ['kind', 'domain', 'text'].every((field) => draft[field] === entry[field]);
+  const changed = !saving && draft.text.trim() !== entry.text.trim();
+  useEffect(() => {
+    if (!changed) return undefined;
+    onTextChanged(textId, true);
+    return () => onTextChanged(textId, false);
+  }, [changed, textId, onTextChanged]);
   const tooLong = draft.text.trim().length > MAX_CHARS;
 
   return (
@@ -86,7 +92,7 @@ const origin = (entry) => {
   return 'Learned from these choices:';
 };
 
-export function TasteEntryRow({ entry, open, onToggle, onSave, onDelete }) {
+export function TasteEntryRow({ entry, open, onToggle, onClose, onTextChanged, onSave, onDelete }) {
   const { Icon, label, tone } = KINDS[entry.kind] || KINDS.like;
   const panelId = useId();
   const deleteRef = useRef(null);
@@ -106,7 +112,7 @@ export function TasteEntryRow({ entry, open, onToggle, onSave, onDelete }) {
       </button>
       {open && (
         <div id={panelId} className="pb-3">
-          <TasteEntryEditor entry={entry} onSave={async (draft) => { await onSave(draft); onToggle(); }} onCancel={onToggle}>
+          <TasteEntryEditor entry={entry} textId={entry.id} onTextChanged={onTextChanged} onSave={async (draft) => { await onSave(draft); onClose(); }} onCancel={onClose}>
             {(entry.source === 'owner' || entry.evidence?.length > 0) && (
               <div className="space-y-2 border-t border-port-border pt-3">
                 <p className="text-xs text-port-text-muted">{origin(entry)}</p>
