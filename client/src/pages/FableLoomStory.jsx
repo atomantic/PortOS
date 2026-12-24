@@ -420,9 +420,9 @@ export default function FableLoomStory({ view = 'graph' }) {
     setJob(targetNode.id, 'video', {
       jobId, status: queued.status || 'queued', progress: 0,
     });
-    toast.success('Scene video queued');
+    toast.success(`Scene video queued: ${clipLabel(targetNode)}`);
     return queued;
-  }, [episodeId, generationDisabledReason, loom, mediaReadiness.reason, mediaWorkflowBlocked, retryVideoBackend, scopeMediaJob, styleContextLoading, styleContextUnavailable, videoBackend]);
+  }, [clipLabel, episodeId, generationDisabledReason, loom, mediaReadiness.reason, mediaWorkflowBlocked, retryVideoBackend, scopeMediaJob, styleContextLoading, styleContextUnavailable, videoBackend]);
 
   const automateFalSceneVideo = useCallback(async (targetNode) => {
     const targetLoomId = loom.id;
