@@ -387,7 +387,7 @@ describe('AgendaTab narrow-viewport layout', () => {
     const allDayPill = screen.getByText('All day');
     expect(allDayPill).toHaveClass('shrink-0');
 
-    const rsvpPill = screen.getByText('accepted');
+    const rsvpPill = screen.getByText('Accepted');
     expect(rsvpPill).toHaveClass('shrink-0');
 
     const locationText = screen.getByText(timedEvent.location);

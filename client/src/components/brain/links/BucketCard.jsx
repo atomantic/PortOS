@@ -127,6 +127,7 @@ export default function BucketCard({
                   className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-5 h-5 rounded-full ${BUCKET_COLORS[key].dot} flex items-center justify-center`}
                   title={key}
                   aria-label={`Color ${key}`}
+                  aria-pressed={form.color === key}
                 >
                   {form.color === key && <Check size={12} className="text-white" />}
                 </button>
@@ -171,14 +172,14 @@ export default function BucketCard({
             ref={editRef}
             onClick={startEdit}
             className="shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] rounded text-gray-400 hover:text-white transition-colors"
-            title="Edit bucket" aria-label="Edit bucket"
+            title="Edit bucket" aria-label={`Edit bucket ${bucket.name}`}
           >
             <Edit2 size={14} />
           </button>
           <button
             onClick={() => setConfirmDelete(true)}
             className="shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] rounded text-gray-400 hover:text-port-error transition-colors"
-            title="Delete bucket" aria-label="Delete bucket"
+            title="Delete bucket" aria-label={`Delete bucket ${bucket.name}`}
           >
             <Trash2 size={14} />
           </button>

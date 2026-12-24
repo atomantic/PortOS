@@ -85,7 +85,7 @@ export default function LifeEventsPanel({ events, onAdd, onToggle, onRemove }) {
                   <button
                     onClick={() => onToggle(event.id, !event.enabled)}
                     className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-500 hover:text-white transition-colors p-0.5"
-                    title={event.enabled ? 'Disable' : 'Enable'} aria-label={event.enabled ? 'Disable' : 'Enable'}
+                    title={event.enabled ? 'Disable' : 'Enable'} aria-label={`Show ${event.name || event.type || 'event'}`} aria-pressed={event.enabled}
                   >
                     {event.enabled ? <Eye size={12} /> : <EyeOff size={12} />}
                   </button>

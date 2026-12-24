@@ -324,7 +324,7 @@ export default function CalendarTab() {
                     onClick={() => requestDelete(confirmationTarget)}
                     disabled={removingKeys.includes(activityKey(b, i))}
                     className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center opacity-40 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-gray-600 hover:text-port-error p-0.5 disabled:opacity-30 disabled:cursor-progress"
-                    title="Remove activity" aria-label="Remove activity"
+                    title="Remove activity" aria-label={`Remove ${b.name}`}
                   >
                     <Trash2 size={12} />
                   </button>

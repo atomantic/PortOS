@@ -293,6 +293,9 @@ export default function ConfigTab({ accounts, setAccounts }) {
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       onClick={() => handleToggle(account)}
+                      role="switch"
+                      aria-checked={account.enabled}
+                      aria-label={`${account.name} enabled`}
                       className={`pointer-coarse:min-h-11 inline-flex items-center px-2 py-1 rounded text-xs transition-colors ${
                         account.enabled
                           ? 'bg-port-success/20 text-port-success'
@@ -471,7 +474,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
                                   onClick={() => handleSubcalendarChange(account.id, sc.calendarId, sc => ({ ...sc, enabled: !sc.enabled }))}
                                   className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center p-0.5"
                                   title={sc.enabled ? 'Disable' : 'Enable'}
-                                  aria-label={`${sc.enabled ? 'Disable' : 'Enable'} ${sc.name}`}
+                                  aria-label={`Sync ${sc.name}`}
                                   aria-pressed={sc.enabled}
                                 >
                                   {sc.enabled ? (

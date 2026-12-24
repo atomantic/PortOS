@@ -289,7 +289,7 @@ export function InstanceFeaturesTab() {
               enabled={feature.enabled}
               onChange={() => handleToggle(feature)}
               disabled={savingId !== null}
-              ariaLabel={`${feature.enabled ? 'Disable' : 'Enable'} ${feature.label} on this instance`}
+              ariaLabel={`${feature.label} on this instance`}
               className="mt-1"
             />
           </div>
@@ -321,7 +321,7 @@ export function InstanceFeaturesTab() {
             enabled={group.enabled}
             onChange={() => handleGroupToggle(group)}
             disabled={savingId !== null}
-            ariaLabel={`${group.enabled ? 'Disable' : 'Enable'} the ${group.label} feature group`}
+            ariaLabel={`${group.label} feature group`}
             className="mt-1"
           />
         </div>
@@ -404,7 +404,7 @@ export function InstanceFeaturesTab() {
                   enabled={domain.enabled}
                   onChange={() => handleDomainToggle(domain)}
                   disabled={savingId !== null}
-                  ariaLabel={`${domain.enabled ? 'Hide' : 'Show'} ${domain.label} in navigation`}
+                  ariaLabel={`Show ${domain.label} in navigation`}
                   className="mt-1 shrink-0"
                 />
               </div>

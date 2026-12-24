@@ -236,7 +236,7 @@ export function MortalLoomTab() {
             enabled={enabled}
             onChange={() => set('enabled', !enabled)}
             size="sm"
-            ariaLabel={enabled ? 'Disable MortalLoom sync' : 'Enable MortalLoom sync'}
+            ariaLabel="MortalLoom sync"
           />
           <span className="basis-full sm:basis-auto text-xs text-gray-500">
             When enabled, Goals and Meatspace views surface MortalLoom data.

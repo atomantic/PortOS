@@ -9,19 +9,13 @@ import {
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useAccountSyncStatus } from '../../hooks/useAccountSyncStatus';
 import EventDetail from './EventDetail';
-import { allDayCalendarDate } from './calendarUtils';
+import { allDayCalendarDate, rsvpChip } from './calendarUtils';
 import { formatCount, formatTimeOfDay as formatTime, formatWeekdayDate, localDateKey } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
 import SearchField from '../ui/SearchField';
 import useUrlParams from '../../hooks/useUrlParams';
 
-const RSVP_STYLES = {
-  accepted: 'bg-port-success/20 text-port-success',
-  declined: 'bg-port-error/20 text-port-error',
-  tentative: 'bg-port-warning/20 text-port-warning',
-  none: 'bg-gray-700 text-gray-400'
-};
 
 function formatDayHeader(dateStr) {
   const date = new Date(dateStr);
@@ -292,8 +286,8 @@ export default function AgendaTab({ accounts }) {
                       </div>
                     </div>
                     {event.myStatus && event.myStatus !== 'none' && event.myStatus !== 'unknown' && (
-                      <span className={`shrink-0 px-2 py-0.5 text-[10px] font-medium rounded ${RSVP_STYLES[event.myStatus] || RSVP_STYLES.none}`}>
-                        {event.myStatus}
+                      <span className={`shrink-0 px-2 py-0.5 text-[10px] font-medium rounded ${rsvpChip(event.myStatus).className}`}>
+                        {rsvpChip(event.myStatus).label}
                       </span>
                     )}
                   </button>

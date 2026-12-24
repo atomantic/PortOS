@@ -96,6 +96,17 @@ export function eventChipStyle(color, mode) {
   return chipColors(color, mode) || NEUTRAL_EVENT_STYLE;
 }
 
+const RSVP = {
+  accepted: { label: 'Accepted', className: 'bg-port-success/20 text-port-success' },
+  declined: { label: 'Declined', className: 'bg-port-error/20 text-port-error' },
+  tentative: { label: 'Tentative', className: 'bg-port-warning/20 text-port-warning' },
+  organizer: { label: 'Organizer', className: 'bg-port-border text-port-text-muted' },
+};
+const NO_REPLY = { label: 'No reply', className: 'bg-port-border text-port-text-muted' };
+
+/** `{ label, className }` of a reply to an invitation; Google and Outlook name an open one differently. */
+export const rsvpChip = (status) => RSVP[status] || NO_REPLY;
+
 /**
  * Build a Map of subcalendarId → color from the accounts array.
  * Used by Day, Week, and Month views for event color coding.
