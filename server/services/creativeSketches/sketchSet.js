@@ -220,10 +220,13 @@ async function writeSet({ commission, charge }) {
   // A set of nothing but tunes has used its note only when one of them plays.
   const onlyTunes = tunes.length === sketches.length;
   if (note && (queued || sketches.some(({ kind }) => kind === 'text'))) await useNote();
+  const nothingQueued = renders.length === sketches.length && !queued;
   return {
     runId, sketchIds: sketches.map(({ id }) => id), onlyTunes,
-    ...(renders.length === sketches.length && !queued
-      ? { status: 'failed', reason: 'No render could be queued. Each sketch shows its reason.' }
+    ...(nothingQueued
+      ? (stopped()
+        ? { status: 'completed', reason: 'The commission was paused before its renders started. You can try each sketch again.' }
+        : { status: 'failed', reason: 'No render could be queued. Each sketch shows its reason.' })
       : { status: 'completed', reason: sketches.length < items.length ? `The model wrote ${sketches.length} of ${items.length} sketches.` : null }),
     // Writing a tune can take a local model an hour, so nothing waits for it.
     tunes: makeTunes(tunes, writer, stopped).then(made => (note && onlyTunes && made ? useNote() : null))
