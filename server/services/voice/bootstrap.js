@@ -2,7 +2,7 @@
 // provisioning. Piper (TTS) is spawned per-request in services/voice/tts.js.
 
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
-import { existsSync } from 'fs';
+import * as fs from 'fs';
 import { execFile } from '../../lib/childProcess.js';
 import { promisify } from 'util';
 import { basename, join } from 'path';
@@ -66,7 +66,7 @@ const withPiperVoiceLock = async (key, fn) => {
   }
 };
 
-const withProvisioningLocks = ({ binary = false, whisper = false, piperVoiceKey = null }, fn) => {
+const acquireProvisioningLocks = ({ binary = false, whisper = false, piperVoiceKey = null }, fn) => {
   let run = fn;
   if (piperVoiceKey) {
     const inner = run;
@@ -83,14 +83,67 @@ const withProvisioningLocks = ({ binary = false, whisper = false, piperVoiceKey 
   return run();
 };
 
-const hasLocalPiperBinary = () => existsSync(join(voiceHome(), 'piper', PIPER_BIN_NAME));
+const withProvisioningLocks = async ({ binary = false, checkBinary = null, whisper = false, piperVoiceKey = null }, fn) => {
+  let holdBinary = binary || Boolean(await checkBinary?.());
+  for (;;) {
+    let retryWithBinary = false;
+    const result = await acquireProvisioningLocks(
+      { binary: holdBinary, whisper, piperVoiceKey },
+      async () => {
+        if (!holdBinary && await checkBinary?.()) {
+          retryWithBinary = true;
+          return undefined;
+        }
+        return fn();
+      },
+    );
+    if (!retryWithBinary) return result;
+    holdBinary = true;
+  }
+};
+
+// Mirrors the setup-voice.sh / setup-voice.ps1 Piper install & companion-lib
+// repair gates so concurrent setup scripts cannot race `promote_dir` on
+// `PIPER_DIR` or `PIPER_DIR/lib` when the binary exists without its shared libs
+// or without execute permission.
+const PIPER_COMPANION_LIBS = ['libpiper_phonemize.1.dylib', 'libpiper_phonemize.so.1'];
+const DEFAULT_SETUP_VOICE_NAME = 'en_GB-alba-medium';
+
+const isRegularFile = (filePath) => {
+  if (typeof fs.statSync === 'function') {
+    try { return fs.statSync(filePath).isFile(); } catch { return false; }
+  }
+  return fs.existsSync(filePath);
+};
+
+const isExecutableFile = (filePath) => {
+  if (!isRegularFile(filePath)) return false;
+  if (IS_WIN) return true;
+  if (typeof fs.accessSync === 'function' && fs.constants?.X_OK !== undefined) {
+    try {
+      fs.accessSync(filePath, fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+};
+
+const hasLocalPiperInstall = () => {
+  const piperDir = join(voiceHome(), 'piper');
+  if (!isExecutableFile(join(piperDir, PIPER_BIN_NAME))) return false;
+  if (IS_WIN) return true;
+  const piperLibDir = join(piperDir, 'lib');
+  return PIPER_COMPANION_LIBS.some((lib) => isRegularFile(join(piperLibDir, lib)));
+};
 
 // Thin re-export of the shared PATH probe so voice callers keep the local name.
 export const which = (bin) => whichFirst(bin);
 
 export const verifyBinaries = async (cfg) => {
   const piperLocal = join(voiceHome(), 'piper', PIPER_BIN_NAME);
-  const piperResolved = existsSync(piperLocal) ? piperLocal : null;
+  const piperResolved = fs.existsSync(piperLocal) ? piperLocal : null;
   // Only search PATH when piper isn't locally installed — spawning `where`/`which` is expensive.
   const [whisper, piperOnPath] = await Promise.all([
     which('whisper-server'),
@@ -124,12 +177,17 @@ export const verifyModels = (cfg) => {
 
   if (cfg.stt.coreml) {
     const mlPath = modelPath.replace(/\.bin$/, '-encoder.mlmodelc');
-    out.coreml = existsSync(mlPath) ? mlPath : null;
+    out.coreml = fs.existsSync(mlPath) ? mlPath : null;
   }
   return out;
 };
 
-const parseVoiceName = (voicePath) => basename(voicePath).replace(/\.onnx$/, '');
+const parseVoiceName = (voicePath) => basename(voicePath || '').replace(/\.onnx$/, '');
+
+// Lock key derived from the managed output voice name passed to setup-voice
+// (`VOICE_NAME` -> `${VOICES_DIR}/${VOICE_NAME}.onnx`), so callers with
+// different configured paths targeting the same managed voice file serialize.
+const piperVoiceLockKey = (voicePath) => parseVoiceName(expandPath(voicePath || '')) || DEFAULT_SETUP_VOICE_NAME;
 
 export const runSetupScript = async (cfg) => {
   const modelName = basename(expandPath(cfg.stt.modelPath));
@@ -176,8 +234,8 @@ export const downloadPiperVoice = async (voiceId, currentCfg) => {
   if (!voiceId || typeof voiceId !== 'string') throw new Error('voiceId required');
   const voicePath = piperVoiceTildePath(voiceId);
   const absVoicePath = expandPath(voicePath);
-  const needsBinary = !hasLocalPiperBinary();
-  return withProvisioningLocks({ binary: needsBinary, piperVoiceKey: absVoicePath }, async () => {
+  const piperVoiceKey = piperVoiceLockKey(voicePath);
+  return withProvisioningLocks({ checkBinary: () => !hasLocalPiperInstall(), piperVoiceKey }, async () => {
     // Only a receipted pair is done. A bare .onnx may be a truncated download
     // (or lack its .onnx.json), and an unreceipted pair gets its receipt from the
     // script — so both go through setup instead of being skipped.
@@ -583,7 +641,8 @@ const planReconcile = async (cfg, { allowSetup = true, provisionMissing = true }
   const ttsNeedsReceipt = bins.piperRequired && models.ttsVoiceState === 'unverified'
     && isManagedVoiceAsset(expandPath(cfg.tts.piper.voicePath), join(voiceHome(), 'voices'));
   const needsReceiptAdoption = allowSetup && (sttNeedsReceipt || ttsNeedsReceipt);
-  const piperVoiceKey = bins.piperRequired ? expandPath(cfg.tts.piper.voicePath) : null;
+  const piperVoiceKey = bins.piperRequired ? piperVoiceLockKey(cfg.tts.piper?.voicePath) : null;
+  const checkPiperBinary = bins.piperRequired ? () => !hasLocalPiperInstall() : null;
 
   // Web Speech STT is handled by the browser, not this server — stop any leftover whisper
   // instance and skip STT provisioning. Piper voice provisioning still runs.
@@ -603,9 +662,10 @@ const planReconcile = async (cfg, { allowSetup = true, provisionMissing = true }
       piperMissing,
       receiptOnly: !piperMissing,
       locks: {
-        binary: bins.piperRequired && !hasLocalPiperBinary(),
+        binary: false,
+        checkBinary: checkPiperBinary,
         whisper: false,
-        piperVoiceKey: (piperMissing || ttsNeedsReceipt) ? piperVoiceKey : null,
+        piperVoiceKey,
       },
     };
   }
@@ -632,9 +692,10 @@ const planReconcile = async (cfg, { allowSetup = true, provisionMissing = true }
     piperMissing,
     receiptOnly: !(piperMissing || sttMissing),
     locks: {
-      binary: !bins.whisper || (bins.piperRequired && !hasLocalPiperBinary()),
+      binary: !bins.whisper,
+      checkBinary: checkPiperBinary,
       whisper: sttMissing || sttNeedsReceipt,
-      piperVoiceKey: (piperMissing || ttsNeedsReceipt) ? piperVoiceKey : null,
+      piperVoiceKey,
     },
   };
 };

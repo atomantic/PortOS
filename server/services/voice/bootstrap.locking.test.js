@@ -1,7 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'path';
 
-vi.mock('fs', () => ({ existsSync: vi.fn(() => false) }));
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    constants: actual.constants,
+    existsSync: vi.fn(() => false),
+    statSync: vi.fn(() => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); }),
+    accessSync: vi.fn(() => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); }),
+  };
+});
 const assetState = vi.hoisted(() => ({ override: null }));
 vi.mock('../../lib/voice/modelAssets.js', async (importOriginal) => {
   const { existsSync: exists } = await import('fs');
@@ -41,7 +49,7 @@ vi.mock('../../lib/childProcess.js', () => ({ execFile: vi.fn() }));
 vi.mock('./realtimeRuntime.js', () => ({ stopRealtimeSidecar: vi.fn(async () => {}) }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(), updateSettings: vi.fn() }));
 
-import { existsSync } from 'fs';
+import { accessSync, existsSync, statSync } from 'fs';
 const { whichFirst } = await import('../../lib/processEnv.js');
 const { execPm2 } = await import('../pm2.js');
 const { execFile } = await import('../../lib/childProcess.js');
@@ -51,6 +59,19 @@ const { downloadPiperVoice, reconcile, startWhisper, stopWhisper } = await impor
 const VOICE_A = 'en_US-lessac-medium';
 const VOICE_B = 'en_GB-alba-medium';
 const PIPER_BIN_PATH = join(voiceHome(), 'piper', PIPER_BIN_NAME);
+const PIPER_LIB_SO_PATH = join(voiceHome(), 'piper', 'lib', 'libpiper_phonemize.so.1');
+
+const mockFsFiles = (readyFiles, { nonExecutable = new Set() } = {}) => {
+  existsSync.mockImplementation((p) => readyFiles.has(p));
+  statSync.mockImplementation((p) => {
+    if (!readyFiles.has(p)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    return { isFile: () => true };
+  });
+  accessSync.mockImplementation((p) => {
+    if (!readyFiles.has(p)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    if (nonExecutable.has(p)) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+  });
+};
 
 const voiceCfg = (overrides = {}) => ({
   ...VOICE_DEFAULTS,
@@ -66,6 +87,8 @@ describe('voice provisioning and PM2 process lock separation', () => {
     vi.clearAllMocks();
     assetState.override = null;
     existsSync.mockReturnValue(false);
+    statSync.mockImplementation(() => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); });
+    accessSync.mockImplementation(() => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); });
     whichFirst.mockResolvedValue(null);
   });
 
@@ -175,11 +198,11 @@ describe('voice provisioning and PM2 process lock separation', () => {
     expect(execPm2).toHaveBeenCalledExactlyOnceWith(['delete', 'portos-whisper']);
   });
 
-  it('allows concurrent downloads of different Piper voices when the Piper binary is already installed', async () => {
+  it('allows concurrent downloads of different Piper voices when the Piper binary and companion libs are installed', async () => {
     const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
     const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
-    const readyFiles = new Set([PIPER_BIN_PATH]);
-    existsSync.mockImplementation((p) => readyFiles.has(p));
+    const readyFiles = new Set([PIPER_BIN_PATH, PIPER_LIB_SO_PATH]);
+    mockFsFiles(readyFiles);
 
     const startedA = Promise.withResolvers();
     const startedB = Promise.withResolvers();
@@ -206,7 +229,7 @@ describe('voice provisioning and PM2 process lock separation', () => {
     const dlA = downloadPiperVoice(VOICE_A, cfg);
     const dlB = downloadPiperVoice(VOICE_B, cfg);
 
-    // Both setup scripts enter concurrently because Piper binary is already installed.
+    // Both setup scripts enter concurrently because Piper binary and companion libs are already installed.
     await Promise.all([startedA.promise, startedB.promise]);
     expect(execFile).toHaveBeenCalledTimes(2);
 
@@ -216,6 +239,255 @@ describe('voice provisioning and PM2 process lock separation', () => {
       { downloaded: true, voicePath: piperVoiceTildePath(VOICE_A) },
       { downloaded: true, voicePath: piperVoiceTildePath(VOICE_B) },
     ]);
+  });
+
+  it('serializes concurrent downloads of different Piper voices when the Piper binary exists but companion libs are missing', async () => {
+    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
+    const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
+    // Binary is present and executable, but piper/lib/libpiper_phonemize.{1.dylib,so.1} are missing.
+    const readyFiles = new Set([PIPER_BIN_PATH]);
+    mockFsFiles(readyFiles);
+
+    const startedA = Promise.withResolvers();
+    const finishA = Promise.withResolvers();
+    const startedB = Promise.withResolvers();
+    const finishB = Promise.withResolvers();
+
+    execFile.mockImplementation((_cmd, _args, opts, done) => {
+      if (opts.env.VOICE_NAME === VOICE_A) {
+        startedA.resolve();
+        finishA.promise.then(() => {
+          readyFiles.add(PIPER_LIB_SO_PATH);
+          readyFiles.add(voiceAPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      } else {
+        startedB.resolve();
+        finishB.promise.then(() => {
+          readyFiles.add(voiceBPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      }
+    });
+
+    const cfg = voiceCfg();
+    const dlA = downloadPiperVoice(VOICE_A, cfg);
+    const dlB = downloadPiperVoice(VOICE_B, cfg);
+
+    await startedA.promise;
+    await new Promise(setImmediate);
+    // Second voice must wait on the shared binary lock so setup-voice.sh cannot race promote_dir on piper/lib.
+    expect(execFile).toHaveBeenCalledTimes(1);
+
+    finishA.resolve();
+    await startedB.promise;
+    expect(execFile).toHaveBeenCalledTimes(2);
+
+    finishB.resolve();
+    await expect(Promise.all([dlA, dlB])).resolves.toEqual([
+      { downloaded: true, voicePath: piperVoiceTildePath(VOICE_A) },
+      { downloaded: true, voicePath: piperVoiceTildePath(VOICE_B) },
+    ]);
+  });
+
+  it('serializes concurrent downloads of different Piper voices when the Piper binary is not executable', async () => {
+    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
+    const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
+    const readyFiles = new Set([PIPER_BIN_PATH, PIPER_LIB_SO_PATH]);
+    const nonExecutable = new Set([PIPER_BIN_PATH]);
+    mockFsFiles(readyFiles, { nonExecutable });
+
+    const startedA = Promise.withResolvers();
+    const finishA = Promise.withResolvers();
+    const startedB = Promise.withResolvers();
+    const finishB = Promise.withResolvers();
+
+    execFile.mockImplementation((_cmd, _args, opts, done) => {
+      if (opts.env.VOICE_NAME === VOICE_A) {
+        startedA.resolve();
+        finishA.promise.then(() => {
+          nonExecutable.delete(PIPER_BIN_PATH);
+          readyFiles.add(voiceAPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      } else {
+        startedB.resolve();
+        finishB.promise.then(() => {
+          readyFiles.add(voiceBPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      }
+    });
+
+    const cfg = voiceCfg();
+    const dlA = downloadPiperVoice(VOICE_A, cfg);
+    const dlB = downloadPiperVoice(VOICE_B, cfg);
+
+    await startedA.promise;
+    await new Promise(setImmediate);
+    expect(execFile).toHaveBeenCalledTimes(1);
+
+    finishA.resolve();
+    await startedB.promise;
+    expect(execFile).toHaveBeenCalledTimes(2);
+
+    finishB.resolve();
+    await expect(Promise.all([dlA, dlB])).resolves.toEqual([
+      { downloaded: true, voicePath: piperVoiceTildePath(VOICE_A) },
+      { downloaded: true, voicePath: piperVoiceTildePath(VOICE_B) },
+    ]);
+  });
+
+  it('serializes reconcile and downloadPiperVoice for distinct voices when Piper binary exists but companion libs are missing', async () => {
+    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
+    const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
+    const readyFiles = new Set([PIPER_BIN_PATH]);
+    mockFsFiles(readyFiles);
+
+    const firstStarted = Promise.withResolvers();
+    const firstFinish = Promise.withResolvers();
+    const secondStarted = Promise.withResolvers();
+    const secondFinish = Promise.withResolvers();
+
+    execFile
+      .mockImplementationOnce((_cmd, _args, _opts, done) => {
+        firstStarted.resolve();
+        firstFinish.promise.then(() => {
+          readyFiles.add(PIPER_LIB_SO_PATH);
+          readyFiles.add(voiceAPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      })
+      .mockImplementationOnce((_cmd, _args, _opts, done) => {
+        secondStarted.resolve();
+        secondFinish.promise.then(() => {
+          readyFiles.add(voiceBPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      });
+
+    const cfg = voiceCfg({ stt: { ...VOICE_DEFAULTS.stt, engine: 'web-speech' } });
+    const rec = reconcile(cfg);
+    await firstStarted.promise;
+
+    const dlB = downloadPiperVoice(VOICE_B, cfg);
+    await new Promise(setImmediate);
+    expect(execFile).toHaveBeenCalledTimes(1);
+
+    // PM2 controls remain unblocked while reconcile and audition serialize on the binary lock.
+    await expect(stopWhisper()).resolves.toEqual({ stopped: true });
+
+    firstFinish.resolve();
+    await secondStarted.promise;
+    expect(execFile).toHaveBeenCalledTimes(2);
+
+    secondFinish.resolve();
+    await expect(rec).resolves.toEqual({ skipped: 'superseded' });
+    await expect(dlB).resolves.toEqual({ downloaded: true, voicePath: piperVoiceTildePath(VOICE_B) });
+  });
+
+  it('serializes callers targeting the same managed voice basename from different configured paths', async () => {
+    const managedVoiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
+    const customVoiceAPath = `/custom/alt-voices/${VOICE_A}.onnx`;
+    // Piper binary and companion libs are complete, so only the per-voice lock can serialize these two callers.
+    const readyFiles = new Set([PIPER_BIN_PATH, PIPER_LIB_SO_PATH]);
+    mockFsFiles(readyFiles);
+
+    const recStarted = Promise.withResolvers();
+    const recFinish = Promise.withResolvers();
+
+    execFile.mockImplementationOnce((_cmd, _args, opts, done) => {
+      expect(opts.env.VOICE_NAME).toBe(VOICE_A);
+      recStarted.resolve();
+      recFinish.promise.then(() => {
+        readyFiles.add(managedVoiceAPath);
+        done(null, { stdout: '', stderr: '' });
+      });
+    });
+
+    const customCfg = voiceCfg({
+      stt: { ...VOICE_DEFAULTS.stt, engine: 'web-speech' },
+      tts: { engine: 'piper', piper: { voicePath: customVoiceAPath } },
+    });
+    const rec = reconcile(customCfg);
+    await recStarted.promise;
+
+    // downloadPiperVoice targets ~/.portos/voice/voices/<VOICE_A>.onnx — same managed VOICE_NAME as customCfg.
+    const dlA = downloadPiperVoice(VOICE_A, voiceCfg());
+    await new Promise(setImmediate);
+    expect(execFile).toHaveBeenCalledTimes(1);
+
+    recFinish.resolve();
+    await expect(rec).resolves.toEqual({ skipped: 'web-speech', piperProvisioned: true });
+    // Once reconcile finishes, downloadPiperVoice enters the same per-voice lock, sees the managed voice verified, and skips.
+    await expect(dlA).resolves.toEqual({ skipped: true, voicePath: piperVoiceTildePath(VOICE_A) });
+    expect(execFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechecks shared Piper readiness under the provisioning lock if companion libs disappear while waiting', async () => {
+    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
+    const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
+    const readyFiles = new Set([PIPER_BIN_PATH, PIPER_LIB_SO_PATH]);
+    mockFsFiles(readyFiles);
+
+    const firstAStarted = Promise.withResolvers();
+    const firstAFinish = Promise.withResolvers();
+    const secondAStarted = Promise.withResolvers();
+    const secondAFinish = Promise.withResolvers();
+    const bStarted = Promise.withResolvers();
+    const bFinish = Promise.withResolvers();
+
+    let callIndex = 0;
+    execFile.mockImplementation((_cmd, _args, opts, done) => {
+      callIndex += 1;
+      if (callIndex === 1) {
+        expect(opts.env.VOICE_NAME).toBe(VOICE_A);
+        firstAStarted.resolve();
+        firstAFinish.promise.then(() => {
+          // Simulate companion libs disappearing before the queued waiter runs (and voice A not yet verified).
+          readyFiles.delete(PIPER_LIB_SO_PATH);
+          done(null, { stdout: '', stderr: '' });
+        });
+      } else if (opts.env.VOICE_NAME === VOICE_A) {
+        secondAStarted.resolve();
+        secondAFinish.promise.then(() => {
+          readyFiles.add(PIPER_LIB_SO_PATH);
+          readyFiles.add(voiceAPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      } else {
+        bStarted.resolve();
+        bFinish.promise.then(() => {
+          readyFiles.add(voiceBPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      }
+    });
+
+    const cfg = voiceCfg();
+    // Both Voice A callers start while companion libs are present (neither initially takes binary lock).
+    const firstA = downloadPiperVoice(VOICE_A, cfg);
+    await firstAStarted.promise;
+    const queuedA = downloadPiperVoice(VOICE_A, cfg);
+    await new Promise(setImmediate);
+
+    // First Voice A fails post-check after companion libs vanish; queued Voice A rechecks under the lock and acquires binary lock.
+    firstAFinish.resolve();
+    await expect(firstA).rejects.toThrow(/still not usable/);
+    await secondAStarted.promise;
+
+    // A concurrent Voice B download must now serialize behind queued Voice A because it re-acquired the binary lock.
+    const dlB = downloadPiperVoice(VOICE_B, cfg);
+    await new Promise(setImmediate);
+    expect(execFile).toHaveBeenCalledTimes(2);
+
+    secondAFinish.resolve();
+    await expect(queuedA).resolves.toEqual({ downloaded: true, voicePath: piperVoiceTildePath(VOICE_A) });
+    await bStarted.promise;
+    expect(execFile).toHaveBeenCalledTimes(3);
+
+    bFinish.resolve();
+    await expect(dlB).resolves.toEqual({ downloaded: true, voicePath: piperVoiceTildePath(VOICE_B) });
   });
 
   it('serializes concurrent downloads of different Piper voices when the shared Piper binary is missing', async () => {
