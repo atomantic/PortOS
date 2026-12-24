@@ -18,6 +18,7 @@ export {
   getSettings,
   getInstanceFeatures,
   updateInstanceFeature,
+  updateNavDomains,
   updateSettings,
   getNotifications,
   getNotificationCount,

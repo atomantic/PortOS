@@ -21,6 +21,29 @@ export const FIRST_RUN_HIDE_SETTING = 'hideFirstRunCard';
 export const FIRST_RUN_SESSION_KEY = 'portos-first-run-dismissed';
 export const FIRST_RUN_PATH = '/';
 
+// Optional top-level sidebar domains that a first-run mission scopes.
+// Core navigation (Dashboard, Review Hub, Apps, Goals, Settings) stays ungated.
+// These IDs map to `settings.navDomains` — kept separate from functional
+// `settings.instanceFeatures` (`post`, `health`, `gsd`, etc.) so choosing a
+// mission only tailors navigation visibility and never turns off reminders,
+// metrics, or background sync.
+export const OPTIONAL_NAV_DOMAIN_IDS = Object.freeze([
+  'brain',
+  'calendar',
+  'cos',
+  'comms',
+  'create',
+  'devtools',
+  'health',
+  'models',
+  'identity',
+  'brain-training',
+]);
+
+const hiddenDomainsFor = (visible) => Object.freeze(
+  OPTIONAL_NAV_DOMAIN_IDS.filter((id) => !visible.includes(id)),
+);
+
 export const FIRST_RUN_MISSIONS = Object.freeze([
   Object.freeze({
     id: 'creative-studio',
@@ -28,7 +51,8 @@ export const FIRST_RUN_MISSIONS = Object.freeze([
     description: 'Start a story, universe, or production pipeline.',
     to: '/start-story',
     icon: 'Clapperboard',
-    features: Object.freeze([]),
+    domains: Object.freeze(['create', 'models']),
+    hiddenDomains: hiddenDomainsFor(['create', 'models']),
   }),
   Object.freeze({
     id: 'personal-knowledge',
@@ -36,7 +60,8 @@ export const FIRST_RUN_MISSIONS = Object.freeze([
     description: 'Capture thoughts into your inbox and notes.',
     to: '/brain/inbox',
     icon: 'Brain',
-    features: Object.freeze(['health']),
+    domains: Object.freeze(['brain', 'calendar', 'health', 'identity']),
+    hiddenDomains: hiddenDomainsFor(['brain', 'calendar', 'health', 'identity']),
   }),
   Object.freeze({
     id: 'run-my-machines',
@@ -44,7 +69,8 @@ export const FIRST_RUN_MISSIONS = Object.freeze([
     description: 'Launch and manage the apps on this install.',
     to: '/apps',
     icon: 'Monitor',
-    features: Object.freeze([]),
+    domains: Object.freeze(['devtools', 'models']),
+    hiddenDomains: hiddenDomainsFor(['devtools', 'models']),
   }),
   Object.freeze({
     id: 'delegate-work',
@@ -52,7 +78,8 @@ export const FIRST_RUN_MISSIONS = Object.freeze([
     description: 'Hand a task to the Chief of Staff agent queue.',
     to: '/cos/tasks',
     icon: 'ListChecks',
-    features: Object.freeze([]),
+    domains: Object.freeze(['cos', 'comms', 'models']),
+    hiddenDomains: hiddenDomainsFor(['cos', 'comms', 'models']),
   }),
 ]);
 
@@ -70,12 +97,21 @@ export function parseFirstRunQueryParam(raw) {
   return null;
 }
 
-export function featuresToEnable(mission, instanceFeatures) {
-  const list = Array.isArray(instanceFeatures) ? instanceFeatures : [];
-  return (mission?.features || []).filter((id) => {
-    const feature = list.find((item) => item?.id === id);
-    return !feature || feature.enabled !== true;
-  });
+// Build the full domain visibility map `{ [domainId]: boolean }` for one atomic
+// `PUT /api/settings/features/domains` write.
+export function missionDomainMap(mission) {
+  const visible = new Set(mission?.domains || []);
+  return Object.fromEntries(OPTIONAL_NAV_DOMAIN_IDS.map((id) => [id, visible.has(id)]));
+}
+
+export function getActiveMissionId(navDomains) {
+  if (!Array.isArray(navDomains) || navDomains.length === 0) return null;
+  const byId = new Map(navDomains.map((item) => [item?.id, item?.enabled]));
+  const match = FIRST_RUN_MISSIONS.find((mission) => (
+    mission.domains.every((id) => byId.get(id) === true)
+    && mission.hiddenDomains.every((id) => byId.get(id) === false)
+  ));
+  return match?.id ?? null;
 }
 
 export function shouldShowFirstRunCard({

@@ -50,6 +50,7 @@ export const SETTINGS_READ_ACCESS = Object.freeze({
   music: 'open',
   // Posting account names and the songwriter's legal name.
   musicVideoPublishing: 'operator',
+  navDomains: 'open',
   networkSetupPreference: 'open',
   orchestrationProfiles: 'open',
   pipeline: 'open',

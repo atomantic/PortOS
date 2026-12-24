@@ -6,6 +6,7 @@ import { parse } from '@babel/parser';
 import {
   NAV_COMMANDS,
   NAV_FEATURE_IDS,
+  SECTION_DOMAIN,
   SECTION_FEATURE,
   getNavCommandForPath,
   getNavPageForPath,
@@ -22,7 +23,7 @@ import {
   getNavAliasMap,
   resolveNavCommand,
 } from './navSearchMetadata.js';
-import { INSTANCE_FEATURE_IDS } from './instanceFeatureRegistry.js';
+import { INSTANCE_FEATURE_IDS, NAV_DOMAIN_IDS } from './instanceFeatureRegistry.js';
 import { PORTOS_APP_ID } from './appIdentity.js';
 import { LOCAL_MODEL_ENGINES, TABS, WORKSPACES } from './ui/copyGlossary.js';
 
@@ -344,6 +345,16 @@ describe('nav contract — instance-feature gating', () => {
     }
   });
 
+  it('every SECTION_DOMAIN key is a live section carrying a registered nav domain', () => {
+    for (const [section, domainId] of SECTION_DOMAIN) {
+      const inSection = NAV_COMMANDS.filter((c) => c.section === section);
+      expect(inSection.length, `no commands in section "${section}"`).toBeGreaterThan(0);
+      expect(NAV_DOMAIN_IDS, `unregistered nav domain "${domainId}"`).toContain(domainId);
+      expect(inSection.every((c) => c.domain === domainId)).toBe(true);
+    }
+    expect([...SECTION_DOMAIN.values()].sort()).toEqual([...NAV_DOMAIN_IDS].sort());
+  });
+
   it('gates the DataDog and JIRA feature pages', () => {
     const byId = Object.fromEntries(NAV_COMMANDS.map((c) => [c.id, c.feature]));
     expect(byId['nav.devtools.datadog']).toBe('datadog');
@@ -380,15 +391,55 @@ describe('nav contract — instance-feature gating', () => {
     expect(byId['nav.settings.mortalloom']).toBe('health');
   });
 
-  it('leaves ungated pages untagged', () => {
+  it('leaves ungated pages untagged by feature and keeps core shell pages free of domain gates', () => {
     const gated = NAV_COMMANDS.filter((c) => c.feature).map((c) => c.id);
+    const domainGated = NAV_COMMANDS.filter((c) => c.domain).map((c) => c.id);
     expect(gated).toContain('nav.devtools.jira');
     expect(gated).not.toContain('nav.dashboard');
+    expect(gated).not.toContain('nav.devtools.image-clean');
+    for (const coreId of ['nav.dashboard', 'nav.review-hub', 'nav.apps', 'nav.goals', 'nav.settings.general', 'nav.settings.features']) {
+      expect(gated).not.toContain(coreId);
+      expect(domainGated).not.toContain(coreId);
+    }
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.devtools.image-clean')).toMatchObject({
       path: '/devtools/image-clean',
       section: 'Dev Tools',
+      domain: 'devtools',
+      navGroup: 'Utilities',
     });
-    expect(gated).not.toContain('nav.devtools.image-clean');
+  });
+
+  it('separates Dev Tools consumer utilities into Utilities and groups Create direct destinations', () => {
+    const utilityIds = [
+      'nav.ambient',
+      'nav.devtools.image-clean',
+      'nav.security',
+      'nav.uploads',
+      'nav.devtools.video-download',
+    ];
+    for (const id of utilityIds) {
+      expect(NAV_COMMANDS.find((c) => c.id === id)?.navGroup, id).toBe('Utilities');
+    }
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.devtools.github')?.navGroup).toBe('Developer');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.shell')?.navGroup).toBe('Developer');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.devtools.processes')?.navGroup).toBe('Developer');
+
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.film')?.navGroup).toBe('Production');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.create.game')?.navGroup).toBe('Production');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.writers-room')?.navGroup).toBe('Writing');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.catalog')?.navGroup).toBe('Media');
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.media')?.navGroup).toBe('Media');
+  });
+
+  it('disambiguates duplicate Graph labels inside Brain and repeated Config/Timeline labels', () => {
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.brain.graph')).toMatchObject({ label: 'Memory Graph', tabLabel: 'Graph' });
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.wiki.graph')).toMatchObject({ label: 'Wiki Graph', tabLabel: 'Graph' });
+
+    const brainLabels = NAV_COMMANDS.filter((c) => c.section === 'Brain').map((c) => c.label);
+    expect(new Set(brainLabels).size).toBe(brainLabels.length);
+
+    expect(NAV_COMMANDS.filter((c) => c.label === 'Config')).toEqual([]);
+    expect(NAV_COMMANDS.filter((c) => c.label === 'Timeline')).toEqual([]);
   });
 
   // Sidebar rows now derive path, label, section and feature directly from this

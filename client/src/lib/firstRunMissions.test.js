@@ -6,7 +6,9 @@ import {
   FIRST_RUN_MISSIONS,
   FIRST_RUN_PATH,
   FIRST_RUN_QUERY_PARAM,
-  featuresToEnable,
+  OPTIONAL_NAV_DOMAIN_IDS,
+  getActiveMissionId,
+  missionDomainMap,
   parseFirstRunQueryParam,
   shouldShowFirstRunCard,
 } from './firstRunMissions.js';
@@ -21,14 +23,38 @@ describe('firstRunMissions data', () => {
     ]);
   });
 
-  it('only names known Settings → Features ids, never auto-detected integrations', () => {
-    const ids = FIRST_RUN_MISSIONS.flatMap((m) => m.features);
-    expect(ids.sort()).toEqual(['health']);
-    expect(ids).not.toContain('datadog');
-    expect(ids).not.toContain('jira');
-    expect(ids).not.toContain('eidoverse');
-    expect(ids).not.toContain('facetime');
-    expect(ids).not.toContain('post');
+  it('partitions only navigation domain ids, never functional instance features', () => {
+    const visibleIds = [...new Set(FIRST_RUN_MISSIONS.flatMap((m) => m.domains))];
+    const hiddenIds = [...new Set(FIRST_RUN_MISSIONS.flatMap((m) => m.hiddenDomains))];
+    const allIds = [...new Set([...visibleIds, ...hiddenIds])];
+
+    expect(allIds.sort()).toEqual([
+      'brain',
+      'brain-training',
+      'calendar',
+      'comms',
+      'cos',
+      'create',
+      'devtools',
+      'health',
+      'identity',
+      'models',
+    ]);
+    expect(allIds).not.toContain('post');
+    expect(allIds).not.toContain('gsd');
+    expect(allIds).not.toContain('datadog');
+    expect(allIds).not.toContain('jira');
+    expect(allIds).not.toContain('eidoverse');
+    expect(allIds).not.toContain('facetime');
+
+    // Every mission explicitly partitions all optional nav domains into visible or hidden.
+    for (const mission of FIRST_RUN_MISSIONS) {
+      const visibleSet = new Set(mission.domains);
+      const hiddenSet = new Set(mission.hiddenDomains);
+      for (const domainId of OPTIONAL_NAV_DOMAIN_IDS) {
+        expect(visibleSet.has(domainId) !== hiddenSet.has(domainId)).toBe(true);
+      }
+    }
   });
 
   it('keeps the query-param and durable-setting names stable', () => {
@@ -52,15 +78,35 @@ describe('parseFirstRunQueryParam', () => {
   });
 });
 
-describe('featuresToEnable', () => {
-  const knowledge = FIRST_RUN_MISSIONS.find((m) => m.id === 'personal-knowledge');
+describe('missionDomainMap / getActiveMissionId', () => {
   const creative = FIRST_RUN_MISSIONS.find((m) => m.id === 'creative-studio');
 
-  it('writes only matching features that are not already on', () => {
-    expect(featuresToEnable(knowledge, [{ id: 'health', enabled: false }])).toEqual(['health']);
-    expect(featuresToEnable(knowledge, [{ id: 'health', enabled: true }])).toEqual([]);
-    expect(featuresToEnable(knowledge, [])).toEqual(['health']);
-    expect(featuresToEnable(creative, [{ id: 'health', enabled: false }])).toEqual([]);
+  it('builds a complete boolean map across all optional nav domains for atomic updates', () => {
+    expect(missionDomainMap(creative)).toEqual({
+      brain: false,
+      calendar: false,
+      cos: false,
+      comms: false,
+      create: true,
+      devtools: false,
+      health: false,
+      models: true,
+      identity: false,
+      'brain-training': false,
+    });
+  });
+
+  it('identifies the active mission when current navDomains match its scope', () => {
+    const creativeState = OPTIONAL_NAV_DOMAIN_IDS.map((id) => ({
+      id,
+      enabled: creative.domains.includes(id),
+    }));
+    expect(getActiveMissionId(creativeState)).toBe('creative-studio');
+
+    // All domains visible matches no scoped mission.
+    const allVisible = OPTIONAL_NAV_DOMAIN_IDS.map((id) => ({ id, enabled: true }));
+    expect(getActiveMissionId(allVisible)).toBe(null);
+    expect(getActiveMissionId(null)).toBe(null);
   });
 });
 

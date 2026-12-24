@@ -37,6 +37,15 @@ export const updateInstanceFeature = (featureId, enabled, options = {}) => reque
   ...options,
 });
 
+export const updateNavDomains = (domains, { hideFirstRunCard, ...options } = {}) => request('/settings/features/domains', {
+  method: 'PUT',
+  body: JSON.stringify({
+    domains,
+    ...(typeof hideFirstRunCard === 'boolean' ? { hideFirstRunCard } : {}),
+  }),
+  ...options,
+});
+
 export const updateSettings = (data, options) => request('/settings', {
   method: 'PUT',
   body: JSON.stringify(data),

@@ -41,6 +41,23 @@ export const SECTION_FEATURE = new Map([
   [WORKSPACES.brainTraining.label, 'post'],
 ]);
 
+// Optional top-level sidebar domains whose visibility can be tailored by
+// missions or Settings > Features without altering functional instance features.
+// Keys must be real section labels and values must be ids declared in
+// NAV_DOMAINS in server/lib/instanceFeatureRegistry.js.
+export const SECTION_DOMAIN = new Map([
+  ['Brain', 'brain'],
+  ['Calendar', 'calendar'],
+  [WORKSPACES.chiefOfStaff.label, 'cos'],
+  ['Comms', 'comms'],
+  ['Create', 'create'],
+  ['Dev Tools', 'devtools'],
+  [WORKSPACES.health.label, 'health'],
+  ['Models', 'models'],
+  ['Identity', 'identity'],
+  [WORKSPACES.brainTraining.label, 'brain-training'],
+]);
+
 export const PROVIDERS_PAGE_PATH = '/ai/presets';
 export const ABUSE_GUARD_PAGE_PATH = '/models/llms/abuse';
 const CODE_REVIEWERS_PAGE_PATH = '/models/code-reviewers';
@@ -62,7 +79,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.apps.submodules', path: `/apps/${PORTOS_APP_ID}/submodules`, label: 'PortOS Submodules', section: 'Main', parentPath: '/apps', previousPaths: ['/devtools/submodules'] },
   { id: 'nav.templates', path: '/templates', label: 'Templates', section: 'Main' },
 
-  { id: 'nav.catalog', path: '/catalog', label: 'Catalog', section: 'Create' },
+  { id: 'nav.catalog', path: '/catalog', label: 'Catalog', section: 'Create', navGroup: 'Media' },
   { id: 'nav.catalog.ingest', path: '/catalog/ingest', label: 'Catalog Ingest', section: 'Create' },
   { id: 'nav.catalog.settings', path: '/catalog?settings=1', label: 'Catalog Types', section: 'Create', previousPaths: ['/settings/catalog'] },
   { id: 'nav.create.voice-designs', path: '/catalog/voices', label: 'Voices', section: 'Create', parentPath: '/catalog' },
@@ -71,34 +88,34 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.casting-import', path: '/casting/import', label: 'Import Cast from Music Videos', section: 'Create' },
   { id: 'nav.create.environments', path: '/catalog/environments', label: 'Environments', section: 'Create', parentPath: '/catalog', previousPaths: ['/environments'] },
   { id: 'nav.create.objects', path: '/catalog/objects', label: 'Objects', section: 'Create', parentPath: '/catalog', previousPaths: ['/objects'] },
-  { id: 'nav.media', path: '/media', label: 'Media Gen', section: 'Create', previousPaths: ['/create/media'] },
+  { id: 'nav.media', path: '/media', label: 'Media Gen', section: 'Create', navGroup: 'Media', previousPaths: ['/create/media'] },
   { id: 'nav.media.image', path: '/media/image', parentPath: '/media', label: 'Image', section: 'Create', tabGroup: 'media', tabId: 'image', navGroup: 'Generate', previousPaths: ['/image-gen'] },
   { id: 'nav.media.video', path: '/media/video', parentPath: '/media', label: 'Generate Video', tabLabel: 'Video', section: 'Create', tabGroup: 'media', tabId: 'video', navGroup: 'Generate', previousPaths: ['/video-gen', '/video/generate'] },
   { id: 'nav.media.avatar-studio', path: '/media/avatar-studio', parentPath: '/media', label: 'Avatar Studio', tabLabel: 'Avatar', section: 'Create', tabGroup: 'media', tabId: 'avatar-studio', navGroup: 'Generate' },
   { id: 'nav.media.runway', path: '/media/runway', parentPath: '/media', label: 'Runway Creative', tabLabel: 'Runway', section: 'Create', tabGroup: 'media', tabId: 'runway', navGroup: 'Generate' },
   { id: 'nav.media.gif', path: '/media/gif', parentPath: '/media', label: 'Animated GIF', tabLabel: 'GIF', section: 'Create', tabGroup: 'media', tabId: 'gif', navGroup: 'Generate' },
   { id: 'nav.media.prompt', path: '/media/prompt', parentPath: '/media', label: 'Prompt from Media', tabLabel: 'Prompt', section: 'Create', tabGroup: 'media', tabId: 'prompt', navGroup: 'Tools' },
-  { id: 'nav.media.pages', path: '/html-pages', label: 'HTML Pages', section: 'Create', previousPaths: ['/media/pages'], tabGroup: 'html-pages', tabId: 'create', tabLabel: 'Create' },
+  { id: 'nav.media.pages', path: '/html-pages', label: 'HTML Pages', section: 'Create', navGroup: 'Production', previousPaths: ['/media/pages'], tabGroup: 'html-pages', tabId: 'create', tabLabel: 'Create' },
   { id: 'nav.media.pages.runs', path: '/html-pages/runs', label: 'HTML Pages Runs', section: 'Create', parentPath: '/html-pages', tabGroup: 'html-pages', tabId: 'runs', tabLabel: 'Runs' },
   { id: 'nav.media.pages.gallery', path: '/html-pages/gallery', label: 'HTML Pages Gallery', section: 'Create', parentPath: '/html-pages', tabGroup: 'html-pages', tabId: 'gallery', tabLabel: 'Gallery' },
   { id: 'nav.media.annotate', path: '/media/annotate', parentPath: '/media', label: 'Annotate', section: 'Create', tabGroup: 'media', tabId: 'annotate', navGroup: 'Tools', previousPaths: ['/annotate', '/annotate/:mediaKey'] },
-  { id: 'nav.media.timeline', path: '/media/timeline', parentPath: '/media', label: 'Timeline', section: 'Create', tabGroup: 'media', tabId: 'timeline', navGroup: 'Tools' },
+  { id: 'nav.media.timeline', path: '/media/timeline', parentPath: '/media', label: 'Media Timeline', tabLabel: 'Timeline', section: 'Create', tabGroup: 'media', tabId: 'timeline', navGroup: 'Tools' },
   { id: 'nav.media.gallery', path: '/media/gallery', parentPath: '/media', label: 'Media Gallery', section: 'Create', tabGroup: 'media', tabId: 'gallery', tabLabel: 'Gallery', navGroup: 'Library' },
   { id: 'nav.media.history', path: '/media/history', parentPath: '/media', label: 'Media History', section: 'Create', tabGroup: 'media', tabId: 'history', tabLabel: 'History', navGroup: 'Library', previousPaths: ['/media-history'] },
   { id: 'nav.media.archive', path: '/media/archive', parentPath: '/media', label: 'Footage Archive', section: 'Create', tabGroup: 'media', tabId: 'archive', tabLabel: 'Archive', navGroup: 'Library' },
   { id: 'nav.media.collections', path: '/media/collections', parentPath: '/media', label: 'Collections', section: 'Create', tabGroup: 'media', tabId: 'collections', navGroup: 'Library' },
   // Hub row: `/code-animation` redirects to Run (CodeAnimation.jsx), so the sidebar nests Run, Gallery and Production under it.
-  { id: 'nav.create.code-animation', path: '/code-animation', label: 'Code Animation', section: 'Create' },
+  { id: 'nav.create.code-animation', path: '/code-animation', label: 'Code Animation', section: 'Create', navGroup: 'Production' },
   { id: 'nav.create.code-animation.run', path: '/code-animation/run', label: 'Code Animation Run', section: 'Create', parentPath: '/code-animation', tabGroup: 'code-animation', tabId: 'run', tabLabel: 'Run' },
   { id: 'nav.create.code-animation.gallery', path: '/code-animation/gallery', label: 'Code Animation Gallery', section: 'Create', parentPath: '/code-animation', tabGroup: 'code-animation', tabId: 'gallery', tabLabel: 'Gallery' },
   { id: 'nav.create.code-animation.production', path: '/code-animation/production', label: 'Code Animation Production', section: 'Create', parentPath: '/code-animation', tabGroup: 'code-animation', tabId: 'production', tabLabel: 'Production' },
   { id: 'nav.create.creative-director', path: '/creative-director', label: 'Creative Director', section: 'Create', parentPath: '/media', previousPaths: ['/video', '/video/:id', '/video/:id/:tab', '/video/:id/:tab/:sceneId', '/media/creative-director', '/media/creative-director/:id', '/media/creative-director/:id/:tab', '/media/creative-director/:id/:tab/:sceneId'] },
   { id: 'nav.create.creative-commission', path: '/creative-commission', label: 'Creative Commissions', section: 'Create', parentPath: '/media' },
   { id: 'nav.create.creative-commission.new', path: '/creative-commission/new', label: 'New Creative Commission', section: 'Create' },
-  { id: 'nav.create.film', path: '/film', label: 'Film', section: 'Create' },
+  { id: 'nav.create.film', path: '/film', label: 'Film', section: 'Create', navGroup: 'Production' },
   { id: 'nav.create.fableloom', path: '/fableloom', label: 'FableLoom', section: 'Create', parentPath: '/writers-room' },
-  { id: 'nav.create.game', path: '/game', label: 'Game', section: 'Create' },
-  { id: 'nav.create.music-video', path: '/music-video', label: 'Music Video', section: 'Create', parentPath: '/media', previousPaths: ['/media/music-video', '/media/music-video/:projectId', '/media/music-video/*'] },
+  { id: 'nav.create.game', path: '/game', label: 'Game', section: 'Create', navGroup: 'Production' },
+  { id: 'nav.create.music-video', path: '/music-video', label: 'Music Video', section: 'Create', navGroup: 'Production', parentPath: '/media', previousPaths: ['/media/music-video', '/media/music-video/:projectId', '/media/music-video/*'] },
   { id: 'nav.create.music-video.new', path: '/music-video?new=project', label: 'New Music Video', section: 'Create' },
   { id: 'nav.create.music-video.setup', path: '/music-video/setup', label: 'Music Video Song', section: 'Create' },
   { id: 'nav.create.music-video.cast-sets', path: '/music-video/cast-sets', label: 'Music Video Look', section: 'Create' },
@@ -111,46 +128,46 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.music-video.assets', path: '/music-video/assets', label: 'Music Video Assets', section: 'Create' },
   { id: 'nav.create.music-video.making-of', path: '/music-video/making-of', label: 'Music Video Making Of', section: 'Create' },
   { id: 'nav.create.music-video-cleanup', path: '/music-video/cleanup', label: 'Music Video Cleanup', section: 'Create' },
-  { id: 'nav.create.decks', path: '/decks', label: 'Decks', section: 'Create' },
-  { id: 'nav.create.explorer', path: '/explorer', label: 'Explorer', section: 'Create' },
-  { id: 'nav.create.tabletop', path: '/tabletop', label: 'Board & Card Games', section: 'Create' },
-  { id: 'nav.create.mood-boards', path: '/mood-boards', label: 'Mood Boards', section: 'Create' },
+  { id: 'nav.create.decks', path: '/decks', label: 'Decks', section: 'Create', navGroup: 'Production' },
+  { id: 'nav.create.explorer', path: '/explorer', label: 'Explorer', section: 'Create', navGroup: 'Production' },
+  { id: 'nav.create.tabletop', path: '/tabletop', label: 'Board & Card Games', section: 'Create', navGroup: 'Production' },
+  { id: 'nav.create.mood-boards', path: '/mood-boards', label: 'Mood Boards', section: 'Create', navGroup: 'Media' },
   { id: 'nav.create.storyboards', path: '/storyboards', label: 'Storyboards', section: 'Create', parentPath: '/media' },
   // Promoted out of the Media Gen tabs to a top-level Create page (#2930).
   // The id stays `nav.media.sprites` — it's opaque and stored in palette
   // history, so renaming it would orphan those entries.
-  { id: 'nav.media.sprites', path: '/sprites', label: 'Sprites', section: 'Create', previousPaths: ['/media/sprites', '/media/sprites/:id'] },
-  { id: 'nav.create.3d', path: '/3d', label: '3D', section: 'Create', tabGroup: '3d', tabId: 'meshes', tabLabel: 'Meshes & Blender', previousPaths: ['/media/3d', '/media/3d/:id'] },
+  { id: 'nav.media.sprites', path: '/sprites', label: 'Sprites', section: 'Create', navGroup: 'Media', previousPaths: ['/media/sprites', '/media/sprites/:id'] },
+  { id: 'nav.create.3d', path: '/3d', label: '3D', section: 'Create', navGroup: 'Media', tabGroup: '3d', tabId: 'meshes', tabLabel: 'Meshes & Blender', previousPaths: ['/media/3d', '/media/3d/:id'] },
   { id: 'nav.media.threejs', path: '/3d/threejs', parentPath: '/3d', label: 'Three.js Models', section: 'Create', tabGroup: '3d', tabId: 'threejs', tabLabel: 'Three.js', previousPaths: ['/media/threejs', '/media/threejs/:id'] },
-  { id: 'nav.create.world-builder', path: '/world-builder', label: 'World Builder', section: 'Create' },
+  { id: 'nav.create.world-builder', path: '/world-builder', label: 'World Builder', section: 'Create', navGroup: 'Production' },
   // ⌘K / voice only, no sidebar rows: these tabs belong to one project, so each opens the list to choose it.
   { id: 'nav.create.world-builder.overview', path: '/world-builder/overview', label: 'World Builder Overview', section: 'Create' },
   { id: 'nav.create.world-builder.concepts', path: '/world-builder/concepts', label: 'World Builder Concepts', section: 'Create', previousPaths: ['/world-builder/assets'] },
   { id: 'nav.create.world-builder.scene', path: '/world-builder/scene', label: 'World Builder Scene', section: 'Create' },
   { id: 'nav.create.world-builder.direct', path: '/world-builder/direct', label: 'World Builder Direct', section: 'Create' },
   { id: 'nav.create.world-builder.runs', path: '/world-builder/runs', label: 'World Builder Runs', section: 'Create' },
-  { id: 'nav.create.authors', path: '/authors', label: 'Authors', section: 'Create' },
-  { id: 'nav.create.voice-studio', path: '/voices', label: 'Voice Studio', section: 'Create' },
-  { id: 'nav.create.universe-builder', path: '/universes', label: 'Universes', section: 'Create', previousPaths: ['/media/universe-builder', '/media/universe-builder/:universeId', '/universe-builder', '/universe-builder/:universeId'] },
+  { id: 'nav.create.authors', path: '/authors', label: 'Authors', section: 'Create', navGroup: 'Writing' },
+  { id: 'nav.create.voice-studio', path: '/voices', label: 'Voice Studio', section: 'Create', navGroup: 'Media' },
+  { id: 'nav.create.universe-builder', path: '/universes', label: 'Universes', section: 'Create', navGroup: 'Production', previousPaths: ['/media/universe-builder', '/media/universe-builder/:universeId', '/universe-builder', '/universe-builder/:universeId'] },
   { id: 'nav.create.universe-builder.new', path: '/universes/new', label: 'New Universe', section: 'Create' },
   { id: 'nav.create.importer', path: '/importer', label: 'Importer', section: 'Create', parentPath: '/writers-room' },
-  { id: 'nav.create.pipeline', path: '/pipeline', label: 'Series Pipeline', section: 'Create', parentPath: '/writers-room' },
+  { id: 'nav.create.pipeline', path: '/pipeline', label: 'Series Pipeline', section: 'Create', navGroup: 'Writing', parentPath: '/writers-room' },
   { id: 'nav.create.pipeline.editorial-checks', path: '/pipeline/editorial-checks', label: 'Editorial Checks', section: 'Create', parentPath: '/writers-room' },
   { id: 'nav.create.pipeline-continuity-bible', path: '/pipeline/continuity-bible', label: 'Series Continuity', section: 'Create' },
   { id: 'nav.create.pipeline-voice-fingerprint', path: '/pipeline/voice-fingerprint', label: 'Voice Fingerprint', section: 'Create' },
   { id: 'nav.create.pipeline-export', path: '/pipeline/export', label: 'Prose Series Export', section: 'Create' },
-  { id: 'nav.create.sharing', path: '/sharing', label: 'Sharing', section: 'Create', tabGroup: 'sharing', tabId: 'buckets', tabLabel: 'Buckets' },
+  { id: 'nav.create.sharing', path: '/sharing', label: 'Sharing', section: 'Create', navGroup: 'Production', tabGroup: 'sharing', tabId: 'buckets', tabLabel: 'Buckets' },
   { id: 'nav.create.sharing-duplicates', path: '/sharing/duplicates', parentPath: '/sharing', label: 'Duplicates', section: 'Create', tabGroup: 'sharing', tabId: 'duplicates' },
   { id: 'nav.create.sharing-conflicts', path: '/sharing/conflicts', parentPath: '/sharing', label: 'Conflicts', section: 'Create', tabGroup: 'sharing', tabId: 'conflicts' },
   { id: 'nav.create.start-story', path: '/start-story', label: 'Start a Story', section: 'Create', parentPath: '/writers-room' },
   { id: 'nav.create.story-builder', path: '/story-builder', label: 'Story Builder', section: 'Create', parentPath: '/writers-room' },
-  { id: 'nav.create.rounds', path: '/rounds', label: 'Rounds', section: 'Create' },
+  { id: 'nav.create.rounds', path: '/rounds', label: 'Rounds', section: 'Create', navGroup: 'Media' },
   { id: 'nav.create.rounds-guide', path: '/rounds/guide', label: 'Rounds Guide', section: 'Create' },
-  { id: 'nav.create.music', path: '/music', label: 'Music', section: 'Create' },
+  { id: 'nav.create.music', path: '/music', label: 'Music', section: 'Create', navGroup: 'Media' },
   { id: 'nav.create.music-daw', path: '/music/daw', parentPath: '/music', label: 'Music DAW', section: 'Create', tabGroup: 'music', tabId: 'daw', tabLabel: 'DAW', previousPaths: ['/music/tracks', '/music/daw/library'] },
   { id: 'nav.create.music-generate', path: '/music/generate', parentPath: '/music', label: 'Music Designer', section: 'Create', tabGroup: 'music', tabId: 'generate', tabLabel: 'Generate' },
   // DAW code commands and compatibility redirects for saved takes.
-  { id: 'nav.create.music-code', path: '/music/daw/code', label: 'New Coded Track in DAW', section: 'Create', previousPaths: ['/music/code', '/music/code/:language', '/music/code/:language/:trackId/:renderId'] },
+  { id: 'nav.create.music-code', path: '/music/daw/code', label: 'New Coded Track in DAW', section: 'Create', navGroup: 'Media', previousPaths: ['/music/code', '/music/code/:language', '/music/code/:language/:trackId/:renderId'] },
   { id: 'nav.create.music-code-synth', path: '/music/daw/code/synth', label: 'PortOS Synth Music Code', section: 'Create', previousPaths: ['/music/daw/code/walzer'] },
   { id: 'nav.create.music-synth-demo', path: '/music/daw/code/synth?demo=1', label: 'Synth Demo Song', section: 'Create' },
   { id: 'nav.create.music-code-strudel', path: '/music/daw/code/strudel', label: 'Strudel Music Code', section: 'Create' },
@@ -159,7 +176,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.music-artists', path: '/music/artists', parentPath: '/music', label: 'Music Artists', section: 'Create', tabGroup: 'music', tabId: 'artists', tabLabel: 'Artists' },
   { id: 'nav.create.music-albums', path: '/music/albums', parentPath: '/music', label: 'Music Albums', section: 'Create', tabGroup: 'music', tabId: 'albums', tabLabel: 'Albums' },
   { id: 'nav.media.settings', path: '/media/image?settings=1', label: 'Media Gen Settings', section: 'Create' },
-  { id: 'nav.writers-room', path: '/writers-room', label: 'Writers Room', section: 'Create', previousPaths: ['/create/story'] },
+  { id: 'nav.writers-room', path: '/writers-room', label: 'Writers Room', section: 'Create', navGroup: 'Writing', previousPaths: ['/create/story'] },
   { id: 'nav.writers-room.guide', path: '/writers-room/guide', label: 'Writers Room Guide', section: 'Create' },
   // /prompts lands on its Stages tab; each editor is its own `/prompts/:tab`
   // route, and a pre-route `/prompts?tab=` link redirects onto it in the page.
@@ -188,7 +205,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.brain.meditation', path: '/brain/meditation', label: 'Meditation', section: 'Brain', tabGroup: 'brain', tabId: 'meditation', navGroup: 'Knowledge' },
   { id: 'nav.brain.memory', path: '/brain/memory', label: 'Memory', section: 'Brain', tabGroup: 'brain', tabId: 'memory', navGroup: 'Knowledge' },
   { id: 'nav.brain.notes', path: '/brain/notes', label: 'Notes', section: 'Brain', tabGroup: 'brain', tabId: 'notes', navGroup: 'Knowledge' },
-  { id: 'nav.brain.graph', path: '/brain/graph', label: 'Graph', section: 'Brain', tabGroup: 'brain', tabId: 'graph', navGroup: 'Knowledge' },
+  { id: 'nav.brain.graph', path: '/brain/graph', label: 'Memory Graph', tabLabel: 'Graph', section: 'Brain', tabGroup: 'brain', tabId: 'graph', navGroup: 'Knowledge' },
   { id: 'nav.brain.feeds', path: '/brain/feeds', label: 'Feeds', section: 'Brain', tabGroup: 'brain', tabId: 'feeds', navGroup: 'Sources' },
   { id: 'nav.brain.trust', path: '/brain/trust', label: 'Trust', section: 'Brain', tabGroup: 'brain', tabId: 'trust', navGroup: 'System' },
   { id: 'nav.brain.import', path: '/brain/import', label: 'Import', section: 'Brain', tabGroup: 'brain', tabId: 'import', navGroup: 'System' },
@@ -197,7 +214,7 @@ const RAW_NAV_COMMANDS = [
   // palette-history values; only the path and section move.
   { id: 'nav.settings.spotify', path: '/brain/spotify', label: 'Spotify', section: 'Brain', tabGroup: 'brain', tabId: 'spotify', navGroup: 'Sources', previousPaths: ['/settings/spotify'] },
   { id: 'nav.settings.youtube', path: '/brain/youtube', label: 'YouTube', section: 'Brain', tabGroup: 'brain', tabId: 'youtube', navGroup: 'Sources', previousPaths: ['/settings/youtube'] },
-  { id: 'nav.brain.config', path: '/brain/config', label: 'Config', section: 'Brain', tabGroup: 'brain', tabId: 'config', navGroup: 'System' },
+  { id: 'nav.brain.config', path: '/brain/config', label: 'Brain Config', tabLabel: 'Config', section: 'Brain', tabGroup: 'brain', tabId: 'config', navGroup: 'System' },
   { id: 'nav.brain.idealoom', path: '/brain/ideas?view=lists', label: 'IdeaLoom Lists', section: 'Brain' },
   { id: 'nav.rapid-reader', path: '/rapid-reader', label: 'Rapid Reader', section: 'Brain' },
   // No 'songs'/'song' aliases — those already resolve to nav.create.rounds (first-declared wins).
@@ -211,7 +228,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.calendar.lifetime', path: '/calendar/lifetime', label: 'Lifetime', section: 'Calendar', tabGroup: 'calendar', tabId: 'lifetime', previousPaths: ['/meatspace/calendar'] },
   { id: 'nav.calendar.review', path: '/calendar/review', label: 'Review', section: 'Calendar', tabGroup: 'calendar', tabId: 'review' },
   { id: 'nav.calendar.sync', path: '/calendar/sync', label: 'Sync', section: 'Calendar', tabGroup: 'calendar', tabId: 'sync' },
-  { id: 'nav.calendar.config', path: '/calendar/config', label: 'Config', section: 'Calendar', tabGroup: 'calendar', tabId: 'config' },
+  { id: 'nav.calendar.config', path: '/calendar/config', label: 'Calendar Config', tabLabel: 'Config', section: 'Calendar', tabGroup: 'calendar', tabId: 'config' },
 
   { id: 'nav.cos.dashboard', path: '/cos/dashboard', label: 'Dashboard', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'dashboard', navGroup: 'Operations', previousPaths: ['/cos/gsd'], preservePreviousPathSuffix: false },
   { id: 'nav.cos.briefing', path: '/cos/briefing', label: 'Briefing', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'briefing', navGroup: 'Operations' },
@@ -222,12 +239,12 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.cos.run-events', path: '/cos/runs/events', label: 'Run Events', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'run-events', navGroup: 'Diagnostics', previousPaths: ['/cos/run-events'] },
   { id: 'nav.cos.schedule', path: '/cos/schedule', label: 'Schedule', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'schedule', navGroup: 'Planning', previousPaths: ['/devtools/quota-burn', '/devtools/quota-burn/*'], preservePreviousPathSuffix: false },
   // Keep the workflow aliases for the Schedule Timeline. Bare timeline belongs to Media Gen.
-  { id: 'nav.cos.workflow', path: '/cos/schedule/timeline', label: 'Timeline', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'workflow', navGroup: 'Planning', previousPaths: ['/cos/workflow'] },
+  { id: 'nav.cos.workflow', path: '/cos/schedule/timeline', label: 'Schedule Timeline', tabLabel: 'Timeline', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'workflow', navGroup: 'Planning', previousPaths: ['/cos/workflow'] },
   { id: 'nav.cos.digest', path: '/cos/briefing/digest', label: 'Digest', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'digest', navGroup: 'Planning', previousPaths: ['/cos/digest'] },
   { id: 'nav.cos.learning', path: '/cos/learning', label: 'Learning', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'learning', navGroup: 'Intelligence' },
   { id: 'nav.cos.memory', path: '/cos/memory', label: 'Memory', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'memory', navGroup: 'Intelligence' },
   { id: 'nav.cos.mind', path: '/cos/mind', label: 'Mind', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'mind', navGroup: 'Intelligence' },
-  { id: 'nav.cos.config', path: '/cos/config', label: 'Config', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'config', navGroup: 'Diagnostics' },
+  { id: 'nav.cos.config', path: '/cos/config', label: 'Chief of Staff Config', tabLabel: 'Config', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'config', navGroup: 'Diagnostics' },
   { id: 'nav.feature-agents', path: '/feature-agents', label: 'Feature Agents', section: 'Chief of Staff' },
   { id: 'nav.feature-agents.create', path: '/feature-agents/create', label: 'Create Feature Agent', section: 'Chief of Staff' },
   { id: 'nav.cos.mind-tools', path: '/cos/mind?panel=tools', label: 'Mind Tools', section: 'Chief of Staff', previousPaths: ['/cos/tools', '/cos/mind/tools'] },
@@ -247,41 +264,41 @@ const RAW_NAV_COMMANDS = [
   // Settings page — the settings-* aliases stay so "open iMessage settings" still lands.
   { id: 'nav.messages.imessage-settings', path: '/messages/imessage?settings=1', label: 'iMessage Settings', section: 'Comms', feature: 'imessage' },
   { id: 'nav.messages.sync', path: '/messages/sync', label: 'Sync', section: 'Comms', tabGroup: 'messages', tabId: 'sync' },
-  { id: 'nav.messages.config', path: '/messages/config', label: 'Config', section: 'Comms', tabGroup: 'messages', tabId: 'config' },
+  { id: 'nav.messages.config', path: '/messages/config', label: 'Comms Config', tabLabel: 'Config', section: 'Comms', tabGroup: 'messages', tabId: 'config' },
   // X and Stacker News join the Comms feature group alongside iMessage and
   // Signal — default ON, so an existing install sees no change;
   // only ⌘K/sidebar visibility gates on the flag, the `<Route>` itself keeps
   // resolving with the feature off.
   { id: 'nav.stacker-news', path: '/stacker-news', label: 'Stacker News', section: 'Comms', feature: 'stacker-news' },
   { id: 'nav.x', path: '/x', label: 'X', section: 'Comms', feature: 'x' },
-  { id: 'nav.timeline', path: '/timeline', label: 'Timeline', section: 'Brain' },
+  { id: 'nav.timeline', path: '/timeline', label: 'Life Timeline', section: 'Brain' },
   { id: 'nav.tribe', path: '/tribe', label: 'Tribe', section: 'Brain' },
 
-  { id: 'nav.browser', path: '/browser', label: 'Browser', section: 'Dev Tools' },
-  { id: 'nav.devtools.runner', path: '/devtools/runner', label: 'Code', section: 'Dev Tools' },
-  { id: 'nav.devtools.dashboard', path: '/devtools/dashboard', label: 'Dashboard', section: 'Dev Tools', previousPaths: ['/devtools'] },
-  { id: 'nav.devtools.datadog', path: '/devtools/datadog', label: 'DataDog', section: 'Dev Tools', feature: 'datadog', previousPaths: ['/datadog'] },
-  { id: 'nav.devtools.github', path: '/devtools/github', label: 'GitHub', section: 'Dev Tools' },
+  { id: 'nav.browser', path: '/browser', label: 'Browser', section: 'Dev Tools', navGroup: 'Developer' },
+  { id: 'nav.devtools.runner', path: '/devtools/runner', label: 'Code', section: 'Dev Tools', navGroup: 'Developer' },
+  { id: 'nav.devtools.dashboard', path: '/devtools/dashboard', label: 'Dashboard', section: 'Dev Tools', navGroup: 'Developer', previousPaths: ['/devtools'] },
+  { id: 'nav.devtools.datadog', path: '/devtools/datadog', label: 'DataDog', section: 'Dev Tools', navGroup: 'Developer', feature: 'datadog', previousPaths: ['/datadog'] },
+  { id: 'nav.devtools.github', path: '/devtools/github', label: 'GitHub', section: 'Dev Tools', navGroup: 'Developer' },
   // GitHub page tabs also appear under the GitHub sidebar destination.
   { id: 'nav.devtools.github-inbox', path: '/devtools/github/inbox', parentPath: '/devtools/github', label: 'GitHub Inbox', section: 'Dev Tools', tabGroup: 'github', tabId: 'inbox', tabLabel: 'Inbox' },
   { id: 'nav.devtools.github-automations', path: '/devtools/github/automations', parentPath: '/devtools/github', label: 'GitHub Automations', section: 'Dev Tools', tabGroup: 'github', tabId: 'automations', tabLabel: 'Automations' },
   { id: 'nav.devtools.github-audit', path: '/devtools/github/audit', parentPath: '/devtools/github', label: 'GitHub Notification Audit', section: 'Dev Tools', tabGroup: 'github', tabId: 'audit', tabLabel: 'Audit' },
   { id: 'nav.devtools.github-repos', path: '/devtools/github/repos', parentPath: '/devtools/github', label: 'GitHub Repos', section: 'Dev Tools', tabGroup: 'github', tabId: 'repos', tabLabel: 'Repos' },
   { id: 'nav.devtools.github-accounts', path: '/devtools/github/accounts', parentPath: '/devtools/github', label: 'GitHub Accounts', section: 'Dev Tools', tabGroup: 'github', tabId: 'accounts', tabLabel: 'Accounts' },
-  { id: 'nav.devtools.history', path: '/devtools/history', label: 'History', section: 'Dev Tools' },
+  { id: 'nav.devtools.history', path: '/devtools/history', label: 'History', section: 'Dev Tools', navGroup: 'Developer' },
   // History page tabs also appear under the History sidebar destination.
   { id: 'nav.devtools.history-operator-ledger', path: '/devtools/history/operator-ledger', parentPath: '/devtools/history', label: 'Operator Ledger', section: 'Dev Tools', tabGroup: 'devtools-history', tabId: 'operator-ledger' },
   { id: 'nav.devtools.history-process-history', path: '/devtools/history/process-history', parentPath: '/devtools/history', label: 'Process History', section: 'Dev Tools', tabGroup: 'devtools-history', tabId: 'process-history' },
-  { id: 'nav.devtools.image-clean', path: '/devtools/image-clean', label: 'Image Cleaner', section: 'Dev Tools' },
-  { id: 'nav.devtools.jira', path: '/devtools/jira', label: 'JIRA', section: 'Dev Tools', feature: 'jira', previousPaths: ['/jira'] },
-  { id: 'nav.devtools.jira-reports', path: '/devtools/jira/reports', label: 'JIRA Reports', section: 'Dev Tools', feature: 'jira' },
-  { id: 'nav.shell', path: '/shell', label: 'Shell', section: 'Dev Tools' },
+  { id: 'nav.devtools.image-clean', path: '/devtools/image-clean', label: 'Image Cleaner', section: 'Dev Tools', navGroup: 'Utilities' },
+  { id: 'nav.devtools.jira', path: '/devtools/jira', label: 'JIRA', section: 'Dev Tools', navGroup: 'Developer', feature: 'jira', previousPaths: ['/jira'] },
+  { id: 'nav.devtools.jira-reports', path: '/devtools/jira/reports', label: 'JIRA Reports', section: 'Dev Tools', navGroup: 'Developer', feature: 'jira' },
+  { id: 'nav.shell', path: '/shell', label: 'Shell', section: 'Dev Tools', navGroup: 'Developer' },
   // ⌘K / voice only — no sidebar row: the view is reached from the Shell page's
   // PortOS | iTerm2 switch (#8114).
   { id: 'nav.shell-iterm', path: '/shell/iterm', label: 'iTerm2 Sessions', section: 'Dev Tools', feature: 'iterm' },
   { id: 'nav.devtools.usage', path: '/devtools/usage', label: 'Usage', section: 'Models', tabId: 'usage', navGroup: 'Operate' },
-  { id: 'nav.devtools.video-download', path: '/devtools/video-download', label: 'Video Downloader', section: 'Dev Tools' },
-  { id: 'nav.workspace-contexts', path: '/workspace-contexts', label: 'Workspaces', section: 'Dev Tools' },
+  { id: 'nav.devtools.video-download', path: '/devtools/video-download', label: 'Video Downloader', section: 'Dev Tools', navGroup: 'Utilities' },
+  { id: 'nav.workspace-contexts', path: '/workspace-contexts', label: 'Workspaces', section: 'Dev Tools', navGroup: 'Developer' },
 
   // Digital Twin's 19 sections render as five groups in-page — Profile,
   // Sources, Assessment, Presence, Legacy — driven directly by `navGroup`.
@@ -338,7 +355,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.meatspace.nicotine', path: '/meatspace/nicotine', label: 'Nicotine', section: 'Health', tabGroup: 'meatspace', tabId: 'nicotine', navGroup: 'Habits' },
 
   { id: 'nav.post.launcher', path: '/post/launcher', label: 'Launcher', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'launcher', navGroup: 'Practice' },
-  { id: 'nav.post.config', path: '/post/config', label: 'Config', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'config', navGroup: 'Tracking' },
+  { id: 'nav.post.config', path: '/post/config', label: 'Training Config', tabLabel: 'Config', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'config', navGroup: 'Tracking' },
   { id: 'nav.post.explore', path: '/post/explore', label: 'Explore', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'explore', navGroup: 'Practice' },
   { id: 'nav.post.history', path: '/post/history', label: 'History', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'history', navGroup: 'Tracking' },
   { id: 'nav.post.learn', path: '/post/learn', label: 'Learn', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'learn', navGroup: 'Trainers' },
@@ -376,7 +393,7 @@ const RAW_NAV_COMMANDS = [
 
   { id: 'nav.settings.ai-assignments', path: '/settings/ai-assignments', label: 'AI Assignments', section: 'Settings', tabId: 'ai-assignments', navGroup: 'Agents' },
   { id: 'nav.settings.api-access', path: '/settings/api-access', label: 'API Access', section: 'Settings', tabId: 'api-access', navGroup: 'Access' },
-  { id: 'nav.devtools.api-explorer', path: '/api-reference/catalog', label: 'API Explorer', section: 'Dev Tools', tabGroup: 'api-explorer', tabId: 'catalog', tabLabel: 'API Catalog' },
+  { id: 'nav.devtools.api-explorer', path: '/api-reference/catalog', label: 'API Explorer', section: 'Dev Tools', navGroup: 'Developer', tabGroup: 'api-explorer', tabId: 'catalog', tabLabel: 'API Catalog' },
   { id: 'nav.devtools.api-explorer.rest', path: '/api-reference/rest', label: 'REST Reference', section: 'Dev Tools', parentPath: '/api-reference/catalog', tabGroup: 'api-explorer', tabId: 'rest' },
   { id: 'nav.devtools.api-explorer.events', path: '/api-reference/events', label: 'Event API', section: 'Dev Tools', parentPath: '/api-reference/catalog', tabGroup: 'api-explorer', tabId: 'events' },
   { id: 'nav.devtools.api-explorer.tools', path: '/api-reference/tools', label: 'Agent Tools', section: 'Dev Tools', parentPath: '/api-reference/catalog', tabGroup: 'api-explorer', tabId: 'tools' },
@@ -444,22 +461,22 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.settings.voice-call', path: '/voice/call', label: 'Voice Call', section: 'Settings' },
   { id: 'nav.settings.call-host', path: '/voice/call-host', label: 'Call Host', section: 'Settings', feature: 'facetime' },
 
-  { id: 'nav.ambient', path: '/ambient', label: 'Ambient', section: 'Dev Tools' },
-  { id: 'nav.data', path: '/data', label: 'Data', section: 'Dev Tools' },
-  { id: 'nav.instances', path: '/instances', label: 'Instances', section: 'Dev Tools' },
-  { id: 'nav.loops', path: '/loops', label: 'Loops', section: 'Dev Tools' },
-  { id: 'nav.devtools.processes', path: '/devtools/processes', label: 'Processes', section: 'Dev Tools', tabGroup: 'processes', tabId: 'pm2', tabLabel: TABS.processesPm2 },
+  { id: 'nav.ambient', path: '/ambient', label: 'Ambient', section: 'Dev Tools', navGroup: 'Utilities' },
+  { id: 'nav.data', path: '/data', label: 'Data', section: 'Dev Tools', navGroup: 'Developer' },
+  { id: 'nav.instances', path: '/instances', label: 'Instances', section: 'Dev Tools', navGroup: 'Developer' },
+  { id: 'nav.loops', path: '/loops', label: 'Loops', section: 'Dev Tools', navGroup: 'Developer' },
+  { id: 'nav.devtools.processes', path: '/devtools/processes', label: 'Processes', section: 'Dev Tools', navGroup: 'Developer', tabGroup: 'processes', tabId: 'pm2', tabLabel: TABS.processesPm2 },
   { id: 'nav.devtools.agents', path: '/devtools/processes/agents', parentPath: '/devtools/processes', label: 'AI Agents', section: 'Dev Tools', tabGroup: 'processes', tabId: 'agents', previousPaths: ['/devtools/agents'] },
-  { id: 'nav.security', path: '/security', label: 'Security Camera', section: 'Dev Tools' },
-  { id: 'nav.system-health', path: '/system-resources/overview', label: 'System Resources', section: 'Dev Tools', tabGroup: 'system-resources', tabId: 'overview', tabLabel: 'Overview', previousPaths: ['/system-health', '/system-resources', '/cos/health'] },
+  { id: 'nav.security', path: '/security', label: 'Security Camera', section: 'Dev Tools', navGroup: 'Utilities' },
+  { id: 'nav.system-health', path: '/system-resources/overview', label: 'System Resources', section: 'Dev Tools', navGroup: 'Developer', tabGroup: 'system-resources', tabId: 'overview', tabLabel: 'Overview', previousPaths: ['/system-health', '/system-resources', '/cos/health'] },
   { id: 'nav.system-resources.storage', path: '/system-resources/storage', parentPath: '/system-resources/overview', label: 'Storage Report', section: 'Dev Tools', tabGroup: 'system-resources', tabId: 'storage', tabLabel: 'Storage' },
   { id: 'nav.system-resources.queues', path: '/system-resources/queues', parentPath: '/system-resources/overview', label: 'Active Queues', section: 'Dev Tools', tabGroup: 'system-resources', tabId: 'queues', tabLabel: 'Queues' },
-  { id: 'nav.uploads', path: '/uploads', label: 'Uploads', section: 'Dev Tools' },
+  { id: 'nav.uploads', path: '/uploads', label: 'Uploads', section: 'Dev Tools', navGroup: 'Utilities' },
 
   { id: 'nav.wiki.overview', path: '/wiki/overview', label: 'Wiki', section: 'Brain', tabGroup: 'wiki', tabId: 'overview', tabLabel: 'Overview' },
   { id: 'nav.wiki.browse', path: '/wiki/browse', parentPath: '/wiki/overview', label: 'Browse', section: 'Brain', tabGroup: 'wiki', tabId: 'browse' },
   { id: 'nav.wiki.search', path: '/wiki/search', parentPath: '/wiki/overview', label: 'Search', section: 'Brain', tabGroup: 'wiki', tabId: 'search' },
-  { id: 'nav.wiki.graph', path: '/wiki/graph', parentPath: '/wiki/overview', label: 'Graph', section: 'Brain', tabGroup: 'wiki', tabId: 'graph' },
+  { id: 'nav.wiki.graph', path: '/wiki/graph', parentPath: '/wiki/overview', label: 'Wiki Graph', tabLabel: 'Graph', section: 'Brain', tabGroup: 'wiki', tabId: 'graph' },
   { id: 'nav.wiki.log', path: '/wiki/log', parentPath: '/wiki/overview', label: 'Log', section: 'Brain', tabGroup: 'wiki', tabId: 'log' },
 ];
 
@@ -477,7 +494,13 @@ const RAW_NAV_COMMANDS = [
 // stays reachable when opened directly.
 export const NAV_COMMANDS = RAW_NAV_COMMANDS.map((cmd) => {
   const feature = cmd.feature || SECTION_FEATURE.get(cmd.section);
-  return feature ? { ...cmd, feature } : cmd;
+  const domain = SECTION_DOMAIN.get(cmd.section);
+  if (!feature && !domain) return cmd;
+  return {
+    ...cmd,
+    ...(feature ? { feature } : {}),
+    ...(domain ? { domain } : {}),
+  };
 });
 
 export const {

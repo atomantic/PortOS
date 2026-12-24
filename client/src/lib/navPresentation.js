@@ -391,7 +391,7 @@ export const SIDEBAR_WORKSPACES = {
 // data back into the presentation map. The sidebar and section dashboards both list them.
 export const LOCAL_SECTION_ROWS = {
   'Dev Tools': [
-    { href: `//:${PORTS.AUTOFIXER_UI}`, label: 'Autofixer', icon: Wrench, external: true, dynamicHost: true, localOnly: true },
+    { href: `//:${PORTS.AUTOFIXER_UI}`, label: 'Autofixer', icon: Wrench, external: true, dynamicHost: true, localOnly: true, navGroup: 'Developer' },
   ],
 };
 

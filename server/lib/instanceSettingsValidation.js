@@ -6,7 +6,7 @@
 
 import { z } from './schema/index.js';
 import { presetProviderIdSchema } from './zodCompat.js';
-import { INSTANCE_FEATURE_IDS, INSTANCE_FEATURE_GROUP_IDS } from './instanceFeatureRegistry.js';
+import { INSTANCE_FEATURE_IDS, INSTANCE_FEATURE_GROUP_IDS, NAV_DOMAIN_IDS } from './instanceFeatureRegistry.js';
 
 // Per-API external-access flags (issue: public API surface). Stored under the
 // top-level `apiAccess` settings key (client-readable — NOT under `secrets`).
@@ -61,6 +61,28 @@ export const instanceFeatureGroupIdSchema = z.enum([...INSTANCE_FEATURE_GROUP_ID
 
 export const instanceFeatureGroupUpdateSchema = z.object({
   enabled: z.boolean(),
+}).strict();
+
+// Navigation domain visibility flags — separate from functional instanceFeatures.
+// Stored under `settings.navDomains` as `{ [domainId]: { enabled?: boolean } }`.
+export const navDomainSettingsSchema = z.object(
+  Object.fromEntries(NAV_DOMAIN_IDS.map((id) => [
+    id,
+    z.object({ enabled: z.boolean().optional() }).strict().optional(),
+  ])),
+).strict();
+
+// Atomic batch update for sidebar domain visibility (used by first-run mission
+// presets and Settings > Features domain toggles). Optionally persists
+// `hideFirstRunCard` in the same atomic settings write.
+export const navDomainsUpdateSchema = z.object({
+  domains: z.object(
+    Object.fromEntries(NAV_DOMAIN_IDS.map((id) => [id, z.boolean().optional()])),
+  ).strict().refine(
+    (map) => Object.keys(map).length > 0,
+    { message: 'Provide at least one domain visibility update.' },
+  ),
+  hideFirstRunCard: z.boolean().optional(),
 }).strict();
 
 // Geographic home location for location-aware features — the `weather_now`

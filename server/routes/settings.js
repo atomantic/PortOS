@@ -22,7 +22,7 @@ import {
   CODEX_PARALLEL_DEFAULT,
 } from '../services/mediaJobQueue/index.js';
 import { assertMediaRoutingConfig } from '../services/federatedMedia/routingPolicy.js';
-import { assertConfiguredEidoverseInstalled, getInstanceFeatures, updateEidoverseWorldsRepo, updateEidoverseWorldsSource, updateInstanceFeature, updateInstanceFeatureGroup } from '../services/instanceFeatures.js';
+import { assertConfiguredEidoverseInstalled, getInstanceFeatures, updateEidoverseWorldsRepo, updateEidoverseWorldsSource, updateInstanceFeature, updateInstanceFeatureGroup, updateNavDomains } from '../services/instanceFeatures.js';
 import { getCredentialInventory } from '../services/credentialInventory.js';
 import { installEidoverse } from '../services/eidoverse/eidoverse.js';
 import { ensureEidoverseHost } from '../services/eidoverse/eidoverseHost.js';
@@ -39,7 +39,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { namedOrchestrationProfileSchema } from '../lib/cos/cosValidation.js';
 import { privateCredentialParamsSchema, privateCredentialInputSchemaFor } from '../lib/providerValidation.js';
 import {
-  instanceFeatureIdSchema, instanceFeatureUpdateSchema, instanceFeatureGroupIdSchema, instanceFeatureGroupUpdateSchema
+  instanceFeatureIdSchema, instanceFeatureUpdateSchema, instanceFeatureGroupIdSchema, instanceFeatureGroupUpdateSchema, navDomainsUpdateSchema,
 } from '../lib/instanceSettingsValidation.js';
 import { logEidoverseStartupDeferred } from '../lib/eidoverse/eidoverseStartupLog.js';
 
@@ -283,6 +283,15 @@ async function reconcileSoftwareOnToggle(featureId, enabled) {
   const [reconcile, { getIo }] = await Promise.all([SOFTWARE_FEATURE_RECONCILERS[featureId](), import('../services/socketIo.js')]);
   await reconcile({ io: getIo(), enabled });
 }
+
+// PUT /api/settings/features/domains
+// Atomically updates sidebar navigation domain visibility (and optionally
+// `hideFirstRunCard`) without modifying functional `instanceFeatures` flags.
+// Registered before `/features/:featureId` so `domains` is not matched as a featureId.
+router.put('/features/domains', asyncHandler(async (req, res) => {
+  const { domains, hideFirstRunCard } = validateRequest(navDomainsUpdateSchema, req.body || {});
+  res.json(await updateNavDomains(domains, { hideFirstRunCard }));
+}));
 
 // PUT /api/settings/features/:featureId
 // `enabled` is nullable: null clears a grouped feature's override back to

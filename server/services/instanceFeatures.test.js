@@ -83,6 +83,7 @@ import {
   resolveInstanceFeatureGroups,
   updateInstanceFeature,
   updateInstanceFeatureGroup,
+  updateNavDomains,
   updateEidoverseWorldsSource,
 } from './instanceFeatures.js';
 
@@ -510,6 +511,63 @@ describe('instance features', () => {
   it('rejects an unknown group id', async () => {
     await expect(updateInstanceFeatureGroup('nope', false)).rejects.toMatchObject({ status: 404 });
   });
+  });
+
+  describe('navigation domain visibility', () => {
+    it('atomically updates navDomains and hideFirstRunCard without altering preconfigured functional features', async () => {
+      mock.settings = {
+        instanceFeatures: {
+          post: { enabled: true },
+          health: { enabled: true },
+        },
+      };
+
+      const result = await updateNavDomains({
+        create: true,
+        models: true,
+        brain: false,
+        calendar: false,
+        cos: false,
+        comms: false,
+        devtools: false,
+        health: false,
+        identity: false,
+        'brain-training': false,
+      }, { hideFirstRunCard: true });
+
+      expect(mock.updateSettingsWith).toHaveBeenCalledTimes(1);
+      expect(mock.settings.hideFirstRunCard).toBe(true);
+      expect(mock.settings.navDomains).toMatchObject({
+        create: { enabled: true },
+        models: { enabled: true },
+        health: { enabled: false },
+        'brain-training': { enabled: false },
+      });
+      // Functional flags remain untouched.
+      expect(mock.settings.instanceFeatures).toEqual({
+        post: { enabled: true },
+        health: { enabled: true },
+      });
+      expect(await isInstanceFeatureEnabled('post')).toBe(true);
+      expect(await isInstanceFeatureEnabled('health')).toBe(true);
+      expect(byId(result.domains, 'health')).toMatchObject({ enabled: false });
+      expect(byId(result.domains, 'brain-training')).toMatchObject({ enabled: false });
+      expect(byId(result.features, 'post')).toMatchObject({ enabled: true });
+      expect(byId(result.features, 'health')).toMatchObject({ enabled: true });
+    });
+
+    it('rejects unknown domain ids without mutating settings', async () => {
+      mock.settings = { instanceFeatures: { post: { enabled: true } } };
+      await expect(updateNavDomains({ bogus: false })).rejects.toMatchObject({ status: 404 });
+      expect(mock.updateSettingsWith).not.toHaveBeenCalled();
+      expect(mock.settings).toEqual({ instanceFeatures: { post: { enabled: true } } });
+    });
+
+    it('fails closed for domains when settings cannot be read', async () => {
+      mock.corrupt = true;
+      const { domains } = await getInstanceFeatures();
+      expect(domains.every((domain) => domain.enabled === false)).toBe(true);
+    });
   });
 
   it('records instance-feature.toggle with { id, enabled } and skips settings.update', async () => {
