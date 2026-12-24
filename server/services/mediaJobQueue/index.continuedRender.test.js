@@ -1,8 +1,8 @@
 // mediaJobQueue suite: a hosted video render that its provider accepted goes on after a restart, through the real
 // Higgsfield adapter with a stubbed API. Shared mocks and lifecycle live in ./index.test.fixture.js.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { tempDataDir, mediaJobQueue, importFresh, persistedJobs, waitFor } from './index.test.fixture.js';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
@@ -28,11 +28,11 @@ const params = { mode: 'higgsfield', prompt: 'A dancer turns', musicVideo: { pro
 
 beforeEach(() => {
   vi.stubEnv('HIGGSFIELD_API_KEY', 'example-key');
-  api = { submits: 0, cancels: 0, status: never, clip: () => new Response('clip') };
+  api = { submits: 0, cancels: 0, status: never, clip: () => new Response('clip'), cancel: () => new Response(null, { status: 202 }) };
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     if (url === CLIP) return api.clip();
     if (url.endsWith('/status')) return api.status();
-    if (url.endsWith('/cancel')) { api.cancels += 1; return new Response(null, { status: 202 }); }
+    if (url.endsWith('/cancel')) { api.cancels += 1; return api.cancel(); }
     if (api.refuseSubmit) return new Response(null, { status: 401 });
     api.submits += 1;
     return Response.json({ request_id: 'hf-1' });
@@ -44,8 +44,9 @@ afterEach(() => {
 });
 
 /** Boot a new process on the snapshot the last one left behind. */
-async function restart(snapshot = readFileSync(jobsFile())) {
+async function restart(snapshot = readFileSync(jobsFile()), { beforeBoot = () => {} } = {}) {
   await importFresh();
+  await beforeBoot();
   writeFileSync(jobsFile(), snapshot);
   outcomes = [];
   for (const type of ['completed', 'failed', 'canceled', 'restartFailed']) {
@@ -64,6 +65,15 @@ async function acceptThenRestart(status, { beforeBoot = () => {} } = {}) {
   const snapshot = readFileSync(jobsFile());
   beforeBoot();
   await restart(snapshot);
+  return jobId;
+}
+const REFUSED_KEY = () => new Response(null, { status: 401 });
+/** A render that its provider accepted and whose status check was then refused. */
+async function failedButAccepted(job = {}) {
+  api.status = REFUSED_KEY;
+  const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params, ...job });
+  await settles(jobId, 'failed');
+  await waitFor(() => saved(jobId)?.status === 'failed');
   return jobId;
 }
 async function retry(id, body = {}) {
@@ -156,7 +166,7 @@ describe('a hosted video render accepted before a restart', () => {
   });
 
   it.each([
-    ['refuses the status read', () => new Response(null, { status: 401 }), () => {}],
+    ['refuses the status read', REFUSED_KEY, () => {}],
     ['has no API key', done, () => vi.stubEnv('HIGGSFIELD_API_KEY', '')],
   ])('is kept when PortOS %s, and Retry collects it without paying again', async (_name, status, beforeBoot) => {
     const id = await acceptThenRestart(status, { beforeBoot });
@@ -172,15 +182,10 @@ describe('a hosted video render accepted before a restart', () => {
 
   it('is collected by the board\'s Retry failed before a newer failure of the same shot is paid for', async () => {
     const shot = { ...params, musicVideo: { projectId: 'mv-1', sceneId: 's1' } };
-    const failWithRefusedKey = async () => {
-      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: shot });
-      await settles(jobId, 'failed');
-      return jobId;
-    };
-    api.status = () => new Response(null, { status: 401 });
-    const accepted = await failWithRefusedKey();
+    const accepted = await failedButAccepted({ params: shot });
     api.refuseSubmit = true;
-    const refused = await failWithRefusedKey();
+    const { jobId: refused } = await mediaJobQueue.enqueueJob({ kind: 'video', params: shot });
+    await settles(refused, 'failed');
     api.refuseSubmit = false;
     api.status = never;
     const { retryFailedSceneJobs } = await import('../musicVideo/sceneJobBatch.js');
@@ -215,5 +220,91 @@ describe('a hosted video render accepted before a restart', () => {
     await waitFor(() => settleVideoAttempt.mock.calls.length > 0);
     expect(settleVideoAttempt).toHaveBeenLastCalledWith('cd-1', 'a-1', { jobId: id, status: 'completed' });
     expect(api.submits).toBe(1);
+
+    // Finished work is not paused by the next restart.
+    await waitFor(() => saved(id)?.status === 'completed');
+    await restart();
+    expect(mediaJobQueue.getJob(id)).toMatchObject({ status: 'completed', result: { filename: `${id}.mp4` } });
+  });
+
+  it('is collected although its project no longer allows a new render', async () => {
+    const { jobId: id } = await mediaJobQueue.enqueueJob({ kind: 'video', params: {
+      ...params, musicVideo: { projectId: 'mv-1', sceneId: 's1' }, shotInstruction: { repair: true }, mindResearch: true,
+      videoProduction: { projectId: 'cd-1', attemptId: 'a-1' },
+    } });
+    await waitFor(() => saved(id)?.remoteRequest);
+    api.status = done;
+    await restart(undefined, { beforeBoot: async () => {
+      const checks = [
+        (await import('../musicVideo/projects/projects.js')).getProject,
+        (await import('../creativeDirector/videoExecution.js')).assertVideoAttemptDispatch,
+        (await import('../musicVideo/revisionService.js')).assertPerformanceRepairDispatch,
+        (await import('../musicVideo/production/productionReviewService.js')).assertMusicVideoSceneReview,
+        (await import('../persistent/mindMediaDrafts.js')).assertMindMediaDispatch,
+      ];
+      for (const check of checks) check.mockRejectedValue(new Error('no new render is allowed'));
+      onTestFinished(() => checks.forEach((check) => check.mockReset()));
+    } });
+    await settles(id, 'completed');
+    expect(api.submits).toBe(1);
+  });
+
+  it('is kept longer than a day while it can still be collected', async () => {
+    const id = await failedButAccepted();
+    const snapshot = JSON.parse(readFileSync(jobsFile(), 'utf8'));
+    snapshot.jobs[0].completedAt = new Date(Date.now() - 48 * 3_600_000).toISOString();
+    // The start saves the queue, which drops old rows.
+    await restart(JSON.stringify(snapshot));
+    expect(saved(id)).toMatchObject({ status: 'failed', remoteRequest: { request: { requestId: 'hf-1' } } });
+  });
+
+  it('is not collected for an edited Retry, which asks for a new render', async () => {
+    const id = await failedButAccepted();
+    api.status = never;
+    const { jobId: next } = await retry(id, { params: { prompt: 'A dancer bows' } });
+    expect(next).not.toBe(id);
+    await waitFor(() => api.submits === 2);
+  });
+
+  it('stays one row with its owner and its submit time while it is checked again', async () => {
+    const id = await failedButAccepted({ owner: 'example-owner' });
+    const { remoteSubmittedAt } = saved(id);
+    api.status = never;
+    await retry(id);
+    await waitFor(() => saved(id)?.status === 'running');
+    const row = { id, owner: 'example-owner', remoteSubmittedAt };
+    expect(mediaJobQueue.listJobs()).toEqual([expect.objectContaining(row)]);
+    expect(persistedJobs()).toEqual([expect.objectContaining(row)]);
+  });
+
+  it('has its cancel saved before the provider answers', async () => {
+    const { jobId: id } = await mediaJobQueue.enqueueJob({ kind: 'video', params });
+    await waitFor(() => saved(id)?.remoteRequest);
+    api.cancel = never;
+    await expect(mediaJobQueue.cancelJob(id)).resolves.toEqual({ ok: true, status: 'canceling' });
+    expect(saved(id)).toMatchObject({ status: 'running', cancelRequested: true });
+  });
+
+  it('is canceled at the provider while it waits for its second check', async () => {
+    const id = await failedButAccepted();
+    const again = mediaJobQueue.checkRemoteRequestAgain(id);
+    await expect(mediaJobQueue.cancelJob(id)).resolves.toEqual({ ok: true, status: 'canceling' });
+    await again;
+    await settles(id, 'canceled');
+    expect(api).toMatchObject({ submits: 1, cancels: 1 });
+  });
+
+  it('leaves none of its uploaded pictures behind', async () => {
+    mkdirSync(join(tempDataDir, 'uploads'), { recursive: true });
+    const uploads = ['start.png', 'end.png'].map((name) => join(tempDataDir, 'uploads', name));
+    const { jobId: id } = await mediaJobQueue.enqueueJob({ kind: 'video', params });
+    await waitFor(() => saved(id)?.remoteRequest);
+    const snapshot = JSON.parse(readFileSync(jobsFile(), 'utf8'));
+    Object.assign(snapshot.jobs[0].params, { uploadedTempPath: uploads[0], uploadedTempPaths: [uploads[1]] });
+    for (const path of uploads) writeFileSync(path, 'picture');
+    api.status = done;
+    await restart(JSON.stringify(snapshot));
+    await settles(id, 'completed');
+    expect(uploads.filter((path) => existsSync(path))).toEqual([]);
   });
 });
