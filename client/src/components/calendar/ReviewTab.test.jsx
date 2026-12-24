@@ -136,6 +136,30 @@ describe('ReviewTab', () => {
     expect(screen.queryByText('Sync your calendar to see events here')).toBeNull();
   });
 
+  it('logs only the part of an overnight event that falls on the reviewed day, and keeps the form when saving fails', async () => {
+    const overnight = {
+      id: 'overnight', title: 'Night shift', startTime: '2026-01-01T22:00:00', endTime: '2026-01-02T01:00:00',
+      matchingGoals: [{ goalId: 'goal-a', goalTitle: 'Goal A' }],
+    };
+    getDailyReview.mockResolvedValue(reviewPage([overnight]));
+    confirmDailyReviewEvent.mockRejectedValueOnce(new Error('offline'));
+    const minutesOn = async (date) => {
+      const view = render(<MemoryRouter initialEntries={[`/calendar/review?reviewDate=${date}`]}><ReviewTab /></MemoryRouter>);
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirm - it happened' }));
+      return [view, screen.getByLabelText('Duration in minutes').value];
+    };
+    const [firstDay, before] = await minutesOn('2026-01-01');
+    firstDay.unmount();
+    const [, after] = await minutesOn('2026-01-02');
+    expect([before, after]).toEqual(['120', '60']);
+
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Typed note' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm', exact: true })); });
+    expect(screen.getByLabelText('Note').value).toBe('Typed note');
+    confirmDailyReviewEvent.mockReset();
+    getDailyReview.mockReset().mockImplementation(() => Promise.resolve(reviewPage([])));
+  });
+
   it('keeps goal progress attached to the selected event and review date', async () => {
     const [first, second, unlinked] = dayEvents(0, 3);
     first.matchingGoals = [{ goalId: 'goal-a', goalTitle: 'Goal A' }];
