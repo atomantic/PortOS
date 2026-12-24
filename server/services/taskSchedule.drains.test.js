@@ -1,5 +1,5 @@
 import { mockSchedule, PAUSED_SHIPPED_DRAINS, cronDueNow, cronNotDueYet, expectCardAgrees, installScheduleHooks } from './taskSchedule.test.fixture.js';
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, onTestFinished } from 'vitest';
 import {
   updateTaskInterval,
   shouldRunTask,
@@ -44,9 +44,7 @@ import {
 import { getLocalParts } from '../lib/timezone.js'
 import { parseCronToNextRun } from './eventScheduler.js'
 import { addNotification, exists as notificationExists, removeByMetadata } from './notifications.js'
-import { getQuietStartView } from './cos/cosQuietStart.js'
-
-vi.mock('./cos/cosQuietStart.js', () => ({ getQuietStartView: vi.fn(() => ({ nextRunAt: null, waitsFor: null })) }))
+import { quietStartTasks } from './cos/quietStartState.js'
 
 const idle = { hasActiveTask: () => false };
 
@@ -1680,7 +1678,8 @@ describe('shown times match what the queue path dispatches', () => {
   it('shows a task that starts when agents are done with its last and next start, and no recheck', async () => {
     clock('2026-01-05T12:00:00Z')
     const nextRunAt = '2026-01-05T12:09:00.000Z'
-    getQuietStartView.mockReturnValue({ nextRunAt, waitsFor: null })
+    onTestFinished(() => quietStartTasks.clear())
+    quietStartTasks.set('branch-reconcile', { startsAt: Date.parse(nextRunAt) })
     useApps(['app-1'], { enabled: true }, 'branch-reconcile')
     const parked = { 'app-1': record({ parkedUntil: '2026-01-06T03:00:00Z', parkReason: 'no-progress' }) }
     const lastRunAt = '2026-01-04T18:00:00.000Z'

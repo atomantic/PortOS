@@ -30,6 +30,7 @@ import { isQueuedWithoutApp, requiresInstallWideTarget } from '../lib/taskTarget
 import { getTaskDataInputCatalog } from '../lib/taskDataInputCatalog.js';
 import { normalizeSuggestedAfter } from '../lib/scheduleRunOrder.js';
 import { quietStartMinutes } from '../lib/cos/quietStart.js';
+import { getQuietStartView } from './cos/quietStartState.js';
 import { aggregatePerpetualParks, aggregatePerpetualStall } from './taskSchedulePerpetual.js';
 import { createFeatureGate, shouldRunTask, getAvailableOnDemandRequests } from './taskScheduleEvaluator.js';
 
@@ -450,7 +451,6 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
     // "When agents are done": the last start, and the next one or what it waits for.
     const quietMinutes = quietStartMinutes(interval);
     if (interval.enabled && quietMinutes !== null) {
-      const { getQuietStartView } = await import('./cos/cosQuietStart.js');
       taskStatus.quietStart = { minutes: quietMinutes, lastRunAt: execution.quietStartedAt ?? null, ...getQuietStartView(taskType) };
     }
 
