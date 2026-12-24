@@ -39,7 +39,7 @@ import useUserTimezone from '../../hooks/useUserTimezone.js';
 import toast from '../ui/Toast';
 import { plural } from '../../lib/formatters';
 import { todayKeyInTimezone } from '../../lib/timezone.js';
-import { MAX_TAGS, MAX_TAG_LENGTH } from './goalConstants';
+import { CHECK_IN_STATUS_CONFIG, MAX_TAGS, MAX_TAG_LENGTH } from './goalConstants';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { pickedSelection } from '../../lib/providers/providerModels';
 
@@ -111,6 +111,8 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   const [schedulingBusy, setSchedulingBusy] = useState(false);
   const [checkInsOpen, setCheckInsOpen] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
+  // What the last model or calendar run ended with, for a screen reader.
+  const [resultStatus, setResultStatus] = useState('');
   // In-flight keys for one-shot mutations (accept/complete/link/toggle/delete). The ref is the
   // synchronous double-click guard (state lags a render); the Set mirrors it so buttons can disable.
   const pendingRef = useRef(new Set());
@@ -189,11 +191,13 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   // succeeded and returned the same plan again".
   const handleGeneratePhases = async () => {
     setGeneratingPhases(true);
+    setResultStatus('');
     setProposedPhases(null);
     try {
       const phases = await generateGoalPhases(goal.id, selection);
       // Stable client key so reorder/delete doesn't mis-associate controlled inputs by index.
       setProposedPhases(phases.map((p, i) => ({ ...p, _key: `phase-${i}` })));
+      setResultStatus(`${plural(phases.length, 'phase')} proposed`);
     } catch {
       // Deliberately swallowed — see the single-layer note above.
     } finally {
@@ -211,6 +215,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   // Same single-layer error handling as handleGeneratePhases above.
   const handleDecompose = async () => {
     setDecomposing(true);
+    setResultStatus('');
     setProposedDecomposition(null);
     try {
       const milestones = await decomposeGoal(goal.id, selection);
@@ -218,6 +223,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
       // on identity, not array index (index keys mis-associate controlled-input
       // state across a swap). `_key` is stripped by the accept Zod schema.
       setProposedDecomposition(milestones.map((m, i) => ({ ...m, _key: `prop-${i}` })));
+      setResultStatus(`${plural(milestones.length, 'milestone')} proposed`);
     } catch {
       // Deliberately swallowed — see the single-layer note above.
     } finally {
@@ -261,6 +267,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   // and latch the button on "Checking in..." until a full page reload.
   const handleCheckIn = async () => {
     setCheckingIn(true);
+    setResultStatus('');
     let checkIn = null;
     try {
       checkIn = await checkInGoal(goal.id, selection);
@@ -271,6 +278,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     }
     if (checkIn == null) return;
     setCheckInsOpen(true);
+    setResultStatus(`Check-in saved: ${CHECK_IN_STATUS_CONFIG[checkIn.status]?.label ?? 'Unknown'}`);
     onRefresh();
   };
 
@@ -284,10 +292,11 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   // `finally` rather than the `.catch(() => null)` used elsewhere in this hook:
   // a bare `.catch` only covers a rejected promise, so an action that threw
   // before returning one would skip the reset and re-open this very bug.
-  const runSchedulingAction = async (action) => {
+  const runSchedulingAction = async (action, onDone) => {
     setSchedulingBusy(true);
+    setResultStatus('');
     try {
-      await action(goal.id);
+      onDone(await action(goal.id));
     } catch {
       // Deliberately swallowed — see the single-layer note above.
     } finally {
@@ -296,11 +305,16 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     }
   };
 
-  const handleSchedule = () => runSchedulingAction(scheduleGoalTimeBlocks);
+  const reportScheduled = ({ count }) => {
+    if (count > 0) setResultStatus(`${plural(count, 'time block')} scheduled`);
+    else toast.warning('No time blocks were added. No open milestone has a preferred day left before its date.');
+  };
 
-  const handleRemoveSchedule = () => runSchedulingAction(removeGoalSchedule);
+  const handleSchedule = () => runSchedulingAction(scheduleGoalTimeBlocks, reportScheduled);
 
-  const handleReschedule = () => runSchedulingAction(rescheduleGoalTimeBlocks);
+  const handleRemoveSchedule = () => runSchedulingAction(removeGoalSchedule, () => setResultStatus('Time blocks removed'));
+
+  const handleReschedule = () => runSchedulingAction(rescheduleGoalTimeBlocks, reportScheduled);
 
   const handleDelete = async () => {
     let timeBlocksLeft = 0;
@@ -537,7 +551,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     proposedDecomposition, setProposedDecomposition,
     schedulingBusy,
     checkInsOpen, setCheckInsOpen,
-    checkingIn,
+    checkingIn, resultStatus,
     startEdit, saveEdit,
     handleGeneratePhases, handleAcceptPhases,
     handleDecompose, handleAcceptDecomposition, handleCompleteMilestoneTask,

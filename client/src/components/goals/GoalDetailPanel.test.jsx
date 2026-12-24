@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../models/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => null }));
 vi.mock('../../hooks/useDefaultModel', () => ({ default: () => ({ source: 'system' }), defaultModelSelection: () => ({ providerId: '', model: '', effort: '' }) }));
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { pressControl } from '../../test/pressControl.js';
 
@@ -24,6 +24,10 @@ vi.mock('../../services/apiGoals.js', () => ({
   completeGoalMilestone: vi.fn(),
   deleteGoal: vi.fn(),
   addGoalMilestone: vi.fn(),
+  checkInGoal: vi.fn(),
+  scheduleGoalTimeBlocks: vi.fn(),
+  removeGoalSchedule: vi.fn(),
+  rescheduleGoalTimeBlocks: vi.fn(),
   generateGoalPhases: vi.fn(),
   decomposeGoal: vi.fn(),
 }));
@@ -35,7 +39,7 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
 }));
 
 import toast from '../ui/Toast';
-import { addGoalMilestone, completeGoalMilestone, deleteGoal, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
+import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
 import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -307,6 +311,40 @@ describe('GoalDetailPanel keyboard focus', () => {
     await removeRow(/Delete progress entry 1/, { progressLog: [] }, () => button('Log progress'));
     await removeRow('Unlink Run', { linkedActivities: [] }, () => screen.getByRole('group', { name: 'Linked activities' }));
     await removeRow('Unlink Home', { linkedCalendars: [] }, () => screen.getByRole('group', { name: 'Linked calendars' }));
+  });
+});
+
+describe('GoalDetailPanel results', () => {
+  const run = async (goal, name) => {
+    await renderPanel({ ...baseGoal, targetDate: '2030-01-01', timeBlockConfig: { preferredDays: ['mon'] }, milestones: [{ id: 'm1', title: 'M' }], ...goal });
+    const region = document.querySelector('p[role="status"]');
+    expect(region).toBeEmptyDOMElement();
+    if (name !== 'Run Check-In') fireEvent.click(screen.getByRole('button', { name: 'Plan' }));
+    fireEvent.click(screen.getByRole('button', { name }));
+    await act(async () => {});
+    return region;
+  };
+
+  it('announces the end of a check-in, a plan, a breakdown and a schedule change', async () => {
+    checkInGoal.mockResolvedValue({ status: 'at-risk' });
+    generateGoalPhases.mockResolvedValue([{ title: 'P', description: '', targetDate: '2030-01-01', order: 0 }]);
+    decomposeGoal.mockResolvedValue([{ title: 'A', tasks: [] }, { title: 'B', tasks: [] }]);
+    scheduleGoalTimeBlocks.mockResolvedValue({ count: 3 });
+    for (const [name, text] of [
+      ['Run Check-In', 'Check-in saved: At Risk'],
+      ['Generate Plan', '1 phase proposed'],
+      ['Decompose into Tasks', '2 milestones proposed'],
+      ['Schedule Time Blocks', '3 time blocks scheduled'],
+    ]) {
+      expect(await run({}, name)).toHaveTextContent(text);
+      cleanup();
+    }
+  });
+
+  it('says why a schedule run added no time block', async () => {
+    scheduleGoalTimeBlocks.mockResolvedValue({ count: 0 });
+    await run({}, 'Schedule Time Blocks');
+    expect(toast.warning).toHaveBeenLastCalledWith('No time blocks were added. No open milestone has a preferred day left before its date.');
   });
 });
 
