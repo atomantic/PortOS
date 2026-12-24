@@ -58,7 +58,7 @@ export default function VideoTimelineWorkspace({
 
   const {
     t, playing, muted, seek, togglePlaying, toggleMuted,
-    videoRef, bedRegistry, activeSegment, activeWithin, activeStart,
+    videoRef, bedRegistry, activeSegment, playable, activeWithin, activeStart,
   } = useTimelinePlayback({
     playSegments, playTracks, clipVolume: audio.clipVolume, total, metaFor, playheadRef, visible,
   });
@@ -148,12 +148,17 @@ export default function VideoTimelineWorkspace({
       >
         <video
           ref={videoRef}
-          className={`absolute inset-0 w-full h-full ${activeStillSrc ? 'invisible' : ''} ${activeSegment?.mirror ? '-scale-x-100' : ''}`}
+          className={`absolute inset-0 w-full h-full ${playable ? '' : 'invisible'} ${activeSegment?.mirror ? '-scale-x-100' : ''}`}
           playsInline
           preload="auto"
         />
         {activeStillSrc && (
           <img src={activeStillSrc} alt="" className={`absolute inset-0 w-full h-full object-contain ${activeSegment.mirror ? '-scale-x-100' : ''}`} />
+        )}
+        {activeSegment && isSegmentMissing(activeSegment) && (
+          <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
+            Source missing
+          </div>
         )}
         {/* The segment fade scrim sits UNDER the overlay lane, matching the
             export: ffmpeg fades each segment before concat and composites

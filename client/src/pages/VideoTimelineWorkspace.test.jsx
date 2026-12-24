@@ -326,3 +326,24 @@ it('drags the selected overlay in the preview, in canvas fractions, with one edi
   expect(props.patchLane).toHaveBeenCalledExactlyOnceWith('overlay', 'overlay', expect.any(Function), 'position change');
   expect(props.patchLane.mock.calls[0][2]()).toEqual({ x: 0.3, y: 0.45 });
 });
+
+it('stops the clip before a missing one instead of playing it on', () => {
+  const gone = { ...clip, _key: 'gone', clipId: 'gone' };
+  const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[clip, gone, { ...clip, _key: 'after' }]} total={6}
+    metaFor={(id) => (id === 'gone' ? undefined : meta)} isSegmentMissing={(segment) => segment.clipId === 'gone'} />);
+  const video = container.querySelector('video');
+  seekTo(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  expect(video).not.toHaveClass('invisible');
+  HTMLMediaElement.prototype.pause.mockClear();
+  seekTo(3);
+  HTMLMediaElement.prototype.play.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
+  expect(HTMLMediaElement.prototype.pause.mock.contexts).toContain(video);
+  expect(video).toHaveClass('invisible');
+  expect(screen.getByText('Source missing')).toBeInTheDocument();
+  seekTo(5);
+  expect(video).not.toHaveClass('invisible');
+  expect(screen.queryByText('Source missing')).toBeNull();
+});
