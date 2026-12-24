@@ -268,6 +268,23 @@ export const findTransition = (node, transitionId) => {
   return transition;
 };
 
+/**
+ * Set an episode's title and synopsis. A change to either returns the outline of
+ * an episode without scenes to draft: it was validated against the old text, so
+ * expansion must pass through outline validation again.
+ */
+export const setEpisodeHeading = (episode, patch) => {
+  let changed = false;
+  for (const key of ['title', 'synopsis']) {
+    if (!(key in patch) || episode[key] === patch[key]) continue;
+    episode[key] = patch[key];
+    changed = true;
+  }
+  if (changed && episode.storyOutline && !episode.nodes.length) {
+    episode.storyOutline.validation = { status: 'draft', issues: [] };
+  }
+};
+
 export function addEpisode(loomId, { title, synopsis } = {}) {
   return mutateLoom(loomId, (loom) => {
     if (loom.episodes.length >= LOOM_LIMITS.EPISODES_MAX) {
@@ -292,18 +309,14 @@ export function addEpisode(loomId, { title, synopsis } = {}) {
 export function updateEpisode(loomId, episodeId, patch = {}) {
   return mutateLoom(loomId, (loom) => {
     const episode = findEpisode(loom, episodeId);
-    for (const key of ['title', 'synopsis', 'number', 'startNodeId']) {
+    setEpisodeHeading(episode, patch);
+    for (const key of ['number', 'startNodeId']) {
       if (key in patch) episode[key] = patch[key];
     }
     if ('storyOutline' in patch) {
       episode.storyOutline = patch.storyOutline
         ? { ...patch.storyOutline, validation: { status: 'draft', issues: [] } }
         : null;
-    } else if (('title' in patch || 'synopsis' in patch) && episode.storyOutline && !episode.nodes.length) {
-      // A changed synopsis or title can change the dramatic contract the
-      // outline was validated against, so expansion must pass through the
-      // outline validation step again. Scenes that exist keep their outline.
-      episode.storyOutline.validation = { status: 'draft', issues: [] };
     }
     episode.updatedAt = new Date().toISOString();
     return loom;

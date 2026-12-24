@@ -8,7 +8,7 @@ import {
   normalizeFableLoomCameraMovement,
 } from '../../lib/fableLoom/fableLoomCameraMovements.js';
 import { isFableLoomPlaybackMode } from '../../lib/fableLoom/fableLoomPlayback.js';
-import { LOOM_LIMITS, findEpisode, mutateLoom } from './records.js';
+import { LOOM_LIMITS, findEpisode, mutateLoom, setEpisodeHeading } from './records.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { aiShapeError, requireLoom, runLoomAi } from './weaveShared.js';
 import { buildCanonDigest, requiresAudienceIntroduction, storyContext } from './weaveContext.js';
@@ -183,7 +183,9 @@ export async function feedbackEpisode(loomId, episodeId, {
   let changedScenes = 0;
   const updated = await mutateLoom(loomId, (current) => {
     const currentEpisode = findEpisode(current, episodeId);
-    applyUnsavedFields(currentEpisode, episode, episodePatch, ['title', 'synopsis'], tally);
+    const heading = { title: currentEpisode.title, synopsis: currentEpisode.synopsis };
+    applyUnsavedFields(heading, episode, episodePatch, ['title', 'synopsis'], tally);
+    setEpisodeHeading(currentEpisode, heading);
     for (const scenePatch of scenePatches) {
       const node = currentEpisode.nodes.find((candidate) => candidate.id === scenePatch.id);
       if (!node) continue;

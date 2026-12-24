@@ -5,7 +5,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { renderCharacterEvolutionListForPrompt } from '../../lib/characterEvolution.js';
 import { analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
 import { checkEpisodeOutline, describeStoryOutlineForPrompt, fableLoomPlotPointKind } from '../../lib/fableLoom/fableLoomOutline.js';
-import { LOOM_LIMITS, fableLoomEvolutionEvidenceRefs, findEpisode, mutateLoom } from './records.js';
+import { LOOM_LIMITS, fableLoomEvolutionEvidenceRefs, findEpisode, mutateLoom, setEpisodeHeading } from './records.js';
 import { editorialOutlineContent } from './sanitize.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { aiShapeError, requireLoom, createLoomAiStatus, runLoomAi } from './weaveShared.js';
@@ -335,7 +335,7 @@ export async function feedbackSeriesPlan(loomId, {
     for (const edit of (Array.isArray(content.episodeSynopsisEdits) ? content.episodeSynopsisEdits : [])) {
       const episode = current.episodes.find((item) => item.id === edit?.id);
       if (episode && typeof edit.synopsis === 'string') {
-        episode.synopsis = edit.synopsis;
+        setEpisodeHeading(episode, { synopsis: edit.synopsis });
         episode.updatedAt = new Date().toISOString();
       }
     }
