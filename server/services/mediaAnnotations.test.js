@@ -99,6 +99,15 @@ describe('mediaAnnotations service (multi-author)', () => {
     await expect(svc.setAnnotation('song:trk-1', { rating: 'good' })).rejects.toMatchObject({ code: svc.ERR_VALIDATION });
   });
 
+  it('lists the refs of one kind this machine rated good or bad', async () => {
+    await svc.setAnnotation('sprite:robot', { rating: 'good' });
+    await svc.setAnnotation('sprite:cat', { rating: 'bad' });
+    await svc.setAnnotation('sprite:dog', { starred: true });
+    await svc.setAnnotation('story-session:stb-1', { rating: 'good' });
+    expect(await svc.listRatedRefs('sprite', 'good')).toEqual(['robot']);
+    expect(await svc.listRatedRefs('sprite', 'bad')).toEqual(['cat']);
+  });
+
   it('rates a reference sheet under image-ref:, kept apart from a same-named gallery image', async () => {
     await svc.setAnnotation('image-ref:sheet.png', { rating: 'good' });
     const all = await svc.listAnnotations();

@@ -23,6 +23,12 @@ html[data-port-theme="lumen-glass-day"] :is(
   border-color: rgb(var(--port-card-border-color) / var(--port-card-border-alpha)) !important;
 }
 
+/* A dialog lies over a dark layer, which shows through this theme's 60% card and
+   turns it gray under dark text. The phone navigation has a fill of its own. */
+html[data-port-theme="lumen-glass-day"] [aria-modal="true"].bg-port-card:not(.port-app-sidebar) {
+  background-color: rgb(var(--port-card)) !important;
+}
+
 html[data-port-theme="lumen-glass-day"] body::before {
   inset: -10vh -10vw;
   background-attachment: scroll;

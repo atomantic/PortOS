@@ -1,7 +1,7 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors,
-  closestCenter, SortableContext, arrayMove, horizontalListSortingStrategy, sortableKeyboardCoordinates,
+  closestCenter, SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates,
 } from '../../lib/dnd/index.js';
 import { segmentStarts } from '../../lib/videoTimelineModel';
 import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
@@ -22,7 +22,7 @@ const TIMELINE_KEYBOARD_CODES = {
 const overlayName = (overlay) => overlay.assetFile;
 
 const SortableVideoLane = memo(function SortableVideoLane({
-  playSegments, metaFor, selectedKey, isSegmentMissing, pxPerSec, selectSegment, removeSegment, updateLanes,
+  playSegments, metaFor, selectedKey, isSegmentMissing, pxPerSec, selectSegment, removeSegment, moveSegment,
 }) {
   // Reordering segments by dragging is the only clip-reorder path on this page,
   // so the KeyboardSensor is what makes the timeline orderable without a mouse.
@@ -42,40 +42,34 @@ const SortableVideoLane = memo(function SortableVideoLane({
 
   const { announcement, registerControl, announceMove } = useReorderFeedback();
 
-  const moveSegment = useCallback((oldIdx, newIdx, { focusKey = null } = {}) => {
+  const count = playSegments.length;
+  const moveAndAnnounce = useCallback((oldIdx, newIdx, focusKey = null) => {
     if (oldIdx < 0 || newIdx < 0 || oldIdx === newIdx) return;
-    let total = 0;
-    updateLanes((prev) => {
-      if (oldIdx >= prev.segments.length || newIdx >= prev.segments.length) return prev;
-      total = prev.segments.length;
-      return { ...prev, segments: arrayMove(prev.segments, oldIdx, newIdx) };
-    });
-    const count = total || playSegments.length;
+    moveSegment(oldIdx, newIdx);
     announceMove(`Moved clip to position ${newIdx + 1} of ${count}.`, focusKey);
-  }, [updateLanes, playSegments.length, announceMove]);
+  }, [moveSegment, count, announceMove]);
 
   const onDragEnd = useCallback(({ active, over }) => {
     if (!over || active.id === over.id) return;
     const oldIdx = playSegments.findIndex((s) => s._key === active.id);
     const newIdx = playSegments.findIndex((s) => s._key === over.id);
-    moveSegment(oldIdx, newIdx);
-  }, [playSegments, moveSegment]);
+    moveAndAnnounce(oldIdx, newIdx);
+  }, [playSegments, moveAndAnnounce]);
 
-  const count = playSegments.length;
   const reorderControls = useCallback((key, index, className) => (count > 1 ? (
     <ReorderControls
       itemLabel={`clip ${index + 1}`}
       orientation="horizontal"
       canMoveUp={index > 0}
       canMoveDown={index < count - 1}
-      onMoveUp={() => moveSegment(index, index - 1, { focusKey: key })}
-      onMoveDown={() => moveSegment(index, index + 1, { focusKey: key })}
+      onMoveUp={() => moveAndAnnounce(index, index - 1, key)}
+      onMoveDown={() => moveAndAnnounce(index, index + 1, key)}
       controlRef={registerControl(key)}
       stopPropagation
       className={className}
       triggerClassName="min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-6 pointer-fine:sm:min-w-6 inline-flex items-center justify-center rounded port-media-overlay hover:bg-port-accent/80 opacity-60 [@media(hover:hover)]:lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity focus:outline-hidden focus:ring-2 focus:ring-port-accent"
     />
-  ) : null), [count, moveSegment, registerControl]);
+  ) : null), [count, moveAndAnnounce, registerControl]);
 
   const segmentKeys = useMemo(() => playSegments.map((s) => s._key), [playSegments]);
   const starts = useMemo(() => segmentStarts(playSegments), [playSegments]);
@@ -139,8 +133,7 @@ const LANES_PAD_PX = 8;
  * Keeps the playhead line in view while it moves, and what the user looks at in place while the zoom changes.
  * Scrolling by hand while paused moves neither, so the lanes stay where the user put them.
  */
-function useLaneScroll({ playheadSec, playing, pxPerSec }) {
-  const laneRef = useRef(null);
+function useLaneScroll({ laneRef, playheadSec, playing, pxPerSec }) {
   // Zooming out shrinks the lanes, and the browser cuts the position down before an effect can read it.
   const viewRef = useRef({ left: 0, pxPerSec });
   const scrollTo = (left) => {
@@ -170,8 +163,8 @@ function useLaneScroll({ playheadSec, playing, pxPerSec }) {
 }
 
 export default function VideoTimelineTracks({
-  playSegments, overlays, playTracks, selection, setSelection, removeFromLane, updateLanes,
-  metaFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec,
+  playSegments, overlays, playTracks, selection, setSelection, removeFromLane, moveSegment,
+  metaFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef,
 }) {
   // `show`: the user picked this clip, so a paused preview goes to it.
   const selectSegment = useCallback((key) => setSelection({ lane: 'segment', key, show: true }), [setSelection]);
@@ -181,7 +174,7 @@ export default function VideoTimelineTracks({
   const selectBed = useCallback((key) => setSelection({ lane: 'audio', key }), [setSelection]);
   const removeBed = useCallback((key) => removeFromLane('audio', key), [removeFromLane]);
 
-  const laneScroll = useLaneScroll({ playheadSec, playing, pxPerSec });
+  const laneScroll = useLaneScroll({ laneRef, playheadSec, playing, pxPerSec });
 
   return (
     <div {...laneScroll} className="bg-port-card/30 border border-port-border rounded-lg p-2 overflow-x-auto">
@@ -209,7 +202,7 @@ export default function VideoTimelineTracks({
                   pxPerSec={pxPerSec}
                   selectSegment={selectSegment}
                   removeSegment={removeSegment}
-                  updateLanes={updateLanes}
+                  moveSegment={moveSegment}
                 />
                 {/* Marks the clip in the preview. Drawn over the lane, so no clip re-renders while the film plays. */}
                 <div
