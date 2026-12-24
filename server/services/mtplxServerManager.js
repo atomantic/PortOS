@@ -12,6 +12,8 @@ import { sleep } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { launchArgs, normalizeTuning, tuningSpecsFor } from '../lib/localModelTuning.js';
 import { LOCAL_RUNTIMES, localEndpointPort, localRuntimeForProvider, isLocalInstanceEndpoint } from '../lib/localProviderRuntime.js';
+import { clearLocalServerKey } from '../lib/localServerKeys.js';
+import { keyedMtplxLaunch } from '../lib/mtplxKeyedLaunch.js';
 import { listMtplxCachedModels, pickMtplxCachedModel } from '../lib/mtplxModels.js';
 import { compareMtplxVersions, describeMtplxRuntime, lockedMtplxVersion, readExternalMtplxVersion, mtplxManagedBinary, mtplxVenvDir, readManagedMtplxVersion, resolveMtplxBinary, setMtplxInstallInProgress } from '../lib/mtplxRuntime.js';
 import { LOCK_PROFILES } from '../lib/pythonLockProfiles.js';
@@ -77,6 +79,7 @@ const daemon = createRuntimeDaemon({
   state, parseConfigFromArgs, pm2, sleep, isPortInUse: (port) => isPortInUse(port),
   probe: async (endpoint) => (await probeOpenAiModels(endpoint, { timeoutMs: PROBE_TIMEOUT_MS })).reachable,
   start: launchMtplxServer,
+  onStopped: () => clearLocalServerKey('mtplx'),
   // A multi-gigabyte MLX process can hold its listener through teardown.
   timings: { portRelease: 30_000 },
   wake: {
@@ -396,12 +399,17 @@ async function launchMtplxServer(options = {}) {
 
   // Keep the tuning so an on-demand restart after an idle stop replays the
   // assessed launch line (#8105). An older saved launch without it is untuned.
+  const launch = await keyedMtplxLaunch({ binaryPath, args, port });
   return daemon.launch({
-    binaryPath, args, endpoint, waitMs,
+    ...launch, endpoint, waitMs,
     describeExit: (lines) => isMtplxRuntimeBootstrapFailure(lines.join('\n'))
       ? MTPLX_RUNTIME_BOOTSTRAP_ERROR
       : null,
     onStarted: temporary ? undefined : () => persistDaemonLaunchConfig({ key: 'mtplx', label: 'MTPLX', launch: { port, model, tuning: normalizedTuning } }),
+  }).catch(async (error) => {
+    // Only a dead process: a later failure can leave the server running with this key.
+    if (error.code === 'MTPLX_EXITED') await clearLocalServerKey('mtplx');
+    throw error;
   });
 }
 

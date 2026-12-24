@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { pcmToWavBuffer } from '../server/lib/chiptuneRender.js';
 import { fetchWithTimeout } from '../server/lib/fetchWithTimeout.js';
+import { installLocalServerKeyFetch } from '../server/lib/localServerKeys.js';
 import { wavDurationMs } from '../server/lib/wavAudioFile.js';
 import { verifyRenderedLine } from '../server/services/pipeline/audio.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
@@ -165,6 +166,8 @@ export async function compareVoiceOverQc({ nativePort, whisperPort, model }, mak
 }
 
 if (isDirectlyInvoked(import.meta.url)) {
+  // A separate process: the audio endpoint may be a server PortOS launched with a key.
+  installLocalServerKeyFetch();
   const { values } = parseArgs({
     options: { 'native-port': { type: 'string' }, 'whisper-port': { type: 'string' }, model: { type: 'string' } },
   });

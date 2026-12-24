@@ -51,6 +51,16 @@ benchmarked Apple Silicon trial path.
 
 **Idle release** stops PortOS's process after the configured idle window. The next PortOS request loads the saved checkpoint again. Direct clients neither reset that timer nor start the process, so set the window to `0` if they need continuous access. MTPLX starts on demand and **Save PM2 list for reboot** excludes it. An external server appears as **Running (external)** and remains under its operator's control.
 
+**Server key.** A web page open in a browser on this machine can reach a loopback
+port, so each managed start gives MTPLX a new key with `--api-key-file`. PortOS
+sends it from its own calls and the coding tools it launches, only to the port it
+started. A program of your own, including MTPLX's browser chat, needs the key in
+`data/cache/local-server-keys/mtplx`. MTPLX prints a sign-in link holding the
+key, so PortOS removes it from the output before it reaches the server log. The
+plain launch, with no key, is used for an `mtplx` without `--api-key-file`, or
+when `MTPLX_API_KEY` is already set for PortOS. A running server changes only
+after a Stop and Start.
+
 **Start with PortOS** (llama.cpp, in the Voice Brain picker) replays the last launch line PortOS started when PortOS boots, independent of the PM2 dump. Each explicit start or alias relaunch saves that line to `settings.localLlm.llama.launch`; tuning sweeps do not. Switching it on while the server is stopped starts it immediately, and switching it off leaves a running server alone. One-click Conversational Gemma setup turns it on.
 
 ## llama.cpp on demand on Windows

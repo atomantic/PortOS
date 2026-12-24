@@ -3,6 +3,7 @@
  *
  * A file exists from the moment PortOS launches a keyed server until PortOS stops it, so a missing file
  * means "send nothing": a server still running under an older launch line, or one the user started.
+ * A `<server>.address` file records `host:port` for a server whose port the user can change.
  * The files sit under `data/cache/`, which backups exclude and peer sync never reads.
  */
 
@@ -13,24 +14,37 @@ import { atomicWrite } from './fileCore.js';
 import { PATHS } from './paths.js';
 import { PORTS } from './ports.js';
 
-// The servers that check a Bearer key, by the loopback port PortOS launches them on.
-const BEARER_PORTS = Object.freeze({ mkserve: PORTS.MKSERVE, omlx: PORTS.OMLX });
+// The servers that check a Bearer key, by their loopback port. `null`: the port recorded at launch.
+const BEARER_PORTS = Object.freeze({ mkserve: PORTS.MKSERVE, omlx: PORTS.OMLX, mtplx: null });
 
-const keyFile = (server) => join(PATHS.data, 'cache', 'local-server-keys', server);
+export const localServerKeyPath = (server) => join(PATHS.data, 'cache', 'local-server-keys', server);
+const addressPath = (server) => `${localServerKeyPath(server)}.address`;
+const OWNER_ONLY = { mode: 0o600, dirMode: 0o700 };
 
-export const publishLocalServerKey = (server, key) => atomicWrite(keyFile(server), key, { mode: 0o600, dirMode: 0o700 });
+export async function publishLocalServerKey(server, key, address = null) {
+  if (address) await atomicWrite(addressPath(server), address, OWNER_ONLY);
+  await atomicWrite(localServerKeyPath(server), key, OWNER_ONLY);
+}
 
-export const clearLocalServerKey = (server) => rm(keyFile(server), { force: true });
+export const clearLocalServerKey = (server) => Promise.all(
+  [localServerKeyPath(server), addressPath(server)].map((path) => rm(path, { force: true })),
+);
 
-/** `''` when PortOS holds no key for `server`. Synchronous because spawn environments are composed synchronously. */
-export function readLocalServerKey(server) {
+// Synchronous because spawn environments are composed synchronously.
+function readStateFile(path, server) {
   try {
-    return readFileSync(keyFile(server), 'utf8').trim();
+    return readFileSync(path, 'utf8').trim();
   } catch (error) {
-    if (error.code !== 'ENOENT') console.log(`⚠️ Could not read the ${server} server key (${error.code})`);
+    if (error.code !== 'ENOENT') console.log(`⚠️ Could not read the ${server} server key state (${error.code})`);
     return '';
   }
 }
+
+/** `''` when PortOS holds no key for `server`. */
+export const readLocalServerKey = (server) => readStateFile(localServerKeyPath(server), server);
+
+/** The `host:port` PortOS launched `server` on, or `''`. */
+export const readLocalServerAddress = (server) => readStateFile(addressPath(server), server);
 
 /** The key to send with a request to `url`, or `''` for every address but a keyed server PortOS launched. */
 export function localServerKeyForUrl(url) {
@@ -38,7 +52,8 @@ export function localServerKeyForUrl(url) {
   if (!URL.canParse(url)) return '';
   const { protocol, hostname, port } = new URL(url);
   if (protocol !== 'http:' || (hostname !== '127.0.0.1' && hostname !== 'localhost')) return '';
-  const server = Object.keys(BEARER_PORTS).find((id) => String(BEARER_PORTS[id]) === port);
+  const server = Object.keys(BEARER_PORTS).find((id) => port !== ''
+    && port === String(BEARER_PORTS[id] ?? readLocalServerAddress(id).split(':').pop()));
   return server ? readLocalServerKey(server) : '';
 }
 

@@ -16,8 +16,12 @@ import * as mtplxRuntime from '../lib/mtplxRuntime.js';
 import { PATHS } from '../lib/paths.js';
 import { LOCK_PROFILES } from '../lib/pythonLockProfiles.js';
 import * as streamingSpawn from '../lib/streamingSpawn.js';
+import { promisify } from 'util';
+import { execFile } from '../lib/childProcess.js';
+import { localServerKeyForUrl, readLocalServerKey } from '../lib/localServerKeys.js';
 
 const originalTools = PATHS.tools;
+const originalData = PATHS.data;
 const BINARY = '/opt/homebrew/bin/mtplx';
 const cachedModel = (repoId, extra = {}) => ({ repo_id: repoId, validation: { ok: true }, ...extra });
 const createManagedEntry = async () => {
@@ -96,6 +100,7 @@ describe('mtplxServerManager', () => {
     vi.restoreAllMocks();
     vi.spyOn(pythonSetup, 'resolvePatchedUv').mockResolvedValue({ ok: true, uv: '/private/uv' });
     PATHS.tools = join(testLogDir, 'tools');
+    PATHS.data = join(testLogDir, 'data with space'); // Never a real install's key files.
     pm2State = null;
     execPm2Calls = [];
     settingsStore = {};
@@ -145,10 +150,72 @@ describe('mtplxServerManager', () => {
   afterEach(async () => {
     _resetMtplxServerStateForTests();
     PATHS.tools = originalTools;
+    PATHS.data = originalData;
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
     await rm(testLogDir, { recursive: true, force: true });
     testLogDir = null;
+  });
+
+  describe.skipIf(process.platform === 'win32')('server key', () => {
+    // Behaves as MTPLX 2.13.0 does: it prints a sign-in URL holding the key, and startup errors, to stdout.
+    const installFake = async (help) => {
+      const binary = join(testLogDir, 'mtplx');
+      await writeFile(binary, [
+        '#!/bin/sh',
+        `if [ "$2" = "--help" ]; then echo "${help}"; exit 0; fi`,
+        'while [ "$1" != "--api-key-file" ]; do shift; done',
+        'echo "Chat UI: http://127.0.0.1:8010/mtplx/auth?mtplx_api_key=$(cat "$2")&next=%2F"',
+        'echo "error: example startup failure"',
+        'echo "stderr $(cat "$2")" >&2',
+        '',
+      ].join('\n'));
+      await chmod(binary, 0o755);
+      vi.spyOn(processEnv, 'findCommandOnPath').mockImplementation((cmd) => (cmd === 'mtplx' ? binary : null));
+      vi.stubEnv('MTPLX_API_KEY', '');
+      vi.stubEnv('MTPLX_AUTH', '');
+      return binary;
+    };
+    const launchedArgs = () => execPm2Calls.findLast(([verb]) => verb === 'start');
+
+    it('launches with a key file, keys only the launched port, re-adopts it and forgets it on stop', async () => {
+      const binary = await installFake('--api-key-file FILE');
+      await startMtplxServer({ port: 8010, model: 'Example/Qwen-MTP' });
+      const key = readLocalServerKey('mtplx');
+      expect(key).toMatch(/^portos-local-[0-9a-f]{48}$/);
+      expect(launchedArgs().join(' ')).not.toContain(key);
+      expect(localServerKeyForUrl('http://127.0.0.1:8010/v1/models')).toBe(key);
+      expect(localServerKeyForUrl('http://127.0.0.1:8000/v1/models')).toBe('');
+
+      // A PortOS restart recovers the launch from PM2's args.
+      resetForTest();
+      expect((await getMtplxServerStatus({ includeLogs: true }))).toMatchObject({ port: 8010, config: { model: 'Example/Qwen-MTP' } });
+      expect(pm2State.args).toEqual(expect.arrayContaining([binary, 'serve', '--api-key-file']));
+
+      // macOS `sed -l`: run what PM2 was given and read what it would have written.
+      if (process.platform === 'darwin') {
+        const { stdout, stderr } = await promisify(execFile)('/bin/bash', pm2State.args);
+        expect(stdout).toContain('mtplx_api_key=[REDACTED]');
+        expect(stdout).toContain('error: example startup failure');
+        expect(stderr).toContain('stderr [REDACTED]');
+        expect(`${stdout}${stderr}`).not.toContain(key);
+      }
+
+      await stopMtplxServer();
+      expect(readLocalServerKey('mtplx')).toBe('');
+      expect(localServerKeyForUrl('http://127.0.0.1:8010/v1')).toBe('');
+    });
+
+    it('keeps the plain launch line for an mtplx without --api-key-file', async () => {
+      const binary = await installFake('--api-key KEY');
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await startMtplxServer({ port: 8010, model: 'Example/Qwen-MTP' });
+      const args = launchedArgs();
+      expect(args[1]).toBe(binary);
+      expect(args).not.toContain('--api-key-file');
+      expect(readLocalServerKey('mtplx')).toBe('');
+      expect(log.mock.calls.filter(([line]) => line.includes('without a PortOS key'))).toHaveLength(1);
+    });
   });
 
   describe('getMtplxServerStatus', () => {

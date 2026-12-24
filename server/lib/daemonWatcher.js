@@ -268,7 +268,7 @@ export function createDaemonWatcher({
     });
     clearStatusCache();
     setConfig(null);
-    onStopped?.();
+    await onStopped?.();
     return { success: true, message: `${label} stopped` };
   };
 
