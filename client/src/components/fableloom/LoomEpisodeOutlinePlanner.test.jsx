@@ -126,6 +126,24 @@ describe('LoomEpisodeOutlinePlanner', () => {
     expect(screen.getByRole('button', { name: 'Save & validate' })).toBeEnabled();
   });
 
+  it('saves an unsaved log-line together with a beat that AI feedback changed meanwhile', async () => {
+    const user = userEvent.setup();
+    updateLoomEpisode.mockResolvedValue({ ...loom, episodes: [episode] });
+    const planner = (record) => <LoomEpisodeOutlinePlanner open loom={loom} episode={record} onLoomUpdate={vi.fn()} />;
+    const { rerender } = render(planner(episode));
+
+    await user.click(screen.getByTestId('outline-beat-s1').querySelector('button'));
+    await user.type(screen.getByLabelText('Log-line / summary'), ' It names a ship.');
+    rerender(planner({ ...episode, storyOutline: {
+      ...outline, scenes: outline.scenes.map((scene) => (scene.key === 's2' ? { ...scene, title: 'The harder choice' } : scene)),
+    } }));
+    await user.click(screen.getByRole('button', { name: 'Save outline' }));
+
+    const { scenes } = updateLoomEpisode.mock.calls[0][2].storyOutline;
+    expect(scenes[0].summary).toBe('A signal arrives. It names a ship.');
+    expect(scenes[1].title).toBe('The harder choice');
+  });
+
   it('preserves unsaved beat and path edits when an AI refresh is canceled', async () => {
     const user = userEvent.setup();
     const onLoomUpdate = vi.fn();
