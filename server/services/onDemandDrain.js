@@ -25,7 +25,7 @@ import { claimOnDemandRequest, settleOnDemandRequest, reconcileOnDemandHandoffs 
 import { getActiveApps } from './apps.js';
 import { loadState, saveState, withStateLock, isImprovementEnabled } from './cos/cosState.js';
 import { markAppReviewCooldown, bindAppReviewAgent } from './appActivity.js';
-import { isManualOnDemandRequest, onDemandRequestMetadata, quotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
+import { isManualOnDemandRequest, onDemandRequestMetadata, stepProvenance } from '../lib/scheduledStepOrigin.js';
 import { addTask, reviveBlockedTask } from './cos/cosTaskStore.js';
 import { cardIdForRequest, finishPreflightCard, finishPreflightDispatch, reportPreflightStep, startPreflightCard } from './preflightTaskCard.js';
 import { beginPreflightActivity } from './preflightActivity.js';
@@ -56,7 +56,7 @@ async function prepareAppRequestTask({ request, targetApp, state, cardId, lane, 
     // the PROMPT, so unlike the provider/model/effort pins they cannot
     // ride the post-generation `onDemandRequestMetadata` stamp in the drain loop —
     // the generator overlays them before it picks the mode banner.
-    // `normalizeQuotaBurnProvenance` (lib/quotaBurnOrigin.js) has to keep
+    // `normalizeStepProvenance` (lib/scheduledStepOrigin.js) has to keep
     // `overrides.params` for a step to reach this; it drops them today,
     // so a burn currently runs the task's SAVED mode, which is correct
     // for every step until the migration starts pinning one.
@@ -142,7 +142,7 @@ async function persistOrReviveTask(task, request, claim, addTaskOptions, activit
     const spawnTask = isLegacyDeepAudit(task.metadata) ? stored : { ...task, id: persisted.id };
     return { outcome: 'revived', spawnTask, revivedTaskId: persisted.id };
   }
-  if (!claim || quotaBurnProvenance(persisted.metadata).requestId === request.id) {
+  if (!claim || stepProvenance(persisted.metadata).requestId === request.id) {
     activity.acceptedTaskId = persisted.id;
   }
   return { outcome: 'duplicate' };

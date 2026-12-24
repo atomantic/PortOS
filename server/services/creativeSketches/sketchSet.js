@@ -18,8 +18,8 @@ const running = new Set();
 
 const imageParams = async (settings, { imageMode }, common) => {
   const { queueableImageParams } = await import('../imageGen/queueableParams.js');
-  return queueableImageParams(settings, { mode: imageMode }, common,
-    { what: 'sketches here. Set it up in Media Gen Settings, or choose another one for this commission', code: 'SKETCH_RENDERER' });
+  return (await queueableImageParams(settings, { mode: imageMode }, common,
+    { what: 'sketches here. Set it up in Media Gen Settings, or choose another one for this commission', code: 'SKETCH_RENDERER' })).params;
 };
 
 async function assertClipBackend(settings, mode) {

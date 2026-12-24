@@ -6,8 +6,8 @@ import { describe, it, expect, afterEach, beforeAll } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
   PROJECT_WITH_CLIP, PROJECT_NO_CLIP, feedbackCalls, pushSocket, PROJECT_ANALYZED, renderMV, openStage, openProject, LocationProbe, showFrames,
-  installMusicVideoPageHooks, editResult, savedSceneReplies, alertBox, closeShotButton, doneCheckbox, locationReadout, nextShotButton, renderFinalButton,
-  renderRegion, stepNeedsRegion, storyboardThumbnails, viewScene1ReferenceFrameFullButton, renderProjectStage,
+  installMusicVideoPageHooks, editResult, savedSceneReplies, alertBox, closeShotButton, doneCheckbox, locationReadout, nextShotButton, renderFinalButton, renderRegion,
+  stepNeedsRegion, storyboardThumbnails, viewScene1ReferenceFrameFullButton, renderProjectStage, finalRenderPreview, previewPanel, collapsePreviewButton,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { findEnabledByRole } from '../../../test/enabledBarrier.js';
@@ -228,16 +228,17 @@ describe('MusicVideo media lightbox (#3718)', () => {
     expect(lightboxVideo?.getAttribute('src')).toBe('/data/videos/h1.mp4');
   });
 
-  it('opens the final render from the resolved filename, not the history-id reconstruction', async () => {
+  it('plays the final render once, in the preview, from the resolved filename, not the history-id reconstruction', async () => {
     // getVideoHistoryItem is mocked → { id: 'rh-9', filename: 'final.mp4' }; the
     // final-render id is NOT its filename stem, so /data/videos/rh-9.mp4 404s.
     await renderProjectStage({ ...PROJECT_WITH_CLIP, renderHistoryId: 'rh-9' }, 'review');
-    const expand = await screen.findByRole('button', { name: 'View final video full size' });
-    fireEvent.click(expand);
-    const dialog = await mediaViewerDialog.find();
-    const lightboxVideo = dialog.querySelector('video');
-    expect(lightboxVideo?.getAttribute('src')).toBe('/data/videos/final.mp4');
-    expect(lightboxVideo?.getAttribute('src')).not.toBe('/data/videos/rh-9.mp4');
+    // The docked preview is the step's one player, and it starts open.
+    const preview = within(await previewPanel.find());
+    expect(collapsePreviewButton.get(preview)).toHaveAttribute('aria-expanded', 'true');
+    const player = await finalRenderPreview.find(preview);
+    expect(player.getAttribute('src')).toBe('/data/videos/final.mp4');
+    expect(document.querySelectorAll('video[src="/data/videos/final.mp4"]')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'View final video full size' })).toBeNull();
   });
 
   it('shows the styled prompt the renderer was sent, not the board label', async () => {

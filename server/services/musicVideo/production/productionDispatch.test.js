@@ -24,6 +24,11 @@ const enqueueJob = vi.fn(async () => ({ jobId: 'job-image' }));
 const submitVideoGenJob = vi.fn(async () => ({ jobId: 'job-video' }));
 vi.mock('../../mediaJobQueue/index.js', () => ({ enqueueJob: (...a) => enqueueJob(...a) }));
 vi.mock('../../videoGen/submitJob.js', () => ({ submitVideoGenJob: (...a) => submitVideoGenJob(...a) }));
+// The shipped catalog, on a machine that can run every model: CI's Linux host can run none of the MLX ones.
+vi.mock('../../../lib/mediaModels.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, getImageModels: () => real.getImageModels().map((model) => ({ ...model, hardwareCompatibility: { state: 'available' } })) };
+});
 // Which local model a route renders on: an LTX-2.5 pin, else the install default.
 vi.mock('../../videoGen/modelSelection.js', () => ({
   resolveVideoModelSelection: async (modelId) => (modelId === 'ltx25_example'
@@ -128,6 +133,16 @@ describe('production scene dispatch (#9066)', () => {
     catalog.mockReturnValue([{ ...pin, hardwareCompatibility: { state: 'unavailable' } }, fallback]);
     await dispatch();
     expect(enqueueJob.mock.calls.at(-1)[0].params).toMatchObject({ modelId: fallback.id, referenceImagePaths: [expect.stringMatching(/ref-example\.png$/)] });
+  });
+
+  it('refuses a route that is off, absent or names a model that is gone, and queues nothing', async () => {
+    const dispatch = (route) => dispatchProductionStep({ stepKind: 'frame', project: { ...project, visualSpec: { references: [] } }, scene, route: { kind: 'image', model: null, ...route }, tag, settings });
+    await expect(dispatch({ mode: 'grok' })).rejects.toMatchObject({ status: 400, code: 'GROK_IMAGEGEN_DISABLED' });
+    await expect(dispatch({ mode: null })).rejects.toMatchObject({
+      status: 409, code: 'PRODUCTION_ROUTE_INELIGIBLE', message: 'The null image backend is not available; the run will not substitute local',
+    });
+    await expect(dispatch({ mode: 'local', model: 'missing-model' })).rejects.toMatchObject({ status: 400, code: 'IMAGE_GEN_UNKNOWN_MODEL' });
+    expect(enqueueJob).not.toHaveBeenCalled();
   });
 
   it('uses a compatible wide frame size for FLUX.3 production', async () => {

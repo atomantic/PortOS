@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest';
 import {
   PROJECT_WITH_CLIP, PROJECT_NO_CLIP, feedbackCalls, pushSocket, PROJECT_ANALYZED, renderMV, settle, openSettings, closeSettings, openStage, openProject,
   openCreateForm, LocationProbe, installMusicVideoPageHooks, savedSceneReplies, savedProjectEdits, aiPlanButton, autonomousRunRegion, cancelButton,
-  designAndCompositionMediaField, modalDialog, needsAttentionRegion, projectNameField, projectSettingsButton, settingsDialog, stepNeedsRegion,
+  designAndCompositionMediaField, modalDialog, needsAttentionRegion, projectNameField, settingsDialog, stepNeedsRegion, openProjectMenu, projectSettingsItem,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { getMusicVideoProject, updateMusicVideoScene, listMusicVideoProjects, createMusicVideoProject, planMusicVideoProject, updateMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, separateMusicVideoVocals, alignMusicVideoLyrics, linkMusicVideoCastAndSetsToCatalog, approveMusicVideoCastAndSets } from '../../../services/apiMusicVideo.js';
@@ -262,7 +262,7 @@ describe('stage checklist and project options', () => {
     const project = { ...PROJECT_ANALYZED, scenes: [{ sceneId: 's-a', order: 0, label: 'Drummer', startSec: 0, endSec: 4 }],
       productionReview: { draft: { storyboard: [] } },
       productionReadiness: { readyForProduction: false, basis: {}, art: { approved: true, problems: [] },
-        storyboard: { approved: false, problems: ['Remove 2 storyboard rows left from deleted shots.'],
+        storyboard: { approved: false, problems: ['Remove 2 storyboard rows left from deleted shots.'], problemItems: [{ code: 'stale-rows', message: 'Remove 2 storyboard rows left from deleted shots.' }],
           staleRows: [{ id: null, sceneId: 'gone-1', startSec: 62.5, endSec: 64.25, action: 'A figure skids across the floor' },
             { id: null, sceneId: 'gone-2', startSec: 70, endSec: 71, action: '' }] }, proof: { approved: false, problems: [] } } };
     await openProject(project, 'board');
@@ -282,7 +282,7 @@ describe('stage checklist and project options', () => {
     await openProject(project, 'setup');
     // The Song step holds only the song; the project options are one header button away.
     expect(designAndCompositionMediaField.query()).toBeNull();
-    projectSettingsButton.click();
+    projectSettingsItem.click(openProjectMenu());
     const drawer = await settingsDialog.find();
     expect(within(drawer).getByRole('tab', { name: /^Project/ })).toHaveAttribute('aria-selected', 'true');
     expect(designAndCompositionMediaField.get(within(drawer))).toHaveValue('code-images-video');

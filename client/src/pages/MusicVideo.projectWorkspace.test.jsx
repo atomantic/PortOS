@@ -2,9 +2,9 @@ import { openProject, openStage, stagePreloads } from './MusicVideo.testFixtures
 import { beforeAll, describe, it, expect, onTestFailed, vi } from 'vitest';
 import { createTestPhaseDiagnostics } from '../../../lib/testPhaseDiagnostics.js';
 import {
-  PROJECT_WITH_CLIP, PROJECT_NO_CLIP, pushSocket, MV_ROUTES, renderMV, selectProject, openSettings, LocationProbe, installMusicVideoPageHooks, alertBox,
-  cancelButton, clipPromptField, deleteProjectControl, deleteRegion, locationReadout, needsAttentionRegion, newProjectButton, noTracksInTheMusicLibraryText,
-  previewPanel, projectGrid, projectSelect, projectSwitcher, projectTitleField, retryButton, saveButton,
+  PROJECT_WITH_CLIP, PROJECT_NO_CLIP, pushSocket, MV_ROUTES, renderMV, selectProject, openSettings, openProjectMenu, chooseProjectAction, LocationProbe,
+  installMusicVideoPageHooks, alertBox, cancelButton, clipPromptField, deleteProjectControl, deleteRegion, locationReadout, needsAttentionRegion, newProjectButton,
+  noTracksInTheMusicLibraryText, previewPanel, projectGrid, projectSelect, projectSwitcher, projectTitleField, retryButton, saveButton, collapsePreviewButton,
 } from '../test/musicVideoPageMocks.jsx';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation } from '../lib/router/index.js';
@@ -27,6 +27,8 @@ beforeAll(async () => {
     import('../components/musicVideo/scene/SceneSettingsGroups.jsx'),
   ]);
 });
+
+vi.mock('../services/apiProjectReviews.js', async (importOriginal) => ({ ...(await importOriginal()), getProjectReviews: async () => ({ reviews: [] }) }));
 
 describe('MusicVideo bounded summary index and project isolation (#10169)', () => {
   it('opening /music-video/:id makes one project GET and no full-list call', async () => {
@@ -110,7 +112,7 @@ describe('MusicVideo open project synchronization', () => {
       await phase('apply-production-event', () => pushSocket('music-video:production', { projectId: initial.id, project: newer }));
     } else {
       updateMusicVideoProject.mockResolvedValueOnce(newer);
-      fireEvent.click(screen.getByRole('button', { name: 'Rename v1' }));
+      chooseProjectAction('Rename v1');
       fireEvent.change(projectTitleField.get(), { target: { value: newer.name } });
       saveButton.click();
     }
@@ -190,12 +192,12 @@ describe('MusicVideo per-project workspace (#12039)', () => {
     // Song is not reviewed by watching, so the preview starts folded; opening
     // it is per-project state that used to be reset by a selection effect.
     expandPreviewButton.click();
-    expect(screen.getByRole('button', { name: 'Collapse preview' })).toBeInTheDocument();
+    expect(collapsePreviewButton.get()).toBeInTheDocument();
 
     await selectProject(other.id);
     await openStage('setup');
     expect(expandPreviewButton.get()).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Collapse preview' })).not.toBeInTheDocument();
+    expect(collapsePreviewButton.query()).not.toBeInTheDocument();
 
     // Coming back starts fresh too: nothing from the first visit is carried over.
     await selectProject(PROJECT_WITH_CLIP.id);
@@ -246,9 +248,29 @@ describe('MusicVideo project header', () => {
 });
 
 describe('MusicVideo version title', () => {
-  it('renames the open version from the pencil beside its title', async () => {
+  it('opens Request review from the header menu and keeps keyboard focus on the picker across projects', async () => {
+    const other = { ...PROJECT_WITH_CLIP, id: 'mv-other', name: 'Other Project' };
+    listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP, other]);
+    getMusicVideoProject.mockImplementation(async id => (id === other.id ? other : PROJECT_WITH_CLIP));
+    renderMV(`/music-video/${PROJECT_WITH_CLIP.id}/board`);
+    await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
+
+    chooseProjectAction('Request review');
+    expect(await screen.findByRole('dialog', { name: /review/i })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /review/i })).toBeNull());
+
+    const picker = projectSelect.get();
+    act(() => picker.focus());
+    await within(picker).findByRole('option', { name: /Other Project/ });
+    fireEvent.change(picker, { target: { value: other.id } });
+    await screen.findByRole('heading', { level: 2, name: other.name });
+    expect(projectSelect.get()).toHaveFocus();
+  });
+
+  it('renames the open version from the header menu', async () => {
     await openProject(PROJECT_WITH_CLIP);
-    fireEvent.click(screen.getByRole('button', { name: 'Rename v1' }));
+    chooseProjectAction('Rename v1');
     // The editor takes the title's place, so the old heading is gone while editing.
     expect(screen.queryByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name })).toBeNull();
     updateMusicVideoProject.mockImplementationOnce(async (_id, patch) => ({ ...PROJECT_WITH_CLIP, ...patch }));
@@ -318,7 +340,7 @@ describe('MusicVideo project versions', () => {
 
     await waitFor(() => expect(cloneMusicVideoProject).toHaveBeenCalledWith('mv-1', {}, { silent: true }));
     await screen.findByRole('heading', { level: 2, name: 'Neon Run v2' });
-    expect(screen.getByRole('button', { name: 'Rename v2' })).toBeTruthy();
+    expect(openProjectMenu().getByRole('menuitem', { name: 'Rename v2' })).toBeTruthy();
   });
 
   it('labels both versions in the project picker and switches the title version on the same stage', async () => {
@@ -340,7 +362,8 @@ describe('MusicVideo project versions', () => {
     expect(listMusicVideoProjectVersions).toHaveBeenCalledWith(v1.id, { silent: true });
     expect(version).toHaveValue(v2.id);
     expect(within(version).getAllByRole('option').map(option => option.textContent)).toEqual(['v2', 'v1']);
-    expect(version.nextElementSibling).toBe(screen.getByRole('button', { name: 'Rename v2' }));
+    expect(openProjectMenu().getByRole('menuitem', { name: 'Rename v2' })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
     const project = projectSwitcher.get();
     fireEvent.focus(project);
     expect(await within(project).findByRole('option', { name: 'Unrelated Project (v1)' })).toBeInTheDocument();
@@ -365,7 +388,6 @@ describe('MusicVideo project versions', () => {
     listMusicVideoProjectVersions.mockResolvedValue(versions);
     renderMV(`/music-video/${v1.id}/board`, <LocationProbe />);
 
-    const projectPicker = projectSelect.get();
     for (const [project, titleLabel, headerLabel] of [
       [a, 'v2 · Legato · Copy 1', 'Legato (v2) · Copy 1'],
       [b, 'v2 · Legato · Copy 2', 'Legato (v2) · Copy 2'],
@@ -373,6 +395,8 @@ describe('MusicVideo project versions', () => {
     ]) {
       const picker = await projectVersionSelect.find();
       expect(within(picker).getByRole('option', { name: titleLabel })).toHaveValue(project.id);
+      // Each open project draws its own picker.
+      const projectPicker = projectSelect.get();
       expect(within(projectPicker).getByRole('option', { name: headerLabel })).toHaveValue(project.id);
       fireEvent.change(picker, { target: { value: project.id } });
       expect(await projectVersionSelect.find()).toHaveValue(project.id);

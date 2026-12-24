@@ -36,9 +36,11 @@ const deps = {
   resolveProvider: async (args) => (await import('../promptRunner.js')).resolveProviderAndModel(args),
   runPrompt: async (args) => (await import('../promptRunner.js')).runPromptThroughProvider(args),
   getSettings: async () => (await import('../settings.js')).getSettings(),
-  imageParams: async (settings, route, common) => (await import('../imageGen/queueableParams.js')).queueableImageParams(
-    settings, route, common, { what: 'storyboard panels', code: 'STORYBOARD_RENDER_UNAVAILABLE' },
-  ),
+  imageParams: async (settings, route, common) => {
+    const { queueableImageParams } = await import('../imageGen/queueableParams.js');
+    const refusal = { what: 'storyboard panels', code: 'STORYBOARD_RENDER_UNAVAILABLE' };
+    return (await queueableImageParams(settings, route, common, refusal)).params;
+  },
   jobStatus: async (jobId) => (await import('../mediaJobQueue/index.js')).getJob(jobId)?.status ?? null,
   enqueue: async (job) => (await import('../mediaJobQueue/index.js')).enqueueJob(job),
   markupPath: async (key) => (await import('../mediaSketches.js')).getSketchPngPath(key),

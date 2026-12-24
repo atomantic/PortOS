@@ -166,7 +166,11 @@ async function eraseSpotifyAccountData({ allowResync = false } = {}) {
     if (error?.code !== 'ENOENT' && error?.code !== 'ENOTEMPTY') throw error;
   });
   const { eraseEvents } = await import('./humanActivity.js');
-  return eraseEvents({ source: 'spotify', allowResync });
+  const result = await eraseEvents({ source: 'spotify', allowResync });
+  // The erasure stamp stops a paired machine's older copy from restoring the taste evidence.
+  const { aggregateTwinEvidence } = await import('./twinEnrichment.js');
+  await aggregateTwinEvidence({ erased: true });
+  return result;
 }
 
 export async function clearAuth() {

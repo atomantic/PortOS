@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import {
-  PROJECT_NO_CLIP, installMusicVideoPageHooks, alertBox, downloadBundleLink, exportProjectBundlePreviewButton, renderMV,
+  PROJECT_NO_CLIP, installMusicVideoPageHooks, alertBox, downloadBundleLink, exportProjectBundleItem, openProjectMenu, renderMV,
 } from '../test/musicVideoPageMocks.jsx';
 import { checkMusicVideoBundle, getMusicVideoProject, listMusicVideoProjects } from '../services/apiMusicVideo.js';
 
@@ -13,6 +13,8 @@ const open = async (project = PROJECT_NO_CLIP) => {
   renderMV(`/music-video/${project.id}`);
   await screen.findByRole('heading', { level: 2, name: project.name });
 };
+// Export is in the header's overflow menu; the menu closes on each choice.
+const exportButton = () => exportProjectBundleItem.get(openProjectMenu());
 
 describe('Music Video bundle export', () => {
   const downloads = [];
@@ -20,10 +22,17 @@ describe('Music Video bundle export', () => {
   document.addEventListener('click', record);
   afterEach(() => { downloads.length = 0; localStorage.clear(); });
 
+  it('disables the menu item while the project is being checked', async () => {
+    vi.mocked(checkMusicVideoBundle).mockReturnValue(new Promise(() => {}));
+    await open();
+    fireEvent.click(exportButton());
+    expect(exportButton()).toBeDisabled();
+  });
+
   it('shows the refusal and starts no download', async () => {
     vi.mocked(checkMusicVideoBundle).mockRejectedValue(new Error('This Music Video is a Blender film, which a project bundle cannot carry yet'));
     await open();
-    fireEvent.click(exportProjectBundlePreviewButton.get());
+    fireEvent.click(exportButton());
     expect(await alertBox.find()).toHaveTextContent('Blender film');
     expect(downloadBundleLink.query()).not.toBeInTheDocument();
     expect(downloads).toEqual([]);
@@ -32,7 +41,7 @@ describe('Music Video bundle export', () => {
   it('lists what is left out before the download starts', async () => {
     vi.mocked(checkMusicVideoBundle).mockResolvedValue({ ok: true, omitted: ['Excerpt renders', 'Vocal stem'], sizeBytes: 3 * 1024 ** 3 });
     await open();
-    fireEvent.click(exportProjectBundlePreviewButton.get());
+    fireEvent.click(exportButton());
     const link = await downloadBundleLink.find();
     expect(screen.getByText('Excerpt renders')).toBeInTheDocument();
     expect(screen.getByText(/The bundle holds about 3 GB of media\./)).toBeInTheDocument();
@@ -45,7 +54,7 @@ describe('Music Video bundle export', () => {
   it('asks about filming locations before the download, and leaves them out only when chosen', async () => {
     vi.mocked(checkMusicVideoBundle).mockResolvedValue({ ok: true, omitted: [], sizeBytes: 1 });
     await open();
-    fireEvent.click(exportProjectBundlePreviewButton.get());
+    fireEvent.click(exportButton());
     const link = await downloadBundleLink.find();
     expect(downloads).toEqual([]);
     expect(screen.getByText(/keep the place where they were filmed/)).toBeInTheDocument();

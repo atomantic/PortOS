@@ -154,7 +154,7 @@ describe('stage checklist and project options', () => {
         storyboard: { approved: false, problems: [] }, proof: { approved: false, problems: [] } } };
     await openProject(project, 'cast-sets');
     const checklist = stepNeedsRegion.get();
-    expect(checklist).toHaveTextContent('1 of 3 done');
+    expect(checklist).toHaveTextContent('1 of 2 done');
     expect(checklist).toHaveTextContent('Pick a file below with Use as visual guide, or import one.');
     expect(checklist).toHaveTextContent('Art direction approved');
     expect(checklist).toHaveTextContent('Opens once the art direction is written and a guide is chosen.');

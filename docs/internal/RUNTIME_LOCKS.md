@@ -215,8 +215,8 @@ downloading weights.
 
 ## Blender rigging
 
-`python3 scripts/ml/setup-rigging.py` explicitly provisions the private
-env. Resolve both wheel locks with the CPython 3.13 patch pinned in
+Turning on Settings › Features › Character rigging runs
+`scripts/ml/setup-rigging.py`, which provisions the private env; turning it off removes it. Resolve both wheel locks with the CPython 3.13 patch pinned in
 [the profile](../../scripts/ml/rigging-profile.json), using `aarch64-apple-darwin`
 and `x86_64-manylinux_2_28`. For interpreter updates, verify each scratch
 Conda dry-run artifact's upload date and SHA-256. Set

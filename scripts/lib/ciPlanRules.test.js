@@ -642,7 +642,7 @@ describe('CI test impact planner', () => {
     expect(plan.reason).toMatch(/deleted executable source/);
   });
 
-  it('runs the parsing contracts for a python sidecar script instead of the full suite', () => {
+  it('runs the tests that name a python sidecar script instead of the full suite', () => {
     const tracked = [
       ...TRACKED,
       'scripts/ml/generate_ltx2.py',
@@ -664,7 +664,7 @@ describe('CI test impact planner', () => {
 
     expect(plan).toMatchObject({
       full: false,
-      reason: 'python script parsing contracts',
+      reason: 'tests that name the changed files',
       server: { mode: 'files', sources: [] },
       client: { mode: 'files', sources: [] },
       windows: false,
@@ -1026,17 +1026,66 @@ describe('CI test impact planner', () => {
     expect(apiWrapper.server.files).toContain('server/lib/apiRouteParity.test.js');
   });
 
-  it('fails closed to the full suite for a python script nothing pins', () => {
+  it('fails closed to the full suite for a file no test names', () => {
     // Per script: a pinned sibling in the same diff does not vouch for the orphan.
     const plan = buildCiTestPlan(['scripts/ml/generate_ltx2.py', 'scripts/orphan.py'], {
       trackedFiles: [...TRACKED, 'scripts/ml/generate_ltx2.py', 'scripts/orphan.py', 'scripts/ml/generate_ltx2.test.js'],
       pathContractTests: { 'scripts/ml/generate_ltx2.py': ['scripts/ml/generate_ltx2.test.js'] },
     });
     expect(plan.full).toBe(true);
-    expect(plan.reason).toMatch(/python script with no parsing contract: scripts\/orphan\.py/);
-    // A python file outside scripts/ is still an unclassified artifact.
-    const nested = buildCiTestPlan(['server/tools/helper.py'], { trackedFiles: TRACKED });
-    expect(nested.reason).toMatch(/unclassified/);
+    expect(plan.reason).toBe('no test names this file: scripts/orphan.py');
+    // The same rule under server/, beside a shell script that has a test.
+    const nested = buildCiTestPlan(['scripts/db.sh', 'server/tools/helper.py'], {
+      ciTier: 'pr',
+      trackedFiles: [...TRACKED, 'scripts/db.sh', 'server/tools/helper.py', 'scripts/db-repair.test.js'],
+      pathContractTests: { 'scripts/db.sh': ['scripts/db-repair.test.js'] },
+    });
+    expect(nested.full).toBe(true);
+    expect(nested.reason).toBe('no test names this file: server/tools/helper.py');
+    // A planner suite's path literal is not a test of the file.
+    const literal = buildCiTestPlan(['server/lib/darwinAgentSupervisor.py'], {
+      ciTier: 'pr',
+      trackedFiles: [...TRACKED, 'server/lib/darwinAgentSupervisor.py', 'scripts/ci-test-plan.test.js'],
+      pathContractTests: { 'server/lib/darwinAgentSupervisor.py': ['scripts/ci-test-plan.test.js'] },
+    });
+    expect(literal.full).toBe(true);
+  });
+
+  it.each([
+    ['server/services/film/py/world/film.py', 'server/services/film/worldStarter.test.js'],
+    ['scripts/db.sh', 'scripts/db-repair.test.js'],
+    ['scripts/setup-voice.ps1', 'scripts/setup-voice.ps1.test.js'],
+    ['.githooks/pre-push', 'scripts/prepushHook.test.js'],
+    ['.env.example', 'server/lib/vaultCrypto.test.js'],
+  ])('scopes a pull request that changes %s to the tests that name it', (path, owner) => {
+    const trackedFiles = [...TRACKED, path, owner];
+    const plan = buildCiTestPlan([path], { ciTier: 'pr', trackedFiles, pathContractTests: { [path]: [owner] } });
+    expect(plan.full, plan.reason).toBe(false);
+    expect(plan.server.files).toContain(owner);
+    expect(plan.server.sources).toEqual([]);
+    expect(buildCiTestPlan([path], { ciTier: 'pr', trackedFiles }).full).toBe(true);
+  });
+
+  it.each([
+    'scripts/ci-install-db-tools.sh', 'docker/umbrel/entrypoint.sh', 'data.reference/unknown.bin',
+  ])('keeps the full run for %s even when a test names it', (path) => {
+    const owner = 'scripts/db-repair.test.js';
+    const plan = buildCiTestPlan([path], {
+      ciTier: 'pr', trackedFiles: [...TRACKED, path, owner], pathContractTests: { [path]: [owner] },
+    });
+    expect(plan.full).toBe(true);
+    expect(plan.reason).toBe(`unclassified changed file: ${path}`);
+  });
+
+  it.each([
+    ['server/services/worldBuilder/fixtures/world-starter-1/kit/stage.py.txt',
+      ['server/routes/worldBuilder/scene.test.js', 'server/services/film/worldStarter.test.js']],
+    ['scripts/fixtures/world-builder-room/desk.py', ['scripts/world-builder-room-acceptance.test.js']],
+    ['scripts/fixtures/world-builder-room/world.json', ['scripts/world-builder-room-acceptance.test.js']],
+  ])('selects the declared owners of %s', (path, owners) => {
+    const plan = buildCiTestPlan([path], { ciTier: 'pr', trackedFiles: [...TRACKED, path, ...owners] });
+    expect(plan.full, plan.reason).toBe(false);
+    expect(plan.server.files).toEqual(expect.arrayContaining(owners));
   });
 
   it('scopes nested Sophon Python changes to their contract suites', () => {

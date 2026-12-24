@@ -347,7 +347,8 @@ const selectProject = async (projectId, projectName) => {
   await act(async () => {
     fireEvent.change(picker, { target: { value: projectId } });
   });
-  await waitFor(() => expect(picker).toHaveValue(projectId));
+  // The open project's header has its own picker, so read it again.
+  await waitFor(() => expect(screen.getByLabelText('Project')).toHaveValue(projectId));
   // The route can select an option before either the project read or the
   // lazy workspace has committed. The real workspace owns the tablist.
   await waitFor(() => {
@@ -357,7 +358,7 @@ const selectProject = async (projectId, projectName) => {
   });
   // Flush the mounted workspace's resolved mock reads before continuing.
   await settle();
-  return picker;
+  return screen.getByLabelText('Project');
 };
 
 // The page is a set of steps (deep-linked as /music-video/:id/:stage); a
@@ -366,9 +367,14 @@ const selectProject = async (projectId, projectName) => {
 const STAGE_TABS = {
   setup: /^Song/, story: /^Story(?!board)/, 'cast-sets': /^Look/, board: /^Storyboard/, previz: /^Previz/, produce: /^Shots/, compose: /^Shots/, review: /^Final render/, publish: /^Publish/,
 };
-// Project settings (render style, audio tools, autopilot, files) is a drawer over the step.
+// The header's overflow menu holds Rename, Project settings, review, export and an idle autopilot.
+const openProjectMenu = () => {
+  projectActionsButton.click();
+  return within(projectActionsMenu.get());
+};
+const chooseProjectAction = (name) => fireEvent.click(openProjectMenu().getByRole('menuitem', { name }));
 const openSettings = async (tab = 'Project') => {
-  fireEvent.click(screen.getByRole('button', { name: 'Project settings' }));
+  projectSettingsItem.click(openProjectMenu());
   const drawerTab = await screen.findByRole('tab', { name: new RegExp(`^${tab}`) });
   // Opening a drawer tab mounts panels whose mount effects read resolved mocks (TrackPanel's
   // `useTrackRecord`); settle them inside act so the update cannot land after the test body (#24767).
@@ -420,7 +426,7 @@ const openCreateForm = clickNewProject;
 // Mocked useSseProgress mutates shared state without re-rendering; toggling the
 // rename form is a harmless page-level state change that forces a render.
 const forceRerender = () => {
-  fireEvent.click(screen.getByRole('button', { name: /^Rename v\d+$/ }));
+  chooseProjectAction(/^Rename v\d+$/);
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 };
 
@@ -453,6 +459,7 @@ export * from './musicVideoControls.js';
 export const addSceneButton = locator('Role', 'button', { name: /Add scene/ });
 export const aiPlanButton = locator('Role', 'button', { name: /AI Plan/i });
 export const autonomousRunRegion = locator('Role', 'region', { name: 'Autonomous run' });
+export const collapsePreviewButton = locator('Role', 'button', { name: 'Collapse preview' });
 export const createDialog = locator('Role', 'dialog', { name: 'New music video' });
 export const deleteRegion = locator('Role', 'region', { name: 'Versions and delete' });
 export const designAndCompositionMediaField = locator('LabelText', 'Design and composition media');
@@ -460,7 +467,7 @@ export const dontSendPierButton = locator('Role', 'button', { name: "Don't send 
 export const downloadBundleLink = locator('Role', 'link', { name: 'Download bundle' });
 export const draftExcerptPreview = locator('LabelText', 'Draft excerpt preview');
 export const draftsRegion = locator('Role', 'region', { name: 'Drafts and proofs' });
-export const exportProjectBundlePreviewButton = locator('Role', 'button', { name: 'Export project bundle (preview)' });
+export const exportProjectBundleItem = locator('Role', 'menuitem', { name: 'Export project bundle (preview)' });
 export const finalRenderPreview = locator('LabelText', 'Final render preview');
 export const finalRenderRegion = locator('Role', 'region', { name: 'Final render' });
 export const framesGroup = locator('Role', 'group', { name: 'Start and end frames' });
@@ -475,14 +482,16 @@ export const productionReviewRegion = locator('Role', 'region', { name: 'Product
 export const projectGrid = locator('TestId', 'mv-project-grid');
 export const projectNotFoundText = locator('Text', /Project not found/);
 export const projectSelect = locator('Role', 'combobox', { name: 'Project' });
-export const projectSettingsButton = locator('Role', 'button', { name: 'Project settings' });
+export const projectActionsButton = locator('Role', 'button', { name: 'Project actions' });
+export const projectActionsMenu = locator('Role', 'menu', { name: 'Project actions' });
+export const projectSettingsItem = locator('Role', 'menuitem', { name: 'Project settings' });
 export const projectSwitcher = locator('LabelText', 'Project');
 export const projectTitleField = locator('LabelText', 'Project title');
 export const renderOnField = locator('LabelText', 'Render on');
 export const restoreButton = locator('Role', 'button', { name: /Restore/ });
 export const saveButton = locator('Role', 'button', { name: 'Save' });
 export const settingsDialog = locator('Role', 'dialog', { name: 'Project settings' });
-export const startTheStoryboardText = locator('Text', 'Start the storyboard');
+export const noStoryboardText = locator('Text', 'No storyboard for this video');
 export const stepNeedsRegion = locator('Role', 'region', { name: 'What this step needs' });
 export const stillRegion = locator('Role', 'region', { name: 'Still' });
 export const trackStepRegion = locator('Role', 'region', { name: 'Step 1: Track' });
@@ -581,6 +590,8 @@ export {
   settle,
   selectProject,
   STAGE_TABS,
+  openProjectMenu,
+  chooseProjectAction,
   openSettings,
   closeSettings,
   openStage,

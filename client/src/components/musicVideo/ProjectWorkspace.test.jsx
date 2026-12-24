@@ -1,7 +1,7 @@
 import { beforeAll, expect, it } from 'vitest';
 import {
-  installMusicVideoPageHooks, MV_ROUTES, openSettings, pushSocket, savedProjectEdits, savedSceneReplies, alertBox, clipPromptField,
-  designAndCompositionMediaField, projectNotFoundText, retryButton, startTheStoryboardText, PROJECT_WITH_CLIP,
+  installMusicVideoPageHooks, MV_ROUTES, openSettings, pushSocket, savedProjectEdits, savedSceneReplies, alertBox, clipPromptField, designAndCompositionMediaField,
+  projectNotFoundText, retryButton, noStoryboardText, PROJECT_WITH_CLIP,
 } from '../../test/musicVideoPageMocks.jsx';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
@@ -57,7 +57,7 @@ it('restores the same shot inspector on browser back after a stage change', asyn
 
   await act(async () => router.navigate(boardPath));
   const panel = await screen.findByRole('tabpanel', { name: 'Storyboard' });
-  expect(await startTheStoryboardText.find(within(panel))).toBeInTheDocument();
+  expect(await noStoryboardText.find(within(panel))).toBeInTheDocument();
   expect(clipPromptField.query()).toBeNull();
 
   await act(async () => router.navigate(-1));

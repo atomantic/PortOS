@@ -5,8 +5,9 @@
 import { describe, it, expect, vi } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
-  LocationProbe, NavTo, editResult, installMusicVideoPageHooks, closeShotButton, draftExcerptPreview, exportProjectBundlePreviewButton, finalRenderPreview,
-  locationReadout, modalDialog, nextShotButton, previewPanel, previewSourceField, projectSelect, projectSettingsButton, renderMV, PROJECT_WITH_CLIP, PROJECT_ANALYZED, inertAround,
+  LocationProbe, NavTo, editResult, installMusicVideoPageHooks, closeShotButton, draftExcerptPreview, finalRenderPreview, locationReadout, modalDialog, nextShotButton,
+  previewPanel, previewSourceField, projectSelect, renderMV, PROJECT_WITH_CLIP, PROJECT_ANALYZED, inertAround, exportProjectBundleItem, projectActionsButton,
+  projectActionsMenu, projectSettingsItem,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { screen, fireEvent, within, act, waitFor } from '@testing-library/react';
 import { getMusicVideoProject, listMusicVideoProjects, renderMusicVideoExcerpt, splitMusicVideoAudioLayer, undoMusicVideoBoardEdit, updateMusicVideoProject, updateMusicVideoScene, uploadMusicVideoAudioLayer } from '../../../services/apiMusicVideo.js';
@@ -45,8 +46,11 @@ describe('MusicVideo editor page', () => {
     const heading = await screen.findByRole('heading', { level: 2, name: PROJECT.name });
     const header = within(heading.closest('header'));
     expect(projectSelect.get(header)).toHaveValue(PROJECT.id);
-    expect(exportProjectBundlePreviewButton.get(header)).toBeEnabled();
-    expect(projectSettingsButton.get(header)).toBeInTheDocument();
+    projectActionsButton.click(header);
+    const menu = projectActionsMenu.get();
+    expect(exportProjectBundleItem.get(within(menu))).toBeEnabled();
+    expect(projectSettingsItem.get(within(menu))).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
     expect(await header.findByRole('button', { name: 'Editor layout' })).toBeInTheDocument();
     const timeline = await timelineRegion.find();
     const clips = within(within(timeline).getByRole('group', { name: 'Shots' })).getAllByRole('button');
