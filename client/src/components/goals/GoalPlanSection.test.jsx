@@ -53,6 +53,18 @@ describe('GoalPlanSection', () => {
     expect(screen.queryByTitle('Confirm remove schedule')).toBeNull();
   });
 
+  it.each([
+    ['Generate Plan', 'proposedPhases', 'handleGeneratePhases'],
+    ['Decompose into Tasks', 'proposedDecomposition', 'handleDecompose'],
+  ])('asks before %s replaces a proposal that was not accepted', (name, proposal, handler) => {
+    const run = vi.fn();
+    renderSection({ [proposal]: [{ _key: 'a', title: 'Edited by hand', targetDate: '', order: 0 }], [handler]: run });
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace it' }));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('disables Accept Plan while accepting and reorders without mutating state objects', () => {
     const phases = [
       { _key: 'a', title: 'A', description: '', targetDate: '2030-01-01', order: 0 },
