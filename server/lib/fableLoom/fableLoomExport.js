@@ -13,7 +13,7 @@ import {
   inspectEpisodeProductionReadiness, resolveFableLoomProtagonistPresence,
   sanitizeInteractionWindow, selectLiveVoice, validateAudioOccupancy,
 } from './fableLoomPlayback.js';
-import { resolveSceneClips, sceneTakesChoice } from './fableLoomClips.js';
+import { initialPlaybackPhase, resolveSceneClips, sceneTakesChoice } from './fableLoomClips.js';
 import { trimTo } from '../textUtils.js';
 
 export const FABLELOOM_EXPORT_SCHEMA_VERSION = '1.0.0';
@@ -100,7 +100,8 @@ export function projectFableLoomExportNode(node, loom, assets) {
     },
     playbackAssets: {
       still: assets.find(a => a.role === 'still')?.playback ?? null,
-      entry: assets.find(a => a.role === 'entry')?.playback ?? null,
+      // A scene that repeats its main clip from the start has it as its hold only, or the player would wait for its end.
+      entry: initialPlaybackPhase(node) === 'hold' ? null : assets.find(a => a.role === 'entry')?.playback ?? null,
       holds: assets.filter(a => a.role === 'hold').map(a => a.playback),
       exits: Object.fromEntries(assets.filter(a => a.role === 'exit').map(a => [a.transitionId, a.playback])),
     },
