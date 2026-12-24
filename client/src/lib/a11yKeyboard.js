@@ -119,7 +119,7 @@ export function clickableProps(handler, { role = 'button', disabled = false } = 
 }
 
 /**
- * True when a keystroke is a Space press on a focused button-like element or native disclosure summary, where the browser activates the control.
+ * True when a keystroke is a Space press on a focused button-like element, native disclosure summary or player with native controls, where the browser activates the control.
  * App-global Space handlers (push-to-talk, shortcut maps) must stand down for these or they swallow every keyboard button press; anchors activate on Enter only.
  * @param {KeyboardEvent} event
  * @returns {boolean}
@@ -129,7 +129,7 @@ export function isButtonActivation(event) {
   if (!isSpace) return false;
   const target = event.target;
   if (typeof target?.closest !== 'function') return false;
-  return target.closest('button, [role="button"], details > summary:first-of-type') != null;
+  return target.closest('button, [role="button"], details > summary:first-of-type, video[controls], audio[controls]') != null;
 }
 
 export function isRepeatedOrComposingKey(event) {

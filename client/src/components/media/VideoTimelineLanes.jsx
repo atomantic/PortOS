@@ -9,11 +9,12 @@
  * (and, in the video lane, re-run `useSortable`) 60×/s.
  */
 
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
 import MediaImage from '../MediaImage';
 import { X, Film, Plus, Pause, Play } from '../icons';
-import { formatDurationSec, libraryAudioName } from '../../lib/formatters';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
+import { formatDateTime, formatDurationSec, libraryAudioName } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
 import { assetUrl, historySourceDuration, imageLabel, laneRows, segmentDuration, segmentLabel, segmentName, shortName } from '../../lib/videoTimelineModel';
 
@@ -232,28 +233,65 @@ export const FloatingLane = memo(function FloatingLane({
 
 const ADD_CLIP_HINT = 'Adds after the selected clip, or at the end';
 
-// Library tile — renders a clip from history with an "Add to timeline" button.
-export const LibraryTile = memo(function LibraryTile({ clip, onAdd }) {
+// Library tile — a clip from history: its picture, or the clip itself while it plays, and "Add to timeline".
+export const LibraryTile = memo(function LibraryTile({ clip, isPlaying, onPlay, onPlayError, onAdd }) {
   const dur = historySourceDuration(clip);
   const label = clip.prompt || clip.title || '';
+  const made = formatDateTime(clip.createdAt);
+  const src = clip.filename ? `/data/videos/${encodeURIComponent(clip.filename)}` : null;
+  const swapRef = useSwapFocus(isPlaying);
+  // Before paint, so the browser still counts the press on Play and allows sound.
+  useLayoutEffect(() => {
+    if (!isPlaying) return undefined;
+    const video = swapRef.current;
+    // A file that does not load reports through `onError`.
+    video.play().catch(() => {});
+    // A removed element would play on.
+    return () => video.pause();
+  }, [isPlaying]);
   return (
     <div className="bg-port-card border border-port-border rounded-md overflow-hidden hover:border-port-accent/50 transition-colors">
       <div className="aspect-video bg-port-bg relative">
-        {clip.thumbnail ? (
+        {isPlaying ? (
+          <video
+            ref={swapRef}
+            src={src}
+            controls
+            playsInline
+            tabIndex={0}
+            aria-label={label || 'Clip'}
+            onError={onPlayError}
+            className="w-full h-full object-contain bg-black"
+          />
+        ) : clip.thumbnail ? (
           <MediaImage thumbnail src={assetUrl('video-thumbnails', clip.thumbnail)} alt={label} className="w-full h-full object-cover" loading="lazy" />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-gray-600">
             <Film className="w-6 h-6" />
           </div>
         )}
-        {dur != null && (
-          <span className="absolute bottom-1 right-1 text-[9px] px-1 py-0.5 port-media-overlay-strong rounded">
+        {!isPlaying && src && (
+          <button
+            ref={swapRef}
+            type="button"
+            onClick={() => onPlay(clip)}
+            aria-label={`Play ${label || 'clip'}, ${made}`}
+            className="group absolute inset-0 flex items-center justify-center focus-visible:-outline-offset-2!"
+          >
+            <span className="flex size-9 items-center justify-center rounded-full border border-port-border port-media-overlay-strong group-hover:border-port-accent">
+              <Play className="size-4" aria-hidden="true" />
+            </span>
+          </button>
+        )}
+        {!isPlaying && dur != null && (
+          <span className="absolute bottom-1 right-1 text-[9px] px-1 py-0.5 port-media-overlay-strong rounded pointer-events-none">
             {dur.toFixed(1)}s
           </span>
         )}
       </div>
       <div className="p-1.5 space-y-1">
-        <p className="text-[10px] text-gray-300 line-clamp-2" title={label}>{label}</p>
+        <p className="text-[10px] text-port-text line-clamp-2" title={label}>{label}</p>
+        <p className="text-[10px] text-port-text-muted tabular-nums">{made}</p>
         <button
           type="button"
           onClick={() => onAdd(clip)}

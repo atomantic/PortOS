@@ -1,41 +1,57 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import toast from '../ui/Toast';
+import { formatDateTime } from '../../lib/formatters';
 import VideoTimelineLibrary from './VideoTimelineLibrary';
+
+vi.mock('../ui/Toast');
 
 const tracks = [
   { filename: 'music-1 #.mp3', label: 'music-1', title: 'Morning Walk', artist: 'Studio Band', durationSec: 75 },
   { filename: 'music-2.mp3', label: 'Second file' },
 ];
 
-function renderLibrary() {
+const takes = [
+  { id: 'take-1', filename: 'take 1.mp4', prompt: 'A ferry leaves', thumbnail: 'take-1.jpg', createdAt: '2026-01-02T03:04:00.000Z' },
+  { id: 'take-2', filename: 'take-2.mp4', prompt: 'A ferry leaves', thumbnail: 'take-2.jpg', createdAt: '2026-01-02T03:09:00.000Z' },
+];
+
+function renderLibrary({ tab = 'audio' } = {}) {
   const addBed = vi.fn();
+  const addClip = vi.fn();
+  const playersRef = { current: { stopCut: vi.fn() } };
   const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
 
   function LibraryHarness() {
-    const [libraryTab, setLibraryTab] = useState('audio');
+    const [libraryTab, setLibraryTab] = useState(tab);
+    const [clipQuery, setClipQuery] = useState('');
     return (
       <VideoTimelineLibrary
         library={{
           libraryTab,
           setLibraryTab,
           addBed,
+          addClip,
           musicTracks: tracks,
-          clipQuery: '',
-          clips: { items: [] },
+          usedClipIds: new Set(),
+          clipQuery,
+          setClipQuery,
+          clips: { items: tab === 'clips' ? takes.map((data) => ({ kind: 'video', data })) : [] },
           imageQuery: '',
           stills: { items: [] },
           musicStatus: { loadFailure: null, pending: false },
         }}
         playheadRef={{ current: 3 }}
+        playersRef={playersRef}
         total={10}
       />
     );
   }
 
   const view = render(<LibraryHarness />);
-  return { ...view, addBed, play, pause, audio: view.container.querySelector('audio') };
+  return { ...view, addBed, addClip, playersRef, play, pause, audio: view.container.querySelector('audio') };
 }
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -152,6 +168,7 @@ describe('Timeline audio library', () => {
           clipQuery: '', clips: { items: [] }, imageQuery: '', stills, musicStatus: { loadFailure: null, pending: false },
         }}
         playheadRef={{ current: 0 }}
+        playersRef={{ current: {} }}
         total={10}
       />,
     );
@@ -163,5 +180,64 @@ describe('Timeline audio library', () => {
     renderStills({ items: [], loading: false, error: new Error('down'), retry: vi.fn() });
     expect(screen.queryByText('No images. Generate some on the Image page.')).toBeNull();
     expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull();
+  });
+});
+
+describe('Timeline clip library playback (#26655)', () => {
+  const playName = (take) => `Play ${take.prompt}, ${formatDateTime(take.createdAt)}`;
+  const start = (take) => fireEvent.click(screen.getByRole('button', { name: playName(take) }));
+  const videos = (container) => [...container.querySelectorAll('video')];
+
+  it('tells takes apart by their date and asks for no video before Play', () => {
+    const { container } = renderLibrary({ tab: 'clips' });
+    for (const take of takes) expect(screen.getByText(formatDateTime(take.createdAt))).toBeVisible();
+    expect(videos(container)).toHaveLength(0);
+  });
+
+  it('plays one clip at a time in its tile and stops the cut', () => {
+    const { container, play, pause, playersRef, addClip } = renderLibrary({ tab: 'clips' });
+    start(takes[0]);
+    const [first] = videos(container);
+    expect(first).toHaveAttribute('src', '/data/videos/take%201.mp4');
+    expect(first).toHaveAttribute('controls');
+    expect(play.mock.instances).toEqual([first]);
+    expect(playersRef.current.stopCut).toHaveBeenCalledTimes(1);
+
+    start(takes[1]);
+    expect(pause.mock.instances).toEqual([first]);
+    expect(videos(container).map((video) => video.getAttribute('src'))).toEqual(['/data/videos/take-2.mp4']);
+    expect(addClip).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the cut', ({ playersRef }) => act(() => playersRef.current.stopLibrary())],
+    ['a new search', () => fireEvent.change(screen.getByLabelText('Search clips'), { target: { value: 'f' } })],
+    ['another tab', () => fireEvent.click(screen.getByRole('tab', { name: 'Audio' }))],
+    ['adding the clip', () => fireEvent.click(screen.getAllByRole('button', { name: 'Add to timeline' })[0])],
+    ['hiding the library', ({ unmount }) => unmount()],
+  ])('stops for %s', (_, stop) => {
+    const view = renderLibrary({ tab: 'clips' });
+    start(takes[0]);
+    const [video] = videos(view.container);
+    stop(view);
+    expect(view.pause.mock.instances).toContain(video);
+    expect(videos(view.container)).toHaveLength(0);
+  });
+
+  it('shows the picture again and says so when the file does not load', () => {
+    const { container } = renderLibrary({ tab: 'clips' });
+    start(takes[0]);
+    fireEvent.error(videos(container)[0]);
+    expect(videos(container)).toHaveLength(0);
+    expect(screen.getByRole('button', { name: playName(takes[0]) })).toBeVisible();
+    expect(toast.error).toHaveBeenCalledWith('Could not play this video file.');
+  });
+
+  it('stops the cut for a song, and the song for the cut', () => {
+    const { playersRef } = renderLibrary();
+    fireEvent.click(screen.getByRole('button', { name: 'Play Morning Walk' }));
+    expect(playersRef.current.stopCut).toHaveBeenCalledTimes(1);
+    act(() => playersRef.current.stopLibrary());
+    expect(screen.getByRole('button', { name: 'Play Morning Walk' })).toBeVisible();
   });
 });

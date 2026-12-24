@@ -105,6 +105,11 @@ describe('isButtonActivation', () => {
     expect(isButtonActivation({ key: 'Spacebar', target: target(button) })).toBe(true);
   });
 
+  it('is true for Space on a player with native controls, which plays or pauses it', () => {
+    const player = { closest: (sel) => (sel.includes('video[controls]') ? player : null) };
+    expect(isButtonActivation({ code: 'Space', target: player })).toBe(true);
+  });
+
   it('is false for Space away from a button — a global Space hotkey still fires', () => {
     expect(isButtonActivation({ key: ' ', target: target(null) })).toBe(false);
   });
