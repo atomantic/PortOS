@@ -69,6 +69,16 @@ async function readCollections({ signal }) {
   return { collections: collections.value, summaries: summaries.value };
 }
 
+const selectId = (id) => `select-collection-${id}`;
+
+// A card's cover and title open the collection. While collections are being selected they tick its checkbox instead:
+// opening one would drop the selection.
+function CardTarget({ collection, selecting, className, children, 'aria-label': ariaLabel, title }) {
+  if (!selecting) return <Link to={`/media/collections/${encodeURIComponent(collection.id)}`} aria-label={ariaLabel} title={title} className={className}>{children}</Link>;
+  if (collection.synthetic) return <div className={`${className} opacity-40`}>{children}</div>;
+  return <label htmlFor={selectId(collection.id)} className={`${className} cursor-pointer`} title={title}>{children}</label>;
+}
+
 export default function MediaCollections() {
   // Focus target for the empty state's call to action — the create form sits
   // above the list, so the button has to point back up at it.
@@ -354,14 +364,23 @@ export default function MediaCollections() {
       </div>
 
       {selecting && (
-        <form ref={selectionRef} aria-label="Join collections" onSubmit={handleJoin} className="rounded-lg border border-port-border bg-port-card p-3 space-y-2">
-          <p className="text-sm text-gray-400">
-            <span role="status">{formatCount(selected.length)} selected.</span>{' '}
-            Join at least two collections. Items go into the selected collection with this name, or a new one,
-            and the other selected collections are merged away unless you keep them. Collections owned by a
-            mood board, music video or project are always kept.
-          </p>
-          <label htmlFor="join-keep-originals" className="flex items-center gap-2 text-sm text-gray-300">
+        <p id="join-collections-help" className="text-sm text-port-text-muted">
+          Join at least two collections. Items go into the selected collection with this name, or a new one,
+          and the other selected collections are merged away unless you keep them. Collections owned by a
+          mood board, music video or project are always kept.
+        </p>
+      )}
+      {/* Stays in view while the grid scrolls, so the button that finishes the selection is always reachable. */}
+      {selecting && (
+        <form
+          ref={selectionRef}
+          aria-label="Join collections"
+          aria-describedby="join-collections-help"
+          onSubmit={handleJoin}
+          className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card p-3"
+        >
+          <span role="status" className="text-sm text-port-text-muted">{formatCount(selected.length)} selected</span>
+          <label htmlFor="join-keep-originals" className="flex items-center gap-2 text-sm text-port-text pointer-coarse:min-h-11">
             <input
               id="join-keep-originals"
               type="checkbox"
@@ -369,38 +388,36 @@ export default function MediaCollections() {
               onChange={(e) => setKeepOriginals(e.target.checked)}
               disabled={joining}
             />
-            Keep the original collections
+            Keep originals
           </label>
-          <div className="flex flex-wrap gap-2 items-center">
-            <label htmlFor="joined-collection-name" className="sr-only">Joined collection name</label>
-            <input
-              id="joined-collection-name"
-              value={joinedName}
-              onChange={(e) => setJoinedName(e.target.value)}
-              maxLength={80}
-              disabled={joining}
-              placeholder="Joined collection name"
-              className="min-w-0 flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm focus:border-port-accent"
-            />
-            <button
-              type="submit"
-              disabled={joining || creating || organizing || loading || selected.length < 2 || !joinedName.trim()}
-              className="port-btn port-btn-tint px-3 py-2 rounded-lg text-sm disabled:opacity-40"
-            >
-              {joining ? 'Joining…' : 'Join collections'}
-            </button>
-            <button
-              type="button"
-              disabled={joining}
-              onClick={() => {
-                setSelectedIds(null);
-                setJoinedName('');
-              }}
-              className="px-3 py-2 rounded-lg border border-port-border hover:bg-port-border text-sm disabled:opacity-40"
-            >
-              Cancel selection
-            </button>
-          </div>
+          <label htmlFor="joined-collection-name" className="sr-only">Joined collection name</label>
+          <input
+            id="joined-collection-name"
+            value={joinedName}
+            onChange={(e) => setJoinedName(e.target.value)}
+            maxLength={80}
+            disabled={joining}
+            placeholder="Joined collection name"
+            className="min-w-0 flex-1 basis-full sm:basis-60 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm focus:border-port-accent"
+          />
+          <button
+            type="submit"
+            disabled={joining || creating || organizing || loading || selected.length < 2 || !joinedName.trim()}
+            className="port-btn port-btn-tint px-3 py-2 rounded-lg text-sm disabled:opacity-40"
+          >
+            {joining ? 'Joining…' : 'Join collections'}
+          </button>
+          <button
+            type="button"
+            disabled={joining}
+            onClick={() => {
+              setSelectedIds(null);
+              setJoinedName('');
+            }}
+            className="px-3 py-2 rounded-lg border border-port-border hover:bg-port-border text-sm disabled:opacity-40"
+          >
+            Cancel selection
+          </button>
         </form>
       )}
 
@@ -502,12 +519,8 @@ export default function MediaCollections() {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {visible.slice(0, collectionWindow.count).map((c) => (
                 <CollapsibleListItem key={c.id} removing={removedId === c.id} onExited={() => finishDelete(c.id)} spacing="0">
-                  <div className={`bg-port-card border rounded-xl overflow-hidden flex flex-col ${c.synthetic ? 'border-port-accent/40' : 'border-port-border'}`}>
-                    <Link
-                      to={`/media/collections/${encodeURIComponent(c.id)}`}
-                      aria-label={c.name}
-                      className="block aspect-square bg-port-bg relative"
-                    >
+                  <div className={`bg-port-card border rounded-xl overflow-hidden flex flex-col ${selectedIds?.has(c.id) ? 'border-port-accent' : c.synthetic ? 'border-port-accent/40' : 'border-port-border'}`}>
+                    <CardTarget collection={c} selecting={selecting} aria-label={c.name} className="block aspect-square bg-port-bg relative">
                       {c.cover ? (
                         // A cover can point at a pruned video thumbnail or an unpulled
                         // peer asset; MediaImage degrades to the syncing tile instead
@@ -518,16 +531,16 @@ export default function MediaCollections() {
                           {c.synthetic ? <Inbox className="w-12 h-12" /> : <FolderOpen className="w-12 h-12" />}
                         </div>
                       )}
-                    </Link>
+                    </CardTarget>
                     <div className="p-2 space-y-1.5 flex-1 flex flex-col">
                       {c.badge && (
                         <span className="inline-block self-start text-[9px] uppercase tracking-wide text-gray-400 bg-port-bg border border-port-border rounded px-1.5 py-0.5">
                           {c.badge}
                         </span>
                       )}
-                      <Link to={`/media/collections/${encodeURIComponent(c.id)}`} className="text-sm text-white hover:text-port-accent break-words" title={c.name}>
+                      <CardTarget collection={c} selecting={selecting} title={c.name} className="text-sm text-port-text hover:text-port-accent break-words">
                         {c.displayTitle}
-                      </Link>
+                      </CardTarget>
                       <div className="flex items-center gap-2 text-[10px] text-gray-500">
                         {c.counts.image > 0 && (
                           <span className="flex items-center gap-1">
@@ -558,6 +571,7 @@ export default function MediaCollections() {
                         {!c.synthetic && selecting && (
                           <label className="flex items-center gap-2 px-2 min-h-9 pointer-coarse:min-h-11 rounded border border-port-border cursor-pointer text-xs">
                             <input
+                              id={selectId(c.id)}
                               type="checkbox"
                               aria-label={`Select ${c.name}`}
                               checked={selectedIds.has(c.id)}
