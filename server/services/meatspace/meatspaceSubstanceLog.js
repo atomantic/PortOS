@@ -3,10 +3,33 @@ import { join } from 'node:path';
 import { meatspaceEvents } from './meatspaceEvents.js';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
 import { loadMeatspaceDailyLog, mutateDailyLog, newDailyLogEvent, stampDailyLogEventEdit, tombstoneDailyLogEvent } from './meatspaceDailyLog.js';
-import { ymdShift } from '../../lib/post/postStreak.js';
+import { ymdShift, ymdToUTC } from '../../lib/post/postStreak.js';
 import { userLocalToday } from '../userTimezone.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { isMortalLoomEnabled, mlPush, mlPatchById, mlRemoveById, mlIdAtDateIndex } from '../mortalLoomStore.js';
+
+const round2 = (value) => Math.round(value * 100) / 100;
+
+/**
+ * Averages over calendar days, today included. `weeklyTotal` is the sum of the last
+ * seven days, not seven times their rounded average. All-time runs from the first
+ * logged amount: the shared daily log also holds days with other measurements only.
+ */
+export function substanceAverages(entries, today, amountOf) {
+  const amounts = entries.map(entry => ({ date: entry.date, amount: amountOf(entry) || 0 }))
+    .filter(({ date, amount }) => amount > 0 && date <= today);
+  const totalSince = (from) => amounts.reduce((sum, { date, amount }) => sum + (date >= from ? amount : 0), 0);
+  const average = (days) => round2(totalSince(ymdShift(today, 1 - days)) / days);
+  const first = amounts.reduce((min, { date }) => (min === null || date < min ? date : min), null);
+  const allDays = first === null ? 1 : (ymdToUTC(today) - ymdToUTC(first)) / 86400000 + 1;
+  return {
+    today: round2(totalSince(today)),
+    avg7day: average(7),
+    avg30day: average(30),
+    allTimeAvg: average(allDays),
+    weeklyTotal: round2(totalSince(ymdShift(today, -6))),
+  };
+}
 
 export function createSubstanceLog({ key, itemsField, totalField, mlCollection, itemFields, computeTotal, computeLogAmount = computeTotal, describe, customButtons, computeAverages, summaryConfig }) {
   const label = key[0].toUpperCase() + key.slice(1);
@@ -33,7 +56,7 @@ export function createSubstanceLog({ key, itemsField, totalField, mlCollection, 
     const revision = cacheRevision;
     const [log, config] = await Promise.all([loadDailyLog(), summaryConfig?.()]);
     const entries = log.entries || [];
-    const averages = computeAverages(entries, today, now, config);
+    const averages = computeAverages(entries, today, config);
     // Keep the existing inclusive recent-entry bounds: a week ago through today.
     const weekAgoStr = ymdShift(today, -7);
     const recentEntries = entries.filter(e => e.date >= weekAgoStr && e.date <= today && e[key]?.[itemsField]?.length > 0)
