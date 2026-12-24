@@ -237,12 +237,13 @@
     "retired": []
   },
   "stages/fableloom-feedback-episode.md": {
-    "current": "3c9c22a07241a6c96263146bde4accbc",
+    "current": "5a865e889b7d1e0412527fc1edefdc89",
     "retired": [
       "43d1525fcedce99b933ae5b003516a36",
       "9ff21b47c4251585da9500c306d91a28",
       "d09bb405478d24c294b0c658ef365cd1",
-      "1aaa6f17acad6a3215e48dcce14e8670"
+      "1aaa6f17acad6a3215e48dcce14e8670",
+      "3c9c22a07241a6c96263146bde4accbc"
     ]
   },
   "stages/fableloom-feedback-series-plan.md": {

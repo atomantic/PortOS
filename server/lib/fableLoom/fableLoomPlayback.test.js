@@ -20,6 +20,7 @@ import {
 } from './fableLoomPlayback.js';
 import { liveInputAllowed } from '../../services/fableLoom/static-player/runtime.js';
 import { analyzeEpisodeContinuity } from './fableLoomContinuity.js';
+import { buildEpisodeProductionPlan } from './fableLoomProduction.js';
 import { FABLELOOM_PARTICIPATION_MODES } from './fableLoomParticipation.js';
 
 describe('FableLoom playback modes and vocabulary', () => {
@@ -412,6 +413,18 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
         expect(analyzeEpisodeContinuity({ loom, universe, episode: { id: 'ep', startNodeId: 'talk', nodes: [node] } }).passed, label).toBe(allowed);
       }
     }
+  });
+
+  it('refuses a live scene whose Universe is gone, and stays quiet while the scene editor still loads it', () => {
+    const node = { id: 'talk', title: 'Talk', prose: 'A radio.', transitions: [], audienceConnection: 'connected', interactionWindow: { enabled: true } };
+    const loom = { participationMode: 'helper', protagonistCharacterId: 'char-1' };
+    const episode = { id: 'ep', startNodeId: 'talk', nodes: [node] };
+    const errors = (options) => inspectNodeProductionReadiness(node, { loom, ...options }).findings
+      .filter(({ severity }) => severity === 'error').map(({ code }) => code);
+    expect(errors({ voiceProfiles: [] })).toEqual(['PROTAGONIST_NOT_IN_UNIVERSE']);
+    expect(errors({})).toEqual([]);
+    expect(buildEpisodeProductionPlan({ loom, episode }).blockedAssetsCount).toBeGreaterThan(0);
+    expect(analyzeEpisodeContinuity({ loom, episode }).findings).toContainEqual(expect.objectContaining({ code: 'LIVE_CHARACTER_UNRESOLVED' }));
   });
 
   it('warns about a scene that offers answers which play refuses because the protagonist is on screen', () => {

@@ -606,7 +606,8 @@ export function inspectWaitingClips(node) {
 /**
  * Inspect a scene node for production readiness and live voice safety.
  * Pure deterministic preflight check — NO AI / provider calls!
- * `voiceProfiles` null means that the caller has not read them, so the check says nothing about the voice.
+ * `voiceProfiles` null means that the caller has not read them, so the check says nothing about the voice, nor
+ * about a character whose Universe is not given: it can still be loading. With them, no Universe means that it is gone.
  */
 export function inspectNodeProductionReadiness(node, { universe = null, loom = null, voiceProfiles = null } = {}) {
   const findings = [];
@@ -689,8 +690,8 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
         'Live interaction is enabled but no protagonist character is bound.',
         'Select a protagonist character in scene settings.',
       );
-    } else if (universe && Array.isArray(universe.characters)) {
-      const character = universe.characters.find((c) => c.id === characterId);
+    } else if (voiceProfiles || Array.isArray(universe?.characters)) {
+      const character = universe?.characters?.find((c) => c.id === characterId);
       const voice = character && voiceProfiles
         && selectLiveVoice(voiceProfiles, { characterId, universeId: universe.id, voiceId: character.voiceId }).status;
       if (voice === 'missing') {

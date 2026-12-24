@@ -3,12 +3,8 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
 import { describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraphPrompt.js';
-import {
-  FABLELOOM_CAMERA_MOVEMENT_VALUES,
-  fableLoomCameraMovementCatalogForPrompt,
-  normalizeFableLoomCameraMovement,
-} from '../../lib/fableLoom/fableLoomCameraMovements.js';
-import { isFableLoomPlaybackMode } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { fableLoomCameraMovementCatalogForPrompt } from '../../lib/fableLoom/fableLoomCameraMovements.js';
+import { EDITABLE_SCENE_FIELDS, usableSceneEdits } from '../../lib/fableLoom/fableLoomSceneEdits.js';
 import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
 import { opensLiveAnswers } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { LOOM_LIMITS, findEpisode, mutateLoom, setEpisodeHeading } from './records.js';
@@ -55,12 +51,7 @@ export async function reviewEpisode(loomId, episodeId, { providerId, model, effo
 
 // --- Feedback: apply a conversational episode edit --------------------------
 
-const FEEDBACK_NODE_FIELDS = [
-  'title', 'prose', 'imagePrompt', 'videoPrompt', 'cameraMovement', 'playbackMode',
-  'audienceConnection', 'isEnding', 'endingLabel',
-];
 const FEEDBACK_TRANSITION_FIELDS = ['targetNodeId', 'intent', 'triggers', 'description'];
-const FEEDBACK_STRING_NODE_FIELDS = new Set(['title', 'prose', 'imagePrompt', 'videoPrompt', 'endingLabel']);
 
 /**
  * Keep feedback edits sparse and graph-safe. The model may revise metadata,
@@ -85,24 +76,7 @@ const normalizeFeedbackPatch = (content, episode) => {
       droppedPathEdits += Array.isArray(rawScene.transitions) ? rawScene.transitions.length : 0;
       continue;
     }
-    const nodePatch = { id: rawScene.id };
-    for (const key of FEEDBACK_NODE_FIELDS) {
-      const value = rawScene[key];
-      if (!Object.hasOwn(rawScene, key)) continue;
-      if (FEEDBACK_STRING_NODE_FIELDS.has(key) && typeof value === 'string') {
-        nodePatch[key] = value;
-      } else if (key === 'cameraMovement' && typeof value === 'string') {
-        const movement = normalizeFableLoomCameraMovement(value);
-        if (!movement || FABLELOOM_CAMERA_MOVEMENT_VALUES.includes(movement)) nodePatch[key] = movement;
-      } else if (key === 'playbackMode' && isFableLoomPlaybackMode(value)) {
-        nodePatch[key] = value;
-      } else if (key === 'audienceConnection' && ['connected', 'disconnected'].includes(value)) {
-        nodePatch[key] = value;
-      } else if (key === 'isEnding' && typeof value === 'boolean') {
-        nodePatch[key] = value;
-      }
-    }
-
+    const nodePatch = { id: rawScene.id, ...usableSceneEdits(rawScene) };
     const node = episode.nodes.find((candidate) => candidate.id === rawScene.id);
     const transitionIds = new Set((node.transitions || []).map((transition) => transition.id));
     const transitions = [];
@@ -197,7 +171,7 @@ export async function feedbackEpisode(loomId, episodeId, {
       const readNode = episode.nodes.find((candidate) => candidate.id === scenePatch.id);
       const appliedBefore = tally.applied;
       const tookChoice = sceneTakesChoice(node);
-      applyUnsavedFields(node, readNode, scenePatch, FEEDBACK_NODE_FIELDS, tally);
+      applyUnsavedFields(node, readNode, scenePatch, EDITABLE_SCENE_FIELDS, tally);
       if (opensLiveAnswers(current, node, scenePatch, tookChoice)) node.audienceConnection = 'connected';
       for (const transitionPatch of scenePatch.transitions || []) {
         const transition = (node.transitions || []).find((candidate) => candidate.id === transitionPatch.id);
