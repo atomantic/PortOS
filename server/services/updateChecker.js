@@ -6,6 +6,7 @@ import { noteSystemActivity } from './systemActivityNotify.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { readJSONFile, PATHS, ensureDir, atomicWrite } from '../lib/fileUtils.js';
 import { createMutex } from '../lib/asyncMutex.js';
+import { createSingleFlight } from '../lib/singleFlight.js';
 import { isPlainObject } from '../lib/objects.js';
 import { getOriginInfo, UPSTREAM_OWNER, UPSTREAM_REPO, UPSTREAM_FULL_NAME } from '../lib/gitRemote.js';
 import { compareSemver } from '../lib/versionUtils.js';
@@ -33,6 +34,7 @@ export const FORK_SYNC_FRESHNESS_MS = 10 * 60 * 1000;
 export { updateEvents };
 
 const withLock = createMutex();
+const releaseCheckFlight = createSingleFlight();
 
 // Legacy runtime-update callers still own this process-local flag. PortOS
 // self-updates additionally read the shared owner across server restarts.
@@ -182,10 +184,7 @@ export async function syncFork({ branch, remoteInfo } = {}) {
  *   that backoff.
  */
 export async function checkForUpdate({ manual = false } = {}) {
-  return withLock(async () => {
-    const state = await loadState();
-    const currentVersion = await getCurrentVersion();
-
+  return releaseCheckFlight.run(manual ? 'manual' : 'scheduled', async () => {
     // `backoffKey` opts the unattended periodic read into execGh's
     // consecutive-failure backoff — the 30-min scheduler retries a failure
     // on its very next tick with no cooldown of its own, which piled up
@@ -195,6 +194,8 @@ export async function checkForUpdate({ manual = false } = {}) {
     // before this scheduler's own next tick, so it would never actually skip
     // a scheduled attempt; a comfortable margin above the interval is what
     // lets repeated failures widen the gap between real attempts.
+    // Run GitHub I/O outside `withLock` (like `syncFork`) so slow or hanging
+    // `gh` calls do not stall status reads, scheduler gates, or state writers.
     const raw = await execGh(
       ['api', `repos/${UPSTREAM_OWNER}/${UPSTREAM_REPO}/releases/latest`],
       undefined,
@@ -202,7 +203,6 @@ export async function checkForUpdate({ manual = false } = {}) {
     );
     let data;
     try { data = JSON.parse(raw); } catch { throw new Error(`Failed to parse GitHub release response: ${raw.slice(0, 200)}`); }
-    const previousVersion = releaseAdvisory(state, currentVersion).updateAvailable ? state.latestRelease.version : null;
     const release = {
       version: data.tag_name?.replace(/^v/, '') || '0.0.0',
       tag: data.tag_name || '',
@@ -211,22 +211,31 @@ export async function checkForUpdate({ manual = false } = {}) {
       body: data.body || ''
     };
 
-    state.lastCheck = new Date().toISOString();
-    state.latestRelease = release;
-    await saveState(state);
+    const { currentVersion, previousVersion, isNewer, isIgnored } = await withLock(async () => {
+      const state = await loadState();
+      const currentVersion = await getCurrentVersion();
+      const previousVersion = releaseAdvisory(state, currentVersion).updateAvailable ? state.latestRelease.version : null;
 
-    const isNewer = compareSemver(release.version, currentVersion) > 0;
-    const isIgnored = state.ignoredVersions.includes(release.version);
+      state.lastCheck = new Date().toISOString();
+      state.latestRelease = release;
+      await saveState(state);
 
-    if (previousVersion !== (isNewer && !isIgnored ? release.version : null)) runtimeUpdateEvents.emit('changed');
+      const isNewer = compareSemver(release.version, currentVersion) > 0;
+      const isIgnored = state.ignoredVersions.includes(release.version);
+      return { currentVersion, previousVersion, isNewer, isIgnored };
+    });
+
+    const updateAvailable = isNewer && !isIgnored;
+
+    if (previousVersion !== (updateAvailable ? release.version : null)) runtimeUpdateEvents.emit('changed');
 
     updateEvents.emit('update:checked', {
       currentVersion,
       latestRelease: release,
-      updateAvailable: isNewer && !isIgnored
+      updateAvailable
     });
 
-    if (isNewer && !isIgnored) {
+    if (updateAvailable) {
       updateEvents.emit('update:available', {
         currentVersion,
         latestVersion: release.version,
@@ -237,7 +246,7 @@ export async function checkForUpdate({ manual = false } = {}) {
     return {
       currentVersion,
       latestRelease: release,
-      updateAvailable: isNewer && !isIgnored,
+      updateAvailable,
       isIgnored
     };
   });
@@ -518,6 +527,13 @@ const STALE_UPDATE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 export async function clearStaleUpdateInProgress() {
   const deferred = maintenance.deferredUpdate.reconcile();
   if (deferred.operation) return false;
+  // Lock-free fast path: skip acquiring `withLock` when no update is marked
+  // in progress and no unconsumed deferred outcome awaits recording.
+  const snapshot = await loadState();
+  const hasUnconsumedDeferredResult = Boolean(
+    deferred.result && snapshot.lastDeferredUpdateId !== deferred.result.id
+  );
+  if (!snapshot.updateInProgress && !hasUnconsumedDeferredResult) return false;
   return withLock(async () => {
     const state = await loadState();
     if (deferred.result && state.lastDeferredUpdateId !== deferred.result.id) {

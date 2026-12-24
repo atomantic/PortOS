@@ -14,10 +14,6 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   atomicWrite: vi.fn().mockResolvedValue(undefined)
 }));
 
-vi.mock('../lib/asyncMutex.js', () => ({
-  createMutex: () => (fn) => fn()
-}));
-
 vi.mock('./github/github.js', () => ({
   execGh: vi.fn()
 }));
@@ -51,6 +47,7 @@ import {
   getCurrentVersion,
   getUpdateStatus,
   getShellUpdateStatus,
+  getAutoUpdateGateState,
   ignoreVersion,
   clearIgnored,
   checkForUpdate,
@@ -64,6 +61,7 @@ import {
   recordUpdateResult,
   startUpdateScheduler
 } from './updateChecker.js';
+import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 
 describe('compareSemver', () => {
   it('should return 0 for equal versions', () => {
@@ -1067,5 +1065,273 @@ describe('getShellUpdateStatus install state', () => {
   it('reports a null install state before the first read finishes', async () => {
     getCachedInstallState.mockReturnValue(null);
     expect((await getShellUpdateStatus()).installState).toBeNull();
+  });
+});
+
+describe('checkForUpdate concurrency, single-flight, and lock-free fast path', () => {
+  let persisted;
+
+  const resetPersisted = (overrides = {}) => {
+    persisted = {
+      lastCheck: null,
+      latestRelease: null,
+      ignoredVersions: [],
+      updateInProgress: false,
+      updateStartedAt: null,
+      lastUpdateResult: null,
+      lastDeferredUpdateId: null,
+      lastForkSync: null,
+      autoUpdate: null,
+      ...overrides
+    };
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    readJSONFile.mockReset();
+    atomicWrite.mockReset();
+    execGh.mockReset();
+    ensureDir.mockResolvedValue(undefined);
+    resetPersisted();
+    readJSONFile.mockImplementation(async (p) =>
+      String(p).endsWith('package.json') ? { version: '1.26.0' } : structuredClone(persisted));
+    atomicWrite.mockImplementation(async (_p, text) => {
+      persisted = JSON.parse(text);
+    });
+    getOriginInfo.mockResolvedValue({
+      hasOrigin: true,
+      originUrl: 'git@github.com:atomantic/PortOS.git',
+      host: 'github.com',
+      owner: 'atomantic',
+      repo: 'PortOS',
+      fullName: 'atomantic/PortOS',
+      isUpstream: true,
+      isGithub: true,
+      isFork: false
+    });
+  });
+
+  it('does not block status reads, auto-update gate reads, or ignoreVersion while execGh is in flight', async () => {
+    const ghDeferred = Promise.withResolvers();
+    let ghSettled = false;
+    execGh.mockImplementation(() => ghDeferred.promise);
+
+    const checkPromise = checkForUpdate({ manual: true });
+    // Wait until execGh has actually been invoked
+    await vi.waitFor(() => expect(execGh).toHaveBeenCalledTimes(1));
+
+    const cleared = await clearStaleUpdateInProgress();
+    const status = await getUpdateStatus();
+    const gate = await getAutoUpdateGateState();
+    const ignored = await ignoreVersion('1.27.0');
+
+    expect(ghSettled).toBe(false);
+    expect(cleared).toBe(false);
+    expect(status.currentVersion).toBe('1.26.0');
+    expect(gate.updateInProgress).toBe(false);
+    expect(ignored.ignoredVersions).toContain('1.27.0');
+
+    ghSettled = true;
+    ghDeferred.resolve(JSON.stringify({
+      tag_name: 'v1.27.0',
+      html_url: 'https://github.com/atomantic/PortOS/releases/tag/v1.27.0',
+      published_at: '2026-01-15T00:00:00Z',
+      body: 'Release notes'
+    }));
+
+    const result = await checkPromise;
+    expect(result.latestRelease.version).toBe('1.27.0');
+    expect(result.isIgnored).toBe(true);
+    expect(result.updateAvailable).toBe(false);
+  });
+
+  it('coalesces concurrent manual checkForUpdate calls into a single execGh invocation', async () => {
+    const ghDeferred = Promise.withResolvers();
+    execGh.mockImplementation(() => ghDeferred.promise);
+
+    const first = checkForUpdate({ manual: true });
+    const second = checkForUpdate({ manual: true });
+
+    await vi.waitFor(() => expect(execGh).toHaveBeenCalledTimes(1));
+
+    ghDeferred.resolve(JSON.stringify({
+      tag_name: 'v1.28.0',
+      html_url: 'https://github.com/atomantic/PortOS/releases/tag/v1.28.0',
+      published_at: '2026-02-01T00:00:00Z',
+      body: 'Notes'
+    }));
+
+    const [r1, r2] = await Promise.all([first, second]);
+    expect(execGh).toHaveBeenCalledTimes(1);
+    expect(r1).toEqual(r2);
+    expect(r1.latestRelease.version).toBe('1.28.0');
+    expect(r1.updateAvailable).toBe(true);
+
+    // After settlement, a subsequent check starts a fresh execGh call
+    execGh.mockResolvedValueOnce(JSON.stringify({ tag_name: 'v1.29.0' }));
+    const r3 = await checkForUpdate({ manual: true });
+    expect(execGh).toHaveBeenCalledTimes(2);
+    expect(r3.latestRelease.version).toBe('1.29.0');
+  });
+
+  it('keeps manual checks isolated from scheduled backoff failures and separate single-flight keys', async () => {
+    // Simulate a scheduled check that fails under backoff
+    execGh.mockRejectedValueOnce(new Error('gh backoff active'));
+    await expect(checkForUpdate()).rejects.toThrow('gh backoff active');
+    expect(execGh).toHaveBeenNthCalledWith(
+      1,
+      ['api', 'repos/atomantic/PortOS/releases/latest'],
+      undefined,
+      { backoffKey: 'update-check', backoffMaxMs: 90 * 60 * 1000 }
+    );
+
+    // A manual check immediately afterward bypasses backoff
+    execGh.mockResolvedValueOnce(JSON.stringify({ tag_name: 'v1.28.0' }));
+    const manualResult = await checkForUpdate({ manual: true });
+    expect(execGh).toHaveBeenNthCalledWith(
+      2,
+      ['api', 'repos/atomantic/PortOS/releases/latest'],
+      undefined,
+      {}
+    );
+    expect(manualResult.latestRelease.version).toBe('1.28.0');
+
+    // Even when a scheduled check is currently in flight and will fail, a concurrent
+    // manual check runs on its own key and succeeds independently.
+    const scheduledDeferred = Promise.withResolvers();
+    execGh
+      .mockImplementationOnce(() => scheduledDeferred.promise)
+      .mockResolvedValueOnce(JSON.stringify({ tag_name: 'v1.29.0' }));
+
+    const scheduledPromise = checkForUpdate();
+    const concurrentManual = await checkForUpdate({ manual: true });
+    expect(concurrentManual.latestRelease.version).toBe('1.29.0');
+
+    scheduledDeferred.reject(new Error('scheduled network timeout'));
+    await expect(scheduledPromise).rejects.toThrow('scheduled network timeout');
+  });
+
+  it('preserves an ignoreVersion write committed while checkForUpdate is waiting on execGh', async () => {
+    const ghDeferred = Promise.withResolvers();
+    execGh.mockImplementationOnce(() => ghDeferred.promise);
+
+    const checkPromise = checkForUpdate({ manual: true });
+    await vi.waitFor(() => expect(execGh).toHaveBeenCalledTimes(1));
+
+    await ignoreVersion('1.27.0');
+    expect(persisted.ignoredVersions).toEqual(['1.27.0']);
+
+    ghDeferred.resolve(JSON.stringify({
+      tag_name: 'v1.27.0',
+      html_url: 'https://github.com/atomantic/PortOS/releases/tag/v1.27.0',
+      published_at: '2026-01-15T00:00:00Z',
+      body: 'Release notes'
+    }));
+
+    const result = await checkPromise;
+    expect(result.isIgnored).toBe(true);
+    expect(result.updateAvailable).toBe(false);
+    expect(persisted.ignoredVersions).toEqual(['1.27.0']);
+    expect(persisted.latestRelease.version).toBe('1.27.0');
+    expect(persisted.lastCheck).toEqual(expect.any(String));
+  });
+
+  it('emits update events after releasing withLock so listeners cannot deadlock the mutex', async () => {
+    execGh.mockResolvedValueOnce(JSON.stringify({
+      tag_name: 'v1.28.0',
+      html_url: 'https://github.com/atomantic/PortOS/releases/tag/v1.28.0',
+      published_at: '2026-02-01T00:00:00Z',
+      body: 'Notes'
+    }));
+
+    let listenerWritePromise;
+    const onChecked = () => {
+      listenerWritePromise = ignoreVersion('9.9.9');
+    };
+    const onChanged = vi.fn();
+    updateEvents.on('update:checked', onChecked);
+    runtimeUpdateEvents.on('changed', onChanged);
+
+    try {
+      await checkForUpdate({ manual: true });
+      await listenerWritePromise;
+      expect(persisted.ignoredVersions).toContain('9.9.9');
+      // Emitted once by checkForUpdate and once by ignoreVersion inside the listener
+      expect(onChanged).toHaveBeenCalledTimes(2);
+    } finally {
+      updateEvents.removeListener('update:checked', onChecked);
+      runtimeUpdateEvents.removeListener('changed', onChanged);
+    }
+  });
+
+  it('clearStaleUpdateInProgress uses a lock-free fast path when idle and acquires the lock when active', async () => {
+    const writeDeferred = Promise.withResolvers();
+    atomicWrite.mockImplementationOnce(async (_p, text) => {
+      await writeDeferred.promise;
+      persisted = JSON.parse(text);
+    });
+
+    // Hold withLock via ignoreVersion stuck on atomicWrite
+    const holder = ignoreVersion('1.25.0');
+    await vi.waitFor(() => expect(atomicWrite).toHaveBeenCalledTimes(1));
+
+    // Fast path: updateInProgress is false and no unconsumed deferred result -> returns immediately without waiting for withLock
+    const cleared = await clearStaleUpdateInProgress();
+    expect(cleared).toBe(false);
+
+    writeDeferred.resolve();
+    await holder;
+    expect(persisted.ignoredVersions).toEqual(['1.25.0']);
+
+    // Active path: when updateInProgress is true, clearStaleUpdateInProgress acquires withLock and re-reads state
+    resetPersisted({
+      updateInProgress: true,
+      updateStartedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+      latestRelease: { version: '1.28.0' }
+    });
+    const activeWriteDeferred = Promise.withResolvers();
+    atomicWrite.mockImplementationOnce(async (_p, text) => {
+      await activeWriteDeferred.promise;
+      persisted = JSON.parse(text);
+    });
+
+    const activeHolder = ignoreVersion('1.26.0');
+    await vi.waitFor(() => expect(atomicWrite).toHaveBeenCalledTimes(2));
+
+    let clearSettled = false;
+    const clearPromise = clearStaleUpdateInProgress().then((res) => {
+      clearSettled = true;
+      return res;
+    });
+    // Give the fast-path loadState() a turn to run; it must now be queued on withLock
+    await new Promise((r) => setTimeout(r, 20));
+    expect(clearSettled).toBe(false);
+
+    activeWriteDeferred.resolve();
+    await activeHolder;
+    expect(await clearPromise).toBe(true);
+    expect(persisted.updateInProgress).toBe(false);
+    expect(persisted.ignoredVersions).toEqual(['1.26.0']);
+  });
+
+  it('keeps status read latency near zero while execGh is delayed by 500ms', async () => {
+    execGh.mockImplementationOnce(() => new Promise((resolve) => {
+      setTimeout(() => resolve(JSON.stringify({ tag_name: 'v1.27.0' })), 500);
+    }));
+
+    const checkPromise = checkForUpdate({ manual: true });
+    await vi.waitFor(() => expect(execGh).toHaveBeenCalledTimes(1));
+
+    const start = performance.now();
+    await clearStaleUpdateInProgress();
+    const status = await getUpdateStatus();
+    const gate = await getAutoUpdateGateState();
+    const elapsedMs = performance.now() - start;
+
+    expect(status.currentVersion).toBe('1.26.0');
+    expect(gate.updateInProgress).toBe(false);
+    expect(elapsedMs).toBeLessThan(200);
+
+    await checkPromise;
   });
 });
