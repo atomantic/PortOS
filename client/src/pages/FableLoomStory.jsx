@@ -100,7 +100,7 @@ export default function FableLoomStory({ view = 'graph' }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [loom, setLoom] = useState(null);
-  const { backend: videoBackend, clipLabel, retry: retryVideoBackend } = useSceneVideo(loom);
+  const { backend: videoBackend, provider: videoProvider, clipLabel, retry: retryVideoBackend } = useSceneVideo(loom);
   useRecordTitle(loom && loom.id === loomId ? loom.name : null);
   // The series this loom is soft-linked to, resolved for the header backlink.
   // `seriesId` is a soft ref: deleting the series is allowed and leaves the id
@@ -808,6 +808,7 @@ export default function FableLoomStory({ view = 'graph' }) {
                 onGenerateImage={queueSceneImage}
                 onGenerateVideo={queueSceneVideo}
                 clipLabel={clipLabel}
+                videoProvider={videoProvider}
                 onAutomateFalVideo={automateFalSceneVideo}
                 generationDisabled={styleContextLoading || styleContextUnavailable || mediaWorkflowBlocked}
                 generationDisabledReason={mediaGenerationDisabledReason}

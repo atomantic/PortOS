@@ -19,7 +19,7 @@ export function shotClipLabel({ shotSeconds, seconds }, provider = '') {
 /**
  * What "Generate video" makes for one scene: `backend`, resolved as the batch resolves it (the loom's own
  * provider, local for a named local model, else the install default), and `clipLabel(node)`, which names that
- * provider and the clip's length. `backend` is null until the install default is known; `retry` reads it again.
+ * provider and the clip's length. `provider` is its name alone, for the small canvas button. `backend` is null until the install default is known; `retry` reads it again.
  */
 export default function useSceneVideo(loom) {
   const { videoMode, videoModel } = asFableLoomRenderPreferences(loom?.renderSettings);
@@ -27,13 +27,14 @@ export default function useSceneVideo(loom) {
   const backend = videoMode || (videoModel ? 'local' : context?.defaultBackend) || null;
   const hasShots = Boolean(loom?.episodes?.some((episode) => episode.nodes?.some((node) => node.shot)));
   const { items: [clipLength] } = useListResource(loadClipRule, { enabled: hasShots });
+  const provider = backend && (GENERATION_MODE_LABELS[backend] || backend);
   const model = context?.models.find(({ id }) => id === (videoModel || context.defaultModel));
   const clipLabel = useCallback((node) => {
     if (!backend) return null;
-    const provider = ` on ${GENERATION_MODE_LABELS[backend] || backend}`;
+    const suffix = ` on ${provider}`;
     const shotSeconds = node.shot?.durationSeconds;
     const clip = clipLength?.(backend, shotSeconds, { model });
-    return clip ? shotClipLabel({ shotSeconds, seconds: clip.seconds }, provider) : `clip${provider}`;
-  }, [backend, clipLength, model]);
-  return { backend, clipLabel, retry };
+    return clip ? shotClipLabel({ shotSeconds, seconds: clip.seconds }, suffix) : `clip${suffix}`;
+  }, [backend, clipLength, model, provider]);
+  return { backend, provider, clipLabel, retry };
 }

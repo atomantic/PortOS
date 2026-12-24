@@ -40,7 +40,7 @@ export default function LoomCanvas({
   episode, selectedNodeId, onSelectNode, onMoveNode,
   viewportWidth: viewportWidthProp, orientation: orientationProp,
   mediaJobs = {}, onGenerateImage, onGenerateVideo,
-  onAutomateFalVideo, clipLabel,
+  onAutomateFalVideo, clipLabel, videoProvider,
   generationDisabled = false, generationDisabledReason = '',
 }) {
   const [measureRef, measuredWidth] = useContainerWidth();
@@ -211,6 +211,7 @@ export default function LoomCanvas({
             onGenerateVideo={onGenerateVideo}
             onAutomateFalVideo={onAutomateFalVideo}
             clipLabel={clipLabel?.(node)}
+            videoProvider={videoProvider}
             compact
             generationDisabled={generationDisabled}
             generationDisabledReason={generationDisabledReason}
