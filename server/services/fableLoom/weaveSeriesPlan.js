@@ -59,7 +59,7 @@ const seriesTeleplayDigest = (loom) => loom.episodes.map((episode) => [
   episode.synopsis ? `Synopsis: ${trimTo(episode.synopsis, 500)}` : '',
   episode.storyOutline ? `Beat outline:\n${describeStoryOutlineForPrompt(episode.storyOutline)}` : 'Beat outline: (missing)',
   episode.nodes.length
-    ? describeGraphForPrompt(episode, { proseLimit: 800, participationMode: loom.participationMode })
+    ? describeGraphForPrompt(episode, { proseLimit: Infinity, participationMode: loom.participationMode })
     : '(no expanded teleplay scenes)',
 ].filter(Boolean).join('\n')).join('\n\n');
 
@@ -274,7 +274,7 @@ export async function reviewSeriesTeleplay(loomId, { providerId, model, effort, 
     teleplayDigest: seriesTeleplayDigest(loom),
     structuralDigest,
   }, { providerId, model, effort, operationId }, {
-    action: 'review-series-teleplay', label: 'Reviewing full teleplay series', source: 'fableloom-review-series-teleplay',
+    action: 'review-series-teleplay', label: 'Reviewing full teleplay series', source: 'fableloom-review-series-teleplay', wholeStory: true,
   });
   const analysis = {
     summary: trimTo(content?.summary, 2000),

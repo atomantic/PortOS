@@ -24,12 +24,12 @@ export async function reviewEpisode(loomId, episodeId, { providerId, model, effo
   });
   const { content, runId } = await runLoomAi('fableloom-review', {
     storyContext: storyContext(loom, episode),
-    graphDigest: describeGraphForPrompt(episode, { participationMode: loom.participationMode }),
+    graphDigest: describeGraphForPrompt(episode, { proseLimit: Infinity, participationMode: loom.participationMode }),
     structuralDigest: structural.issues.length
       ? structural.issues.map((i) => `- [${i.severity}] ${i.message}`).join('\n')
       : '(no structural issues)',
   }, { providerId, model, effort, operationId }, {
-    action: 'review-episode', label: 'Reviewing episode', source: 'fableloom-review',
+    action: 'review-episode', label: 'Reviewing episode', source: 'fableloom-review', wholeStory: true,
   });
 
   const nodeIds = new Set(episode.nodes.map((n) => n.id));
@@ -169,13 +169,13 @@ export async function feedbackEpisode(loomId, episodeId, {
     storyContext: storyContext(loom, episode),
     canonDigest: canonDigest || '(none)',
     graphDigest: describeGraphForPrompt(episode, {
-      proseLimit: 1200,
+      proseLimit: Infinity,
       participationMode: loom.participationMode,
     }),
     cameraMovementCatalog: fableLoomCameraMovementCatalogForPrompt(),
     feedback: instruction,
   }, { providerId, model, effort, operationId }, {
-    action: 'feedback-episode', label: 'Updating episode', source: 'fableloom-feedback',
+    action: 'feedback-episode', label: 'Updating episode', source: 'fableloom-feedback', wholeStory: true,
   });
 
   const { episodePatch, scenePatches, droppedPathEdits } = normalizeFeedbackPatch(content, episode);
