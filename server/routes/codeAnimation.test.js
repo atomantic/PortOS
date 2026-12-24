@@ -24,7 +24,9 @@ vi.mock('../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-code-animation-') }));
 const ratedAnimations = vi.hoisted(() => new Map());
 vi.mock('../services/mediaAnnotations.js', () => ({
-  listAnnotations: vi.fn(async ({ kind } = {}) => Object.fromEntries([...ratedAnimations].filter(([key]) => !kind || key.startsWith(`${kind}:`)))),
+  listRatedRefs: vi.fn(async (kind, rating) => [...ratedAnimations]
+    .filter(([key, entry]) => key.startsWith(`${kind}:`) && entry.own?.rating === rating)
+    .map(([key]) => key.slice(kind.length + 1))),
 }));
 vi.mock('../services/codeAnimation/jobStore.js', () => ({
   getCodeAnimationJobRecord: vi.fn(async (id) => codeAnimationRecords.get(id) ?? null),

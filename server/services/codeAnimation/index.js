@@ -451,12 +451,8 @@ function decodeJobCursor(value) {
 
 /** Ids of the generations the local author rated `rating`. */
 async function codeAnimationIdsRated(rating) {
-  const { listAnnotations } = await import('../mediaAnnotations.js');
-  const prefix = `${CREATIVE_ANNOTATION_KINDS.codeAnimation}:`;
-  return Object.entries(await listAnnotations({ kind: CREATIVE_ANNOTATION_KINDS.codeAnimation }))
-    .filter(([, entry]) => entry.own?.rating === rating)
-    .map(([key]) => key.slice(prefix.length))
-    .filter(isCodeAnimationJobId);
+  const { listRatedRefs } = await import('../mediaAnnotations.js');
+  return (await listRatedRefs(CREATIVE_ANNOTATION_KINDS.codeAnimation, rating)).filter(isCodeAnimationJobId);
 }
 
 export async function pageCodeAnimationJobs({ limit = JOB_PAGE_SIZE, cursor, rating } = {}) {
