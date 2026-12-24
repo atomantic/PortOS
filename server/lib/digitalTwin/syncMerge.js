@@ -342,6 +342,31 @@ function mergeRedirectedAnswers(local, remote) {
   return merged;
 }
 
+// The list saved last wins, by its own stamp: an answer to any other question moves `lastSession` too.
+// Without both stamps `lastSession` decides, and on a tie the list that has one. With a stamp the
+// count follows the list; two lists from older versions keep the higher count.
+function mergeLists(merged, l, r, remoteNewer) {
+  const lists = { ...l.listItems };
+  const stamps = { ...l.listItemsUpdatedAt };
+  for (const [category, items] of Object.entries(r.listItems)) {
+    const remoteStamp = r.listItemsUpdatedAt?.[category];
+    const localStamp = stamps[category];
+    const remoteWins = !(category in lists) || (remoteStamp && localStamp
+      ? compareNewerWins(remoteStamp, localStamp)
+      : remoteNewer || (!localStamp && remoteStamp && !compareNewerWins(l.lastSession, r.lastSession)));
+    if (remoteWins) {
+      lists[category] = items;
+      if (remoteStamp) stamps[category] = remoteStamp;
+      else delete stamps[category];
+    }
+    if (remoteStamp || localStamp) {
+      merged.questionsAnswered = { ...merged.questionsAnswered, [category]: lists[category].length };
+    }
+  }
+  merged.listItems = lists;
+  if (l.listItemsUpdatedAt || r.listItemsUpdatedAt) merged.listItemsUpdatedAt = stamps;
+}
+
 function mergeEnrichment(local, remote) {
   const l = isPlainObject(local) ? local : {};
   const r = isPlainObject(remote) ? remote : {};
@@ -366,10 +391,7 @@ function mergeEnrichment(local, remote) {
     merged.redirectedAnswers = mergeRedirectedAnswers(l.redirectedAnswers, r.redirectedAnswers);
   }
 
-  if (isPlainObject(r.listItems)) {
-    const localLists = isPlainObject(l.listItems) ? l.listItems : {};
-    merged.listItems = remoteNewer ? { ...localLists, ...r.listItems } : { ...r.listItems, ...localLists };
-  }
+  if (isPlainObject(r.listItems)) mergeLists(merged, l, r, remoteNewer);
   if (isPlainObject(r.scaleQuestionsAnswered)) {
     const answers = new Map(Object.entries(isPlainObject(l.scaleQuestionsAnswered) ? l.scaleQuestionsAnswered : {}));
     for (const [id, value] of Object.entries(r.scaleQuestionsAnswered)) {
