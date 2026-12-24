@@ -287,7 +287,7 @@ describe('fableLoomContinuity', () => {
       }
     });
 
-    const live = (protagonistCharacterId) => ({ interactionWindow: { enabled: true, protagonistCharacterId } });
+    const live = (protagonistCharacterId) => ({ audienceConnection: 'connected', interactionWindow: { enabled: true, protagonistCharacterId } });
     const linked = { ...graphUniverse, id: 'universe-1' };
     const approvedVoice = { binding: { universeId: 'universe-1', characterId: 'char-elena' }, approval: { status: 'approved' } };
     it.each([

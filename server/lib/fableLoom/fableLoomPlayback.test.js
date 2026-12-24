@@ -16,6 +16,7 @@ import {
   sanitizePlaybackAssets,
   sanitizeVisualConditioning,
   validateAudioOccupancy,
+  evaluateFableLoomLiveInput,
 } from './fableLoomPlayback.js';
 import { analyzeEpisodeContinuity } from './fableLoomContinuity.js';
 
@@ -375,9 +376,25 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
       .toContainEqual(expect.objectContaining({ code: 'INTERACTION_ON_ENDING_OR_CUT', severity: 'error' }));
   });
 
+  it.each(['protagonist', 'helper'])('refuses live conversation where hosted play accepts no answers, in a %s story', (participationMode) => {
+    const loom = { participationMode, protagonistCharacterId: 'char-1' };
+    const check = (audienceConnection) => {
+      const node = { id: 'choice', playbackMode: 'decision', audienceConnection, interactionWindow: { enabled: true, protagonistPresence: 'offscreen' } };
+      return [
+        evaluateFableLoomLiveInput({ node, phase: 'hold', participationMode }).allowed,
+        inspectNodeProductionReadiness(node, { loom }).findings.some(({ code }) => code === 'DISCONNECTED_INTERACTION'),
+        analyzeEpisodeContinuity({ loom, episode: { id: 'ep', startNodeId: 'choice', nodes: [node] } }).findings
+          .some(({ code, severity }) => code === 'DISCONNECTED_INTERACTION_CHANNEL' && severity === 'error'),
+      ];
+    };
+    expect(check('disconnected')).toEqual([false, true, true]);
+    expect(check('connected')).toEqual([true, false, false]);
+  });
+
   it('validates sound production scene with ready: true', () => {
     const readyNode = {
       id: 'node-sound',
+      audienceConnection: 'connected',
       playbackAssets: {
         entryVideoHistoryId: 'vid-entry',
         holdLoopVideoHistoryIds: ['vid-hold'],
@@ -406,6 +423,7 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
       nodes: [
         {
           id: 'node-1',
+          audienceConnection: 'connected',
           playbackAssets: {
             holdLoopVideoHistoryIds: ['vid-hold'],
             audioOccupancy: {

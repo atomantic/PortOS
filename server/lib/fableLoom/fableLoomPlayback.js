@@ -14,6 +14,7 @@
 import { LOOM_LIMITS } from './fableLoomLimits.js';
 import { resolveSceneClips, sceneTakesChoice } from './fableLoomClips.js';
 import { computeGraphLayers } from './fableLoomGraph.js';
+import { liveAnswersOff } from './fableLoomParticipation.js';
 import { clamp } from '../vectorMath.js';
 import { isNonBlankStr, trimTo } from '../textUtils.js';
 import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESET_IDS } from '../film/filmLook.js';
@@ -667,12 +668,17 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
       }
     }
 
-    if (loom?.participationMode === 'helper' && node.audienceConnection !== 'connected') {
+    if (liveAnswersOff(loom, node)) {
+      const helper = loom?.participationMode === 'helper';
       push(
         'DISCONNECTED_INTERACTION',
         'error',
-        'Live interaction is enabled while the audience communication channel is disconnected.',
-        'Set audience connection to connected or disable interaction.',
+        helper
+          ? 'Live interaction is enabled while the audience communication channel is disconnected.'
+          : 'Live conversation is on, but typed and spoken answers are off, so it never opens.',
+        helper
+          ? 'Set audience connection to connected or disable interaction.'
+          : 'Turn "Typed and spoken answers" on in this scene, or turn live conversation off.',
       );
     }
 

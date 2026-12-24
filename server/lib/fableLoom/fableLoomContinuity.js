@@ -19,6 +19,7 @@ import { asArray } from '../arrayUtils.js';
 import { computeTopologicalNodeOrder, isLockedCanon } from './fableLoomProduction.js';
 import { castWithoutIdentity, resolveSceneCast } from './fableLoomCast.js';
 import { resolveContinuitySources } from './fableLoomGraph.js';
+import { liveAnswersOff } from './fableLoomParticipation.js';
 import {
   liveCharacterId,
   resolveFableLoomProtagonistPresence,
@@ -484,13 +485,18 @@ function evaluateLiveInteractionSafety({ node, loom, interaction, push }) {
       nodeId: node.id,
     });
   }
-  if (loom?.participationMode === 'helper' && node.audienceConnection !== 'connected') {
+  if (liveAnswersOff(loom, node)) {
+    const helper = loom?.participationMode === 'helper';
     push({
       category: 'playback',
       severity: 'error',
       code: CONTINUITY_CODES.DISCONNECTED_INTERACTION_CHANNEL,
-      message: `Scene "${node.title || node.id}" has live voice enabled while audience communication channel is disconnected.`,
-      remediation: 'Set audience connection to connected or disable live interaction.',
+      message: helper
+        ? `Scene "${node.title || node.id}" has live voice enabled while audience communication channel is disconnected.`
+        : `Scene "${node.title || node.id}" has live conversation on, but typed and spoken answers are off, so it never opens.`,
+      remediation: helper
+        ? 'Set audience connection to connected or disable live interaction.'
+        : 'Turn "Typed and spoken answers" on in this scene (audienceConnection "connected"), or turn live conversation off.',
       nodeId: node.id,
     });
   }
