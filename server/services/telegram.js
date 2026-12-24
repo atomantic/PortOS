@@ -476,7 +476,11 @@ async function handleCheckinResponse(msg) {
   // pendingCheckins before the queued critical section below actually runs.
   const pending = pendingCheckins.get(chatId);
   // A photo or a sticker is no answer; the question stays open.
-  if (!pending || !msg.text?.trim()) return;
+  if (!msg.text?.trim()) return;
+  if (!pending) {
+    await bot.sendMessage(chatId, '⚠️ No check-in question is open, so this was not recorded. A question closes after 10 minutes or when PortOS restarts. Send /checkin for a new one.', { parse_mode: 'HTML' });
+    return;
+  }
 
   // Serialize the load -> mutate -> save cycle on a single tail so two
   // concurrent responses can't interleave and drop or duplicate a record

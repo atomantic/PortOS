@@ -269,6 +269,23 @@ describe('telegram service', () => {
     });
   });
 
+  it('says that an answer to an expired check-in question was not recorded', async () => {
+    vi.useFakeTimers();
+    const telegram = await loadTelegramActive();
+    const { getGoals, addProgressEntry } = await import('./identity.js');
+    getGoals.mockResolvedValueOnce({ goals: [{ id: 'g1', title: 'Write a book', status: 'active' }] });
+    await telegram.init(false);
+    await sendCheckinCommand();
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+    const [answer] = h.eventHandlers.message;
+    await answer({ chat: { id: 42 }, text: 'Two chapters done' });
+    expect(addProgressEntry).not.toHaveBeenCalled();
+    expect(h.sendMessage).toHaveBeenLastCalledWith('42', expect.stringContaining('was not recorded'), { parse_mode: 'HTML' });
+    h.sendMessage.mockClear();
+    await answer({ chat: { id: 42 }, photo: [] });
+    expect(h.sendMessage).not.toHaveBeenCalled();
+  });
+
   describe('unauthorized chat rejection', () => {
     it('rejects a message from a non-authorized chat id and notifies that chat', async () => {
       const telegram = await loadTelegramActive();
