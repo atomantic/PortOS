@@ -5,7 +5,7 @@ import RoleProblem from './RoleProblem';
 import WorldAgentPicker from './WorldAgentPicker';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { formatDateTime, plural } from '../../lib/formatters';
-import { SCENE_RUN_KINDS, agentBody, agentText, blankAgentLabel, runJob, runRoleProblem, worldProjectPath } from '../../lib/worldBuilder.js';
+import { SCENE_RUN_KINDS, actionList, agentBody, agentText, blankAgentLabel, runJob, runRoleProblem, worldProjectPath } from '../../lib/worldBuilder.js';
 import { cancelWorldRun, composeWorldRun, followUpWorldRun, startWorldRun } from '../../services/apiWorldBuilder.js';
 import { sampleText } from './reviewSample.js';
 
@@ -64,7 +64,7 @@ function RunCard({ run, name, who, busy, improveProblem, reviewProblem, onStop, 
         ))}</ul>
       )}
       {run.notes && <p className="text-xs text-port-text-muted">Notes: {run.notes}</p>}
-      {Array.isArray(run.rigActions) && run.rigActions.length > 0 && <p className="text-xs text-port-text">Actions it can play: {run.rigActions.join(', ')}</p>}
+      {Array.isArray(run.rigActions) && run.rigActions.length > 0 && <p className="text-xs text-port-text">It can {actionList(run.rigActions)}.</p>}
       {run.blenderModelId && (
         <Link to={`/3d/blender/${encodeURIComponent(run.blenderModelId)}`} className="text-xs text-port-accent hover:underline">
           {run.modelMediaKey ? 'Published and saved on the item. Open the Blender model' : 'Open the Blender model'}

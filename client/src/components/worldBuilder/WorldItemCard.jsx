@@ -8,7 +8,7 @@ import useSwapFocus from '../../hooks/useSwapFocus';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { Link } from '../../lib/router/index.js';
 import { ingredientPath } from '../../lib/ingredientPath.js';
-import { pictureUrl, runRoleProblem, worldItemPath } from '../../lib/worldBuilder.js';
+import { actionList, pictureUrl, runRoleProblem, worldItemPath } from '../../lib/worldBuilder.js';
 import { listBlenderModelSummaries } from '../../services/apiBlenderModels.js';
 import { cancelWorldRun, removeWorldConcept, setWorldConceptModel, startWorldRun, updateWorldConcept } from '../../services/apiWorldBuilder.js';
 
@@ -47,6 +47,7 @@ function More({ project, subject, busy, act, blocked }) {
   const { item, catalogId, approved } = subject;
   const locked = busy || Boolean(item.path.activeId);
   const rigProblem = runRoleProblem(project, 'rig');
+  const moves = subject.rigActions?.length > 0;
   const start = (kind, options) => act(() => startWorldRun(project.id, { kind, target: { type: 'concept', catalogId }, ...options }, { silent: true }));
   return (
     <div className="mt-3 space-y-3 border-t border-port-border pt-3 text-sm">
@@ -56,10 +57,10 @@ function More({ project, subject, busy, act, blocked }) {
             onClick={() => start('prepare', { rebuild: true })}>Make a new model</button>
           {subject.type !== 'place' && <>
             <button type="button" className="port-btn port-btn-secondary" disabled={locked || !project.tool.ready || Boolean(rigProblem)}
-              onClick={() => start('rig')}>Make it move</button>
+              onClick={() => start('rig')}>{moves ? 'Redo its movement' : 'Make it move'}</button>
             {rigProblem && <p className="text-port-warning">{rigProblem}</p>}
           </>}
-          {subject.rigActions?.length > 0 && <p>Actions: {subject.rigActions.join(', ')}</p>}
+          {moves && <p>It can {actionList(subject.rigActions)}.</p>}
         </div>
       )}
       <ModelPicker project={project} subject={subject} disabled={locked} act={act} />

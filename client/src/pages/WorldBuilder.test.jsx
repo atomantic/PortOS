@@ -898,9 +898,9 @@ describe('World Project workspace', () => {
 });
 
 describe('Assets', () => {
-  const fish = (extra = {}, runs = []) => {
+  const fish = ({ rigActions, ...extra } = {}, runs = []) => {
     const item = worldItem({ id: 'fish', name: 'Sister', type: 'character', description: 'A spotted fish.', ...extra }, runs);
-    const ref = { catalogId: 'fish', type: 'character', approved: true, blenderModelId: item.model?.id };
+    const ref = { catalogId: 'fish', type: 'character', approved: true, blenderModelId: item.model?.id, rigActions };
     return project({ runs, concepts: [ref], conceptItems: [{ ...ref, item }] });
   };
 
@@ -995,6 +995,12 @@ describe('Assets', () => {
     expect(again.getByText('Model ready. The AI did not answer.')).toBeInTheDocument();
     expect(again.getByLabelText('What should change?')).toHaveValue(brief);
     expect(again.getByRole('button', { name: 'Change the model' })).toBeEnabled();
+    expect(again.queryByText(/another movement/)).toBeNull();
+
+    // One that moves already can be asked for more, in the same words the scene uses for what it can do.
+    api.getWorldProject.mockResolvedValue(fish({ ...ready, rigActions: ['walk', 'look_up'] }));
+    await changed();
+    expect(await again.findByText('It can walk and look up. You can ask for another movement here.')).toBeInTheDocument();
   });
 
   it('corrects the estimated size inside a deep-linked item and waits for a click before redrawing', async () => {

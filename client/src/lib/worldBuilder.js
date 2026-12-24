@@ -72,6 +72,11 @@ export function workSummary(agents) {
   }).join('. ');
 }
 
+/** A rig's action as people say it: "look up" for `look_up`. */
+export const actionWords = (id) => id.replaceAll('_', ' ');
+/** What a model can do, as a list in a sentence, such as "walk, talk and look up". */
+export const actionList = (ids) => new Intl.ListFormat('en').format(ids.map(actionWords));
+
 /** Whether `briefs` (run kind → typed text) holds one no run of its kind was started with. */
 export const hasUnsentBrief = (project, briefs) => Object.entries(briefs).some(([kind, text]) => text.trim()
   && !(project.runs || []).some((run) => run.kind === kind && run.brief === text.trim()));

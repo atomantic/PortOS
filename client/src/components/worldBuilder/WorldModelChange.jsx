@@ -4,7 +4,7 @@ import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import { Link } from '../../lib/router/index.js';
-import { runRoleProblem, worldProjectPath } from '../../lib/worldBuilder.js';
+import { actionList, runRoleProblem, worldProjectPath } from '../../lib/worldBuilder.js';
 import { startWorldRun } from '../../services/apiWorldBuilder.js';
 
 const CHANGE_LIMIT = 2000;
@@ -26,6 +26,7 @@ export default function WorldModelChange({ project, subject, act, locked, tone }
         <LimitedTextarea value={text} limit={CHANGE_LIMIT} rows={2} disabled={locked} placeholder={EXAMPLES[type]}
           className={`${inputCls} pointer-coarse:text-base`} onChange={(event) => setText(event.target.value)} />
       </FormField>
+      {subject.rigActions?.length > 0 && <p className="text-xs text-port-text-muted">It can {actionList(subject.rigActions)}. You can ask for another movement here.</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="submit" className={`port-btn port-btn-${tone}`} disabled={locked || Boolean(problem) || !text.trim() || isTextOverLimit(text, CHANGE_LIMIT)}>Change the model</button>
         {suggestions && !text.includes(suggestions) && <button type="button" className="port-btn port-btn-secondary" disabled={locked}
