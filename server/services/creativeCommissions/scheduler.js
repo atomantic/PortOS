@@ -264,6 +264,7 @@ async function resolveMusicTasteRecipe(commission) {
     },
     observed,
     feedback: commission.feedback,
+    feedbackWindow: commission.feedbackWindow,
     recentRuns: commission.runs,
   });
 }

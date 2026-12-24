@@ -526,6 +526,15 @@ describe('runScheduledCommission gates', () => {
     });
   });
 
+  it.each([[0, 25], [1, 35]])('steers a music recipe by the last %s reactions', async (feedbackWindow, explorationPercent) => {
+    getCommissionMock.mockResolvedValue(videoCommission({
+      targetAbility: 'music', brief: { intent: 'ambient', musicTaste: { source: 'digital-twin', explorationPercent: 25 } },
+      generation: { lengthSeconds: 45 }, feedbackWindow, feedback: [{ runId: 'run-a', rating: 'down' }, { runId: 'run-b', rating: 'down' }],
+    }));
+    await runScheduledCommission('commission-1');
+    expect(recordRunMock.mock.calls.at(-1)[1].tasteRecipe.explorationPercent).toBe(explorationPercent);
+  });
+
   it.each([
     ['music', { lengthSeconds: 180 }, 180],
     ['music-video', { durationMode: 'auto' }, undefined],
