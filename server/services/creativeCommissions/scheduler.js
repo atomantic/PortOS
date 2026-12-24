@@ -227,15 +227,15 @@ const RATED_RESULT_MAX = 160;
 async function nameRatedResults(commission) {
   if (!commission.feedbackWindow) return commission;
   const { listEarlierSketches } = await import('../creativeSketches/store.js');
-  const sketches = await listEarlierSketches(commission.id);
+  const sketches = await listEarlierSketches(commission.id, commission.feedbackWindow);
   const about = new Map(sketches.flatMap(({ id, run_id: runId, premise }) => {
     const words = trimToClause(premise, RATED_RESULT_MAX);
     return words ? [[deterministicFeedbackId(runId), words], [deterministicFeedbackId(id), words]] : [];
   }));
   // A run that made one thing has one verdict: a reaction from while it was made and one to the finished work are one, the last.
-  const madeBy = Map.groupBy(sketches, ({ run_id: runId }) => runId);
+  const alone = new Set(sketches.filter(({ run_size: size }) => size === 1).map(({ run_id: runId }) => runId));
   const feedback = (commission.feedback ?? [])
-    .filter(({ runId }, index, all) => !runId || madeBy.get(runId)?.length !== 1 || index === all.findLastIndex((other) => other.runId === runId))
+    .filter(({ runId }, index, all) => !alone.has(runId) || index === all.findLastIndex((other) => other.runId === runId))
     .map((entry) => ({ ...entry, about: about.get(entry.id) }));
   const stored = new Set(feedback.map(({ id }) => id));
   const remarks = sketches

@@ -185,7 +185,7 @@ async function writeSet({ commission, charge }) {
   const [style, twinBriefing, earlier, seeds] = await Promise.all([
     resolveCommissionStyleSource(commission, { lookOnly: true }),
     getActiveTwinBriefing({ creative: true }),
-    listEarlierSketches(commission.id),
+    listEarlierSketches(commission.id, commission.feedbackWindow),
     note ? [] : chooseSeeds(sketchSet),
   ]);
   const { prompt, promptAdditions } = buildSketchSetPrompt({ commission, frame: frameOf(commission), note, seeds, look: style?.text, twinBriefing, earlier });

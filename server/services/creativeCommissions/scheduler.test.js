@@ -580,9 +580,9 @@ describe('runScheduledCommission gates', () => {
 
   it('takes the last word on a run that made one thing, and every reaction to one that made several', async () => {
     earlierSketchesMock.mockResolvedValueOnce([
-      { id: 'sketch-a', run_id: 'run-a', premise: 'A paper boat.' },
-      { id: 'sketch-b', run_id: 'run-b', premise: 'A neon city.' },
-      { id: 'sketch-c', run_id: 'run-b', premise: 'A quiet harbour.' },
+      { id: 'sketch-a', run_id: 'run-a', run_size: 1, premise: 'A paper boat.' },
+      { id: 'sketch-b', run_id: 'run-b', run_size: 2, premise: 'A neon city.' },
+      { id: 'sketch-c', run_id: 'run-b', run_size: 2, premise: 'A quiet harbour.' },
     ]);
     getCommissionMock.mockResolvedValue(videoCommission({ feedback: [
       { id: 'cfeedback-run-a', runId: 'run-a', rating: 'down', note: 'rated while it was made' },

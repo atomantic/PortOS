@@ -153,11 +153,19 @@ export async function listLatestRatings(limit) {
   return rows;
 }
 
-/** What one commission made before and what the user said about it, newest first: about ten days of a daily set of four. */
-export async function listEarlierSketches(commissionId) {
-  const { rows } = await query(`SELECT id, run_id, title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches
-    WHERE instance_id = $1 AND source = 'commission' AND source_id = $2
-    ORDER BY created_at DESC, id LIMIT 40`, [await owner(), commissionId]);
+/**
+ * What one commission made before and what the user said about it, newest first: the last 40, about ten days of a daily
+ * set of four, and the last `reactions` the user rated or wrote a note on, however old. `run_size` is how many its run made.
+ */
+export async function listEarlierSketches(commissionId, reactions) {
+  const { rows } = await query(`SELECT id, run_id, title, premise, rating, note, rated_at, run_size FROM (
+      SELECT id, run_id, title, request->>'premise' AS premise, rating, note, rated_at, created_at,
+        (count(*) OVER (PARTITION BY run_id))::int AS run_size,
+        row_number() OVER (ORDER BY created_at DESC, id) AS recent,
+        row_number() OVER (ORDER BY (rating IS NOT NULL OR note IS NOT NULL) DESC, rated_at DESC NULLS LAST, id) AS reacted
+      FROM creative_sketches WHERE instance_id = $1 AND source = 'commission' AND source_id = $2) made
+    WHERE recent <= 40 OR (reacted <= $3 AND (rating IS NOT NULL OR note IS NOT NULL))
+    ORDER BY recent`, [await owner(), commissionId, reactions]);
   return rows;
 }
 
