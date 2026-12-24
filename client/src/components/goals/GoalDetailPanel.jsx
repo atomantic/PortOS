@@ -96,7 +96,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
   // to render). Edit mode replaces these readings with the edit form, so the chip
   // is also suppressed there — see the `!s.editing` gate in the header below.
   const hasDerivedReading = goal.urgency != null
-    || (goal.feasibility && Array.isArray(goal.feasibility.links));
+    || goal.feasibility?.links?.length > 0;
 
   return (
     <section ref={panelRef} aria-label="Goal details" onKeyDown={handleKeyDown} className="w-full bg-port-card border-l border-port-border h-full overflow-y-auto p-4 space-y-4">
@@ -204,7 +204,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
           />
 
           {/* Feasibility */}
-          {goal.feasibility && (
+          {goal.feasibility?.links?.length > 0 && (
             <div className="text-xs space-y-1">
               <div className="flex items-center gap-1.5 text-gray-400">
                 <Activity className="w-3.5 h-3.5" />

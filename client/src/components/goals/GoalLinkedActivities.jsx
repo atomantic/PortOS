@@ -29,6 +29,9 @@ export default function GoalLinkedActivities({
                 {link.requiredFrequency > 0 && (
                   <span className="text-port-text-muted">{` · ${link.requiredFrequency}${cadenceLabel(link.activityName) || '×'}`}</span>
                 )}
+                {activitiesState === 'ready' && !activities.some(a => a.name === link.activityName) && (
+                  <p className="text-port-warning">This activity no longer exists, so it does not count. Unlink it, or link another one.</p>
+                )}
                 {link.note && <p className="text-port-text-muted">{link.note}</p>}
               </div>
               <button

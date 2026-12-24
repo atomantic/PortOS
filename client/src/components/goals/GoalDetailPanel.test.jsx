@@ -825,3 +825,20 @@ describe('GoalDetailPanel Save with a missing field', () => {
     expect(updateGoal).not.toHaveBeenCalled();
   });
 });
+
+it('says that a linked activity is gone, only after the activities are read', async () => {
+  const goal = {
+    ...baseGoal, linkedActivities: [{ activityName: 'Running' }, { activityName: 'Sailing' }],
+    feasibility: { totalPerWeek: 0, weeksAvailable: 10, links: [] },
+  };
+  getActivities.mockRejectedValueOnce(new Error('offline'));
+  await renderPanel(goal);
+  expect(screen.queryByText(/no longer exists/)).toBeNull();
+  cleanup();
+
+  getActivities.mockResolvedValueOnce([{ name: 'Running', cadence: 'week', frequency: 3 }]);
+  await renderPanel(goal);
+  expect(screen.getAllByText(/no longer exists/)).toHaveLength(1);
+  expect(screen.getByText('Sailing').parentElement).toHaveTextContent('This activity no longer exists, so it does not count. Unlink it, or link another one.');
+  expect(screen.queryByText('Activity Budget')).toBeNull();
+});
