@@ -258,12 +258,12 @@ export const rateSketch = (id, { tags, ...input }) => inOrder(id, async () => {
 });
 
 async function rateCommissionRun({ id: sketchId, source_id: commissionId, run_id: runId, rating, note }, tags) {
-  const { submitCommissionFeedback, clearCommissionFeedback, ERR_NOT_FOUND, ERR_VALIDATION } = await import('../creativeCommissions/store.js');
+  const { submitCommissionFeedback, clearCommissionFeedback, ERR_NOT_FOUND } = await import('../creativeCommissions/store.js');
   const write = rating
     ? submitCommissionFeedback(commissionId, { runId, sketchId, rating: rating === 'good' ? 'up' : 'down', note: note ?? '', tags })
     : clearCommissionFeedback(commissionId, sketchId);
-  // A deleted commission, or a run its history no longer holds, has nothing left to steer.
-  await write.catch(err => { if (![ERR_NOT_FOUND, ERR_VALIDATION].includes(err?.code)) throw err; });
+  // A deleted commission has nothing left to steer.
+  await write.catch(err => { if (err?.code !== ERR_NOT_FOUND) throw err; });
 }
 
 async function tellMind({ id, title, rating, note, rated_at: ratedAt }) {

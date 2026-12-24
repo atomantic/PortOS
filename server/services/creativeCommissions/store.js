@@ -905,8 +905,9 @@ export async function submitCommissionFeedback(id, input) {
   // view, and lazily splits any legacy inline reactions into the federated store.
   const commission = await getCommission(id);
   // The UI always rates a specific run; reject a runId that isn't on the record
-  // so feedback can't dangle against a non-existent run.
-  if (input?.runId && !commission.runs.some((r) => r.id === input.runId)) {
+  // so feedback can't dangle against a non-existent run. A sketch outlives its run
+  // in the capped history, and a reaction to it still steers.
+  if (input?.runId && !input.sketchId && !commission.runs.some((r) => r.id === input.runId)) {
     throw codedError(`Run not found on commission: ${input.runId}`, ERR_VALIDATION);
   }
   // Write to the FEDERATED feedback store (#2686): one record per reaction,
