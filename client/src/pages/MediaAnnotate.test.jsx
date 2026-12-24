@@ -354,6 +354,51 @@ describe('MediaAnnotate saved-state safety', () => {
     ));
   });
 
+  it('restores the strokes Clear removed, and only until the next stroke or picture', async () => {
+    getMediaSketch.mockResolvedValueOnce({ sketch: { strokes: SAVED } });
+    renderSketch();
+    const clear = await awaitEnabled(() => screen.getByTitle('Clear all strokes'));
+    fireEvent.click(clear);
+    expect(screen.getByTitle('Clear all strokes')).toBeDisabled();
+    const undo = screen.getByTitle('Undo clear');
+    expect(undo).toBeEnabled();
+
+    fireEvent.click(undo);
+    expect(screen.getByTitle('Undo last stroke')).toBeEnabled();
+    expect(screen.getByTitle('Clear all strokes')).toBeEnabled();
+
+    // A new stroke after Clear forgets the kept strokes: Undo removes only that stroke.
+    fireEvent.click(screen.getByTitle('Clear all strokes'));
+    fireEvent.click(screen.getByText('stub-draw'));
+    expect(screen.getByTitle('Undo last stroke')).toBeEnabled();
+    fireEvent.click(screen.getByTitle('Undo last stroke'));
+    expect(screen.getByTitle('Undo last stroke')).toBeDisabled();
+    expect(screen.getByTitle('Clear all strokes')).toBeDisabled();
+  });
+
+  it('does not offer to restore the previous picture strokes after navigating to another one', async () => {
+    const A = 'sketch:11111111-1111-1111-1111-111111111111';
+    const B = 'sketch:22222222-2222-2222-2222-222222222222';
+    getMediaSketch.mockResolvedValueOnce({ sketch: { strokes: SAVED } });
+    getMediaSketch.mockResolvedValueOnce({ sketch: null });
+    render(
+      <MemoryRouter initialEntries={['/media/annotate/' + A]}>
+        <Link to={'/media/annotate/' + B}>go-b</Link>
+        <Routes>
+          <Route path="/media/annotate/:mediaKey" element={<MediaAnnotate />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const clear = await awaitEnabled(() => screen.getByTitle('Clear all strokes'));
+    fireEvent.click(clear);
+    expect(screen.getByTitle('Undo clear')).toBeEnabled();
+
+    fireEvent.click(screen.getByText('go-b'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    await awaitEnabled(() => screen.getByTitle('Save sketch'));
+    expect(screen.getByTitle('Undo last stroke')).toBeDisabled();
+  });
+
   it('does not reuse an earlier loaded result when navigating A to B and back to A mid-read', async () => {
     const A = 'sketch:11111111-1111-1111-1111-111111111111';
     const B = 'sketch:22222222-2222-2222-2222-222222222222';
