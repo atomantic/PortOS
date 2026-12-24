@@ -219,7 +219,7 @@ function CharactersSummary({ result }) {
   if (!list.length) return <div className="text-gray-500">No characters returned.</div>;
   return (
     <div className="text-[11px] text-gray-400">
-      {list.length} character{list.length === 1 ? '' : 's'} extracted. Open the Characters drawer to edit the bible.
+      {list.length} character{list.length === 1 ? '' : 's'} extracted. Open the Characters tab in the storyboard panel to edit them.
     </div>
   );
 }
