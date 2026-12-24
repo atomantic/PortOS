@@ -21,6 +21,8 @@ export function SizeFields({ value, onChange }) {
       {DIMENSION_KEYS.map((key) => (
         <FormField key={key} label={`${DIMENSION_LABELS[key]} (m)`} labelClassName={labelCls}>
           <input className={field} type="number" inputMode="decimal" min="0.000001" max={DIMENSION_MAX_M} step="any" value={value?.[key] ?? ''}
+            // A browser refuses the form in silence when the wrong number is in a closed section.
+            onInvalid={(e) => { const section = e.target.closest('details'); if (section) section.open = true; }}
             onChange={(e) => {
               const next = { ...value };
               if (e.target.value) next[key] = e.target.valueAsNumber;
