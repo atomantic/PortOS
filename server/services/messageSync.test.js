@@ -65,7 +65,7 @@ vi.mock('./messageGmailSync.js', () => ({
   syncGmail: vi.fn()
 }));
 
-const browser = vi.hoisted(() => ({ findOrOpenPage: vi.fn(), evaluateOnPage: vi.fn(), isAuthPage: vi.fn(() => false), listCdpPages: vi.fn() }));
+const browser = vi.hoisted(() => ({ findOrOpenPage: vi.fn(), evaluateOnPage: vi.fn(), isAuthPage: vi.fn(() => false), listCdpPages: vi.fn(async () => []) }));
 vi.mock('./browserService.js', () => browser);
 
 vi.mock('./messagePlaywrightSync.js', () => ({
