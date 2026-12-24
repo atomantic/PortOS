@@ -200,6 +200,8 @@ export default function MediaHistory() {
   const actions = useMediaLibraryActions({ page, items, listsVisibleOnly: true, prependDerived: !videoSizeOverBytes && !use, onRemoved: dropPick });
   const cleanup = useUnusedMedia({ filters: galleryFilters, page, annotations, onDeleted: announceCleanup });
   const [preview, setPreview, previewMissing] = useHydratedPreviewRoute(items);
+  const [reveal, setReveal] = useState(null);
+  const revealCard = useCallback(key => setReveal({ key }), []);
   useMediaCompletionRefresh({ onImageCompleted: refresh, onVideoCompleted: refresh, refreshOnHolderChange: localOnly });
 
   useSocketEvent('media-collection:changed', (event) => {
@@ -777,6 +779,7 @@ export default function MediaHistory() {
             galleryView={galleryView}
             density={density}
             selecting={stitchMode || verifyMode || compareMode || selectMode}
+            reveal={reveal}
             autoLoad={!stitchMode && !compareMode && !selectMode}
             onPreview={setPreview}
             getCardProps={getCardProps}
@@ -820,6 +823,8 @@ export default function MediaHistory() {
         preview={preview}
         setPreview={setPreview}
         items={items}
+        paging={{ ...page, lastPagedKey: items.at(-1)?.key }}
+        onClosedAt={revealCard}
         annotations={annotations}
         updateAnnotation={updateAnnotation}
         {...actions.previewActions}

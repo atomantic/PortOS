@@ -11,11 +11,11 @@ import MediaHistoryGrid from './MediaHistoryGrid';
  * `selecting` swaps every action for the page's selection click (`itemProps(item).onClick`).
  * `itemProps(item)` supplies per-card selection state and may override `pendingPeerName`;
  * `renderOverlay(item)` draws page-specific chrome over the card (each cell is positioned).
- * `actions` is `useMediaLibraryActions()`.
+ * `actions` is `useMediaLibraryActions()`. `reveal` (`{ key }`) scrolls to a card and focuses it.
  */
 export default function MediaLibraryGrid({
   items, page, actions, galleryView = false, density, selecting = false, autoLoad = true,
-  onPreview, getCardProps, onToggleStar, itemProps, renderOverlay,
+  onPreview, getCardProps, onToggleStar, itemProps, renderOverlay, reveal,
 }) {
   const live = selecting ? {} : actions.cardActions;
   return <>
@@ -24,6 +24,7 @@ export default function MediaLibraryGrid({
       gridClassName={galleryView ? density.gridClassName : undefined}
       gap={galleryView ? density.gap : undefined}
       estimateExtra={galleryView ? 0 : undefined}
+      reveal={reveal}
     >
       {(item) => {
         const peerId = item.pendingDelete?.peerId;

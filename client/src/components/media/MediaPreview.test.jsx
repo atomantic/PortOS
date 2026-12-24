@@ -19,8 +19,13 @@ vi.mock('../../services/apiImageVideo', () => ({
 // its own interaction coverage; this stub exposes the item it receives and
 // invokes the same callback the real Save prompt button uses.
 vi.mock('./MediaLightbox', () => ({
-  default: ({ item, annotation, onAnnotationChange, onPromptChange, onPromptAnalysis, onPosterChange, onTrimClip, onDelete, variantGroup, onSelectVariant }) => item ? (
+  default: ({ item, annotation, onAnnotationChange, onPromptChange, onPromptAnalysis, onPosterChange, onTrimClip, onDelete, variantGroup, onSelectVariant, hasPrevious, onPrevious, hasNext, onNext, nextLoading, nextFailed, onClose }) => item ? (
     <div data-testid="lightbox">
+      {hasPrevious && <button type="button" onClick={onPrevious}>Previous</button>}
+      {hasNext && <button type="button" onClick={onNext}>Next</button>}
+      <button type="button" onClick={onClose}>Close</button>
+      {nextLoading && <span>Loading next</span>}
+      {nextFailed && <span>Next failed</span>}
       {onDelete && <button type="button" onClick={() => onDelete(item)}>Delete</button>}
       {onTrimClip && <button type="button" onClick={() => onTrimClip(item, { startSec: 1.25 })}>Start clip here</button>}
       <button type="button" onClick={() => onPromptAnalysis(item, { videoPrompt: 'analysed prompt' })}>Analyze prompt</button>
@@ -373,5 +378,108 @@ describe('MediaPreview delete', () => {
   it('offers no delete to a host without a delete handler', () => {
     render(<MediaPreview preview={VIDEO} setPreview={() => {}} items={[VIDEO]} />);
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+});
+
+describe('MediaPreview over a list with unloaded pages', () => {
+  const row = (n) => ({ ...VIDEO, key: `video:${n}`, id: String(n), prompt: `item ${n}` });
+  const rows = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => row(from + i));
+  const STUB = { ...VIDEO, key: 'image:peer.png', id: 'peer', prompt: 'on a peer' };
+  const shown = () => screen.getByTestId('lightbox-prompt').textContent;
+  const press = (name) => fireEvent.click(screen.getByRole('button', { name }));
+
+  // A host with a server list of `total` rows in pages of 10, and one row held on another machine after them.
+  let host;
+  function PagedHarness({ open, total = 25, stubs = [], onClosedAt }) {
+    const [state, setState] = useState({ paged: rows(1, 10), loading: false, error: null });
+    const [removed, setRemoved] = useState([]);
+    const [preview, setPreview] = useState(row(open));
+    const loadMore = useMemo(() => vi.fn(() => setState((s) => ({ ...s, loading: true }))), []);
+    const retry = useMemo(() => vi.fn(() => setState((s) => ({ ...s, loading: true, error: null }))), []);
+    const paged = state.paged.filter((item) => !removed.includes(item.key));
+    host = {
+      loadMore, retry,
+      arrive: () => act(() => setState((s) => ({ paged: rows(1, Math.min(total, s.paged.length + 10)), loading: false, error: null }))),
+      fail: () => act(() => setState((s) => ({ ...s, loading: false, error: 'offline' }))),
+    };
+    return <MediaPreview preview={preview} setPreview={setPreview} items={[...paged, ...stubs]} onClosedAt={onClosedAt}
+      paging={{ hasMore: state.paged.length < total, loading: state.loading, error: state.error, loadMore, retry, lastPagedKey: paged.at(-1).key }}
+      onDelete={async (item) => { setRemoved((keys) => [...keys, item.key]); }} />;
+  }
+
+  it('asks for the next page once when the end is near, and steps past every page to the true last item', () => {
+    render(<PagedHarness open={4} />);
+    expect(host.loadMore).not.toHaveBeenCalled();
+    press('Next');
+    press('Next');
+    expect(shown()).toBe('item 6');
+    expect(host.loadMore).toHaveBeenCalledTimes(1);
+    host.arrive();
+    for (let n = 7; n <= 15; n++) press('Next');
+    host.arrive();
+    for (let n = 16; n <= 25; n++) press('Next');
+    expect(shown()).toBe('item 25');
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+  });
+
+  it('waits on a slow page and steps on once, however often Next is pressed', () => {
+    render(<PagedHarness open={10} />);
+    press('Next');
+    press('Next');
+    press('Next');
+    expect(shown()).toBe('item 10');
+    expect(screen.getByText('Loading next')).toBeInTheDocument();
+    host.arrive();
+    expect(shown()).toBe('item 11');
+    expect(screen.queryByText('Loading next')).toBeNull();
+  });
+
+  it('keeps Next over a failed page, retries it there, and does not step by itself after a second failure', () => {
+    render(<PagedHarness open={10} />);
+    host.fail();
+    expect(screen.getByText('Next failed')).toBeInTheDocument();
+    press('Next');
+    expect(host.retry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Next failed')).toBeNull();
+    host.fail();
+    expect(screen.getByText('Next failed')).toBeInTheDocument();
+    host.arrive();
+    expect(shown()).toBe('item 10');
+    press('Next');
+    expect(shown()).toBe('item 11');
+  });
+
+  it('shows the unloaded rows before the ones held on another machine', () => {
+    render(<PagedHarness open={10} total={12} stubs={[STUB]} />);
+    press('Next');
+    expect(shown()).toBe('item 10');
+    host.arrive();
+    press('Next');
+    expect(shown()).toBe('item 12');
+    press('Next');
+    expect(shown()).toBe('on a peer');
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+  });
+
+  it('opens the first item of the next page after the last loaded one is deleted', async () => {
+    render(<PagedHarness open={10} stubs={[STUB]} />);
+    await act(async () => press('Delete'));
+    expect(screen.getByText('Loading next')).toBeInTheDocument();
+    host.arrive();
+    expect(shown()).toBe('item 11');
+  });
+
+  it('reports the item it closed on, unless that is the one it opened with', () => {
+    const onClosedAt = vi.fn();
+    const { unmount } = render(<PagedHarness open={2} onClosedAt={onClosedAt} />);
+    press('Next');
+    press('Close');
+    expect(onClosedAt).toHaveBeenCalledExactlyOnceWith('video:3');
+    unmount();
+    render(<PagedHarness open={2} onClosedAt={onClosedAt} />);
+    press('Next');
+    press('Previous');
+    press('Close');
+    expect(onClosedAt).toHaveBeenCalledTimes(1);
   });
 });

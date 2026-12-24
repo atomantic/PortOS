@@ -1,15 +1,20 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 const OVERSCAN_ROWS = 2;
 const GAP = 12;
+const CONTROLS = 'button, a, input, select, textarea';
 
-/** A measured row window: loaded records stay in the page, cards stay near the viewport. */
+/**
+ * A measured row window: loaded records stay in the page, cards stay near the viewport.
+ * Each new `reveal` object (`{ key }`) scrolls that card into view and focuses it.
+ */
 export default function MediaHistoryGrid({
   items,
   children,
   gridClassName = 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5',
   gap = GAP,
   estimateExtra = 270,
+  reveal = null,
 }) {
   const rootRef = useRef(null);
   const observerRef = useRef(null);
@@ -142,11 +147,34 @@ export default function MediaHistoryGrid({
     const focus = restoreFocus.current;
     if (focus && !focus.element.isConnected && [document.body, rootRef.current].includes(document.activeElement)) {
       const card = [...rootRef.current.querySelectorAll('[data-media-key]')].find(element => element.dataset.mediaKey === focus.key);
-      const control = card?.querySelectorAll('button, a, input, select, textarea')[focus.control];
+      const control = card?.querySelectorAll(CONTROLS)[focus.control];
       restoreFocus.current = null;
       (control || rootRef.current).focus({ preventScroll: true });
     }
   }, [items, offsets, layout.top, layout.columns]);
+
+  const revealed = useRef(reveal);
+  const focusKey = useRef(null);
+  useEffect(() => {
+    if (revealed.current === reveal) return;
+    revealed.current = reveal;
+    const index = items.findIndex(item => item.key === reveal?.key);
+    if (index === -1) return;
+    const row = Math.floor(index / layout.columns);
+    const scroller = scrollerRef.current;
+    const top = rootRef.current.getBoundingClientRect().top - (scroller?.getBoundingClientRect().top || 0) + offsets[row];
+    const height = offsets[row + 1] - offsets[row];
+    if (top < 0 || top + height > layout.height) (scroller || window).scrollBy(0, top - Math.max(0, (layout.height - height) / 2));
+    focusKey.current = reveal.key;
+    setFocusedKey(reveal.key);
+  }, [reveal, items, offsets, layout.columns, layout.height]);
+  // The card mounts in the render after the one above.
+  useEffect(() => {
+    const card = cards.current.get(focusKey.current);
+    if (!card) return;
+    focusKey.current = null;
+    card.querySelector(CONTROLS)?.focus({ preventScroll: true });
+  });
 
   let first = 0;
   while (first < rows - 1 && offsets[first + 1] < layout.top) first++;
@@ -172,7 +200,7 @@ export default function MediaHistoryGrid({
         style={{ top: offsets[row], left: (index % layout.columns) * (cardWidth + gap), width: cardWidth || '100%' }}
         onFocusCapture={event => {
           setFocusedKey(item.key);
-          restoreFocus.current = { element: event.target, key: item.key, control: [...event.currentTarget.querySelectorAll('button, a, input, select, textarea')].indexOf(event.target) };
+          restoreFocus.current = { element: event.target, key: item.key, control: [...event.currentTarget.querySelectorAll(CONTROLS)].indexOf(event.target) };
         }}>{children(item)}</div>;
     })}
   </div>;

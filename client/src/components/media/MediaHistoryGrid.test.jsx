@@ -96,3 +96,27 @@ it('retains a focused boundary card across a prepend and does not reclaim delibe
   rerender(view(items));
   expect(document.activeElement).toHaveTextContent('Outside');
 });
+
+it('scrolls to a revealed card that is not mounted and focuses it, once', async () => {
+  const view = reveal => <main style={{ overflowY: 'auto' }}><MediaHistoryGrid items={items} reveal={reveal}>{card}</MediaHistoryGrid></main>;
+  const { container, rerender } = render(view(null));
+  const main = container.firstChild;
+  Object.defineProperty(main, 'clientHeight', { configurable: true, value: 600 });
+  main.scrollBy = (_x, y) => { main.scrollTop += y; main.dispatchEvent(new Event('scroll')); };
+  const frame = () => act(async () => { await new Promise(requestAnimationFrame); });
+  fireEvent(window, new Event('resize'));
+  await frame();
+  notify();
+  expect(screen.queryByText('image:700')).toBeNull();
+  const reveal = { key: 'image:700' };
+  rerender(view(reveal));
+  await frame();
+  expect(screen.getByText('image:700')).toHaveFocus();
+  // The grid starts 100px down the page, and the row is 200px high in a 600px view.
+  const top = 100 + Number.parseFloat(container.querySelector('[data-media-key="image:700"]').style.top);
+  expect(main.scrollTop).toBeGreaterThan(top - 400);
+  expect(main.scrollTop).toBeLessThan(top);
+  act(() => screen.getByText('image:700').blur());
+  rerender(view(reveal));
+  expect(document.body).toHaveFocus();
+});
