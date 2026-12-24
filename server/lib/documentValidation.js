@@ -22,7 +22,7 @@ export const documentUpdateSchema = z.object({
 // sections". The enum is kept in sync with `legacyExport.js#getSectionKeys()`
 // (asserted in legacyExport's tests) — a validation module must not import from
 // services (cycle), so the keys are inlined here.
-export const LEGACY_EXPORT_SECTIONS = ['identity', 'autobiography', 'brain', 'goals', 'decisions', 'health'];
+export const LEGACY_EXPORT_SECTIONS = ['identity', 'personas', 'accounts', 'autobiography', 'brain', 'goals', 'decisions', 'health'];
 export const legacyExportSchema = z.object({
   sections: z.array(z.enum(LEGACY_EXPORT_SECTIONS)).optional(),
   // Phase 2: render a `legacy-portrait.pdf` from the section Markdown. Default

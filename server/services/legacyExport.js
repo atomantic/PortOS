@@ -1,9 +1,9 @@
 /**
  * Legacy Export — a portable, self-contained identity bundle.
  *
- * Gathers identity across every PortOS domain (digital twin, autobiography,
- * brain, memories, goals, health) into a zip of Markdown + machine-readable
- * JSON + a SHA-256 `manifest.json`. The bundle is readable with **zero PortOS
+ * Gathers identity across every PortOS domain (digital twin, personas, social
+ * accounts, autobiography, brain, memories, goals, health) into a zip of
+ * Markdown + machine-readable JSON + a SHA-256 `manifest.json`. The bundle is readable with **zero PortOS
  * running** — plain Markdown/JSON, no database. Closes the GOALS "Knowledge
  * Legacy" gap (issue #901).
  *
@@ -24,6 +24,8 @@ import { wrapToWidth } from '../lib/pdfTextWrap.js';
 import { getCurrentVersion } from './updateChecker.js';
 import { exportDigitalTwin } from './digitalTwin/digital-twin-export.js';
 import { getStories } from './autobiography.js';
+import { getPersonas } from './digitalTwin/digital-twin-personas.js';
+import { getAllAccounts, PLATFORMS } from './socialAccounts.js';
 import { getGenomeSummary } from './genome.js';
 import { getTasteProfile } from './taste-questionnaire.js';
 import { getChronotype, getLongevity } from './identity.js';
@@ -32,6 +34,7 @@ import { isStatedChronotype } from './identity/chronotype.js';
 import { foundMarkerCount } from './identity/markers.js';
 import { getTraits } from './digitalTwin/digital-twin-analysis.js';
 import { autobiographyMd, longevityMd, tasteMd, traitCount, traitsMd } from '../lib/digitalTwin/identityPortraitMarkdown.js';
+import { describeTraitAdjustments } from '../lib/personaTraitBlend.js';
 import { getAll as getBrainAll } from './brain/brainStorage.js';
 import { getBrainMemoryLinks, getMemories, peekMemories } from './memory/memoryBackend.js';
 import { bridgeKey, brainRecordToMemory } from './brain/brainMemoryBridge.js';
@@ -153,7 +156,7 @@ export async function gatherLegacyData({ wholeMemories = true } = {}) {
 
   const [
     twinPrompt, claudeMd, stories, genome, taste, chronotype, longevity, traits,
-    memories, goalsTree, healthValues,
+    memories, goalsTree, healthValues, personas, accounts,
   ] = await Promise.all([
     exportDigitalTwin('system_prompt').then(r => r?.content || '').catch(() => ''),
     exportDigitalTwin('claude_md').then(r => r?.content || '').catch(() => ''),
@@ -166,6 +169,8 @@ export async function gatherLegacyData({ wholeMemories = true } = {}) {
     (wholeMemories ? getWholeMemories() : listMemories()).catch(() => []),
     getGoalsTree().catch(() => ({ roots: [], flat: [] })),
     getLatestMetricValues(HEALTH_METRICS.map(m => m[0])).catch(() => ({})),
+    getPersonas().catch(() => []),
+    getAllAccounts().catch(() => []),
   ]);
 
   return {
@@ -181,6 +186,8 @@ export async function gatherLegacyData({ wholeMemories = true } = {}) {
     memories,
     goals: Array.isArray(goalsTree?.flat) ? goalsTree.flat : [],
     health: healthValues || {},
+    personas,
+    accounts,
   };
 }
 
@@ -229,6 +236,28 @@ const SECTIONS = [
       }) });
       return out;
     },
+  },
+  {
+    key: 'personas',
+    dir: 'personas',
+    label: 'Personas',
+    present: (d) => d.personas.length > 0,
+    counts: (d) => ({ personas: d.personas.length }),
+    files: (d) => [
+      { name: 'personas/personas.md', data: buildPersonasMd(d.personas) },
+      { name: 'data/personas.json', data: jsonFile(d.personas) },
+    ],
+  },
+  {
+    key: 'accounts',
+    dir: 'accounts',
+    label: 'Social Accounts',
+    present: (d) => d.accounts.length > 0,
+    counts: (d) => ({ accounts: d.accounts.length }),
+    files: (d) => [
+      { name: 'accounts/social-accounts.md', data: buildAccountsMd(d.accounts) },
+      { name: 'data/accounts.json', data: jsonFile(d.accounts) },
+    ],
   },
   {
     key: 'autobiography',
@@ -334,6 +363,29 @@ function buildIdentityProfileMd(d) {
   }
   const longevityBlocks = isStatedLongevity(d.longevity) ? longevityMd(d.longevity) : [];
   if (longevityBlocks.length) out.push('## Longevity\n', ...longevityBlocks);
+  return out.join('\n\n');
+}
+
+function buildPersonasMd(personas) {
+  const out = [mdHeader('Personas', 'How the twin speaks in different contexts')];
+  for (const persona of personas) {
+    out.push(`## ${redactSecrets(persona.name)}`);
+    if (persona.description) out.push(redactSecrets(persona.description));
+    if (persona.instructions) out.push(redactSecrets(persona.instructions));
+    const voice = describeTraitAdjustments(persona.traitAdjustments);
+    if (voice.length) out.push(`**Voice**: ${redactSecrets(voice.join(', '))}`);
+  }
+  return out.join('\n\n');
+}
+
+function buildAccountsMd(accounts) {
+  const out = [mdHeader('Social Accounts', `${accounts.length} ${accounts.length === 1 ? 'account' : 'accounts'}`)];
+  for (const account of accounts) {
+    out.push(`## ${PLATFORMS[account.platform]?.label ?? titleize(account.platform)}: ${redactSecrets(account.username)}`);
+    if (account.displayName && account.displayName !== account.username) out.push(`**Name**: ${redactSecrets(account.displayName)}`);
+    if (account.url) out.push(`**Address**: <${redactSecrets(account.url)}>`);
+    for (const text of [account.bio, account.notes]) if (text) out.push(redactSecrets(text));
+  }
   return out.join('\n\n');
 }
 
@@ -515,12 +567,26 @@ function jsonFile(obj) {
 const README_PRIVACY_BANNER =
   '# PortOS Legacy Export\n\n' +
   '> ⚠️ **Privacy notice:** this bundle contains your full plaintext identity — autobiography, ' +
-  'brain notes, memories, goals, and health/genome summaries. It was generated on your machine, ' +
+  'personas, social accounts, brain notes, memories, goals, and health/genome summaries. It was generated on your machine, ' +
   'at your request, and is **not** uploaded anywhere by PortOS. Treat the file as sensitive: anyone ' +
   'who opens it can read everything inside.\n\n' +
   'This is a self-contained portrait of your identity, knowledge, and life story — readable with no ' +
   'PortOS running. Open any `.md` file for the human-readable record; the `data/` folder mirrors each ' +
   'section as machine-readable JSON, and `manifest.json` indexes every file with a SHA-256 checksum.\n';
+
+// What the bundle holds and what it leaves out, section by section.
+function contentsMd(sections) {
+  const all = Object.values(sections);
+  const line = ({ label, present, included, source: _source, ...counts }) => {
+    if (!present) return `- **${label}**: no data found`;
+    if (!included) return `- **${label}**: not selected`;
+    const parts = Object.entries(counts).filter(([, count]) => count > 0 && typeof count === 'number').map(([name, count]) => `${count} ${name}`);
+    return `- **${label}**${parts.length ? `: ${parts.join(', ')}` : ''}`;
+  };
+  const left = all.filter(({ included }) => !included);
+  return `\n## What this bundle holds\n\n${all.filter(({ included }) => included).map(line).join('\n')}\n`
+    + (left.length ? `\n## Left out\n\n${left.map(line).join('\n')}\n` : '');
+}
 
 const incompleteNote = (count) =>
   `\n> ⚠️ **Not complete:** ${count} long imported ${count === 1 ? 'conversation is' : 'conversations are'} missing a part, ` +
@@ -723,7 +789,7 @@ export async function buildLegacyZip({ sections = null, io = null, includePdf = 
   // expose) and joins the hashed file set. The manifest hashes every content
   // file — build it before adding manifest.json so it doesn't hash itself.
   const incomplete = sectionMeta.brain.included ? data.memories.filter((m) => m.incomplete).length : 0;
-  const readme = { name: 'README.md', data: Buffer.from(README_PRIVACY_BANNER + (incomplete ? incompleteNote(incomplete) : ''), 'utf-8') };
+  const readme = { name: 'README.md', data: Buffer.from(README_PRIVACY_BANNER + contentsMd(sectionMeta) + (incomplete ? incompleteNote(incomplete) : ''), 'utf-8') };
   const contentFiles = [readme, ...files];
 
   let textSubstitutions = { total: 0, characters: [] };

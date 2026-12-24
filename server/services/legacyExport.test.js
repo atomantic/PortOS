@@ -70,6 +70,7 @@ function sampleData() {
     goals: [{ id: 'g1', title: 'Write a book', status: 'active', progress: 30, description: 'A novel.',
       milestones: [{ id: 'ms1', title: 'Outline', completedAt: '2024-05-01T00:00:00Z' }] }],
     health: { resting_heart_rate: { value: 58, date: '2026-06-10' } },
+    personas: [], accounts: [],
   };
 }
 
@@ -181,7 +182,7 @@ describe('buildBundleFiles', () => {
     const empty = { twinPrompt: '', claudeMd: '', stories: [], genome: { uploaded: false },
       taste: { sections: [] }, chronotype: null, longevity: null, traits: null,
       brain: { people: [], projects: [], ideas: [], journals: [], links: [] },
-      memories: [], goals: [], health: {} };
+      memories: [], goals: [], health: {}, personas: [], accounts: [] };
     expect(buildBundleFiles(empty).sections.health.label).toBe('Health Summary');
   });
 
@@ -198,7 +199,7 @@ describe('buildBundleFiles', () => {
     const empty = { twinPrompt: '', claudeMd: '', stories: [], genome: { uploaded: false },
       taste: { sections: [] }, chronotype: null, longevity: null, traits: null,
       brain: { people: [], projects: [], ideas: [], journals: [], links: [] },
-      memories: [], goals: [], health: {} };
+      memories: [], goals: [], health: {}, personas: [], accounts: [] };
     const { files, sections } = buildBundleFiles(empty);
     expect(sections.autobiography.present).toBe(false);
     expect(sections.health.present).toBe(false);
@@ -330,6 +331,33 @@ it('leaves the markers that the genome file does not hold out of the count (#267
   const data = sampleData();
   data.genome = { uploaded: true, snpCount: 5, markerCount: 10, statusCounts: { typical: 7, not_found: 3 } };
   expect(buildBundleFiles(data).files.map(({ data: text }) => String(text)).join('\n')).toContain('**Markers tracked**: 7');
+});
+
+describe('personas and social accounts (#26827)', () => {
+  const personas = [{ id: 'p1', name: 'Family', description: 'At home', instructions: 'Speak softly.', traitAdjustments: { formality: -3 } }];
+  const accounts = [{ id: 'a1', platform: 'bluesky', username: 'example', displayName: 'Example Person', url: 'https://bsky.app/profile/example', bio: 'Paints boats.', notes: 'token: "abcdef123456"' }];
+
+  it('are in the bundle as Markdown and JSON, masking secrets', () => {
+    const { files, sections } = buildBundleFiles({ ...sampleData(), personas, accounts });
+    const text = Object.fromEntries(files.map((f) => [f.name, f.data.toString()]));
+    expect(text['personas/personas.md']).toMatch(/## Family\n\nAt home\n\nSpeak softly\.\n\n\*\*Voice\*\*: .*formal/);
+    expect(JSON.parse(text['data/personas.json'])).toEqual(personas);
+    expect(text['accounts/social-accounts.md']).toContain('## Bluesky: example\n\n**Name**: Example Person\n\n**Address**: <https://bsky.app/profile/example>\n\nPaints boats.');
+    expect(text['accounts/social-accounts.md'] + text['data/accounts.json']).not.toContain('abcdef123456');
+    expect(sections).toMatchObject({ personas: { included: true, personas: 1 }, accounts: { included: true, accounts: 1 } });
+  });
+
+  it('are read from their stores, and the README lists what the bundle holds and leaves out', async () => {
+    const { createPersona } = await import('./digitalTwin/digital-twin-personas.js');
+    const { createAccount } = await import('./socialAccounts.js');
+    await createPersona({ name: 'Family', instructions: 'Speak softly.' });
+    await createAccount({ platform: 'github', username: 'example' });
+    const readme = async (options) => (await unzip((await buildLegacyZip(options)).buffer))['README.md'].toString();
+    const all = await readme({});
+    expect(all).toMatch(/## What this bundle holds\n[^#]*- \*\*Personas\*\*: 1 personas\n- \*\*Social Accounts\*\*: 1 accounts\n/);
+    expect(all).toMatch(/## Left out\n[^#]*- \*\*Life Stories\*\*: no data found\n/);
+    expect(await readme({ sections: ['personas'] })).toMatch(/## Left out\n[^#]*- \*\*Social Accounts\*\*: not selected\n/);
+  });
 });
 
 describe('buildManifest', () => {
@@ -525,7 +553,7 @@ describe('previewLegacyExport', () => {
 
 describe('getSectionKeys', () => {
   it('lists the known sections', () => {
-    expect(getSectionKeys()).toEqual(['identity', 'autobiography', 'brain', 'goals', 'decisions', 'health']);
+    expect(getSectionKeys()).toEqual(['identity', 'personas', 'accounts', 'autobiography', 'brain', 'goals', 'decisions', 'health']);
   });
 });
 
