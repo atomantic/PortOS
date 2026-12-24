@@ -18,7 +18,7 @@ import { autoSubscribeRecordToAllPeers, emitRecordDeleted, emitRecordUpdated } f
 import { isValidLoomId, listRaw, listSummaries, queueLoomWrite, readRaw, writeRaw } from './store.js';
 import { LOOM_LIMITS } from './limits.js';
 import { isSafeVideoHistoryId } from '../../lib/fableLoom/fableLoomPlayback.js';
-import { resolveSceneClips, sceneRenderChanged, withMainClip, withPlaybackClip, withSettledMainClip } from '../../lib/fableLoom/fableLoomClips.js';
+import { resolveSceneClips, sceneRenderChanged, withFiledRenderRecord, withMainClip, withPlaybackClip, withSettledMainClip } from '../../lib/fableLoom/fableLoomClips.js';
 import { FABLELOOM_LEGACY_PARTICIPATION_MODE, asFableLoomAudienceConnection, asFableLoomParticipationMode } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { matchingOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { mergeFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
@@ -487,6 +487,7 @@ async function attachRender(loomId, episodeId, nodeId, slot, attach) {
 export async function attachNodeImage(loomId, episodeId, nodeId, { filename, jobId, visualConditioning = null, replaces }) {
   if (!isValidLoomId(loomId) || !isSafeImageFilename(filename)) return null;
   return attachRender(loomId, episodeId, nodeId, { role: 'image', replaces }, (node) => {
+    Object.assign(node, withFiledRenderRecord(node));
     node.image = filename;
     node.imageJobId = isStr(jobId) ? jobId : null;
     node.visualConditioning = visualConditioning;
