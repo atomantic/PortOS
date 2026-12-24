@@ -56,7 +56,7 @@ function WorldProjectPage({ id }) {
   // Leaving the world would drop these edits, so it asks first; a tab of the same world keeps them.
   const unsaved = project ? [overviewEdited(project, draft) && 'settings', direction && 'shots and lights',
     hasUnsentBrief(project, briefs) && 'instructions', Object.values(adding).some((item) => Object.values(item || {}).some(Boolean)) && 'new item',
-    Object.keys(itemDrafts).length > 0 && 'item details'].filter(Boolean) : [];
+    project.conceptItems?.some((c) => itemDrafts[c.catalogId]) && 'item details'].filter(Boolean) : [];
   const leaveGuard = useUnsavedChangesGuard(unsaved.length > 0, { scopePath: worldProjectPath(id) });
   const discardEdits = () => { setDraft({}); setDirection(null); setBriefs(NO_BRIEFS); setAdding({}); setItemDrafts({}); };
   const back = <Link to="/world-builder" className="port-btn port-btn-secondary"><ArrowLeft size={14} aria-hidden="true" /> All worlds</Link>;
