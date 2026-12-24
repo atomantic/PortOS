@@ -92,13 +92,13 @@ describe('enqueueStoryboardSceneVideo', () => {
     await expect(enqueueStoryboardSceneVideo('iss-test', 0)).rejects.toThrow(/VIDEO_GEN_NOT_CONFIGURED|is not configured/);
   });
 
-  it('happy path: enqueues a t2v video job and persists sceneVideoJobId on the scene', async () => {
+  it('happy path: enqueues a text video job and persists sceneVideoJobId on the scene', async () => {
     const result = await enqueueStoryboardSceneVideo('iss-test', 0, { aspectRatio: '9:16' });
     expect(result.jobId).toBe('job-fake-1234');
     expect(result.sceneIndex).toBe(0);
     expect(enqueueJobMock).toHaveBeenCalledWith(expect.objectContaining({
       kind: 'video',
-      params: expect.objectContaining({ mode: 't2v', disableAudio: true, width: 432, height: 768 }),
+      params: expect.objectContaining({ mode: 'text', disableAudio: true, width: 432, height: 768 }),
     }));
     expect(updateStageWithLatestMock).toHaveBeenCalledWith('iss-test', 'storyboards', expect.any(Function));
     expect(result.stage.scenes[0].sceneVideoJobId).toBe('job-fake-1234');

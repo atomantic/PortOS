@@ -10,6 +10,9 @@ import { hostedClipLengths } from '../hostedVideoClipOptions.js';
 import { coveringLength } from '../hostedVideoClipRules.js';
 import { fpsForModel, framesCoveringShot } from './videoFrameOptions.js';
 
+/** What a sketch or a Mind draft asks of a local model. */
+export const DRAFT_CLIP_SECONDS = 4;
+
 /** The frame rate a local model renders at when the request names none: the first it lists. */
 export const localClipFps = (model) => fpsForModel(model) ?? 24;
 

@@ -1,9 +1,10 @@
 /** What one run of a sketch set makes, and which backends render it. Controlled by the commission form. */
 import { CREATIVE_COMMISSION_ASPECT_RATIOS, SKETCH_NOTES_MAX, SKETCH_SET_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
-import { MEDIA_BACKEND_BILLING } from '../../../../server/lib/generationModes.js';
+import { MEDIA_BACKEND_BILLING, VIDEO_GEN_MODE } from '../../../../server/lib/generationModes.js';
+import { DRAFT_CLIP_SECONDS, shotClipLength } from '../../../../server/lib/video/shotClipLength.js';
 import { Link } from '../../lib/router/index.js';
 import { FormField } from '../ui/FormField';
-import useMissingBackend from './useMissingBackend.js';
+import useRenderBackends from './useRenderBackends.js';
 import { IMAGE_BACKEND_OPTIONS, MEDIA_SETTINGS_PATH, RENDER_BACKEND_AUTO, VIDEO_BACKEND_OPTIONS, inputCls, labelCls, sketchSetSize } from './commissionForm.js';
 
 const COUNTS = [['image', 'Images'], ['clip', 'Clips'], ['synth', 'Tunes'], ['text', 'Texts']];
@@ -23,7 +24,10 @@ export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) 
   const { counts, imageMode, clipMode, sources, explorePercent, notes } = sketchSet;
   const size = sketchSetSize(sketchSet);
   const makes = (kind) => Number(counts[kind]) > 0;
-  const missingBackend = useMissingBackend({ image: makes('image'), video: makes('clip') });
+  const { missingBackend, videoContext } = useRenderBackends({ image: makes('image'), video: makes('clip') });
+  const localClip = makes('clip') && clipMode === VIDEO_GEN_MODE.LOCAL && shotClipLength(clipMode, DRAFT_CLIP_SECONDS, {
+    model: videoContext?.models?.find(({ id }) => id === videoContext.defaultModel),
+  });
   const backend = (field, label, value, options) => (
     <FormField label={label} labelClassName={labelCls}>
       <select className={inputCls} value={value} onChange={(e) => patchForm(['sketchSet', field], e.target.value)}>
@@ -77,6 +81,7 @@ export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) 
       {notSetUp('clip', 'video', clipMode)}
       {bills('image', imageMode, 'image')}
       {bills('clip', clipMode, 'clip')}
+      {localClip && <p className="text-xs text-port-text-muted">Your default video model makes each clip {Number(localClip.seconds.toFixed(1))} seconds long.</p>}
     </section>
     <section className="space-y-3 border-t border-port-border pt-4">
       <fieldset>

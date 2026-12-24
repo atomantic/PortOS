@@ -419,7 +419,8 @@ function submittedClipSeconds(params, clip) {
 
 function assertSingleClipBounds(params, seconds, clip) {
   const boundedSeconds = clip ? (params.duration != null ? Number(params.duration) : undefined) : seconds;
-  const outOfBounds = boundedSeconds !== undefined && (!Number.isFinite(boundedSeconds) || boundedSeconds < 1 || boundedSeconds > 10.1);
+  // A local model rounds a 10-second shot up to its next frame count, by less than a second.
+  const outOfBounds = boundedSeconds !== undefined && (!Number.isFinite(boundedSeconds) || boundedSeconds < 1 || boundedSeconds >= 11);
   if (Number(params.chunks || 1) !== 1 || Number(params.batchSize || 1) !== 1 || outOfBounds) {
     throw new ServerError('A Video submission must contain one clip of at most 10 seconds.', { status: 409, code: 'VIDEO_PLAN_CLIP_BOUNDS' });
   }

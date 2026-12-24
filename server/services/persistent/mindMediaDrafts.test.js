@@ -7,6 +7,7 @@ vi.mock('./mindRenderProposals.js', () => ({ proposeMindRender: deps.propose }))
 vi.mock('../cos/cosState.js', () => ({ getConfig: deps.config }));
 vi.mock('../imageGen/submitJob.js', () => ({ executeImageGenerate: deps.image }));
 vi.mock('../videoGen/submitJob.js', () => ({ submitVideoGenJob: deps.video }));
+vi.mock('../videoGen/modelSelection.js', () => ({ resolveVideoModelSelection: async () => ({ model: { frameOptions: [107, 124], fpsOptions: [24] } }) }));
 const configure = mediaPolicy => deps.config.mockResolvedValue({ persistentMindWakeSignals: { mediaPolicy } });
 
 describe('Mind media draft admission', () => {
@@ -89,7 +90,7 @@ describe('Mind media draft admission', () => {
     await expect(queueMindMediaDraft({ ...draft, creativeSketch })).resolves.toMatchObject({ mediaJobId: 'image-job', backend: 'local' });
     expect(deps.image).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'local' }), {}, { mindResearch: true, mindMediaOrigin: { standalone: true }, creativeSketch });
     await expect(queueMindMediaDraft({ ...draft, kind: 'video', creativeSketch })).resolves.toMatchObject({ mediaJobId: 'clip-job' });
-    expect(deps.video).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ backend: 'local', creativeSketch }), {}, { mindResearch: true, mindMediaOrigin: { standalone: true } });
+    expect(deps.video).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ backend: 'local', numFrames: 107, fps: 24, creativeSketch }), {}, { mindResearch: true, mindMediaOrigin: { standalone: true } });
     await expect(queueMindMediaDraft(draft)).rejects.toMatchObject(held);
 
     // A hosted provider the user allowed for other drafts is still closed to play.

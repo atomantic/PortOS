@@ -28,8 +28,9 @@ import {
 // (creativeCommissionSpec.parity.test.js), which fails with ERR_MODULE_NOT_FOUND
 // if anything here pulls in a browser-only package.
 import { RENDER_TARGET_BACKEND_AUTO as RENDER_BACKEND_AUTO, modeLabel } from '../../lib/imageGenModes.js';
+import { fitVideoParamsToModel } from '../../../../server/lib/video/fitVideoParams.js';
 import { fpsForModel } from '../../../../server/lib/video/videoFrameOptions.js';
-import { QUALITY_PRESETS } from '../../../../server/lib/creative/creativeDirectorPresets.js';
+import { QUALITY_PRESETS, presetToRenderParams } from '../../../../server/lib/creative/creativeDirectorPresets.js';
 
 // Pause and Delete are real STOPS, not just "skip the next tick": the server also
 // tears down the Creative Director projects the commission already spawned and
@@ -429,10 +430,19 @@ export function patchFormState(prev, path, value) {
   return next;
 }
 
-/** The longest clip a local video model renders, in whole seconds, or null when it lists no frame counts. */
-export function longestClipSeconds(model, quality) {
+/** What the length field says for a chosen model with fixed lengths: `{ seconds, text, advice }`, or null for any other. */
+export function clipLengthLimit(model, generation) {
   if (!model?.frameOptions?.length) return null;
-  return Math.floor(Math.max(...model.frameOptions) / fpsForModel(model, QUALITY_PRESETS[quality]?.fps));
+  const longest = Math.floor(Math.max(...model.frameOptions) / fpsForModel(model, QUALITY_PRESETS[generation.quality]?.fps));
+  const name = model.name || model.id;
+  const wanted = Number(generation.targetDurationSeconds);
+  let text = `${name} makes at most ${longest} seconds.`;
+  if (wanted > 0 && wanted <= longest) {
+    const { numFrames, fps } = fitVideoParamsToModel(presetToRenderParams({ ...generation, durationSeconds: wanted }), model);
+    const seconds = Number((numFrames / fps).toFixed(1));
+    if (seconds !== wanted) text += ` This one will be ${seconds} seconds, the nearest it makes.`;
+  }
+  return { seconds: longest, text, advice: 'Enter a shorter duration or choose another model.' };
 }
 
 // Validate the form before save. Returns an error string, or null when valid.

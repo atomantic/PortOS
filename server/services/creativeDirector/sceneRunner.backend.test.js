@@ -65,6 +65,7 @@ import { getSettings } from '../settings.js';
 import { updateScene, updateProject, getProject } from './local.js';
 import { extractLastFrame, sampleEvaluationFrames } from '../videoGen/frameExtraction.js';
 import { PATHS, resolveGalleryImage } from '../../lib/fileUtils.js';
+import { getVideoModels } from '../../lib/mediaModels.js';
 
 const LOCAL_READY = { imageGen: { local: { pythonPath: '/usr/bin/python3' } } };
 const GROK_READY = { imageGen: { grok: { enabled: true, grokPath: '/usr/local/bin/grok' } } };
@@ -211,6 +212,15 @@ describe('runSceneRender — local model pin', () => {
     getSettings.mockResolvedValue(LOCAL_READY);
     await runSceneRender(project({ renderBackend: { video: { mode: 'local' } } }), scene());
     expect(enqueuedParams().modelId).toBe('project-default-model');
+  });
+
+  it('asks a model with fixed lengths for one that covers the scene, without the controls it refuses', async () => {
+    getSettings.mockResolvedValue(LOCAL_READY);
+    const h3 = getVideoModels().find(({ runtime }) => runtime?.startsWith('minimax_h3'));
+    await runSceneRender(project({ modelId: h3.id, quality: 'high', disableAudio: true }), scene({ durationSeconds: 5, negativePrompt: 'blur' }));
+    const params = enqueuedParams();
+    expect(params).toMatchObject({ modelId: h3.id, numFrames: 124, fps: 24 });
+    for (const control of ['negativePrompt', 'disableAudio', 'steps', 'guidanceScale']) expect(params).not.toHaveProperty(control);
   });
 
   it('applies the install-wide creative-agent video model default', async () => {
