@@ -9,6 +9,7 @@ import toast from '../components/ui/Toast';
 import ListLoadError from '../components/ui/ListLoadError';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import OverflowMenu from '../components/ui/OverflowMenu';
+import MediaJobsQueue from '../components/media/MediaJobsQueue';
 import MediaLibraryGrid from '../components/media/MediaLibraryGrid';
 import MediaPreview from '../components/media/MediaPreview';
 import VideoUpscaleDrawer from '../components/media/VideoUpscaleDrawer';
@@ -457,6 +458,9 @@ function MediaCollectionDetailContent() {
         page.setItems(previous => [item, ...previous.filter(row => !(row.kind === item.kind && row.data.filename === item.data.filename))]);
         page.refresh();
       }} />
+
+      <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty />
+      <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty />
 
       {selectMode && (
         <CollectionSelectToolbar
