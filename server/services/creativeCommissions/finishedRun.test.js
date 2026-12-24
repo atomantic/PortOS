@@ -30,6 +30,13 @@ it('puts the final video in the feed with the run that made it', async () => {
     title: 'A tram crosses a flooded square.', request: { premise: 'A tram crosses a flooded square.' } }]);
 });
 
+it('describes a planned video by its prompt, because it has no treatment', async () => {
+  f.getCommission.mockResolvedValue(commission('video'));
+  await fileFinishedCommissionProject({ id: 'cd-1', commissionId: 'commission-1', finalVideoId: 'v-1', treatment: null,
+    plan: { steps: [{ toolName: 'media_enqueueVideoJob', status: 'done', args: { params: { prompt: 'A heron lands on a moving bus.' } }, result: { jobId: 'v-1' } }] } });
+  expect(made()).toEqual([expect.objectContaining({ mediaKey: 'video:v-1', title: 'A heron lands on a moving bus.', request: { premise: 'A heron lands on a moving bus.' } })]);
+});
+
 it('puts each finished image of an image commission in the feed, and nothing for a commission without a picture', async () => {
   const plan = { steps: [imageStep('i-1', 'Salt on glass'), imageStep('i-2', 'x', { status: 'failed' }), { toolName: 'universe_declare', status: 'done', result: { id: 'u' } }, imageStep('i-3', '')] };
   f.getCommission.mockResolvedValue(commission('image'));
