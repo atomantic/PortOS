@@ -28,6 +28,7 @@ import { placeCuesOnTimeline } from '../pipeline/audioCuePlacement.js';
 import { nullIfMissing } from '../../lib/codedError.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { probeVideoDuration, safeUnder } from '../../lib/ffmpeg.js';
+import { historySourceDuration, resolveClipSpan } from '../../lib/video/videoTimelineSourceSpans.js';
 import {
   ensureTimelineProject,
   publishVideoToCollection,
@@ -36,6 +37,17 @@ import {
 } from './timelineRender.js';
 
 const FINAL_RENDER_POLL_MS = 3000;
+
+/** Make the voices of the lines that start within the joined clips, and say where they go. Throws when a line has none. */
+async function prepareProjectLines(project, clips) {
+  if (!project.voiceOverLines?.length) return [];
+  const history = new Map((await loadHistory()).map((entry) => [entry.id, entry]));
+  const endSec = clips.reduce((sum, clip) => sum + resolveClipSpan(clip, historySourceDuration(history.get(clip.clipId))).duration, 0);
+  const lines = project.voiceOverLines.filter((line) => line.startSec < endSec);
+  const { placedProjectVoices, prepareProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+  await prepareProjectVoices(lines, { endSec });
+  return placedProjectVoices(lines);
+}
 
 export async function runStitch(projectId) {
   const project = await getProject(projectId);
@@ -58,6 +70,7 @@ export async function runStitch(projectId) {
   console.log(`🎬 CD stitch starting: ${projectId} (${clips.length} clips)`);
 
   try {
+    const projectLines = await prepareProjectLines(project, clips);
     // Reuse the previously-created timeline project if one exists so recovery
     // does not leak orphaned entries into video-projects.json. We still
     // rewrite the clips list (scenes may have been re-rendered between attempts).
@@ -100,7 +113,7 @@ export async function runStitch(projectId) {
 
     const finalEntry = outcome.entry;
     // Best-effort music-bed overlay (Phase 4d) — must not block the stitch.
-    const audioWarning = await maybeMuxPipelineAudio(project, finalEntry);
+    const audioWarning = await maybeMuxPipelineAudio(project, finalEntry, projectLines);
 
     await updateProject(projectId, {
       finalVideoId: finalEntry.id,
@@ -116,6 +129,12 @@ export async function runStitch(projectId) {
     console.log(`✅ CD stitch complete: ${projectId} → ${finalEntry.id.slice(0, 8)}`);
   } catch (err) {
     const reason = err?.message ?? String(err);
+    if (err?.code === 'VOICE_OVER_UNAVAILABLE') {
+      // Paused, not failed: Resume goes straight back to the stitch, while Retry renders failed scenes again.
+      console.log(`⏸️ CD stitch: ${projectId} paused: ${reason}`);
+      await updateProject(projectId, { status: 'paused', failureReason: reason }).catch(() => {});
+      return;
+    }
     console.error(`❌ CD stitch error for ${projectId}: ${reason}`);
     await updateProject(projectId, { status: 'failed', failureReason: reason }).catch(() => {});
   }
@@ -242,8 +261,8 @@ const PIPELINE_AUDIO_MUXERS = {
 // Returns null, or the reason the final cut was kept without its audio pass.
 // A failed read is not a deleted issue: mixing on would pass off a cut without
 // the issue's dialogue as complete, and failing the stitch would lose the video.
-async function maybeMuxPipelineAudio(project, finalEntry) {
-  if (!project.sourceIssueId && !project.voiceOverLines?.length) return null;
+async function maybeMuxPipelineAudio(project, finalEntry, projectLines) {
+  if (!project.sourceIssueId && !projectLines.length) return null;
   let issue = null;
   if (project.sourceIssueId) {
     try {
@@ -255,9 +274,6 @@ async function maybeMuxPipelineAudio(project, finalEntry) {
   }
   const videoPath = safeUnder(PATHS.videos, finalEntry.filename);
   if (!videoPath) throw new Error('Invalid stitched video filename.');
-  const projectLines = project.voiceOverLines?.length
-    ? await (await import('../pipeline/projectVoiceOver.js')).placedProjectVoices(project.voiceOverLines)
-    : [];
   const duration = projectLines.length ? await probeVideoDuration(videoPath) : null;
   const timing = duration > 0 ? { targetSamples: Math.round(duration * 48000) } : {};
   if (!issue) {

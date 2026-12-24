@@ -26,6 +26,7 @@ const updateProjectCalls = [];
 const addCollectionItemMock = vi.fn();
 const createTimelineProjectMock = vi.fn();
 const getTimelineProjectMock = vi.fn();
+const renderTimelineMock = vi.fn();
 let renderJobStatus = { status: 'running' };
 let issue;
 let issueError;
@@ -33,7 +34,7 @@ let ffmpegWritesOutput = false;
 
 vi.mock('../../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../../lib/fileUtils.js');
-  return { ...actual, PATHS: { ...actual.PATHS, videos: VIDEOS_DIR } };
+  return { ...actual, PATHS: { ...actual.PATHS, videos: VIDEOS_DIR, audio: join(TEST_HOME, 'audio') } };
 });
 
 vi.mock('./local.js', () => ({
@@ -45,13 +46,13 @@ vi.mock('./local.js', () => ({
 }));
 
 vi.mock('./orchestrator.js', () => ({
-  buildTimelineClips: () => [{ videoId: 'clip-1' }],
+  buildTimelineClips: () => [{ clipId: 'clip-1', inSec: 0, outSec: 5 }, { clipId: 'clip-2', inSec: 0, outSec: 5 }],
 }));
 
 vi.mock('../videoTimeline/local.js', () => ({
   createProject: (...a) => createTimelineProjectMock(...a),
   updateProject: async () => {},
-  renderProject: async () => ({ jobId: FINAL_ENTRY.id }),
+  renderProject: (...a) => renderTimelineMock(...a),
   getProject: (...a) => getTimelineProjectMock(...a),
   getRenderJobStatus: () => renderJobStatus,
 }));
@@ -98,11 +99,13 @@ vi.mock('../../lib/childProcess.js', async () => {
   };
 });
 
-vi.mock('../pipeline/projectVoiceOver.js', () => ({
-  placedProjectVoices: async lines => lines.map(line => ({ path: join(TEST_HOME, 'speech.wav'), offsetSec: line.startSec, duck: line.duck, gainDb: line.gainDb })),
-}));
+// The real voice cache runs; only the voice engine is faked.
+const synthesizeMock = vi.fn();
+vi.mock('../voice/tts.js', async (importActual) => ({ ...(await importActual()), synthesize: (...a) => synthesizeMock(...a) }));
+vi.mock('../pipeline/audio.js', async (importActual) => ({ ...(await importActual()), listAllVoices: async () => [{ id: 'piper:example' }] }));
 
 const { runStitch } = await import('./stitchRunner.js');
+const { pcmToWavBuffer } = await import('../../lib/chiptuneRender.js');
 const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBoundary.js');
 
 beforeEach(async () => {
@@ -113,6 +116,10 @@ beforeEach(async () => {
   createTimelineProjectMock.mockResolvedValue({ id: 'timeline-1' });
   getTimelineProjectMock.mockReset();
   getTimelineProjectMock.mockResolvedValue(null);
+  renderTimelineMock.mockReset();
+  renderTimelineMock.mockResolvedValue({ jobId: FINAL_ENTRY.id });
+  synthesizeMock.mockReset();
+  synthesizeMock.mockResolvedValue({ wav: pcmToWavBuffer(new Float32Array(24000)) });
   renderJobStatus = { status: 'running' };
   ffmpegWritesOutput = false;
   issueError = null;
@@ -139,7 +146,6 @@ describe('runStitch — audio mux is best-effort', () => {
   it('mixes a standalone project line into the final cut without an issue', async () => {
     cdProject.sourceIssueId = null;
     cdProject.voiceOverLines = [{ id: 'one', text: 'Spoken.', voice: 'piper:example', startSec: 1.5, gainDb: -3, duck: true }];
-    await writeFile(join(TEST_HOME, 'speech.wav'), 'example');
     ffmpegWritesOutput = true;
     await runStitch(cdProject.id);
     expect(updateProjectCalls.at(-1)).toMatchObject({ status: 'complete' });
@@ -238,4 +244,24 @@ describe('runStitch — timeline reuse, failure handling, and audio modes', () =
     expect(updateProjectCalls.at(-1)).toMatchObject({ finalVideoId: FINAL_ENTRY.id, status: 'complete' });
     expect(await readFile(join(VIDEOS_DIR, FINAL_ENTRY.filename), 'utf8')).toBe(EPISODE_BYTES);
   });
+});
+
+it('pauses before the clips are joined when a line within the film has no voice, and resumes after the fix', async () => {
+  cdProject.sourceIssueId = null;
+  const line = { id: 'one', text: 'The storm is over.', voice: 'piper:example', startSec: 4 };
+  const late = { id: 'late', text: 'After the film.', voice: 'piper:removed', startSec: 12 };
+  cdProject.voiceOverLines = [line, late];
+  ffmpegWritesOutput = true;
+  synthesizeMock.mockRejectedValueOnce(new Error('The voice engine stopped.'));
+
+  await runStitch('cd-1');
+  expect(cdProject).toMatchObject({ status: 'paused', failureReason: expect.stringMatching(/“The storm is over\.” at 0:04\.00: The voice engine stopped\./) });
+  expect(cdProject.failureReason).not.toContain('After the film');
+  expect(cdProject.finalVideoId).toBeUndefined();
+  expect(renderTimelineMock).not.toHaveBeenCalled();
+
+  // Resume calls the stitch again: the scenes are done, so only the joined film renders.
+  await runStitch('cd-1');
+  expect(cdProject).toMatchObject({ status: 'complete', failureReason: null, finalVideoId: FINAL_ENTRY.id });
+  expect(await readFile(join(VIDEOS_DIR, FINAL_ENTRY.filename), 'utf8')).toBe(MUXED_BYTES);
 });
