@@ -204,7 +204,9 @@ export default function LiveRemix({ score, controls, source, playing, blocked = 
     store(next);
     return true;
   };
+  const locked = !playing || count > 0 && !writing;
   const move = (targets) => {
+    if (locked) return;
     const delta = {};
     const next = { ...held };
     for (const [id, key, value] of targets) {
@@ -225,7 +227,6 @@ export default function LiveRemix({ score, controls, source, playing, blocked = 
   };
   const reset = () => { clear(); drop(); };
   const write = () => { setWritten(result.code); onChange(result.code); };
-  const locked = !playing || count > 0 && !writing;
   const { min, max } = bus[effect];
   const log = min > 0 && max / min >= 100;
   const value = current(effect);
@@ -249,8 +250,9 @@ export default function LiveRemix({ score, controls, source, playing, blocked = 
       <label><input type="checkbox" checked={punch} disabled={audition} onChange={(e) => setPunch(e.target.checked)} /> Punch in</label>
       <span>{punch ? 'Restore earlier automation after ' + (loop ? 'the loop ends' : 'Finish pass') : 'Replace touched lanes'}</span>
     </div>
-    <fieldset disabled={locked}
-      className="flex min-w-0 flex-wrap items-center justify-evenly gap-4 rounded-lg border border-port-border bg-port-card p-3 disabled:opacity-60">
+    {/* Not `disabled`: Space pauses the song from a dial, which would then drop the keyboard. */}
+    <fieldset aria-disabled={locked}
+      className="flex min-w-0 flex-wrap items-center justify-evenly gap-4 rounded-lg border border-port-border bg-port-card p-3">
       {Object.entries(dials).map(([key, label]) => <Dial key={key} label={label} value={current(key)} change={(v) => change(key, v)} />)}
       {Object.entries(levers).map(([key, label]) => <label className="flex flex-col items-center gap-1" key={key}>
         <input type="range" aria-label={label} className="h-24 w-11 touch-none accent-port-accent" min="0" max="2" step="0.01"
@@ -270,7 +272,7 @@ export default function LiveRemix({ score, controls, source, playing, blocked = 
     <div className="my-2 grid grid-cols-2 items-center gap-2 @lg:grid-cols-4">
       <EffectChoice label="Live effect" value={effect} onChange={pick} />
       <span className="tabular-nums">{Number(value.toFixed(4))}</span>
-      <input aria-label={'Live ' + effect} type="range" disabled={locked} className="col-span-2 h-9 w-full touch-none accent-port-accent"
+      <input aria-label={'Live ' + effect} type="range" aria-disabled={locked} className="col-span-2 h-9 w-full touch-none accent-port-accent"
         min={log ? Math.log(min) : min} max={log ? Math.log(max) : max} step="any" value={log ? Math.log(value) : value}
         onChange={(e) => change(effect, log ? Math.exp(Number(e.target.value)) : Number(e.target.value))} />
     </div>

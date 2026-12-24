@@ -34,8 +34,9 @@ export default function LinkedControls({ parts, groups = [], index, macros, chan
       return <div key={i} className="rounded border border-port-border bg-port-card p-2">
         <label className="flex flex-wrap items-center gap-2">
           <span className="break-all font-medium">{name}</span>
-          <input type="range" aria-label={'Perform ' + name} disabled={disabled} min="0" max="1" step="0.001" value={value}
+          <input type="range" aria-label={'Perform ' + name} aria-disabled={disabled} min="0" max="1" step="0.001" value={value}
             className="h-9 min-w-0 flex-1 touch-none accent-port-accent" onChange={(e) => {
+              if (disabled) return;
               const x = Number(e.target.value);
               setPositions({ ...positions, [i]: x });
               move(targets.map((t) => [t.group !== undefined ? 'g:' + t.group : partIndex(parts, t), t.key, t.low + (t.high - t.low) * x]));

@@ -170,3 +170,20 @@ it('hands the keyboard on when a linked control or its last target goes away', a
   await press(screen.getByText('Remove control'));
   expect(screen.getByText('Add linked control')).toHaveFocus();
 });
+
+it('keeps the keyboard on a dial when the song pauses, and ignores it until the song plays', () => {
+  const controls = { setRemix: vi.fn(), position: vi.fn(() => 1), seek: vi.fn() };
+  const show = (playing) => <LiveRemix score={load(source)} source={source} controls={controls} playing={playing} onChange={vi.fn()} />;
+  const { rerender } = render(show(true));
+  const room = screen.getByLabelText('Room');
+  act(() => room.focus());
+  rerender(show(false));
+  expect(room).toHaveFocus();
+  expect(room).toBeEnabled();
+  turn('Room', '0.7');
+  expect(room).toHaveValue('0.2');
+  expect(controls.setRemix).not.toHaveBeenCalled();
+  rerender(show(true));
+  turn('Room', '0.7');
+  expect(controls.setRemix).toHaveBeenLastCalledWith('bass', 0, { room: 0.7 });
+});
