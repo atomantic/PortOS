@@ -514,6 +514,57 @@ describe('generateVideo — pinned snapshot policies', () => {
   });
 });
 
+describe('generateVideo — MiniMax H3 lip-sync', () => {
+  it.each([['the chosen place in the song', 42.5], ['the start of the file', undefined]])('starts at %s', async (_name, audioStartSec) => {
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    const spawnMock = vi.mocked(spawnDetached);
+    spawnMock.mockClear();
+    await generateVideo({
+      jobId: 'ref2va-song-offset', modelId: 'minimax_h3_ref2va_8bit', prompt: 'a singer on a pier',
+      width: 512, height: 320, numFrames: 124, fps: 24, mode: 'a2v',
+      sourceImagePath: '/mock/source.png', audioFilePath: '/mock/song.wav', audioStartSec,
+    });
+    const args = spawnMock.mock.calls.map(([, childArgs]) => childArgs).find((childArgs) => childArgs?.includes('--audio'));
+    expect(args[args.indexOf('--model-root') + 1]).toBe('/mock/hf/snap');
+    expect(args[args.indexOf('--audio') + 1]).toBe('/mock/song.wav');
+    expect(args.includes('--audio-start')).toBe(audioStartSec !== undefined);
+    if (audioStartSec !== undefined) expect(args[args.indexOf('--audio-start') + 1]).toBe('42.5');
+  });
+});
+
+// Windows uses the diffusers runner, which takes no keyframe list.
+describe.skipIf(process.platform === 'win32')('generateVideo — ltx2 keyframes within the pixel budget', () => {
+  // Room for 25 of the 49 requested frames.
+  beforeEach(() => vi.stubEnv('FFLF_LTX2_PIXEL_BUDGET', String(512 * 512 * 25)));
+  afterEach(() => vi.unstubAllEnvs());
+
+  const render = async (lastIndex) => {
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    const spawnMock = vi.mocked(spawnDetached);
+    spawnMock.mockClear();
+    const keyframes = [0, 12, lastIndex].map((index) => ({ path: `/mock/uploads/frame-${index}.png`, index }));
+    const result = generateVideo({
+      jobId: 'keyframe-budget', pythonPath: '/usr/bin/python3', modelId: 'ltx2_unified', prompt: 'three poses',
+      width: 512, height: 512, numFrames: 49, fps: 24, mode: 'fflf', keyframes,
+    });
+    return { result, spawnMock };
+  };
+
+  it('refuses a clip that would end before its last picture', async () => {
+    const { result, spawnMock } = await render(48);
+    await expect(result).rejects.toMatchObject({ status: 400, code: 'LTX2_FFLF_PIXEL_BUDGET_EXCEEDED' });
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('gives the renderer every picture of a shortened clip that still holds them all', async () => {
+    const { result, spawnMock } = await render(24);
+    await result;
+    const args = spawnMock.mock.calls.map(([, childArgs]) => childArgs).find((childArgs) => childArgs?.includes('--keyframes-json'));
+    expect(args[args.indexOf('--num-frames') + 1]).toBe('25');
+    expect(JSON.parse(args[args.indexOf('--keyframes-json') + 1]).map(({ index }) => index)).toEqual([0, 12, 24]);
+  });
+});
+
 describe('FFLF/ltx2 pixel-budget helpers', () => {
   const DEFAULT_BUDGET = 704 * 448 * 25; //  7,884,800 — 48 GB floor
   const BUDGET_128GB = 768 * 512 * 97; // 38,141,952 — 128 GB anchor
