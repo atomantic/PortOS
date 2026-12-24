@@ -263,12 +263,12 @@ function ShareScene({ project, filmId, sceneReady }) {
   );
 }
 
-const BEAT_VERBS = { walk_to: 'walks to', sit: 'sits', stand: 'stands up', pick_up: 'picks up', place_on: 'puts down', read: 'reads', use: 'plays' };
+const BEAT_VERBS = { walk_to: 'walks to', sit: 'sits', stand: 'stands up', pick_up: 'picks up', place_on: 'puts down', read: 'reads', use: 'plays', act: 'plays' };
 
 /** One beat in a sentence, with each asset's name. */
 function beatText(beat, names) {
   const who = names.get(beat.actor ?? beat.prop) || beat.actor || beat.prop;
-  const what = beat.kind === 'use' ? `${beat.action}${beat.reverse ? ' backward' : ''}`
+  const what = beat.action && beat.kind !== 'read' ? `${beat.action}${beat.repeat > 1 ? ` ${beat.repeat} times` : ''}${beat.reverse ? ' backward' : ''}`
     : beat.prop ? names.get(beat.prop) || beat.prop : '';
   const where = beat.anchor ? `${beat.kind === 'walk_to' ? '' : 'at '}${beat.anchor}` : '';
   return [who, BEAT_VERBS[beat.kind], what, where].filter(Boolean).join(' ');

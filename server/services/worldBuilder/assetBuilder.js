@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { ServerError } from '../../lib/errorHandler.js';
 import { REFERENCE_SLOTS, REFERENCE_SLOT_LABELS } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { MAX_BUILD_ATTEMPTS, MAX_REVIEW_ROUNDS, findingsBrief, parseModelerAnswer } from '../../lib/worldBuilder/worldBuilderRuns.js';
+import { MOTION_CONTRACT, motionLines } from './motionContract.js';
 import { publishedModel } from './publishedModel.js';
 import { conceptContext, sheetLines, subjectLines, worldLines } from './reviewLoop.js';
 
@@ -82,6 +83,9 @@ export async function buildModelerPrompt(context, { previous = null } = {}) {
   if (change) {
     lines.push(`What to change: ${change}`,
       'Change only that. Keep everything else as it is: the other parts, their ids and materials, the size unless the change needs another, and any controls, actions and pose(ctx, action, t).');
+    if (context.item.type !== 'place') {
+      lines.push('', 'Only if the change is about how it moves, or it moves already:', ...motionLines(context.item.type), MOTION_CONTRACT, '');
+    }
     if (!previous) lines.push('The model.py that builds it now:', '```python', context.modelPy.trim(), '```');
   } else {
     lines.push('A working example (a three-part desk lamp):', '```python', (await readFile(STARTER_MODEL, 'utf8')).trim(), '```');
@@ -258,7 +262,7 @@ export async function saveModelToCatalog(item, views, modelId, buildId, extra = 
  * with none, nothing is published and the last good model stays, its source
  * included. A model never published keeps its last script, to be fixed by hand.
  * A rig (#25622) or a change to a model reuses the loop: `retryPrompt(previous)` writes the next
- * prompt, `checkBuild(modelId, build)` adds error findings a clean build can
+ * prompt, `checkBuild(modelId, build, answer)` adds error findings a clean build can
  * still have, `catalogLibrary(modelId, build)` adds fields to the saved
  * model's catalog media, and `seedModelPy` is the source a rig or change of a
  * shared model starts from. Returns the run's final fields; `error` is set when the
@@ -348,7 +352,7 @@ export async function runAssetBuild({
       const build = await waitForBlenderBuild(modelId, started.id, signal).finally(() => signal.removeEventListener('abort', stop));
       const findings = await buildFindings(modelId, build);
       // What World Builder needs beyond a clean build (a rig's actions) counts as errors too.
-      const extra = build.publishable === true ? await checkBuild(modelId, build) : [];
+      const extra = build.publishable === true ? await checkBuild(modelId, build, answer) : [];
       findings.push(...extra);
       const entry = { buildId: build.id, status: build.status, publishable: build.publishable === true && !extra.length, error: build.error ?? null, findings };
       attempts.push(entry);

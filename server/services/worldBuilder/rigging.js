@@ -16,8 +16,9 @@
  * a humanoid skeleton; a model built from parts has none to skin.
  */
 import { ServerError } from '../../lib/errorHandler.js';
-import { CAST_ACTIONS, HAND_PARTS, changeFindings, findingsBrief, rigFindings } from '../../lib/worldBuilder/worldBuilderRuns.js';
+import { changeFindings, findingsBrief, rigFindings } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { imageLines, modelerContext, workImages } from './assetBuilder.js';
+import { MOTION_CONTRACT, motionLines } from './motionContract.js';
 import { publishedModel } from './publishedModel.js';
 import { subjectLines } from './reviewLoop.js';
 
@@ -41,30 +42,6 @@ export async function rigContext(project, catalogId) {
   };
 }
 
-const RIG_CONTRACT = [
-  'Contract additions (the rest of the model.py contract stays as the script already follows it):',
-  '- describe(ctx) also returns "controls": [{"id", "label", "type": "hinge"|"slide"|"wheel", "partId", "origin": [x, y, z], "axis": [x, y, z], "min", "max", "default", "dependsOn"?: [{"control", "atLeast"?, "atMost"?}]}].',
-  '  A hinge turns its part and the part\'s children about the axis through origin, in degrees; a slide moves them along the axis, in meters; a wheel spins, in degrees. Origin and axis are in model space as built. The model is built with every control at its default.',
-  '- describe(ctx) also returns "actions": [{"id", "label", "seconds"}], and the script defines def pose(ctx, action, t) -> {control id: value}: t runs 0 to 1 over the action, each value is 0 to 1 over the control\'s min to max, and a control left out stays at its default.',
-  '- "allowContact": [[part id, part id]] lists parts that may touch while moving, such as the two sides of a joint.',
-  '- A part that moves is its own part, parented down the chain it moves with (upper arm, forearm, hand), so split a part where a joint bends. PortOS checks every pose for parts passing through each other.',
-  '- Keep the look and the size: sizeMeters and the shape stay as they are. An action moves parts, never the whole model; the scene moves the model.',
-].join('\n');
-
-function typeLines(type) {
-  if (type === 'character') {
-    return [
-      'This is a cast member. Give it joints at the hips, knees, shoulders and elbows (more if they help), a part per hand named exactly',
-      `${HAND_PARTS.join(' and ')} (scenes attach what it holds to them), and these actions (ids exactly ${CAST_ACTIONS.join(', ')}):`,
-      '- walk: one full stride in place; the pose at t 1 equals the pose at t 0, so it loops.',
-      '- sit: from standing at t 0 to seated at t 1, thighs level and knees bent about a right angle.',
-      '- reach: from standing at t 0 to hand_right reaching forward and down to about knee height at t 1.',
-      '- carry: hand_right held in front at waist height with the forearm level, the same pose for every t.',
-    ];
-  }
-  return ['This is an object. Put controls on the parts that move when it is used (a lid, a door, a drawer, a cover) and an action for each use, such as open (closed at t 0, open at t 1).'];
-}
-
 /** The rigger prompt; a retry adds the previous script and its build errors or review findings. */
 export function buildRiggerPrompt(context, { previous = null } = {}) {
   const lines = [
@@ -73,9 +50,9 @@ export function buildRiggerPrompt(context, { previous = null } = {}) {
     'Attached images, in order:',
     ...imageLines(workImages(context, previous)),
     '',
-    ...typeLines(context.type),
+    ...motionLines(context.type),
     '',
-    RIG_CONTRACT,
+    MOTION_CONTRACT,
     '',
     'The model.py that builds it now:',
     '```python',
@@ -92,16 +69,16 @@ export function buildRiggerPrompt(context, { previous = null } = {}) {
       'Your rigged model.py:', '```python', previous.modelPy.trim(), '```', 'Fix every error and keep what was right.');
   }
   lines.push('', 'Answer with the whole model.py in one ```python fence, then a ```json fence:',
-    '{"notes":"<one or two sentences on the joints and actions you gave it>"}');
+    `{${context.type === 'character' ? '"hands":true|false,' : ''}"notes":"<one or two sentences on the joints and actions you gave it>"}`);
   return lines.filter((line) => line !== '').join('\n');
 }
 
-/** The rig's World Builder errors on a clean build: a cast member's actions and hands, and the size kept. */
-export async function rigBuildFindings(context, modelId, build) {
+/** The rig's World Builder errors on a clean build: a cast member's actions and hands (when it has any), and the size kept. */
+export async function rigBuildFindings(context, modelId, build, { hands } = {}) {
   const { readBuildReport } = await import('../blenderModels/review.js');
   const report = await readBuildReport(modelId, build.id).catch(() => null);
   if (!report) return [{ severity: 'error', code: 'rig-report-missing', message: 'The build left no report, so the rig could not be checked.' }];
-  return rigFindings({ type: context.type, report, size: context.size });
+  return rigFindings({ type: context.type, report, size: context.size, hands });
 }
 
 /** The World Builder errors on a clean build of a changed model: it must still play what it played. */

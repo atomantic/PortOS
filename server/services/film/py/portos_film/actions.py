@@ -2,7 +2,7 @@
 
 world.json's `beats` say what each actor (a placed cast member) and prop does
 from a time on: walk to an anchor, sit, stand, pick a prop up, place it at an
-anchor, read it, or play one of a prop's actions. They are played with the
+anchor, read it, or play one of its own actions. They are played with the
 actions each model's rig declares (`action:<id>` in its GLB, posed 0 to 1).
 
     from portos_film import actions
@@ -22,7 +22,7 @@ WALK_SPEED_MPS = 1.2
 MIN_WALK_SECONDS = 0.25
 # One stride cycle of the rig's walk action, however long the action itself runs.
 WALK_CYCLE_SECONDS = 1.0
-DEFAULT_SECONDS = {"sit": 1.5, "stand": 1.5, "pick_up": 1.2, "place_on": 1.2, "use": 1.0, "read": 4.0}
+DEFAULT_SECONDS = {"sit": 1.5, "stand": 1.5, "pick_up": 1.2, "place_on": 1.2, "use": 1.0, "act": 1.0, "read": 4.0}
 DEFAULT_READ_ACTION = "open"
 # How long a read takes to open the prop at its start and close it at its end.
 READ_OPEN_SECONDS = 0.5
@@ -53,7 +53,7 @@ def plan(data):
     planned = []
     for index, beat in ordered:
         kind = beat["kind"]
-        end = beat["start"] + float(beat.get("seconds") or DEFAULT_SECONDS.get(kind, 0.0))
+        end = beat["start"] + float(beat.get("seconds") or DEFAULT_SECONDS.get(kind, 0.0) * int(beat.get("repeat") or 1))
         entry = dict(beat, index=index)
         anchor = anchors.get(beat.get("anchor")) if beat.get("anchor") else None
         actor = beat.get("actor")
@@ -92,8 +92,10 @@ def state_at(data, timeline, t):
     """Every actor's place, heading and pose layers, and every prop's place, holder and action values, at `t`.
 
     An actor is `{"position": [x, y], "heading": deg, "layers": [(action id, 0-1)]}`: layers are posed in order,
-    so the arm's carry stays over the legs' sit. A prop is `{"heldBy": actor or None, "position": [x, y, z] or None
-    (its placement), "heading": deg or None, "actions": {id: 0-1}}`.
+    so the arm's carry stays over the legs' sit. What it is playing of its own lies over them all; once played it
+    lies under them, so its last pose stands until another beat moves the same parts. A prop is
+    `{"heldBy": actor or None, "position": [x, y, z] or None (its placement), "heading": deg or None,
+    "actions": {id: 0-1}}`.
     """
     anchors = {anchor["id"]: anchor for anchor in data.get("anchors") or []}
     actors = {}
@@ -105,7 +107,7 @@ def state_at(data, timeline, t):
             placement = placed[slug]
             actors[slug] = {"position": [float(placement["position"][0]), float(placement["position"][1])],
                             "heading": float(placement.get("rotationDeg") or 0.0), "seated": 0.0, "reach": None,
-                            "walk": None, "holding": None, "reading": False}
+                            "walk": None, "holding": None, "reading": False, "acts": {}}
         return actors[slug]
 
     def prop_of(slug):
@@ -125,9 +127,13 @@ def state_at(data, timeline, t):
         p = _progress(beat, t)
         kind = beat["kind"]
         anchor = anchors.get(beat.get("anchor")) if beat.get("anchor") else None
-        if kind == "use":
-            value = p if not beat.get("reverse") else 1.0 - p
-            prop_of(beat["prop"])["actions"][beat["action"]] = value
+        if kind in ("use", "act"):
+            value = 1.0 if p >= 1.0 else (p * int(beat.get("repeat") or 1)) % 1.0
+            value = 1.0 - value if beat.get("reverse") else value
+            if kind == "use":
+                prop_of(beat["prop"])["actions"][beat["action"]] = value
+            else:
+                actor_of(beat["actor"])["acts"][beat["action"]] = (value, p < 1.0)
             continue
         actor = actor_of(beat["actor"])
         running = t < beat["end"]
@@ -167,7 +173,8 @@ def state_at(data, timeline, t):
 
     out = {}
     for slug, actor in actors.items():
-        layers = []
+        acts = [(action, value, playing) for action, (value, playing) in actor["acts"].items()]
+        layers = [(action, value) for action, value, playing in acts if not playing]
         if actor["seated"] > 0.0:
             layers.append(("sit", actor["seated"]))
         if actor["walk"] is not None:
@@ -176,6 +183,7 @@ def state_at(data, timeline, t):
             layers.append(("reach", actor["reach"]))
         elif actor["holding"]:
             layers.append(("carry", 0.0))
+        layers += [(action, value) for action, value, playing in acts if playing]
         out[slug] = {"position": actor["position"], "heading": actor["heading"], "layers": layers}
     return {"actors": out, "props": props}
 

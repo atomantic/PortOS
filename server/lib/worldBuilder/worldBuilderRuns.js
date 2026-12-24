@@ -99,9 +99,11 @@ const mapKey = z.string().trim().min(1).max(512).nullable().optional();
 export const modelerChoicesSchema = z.object({
   mapsUsed: z.partialRecord(z.enum(REFERENCE_SLOTS), z.object({ depth: mapKey, normals: mapKey, mask: mapKey })).optional(),
   notes: z.string().trim().max(2000).optional(),
+  // The rigger's word on whether a cast member has hands.
+  hands: z.boolean().optional(),
 });
 
-/** `{ modelPy, mapsUsed, notes }` from a modeler answer, or null when it has no usable model.py. */
+/** `{ modelPy, mapsUsed, notes, hands }` from a modeler answer, or null when it has no usable model.py. */
 export function parseModelerAnswer(text) {
   const source = String(text || '');
   const fence = source.match(/```(?:python|py)\s*\n([\s\S]*?)```/);
@@ -118,7 +120,7 @@ export function parseModelerAnswer(text) {
       // The choices are a record of the agent's reasoning; a model.py without them still builds.
     }
   }
-  return { modelPy: `${modelPy}\n`, mapsUsed: choices.mapsUsed || {}, notes: choices.notes || '' };
+  return { modelPy: `${modelPy}\n`, mapsUsed: choices.mapsUsed || {}, notes: choices.notes || '', hands: choices.hands !== false };
 }
 
 // The assembler's answer (#25621): where every asset stands, the named anchors and
@@ -155,8 +157,8 @@ export const directorResponseSchema = z.object({
 export const isDirectorResponse = (value) => directorResponseSchema.safeParse(value).success;
 
 // The rigger's rig (#25622): the built model's model.py again, with controls on its moving
-// parts and named actions posing them. A cast member needs the actions scene beats are made
-// of and a part per hand to hold things with; an object declares what moves on it.
+// parts and named actions posing them. A cast member with hands needs the actions scene beats are
+// made of and a part per hand to hold things with; one without only gets about; an object declares what moves on it.
 export const CAST_ACTIONS = Object.freeze(['walk', 'sit', 'reach', 'carry']);
 export const HAND_PARTS = Object.freeze(['hand_left', 'hand_right']);
 // How far a rig may change the declared size of the model it rigs.
@@ -168,9 +170,10 @@ const playable = (report) => new Set((report?.checks?.motion?.actions || []).fil
 /**
  * The errors a clean rig build still has for World Builder, as build findings:
  * what a cast member or object must declare, and the size it must keep. `report`
- * is the rig build's report and `size` the published model's declared sizeMeters.
+ * is the rig build's report, `size` the published model's declared sizeMeters,
+ * and `hands` false when the rigger says this cast member has none.
  */
-export function rigFindings({ type, report, size }) {
+export function rigFindings({ type, report, size, hands = true }) {
   const findings = [];
   const add = (code, message) => findings.push({ severity: 'error', code, message });
   const described = report?.describe;
@@ -178,11 +181,12 @@ export function rigFindings({ type, report, size }) {
   if (!motion?.controls?.length) add('rig-no-controls', 'describe() declares no control the build could rig, so nothing on the model moves.');
   const actions = playable(report);
   if (type === 'character') {
-    const missing = CAST_ACTIONS.filter((id) => !actions.has(id));
-    if (missing.length) add('rig-actions-missing', `A cast member needs the actions ${CAST_ACTIONS.join(', ')}; missing or not evaluated: ${missing.join(', ')}.`);
+    const needed = hands ? CAST_ACTIONS : ['walk'];
+    const missing = needed.filter((id) => !actions.has(id));
+    if (missing.length) add('rig-actions-missing', `A cast member ${hands ? 'with' : 'without'} hands needs ${needed.join(', ')}; missing or not evaluated: ${missing.join(', ')}.`);
     const parts = partIds(report);
-    const hands = HAND_PARTS.filter((id) => !parts.has(id));
-    if (hands.length) add('rig-hands-missing', `A cast member needs a part per hand, named ${HAND_PARTS.join(' and ')}; missing: ${hands.join(', ')}.`);
+    const absent = hands ? HAND_PARTS.filter((id) => !parts.has(id)) : [];
+    if (absent.length) add('rig-hands-missing', `A cast member needs a part per hand, named ${HAND_PARTS.join(' and ')}; missing: ${absent.join(', ')}. If it has no hands, answer "hands": false.`);
   } else if (!actions.size) add('rig-actions-missing', 'Declare at least one action that uses what moves on it, such as open.');
   const now = described?.sizeMeters;
   const changed = size && now ? AXES.filter((axis) => Math.abs(now[axis] - size[axis]) > size[axis] * RIG_SIZE_TOLERANCE) : [];

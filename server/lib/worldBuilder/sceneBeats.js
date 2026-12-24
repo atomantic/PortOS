@@ -4,7 +4,7 @@
  *
  * A beat is one thing an actor (a placed cast member) or a prop does from a
  * time on the scene film's timeline: walk to an anchor, sit, stand, pick a prop
- * up, place it at an anchor, read it, or play one of a prop's actions. Each
+ * up, place it at an anchor, read it, or play one of its own actions. Each
  * is played with the actions the actor's or prop's rig declares (#25622 rig
  * run); the scene kit (portos_film/actions.py) evaluates the same plan in
  * Blender at any time, so a frame never depends on the one before.
@@ -17,6 +17,7 @@ import { z } from '../schema/index.js';
 export const sceneSlug = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/);
 export const sceneAnchorId = z.string().regex(/^[a-z0-9][a-z0-9_]{0,63}$/);
 const actionId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/);
+const repeat = z.number().int().min(1).max(200);
 const seconds = z.number().finite().positive().max(120);
 const start = z.number().finite().min(0).max(3600);
 
@@ -25,7 +26,7 @@ export const MAX_SCENE_BEATS = 200;
 export const WALK_SPEED_MPS = 1.2;
 // The shortest walk, so a turn on the spot still takes a moment.
 export const MIN_WALK_SECONDS = 0.25;
-export const BEAT_DEFAULT_SECONDS = Object.freeze({ sit: 1.5, stand: 1.5, pick_up: 1.2, place_on: 1.2, use: 1.0, read: 4.0 });
+export const BEAT_DEFAULT_SECONDS = Object.freeze({ sit: 1.5, stand: 1.5, pick_up: 1.2, place_on: 1.2, use: 1.0, act: 1.0, read: 4.0 });
 // The rig actions each kind plays (cast actions from the rig run's contract).
 export const BEAT_ACTOR_ACTIONS = Object.freeze({
   walk_to: ['walk'], sit: ['sit'], stand: ['sit'], pick_up: ['reach', 'carry'], place_on: ['reach'], read: ['carry'],
@@ -41,8 +42,10 @@ export const beatSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('place_on'), actor: sceneSlug, prop: sceneSlug, anchor: sceneAnchorId, start, seconds: seconds.optional() }).strict(),
   // Holds the prop up and plays its action (open by default) at the start, closing it again at the end.
   z.object({ kind: z.literal('read'), actor: sceneSlug, prop: sceneSlug, start, seconds: seconds.optional(), action: actionId.optional() }).strict(),
-  // A prop plays one of its actions; `reverse` plays it back (an open book closing).
-  z.object({ kind: z.literal('use'), prop: sceneSlug, action: actionId, start, seconds: seconds.optional(), reverse: z.boolean().optional() }).strict(),
+  // A prop plays one of its actions, `repeat` times within `seconds`; `reverse` plays it back (an open book closing).
+  z.object({ kind: z.literal('use'), prop: sceneSlug, action: actionId, start, seconds: seconds.optional(), repeat: repeat.optional(), reverse: z.boolean().optional() }).strict(),
+  // A cast member does the same, over whatever else it is doing: a fish talks while it swims.
+  z.object({ kind: z.literal('act'), actor: sceneSlug, action: actionId, start, seconds: seconds.optional(), repeat: repeat.optional(), reverse: z.boolean().optional() }).strict(),
 ]);
 export const beatsSchema = z.array(beatSchema).max(MAX_SCENE_BEATS);
 
@@ -62,6 +65,7 @@ export function planBeats(data) {
   const anchors = new Map(data.anchors.map((a) => [a.id, a]));
   const actors = new Map();
   const props = new Map();
+  const acts = new Map();
   const actorOf = (slug) => {
     if (!actors.has(slug)) {
       const at = placed.get(slug);
@@ -73,6 +77,11 @@ export function planBeats(data) {
     if (!props.has(slug)) props.set(slug, { heldBy: null, busyUntil: 0 });
     return props.get(slug);
   };
+  const actOf = (slug, action) => {
+    const key = `${slug} ${action}`;
+    if (!acts.has(key)) acts.set(key, { busyUntil: 0 });
+    return acts.get(key);
+  };
   const needAsset = (slug, type, role, index) => {
     const asset = assets.get(slug);
     if (!asset || !placed.has(slug)) { add('BEAT_UNKNOWN_ASSET', `beat ${index + 1}`, `Beat ${index + 1} names ${slug}, which is not placed in the scene.`); return null; }
@@ -81,7 +90,7 @@ export function planBeats(data) {
   };
   const needActions = (asset, ids, index) => {
     const missing = ids.filter((id) => !(asset.actions || []).includes(id));
-    if (missing.length) add('BEAT_ACTION_MISSING', `beat ${index + 1}`, `Beat ${index + 1}: ${asset.name} has no ${missing.join(', ')} action. Rig it on the Concepts tab.`);
+    if (missing.length) add('BEAT_ACTION_MISSING', `beat ${index + 1}`, `Beat ${index + 1}: ${asset.name} has no ${missing.join(', ')} action. Use one it has, or add it in Assets.`);
   };
 
   const order = (data.beats || []).map((beat, index) => ({ beat, index })).sort((a, b) => a.beat.start - b.beat.start || a.index - b.index);
@@ -90,12 +99,14 @@ export function planBeats(data) {
     let end = beat.start + (beat.seconds ?? BEAT_DEFAULT_SECONDS[beat.kind] ?? 0);
     const anchor = beat.anchor ? anchors.get(beat.anchor) : null;
     if (beat.anchor && !anchor) add('BEAT_UNKNOWN_ANCHOR', `beat ${index + 1}`, `Beat ${index + 1} names the anchor ${beat.anchor}, which is not in the scene.`);
-    if (beat.kind === 'use') {
-      const prop = needAsset(beat.prop, 'object', 'an object', index);
-      if (prop) {
-        needActions(prop, [beat.action], index);
-        const state = propOf(beat.prop);
-        if (beat.start < state.busyUntil - 1e-9) add('BEAT_OVERLAP', `beat ${index + 1}`, `Beat ${index + 1} starts before ${prop.name}'s previous beat ends.`);
+    if (beat.kind === 'use' || beat.kind === 'act') {
+      if (!beat.seconds) end = beat.start + BEAT_DEFAULT_SECONDS[beat.kind] * (beat.repeat ?? 1);
+      const played = beat.kind === 'act' ? needAsset(beat.actor, 'character', 'a cast member', index) : needAsset(beat.prop, 'object', 'an object', index);
+      if (played) {
+        needActions(played, [beat.action], index);
+        // An act goes on over the actor's other beats, so it only waits for itself.
+        const state = beat.kind === 'act' ? actOf(beat.actor, beat.action) : propOf(beat.prop);
+        if (beat.start < state.busyUntil - 1e-9) add('BEAT_OVERLAP', `beat ${index + 1}`, `Beat ${index + 1} starts before ${played.name}'s previous ${beat.kind === 'act' ? beat.action : 'beat'} ends.`);
         state.busyUntil = Math.max(state.busyUntil, end);
       }
       planned.push({ ...beat, index, end: round(end) });

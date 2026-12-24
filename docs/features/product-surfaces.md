@@ -73,7 +73,9 @@ there is, sees pictures of it before and after, and keeps the rest, movement
 included. The model you have stays in use until the changed one is ready. A
 model that passed the build can go into a scene even with suggestions. **More**
 also lets you make a new model from the pictures, reuse a published one or add
-movement. Create › 3D lists the worlds using a model.
+movement with **Make it move**. A person learns to walk, sit, reach and carry.
+An animal without hands gets its own way of moving, and any item can have
+actions of its own, such as talk. Create › 3D lists the worlds using a model.
 
 **Scene** brings the models together in a Code Animation film. Set the action
 there and use **Direct** for shots and lights. Share an asset pack ZIP
