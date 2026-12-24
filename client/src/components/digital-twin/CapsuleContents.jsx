@@ -12,7 +12,7 @@ function Entry({ icon, label, children }) {
       label={label}
       size="bar"
       className="bg-port-card border border-port-border rounded-lg"
-      buttonClassName="px-3"
+      buttonClassName="px-3 wrap-anywhere"
       bodyClassName="px-3 pb-3 min-w-0 wrap-anywhere"
     >
       {children}
