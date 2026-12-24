@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dices, Video } from '../icons';
+import AccessibleVideo from '../AccessibleVideo.jsx';
 import { getVideoHistoryItem } from '../../services/apiImageVideo.js';
 import {
   HANDHELD_CONTROLS, HANDHELD_DEFAULTS, HANDHELD_SEED_MAX, handheldCssTransform, handheldTerms, handheldZoom, normalizeHandheld,
 } from '../../../../server/lib/handheldCamera.js';
+import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const randomSeed = () => 1 + Math.floor(Math.random() * HANDHELD_SEED_MAX);
@@ -25,6 +27,8 @@ export default function HandheldCameraControl({ clipId, onApply, disabled = fals
   const [error, setError] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [retry, setRetry] = useState(0);
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const [playing, setPlaying] = useState(false);
   const videoRef = useRef(null);
 
   // The steady clip to preview, and a handheld take's own settings to start from.
@@ -57,6 +61,10 @@ export default function HandheldCameraControl({ clipId, onApply, disabled = fals
   useEffect(() => {
     const video = videoRef.current;
     if (!open || !video) return undefined;
+    if (!playing || prefersReducedMotion) {
+      video.style.transform = handheldCssTransform(terms, video.currentTime || 0, zoom) || '';
+      return undefined;
+    }
     let frame = 0;
     const draw = () => {
       video.style.transform = handheldCssTransform(terms, video.currentTime || 0, zoom) || '';
@@ -64,7 +72,7 @@ export default function HandheldCameraControl({ clipId, onApply, disabled = fals
     };
     draw();
     return () => cancelAnimationFrame(frame);
-  }, [open, terms, zoom, source]);
+  }, [open, terms, zoom, source, playing, prefersReducedMotion]);
 
   const set = (key, value) => setSettings((prev) => ({ ...prev, [key]: value }));
   const still = settings.shake <= 0 && settings.steps <= 0;
@@ -90,12 +98,27 @@ export default function HandheldCameraControl({ clipId, onApply, disabled = fals
   return (
     <div ref={openRef} role="group" aria-label="Handheld camera" className="w-full space-y-2 rounded border border-port-border p-2">
       {/* The width follows a 60vh height cap, so a tall clip keeps its own shape instead of being cropped. */}
-      <div className="relative mx-auto max-w-full overflow-hidden rounded bg-black" style={{ aspectRatio: aspect, width: `min(100%, calc(60vh * ${aspect}))` }}>
-        {source
-          ? <video ref={videoRef} src={source} className="block w-full h-full object-cover" muted playsInline loop autoPlay controls={false}
-            onLoadedMetadata={(e) => { const { videoWidth: w, videoHeight: h } = e.currentTarget; if (w > 0 && h > 0) setAspect(w / h); }} />
-          : <p className="p-2 text-xs text-port-text-muted">{loadError ? 'Clip unavailable' : 'Loading the clip…'}</p>}
-      </div>
+      {source ? (
+        <AccessibleVideo
+          ref={videoRef}
+          src={source}
+          wrapperClassName="mx-auto max-w-full overflow-hidden rounded bg-black"
+          wrapperStyle={{ aspectRatio: aspect, width: `min(100%, calc(60vh * ${aspect}))` }}
+          className="block w-full h-full object-cover"
+          aria-label="Handheld camera preview"
+          muted
+          playsInline
+          loop
+          autoPlay
+          controls={false}
+          onPlayingChange={setPlaying}
+          onLoadedMetadata={(e) => { const { videoWidth: w, videoHeight: h } = e.currentTarget; if (w > 0 && h > 0) setAspect(w / h); }}
+        />
+      ) : (
+        <div className="relative mx-auto max-w-full overflow-hidden rounded bg-black" style={{ aspectRatio: aspect, width: `min(100%, calc(60vh * ${aspect}))` }}>
+          <p className="p-2 text-xs text-port-text-muted">{loadError ? 'Clip unavailable' : 'Loading the clip…'}</p>
+        </div>
+      )}
       {HANDHELD_CONTROLS.map((control) => (
         <label key={control.id} className="flex items-center gap-2 text-xs" title={control.hint}>
           <span className="w-24 shrink-0 tabular-nums text-port-text-muted">{control.label} {Math.round(settings[control.id] * 100)}%</span>

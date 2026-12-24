@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 vi.mock('../../services/apiSprites.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -97,6 +97,26 @@ describe('AssetCollection grouping', () => {
     expect(video).toHaveAttribute('loop');
     // React reflects `muted` as a DOM property, not an HTML attribute.
     expect(video.muted).toBe(true);
+  });
+
+  it('renders a sibling pause toggle on video cards that pauses without opening the inspector', async () => {
+    const pauseMock = vi.fn();
+    HTMLMediaElement.prototype.pause = pauseMock;
+    try {
+      const CLIP = 'grok/walk-east-abc12345/generated/source-video.mp4';
+      render(<AssetCollection recordId="example-walker" assets={[asset(CLIP)]} />);
+      const video = screen.getByTitle(CLIP).querySelector('video');
+      fireEvent.play(video);
+      const toggle = screen.getByRole('button', { name: 'Pause preview' });
+      // Ensure no nested <button> inside <button>.
+      expect(toggle.parentElement.closest('button')).toBeNull();
+      await userEvent.click(toggle);
+      expect(pauseMock).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Copy path')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Play preview' })).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      delete HTMLMediaElement.prototype.pause;
+    }
   });
 
   it('keeps an unapproved run\'s strip badged `candidate` (#2938)', () => {

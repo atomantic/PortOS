@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Film, RefreshCw } from '../../icons';
+import AccessibleVideo from '../../AccessibleVideo.jsx';
 import { getMusicVideoShotFinalPreview, renderMusicVideoShotFinalPreview } from '../../../services/apiMusicVideo.js';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { shotButtonClass as BUTTON } from '../controlClasses.js';
@@ -109,7 +110,7 @@ export default function ShotFinalPreviewPlayer({ project, scene, disabled = fals
   return (
     <div className="min-w-0 space-y-1.5" data-testid="shot-final-preview">
       {hasVideo ? (
-        <video aria-label="Final shot preview video"
+        <AccessibleVideo aria-label="Final shot preview video"
           key={data.url}
           src={data.url}
           className="block w-full aspect-video object-contain rounded border border-port-border bg-black"

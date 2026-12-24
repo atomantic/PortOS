@@ -84,3 +84,45 @@ it('requires the steady original and offers a retry when it cannot be loaded', a
   expect(screen.getByRole('button', { name: 'Make handheld take' })).not.toBeDisabled();
   expect(onApply).not.toHaveBeenCalled();
 });
+
+it('stops the requestAnimationFrame shake loop when paused or under prefers-reduced-motion', async () => {
+  const originalMatchMedia = window.matchMedia;
+  const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(42);
+  const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+  HTMLMediaElement.prototype.pause = vi.fn();
+  try {
+    getVideoHistoryItem.mockResolvedValue({ id: 'clip-1', filename: 'clip-1.mp4' });
+    const { container, unmount } = render(<HandheldCameraControl clipId="clip-1" onApply={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Handheld camera/ }));
+    await waitFor(() => expect(container.querySelector('video')).not.toBeNull());
+    // Wait for actual media play event before starting rAF shake loop.
+    expect(rafSpy).not.toHaveBeenCalled();
+    fireEvent.play(container.querySelector('video'));
+    expect(rafSpy).toHaveBeenCalled();
+
+    rafSpy.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Pause preview' }));
+    expect(cancelSpy).toHaveBeenCalledWith(42);
+    expect(rafSpy).not.toHaveBeenCalled();
+    unmount();
+
+    // Under prefers-reduced-motion: reduce, neither autoplay nor rAF loop starts.
+    rafSpy.mockClear();
+    window.matchMedia = vi.fn(() => ({
+      matches: true,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const { container: reducedContainer } = render(<HandheldCameraControl clipId="clip-1" onApply={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Handheld camera/ }));
+    await waitFor(() => expect(reducedContainer.querySelector('video')).not.toBeNull());
+    expect(reducedContainer.querySelector('video').hasAttribute('autoplay')).toBe(false);
+    expect(rafSpy).not.toHaveBeenCalled();
+  } finally {
+    window.matchMedia = originalMatchMedia;
+    rafSpy.mockRestore();
+    cancelSpy.mockRestore();
+    delete HTMLMediaElement.prototype.pause;
+  }
+});

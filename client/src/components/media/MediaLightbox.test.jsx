@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useState } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { normalizeImage, normalizeVideo } from './normalize';
@@ -290,6 +290,79 @@ describe('MediaLightbox video element (mobile playback)', () => {
     );
     const video = videoEl();
     expect(video.hasAttribute('poster')).toBe(false);
+  });
+
+  it('skips autoplay and imperative play() under prefers-reduced-motion while allowing manual unmuted playback', () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn(() => ({
+      matches: true,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    try {
+      render(<MediaLightbox item={videoItem} onClose={() => {}} />);
+      const video = videoEl();
+      expect(video.hasAttribute('autoplay')).toBe(false);
+      expect(playMock).not.toHaveBeenCalled();
+      expect(video.muted).toBe(false);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it('does not retry muted playback when a pending play() rejects after prefers-reduced-motion activates', async () => {
+    const originalMatchMedia = window.matchMedia;
+    let matches = false;
+    const listeners = new Set();
+    window.matchMedia = vi.fn(() => ({
+      get matches() { return matches; },
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn((event, fn) => { if (event === 'change') listeners.add(fn); }),
+      removeEventListener: vi.fn((event, fn) => { if (event === 'change') listeners.delete(fn); }),
+    }));
+    const pauseMock = vi.fn();
+    HTMLMediaElement.prototype.pause = pauseMock;
+    let rejectPlay;
+    playMock.mockImplementation(() => new Promise((_, reject) => { rejectPlay = reject; }));
+    try {
+      render(<MediaLightbox item={videoItem} onClose={() => {}} />);
+      const video = videoEl();
+      expect(playMock).toHaveBeenCalledTimes(1);
+      expect(video.muted).toBe(false);
+
+      // Flip reduced motion on while initial unmuted play() is still pending.
+      act(() => {
+        matches = true;
+        for (const fn of [...listeners]) fn({ matches: true });
+      });
+      expect(pauseMock).toHaveBeenCalledTimes(1);
+
+      // Pending play() rejects with AbortError caused by AccessibleVideo's pause().
+      await act(async () => {
+        rejectPlay(new DOMException('The play() request was interrupted by a call to pause().', 'AbortError'));
+      });
+      expect(playMock).toHaveBeenCalledTimes(1);
+      expect(video.muted).toBe(false);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+      delete HTMLMediaElement.prototype.pause;
+    }
+  });
+
+  it('does not retry muted playback when a pending play() is interrupted by manual pause or AbortError', async () => {
+    let rejectPlay;
+    playMock.mockImplementation(() => new Promise((_, reject) => { rejectPlay = reject; }));
+    render(<MediaLightbox item={videoItem} onClose={() => {}} />);
+    const video = videoEl();
+    expect(playMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.pause(video);
+    await act(async () => {
+      rejectPlay(new DOMException('The play() request was interrupted by a call to pause().', 'AbortError'));
+    });
+    expect(playMock).toHaveBeenCalledTimes(1);
+    expect(video.muted).toBe(false);
   });
 });
 

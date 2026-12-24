@@ -1,6 +1,7 @@
 import { shotButtonClass as BUTTON } from '../controlClasses.js';
 import { useEffect, useState } from 'react';
 import { Activity, Film, Play, Square, X } from '../../icons';
+import AccessibleVideo from '../../AccessibleVideo.jsx';
 import ShotColorMatch from './ShotColorMatch.jsx';
 import ShotFilmLook from './ShotFilmLook.jsx';
 import { cancelMusicVideoShotRender, musicVideoShotRenderUrl, renderMusicVideoShot } from '../../../services/apiMusicVideo.js';
@@ -94,7 +95,7 @@ export default function ShotFinalRender({ project, scene, onChange, onLocal, fie
       {failed && failedError && <p role="alert" className="break-words text-[11px] text-port-error">{failedError}</p>}
       {playing && file && (
         // The rendered shot as the final render cuts it: film look and text, without the song.
-        <video aria-label="Final shot render video" key={file} src={musicVideoShotRenderUrl(projectId, file)} controls autoPlay loop muted playsInline className="w-full rounded bg-black" />
+        <AccessibleVideo aria-label="Final shot render video" key={file} src={musicVideoShotRenderUrl(projectId, file)} controls autoPlay loop muted playsInline className="w-full rounded bg-black" />
       )}
       <ShotColorMatch project={project} scene={scene} onApplied={onLocal} fieldId={fieldId} />
       <ShotFilmLook project={project} scene={scene} onChange={patch => { setPlaying(false); onChange(patch); }} fieldId={fieldId} />
