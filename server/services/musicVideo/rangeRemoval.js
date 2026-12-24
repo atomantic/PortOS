@@ -13,7 +13,7 @@ import { remapStoryboardShots } from './songRemap.js';
 import { adoptReturnedClip } from './takes.js';
 
 const isTime = (value) => typeof value === 'number' && Number.isFinite(value);
-// The render's shortest shot (musicVideoClipTrim.js); what a trim leaves below it joins the shot beside it.
+// The shortest shot a trim leaves; anything less joins the shot beside it.
 const MIN_SHOT_SEC = 0.4;
 const MIN_LINE_SEC = 0.2;
 const MIN_SECTION_SEC = 0.5;
