@@ -18,7 +18,9 @@ vi.mock('../services/apiCreativeCommission.js', async (importOriginal) => ({
 vi.mock('../services/apiProviders.js', () => ({ getProviders: async () => ({ providers: [] }) }));
 vi.mock('../services/apiSystem.js', () => ({ getSettings: async () => ({}) }));
 vi.mock('../services/apiLocalLlm.js', () => ({ getToolUseModels: async () => ({ models: [] }) }));
-vi.mock('../services/apiImageVideo.js', () => ({ listImageModels: async () => [], listVideoModels: async () => [] }));
+vi.mock('../services/apiImageVideo.js', () => ({
+  listImageModels: async () => [], listVideoModels: async () => [], getVideoGenModelContext: async () => ({ usableBackends: ['local'] }),
+}));
 vi.mock('../services/apiUniverseBuilder.js', () => ({ listUniverseNames: async () => [], listUniverseStyles: async () => [] }));
 vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: async () => [] }));
 vi.mock('../services/apiCreativeSketches.js', () => ({ listSketches: async () => [] }));
