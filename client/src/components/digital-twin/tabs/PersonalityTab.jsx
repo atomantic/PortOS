@@ -1,4 +1,4 @@
-import { useState, useEffect, useId, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../../server/lib/navManifest.js';
 import {
@@ -30,6 +30,7 @@ import useChartColors from '../../../hooks/useChartColors.js';
 import { timeAgo, formatDateShort, plural } from '../../../lib/formatters';
 import { modelOrProviderDefault, providerModelOptions } from '../../../lib/providers/providerModels.js';
 import ProviderModelSelector from '../../ProviderModelSelector';
+import TwinModelList from '../TwinModelList.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
@@ -185,7 +186,6 @@ const optionsFrom = (s) => ({
 });
 
 export default function PersonalityTab() {
-  const providerGroupIdPrefix = useId();
   const providersResource = useProviderList();
   const providers = useMemo(() => providersResource.items.filter((p) => p.enabled), [providersResource.items]);
   const [deletingId, setDeletingId] = useState(null);
@@ -260,15 +260,6 @@ export default function PersonalityTab() {
       setSavedOptions(optionsFrom(settingsData));
     }
     setHistoryLoading(false);
-  };
-
-  const toggleProvider = (providerId, model) => {
-    const key = `${providerId}:${model}`;
-    setSelectedProviders((prev) =>
-      prev.some((p) => `${p.providerId}:${p.model}` === key)
-        ? prev.filter((p) => `${p.providerId}:${p.model}` !== key)
-        : [...prev, { providerId, model }]
-    );
   };
 
   const runTest = async () => {
@@ -389,40 +380,16 @@ export default function PersonalityTab() {
       {/* Provider selection */}
       <div className="bg-port-card rounded-lg border border-port-border p-4">
         <h2 className="font-semibold text-white mb-4">Select Providers & Models</h2>
-        <div className="space-y-3 max-h-64 overflow-y-auto">
+        <div className="space-y-3">
           {providersResource.state === 'error' && (
             <ListLoadError what="AI providers" error={providersResource.error} onRetry={providersResource.retry} />
           )}
           {providersResource.state === 'ready' && providers.length === 0 && (
             <p className="text-sm text-gray-500">No enabled AI providers. Configure one in {PROVIDERS_PAGE_BREADCRUMB}.</p>
           )}
-          {providers.map((provider, providerIndex) => (
-            <div key={provider.id} className="space-y-2">
-              <div id={`${providerGroupIdPrefix}-${providerIndex}`} className="text-sm font-medium text-gray-400">{provider.name}</div>
-              <div role="group" aria-labelledby={`${providerGroupIdPrefix}-${providerIndex}`} className="flex flex-wrap gap-2">
-                {providerModelOptions(provider).map((model) => {
-                  const isSelected = selectedProviders.some(
-                    (p) => p.providerId === provider.id && p.model === model
-                  );
-                  return (
-                    <button
-                      type="button"
-                      key={model ?? '__default__'}
-                      aria-pressed={isSelected}
-                      onClick={() => toggleProvider(provider.id, model)}
-                      className={`px-3 py-2 min-h-[40px] text-sm rounded-lg border transition-colors ${
-                        isSelected
-                          ? 'bg-port-accent/20 border-port-accent text-port-accent'
-                          : 'border-port-border text-gray-400 hover:text-white hover:border-gray-500'
-                      }`}
-                    >
-                      {modelOrProviderDefault(model)}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+          {providers.length > 0 && (
+            <TwinModelList providers={providers} value={selectedProviders} onChange={setSelectedProviders} />
+          )}
         </div>
       </div>
 

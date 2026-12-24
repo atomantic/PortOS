@@ -48,8 +48,7 @@ describe('PersonalityTab Run gating on saved Options', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Options' }));
     await waitFor(() => expect(screen.getByLabelText('History cap')).toHaveValue(200));
     // Select a model so the run button is otherwise enabled.
-    const model = await screen.findByRole('button', { name: 'm1' });
-    fireEvent.click(model);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add model' }));
     return screen.getByRole('button', { name: /Run Personality Test/ });
   };
 

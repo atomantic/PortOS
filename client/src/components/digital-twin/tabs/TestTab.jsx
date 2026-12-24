@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useId, useMemo, useRef } from 'react';
+import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
 import {Play,
   CheckCircle,
   XCircle,
@@ -29,6 +29,7 @@ import ValuesAlignmentPanel from './ValuesAlignmentPanel';
 import AdversarialBoundaryPanel from './AdversarialBoundaryPanel';
 import MultiTurnPanel from './MultiTurnPanel';
 import PersonaBadge from '../PersonaBadge';
+import TwinModelList from '../TwinModelList.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useProviderList from '../../../hooks/useProviderList';
@@ -37,7 +38,7 @@ import { TEST_STATUS } from '../constants';
 import TwinContextChip from '../TwinContextChip';
 import RunScore, { toastRunDone } from '../RunScore';
 import { timeAgo } from '../../../lib/formatters';
-import { modelOrProviderDefault, providerModelOptions } from '../../../lib/providers/providerModels.js';
+import { modelOrProviderDefault } from '../../../lib/providers/providerModels.js';
 import { MAX_MODELS_PER_TEST_RUN } from '../../../../../server/lib/digitalTwin/inputLimits.js';
 
 // No model named (null here, left out of a progress frame) is one choice: the provider's default.
@@ -50,7 +51,6 @@ const fetchPersonas = () => getDigitalTwinPersonas({ silent: true });
 
 
 export default function TestTab({ onRefresh }) {
-  const providerGroupIdPrefix = useId();
   // Tests and providers gate the whole tab (nothing can run without them), so
   // a failed read of either is a tab-level error; history and personas are
   // optional sections with their own inline error row.
@@ -136,14 +136,6 @@ export default function TestTab({ onRefresh }) {
       activeBatchRef.current = null;
     };
   }, []);
-
-  const toggleProvider = (providerId, model) => {
-    const key = pairKey(providerId, model);
-    setSelectedProviders(prev => {
-      const others = prev.filter(p => pairKey(p.providerId, p.model) !== key);
-      return others.length < prev.length ? others : [...prev, { providerId, model }];
-    });
-  };
 
   // Self-heal the picker when a run is rejected because the selected persona no
   // longer exists (the route guard 404s). Shared by the behavioral runner's
@@ -317,36 +309,7 @@ export default function TestTab({ onRefresh }) {
               Up to {MAX_MODELS_PER_TEST_RUN} models per run. Remove one to pick another.
             </p>
           )}
-          <div className="space-y-3 max-h-64 overflow-y-auto">
-            {providers.map((provider, providerIndex) => (
-              <div key={provider.id} className="space-y-2">
-                <div id={`${providerGroupIdPrefix}-${providerIndex}`} className="text-sm font-medium text-gray-400">{provider.name}</div>
-                <div role="group" aria-labelledby={`${providerGroupIdPrefix}-${providerIndex}`} className="flex flex-wrap gap-2">
-                  {providerModelOptions(provider).map(model => {
-                    const isSelected = selectedProviders.some(
-                      p => p.providerId === provider.id && p.model === model
-                    );
-                    return (
-                      <button
-                        type="button"
-                        key={model ?? ''}
-                        aria-pressed={isSelected}
-                        disabled={atModelLimit && !isSelected}
-                        onClick={() => toggleProvider(provider.id, model)}
-                        className={`px-3 py-2 min-h-[40px] text-sm rounded-lg border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                          isSelected
-                            ? 'bg-port-accent/20 border-port-accent text-port-accent'
-                            : 'border-port-border text-gray-400 hover:text-white hover:border-gray-500'
-                        }`}
-                      >
-                        {modelOrProviderDefault(model)}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
+          <TwinModelList providers={providers} value={selectedProviders} onChange={setSelectedProviders} max={MAX_MODELS_PER_TEST_RUN} />
         </div>
 
         {/* Test Selection */}
@@ -370,7 +333,7 @@ export default function TestTab({ onRefresh }) {
           </div>
           {tests.length === 0 && (
             <p className="text-sm text-port-text-muted">
-              No tests yet. Select a model and press Generate Tests, then add the ones you want. You can also write them
+              No tests yet. Add a model and press Generate Tests, then add the ones you want. You can also write them
               in BEHAVIORAL_TEST_SUITE.md under <Link to="/digital-twin/documents" className="text-port-accent underline">Documents</Link>.
             </p>
           )}
