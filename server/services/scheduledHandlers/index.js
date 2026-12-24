@@ -1,7 +1,7 @@
 /**
  * Programmatic scheduled-task handlers: work PortOS performs ITSELF (no agent, no CoS task).
  * Each module exports:
- *   run({ params, job, force })   → { dispatched, summary?, reason?, detail? }
+ *   run({ params, job })   → { dispatched, summary?, reason?, detail? }
  *
  * `run` may spend and reports `dispatched: false` with a `reason` when it declines.
  * Modules are lazy-imported so naming types does not load the universe store and media queue.
@@ -28,11 +28,11 @@ const load = async (taskType) =>
     : null);
 
 /** Run one handler; a throw becomes a non-dispatch so one failure does not stop the caller's drain. */
-export async function runScheduledHandler({ taskType, params, job, force = false } = {}) {
+export async function runScheduledHandler({ taskType, params, job } = {}) {
   // Lazy init and synchronous handler throws share the rejected-promise boundary.
   return load(taskType)
     .then((mod) => mod
-      ? mod.run({ params, job, force })
+      ? mod.run({ params, job })
       : { dispatched: false, reason: `unknown scheduled handler: ${taskType}` })
     .catch((err) => ({ dispatched: false, reason: `handler failed: ${err.message}` }));
 }

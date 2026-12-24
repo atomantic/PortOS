@@ -4,8 +4,7 @@ const listUniverses = vi.fn();
 const getUniverse = vi.fn();
 const expandUniverseCharacter = vi.fn();
 const expandUniverseCanonEntry = vi.fn();
-const getUniverseEntriesInFlight = vi.fn(async () => new Set());
-const recordUniverseEntriesInFlight = vi.fn(async () => {});
+let inFlight = new Set();
 
 vi.mock('../universeBuilder.js', () => ({
   listUniverses: (...args) => listUniverses(...args),
@@ -17,9 +16,10 @@ vi.mock('../universeCharacterExpand.js', () => ({
 vi.mock('../universeCanonEntryExpand.js', () => ({
   expandUniverseCanonEntry: (...args) => expandUniverseCanonEntry(...args),
 }));
-vi.mock('./universeInFlight.js', () => ({
-  getUniverseEntriesInFlight: (...args) => getUniverseEntriesInFlight(...args),
-  recordUniverseEntriesInFlight: (...args) => recordUniverseEntriesInFlight(...args),
+vi.mock('./universeInFlight.js', async (importActual) => ({
+  ...(await importActual()),
+  claimUniverseEntries: async (pick) => pick(inFlight),
+  releaseUniverseEntries: vi.fn(async () => {}),
 }));
 
 const {
@@ -48,7 +48,7 @@ const universe = () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getUniverseEntriesInFlight.mockResolvedValue(new Set());
+  inFlight = new Set();
   listUniverses.mockResolvedValue([universe()]);
   expandUniverseCharacter.mockResolvedValue({ updatedFields: ['personality', 'background'] });
   expandUniverseCanonEntry.mockResolvedValue({ updatedFields: ['description'] });
@@ -95,19 +95,10 @@ describe('run', () => {
   });
 
   it('drops entries still inside the cooldown', async () => {
-    getUniverseEntriesInFlight.mockResolvedValue(new Set([describeInFlightKey('u1', 'character', 'c1')]));
+    inFlight = new Set([describeInFlightKey('u1', 'character', 'c1')]);
     const result = await run({ params: {}, job: {} });
     expect(result.detail.backlog).toBe(3);
     expect(expandUniverseCharacter).not.toHaveBeenCalledWith('u1', 'c1', expect.anything());
-  });
-
-  it('stamps a cooldown on every attempted entry, including the ones nothing was filled on', async () => {
-    // At `full` depth some fields are meant to stay blank (a bit-player has no
-    // Ghost→Need chain), so an entry can be permanently incomplete. Without the
-    // stamp every run re-picks the same handful forever.
-    expandUniverseCharacter.mockResolvedValue({ updatedFields: [] });
-    await run({ params: { maxEntries: 1 }, job: {} });
-    expect(recordUniverseEntriesInFlight).toHaveBeenCalledWith([describeInFlightKey('u1', 'character', 'c1')]);
   });
 
   it('absorbs a single failed expand and still reports the batch\'s successes', async () => {
@@ -118,27 +109,10 @@ describe('run', () => {
     expect(result.detail.failures[0]).toContain('empty expansion');
   });
 
-  it('declines without stamping a cooldown when every expand failed', async () => {
-    expandUniverseCharacter.mockRejectedValue(new Error('provider refused'));
-    expandUniverseCanonEntry.mockRejectedValue(new Error('provider refused'));
-    const result = await run({ params: { maxEntries: 2 }, job: {} });
-    expect(result.dispatched).toBe(false);
-    expect(result.reason).toContain('provider refused');
-    // A provider down for one run must not park this batch for the ledger's whole TTL.
-    expect(recordUniverseEntriesInFlight).not.toHaveBeenCalled();
-  });
-
   it('declines when nothing is under-described', async () => {
     listUniverses.mockResolvedValue([{ id: 'u2', name: 'Done', characters: [], places: [], objects: [] }]);
     await expect(run({ params: {}, job: {} }))
       .resolves.toMatchObject({ dispatched: false, reason: expect.stringContaining('already described') });
-  });
-
-  it('ignores the cooldown on a forced run', async () => {
-    getUniverseEntriesInFlight.mockResolvedValue(new Set([describeInFlightKey('u1', 'character', 'c1')]));
-    const result = await run({ params: { maxEntries: 1 }, job: {}, force: true });
-    expect(expandUniverseCharacter).toHaveBeenCalledWith('u1', 'c1', expect.anything());
-    expect(result.dispatched).toBe(true);
   });
 
   it('leaves the provider unset so the stage runner resolves the active one', async () => {

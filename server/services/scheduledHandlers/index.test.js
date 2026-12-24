@@ -28,7 +28,7 @@ describe('runScheduledHandler', () => {
     const result = { dispatched: true, summary: 'Started' };
     const handler = vi.fn().mockResolvedValue(result);
     vi.spyOn(SCHEDULED_HANDLER_MODULES, taskType).mockResolvedValue({ run: handler });
-    const options = { params: { maxEntries: 2 }, job: { model: 'example-model' }, force: true };
+    const options = { params: { maxEntries: 2 }, job: { model: 'example-model' } };
 
     await expect(runScheduledHandler({ taskType, ...options })).resolves.toBe(result);
     expect(handler).toHaveBeenCalledWith(options);

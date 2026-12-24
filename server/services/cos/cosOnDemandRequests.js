@@ -25,10 +25,6 @@ import { checkGhHealth } from '../github/github.js';
  * scoping rule — and covers requests the drain cleared WITHOUT running (the
  * type was disabled, or Improve is off), which must not fall through either.
  *
- * `force: true` — a manual Run is explicit consent for THIS work, so the run
- * ignores the in-flight cooldown that otherwise skips rows whose render hasn't
- * landed yet.
- *
  * Returns the ids of the requests it took responsibility for. Never throws —
  * `runScheduledHandler` converts a handler throw into a non-dispatch, and this
  * runs outside the request lifecycle.
@@ -70,7 +66,6 @@ export async function drainProgrammaticOnDemandRequests({ taskScheduleMod, reque
       taskType: request.taskType,
       params: taskConfig.taskMetadata || {},
       job: { model: taskConfig.model || null, effort: taskConfig.effort || null, providerId: taskConfig.providerId || null, ...(taskConfig.executionOptions ? { executionOptions: taskConfig.executionOptions } : {}) },
-      force: true,
     });
 
     emitLog(outcome?.dispatched ? 'info' : 'debug',

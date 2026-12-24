@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 
 describe('drainProgrammaticOnDemandRequests', () => {
-  it('runs a disabled schedule manually with saved settings and no probe context', async () => {
+  it('runs a disabled schedule manually with saved settings', async () => {
     const handled = await drainProgrammaticOnDemandRequests({
       taskScheduleMod, requests: [request()], schedule: schedule({ enabled: false }), state: improvementOn,
     });
@@ -51,9 +51,6 @@ describe('drainProgrammaticOnDemandRequests', () => {
       taskType: 'universe-bible-describe',
       params: DESCRIBE_SETTINGS,
       job: { model: 'gpt-5', effort: 'high', providerId: 'codex' },
-      // A manual Run is explicit consent for THIS work, so it ignores the
-      // in-flight cooldown; with no probe to reuse the handler does its own scan.
-      force: true,
     });
     expect(recordExecution).toHaveBeenCalledWith('task:universe-bible-describe');
   });

@@ -16,10 +16,10 @@
 
 import { getWorldCategoryKeys } from '../universeBuilder/sanitize.js';
 import { renderUniverseJobs } from '../universeBuilderRender.js';
-import { getUniverseEntriesInFlight, recordUniverseEntriesInFlight } from './universeInFlight.js';
+import { releaseUniverseEntries } from './universeInFlight.js';
 import { BIBLE_FIELD, BIBLE_KEYS, BIBLE_KINDS } from '../../lib/story/storyBible.js';
 import { bibleEntryIsDescribed } from '../../lib/universe/universeBibleCompleteness.js';
-import { collectUniverseBacklog } from './universeBacklog.js';
+import { claimUniverseBatch, recentlyStartedReason } from './universeBacklog.js';
 
 // Universe array key → the canon kind `bibleEntryIsDescribed` measures. Derived
 // from `BIBLE_FIELD` rather than hand-written, so a future canon kind flows
@@ -96,24 +96,16 @@ export function buildRenderSelection(rows) {
   return { selection, canonSelection, sheetSelection };
 }
 
-/**
- * Rows this job would render next, plus the total backlog. The universe walk and the one-universe-per-run rule are shared
- * with the describe job (`universeBacklog.js`).
- *
- * `inFlight` is the set of keys this job has already enqueued recently.
- * `imageRefs` only fills in when a render COMPLETES, and a cloud render
- * can take minutes — so without this the next run re-selects the same entries
- * and enqueues them again, making zero progress.
- */
-async function collect(params, inFlight = new Set()) {
+/** Claim the rows this job renders next; the walk and the claim are shared with the describe job (`universeBacklog.js`). */
+async function claimBatch(params) {
   const scope = typeof params?.scope === 'string' ? params.scope : 'all';
   const requireDescribed = params?.requireDescribed === true;
-  return collectUniverseBacklog(params, {
+  return claimUniverseBatch(params, {
     // Labels are what `compilePrompts` selects on and they are NOT unique
     // (nothing dedupes them on write), so a case-insensitive dedupe here keeps
     // one row from expanding into several renders and blowing past the cap.
-    rowsFor: (universe) => dedupeByLabel(findMissingImageEntries(universe, { scope, requireDescribed }))
-      .filter((row) => !inFlight.has(inFlightKey(universe.id, row))),
+    rowsFor: (universe) => dedupeByLabel(findMissingImageEntries(universe, { scope, requireDescribed })),
+    keyFor: inFlightKey,
   });
 }
 
@@ -144,13 +136,16 @@ function dedupeByLabel(rows) {
  * Enqueue the next batch. The render backend is `params.mode`, else whatever the
  * universe-bible render-target ladder decides.
  */
-export async function run({ params, job, force = false } = {}) {
+export async function run({ params, job } = {}) {
   const mode = typeof params?.mode === 'string' && params.mode ? params.mode : undefined;
 
-  // A forced run ignores the cooldown: the user clicked ▶ on this exact job, and
-  // 'already queued' is the state they are most likely trying to push past.
-  const { picked, total, max } = await collect(params, force ? new Set() : await getUniverseEntriesInFlight());
-  if (!picked) return { dispatched: false, reason: 'no bible entries are missing images' };
+  const { picked, keys, total, recent, max } = await claimBatch(params);
+  if (!picked) {
+    return {
+      dispatched: false,
+      reason: recent ? recentlyStartedReason(recent, 'render one from its universe page') : 'no bible entries are missing images',
+    };
+  }
 
   const { selection, canonSelection, sheetSelection } = buildRenderSelection(picked.rows);
 
@@ -162,12 +157,12 @@ export async function run({ params, job, force = false } = {}) {
     batchPerVariation: 1,
     mode,
     cloudModel: job?.model || undefined,
-  }, (err) => err);
-
-  // Stamp the entries as enqueued BEFORE reporting success. `imageRefs` only
-  // fills in when the render completes, so this cooldown is the only thing
-  // stopping the next run from re-selecting the same entries.
-  await recordUniverseEntriesInFlight(picked.rows.map((row) => inFlightKey(picked.universeId, row)));
+  }, (err) => err).catch(async (err) => {
+    // `admitted` means part of the batch was queued. The error does not say which
+    // part, so keep the whole claim rather than pay for a render twice.
+    if (!err.context?.admitted) await releaseUniverseEntries(keys);
+    throw err;
+  });
 
   console.log(`🖼️ Bible images: rendered ${result.promptCount} bible image(s) for "${picked.universeName}" via ${result.mode}`);
   return {
