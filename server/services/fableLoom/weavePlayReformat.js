@@ -3,8 +3,8 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveStageRoute, runStagedLLM } from '../stageRunner.js';
 import { resolveLlmRoutePin } from '../../lib/llmRoutePin.js';
-import { resolveFableLoomProtagonistPresence } from '../../lib/fableLoom/fableLoomPlayback.js';
-import { asFableLoomAudienceConnection, audienceCanParticipate } from '../../lib/fableLoom/fableLoomParticipation.js';
+import { publicNode } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { audienceCanParticipate } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { findEpisode, findNode, getLoom, mutateLoom } from './records.js';
 import {
   asLoomFormat,
@@ -35,24 +35,6 @@ const playRouting = (loom, perCall) => resolveLlmRoutePin(loom.playSettings, per
 export const resolvePlayRoute = (loom, { callerPolicy } = {}) => resolveStageRoute(
   'fableloom-play-turn', { ...llmOptions(playRouting(loom), 'fableloom-play'), callerPolicy },
 );
-
-/** Reader-facing scene shape — trigger phrases stay server-side. */
-export const publicNode = (node, loom = null) => ({
-  id: node.id,
-  title: node.title,
-  prose: node.prose,
-  ...(node.shot ? { shot: node.shot } : {}),
-  image: node.image,
-  videoHistoryId: node.videoHistoryId,
-  playbackAssets: node.playbackAssets || null,
-  interactionWindow: node.interactionWindow || null,
-  protagonistPresence: resolveFableLoomProtagonistPresence(node, loom),
-  playbackMode: node.playbackMode,
-  audienceConnection: asFableLoomAudienceConnection(node.audienceConnection),
-  isEnding: node.isEnding,
-  endingLabel: node.endingLabel,
-  choices: (node.transitions || []).map((t) => ({ id: t.id, intent: t.intent })),
-});
 
 const transcriptDigest = (transcript) =>
   (Array.isArray(transcript) ? transcript : [])

@@ -7,11 +7,11 @@ import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   evaluateFableLoomLiveInput,
+  publicNode,
   resolvePlaybackPhaseAsset,
 } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { initialPlaybackPhase } from '../../lib/fableLoom/fableLoomClips.js';
 import { getLoom } from './records.js';
-import { publicNode } from './weave.js';
 import {
   _getInternalSession,
   activeSessions,

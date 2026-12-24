@@ -12,4 +12,4 @@ export { feedbackEpisode, reviewEpisode } from './weaveReviewFeedback.js';
 export {
   feedbackSeriesPlan, generateSeriesPlan, reviewEpisodeOutline, reviewSeriesPlan, reviewSeriesTeleplay,
 } from './weaveSeriesPlan.js';
-export { playTurn, publicNode, reformatEpisodeScenes, resolvePlayRoute } from './weavePlayReformat.js';
+export { playTurn, reformatEpisodeScenes, resolvePlayRoute } from './weavePlayReformat.js';

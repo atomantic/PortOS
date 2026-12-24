@@ -7,7 +7,7 @@ import toast from '../ui/Toast';
 import { abortHostedSpeech, playHostedSpeech, releaseDroppedHostedSpeech } from './hostedSpeechPlayback';
 import { audienceCanParticipate } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
 import {
-  resolveFableLoomProtagonistPresence,
+  publicNode,
   resolvePlaybackPhaseAsset,
 } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
 import { initialPlaybackPhase, resolveSceneClips } from '../../../../server/lib/fableLoom/fableLoomClips.js';
@@ -15,24 +15,9 @@ import { initialPlaybackPhase, resolveSceneClips } from '../../../../server/lib/
 const findNode = (episode, id) => episode?.nodes.find((n) => n.id === id) || null;
 const hasPlayableStart = (episode) => !!findNode(episode, episode?.startNodeId);
 
-// Reader-facing projection of an authored node — the OPENING scene only, which
-// the panel shows before any turn has been taken. Every later scene arrives
-// from the play endpoint already in this shape (the server's `publicNode`).
-const asPublic = (node, loom) => (node ? {
-  id: node.id,
-  title: node.title,
-  prose: node.prose,
-  image: node.image,
-  videoHistoryId: node.videoHistoryId,
-  playbackAssets: node.playbackAssets || null,
-  interactionWindow: node.interactionWindow || null,
-  protagonistPresence: resolveFableLoomProtagonistPresence(node, loom),
-  playbackMode: node.playbackMode || 'decision',
-  audienceConnection: node.audienceConnection || 'disconnected',
-  isEnding: !!node.isEnding,
-  endingLabel: node.endingLabel,
-  choices: (node.transitions || []).map((t) => ({ id: t.id, intent: t.intent })),
-} : null);
+/** A scene that moves on without the reader: a cut, or a decision that the audience cannot answer. */
+export const movesOnByItself = (loom, scene) => !!scene && !scene.isEnding && scene.choices?.length > 0
+  && (!audienceCanParticipate(loom, scene) || (scene.playbackMode === 'cut' && scene.choices.length === 1));
 
 const bestAvailablePreviewMode = (node, videoId, videoFailed) => {
   if (videoId && !videoFailed) return 'video';
@@ -72,7 +57,10 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
   // in-progress read-through. The trade: mid-session edits to the opening
   // scene's text don't reach an open drawer until restart.
   const start = useMemo(
-    () => asPublic(findNode(episode, episode?.startNodeId), loom),
+    () => {
+      const node = findNode(episode, episode?.startNodeId);
+      return node && publicNode(node, loom);
+    },
     [episode.id, episode.startNodeId, loom.participationMode, loom.protagonistCharacterId],
   );
   const [scene, setScene] = useState(start);
@@ -247,9 +235,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
   // no paths out, ends the read-through.
   const ended = !!scene && (scene.isEnding || !scene.choices?.length);
   const audienceConnected = audienceCanParticipate(loom, scene);
-  const automaticCut = !!scene && !scene.isEnding
-    && scene.choices?.length > 0
-    && (!audienceConnected || (scene.playbackMode === 'cut' && scene.choices.length === 1));
+  const automaticCut = movesOnByItself(loom, scene);
 
   // Resolve current active video asset and occupancy
   const currentAsset = useMemo(() => resolvePlaybackPhaseAsset({

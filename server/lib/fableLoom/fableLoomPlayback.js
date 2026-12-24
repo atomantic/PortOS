@@ -14,7 +14,7 @@
 import { LOOM_LIMITS } from './fableLoomLimits.js';
 import { resolveSceneClips, sceneTakesChoice } from './fableLoomClips.js';
 import { computeGraphLayers } from './fableLoomGraph.js';
-import { liveAnswersOff } from './fableLoomParticipation.js';
+import { asFableLoomAudienceConnection, liveAnswersOff } from './fableLoomParticipation.js';
 import { clamp } from '../vectorMath.js';
 import { isNonBlankStr, trimTo } from '../textUtils.js';
 import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESET_IDS } from '../film/filmLook.js';
@@ -602,6 +602,24 @@ export function inspectWaitingClips(node) {
     }];
   });
 }
+
+/** Reader-facing scene shape for the play panel and hosted play. Trigger phrases stay out of it. */
+export const publicNode = (node, loom = null) => ({
+  id: node.id,
+  title: node.title,
+  prose: node.prose,
+  ...(node.shot ? { shot: node.shot } : {}),
+  image: node.image,
+  videoHistoryId: node.videoHistoryId,
+  playbackAssets: node.playbackAssets || null,
+  interactionWindow: node.interactionWindow || null,
+  protagonistPresence: resolveFableLoomProtagonistPresence(node, loom),
+  playbackMode: node.playbackMode,
+  audienceConnection: asFableLoomAudienceConnection(node.audienceConnection),
+  isEnding: node.isEnding,
+  endingLabel: node.endingLabel,
+  choices: (node.transitions || []).map((t) => ({ id: t.id, intent: t.intent })),
+});
 
 /**
  * Inspect a scene node for production readiness and live voice safety.
