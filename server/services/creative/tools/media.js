@@ -15,7 +15,6 @@ import { requestTakesInputImages } from '../../../lib/image/imageGenCapabilities
 import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from '../../videoGen/modes.js';
 import { videoBackendJobParams, resolveVideoBackendPin } from '../../videoGen/backendPin.js';
 import { getDefaultVideoModelId, getImageModels, getVideoModels, isEditOnly } from '../../../lib/mediaModels.js';
-import { isHardwareCompatible } from '../../../lib/systemCapabilities.js';
 import { localImageInputLimits } from '../../../lib/localImageInputRules.js';
 import { chosenLengthSeconds, directorChoosesLength, hostedLengthChoices } from '../../../lib/creative/creativeDirectorVideoCompiler.js';
 import { coveringLength } from '../../../lib/hostedVideoClipRules.js';
@@ -219,20 +218,19 @@ function resolveCommissionImageRoute(settings, params, project) {
 }
 
 /**
- * The model one local commission render names, or null to leave the plan step's params as they are.
- * Project pin → creative-agent render default → the plan step's own → the saved
- * `imageGen.local.modelId`. Only the project pin is taken on trust: the rest are passed over when
- * this machine's catalog cannot run them on this request.
+ * Picks the model one local commission render names, or null to leave the plan step's params as they
+ * are. Project pin → creative-agent render default → the plan step's own → the install's saved local
+ * model. Only the project pin is taken on trust: the rest are passed over when this machine's
+ * catalog cannot run them on this request.
  */
-function commissionLocalModel(settings, params, project, targetModelIds = []) {
+async function commissionLocalModelPicker(settings, params, project) {
   const pinned = project?.renderBackend?.image?.modelId;
-  if (pinned) return { id: pinned };
+  if (pinned) return () => ({ id: pinned });
+  const { preferredLocalImageModel } = await import('../../imageGen/prepareParams.js');
   const hasSource = Boolean(params.initImagePath || params.initImageFile);
-  const preferred = [...targetModelIds, params.modelId, settings.imageGen?.local?.modelId].filter(Boolean);
-  if (!preferred.length) return null;
-  const models = getImageModels();
-  return preferred.map((id) => models.find((model) => model.id === id))
-    .find((model) => model && isHardwareCompatible(model.hardwareCompatibility) && (hasSource || !isEditOnly(model))) ?? null;
+  return (targetModelIds = []) => preferredLocalImageModel(
+    settings, [...targetModelIds, params.modelId], (model) => hasSource || !isEditOnly(model),
+  );
 }
 
 // A length the planner chose buys one clip: the shortest choice that covers it, or the longest there is.
@@ -303,7 +301,7 @@ async function enforceRenderBackendPin(kind, params, project) {
   const route = resolveCommissionImageRoute(settings, params, project);
   if (!route) {
     if (params.mode && params.mode !== IMAGE_GEN_MODE.LOCAL) return params;
-    const model = commissionLocalModel(settings, params, project);
+    const model = (await commissionLocalModelPicker(settings, params, project))();
     return model ? { ...params, modelId: model.id } : params;
   }
   const { imageJob, resolveQueueableImage } = await import('../../imageGen/queueableParams.js');
@@ -311,7 +309,7 @@ async function enforceRenderBackendPin(kind, params, project) {
     ...route,
     target: RENDER_TARGET.CREATIVE_AGENT,
     // Only a local render asks, so a local model never reaches a cloud backend.
-    pickLocalModel: (targetModelIds) => commissionLocalModel(settings, params, project, targetModelIds),
+    pickLocalModel: await commissionLocalModelPicker(settings, params, project),
     // A configured peer may render this job, so this machine's runtime cannot refuse it.
     checkLocalRuntime: false,
     savedCleaners: false,

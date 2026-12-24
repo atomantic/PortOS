@@ -139,6 +139,18 @@ export function selectLocalImageModelFromSettings(settings, modelId, allModels =
   return selectLocalImageModel(modelId, allModels, [recordModelId, settings?.imageGen?.local?.modelId].flat().filter(Boolean));
 }
 
+/**
+ * The first of `preferredIds`, then the install-wide pin, that this host can run and `accepts`
+ * takes; null when none qualifies. For a caller that must leave a render alone when nobody
+ * chose a model, where `selectLocalImageModelFromSettings` would name the shipped default.
+ */
+export function preferredLocalImageModel(settings, preferredIds, accepts) {
+  const allModels = getImageModels();
+  return [...preferredIds, settings?.imageGen?.local?.modelId]
+    .map((id) => allModels.find((model) => model.id === id))
+    .find((model) => model && isHardwareCompatible(model.hardwareCompatibility) && accepts(model)) ?? null;
+}
+
 // A compose-time preview (#11317) names uploads it never stages: each stands in
 // as this label, so the preview shows where the image goes without copying it.
 export const previewUploadLabel = (index) => `(uploaded image ${index + 1})`;
