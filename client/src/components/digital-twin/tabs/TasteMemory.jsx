@@ -131,7 +131,7 @@ export default function TasteMemory({ onChanged, changedTexts, onTextChanged, on
                   <h3 className="border-b border-port-border pb-2 text-sm font-medium text-port-text-muted">{group.label}</h3>
                   <ul>
                     {group.entries.map((entry) => (
-                      <TasteEntryRow key={entry.id} entry={entry} open={openId === entry.id}
+                      <TasteEntryRow key={entry.id} entry={entry} unused={data.unusedIds?.includes(entry.id)} open={openId === entry.id}
                         onToggle={() => toggleEntry(entry.id)} onClose={() => setOpenId(null)} onTextChanged={onTextChanged}
                         onSave={(patch) => save(entry.id, patch)} onDelete={() => remove(entry.id)} />
                     ))}

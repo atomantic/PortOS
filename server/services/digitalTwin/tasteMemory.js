@@ -15,7 +15,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { parseLLMJSON } from '../../lib/llmText.js';
 import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
 import {
-  applyMemoryOperations, askQuestion, liveEntries, MAX_MEMORY_ENTRIES, memoryReplySchema, memoryTextSchema, withEntries,
+  applyMemoryOperations, askQuestion, liveEntries, MAX_MEMORY_ENTRIES, memoryReplySchema, memoryTextSchema, usedTasteEntryIds, withEntries,
 } from '../../lib/digitalTwin/tasteMemory.js';
 import { buildTasteMemoryPrompt, chooseReactions } from '../../lib/digitalTwin/tasteMemoryPrompt.js';
 import { resolveTasteMemorySettings } from '../../lib/digitalTwin/tasteMemorySettings.js';
@@ -43,8 +43,12 @@ let unsentRun = null;
 export async function getTasteMemory() {
   const { getSettings } = await import('../settings.js');
   const [memory, settings, sentRun] = await Promise.all([readTasteMemory(), getSettings(), readJSONFile(LAST_RUN_FILE, null)]);
+  const used = usedTasteEntryIds(memory);
   return {
-    entries: liveEntries(memory), learnedAt: memory.learnedAt, evidenceThrough: memory.evidenceThrough,
+    entries: liveEntries(memory),
+    // Likes and dislikes that found no room in what the other pages read.
+    unusedIds: liveEntries(memory).filter(({ id, kind }) => kind !== 'question' && !used.has(id)).map(({ id }) => id),
+    learnedAt: memory.learnedAt, evidenceThrough: memory.evidenceThrough,
     learning, settings: resolveTasteMemorySettings(settings), lastRun: sentRun || unsentRun ? { ...sentRun, ...unsentRun } : null,
   };
 }
