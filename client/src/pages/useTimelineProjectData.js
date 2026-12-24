@@ -42,6 +42,15 @@ const withLaneEntries = (lanes, lane, next) => {
 
 const hasEntry = (lanes, selection) => !!selection && laneEntries(lanes, selection.lane).some((e) => e._key === selection.key);
 
+// Where an added entry starts. Within 0.1 s of the cut's end (or past it),
+// playback has nothing left to play, so the entry starts at 0 as Play does.
+// The epsilon keeps that boundary inclusive when float subtraction lands just
+// above total - 0.1.
+const ENTRY_END_MARGIN_SEC = 0.1;
+const entryStartSec = (playhead, total) => (
+  !(total > 0) || total - playhead <= ENTRY_END_MARGIN_SEC + 1e-9 ? 0 : playhead
+);
+
 const MUSIC_LOAD_ERROR = "Couldn't load the shared music library.";
 
 export function useTimelineProjectData(projectId) {
@@ -492,7 +501,7 @@ export function useTimelineProjectData(projectId) {
       type: 'image',
       assetKind: 'images',
       assetFile: image.filename,
-      startSec: Math.min(playhead, Math.max(0, total - 0.1)),
+      startSec: entryStartSec(playhead, total),
       durationSec: DEFAULT_OVERLAY_SEC,
       x: 0.05,
       y: 0.05,
@@ -505,7 +514,7 @@ export function useTimelineProjectData(projectId) {
 
   const addBed = useCallback((track, playhead, total) => {
     const label = (track.title || track.label || '').trim().slice(0, TRACK_LABEL_MAX);
-    const startSec = Math.min(playhead, Math.max(0, total - 0.1));
+    const startSec = entryStartSec(playhead, total);
     const lengthSec = track.durationSec > 0
       ? Math.min(track.durationSec, total ? total - startSec : Infinity, MAX_STILL_SEC)
       : Math.min(DEFAULT_BED_SEC, total || DEFAULT_BED_SEC);
