@@ -146,6 +146,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Slim the claim prompt's "Selection exit" section | 2026-12-22: 5.2 KB in 108 prompts; already slimmed in #17471 | Carries eligibility and security rules | It grows again |
 | Stop repeating the system prompt in the task prompt | 2026-12-22: median 0 duplicated bytes across 98 runs | No duplication measured | The median rises above 0 |
 | Reduce confirmations app-wide | 2026-12-22: 326 uses in 269 files, mostly deletes and unsaved changes | They guard destructive actions | - |
+| Let a quality re-check search the repaired slice again and score what it finds | 2026-12-24: with that rule, three lanes scanned the same slice 11 times in 27 hours. Nearly every earlier fix held, but each fresh search found other defects, so the worst severity stayed at 5 to 7 in two of the three slices and no scan could reach the target. The lanes looked at no other area in that time | A re-check now confirms the repairs. It files lighter new defects without counting them and still counts any fault of severity 7 or more. Scores from before and after this change are not comparable | Repairs often fail after a re-check passed them, or serious faults turn up in slices that passed |
 
 ## Client
 
