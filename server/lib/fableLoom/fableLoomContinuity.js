@@ -23,7 +23,6 @@ import { liveAnswersOff } from './fableLoomParticipation.js';
 import {
   liveCharacterId,
   onscreenProtagonistRefusesAnswers,
-  resolveFableLoomProtagonistPresence,
   selectLiveVoice,
   validateAudioOccupancy,
 } from './fableLoomPlayback.js';
@@ -198,14 +197,9 @@ function evaluateCanonicalAndGraphContinuity({
 
 /** Protagonist-specific visual bindings: off-screen leaks, interaction mismatch, wardrobe drift. */
 function evaluateProtagonistVisualBindings({
-  node, loom, visualCanon, canonicalProtagonistId, canonicalWardrobeId,
-  interactionProtagonistId, sceneProtagonistIds, protagonistPresence, push,
+  node, cast, canonicalProtagonistId, canonicalWardrobeId, interactionProtagonistId, push,
 }) {
-  const appearances = asArray(visualCanon.characterAppearances);
-  const protagonistAppearances = appearances.filter((appearance) => (
-    sceneProtagonistIds.has(appearance?.characterId)
-  ));
-  if (protagonistPresence === 'offscreen' && protagonistAppearances.length) {
+  if (cast.offscreenAppearances.length) {
     push({
       category: 'visual',
       severity: 'warning',
@@ -228,33 +222,23 @@ function evaluateProtagonistVisualBindings({
       characterId: interactionProtagonistId,
     });
   }
-  if (canonicalProtagonistId && canonicalWardrobeId && protagonistPresence !== 'offscreen') {
-    for (const appearance of protagonistAppearances.filter(
-      (item) => item.characterId === canonicalProtagonistId,
-    )) {
-      if (appearance.wardrobeId && appearance.wardrobeId !== canonicalWardrobeId) {
-        push({
-          category: 'visual',
-          severity: loom.protagonistWardrobeLocked === true ? 'warning' : 'info',
-          code: CONTINUITY_CODES.CANONICAL_WARDROBE_DRIFT,
-          message: `Scene "${node.title || node.id}" selects wardrobe "${appearance.wardrobeId}" for the canonical protagonist instead of "${canonicalWardrobeId}".`,
-          remediation: loom.protagonistWardrobeLocked === true
-            ? 'Keep the scene wardrobe on the locked canonical reference or change the loom wardrobe deliberately in Story settings.'
-            : 'Confirm the wardrobe change is intentional, or select the loom canonical wardrobe for this scene.',
-          nodeId: node.id,
-          characterId: canonicalProtagonistId,
-        });
-      }
-    }
+  // A locked outfit replaces what the scene chose, so only a choice that the picture shows is worth a note.
+  const worn = cast.appearances.find(({ characterId }) => characterId === canonicalProtagonistId)?.wardrobeId;
+  if (canonicalWardrobeId && worn && worn !== canonicalWardrobeId) {
+    push({
+      category: 'visual',
+      severity: 'info',
+      code: CONTINUITY_CODES.CANONICAL_WARDROBE_DRIFT,
+      message: `Scene "${node.title || node.id}" selects wardrobe "${worn}" for the canonical protagonist instead of "${canonicalWardrobeId}".`,
+      remediation: 'Confirm the wardrobe change is intentional, or select the loom canonical wardrobe for this scene.',
+      nodeId: node.id,
+      characterId: canonicalProtagonistId,
+    });
   }
 }
 
 /** Every character, wardrobe, place and object a scene binds must exist in the Universe. */
-function evaluateUniverseEntityBindings({ node, loom, universe, visualCanon, push }) {
-  const characterById = new Map(asArray(universe.characters).map((character) => [character.id, character]));
-  const { appearances } = node.visualCanon
-    ? resolveSceneCast(asArray(visualCanon.characterAppearances), { node, loom, characterById })
-    : { appearances: [] };
+function evaluateUniverseEntityBindings({ node, loom, universe, visualCanon, cast: { appearances }, characterById, push }) {
   for (const app of appearances) {
     const charId = app.characterId;
     const char = characterById.get(charId);
@@ -323,8 +307,13 @@ function evaluateUniverseEntityBindings({ node, loom, universe, visualCanon, pus
 }
 
 function evaluateSceneVisualCanonBindings(args) {
-  evaluateProtagonistVisualBindings(args);
-  evaluateUniverseEntityBindings(args);
+  const { node, loom, universe, visualCanon } = args;
+  const characterById = new Map(asArray(universe.characters).map((character) => [character.id, character]));
+  const cast = node.visualCanon
+    ? resolveSceneCast(asArray(visualCanon.characterAppearances), { node, loom, characterById })
+    : { appearances: [], offscreenAppearances: [] };
+  evaluateProtagonistVisualBindings({ ...args, cast });
+  evaluateUniverseEntityBindings({ ...args, cast, characterById });
 }
 
 /** Adjacent-scene wardrobe change against the scene this one continues from, in the outfits that a render uses. */
@@ -579,15 +568,11 @@ export function analyzeEpisodeContinuity({
     const interactionProtagonistId = isNonBlankStr(interaction.protagonistCharacterId)
       ? interaction.protagonistCharacterId
       : null;
-    const sceneProtagonistIds = new Set(
-      [canonicalProtagonistId, interactionProtagonistId].filter(Boolean),
-    );
-    const protagonistPresence = resolveFableLoomProtagonistPresence(node, loom);
 
     if (universe) {
       evaluateSceneVisualCanonBindings({
         node, loom, universe, visualCanon, canonicalProtagonistId, canonicalWardrobeId,
-        interactionProtagonistId, sceneProtagonistIds, protagonistPresence, push,
+        interactionProtagonistId, push,
       });
     } else if (node.visualCanon) {
       push({
