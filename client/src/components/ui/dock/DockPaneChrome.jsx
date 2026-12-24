@@ -3,15 +3,21 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Move,
+  ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown,
+  ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Minimize2, Move, Rows2,
 } from '../../icons';
 import TabPills from '../TabPills.jsx';
 import useDismissablePopover from '../../../hooks/useDismissablePopover.js';
 import { MENU_ITEM_SELECTOR, onRovingMenuKeyDown } from '../../../lib/a11yKeyboard.js';
 
 const ICON_BTN = 'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-port-text-muted hover:bg-port-border/40 hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+const RESIZE_STEP = 0.05;
+const RESIZE_STEP_LARGE = 0.1;
 
-function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, onMove, onClose }) {
+function DockMovePopover({
+  triggerRef, pane, activePanel, allPanes, panelMap, onMove, onClose,
+  paneSplits = null, onResize = null, onEqualize = null,
+}) {
   const menuRef = useRef(null);
   const [pos, setPos] = useState({ top: 0, left: 0 });
 
@@ -39,7 +45,16 @@ function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, on
   const canSplitSelf = pane.tabs.length > 1;
   // Enter, Space and assistive technology send detail 0: focus then follows the panel to its new place.
   const moveTo = (target) => (event) => { onMove(activePanel.id, target, event.detail === 0); onClose(); };
-  const itemCls = 'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-port-text hover:bg-port-border/40 pointer-coarse:min-h-11';
+  // Keep the popover open on resize clicks so single-pointer users can make repeated adjustments without reopening.
+  const resizeAxis = (axisSplit, direction, shiftKey, verb) => {
+    if (!axisSplit || !onResize) return;
+    const { splitter, growSign } = axisSplit;
+    const step = (shiftKey ? RESIZE_STEP_LARGE : RESIZE_STEP) * splitter.flexWeightSum;
+    onResize(splitter.splitId, splitter.index, direction * growSign * step, splitter.flexTotal, `${verb} ${activePanel.title}`);
+  };
+  const hasRowSplit = Boolean(paneSplits?.row && onResize);
+  const hasColSplit = Boolean(paneSplits?.col && onResize);
+  const itemCls = 'flex min-h-6 w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-port-text hover:bg-port-border/40 pointer-coarse:min-h-11';
 
   return createPortal(
     <div
@@ -97,6 +112,47 @@ function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, on
           </button>
         ))}
       </div>
+      {(hasRowSplit || hasColSplit) && (
+        <div className="mt-1 border-t border-port-border/60 pt-1">
+          <div className="px-2 py-0.5 text-[10px] text-port-text-subtle">Resize pane</div>
+          {hasRowSplit && (
+            <>
+              <button type="button" role="menuitem" className={itemCls}
+                onClick={(event) => resizeAxis(paneSplits.row, 1, event.shiftKey, 'Widened')}>
+                <ArrowLeftRight size={13} aria-hidden="true" /> Widen pane
+              </button>
+              <button type="button" role="menuitem" className={itemCls}
+                onClick={(event) => resizeAxis(paneSplits.row, -1, event.shiftKey, 'Narrowed')}>
+                <Minimize2 size={13} aria-hidden="true" /> Narrow pane
+              </button>
+            </>
+          )}
+          {hasColSplit && (
+            <>
+              <button type="button" role="menuitem" className={itemCls}
+                onClick={(event) => resizeAxis(paneSplits.col, 1, event.shiftKey, 'Expanded height of')}>
+                <ArrowUpDown size={13} aria-hidden="true" /> Taller pane
+              </button>
+              <button type="button" role="menuitem" className={itemCls}
+                onClick={(event) => resizeAxis(paneSplits.col, -1, event.shiftKey, 'Reduced height of')}>
+                <Minimize2 size={13} aria-hidden="true" /> Shorter pane
+              </button>
+            </>
+          )}
+          {hasRowSplit && onEqualize && (
+            <button type="button" role="menuitem" className={itemCls}
+              onClick={() => onEqualize(paneSplits.row.splitter.splitId)}>
+              <Columns2 size={13} aria-hidden="true" /> {hasColSplit ? 'Equalize columns' : 'Equalize split'}
+            </button>
+          )}
+          {hasColSplit && onEqualize && (
+            <button type="button" role="menuitem" className={itemCls}
+              onClick={() => onEqualize(paneSplits.col.splitter.splitId)}>
+              <Rows2 size={13} aria-hidden="true" /> {hasRowSplit ? 'Equalize rows' : 'Equalize split'}
+            </button>
+          )}
+        </div>
+      )}
     </div>,
     document.body,
   );
@@ -116,6 +172,9 @@ export default function DockPaneChrome({
   onMoveTab,
   onToggleFold,
   onToggleCollapse,
+  paneSplits = null,
+  onResize = null,
+  onEqualize = null,
 }) {
   const { pane, x, y, width, height, folded, canFold, foldDir, collapseNodeId, collapseSide } = rect;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -216,6 +275,9 @@ export default function DockPaneChrome({
           panelMap={panelMap}
           onMove={onMoveTab}
           onClose={() => setMenuOpen(false)}
+          paneSplits={paneSplits}
+          onResize={onResize}
+          onEqualize={onEqualize}
         />
       )}
     </div>

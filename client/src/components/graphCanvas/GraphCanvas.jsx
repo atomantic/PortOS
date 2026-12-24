@@ -35,7 +35,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Maximize, Minus, Plus } from '../icons';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Maximize, Minus, Plus } from '../icons';
 import useDragToPan from './useDragToPan';
 import { isTapGesture } from '../../lib/graphPicking';
 
@@ -43,6 +43,8 @@ const DRAG_THRESHOLD_PX = 4;
 export const GRAPH_ZOOM_MIN = 0.25;
 export const GRAPH_ZOOM_MAX = 2;
 const ZOOM_STEP = 1.25;
+const NUDGE_STEP = 20;
+const NUDGE_STEP_LARGE = 60;
 
 // Unrounded: a slow trackpad pinch arrives as many sub-percent wheel steps,
 // and rounding each one against the last rounded zoom would drop them all.
@@ -81,6 +83,7 @@ export default function GraphCanvas({
   const measureRef = useRef(null);
   const [zoom, setZoom] = useState(1);
   const [wire, setWire] = useState(null);
+  const [announcement, setAnnouncement] = useState('');
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
 
@@ -223,6 +226,20 @@ export default function GraphCanvas({
     event.stopPropagation();
   };
 
+  const nudgeNode = useCallback((nodeId, dx, dy) => {
+    if (!canDragNodes || !onMove || !nodeId) return;
+    const pos = positions[nodeId];
+    if (!pos) return;
+    const next = {
+      x: Math.max(0, Math.round(pos.x + dx)),
+      y: Math.max(0, Math.round(pos.y + dy)),
+    };
+    onMove(nodeId, next);
+    const node = nodes.find((n) => n.id === nodeId);
+    const label = (node && nodeLabel?.(node)) || node?.title || node?.label || nodeId;
+    setAnnouncement(`Moved ${label} to ${next.x}, ${next.y}`);
+  }, [canDragNodes, onMove, positions, nodes, nodeLabel]);
+
   const cardHandlers = (node) => ({
     onPointerDown: (e) => handlePointerDown(e, node),
     onPointerMove: handlePointerMove,
@@ -232,9 +249,11 @@ export default function GraphCanvas({
   });
 
   const zoomPct = Math.round(zoom * 100);
+  const showNudgeControls = Boolean(canDragNodes && onMove && selectedId && positions[selectedId]);
 
   return (
     <div className="relative h-full w-full">
+      <span role="status" className="sr-only">{announcement}</span>
       <div
         ref={(el) => { measureRef.current = el; pan.surfaceRef.current = el; }}
         className={`overflow-auto h-full w-full overscroll-contain cursor-grab active:cursor-grabbing ${surfaceClassName}`}
@@ -268,7 +287,7 @@ export default function GraphCanvas({
                   }}
                   data-node-id={node.id}
                   transform={`translate(${pos.x}, ${pos.y})`}
-                  className={`${canDragNodes && onMove ? 'cursor-grab' : 'cursor-pointer'} ${nodeClassName?.(node) || ''}`}
+                  className={`${canDragNodes && onMove ? 'cursor-grab' : 'cursor-pointer'} focus-visible:outline-2 focus-visible:outline-port-accent ${nodeClassName?.(node) || ''}`}
                   role="button"
                   tabIndex={0}
                   aria-label={nodeLabel?.(node)}
@@ -278,7 +297,14 @@ export default function GraphCanvas({
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       onSelect?.(node.id);
+                      return;
                     }
+                    if (!canDragNodes || !onMove || e.metaKey || e.ctrlKey || e.altKey) return;
+                    const step = e.shiftKey ? NUDGE_STEP_LARGE : NUDGE_STEP;
+                    if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); nudgeNode(node.id, 0, -step); }
+                    else if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); nudgeNode(node.id, 0, step); }
+                    else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); nudgeNode(node.id, -step, 0); }
+                    else if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); nudgeNode(node.id, step, 0); }
                   }}
                 >
                   {renderNode(node, { selected, width: nodeW, height: nodeH })}
@@ -315,26 +341,59 @@ export default function GraphCanvas({
           )}
         </svg>
       </div>
-      {zoomControls && (
-        <div
-          className="absolute top-2 right-2 flex items-center gap-0.5 rounded-lg border border-port-border bg-port-card/95 p-0.5 shadow-sm"
-          data-testid="graph-zoom-controls"
-        >
-          <button type="button" onClick={() => applyZoom(zoom / ZOOM_STEP)} disabled={zoom <= GRAPH_ZOOM_MIN}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-port-border/50 disabled:opacity-40" aria-label="Zoom out">
-            <Minus size={14} />
-          </button>
-          <button type="button" onClick={() => applyZoom(1)}
-            className="min-h-[44px] min-w-[3rem] px-1 text-[11px] tabular-nums text-port-text-muted hover:text-port-text" aria-label="Reset zoom to 100%">
-            {zoomPct}%
-          </button>
-          <button type="button" onClick={() => applyZoom(zoom * ZOOM_STEP)} disabled={zoom >= GRAPH_ZOOM_MAX}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-port-border/50 disabled:opacity-40" aria-label="Zoom in">
-            <Plus size={14} />
-          </button>
-          <button type="button" onClick={fit} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-port-border/50" aria-label="Fit graph to view">
-            <Maximize size={14} />
-          </button>
+      {(showNudgeControls || zoomControls) && (
+        <div className="absolute top-2 right-2 flex flex-wrap items-center justify-end gap-1.5">
+          {showNudgeControls && (
+            <div
+              role="group"
+              aria-label="Move selected node"
+              className="flex items-center gap-0.5 rounded-lg border border-port-border bg-port-card/95 p-0.5 shadow-sm"
+              data-testid="graph-nudge-controls"
+            >
+              {[
+                ['left', -1, 0, ArrowLeft, 'Move node left'],
+                ['up', 0, -1, ArrowUp, 'Move node up'],
+                ['down', 0, 1, ArrowDown, 'Move node down'],
+                ['right', 1, 0, ArrowRight, 'Move node right'],
+              ].map(([dir, dx, dy, Icon, label]) => (
+                <button
+                  key={dir}
+                  type="button"
+                  onClick={(e) => {
+                    const step = e.shiftKey ? NUDGE_STEP_LARGE : NUDGE_STEP;
+                    nudgeNode(selectedId, dx * step, dy * step);
+                  }}
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-port-border/50"
+                  aria-label={label}
+                  title={`${label} (Shift+click for larger step)`}
+                >
+                  <Icon size={14} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          )}
+          {zoomControls && (
+            <div
+              className="flex items-center gap-0.5 rounded-lg border border-port-border bg-port-card/95 p-0.5 shadow-sm"
+              data-testid="graph-zoom-controls"
+            >
+              <button type="button" onClick={() => applyZoom(zoom / ZOOM_STEP)} disabled={zoom <= GRAPH_ZOOM_MIN}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-port-border/50 disabled:opacity-40" aria-label="Zoom out">
+                <Minus size={14} />
+              </button>
+              <button type="button" onClick={() => applyZoom(1)}
+                className="min-h-[44px] min-w-[3rem] px-1 text-[11px] tabular-nums text-port-text-muted hover:text-port-text" aria-label="Reset zoom to 100%">
+                {zoomPct}%
+              </button>
+              <button type="button" onClick={() => applyZoom(zoom * ZOOM_STEP)} disabled={zoom >= GRAPH_ZOOM_MAX}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-port-border/50 disabled:opacity-40" aria-label="Zoom in">
+                <Plus size={14} />
+              </button>
+              <button type="button" onClick={fit} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-port-border/50" aria-label="Fit graph to view">
+                <Maximize size={14} />
+              </button>
+            </div>
+          )}
         </div>
       )}
       {children}
