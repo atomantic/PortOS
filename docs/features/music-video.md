@@ -92,6 +92,14 @@ song is submitted. The **Orchestrator** option
 delegates checkpoints to the selected model and records its decisions and issues
 with the run, within configured revision and spend limits.
 
+**When a step is done.** Steps follow the work, not approvals. Look is done when
+the art direction is written and a visual guide is chosen, or every shot has its
+picture or clip. Shots is done when the footage and composition are ready and,
+once the shot sheet is in use, every shot is marked done. A current final render,
+or the **Complete** library status, finishes Song through Final render. Approvals
+gate unattended production runs and Autopilot only; the header asks for one while
+such a run is stopped on it.
+
 **Project settings > Spend** lists each paid lane's renders, estimated from list
 prices. Higgsfield, Google and Vivix bill every submit and cannot always cancel
 it (Vivix has no cancel at all), so a render that fails, is canceled or is interrupted by a PortOS restart after the

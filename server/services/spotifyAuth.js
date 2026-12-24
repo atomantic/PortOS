@@ -171,6 +171,9 @@ async function eraseSpotifyAccountData({ allowResync = false } = {}) {
     const { refreshDigestsAfterErase } = await import('./activityDigest.js');
     await refreshDigestsAfterErase(days);
   }
+  // The erasure stamp stops a paired machine's older copy from restoring the taste evidence.
+  const { aggregateTwinEvidence } = await import('./twinEnrichment.js');
+  await aggregateTwinEvidence({ erased: true });
   return { deleted };
 }
 

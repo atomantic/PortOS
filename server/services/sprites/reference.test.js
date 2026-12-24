@@ -210,7 +210,11 @@ describe('startReferenceGeneration', () => {
           // Normalize native paths BEFORE JSON escapes Windows backslashes.
           // Only fixture-rooted paths change; prompts and other payload bytes
           // retain their exact snapshot contract.
+          // Keys are sorted: the order a job was assembled in is not part of the contract.
           const normalized = JSON.stringify(job, (_key, value) => {
+            if (value && typeof value === 'object' && !Array.isArray(value)) {
+              return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)));
+            }
             if (typeof value !== 'string') return value;
             const stable = value.startsWith(TEST_ROOT)
               ? '<test-root>' + value.slice(TEST_ROOT.length).replaceAll('\\', '/')
@@ -230,83 +234,83 @@ describe('startReferenceGeneration', () => {
       {
         "agy/ambient-main": {
           "manifestWrites": 1,
-          "payloadSHA256": "618f006a1923f147257030bae9aed0e892b410dd99864c6651b66c3a6e13c0d7",
+          "payloadSHA256": "018d848422f7b037d70342ceb8bdb2b84faed6034993b5a81e9dc64411716088",
         },
         "agy/east": {
           "manifestWrites": 0,
-          "payloadSHA256": "663174cc78679ce571095b2d7ff363b5d5c025173a8d49c10afc24fe3fd24bcb",
+          "payloadSHA256": "c4cf40754b4494a374e083723e53028988c7c2dc4cf876d5d3ba34e4ce2a90c8",
         },
         "agy/main": {
           "manifestWrites": 1,
-          "payloadSHA256": "19eadde44bc1333da317b56d5817b31124e5c5985147e20bc369105fef881a74",
+          "payloadSHA256": "6b5ab836dc1fd316c329d450e0f7893e0231107484393542afd9f830089826f1",
         },
         "agy/main-reroll": {
           "manifestWrites": 0,
-          "payloadSHA256": "9582217d0025d10f254571114dfa232bec7b8cc4a2e55aad41234b3d8c53b828",
+          "payloadSHA256": "6c7257a4727d0124b2ef3b310acf6052dc5249ccbf0011332e8867f2ca9681a8",
         },
         "agy/turnaround": {
           "manifestWrites": 1,
-          "payloadSHA256": "d06be938985f946942bc4c5f37a8ef5a5eb9d5c010a55195ecab2530b4b22e45",
+          "payloadSHA256": "95a318fd3e400d26f7416fb7020c565c2f93262f33a7609dfcebdc753a447f39",
         },
         "codex/ambient-main": {
           "manifestWrites": 1,
-          "payloadSHA256": "eb5a0e7f9cb43a944944ec4bad178b9fa0b503829cb3466b02bf9b1346ff079a",
+          "payloadSHA256": "4b88cae1818291f9c923bd999c91275bf40524d8722219ae05f5129f7b1cba67",
         },
         "codex/east": {
           "manifestWrites": 0,
-          "payloadSHA256": "9e27f6c9f891a54c48966b603319a3f762efab7ef2dab26106015f4f6bc796c4",
+          "payloadSHA256": "314264a1b0f3b0fd4b9754361a94f399ca2d0132fd8b8993e906ae18464b9351",
         },
         "codex/main": {
           "manifestWrites": 1,
-          "payloadSHA256": "831738c9a5253ac4cb70d51bf48abaf93e4a1d4c60104182c4cd82c54387b744",
+          "payloadSHA256": "caae081e9df5914ba455f540cc4e36b91835ad64194e4f5a05a84d92fc883ede",
         },
         "codex/main-reroll": {
           "manifestWrites": 0,
-          "payloadSHA256": "80c1772f7fdabe48107d938a60875b91f5d90b74e42de68bac462d6dcd619a7e",
+          "payloadSHA256": "318cbeac784cc07568297614de8196d598a569b48a5bc69d3bae2dcd291122ef",
         },
         "codex/turnaround": {
           "manifestWrites": 1,
-          "payloadSHA256": "cf90b056abeae15d14a0cd9da60c654b1d4b4810b75989c6c0183232e038f840",
+          "payloadSHA256": "2001caedce6a52cc310922a0ace69a4ea08115ed50d96426515e30b63583baa1",
         },
         "grok/ambient-main": {
           "manifestWrites": 1,
-          "payloadSHA256": "696eb01070645ad71b91654275004782ec12e94a53d9404dd6fef633cbe86a9d",
+          "payloadSHA256": "79ad3d34b24df71a52bf7252a5fbce37e9fce969561cd1b37d4b29d407bdf0be",
         },
         "grok/east": {
           "manifestWrites": 0,
-          "payloadSHA256": "7b022a6ac38c48e984b04e9dc2fdf6228a2690a7c0296b107be72afe4b539089",
+          "payloadSHA256": "1c0a599eff290234b870499b546ff938ce9688a88d93ab84407e10635c766fe7",
         },
         "grok/main": {
           "manifestWrites": 1,
-          "payloadSHA256": "180dc044dd6c4ca6396181bd2ef23f9bccb23e374170369fd2dd072e6d44e7e2",
+          "payloadSHA256": "993de9415f87304a6975fb74feb210e7db8ba5a7f7bcc9f6cf4094adc74c8a48",
         },
         "grok/main-reroll": {
           "manifestWrites": 0,
-          "payloadSHA256": "7547bf855275eb89e35830b2fa88d10672ab8a478b54d393434ca1499380fbc4",
+          "payloadSHA256": "d239e233bd17b51b51d2b3bb9424bf1f649449c4eec7bd2df65682bad9159fb9",
         },
         "grok/turnaround": {
           "manifestWrites": 1,
-          "payloadSHA256": "8da78c2e920e50bfc161c3e7f236bed531581ac5005220818a69f15e94aeafd7",
+          "payloadSHA256": "7b9df56cca76e53108619deb20b33133a50c86fe2b5c5267a614848aef5f72d8",
         },
         "local/ambient-main": {
           "manifestWrites": 1,
-          "payloadSHA256": "3655b224dc8e5b084b0a3a97410394badf0c411838470d3c191b9f7ef499a508",
+          "payloadSHA256": "a9a0252a30248037929967553724e3767e9929598291c21c4bfd94dbf3ecbb8f",
         },
         "local/east": {
           "manifestWrites": 0,
-          "payloadSHA256": "01c6c651ce1dbe0108044ec268aa4aa75cc364faa14d9c366c266d067e5bc037",
+          "payloadSHA256": "ff5507a8461225bdbf3cd00246e277822b313f00c112a53448a4beec4c728bb3",
         },
         "local/main": {
           "manifestWrites": 1,
-          "payloadSHA256": "652c79b1af5ced63055aed1ca002730b30e889e76ddaace9086fc82d5a798a39",
+          "payloadSHA256": "2481870452e41017505a07611e72708757b25805f8bf3d39cf75dfe72a8f6e0b",
         },
         "local/main-reroll": {
           "manifestWrites": 0,
-          "payloadSHA256": "4c828a15f8eca717a498f90b2a0469e3ca2a5eb9c18019805c947a9c6037e7d8",
+          "payloadSHA256": "e4da840eef14a90ed567235725ff2f09201e3dcb16637e832620ac23289853e5",
         },
         "local/turnaround": {
           "manifestWrites": 1,
-          "payloadSHA256": "02aa273d1b41b9a29809e5e62ead21587be57aaca11fc04a8b57e31b42e40afe",
+          "payloadSHA256": "1b48995d872e30ead938fb9dd5b57f7d289c5e03dd0e58ce50eef13d4967342b",
         },
       }
     `);

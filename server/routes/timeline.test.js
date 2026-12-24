@@ -554,19 +554,19 @@ describe('timeline erase routes (#12987)', () => {
     expect(tribe.deleteAutoTouchpoints).not.toHaveBeenCalled();
   });
 
-  it('disconnects Spotify on a full source erasure, returns its count, and refreshes twin evidence', async () => {
+  it('disconnects Spotify on a full source erasure, returns its count, and leaves the evidence refresh to the disconnect', async () => {
     const response = await request(app).delete('/api/timeline/events?source=spotify');
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ deleted: 7 });
     expect(humanActivity.eraseEvents).not.toHaveBeenCalled();
     expect(spotifyAuth.clearAuth).toHaveBeenCalledTimes(1);
-    expect(twinEnrichment.aggregateTwinEvidence).toHaveBeenCalledWith({ erased: true });
+    expect(twinEnrichment.aggregateTwinEvidence).not.toHaveBeenCalled();
     expect(tribe.deleteAutoTouchpoints).not.toHaveBeenCalled();
 
     await request(app).delete('/api/timeline/events?source=spotify&kind=media.listen');
     await request(app).delete('/api/timeline/events?source=spotify&from=2026-01-01T00:00:00.000Z');
     expect(spotifyAuth.clearAuth).toHaveBeenCalledTimes(1);
-    expect(twinEnrichment.aggregateTwinEvidence).toHaveBeenCalledTimes(3);
+    expect(twinEnrichment.aggregateTwinEvidence.mock.calls).toEqual([[{ erased: true }], [{ erased: true }]]);
   });
 
   it('refreshes twin evidence with erased flag when erasing youtube', async () => {

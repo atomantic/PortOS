@@ -123,7 +123,7 @@ function affectsTouchpoints({ source, kind }) {
 router.delete('/events', asyncHandler(async (req, res) => {
   const filters = validateRequest(eraseQuerySchema, req.query);
   const disconnectSpotify = filters.source === 'spotify' && !filters.kind && !filters.from && !filters.to;
-  // clearAuth refreshes the digests itself and returns no days.
+  // clearAuth refreshes the digests and twin evidence itself, and returns no days.
   const { deleted, days } = disconnectSpotify ? await spotifyAuth.clearAuth() : await humanActivity.eraseEvents(filters);
   // Lazy imports keep activityDigest, twinEnrichment and tribe off timeline's boot closure.
   // First, because a retry of this delete no longer knows the days; the later steps can be repeated.
@@ -131,7 +131,7 @@ router.delete('/events', asyncHandler(async (req, res) => {
     const { refreshDigestsAfterErase } = await import('../services/activityDigest.js');
     await refreshDigestsAfterErase(days);
   }
-  if (affectsTwinEvidence(filters)) {
+  if (!disconnectSpotify && affectsTwinEvidence(filters)) {
     const { aggregateTwinEvidence } = await import('../services/twinEnrichment.js');
     await aggregateTwinEvidence({ erased: true });
   }
