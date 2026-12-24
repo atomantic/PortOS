@@ -52,6 +52,13 @@ describe('LegacyExportTab', () => {
     expect(screen.getByText(/5 traits/)).toBeInTheDocument();
   });
 
+  it('warns when a part of the data could not be read, and does not call it "no identity data"', async () => {
+    getLegacyExportPreview.mockResolvedValue({ ...PREVIEW, sections: { brain: { label: 'Brain & Memories', present: false, included: false, unread: true } } });
+    render(<LegacyExportTab />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not everything could be read: Brain & Memories.');
+    expect(screen.queryByText(/No identity data available yet/)).toBeNull();
+  });
+
   it('sends no section filter when all present sections are selected', async () => {
     downloadLegacyExport.mockResolvedValue({ blob: new Blob(['ZIP']), filename: 'legacy-export.zip' });
     const user = userEvent.setup();
