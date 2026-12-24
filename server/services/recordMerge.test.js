@@ -137,6 +137,30 @@ describe('recordMerge — pure union helpers', () => {
     expect(autoResolved).toContainEqual({ field: 'styleGuide', from: 'loser' });
   });
 
+  it('buildSeriesUnion keeps what only the folded copy has, and never replaces the survivor\'s own', () => {
+    const folded = {
+      name: 'S', author: 'A. Writer', authorId: 'author-1', factCritical: true, factReference: 'The bridge opened in 1932.',
+      primaryManuscriptType: 'prose', exportSettings: { trimSize: '6x9', fontSize: 11 }, editorialCheckConfig: { 'cast.names': { enabled: false } },
+      characterArcs: [
+        { characterId: 'chr-1', characterName: 'Example Hero', want: 'the crown', need: 'rest', transitions: [{ id: 't1' }] },
+        { characterId: 'chr-2', characterName: 'Example Guest', want: 'home' },
+      ],
+    };
+    expect(merge.buildSeriesUnion({ name: 'S', characterArcs: [], exportSettings: null, editorialCheckConfig: {}, factCritical: false, factReference: '' }, folded).record)
+      .toMatchObject(folded);
+
+    const own = { name: 'S', author: 'B. Writer', authorId: 'author-2', factReference: 'Mine.', factCritical: false, exportSettings: { trimSize: '5x8' },
+      characterArcs: [{ characterId: 'chr-1', characterName: 'Example Hero', want: 'peace', need: '', transitions: [] }] };
+    const { record, unionSummary } = merge.buildSeriesUnion(own, folded, { author: 'survivor' });
+    expect({ ...own, ...record }).toMatchObject({ author: 'B. Writer', authorId: 'author-2', factReference: 'Mine.', factCritical: false, exportSettings: { trimSize: '5x8', fontSize: 11 } });
+    expect(record.characterArcs).toEqual([
+      { characterId: 'chr-1', characterName: 'Example Hero', want: 'peace', need: 'rest', transitions: [{ id: 't1' }] },
+      folded.characterArcs[1],
+    ]);
+    expect(unionSummary).toContainEqual({ field: 'Character arcs', survivor: 1, merged: 2, added: 1 });
+    expect(merge.buildSeriesUnion(own, folded, { author: 'loser' }).record).toMatchObject({ author: 'A. Writer', authorId: 'author-1' });
+  });
+
   it('buildUniverseUnion applies fieldChoices to resolve conflicts', () => {
     const { conflicts, record } = merge.buildUniverseUnion(
       { name: 'Dup', starterPrompt: 'A', categories: {}, influences: {}, characters: [], places: [], objects: [] },

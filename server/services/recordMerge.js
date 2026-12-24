@@ -16,6 +16,7 @@
  *   - universe.influences.{embrace,avoid} — case-insensitive dedupe
  *   - universe.styleReferences — by id; styleImageRefs — by filename
  *   - series.seasons — by season `number`
+ *   - series.characterArcs — by character
  *   - imageRefs[] on matched variations/sheets — unioned so render history survives
  *
  * `dryRun: true` returns the proposed unioned record + the conflicting-field
@@ -32,6 +33,7 @@ import {
   VARIATIONS_PER_CATEGORY_MAX, COMPOSITE_SHEETS_MAX, INFLUENCES_PER_LIST_MAX, IMAGE_REFS_PER_ENTRY_MAX,
 } from './universeBuilder.js';
 import { BIBLE_KIND, sortKey } from '../lib/story/storyBible.js';
+import { characterIdentityKey } from '../lib/characterEvolution.js';
 import { findSameBibleEntry } from '../lib/story/storyBibleMerge.js';
 import { BIBLE_LIMITS } from '../lib/bibleLimits.js';
 import { STYLE_REFERENCES_MAX } from '../lib/universe/universeBibleLimits.js';
@@ -247,6 +249,17 @@ const unionSeasons = (survivor = [], loser = []) => {
   return out;
 };
 
+// Union the arcs of the characters: a character with one on both sides keeps the survivor's, with its blanks filled.
+const unionCharacterArcs = (survivor = [], loser = []) => {
+  const keyOf = (arc) => characterIdentityKey(arc.characterId, arc.characterName);
+  const own = new Map((survivor || []).map((arc) => [keyOf(arc), arc]));
+  for (const arc of loser || []) {
+    const kept = own.get(keyOf(arc));
+    own.set(keyOf(arc), kept ? { ...kept, ...Object.fromEntries(Object.entries(arc).filter(([key]) => isEmptyScalar(kept[key]))) } : arc);
+  }
+  return [...own.values()];
+};
+
 /**
  * Resolve a set of scalar fields between survivor + loser.
  * Returns `{ values, conflicts, autoResolved }`:
@@ -306,6 +319,9 @@ const SERIES_SCALARS = [
   'writersRoomWorkId',
 ];
 
+// Maps of settings: the survivor's own entries win, the loser's fill the gaps.
+const SERIES_SETTINGS = ['exportSettings', 'editorialCheckConfig', 'severityWeights', 'blockingSeverities'];
+
 // ---- union summary (preview only) ----
 //
 // List-shaped fields are unioned (no data loss) rather than surfaced as
@@ -345,8 +361,10 @@ export const summarizeUniverseUnion = (survivor, record) => [
 ].filter((r) => r.merged > 0);
 
 /** Per-list-field combine summary for a series merge preview. */
-export const summarizeSeriesUnion = (survivor, record) =>
-  [listRow('Seasons', survivor.seasons, record.seasons)].filter((r) => r.merged > 0);
+export const summarizeSeriesUnion = (survivor, record) => [
+  listRow('Seasons', survivor.seasons, record.seasons),
+  listRow('Character arcs', survivor.characterArcs, record.characterArcs),
+].filter((r) => r.merged > 0);
 
 /** Build the unioned universe patch + conflict report from survivor + loser. */
 export const buildUniverseUnion = (survivor, loser, fieldChoices = {}, fieldOverrides = {}) => {
@@ -374,6 +392,13 @@ export const buildSeriesUnion = (survivor, loser, fieldChoices = {}, fieldOverri
   const record = {
     ...values,
     seasons: unionSeasons(survivor.seasons, loser.seasons),
+    characterArcs: unionCharacterArcs(survivor.characterArcs, loser.characterArcs),
+    // The author record goes with the byline.
+    authorId: [survivor, loser].find((side) => side.author === values.author && side.authorId)?.authorId ?? null,
+    // The check runs against the reference it was switched on for.
+    ...(survivor.factReference ? {} : { factReference: loser.factReference, factCritical: survivor.factCritical === true || loser.factCritical === true }),
+    primaryManuscriptType: survivor.primaryManuscriptType || loser.primaryManuscriptType,
+    ...Object.fromEntries(SERIES_SETTINGS.map((field) => [field, { ...loser[field], ...survivor[field] }])),
   };
   return { record, conflicts, autoResolved, unionSummary: summarizeSeriesUnion(survivor, record) };
 };
