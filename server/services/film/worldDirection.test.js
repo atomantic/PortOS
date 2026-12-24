@@ -243,6 +243,8 @@ sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
 from kit import layout
 from portos_film import actions
 data = json.loads(sys.argv[3])
+# Nobody goes there.
+data["anchors"].append({"id": "far", "label": "Far away", "position": [25.0, 0.0, 0.0], "facingDeg": 0, "slug": None})
 timeline = actions.plan(data)
 hill = lambda x, y: 2.0 + 0.1 * x
 low = layout.setting({**data["room"]}, hill, top=2.6, back=1.5)
@@ -254,6 +256,7 @@ for name, room, place in (("room", {}, None), ("low", {}, low), ("out", {"outdoo
         entry = {"kind": kind, "start": 0.0, "end": 4.0, "move": "static", "subject": "reader", "over": "reader"}
         cams[kind] = layout.camera(scene, entry, 0.0, 16 / 9, actions.state_at(scene, timeline, 0.0), place)
     out[name] = {"area": layout.stage_area(scene), "cams": cams, "lights": layout.lights(scene, place)["lights"]}
+    out[name]["visited"] = layout.stage_area({**scene, "beats": scene["beats"] + [{"kind": "walk_to", "actor": "reader", "anchor": "far", "start": 30.0}]})
 print(json.dumps(out))
 `;
 
@@ -263,7 +266,8 @@ it('frames the open air around what stands there, and holds every camera and lam
   const out = JSON.parse(stdout);
   // The whole 60 m room, against the few meters of open air where the scene is.
   expect(out.room.area).toMatchObject({ width: 60, depth: 40 });
-  expect(out.out.area.width).toBeLessThan(12);
+  expect(out.out.area.width).toBeLessThan(7);
+  expect(out.out.visited.width).toBeGreaterThan(27);
   for (const kind of ['wide', 'plan', 'hero']) {
     const away = (name) => Math.hypot(...out[name].cams[kind].location.map((v, i) => v - out[name].cams[kind].target[i]));
     expect(away('out'), kind).toBeLessThan(away('room') / 2);

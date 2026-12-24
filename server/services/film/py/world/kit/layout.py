@@ -171,8 +171,8 @@ STANDING_EYES_M, STEEPEST_DOWN, STEEPEST_UP = 1.5, 20.0, 15.0
 # How far inside the walls and below the ceiling a camera stays, and how far off the ground.
 WALL_MARGIN_M = 0.15
 LOWEST_CAMERA_M = 0.2
-# The room left around the things in the open air when the whole scene is framed.
-AREA_MARGIN_M = 1.0
+# The room left around the things in the open air when the whole scene is framed: this share of the wider way, at most so much.
+AREA_MARGIN, WIDEST_MARGIN_M = 0.15, 1.0
 
 
 def _size(data, slug):
@@ -197,8 +197,9 @@ def stage_area(data):
     whole = {"center": (0.0, 0.0), "width": room["widthM"], "depth": room["depthM"], "height": room["heightM"]}
     if not room.get("outdoors"):
         return whole
-    # Each spot as (x, y, radius, top).
-    spots = [(a["position"][0], a["position"][1], 0.5, a["position"][2]) for a in data.get("anchors") or []]
+    # Each spot as (x, y, radius, top): the anchors somebody goes to or a shot looks at, and everything that stands there.
+    used = {entry.get("anchor") for entry in (data.get("beats") or []) + ((data.get("direction") or {}).get("shots") or [])}
+    spots = [(a["position"][0], a["position"][1], 0.5, a["position"][2]) for a in data.get("anchors") or [] if a["id"] in used]
     for placement in data.get("placements") or []:
         asset, _placement = _placed(data, placement["slug"])
         if asset is None or placement["slug"] == room.get("shell"):
@@ -209,8 +210,9 @@ def stage_area(data):
         return whole
     left, right = min(x - r for x, _y, r, _z in spots), max(x + r for x, _y, r, _z in spots)
     front, back = min(y - r for _x, y, r, _z in spots), max(y + r for _x, y, r, _z in spots)
-    return {"center": ((left + right) / 2.0, (front + back) / 2.0), "width": right - left + 2.0 * AREA_MARGIN_M,
-            "depth": back - front + 2.0 * AREA_MARGIN_M, "height": max(2.0, 1.2 * max(top for _x, _y, _r, top in spots))}
+    around = 2.0 * min(WIDEST_MARGIN_M, AREA_MARGIN * max(right - left, back - front))
+    return {"center": ((left + right) / 2.0, (front + back) / 2.0), "width": right - left + around, "depth": back - front + around,
+            "height": max(2.0, 1.2 * max(top for _x, _y, _r, top in spots))}
 
 
 def _spot(asset, part, place):
