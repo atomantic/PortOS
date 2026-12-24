@@ -104,7 +104,7 @@ class RunnerContract(unittest.TestCase):
         self.assertEqual(stopped.exception.code, 2)
         self.assertIn('USER_ERROR:torch_runtime_broken', stderr.getvalue())
         self.assertIn('QwenImage21Pipeline', stderr.getvalue())
-        self.assertIn('FLUX2_FORCE_REINSTALL=1', stderr.getvalue())
+        self.assertIn('Create → Image, pick this model and use Update runtime', stderr.getvalue())
 
     def test_revisions_reach_every_from_pretrained_call(self):
         with patch.dict(sys.modules, {'torch': SimpleNamespace()}):

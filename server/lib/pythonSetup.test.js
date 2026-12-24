@@ -631,6 +631,14 @@ describe('isFlux2VenvHealthy', () => {
     await expect(isFlux2InstallSatisfied()).resolves.toBe(false);
   });
 
+  it('reports the install as unsatisfied without the reference-editing pipeline, though single images work', async () => {
+    mockState.presentPaths.add('/Users/test/.portos/venv-flux2/bin/python3');
+    mockState.missingPipeline = 'Flux2KleinKVPipeline';
+    const { isFlux2InstallSatisfied, isFlux2VenvHealthy } = await loadModule();
+    await expect(isFlux2VenvHealthy()).resolves.toBe(true);
+    await expect(isFlux2InstallSatisfied()).resolves.toBe(false);
+  });
+
   it('also requires the selected model pipeline class the verify stage does not cover', async () => {
     mockState.presentPaths.add('/Users/test/.portos/venv-flux2/bin/python3');
     mockState.missingPipeline = 'ErnieImagePipeline';

@@ -1719,9 +1719,9 @@ if [[ "$INSTALL_FLUX2" == "1" ]]; then
   fi
   pin_venv_arm64 "$FLUX2_VENV"
   probe_or_fail \
-    "FLUX.2 venv built but 'from diffusers import Flux2KleinPipeline, QwenImage21Pipeline' failed." \
+    "FLUX.2 venv built but 'from diffusers import Flux2KleinPipeline, Flux2KleinKVPipeline, QwenImage21Pipeline' failed." \
     "Try: INSTALL_FLUX2=1 bash scripts/setup-image-video.sh (re-syncs the hash-pinned lock)" \
-    "$FLUX2_PY" -c "from diffusers import Flux2KleinPipeline, QwenImage21Pipeline"
+    "$FLUX2_PY" -c "from diffusers import Flux2KleinPipeline, Flux2KleinKVPipeline, QwenImage21Pipeline"
   echo "✅ FLUX.2 venv ready: $FLUX2_PY"
 fi
 

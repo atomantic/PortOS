@@ -285,6 +285,12 @@ export function useImageGenPageRuntime() {
     ).catch(() => {});
   }, [actions.restoreActiveJob, startRun, updateStreamProgress, gallery.refreshRecent]);
 
+  // A render that found the torch runtime broken or too old changes the verdict,
+  // so ask again to show the install or update button its message names.
+  useEffect(() => {
+    if (errorMeta?.kind === 'torch_runtime_broken') backend.refreshStatus(effectiveMode, fields.modelId);
+  }, [errorMeta]);
+
   const regenAvailable = !!regenInfo?.available;
   const regenLoadedRef = useRef(false);
   const previewOpen = !!gallery.preview.value;
