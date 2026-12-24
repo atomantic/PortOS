@@ -157,6 +157,10 @@ async function renderCandidate(project, input, instanceId, basis, version, signa
     }
     return latest;
   };
+  if (project.voiceOverLines?.length && project.videoExecution.choices.audio.mode !== 'silent') {
+    const { prepareProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+    await prepareProjectVoices(project.voiceOverLines, { endSec: project.targetDurationSeconds, signal });
+  }
   const clips = await prepareVideoClips(project, await loadHistory());
   const cache = join(PATHS.data, 'cache');
   await mkdir(cache, { recursive: true });

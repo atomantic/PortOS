@@ -6,6 +6,8 @@ import { atomicWrite, PATHS } from '../../lib/fileUtils.js';
 import { createBoundedStateMap } from '../../lib/boundedStateMap.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { wavDurationMs } from '../../lib/wavAudioFile.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { formatTimecode } from '../../lib/primitives/timecode.js';
 import { voiceOverLineSchema } from '../../lib/projectVoiceOver.js';
 import { listAllVoices, parseVoiceId } from './audio.js';
 import { synthesize } from '../voice/tts.js';
@@ -61,17 +63,41 @@ export async function renderProjectVoices(lines, { regenerateId, inspect = false
   return results;
 }
 
+const placeVoices = (lines, rendered, leadSec) => rendered.flatMap((result, index) => result.filename ? [{
+  path: join(PATHS.audio, result.filename), offsetSec: lines[index].startSec + leadSec,
+  gainDb: lines[index].gainDb ?? 0, duck: lines[index].duck !== false,
+}] : []);
+
 export async function placedProjectVoices(lines, { leadSec = 0, signal } = {}) {
-  const rendered = await renderProjectVoices(lines, { signal });
-  return rendered.flatMap((result, index) => result.filename ? [{
-    path: join(PATHS.audio, result.filename), offsetSec: lines[index].startSec + leadSec,
-    gainDb: lines[index].gainDb ?? 0, duck: lines[index].duck !== false,
-  }] : []);
+  return placeVoices(lines, await renderProjectVoices(lines, { signal }), leadSec);
 }
 
-export async function mixProjectVoices(path, lines, { durationSec, leadSec, signal, issueLines = [] }) {
-  const placed = await placedProjectVoices(lines.filter(line => line.startSec + (leadSec || 0) < durationSec), { leadSec, signal });
-  const voLines = [...issueLines.filter(line => line.offsetSec < durationSec), ...placed];
+const firstWords = (text) => {
+  const words = String(text).trim().split(/\s+/);
+  return words.length > 6 ? `${words.slice(0, 6).join(' ')}…` : words.join(' ');
+};
+
+function refuseMissingVoices(lines, rendered) {
+  const missing = rendered.flatMap((result, index) => result.filename ? []
+    : [`“${firstWords(lines[index].text)}” at ${formatTimecode(lines[index].startSec)}: ${result.error || 'Its voice file is gone.'}`]);
+  if (missing.length) {
+    throw new ServerError(`${missing.length === 1 ? 'A voice-over line has' : `${missing.length} voice-over lines have`} no voice. ${missing.join(' ')} Fix this under Voice-over in the project, then render again.`,
+      { status: 422, code: 'VOICE_OVER_UNAVAILABLE' });
+  }
+}
+
+/** Make the voice of every line that starts before `endSec`, on the lines' own clock. Throws one error naming each line without one. */
+export async function prepareProjectVoices(lines, { endSec, signal } = {}) {
+  const playing = (lines || []).filter(line => line.startSec < endSec);
+  refuseMissingVoices(playing, await renderProjectVoices(playing, { signal }));
+}
+
+/** Lay the prepared voices (prepareProjectVoices) and `issueLines` into the finished file. */
+export async function mixProjectVoices(path, lines, { durationSec, leadSec = 0, signal, issueLines = [] }) {
+  const playing = lines.filter(line => line.startSec + leadSec < durationSec);
+  const rendered = await renderProjectVoices(playing, { inspect: true, signal });
+  refuseMissingVoices(playing, rendered);
+  const voLines = [...issueLines.filter(line => line.offsetSec < durationSec), ...placeVoices(playing, rendered, leadSec)];
   signal?.throwIfAborted();
   if (!voLines.length) return;
   const { muxVoLines } = await import('./audioMux.js');

@@ -227,6 +227,28 @@ it('assembles directive clips and repeats an imported standalone soundtrack in t
   expect(20 * Math.log10(level(4.5, 440) / level(0.7, 440))).toBeCloseTo(0, 0);
 }, 30000);
 
+it('pauses before any cut renders when a voice-over line has no voice, and names it', async context => {
+  requireFfmpeg(context);
+  state.project.voiceOverLines = [{ id: 'narration', text: 'Example.', voice: 'piper:removed', startSec: 1.5 }];
+  state.project.videoDraft.audio = { mode: 'imported', trackId: 'example-track' };
+  state.project.videoExecution.choices.audio = { ...state.project.videoDraft.audio, filename: 'example-bed.wav' };
+  state.project.videoExecution.inputRevision = videoConfigurationRevision(state.project);
+  await ownAssembly(runVideoAssembly('example-video'));
+  expect(state.project).toMatchObject({ status: 'paused', failureReason: expect.stringMatching(/“Example\.” at 0:01\.50: Voice unavailable/) });
+  expect(state.project.timelineProjectId).toBeUndefined();
+  // The composition path refuses before its author is asked.
+  state.author = {};
+  state.project.videoDraft.composition = { snapToBeats: true };
+  state.project.status = 'rendering';
+  state.project.videoExecution.inputRevision = videoConfigurationRevision(state.project);
+  await ownAssembly(runVideoAssembly('example-video'));
+  const { startVideoComposition } = await import('./videoComposition.js');
+  await startVideoComposition('example-video', { providerId: 'fixture-provider', model: 'fixture-model' });
+  await vi.waitFor(() => expect(state.project.videoComposition.running).toBeNull(), { timeout: 10000 });
+  expect(state.project.videoComposition.error).toMatch(/“Example\.” at 0:01\.50/);
+  expect(state.author.prompt).toBeUndefined();
+}, 30000);
+
 it('rejects missing, corrupt, out-of-range and missing-audio finals even when history claims completion', async context => {
   requireFfmpeg(context);
   const entry = state.history[0];
