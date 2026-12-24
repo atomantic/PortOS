@@ -376,9 +376,9 @@ describe('fableLoomProduction', () => {
     const options = { episode, universe: { id: 'u1', characters: [{ id: 'char-1', name: 'Example' }] },
       loom: { id: 'loom-1', protagonistCharacterId: 'char-1' }, localVoiceProfiles: [profile] };
     const reasons = () => buildEpisodeProductionPlan(options).plannedAssets.find(asset => asset.type === 'dialogue').readiness.reasons;
-    expect(reasons().some(reason => /no approved voice binding/i.test(reason))).toBe(true);
+    expect(reasons().some(reason => /approved voice, but live use is off/i.test(reason))).toBe(true);
     profile.routes.interactive.enabled = true;
-    expect(reasons().some(reason => /no approved voice binding/i.test(reason))).toBe(false);
+    expect(reasons().some(reason => /voice/i.test(reason))).toBe(false);
   });
 
   it('reports each missing protagonist and voice-binding blocker once on the dialogue asset', () => {
