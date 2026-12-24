@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
+import toast from '../../ui/Toast';
 import DawTrackDetailsPanel from './DawTrackDetailsPanel.jsx';
 import {
   createTrack, deleteTrack, deleteTrackRender, getTrack, getTrackUsage, listMusicLibrary, listTrackStems, separateTrackStems, updateTrack, updateTrackRender,
@@ -262,7 +263,9 @@ describe('DawTrackDetailsPanel keyboard focus', () => {
     expect(createTrack).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('button', { name: 'Save instrumental as a track' })).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Save track' }));
-    expect(updateTrack).toHaveBeenCalledWith('track-1', {}, { silent: true });
+    // Nothing was edited, and the server refuses an empty patch.
+    expect(toast.success).toHaveBeenLastCalledWith('Saved');
+    expect(updateTrack).not.toHaveBeenCalled();
   });
 
   it('saves only the edited field, so a take, album or lyric changed elsewhere stays', async () => {

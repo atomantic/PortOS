@@ -240,10 +240,12 @@ export default function AlbumsManager() {
     const title = form.title.trim();
     if (!title) { toast.error('Album title is required'); return; }
     const submitted = { ...form, title };
+    const changes = changedFields(submitted, baselineRef.current);
     setSaving(true);
+    // The server refuses an empty patch: with nothing to send, the form takes the current record.
     const saved = await (isCreate
       ? createAlbum(payloadOf(submitted), { silent: true })
-      : updateAlbum(id, payloadOf(changedFields(submitted, baselineRef.current)), { silent: true })
+      : Object.keys(changes).length ? updateAlbum(id, payloadOf(changes), { silent: true }) : Promise.resolve(selected)
     ).catch((err) => { toast.error(err.message || `Failed to ${isCreate ? 'create' : 'save'} album`); return null; });
     setSaving(false);
     if (!saved) return;
