@@ -103,6 +103,46 @@ describe('final upgrade', () => {
     expect(appendSceneTakes).not.toHaveBeenCalled();
   });
 
+  describe('a paid upscale', () => {
+    beforeEach(() => {
+      state.project.videoSettings = { upscaleMethod: 'fal-seedvr2', upscaleTargetResolution: '1080p' };
+      planUpscaleHistoryItem.mockResolvedValue({ method: 'fal-seedvr2', runtime: { installed: true }, estimatedCostUsd: 0.4 });
+    });
+    const upscale = async () => (await upgradeApproved('p1', { method: 'upscale' })).results;
+    const pending = [{ sceneId: 'a', ok: false, error: 'An upscale is already in progress for this shot.', code: 'UPSCALE_PENDING' }];
+
+    it('is bought once for two clicks, and not while an earlier one of the shot still runs', async () => {
+      let accept;
+      enqueueFalSeedvr2Upscale.mockReturnValue(new Promise((resolve) => { accept = resolve; }));
+      const first = upscale();
+      await vi.waitFor(() => expect(enqueueFalSeedvr2Upscale).toHaveBeenCalledOnce());
+      // A second purchase would wait for the queue here, as the first one does.
+      const second = await Promise.race([upscale(), new Promise((resolve) => { setTimeout(resolve, 200, 'bought again'); })]);
+      accept({ jobId: 'upscale-a', status: 'queued' });
+      expect(second).toEqual(pending);
+      expect(await first).toMatchObject([{ ok: true, jobId: 'upscale-a' }]);
+
+      listInFlightSceneJobs.mockReturnValueOnce([{ jobId: 'upscale-a', lane: 'upscale', sceneId: 'a', status: 'running' }]);
+      expect(await upscale()).toEqual(pending);
+      expect(enqueueFalSeedvr2Upscale).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['another clip was selected and approved', () => {
+        const scene = { sceneId: 'a', prompt: 'prompt a', videoHistoryId: 'vid-new', takes: [{ takeId: 't-new', kind: 'video', assetId: 'vid-new', tier: 'draft' }] };
+        return { ...scene, ...finalApprovalPatch(scene, true).patch };
+      }],
+      ['the approval was cleared', () => draftShot('a', false)],
+    ])('is not bought when %s after the price was read', async (_label, changed) => {
+      planUpscaleHistoryItem.mockImplementationOnce(async () => {
+        state.project = { ...state.project, scenes: [changed()] };
+        return { method: 'fal-seedvr2', runtime: { installed: true }, estimatedCostUsd: 0.4 };
+      });
+      expect(await upscale()).toMatchObject([{ sceneId: 'a', ok: false, code: 'UPSCALE_SHOT_CHANGED' }]);
+      expect(enqueueFalSeedvr2Upscale).not.toHaveBeenCalled();
+    });
+  });
+
   it('requires a Topaz quote per shot before submitting a paid upgrade', async () => {
     state.project.videoSettings.upscaleMethod = 'fal-topaz';
     const plan = await upgradeApproved('p1', { method: 'upscale', dryRun: true });
