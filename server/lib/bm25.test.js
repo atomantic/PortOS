@@ -267,6 +267,23 @@ describe('BM25 Algorithm', () => {
       expect(index.terms['beta'].docFreq).toBe(1);
       expect(index.terms['beta'].postings['doc1']).toBeUndefined();
     });
+
+    it('falls back to scanning terms when docTerms Map lacks an entry for an existing docId', () => {
+      const index = buildInvertedIndex([
+        { id: 'doc1', text: 'alpha beta' },
+        { id: 'doc2', text: 'beta gamma' }
+      ]);
+      index.docTerms.delete('doc1');
+
+      removeDocument(index, 'doc1');
+
+      expect(index.totalDocs).toBe(1);
+      expect(index.docIds.has('doc1')).toBe(false);
+      expect(index.terms['alpha']).toBeUndefined();
+      expect(index.terms['beta'].docFreq).toBe(1);
+      expect(index.terms['beta'].postings['doc1']).toBeUndefined();
+      expect(index.docTerms.has('doc2')).toBe(true);
+    });
   });
 
   describe('score', () => {

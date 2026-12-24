@@ -226,11 +226,11 @@ function removeDocument(index, docId) {
         }
       }
       index.docTerms.delete(docId)
+      return index
     }
-    return index
   }
 
-  // Fallback for custom index objects that lack docTerms
+  // Fallback for custom or partially populated indices lacking a docTerms entry
   for (const term of Object.keys(index.terms)) {
     if (index.terms[term].postings[docId]) {
       delete index.terms[term].postings[docId]
@@ -393,8 +393,12 @@ function deserializeIndex(data) {
 
   // JSON restores ordinary objects. Rebuild dictionaries without inherited
   // keys so terms and document IDs such as constructor stay ordinary data.
+  const docIds = new Set(data.docIds || [])
   const terms = Object.create(null)
   const docTerms = new Map()
+  for (const docId of docIds) {
+    docTerms.set(docId, [])
+  }
   for (const [term, entry] of Object.entries(data.terms || {})) {
     const postings = Object.assign(Object.create(null), entry.postings)
     terms[term] = { ...entry, postings }
@@ -413,7 +417,7 @@ function deserializeIndex(data) {
     docLengths: Object.assign(Object.create(null), data.docLengths),
     avgDocLength: data.avgDocLength || 0,
     totalDocs: data.totalDocs || 0,
-    docIds: new Set(data.docIds || []),
+    docIds,
     docTerms
   }
 }
