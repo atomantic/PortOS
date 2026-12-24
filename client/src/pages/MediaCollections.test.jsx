@@ -268,6 +268,18 @@ describe('MediaCollections', () => {
     expect(screen.getByRole('main')).toContainElement(document.activeElement);
   });
 
+  it('gives the controls above the grid a full touch target', async () => {
+    renderPage();
+    const show = await screen.findByRole('button', { name: 'Show' });
+    const select = screen.getByRole('button', { name: 'Select collections' });
+    for (const control of [show, select, screen.getByRole('button', { name: 'Auto-organize' }),
+      screen.getByRole('combobox', { name: 'Sort collections' }), screen.getByRole('checkbox', { name: 'Hide empty' }).parentElement]) {
+      expect(control).toHaveClass('pointer-coarse:min-h-11');
+    }
+    fireEvent.click(select);
+    expect(screen.getByRole('button', { name: 'Cancel selection' })).toHaveClass('pointer-coarse:min-h-11');
+  });
+
   it('toggles empty collections back in from the Hide empty checkbox', async () => {
     const user = userEvent.setup();
     renderPage();
