@@ -9,6 +9,7 @@ import { documentFilenameSchema } from '../../lib/digitalTwinSchemas.js';
 import { isPathInsideDir } from '../../lib/pathSafety.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { documentContentStamp } from '../../lib/digitalTwin/syncMerge.js';
+import { enrichCategoryOf, withoutTextAnswers } from '../../lib/digitalTwin/enrichmentQuestions.js';
 import { extractVersion } from './digital-twin-meta.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { recordTombstone, clearTombstone, tombstoneTimestamp, supersedingTimestamp } from '../../lib/tombstones.js';
@@ -48,9 +49,11 @@ export async function getDocumentById(id) {
     stat(filePath).catch((err) => { if (err.code === 'ENOENT') return null; throw err; }),
   ]);
   if (content === null || !stats) return null;
+  const enrichCategory = enrichCategoryOf(docMeta.filename);
 
   return {
     ...docMeta,
+    ...(enrichCategory && { enrichCategory }),
     content,
     lastModified: stats.mtime.toISOString(),
     size: stats.size
@@ -233,6 +236,8 @@ async function deleteDocumentLeased(id) {
   // longer lists it, and reapTombstonedDocuments can remove it later (#14158).
   meta.documents.splice(docIndex, 1);
   meta.deletedDocuments = recordTombstone(meta.deletedDocuments, docMeta.filename, { keyField: 'filename' });
+  const enrichCategory = enrichCategoryOf(docMeta.filename);
+  if (enrichCategory && meta.enrichment) meta.enrichment = withoutTextAnswers(meta.enrichment, enrichCategory);
   await saveMeta(meta);
 
   await unlink(filePath).catch((err) => {

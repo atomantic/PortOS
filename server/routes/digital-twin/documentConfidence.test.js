@@ -1,5 +1,6 @@
 /**
  * The local confidence estimate follows the documents, and an empty twin stores none (#26711).
+ * Deleting the document of an Enrich category opens its questions again (#26712).
  */
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -26,8 +27,8 @@ vi.mock('../../services/digitalTwin/digital-twin.js', async () => ({
 const { default: documentRoutes } = await import('./documents.js');
 const { default: analysisRoutes } = await import('./analysis.js');
 const { default: importRoutes } = await import('./import.js');
-const { cache, mutateMeta } = await import('../../services/digitalTwin/digital-twin-meta.js');
-const { processEnrichmentAnswer } = await import('../../services/digitalTwin/digital-twin-enrichment.js');
+const { cache, loadMeta, mutateMeta } = await import('../../services/digitalTwin/digital-twin-meta.js');
+const { generateEnrichmentQuestion, getEnrichmentProgress, processEnrichmentAnswer } = await import('../../services/digitalTwin/digital-twin-enrichment.js');
 
 const app = express();
 app.use(express.json());
@@ -76,4 +77,31 @@ it('leaves the scores of a model alone', async () => {
 it('shows every gap after the first Enrich answer of a twin without an estimate', async () => {
   await processEnrichmentAnswer({ category: 'values', question: 'Q', answer: 'A' });
   expect((await gaps()).map(({ dimension }) => dimension)).toEqual(expect.arrayContaining(['openness', 'identity', 'boundaries']));
+});
+
+it('asks the questions of a deleted Enrich document again, and keeps the ratings', async () => {
+  const next = () => generateEnrichmentQuestion('values', undefined, undefined, [], { structuredOnly: true });
+  const first = (await next()).question;
+  for (let i = 0; i < 3; i++) await processEnrichmentAnswer({ category: 'values', question: (await next()).question, answer: `A${i}` });
+  await processEnrichmentAnswer({ category: 'values', questionType: 'scale', question: 'Q', scaleQuestionId: 'val-1', scaleValue: 4 });
+  await processEnrichmentAnswer({ category: 'communication', question: 'Q', answer: 'A' });
+  const before = (await loadMeta()).enrichment;
+  const [{ id }] = (await request(app).get('/twin/documents')).body.filter(({ filename }) => filename === 'VALUES.md');
+  expect((await request(app).get(`/twin/documents/${id}`)).body.enrichCategory).toBe('values');
+
+  await request(app).put(`/twin/documents/${id}`).send({ enabled: false });
+  expect((await loadMeta()).enrichment).toEqual(before);
+  await request(app).delete(`/twin/documents/${id}`);
+
+  expect((await next()).question).toBe(first);
+  const { enrichment } = await loadMeta();
+  expect(enrichment).toMatchObject({ scaleQuestionsAnswered: { 'val-1': 4 }, questionsAnswered: { values: 1, communication: 1 } });
+  expect((await getEnrichmentProgress()).categories.values.completed).toBe(false);
+  // One rating is left of the four answers.
+  expect((await confidence()).dimensions.values).toBe(0.15);
+
+  // The next text answer counts beside that rating.
+  await processEnrichmentAnswer({ category: 'values', question: first, answer: 'Again' });
+  expect((await next()).question).not.toBe(first);
+  expect((await loadMeta()).enrichment.questionsAnswered.values).toBe(2);
 });
