@@ -473,9 +473,9 @@ describe('GoalDetailPanel badge migration to <Pill>', () => {
     expect(horizon.className).toContain('inline-flex');
     expect(horizon.className).toContain('bg-gray-700');
 
-    const status = screen.getByText('active');
+    const status = screen.getByText('Active');
     expect(status.className).toContain('inline-flex');
-    expect(status.className).toContain('text-gray-400');
+    expect(status.className).toContain('text-port-text-muted');
   });
 
   it('renders the urgency badge as a Pill with its computed color and warning icon', async () => {
@@ -841,4 +841,15 @@ it('says that a linked activity is gone, only after the activities are read', as
   expect(screen.getAllByText(/no longer exists/)).toHaveLength(1);
   expect(screen.getByText('Sailing').parentElement).toHaveTextContent('This activity no longer exists, so it does not count. Unlink it, or link another one.');
   expect(screen.queryByText('Activity Budget')).toBeNull();
+});
+
+it('shows the day a goal was completed or given up, and nothing for one closed earlier', async () => {
+  await renderPanel({ ...baseGoal, status: 'completed', completedDate: '2026-03-04' });
+  expect(screen.getByText(`Completed ${formatDateNumeric('2026-03-04')}`)).toBeInTheDocument();
+  cleanup();
+  await renderPanel({ ...baseGoal, status: 'abandoned', abandonedDate: '2026-03-05' });
+  expect(screen.getByText(`Abandoned ${formatDateNumeric('2026-03-05')}`)).toBeInTheDocument();
+  cleanup();
+  await renderPanel({ ...baseGoal, status: 'completed' });
+  expect(screen.getByText('Completed')).toBeInTheDocument();
 });

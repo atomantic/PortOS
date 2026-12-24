@@ -424,7 +424,7 @@ function collectDecisions(d) {
   const goals = Array.isArray(d?.goals) ? d.goals : [];
   for (const g of goals) {
     if (g.status === 'completed') {
-      out.push({ label: g.title || 'Goal', detail: g.description || '', date: g.completedAt || g.updatedAt || '' });
+      out.push({ label: g.title || 'Goal', detail: g.description || '', date: g.completedDate || g.updatedAt || '' });
     }
     for (const m of (Array.isArray(g.milestones) ? g.milestones : [])) {
       if (m.completedAt) {

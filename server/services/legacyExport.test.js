@@ -244,14 +244,14 @@ describe('key decisions section (enriched derivation)', () => {
   it('derives decisions from completed goals, milestones, AND decision-tagged brain entries', () => {
     const d = sampleData();
     d.goals = [
-      { id: 'g1', title: 'Move to the coast', status: 'completed', description: 'Relocated in 2023.', completedAt: '2023-08-01T00:00:00Z' },
+      { id: 'g1', title: 'Move to the coast', status: 'completed', description: 'Relocated in 2023.', completedDate: '2023-08-01', updatedAt: '2024-01-01T00:00:00Z' },
       { id: 'g2', title: 'Write a book', status: 'active',
         milestones: [{ id: 'ms1', title: 'Finish the outline', completedAt: '2024-05-01T00:00:00Z' }] },
     ];
     d.brain.ideas = [{ id: 'i1', title: 'Decision: leave the startup', content: 'Chose independence over equity.', tags: ['decision'] }];
     d.brain.journals = [{ id: 'j1', title: 'A normal day', content: 'Nothing notable.' }];
     const md = decisionsMd(d);
-    expect(md).toContain('Move to the coast');        // completed goal
+    expect(md).toContain('**Move to the coast** — Relocated in 2023. _(2023-08-01)_'); // completed goal
     expect(md).toContain('Finish the outline');       // completed milestone
     expect(md).toContain('Decision: leave the startup'); // tagged brain entry
     expect(md).not.toContain('A normal day');         // untagged brain entry excluded

@@ -9,7 +9,7 @@ import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import {
-  CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, GOAL_TYPE_OPTIONS, DEFAULT_NEW_GOAL
+  CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, GOAL_TYPE_OPTIONS, DEFAULT_NEW_GOAL, goalClosedOn, restingGoalLabel
 } from './goalConstants';
 import { useGoalDetail } from './useGoalDetail';
 import GoalEvidence from './GoalEvidence';
@@ -176,8 +176,8 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
                 {Math.round(goal.urgency * 100)}% urgency
               </Pill>
             )}
-            <Pill tone="bare" bordered={false} className="bg-gray-700 text-gray-400">
-              {goal.status}
+            <Pill tone="bare" bordered={false} className="bg-port-border text-port-text-muted">
+              {[restingGoalLabel(goal) ?? 'Active', formatDateNumeric(goalClosedOn(goal))].filter(Boolean).join(' ')}
             </Pill>
           </div>
 
