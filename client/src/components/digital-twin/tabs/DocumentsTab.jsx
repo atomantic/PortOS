@@ -35,6 +35,7 @@ import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 
 import { DOCUMENT_CATEGORIES } from '../constants';
+import { onRovingListKeyDown } from '../../../lib/a11yKeyboard.js';
 import { timeAgo } from '../../../lib/formatters';
 
 const fetchDocuments = () => getDigitalTwinDocuments({ silent: true });
@@ -64,7 +65,9 @@ export default function DocumentsTab({ onRefresh }) {
   const textRef = useSwapFocus(dirty);
   // Side by side from 1024px (Tailwind `lg`), else one pane at a time.
   const wide = useMediaQuery('(min-width: 1024px)');
+  // The document last opened or focused.
   const [lastDocId, setLastDocId] = useState(null);
+  const [inList, setInList] = useState(false);
   let view = 'list';
   if (docId) view = selectedDoc?.id === docId ? docId : 'loading';
   // Side by side, the list stays on screen and keeps this ref, so the editor must not take it over.
@@ -74,6 +77,8 @@ export default function DocumentsTab({ onRefresh }) {
     setEditContent(selectedDoc.content);
     leaveGuard.proceed();
   };
+  // In the order of the page: category by category.
+  const shown = Object.keys(DOCUMENT_CATEGORIES).flatMap((category) => documents.filter((doc) => categoryOf(doc) === category));
   const latest = useRef({});
   latest.current = { docId, selectedDoc, dirty };
 
@@ -240,13 +245,23 @@ export default function DocumentsTab({ onRefresh }) {
     toast.success('Document deleted');
     setConfirmingDelete(false);
     // The keyboard goes on from the document that takes the deleted one's place, else from the one above it.
-    const shown = Object.keys(DOCUMENT_CATEGORIES).flatMap((category) => documents.filter((doc) => categoryOf(doc) === category));
     const index = shown.findIndex((doc) => doc.id === id);
     setLastDocId((shown[index + 1] ?? shown[index - 1])?.id ?? null);
     setRemovingId(id);
     if (selectedDoc?.id === id) selectDoc(null);
     onRefresh();
   });
+
+  // Side by side, the list is one Tab stop: the document the arrow keys are on, else the open one.
+  const listed = (id) => shown.some((doc) => doc.id === id && id !== removingId);
+  const tabStop = [inList ? lastDocId : docId, lastDocId].find(listed) ?? shown.find((doc) => doc.id !== removingId)?.id;
+  const rovingListProps = {
+    role: 'group',
+    'aria-label': 'Documents: the up and down arrow keys move between them',
+    onKeyDown: onRovingListKeyDown,
+    onFocus: () => setInList(true),
+    onBlur: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setInList(false); },
+  };
 
   if (documentsState === 'loading' && documents.length === 0) {
     return <SplitPaneSkeleton label="Loading documents" className="h-full" />;
@@ -260,6 +275,7 @@ export default function DocumentsTab({ onRefresh }) {
         label="Discard unsaved document edits"
         onDiscard={discardAndLeave}
       />
+      <p role="status" className="sr-only">{wide && docId && view === docId ? `Opened ${selectedDoc.title}` : ''}</p>
       <div className="flex flex-col lg:flex-row flex-1 min-h-0 gap-4">
       {/* Document List Sidebar */}
       {(wide || !docId) && (
@@ -286,8 +302,9 @@ export default function DocumentsTab({ onRefresh }) {
               No documents yet
             </div>
           ) : (
-            Object.entries(DOCUMENT_CATEGORIES).map(([category, config]) => {
-              const categoryDocs = documents.filter(d => categoryOf(d) === category);
+            <div {...(wide ? rovingListProps : {})}>
+            {Object.entries(DOCUMENT_CATEGORIES).map(([category, config]) => {
+              const categoryDocs = shown.filter(d => categoryOf(d) === category);
               if (categoryDocs.length === 0) return null;
 
               return (
@@ -305,6 +322,8 @@ export default function DocumentsTab({ onRefresh }) {
                     <button
                       ref={doc.id === lastDocId ? viewRef : undefined}
                       onClick={() => requestSelect(doc.id)}
+                      onFocus={() => setLastDocId(doc.id)}
+                      tabIndex={wide && doc.id !== tabStop ? -1 : 0}
                       aria-current={selectedDoc?.id === doc.id ? 'true' : undefined}
                       className={`w-full px-3 py-3 min-h-[44px] text-left hover:bg-port-border transition-colors ${
                         selectedDoc?.id === doc.id ? 'bg-port-accent/10 border-l-2 border-port-accent' : ''
@@ -324,7 +343,8 @@ export default function DocumentsTab({ onRefresh }) {
                   ))}
                 </div>
               );
-            })
+            })}
+            </div>
           )}
         </div>
       </div>

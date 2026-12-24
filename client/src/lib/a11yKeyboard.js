@@ -86,6 +86,22 @@ export function onRovingMenuKeyDown(event, closeToTrigger) {
   nodes[next]?.focus();
 }
 
+/**
+ * Up, Down, Home and End move focus between the buttons of a long list that is one Tab stop, and stop at its ends.
+ * Moving presses nothing. Pair with a roving `tabIndex` and a group label that names the arrow keys.
+ * @param {KeyboardEvent} event - keydown on the list container (`onKeyDown={onRovingListKeyDown}`)
+ */
+export function onRovingListKeyDown(event) {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const buttons = [...event.currentTarget.querySelectorAll('button:not(:disabled)')];
+  const current = buttons.indexOf(event.target);
+  if (current < 0) return;
+  const next = { ArrowUp: current - 1, ArrowDown: current + 1, Home: 0, End: buttons.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  buttons[next]?.focus();
+}
+
 export function onActivateKeyDown(handler) {
   if (typeof handler !== 'function') return undefined;
   return (event) => {
