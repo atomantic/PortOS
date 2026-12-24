@@ -5,8 +5,8 @@
  * Kept in memory rather than on the stored project record so board snapshots
  * never bloat the Postgres JSONB row or trigger peer sync. Snapshots capture
  * only the board fields a structural edit can change (`scenes`, `songRevision`,
- * and `productionReview` shot approvals), leaving large review history
- * untouched.
+ * and `productionReview` shot approvals and storyboard rows), leaving large
+ * review history untouched.
  *
  * Undo is a per-shot three-way merge (before the edit, after it, now): fields
  * the edit changed go back, everything else (takes that landed, prompt edits
@@ -22,6 +22,7 @@ const stacks = new Map();
 
 // A board field as a value, `undefined` when the record does not carry it.
 const reviewField = (project, field) => project?.productionReview?.[field];
+const storyboardRows = (project) => project?.productionReview?.draft?.storyboard;
 
 function snapshotForUndo(project, label, after) {
   const productionReview = project?.productionReview || null;
@@ -41,6 +42,9 @@ function snapshotForUndo(project, label, after) {
     afterSongRevision: hasAfter && after.songRevision !== undefined ? structuredClone(after.songRevision) : undefined,
     afterApprovals: hasAfter && reviewField(after, 'approvals') !== undefined ? structuredClone(reviewField(after, 'approvals')) : undefined,
     afterShotApprovals: hasAfter && reviewField(after, 'shotApprovals') !== undefined ? structuredClone(reviewField(after, 'shotApprovals')) : undefined,
+    // The storyboard rows a cut, split, merge or reorder rewrites with the shots.
+    storyboard: structuredClone(storyboardRows(project) ?? []),
+    afterStoryboard: hasAfter ? structuredClone(storyboardRows(after) ?? []) : undefined,
     // Timeline audio layers: undone only by an edit that recorded both sides (a layer split or duplicate).
     audioLayers: structuredClone(project?.audioLayers ?? []),
     afterAudioLayers: hasAfter && after.audioLayers !== undefined ? structuredClone(after.audioLayers) : undefined,
@@ -132,6 +136,23 @@ function undoScenes(currentScenes, entry) {
   return result;
 }
 
+const rowKey = (row) => row?.sceneId || row?.id;
+
+// Row by row, as the shots: a row the edit removed comes back at its place, one it created goes, and
+// one it changed gets those fields back. A row written since the edit keeps its text.
+function undoStoryboard(currentRows, entry) {
+  const before = new Map(entry.storyboard.map((row) => [rowKey(row), row]));
+  const after = new Map(entry.afterStoryboard.map((row) => [rowKey(row), row]));
+  const rows = currentRows.filter((row) => before.has(rowKey(row)) || !after.has(rowKey(row)))
+    .map((row) => (before.has(rowKey(row)) && after.has(rowKey(row)) ? undoShotFields(before.get(rowKey(row)), after.get(rowKey(row)), row) : row));
+  entry.storyboard.forEach((row, index) => {
+    if (after.has(rowKey(row)) || rows.some((held) => rowKey(held) === rowKey(row))) return;
+    const previous = index > 0 ? rows.findIndex((held) => rowKey(held) === rowKey(entry.storyboard[index - 1])) : -1;
+    rows.splice(previous + 1, 0, structuredClone(row));
+  });
+  return rows;
+}
+
 // Per shot: a shot approval the edit changed (or created, or removed) goes back; every other shot keeps its current approval.
 function undoShotApprovals(entry, current) {
   const before = entry.shotApprovals || {};
@@ -182,6 +203,9 @@ export function applyBoardUndoEntry(current, entry) {
       const merged = undoShotApprovals(entry, productionReview.shotApprovals);
       if (!entry.hasShotApprovals && !Object.keys(merged).length) delete productionReview.shotApprovals;
       else productionReview.shotApprovals = merged;
+    }
+    if (merging && productionReview.draft && editChanged(entry, 'storyboard', 'afterStoryboard')) {
+      productionReview.draft = { ...productionReview.draft, storyboard: undoStoryboard(productionReview.draft.storyboard ?? [], entry) };
     }
     next.productionReview = productionReview;
   }

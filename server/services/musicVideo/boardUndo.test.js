@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { applyBoardUndoEntry, clearBoardUndo, popBoardUndo, recordBoardUndo } from './boardUndo.js';
-import { splitScene } from './projects/projectsLogic.js';
+import { mergeNextScene, removeScene, reorderScenes, splitScene } from './projects/projectsLogic.js';
 
 const projectId = 'board-undo-test';
 
@@ -107,5 +107,36 @@ describe('Music Video board undo keeps approvals given since the edit', () => {
     expect(restored.scenes).toEqual(before.scenes);
     expect(restored.songRevision).toBe(1);
     expect(restored.productionReview).toEqual(before.productionReview);
+  });
+});
+
+describe('Music Video board undo storyboard rows', () => {
+  const shot = (sceneId, startSec, endSec) => ({ sceneId, label: sceneId, startSec, endSec, prompt: '', framePrompt: '', takes: [] });
+  const row = (sceneId, startSec, endSec) => ({ id: `row-${sceneId}`, sceneId, startSec, endSec, action: `Action ${sceneId}`, staging: '', camera: '', transition: 'Cut', lyricCueIds: [] });
+  const board = () => ({
+    scenes: [shot('a', 0, 4), shot('b', 4, 8), shot('c', 8, 12)],
+    productionReview: { draft: { storyboard: [row('a', 0, 4), row('b', 4, 8), row('c', 8, 12)] } },
+  });
+
+  it.each([
+    ['delete', (project) => removeScene(project, 'b')],
+    ['reorder', (project) => reorderScenes(project, ['c', 'b', 'a'])],
+    ['split', (project) => splitScene(project, 'a', { atSec: 2 }).project],
+    ['merge', (project) => mergeNextScene(project, 'a').project],
+  ])('puts the rows back after a %s', (_name, edit) => {
+    const before = board();
+    const after = edit(before);
+    expect(after.productionReview.draft.storyboard).not.toEqual(before.productionReview.draft.storyboard);
+    recordBoardUndo(projectId, { label: 'edit', before, after });
+    expect(applyBoardUndoEntry(after, popBoardUndo(projectId)).productionReview.draft.storyboard).toEqual(before.productionReview.draft.storyboard);
+  });
+
+  it('keeps row text written since the edit', () => {
+    const before = board();
+    const after = removeScene(before, 'b');
+    recordBoardUndo(projectId, { label: 'edit', before, after });
+    const draft = after.productionReview.draft;
+    const current = { ...after, productionReview: { draft: { ...draft, storyboard: draft.storyboard.map((r) => (r.sceneId === 'c' ? { ...r, action: 'Rewritten' } : r)) } } };
+    expect(applyBoardUndoEntry(current, popBoardUndo(projectId)).productionReview.draft.storyboard.map((r) => r.action)).toEqual(['Action a', 'Action b', 'Rewritten']);
   });
 });
