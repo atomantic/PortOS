@@ -270,8 +270,7 @@ describe('MusicVideo editor page', () => {
       await act(async () => { observers.get(stage)([{ target: stage, contentRect: { width: 1024 } }]); });
 
       // Switch the full-editor sidebar from Effects to Film Look.
-      const lookTab = screen.getByRole('tab', { name: /Film Look/ });
-      fireEvent.click(lookTab);
+      fireEvent.click(screen.getByRole('tab', { name: /Film Look/ }));
       const lookRegion = screen.getByRole('region', { name: 'Film look' });
       expect(within(lookRegion).getByTestId('film-look-image')).toHaveAttribute('src', 'data:image/jpeg;base64,PLAYHEADFRAME');
       // Preset preview tiles also render over the live playhead frame instead of a static stand-in.
@@ -282,7 +281,7 @@ describe('MusicVideo editor page', () => {
       fireEvent.click(kodakBtn);
       const vision500t = filmLookPreset('kodak-vision3-500t');
       await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith('mv-1', { filmLook: vision500t }, expect.objectContaining({ silent: true })));
-      expect(lookTab).toHaveTextContent('On');
+      expect(screen.getByRole('tab', { name: /Film Look/ })).toHaveTextContent('On');
 
       // Toggle live Film Look preview on the editor player.
       const liveBtn = within(lookRegion).getByRole('button', { name: 'Live on player' });

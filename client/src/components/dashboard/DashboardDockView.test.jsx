@@ -30,6 +30,7 @@ describe('DashboardDockView', () => {
     expect(screen.getByText('Widget body: apps')).toBeVisible();
     expect(screen.getByText('Widget body: cos')).toBeVisible();
     expect(screen.getByText('Widget body: health')).toBeVisible();
+    const panels = screen.getAllByRole('tabpanel');
 
     fireEvent.click(screen.getByRole('button', { name: 'Dashboard dock layout' }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Single tabbed deck' }));
@@ -38,6 +39,8 @@ describe('DashboardDockView', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Chief of Staff' }));
     expect(screen.getByText('Widget body: cos')).toBeVisible();
+    // Neither the preset nor the tab mounted a widget again.
+    expect(screen.getAllByRole('tabpanel', { hidden: true })).toEqual(panels);
   });
   it('preserves prior presets and custom tab placement by arrangement, and resets only the open one', () => {
     const everythingKey = 'portos.dock.dashboard-fixture.v1';

@@ -104,6 +104,7 @@ function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, on
 
 export default function DockPaneChrome({
   rect,
+  inert,
   panelMap,
   allPanes,
   idPrefix,
@@ -119,7 +120,7 @@ export default function DockPaneChrome({
   const { pane, x, y, width, height, folded, canFold, foldDir, collapseNodeId, collapseSide } = rect;
   const [menuOpen, setMenuOpen] = useState(false);
   const moveBtnRef = useRef(null);
-  const activePanel = panelMap.get(pane.activeTab) || panelMap.get(pane.tabs[0]);
+  const activePanel = panelMap.get(pane.activeTab);
   const isHeaderDrop = dropTarget?.kind === 'tab' && dropTarget.paneId === pane.id;
   const isPaneDrop = (dropTarget?.kind === 'center' || dropTarget?.kind === 'split') && dropTarget.paneId === pane.id;
 
@@ -141,6 +142,7 @@ export default function DockPaneChrome({
 
   return (
     <div
+      inert={inert}
       data-pane-id={pane.id}
       data-folded={folded ? 'true' : undefined}
       data-drop-active={isPaneDrop ? 'true' : undefined}
@@ -156,32 +158,30 @@ export default function DockPaneChrome({
           tabs={dockTabs}
           activeTab={pane.activeTab}
           onChange={(tabId) => onSelectTab(pane.id, tabId)}
-          ariaLabel={`${activePanel?.title || 'Pane'} tabs`}
+          ariaLabel={`${activePanel.title} tabs`}
           controlsIdPrefix={idPrefix}
           onStripRef={handleStripRef}
         />
 
         <div className="flex shrink-0 items-center gap-0.5">
-          {!folded && activePanel?.headerActions}
-          {activePanel && (
-            <button
-              ref={moveBtnRef}
-              type="button"
-              className={ICON_BTN}
-              aria-label={`Arrange ${activePanel.title}`}
-              aria-expanded={menuOpen}
-              aria-haspopup="menu"
-              title={`Move or dock ${activePanel.title}`}
-              onClick={() => setMenuOpen((v) => !v)}
-            >
-              <Move size={12} aria-hidden="true" />
-            </button>
-          )}
+          {!folded && activePanel.headerActions}
+          <button
+            ref={moveBtnRef}
+            type="button"
+            className={ICON_BTN}
+            aria-label={`Arrange ${activePanel.title}`}
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            title={`Move or dock ${activePanel.title}`}
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            <Move size={12} aria-hidden="true" />
+          </button>
           {collapseNodeId && collapseSide && (
             <button
               type="button"
               className={ICON_BTN}
-              aria-label={`Collapse ${activePanel?.title || 'column'}`}
+              aria-label={`Collapse ${activePanel.title}`}
               title={`Collapse ${collapseSide} rail`}
               onClick={(event) => onToggleCollapse(collapseNodeId, collapseSide, pane.id, event.detail === 0)}
             >
@@ -194,7 +194,7 @@ export default function DockPaneChrome({
             <button
               type="button"
               className={ICON_BTN}
-              aria-label={folded ? `Unfold ${activePanel?.title || 'pane'}` : `Fold ${activePanel?.title || 'pane'}`}
+              aria-label={`${folded ? 'Unfold' : 'Fold'} ${activePanel.title}`}
               aria-expanded={!folded}
               title={folded ? 'Expand pane' : 'Fold pane to header bar'}
               onClick={() => onToggleFold(pane.id)}
@@ -207,7 +207,7 @@ export default function DockPaneChrome({
         </div>
       </div>
 
-      {menuOpen && activePanel && (
+      {menuOpen && (
         <DockMovePopover
           triggerRef={moveBtnRef}
           pane={pane}
