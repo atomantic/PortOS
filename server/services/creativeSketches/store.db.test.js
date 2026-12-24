@@ -5,7 +5,7 @@ import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
   claimNightlyDraft, decideSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listEarlierSketches, listLatestRatings, listSeedHistory, listSketches, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
-  readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, updateRunningPrompt,
+  readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, takeMediaRating, updateRunningPrompt,
 } from './store.js';
 
 const identity = vi.hoisted(() => ({ id: 'fixture-instance' }));
@@ -254,7 +254,7 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       const [sketch] = await insertSketches([image({ status: 'ready', mediaKey: 'image:a.png' })]);
       expect(await rateSketch(sketch.id, { rating: 'good' })).toMatchObject({ rating: 'good', note: null, rated_at: expect.any(Date) });
       expect(await rateSketch(sketch.id, { note: 'The wet light.' })).toMatchObject({ rating: 'good', note: 'The wet light.' });
-      expect(spread.annotate.mock.calls).toEqual([['image:a.png', { rating: 'good' }], ['image:a.png', { note: 'The wet light.' }]]);
+      expect(spread.annotate.mock.calls).toEqual([['image:a.png', { rating: 'good' }, { quiet: true }], ['image:a.png', { note: 'The wet light.' }, { quiet: true }]]);
       expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', { runId: 'run-1', sketchId: sketch.id, rating: 'up', note: 'The wet light.' });
       await rateSketch(sketch.id, { rating: 'good', tags: ['keep-anchors'] });
       expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', expect.objectContaining({ sketchId: sketch.id, tags: ['keep-anchors'] }));
@@ -263,6 +263,26 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect(spread.clear).toHaveBeenCalledExactlyOnceWith('commission-1', sketch.id);
       expect(spread.mind).not.toHaveBeenCalled();
       expect(spread.emit).toHaveBeenLastCalledWith('creative-sketch:changed', { ids: [sketch.id] });
+    });
+
+    it('takes a rating given on the media item, and the last word counts', async () => {
+      const [sketch] = await insertSketches([image({ status: 'ready', mediaKey: 'image:a.png' })]);
+      const at = (seconds) => new Date(Date.UTC(2026, 0, 5, 12, 0, seconds)).toISOString();
+      const take = (rating, seconds, before = null, note = '') => takeMediaRating({ key: 'image:a.png', rating, note, before, at: at(seconds) });
+      await take('good', 10, null, 'The wet light.');
+      expect(await readSketch(sketch.id)).toMatchObject({ rating: 'good', note: 'The wet light.', rated_at: new Date(at(10)) });
+      expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', expect.objectContaining({ sketchId: sketch.id, rating: 'up' }));
+      expect(spread.annotate).not.toHaveBeenCalled();
+      await take('bad', 5);
+      expect((await readSketch(sketch.id)).rating).toBe('good');
+      await take('bad', 20, 'good');
+      expect(await readSketch(sketch.id)).toMatchObject({ rating: 'bad', rated_at: new Date(at(20)) });
+      await take(null, 30, 'good');
+      expect((await readSketch(sketch.id)).rating).toBe('bad');
+      await take(null, 40, 'bad');
+      expect((await readSketch(sketch.id)).rating).toBeNull();
+      await takeMediaRating({ key: 'image:other.png', rating: 'good', note: '', before: null, at: at(50) });
+      expect((await readSketch(sketch.id)).rating).toBeNull();
     });
 
     it('ends with the last word in every store when the user changes their mind at once', async () => {
