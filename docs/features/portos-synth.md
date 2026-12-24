@@ -1,12 +1,14 @@
 # PortOS Synth
 
-In **Create › Music** (`/music/daw`), pick a built-in demo such as **Neon Arcade** from the DAW Project Browser, start a **New project** with **PortOS Synth**, or click **New ambient sketch** in the **Code** dock panel. Press Play. All three work locally without a model. Opening a saved PortOS Synth track expands its full set of tracks onto the DAW timeline and opens its source in the **Code** panel. A library song saves its next take on the same track; a new sketch creates a track on first save.
+In **Create › Music** (`/music/daw`), open a built-in demo such as **Neon Arcade** from the **Demos** tab, or choose **New project** and start with **PortOS Synth**. Press Play. Both work locally without a model. In an open project with a PortOS Synth lane, **New ambient sketch** in the **Code** panel writes a fresh score into that lane. Opening a saved PortOS Synth track expands its full set of tracks onto the DAW timeline and opens its source in the **Code** panel. A project opened from a library track saves its next take on that track; a project without a track creates one on first save.
 
 Three more built-in songs demonstrate the sound controls. Search for **Relay Choir** and turn up the tongue lane to hear the vocoder input. In **Glass Orchard**, change the fruit lane from glass to metal while keeping its five-beat pattern. Use **Fault Current** to try a live mid-drive pass over the bass and inspect the room automation on the arch lane. Each opens as editable source and has no sample dependencies.
 
 ## Build from a YouTube reference
 
-Open **Reference audio**, paste a single YouTube video link for audio you have permission to use, then choose **Import & analyze**. PortOS saves the source in Tracks and measures up to five minutes locally. Play the original and expand **What the model receives** to check the estimated tempo, energy changes, rhythm and pitch clues. Add a brief if you want the new score to keep certain parts of the arrangement or change others.
+The DAW does not show the **Reference audio** panel at present, so you cannot reach these steps from **Create › Music**.
+
+Open **Reference audio**, paste a single YouTube video link for audio you have permission to use, then choose **Import & analyze**. PortOS saves the source in Tracks and measures up to ten minutes locally. Play the original and expand **What the model receives** to check the estimated tempo, energy changes, rhythm and pitch clues. Add a brief if you want the new score to keep certain parts of the arrangement or change others.
 
 Choose **Write from reference** to send those measurements, not the recording, to the selected composer. The result is an editable Synth score, not an audio copy or exact transcription. Audition it and save a take when it sounds right. Removing a reference does not delete the imported track.
 

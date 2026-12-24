@@ -1,22 +1,24 @@
 # Music DAW
 
-Going to **Create › Music** (`/music` or `/music/daw`) drops directly into the
-full-screen dockable **DAW** workstation. You can open saved projects, library
-tracks, built-in demos, or audio files, write and audition code, inspect track
-details and takes, and arrange multi-track mixes without leaving the DAW.
+**Create › Music** (`/music` or `/music/daw`) opens a page of saved projects,
+library tracks, built-in demos and audio files. Opening one of them loads the
+full-screen dockable **DAW** studio, where you can write and audition code,
+inspect track details and takes, and arrange multi-track mixes.
 Sessions are machine-local and save as you edit; the
 [DAW API](../API.md#local-daw-sessions) stores them.
 
 ## Selecting and opening projects in the DAW
 
-When no project is loaded, the Arrangement pane shows the **DAW Project
-Browser**. With a project open, click the project title button in the DAW
-header to open the same browser as a modal and switch projects, create a new
-project, or import/export project bundles.
+With no project loaded, **Create › Music** is the project browser. With a
+project open, click the project title button in the DAW header to open the same
+browser as a dialog titled **Projects & Library**. There you can switch
+projects, create a new project, or import and export project bundles.
 
-- **Search & engine filters** filter DAW projects, Music Library tracks,
-  built-in PortOS Synth demos, and raw audio files by title, artist, or engine
-  (All, DAW, PortOS Synth, SuperCollider, Tone.js, Strudel, Audio).
+- **Search** matches titles, artists and engines. On the
+  **Projects & Tracks** tab, engine buttons (**All**, **PortOS Synth**,
+  **Tone.js**, **SuperCollider**, **Strudel**, **Audio**) also narrow DAW
+  projects and Music Library tracks. The **Demos** and **Audio Files** tabs use
+  the search text only.
 - **Opening any track** creates or reopens a linked DAW project without
   duplicating audio or running a render:
   - **PortOS Synth** tracks open live (not as a single baked audio clip) so
@@ -57,8 +59,8 @@ project, or import/export project bundles.
   recorded directly onto the timeline as a WAV take.
 - **Track dock panel** provides full track metadata, artist/album links,
   prompts/lyrics, audio/chiptune/drawn generators, upload/Suno/library imports,
-  take history (switch, load code, arrange on timeline, remix, send to Music
-  Video), stems, synced lyrics, and MIDI transcription right inside the DAW.
+  take history (switch, load code, arrange on timeline, remix, and **Audio →
+  Video**, which opens Generate Video in audio-to-video mode), stems, synced lyrics, and MIDI transcription right inside the DAW.
 - **One track per idea.** Each take takes a thumb, a note and a name.
   **Compare** plays two takes from the same second with one switch. **Merge into
   another track** moves every take, repoints albums and DAW projects, and
@@ -95,8 +97,9 @@ project, or import/export project bundles.
 
 ## Audio intelligence
 
-Select a clip that came from a library track and **Audio intelligence** (under
-the timeline) works on that track's take. Results the track already holds are
+Select a clip that came from a library track and open the **Audio Intel** tab
+(in the left column below **Transport** in the default layout) to work on that
+track's take. Results the track already holds are
 marked cached and are reused, never measured again.
 
 - **Analyze** reads tempo, key, chords and a finer waveform. **Sync Session BPM
