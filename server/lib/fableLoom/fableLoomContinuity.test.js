@@ -4,6 +4,7 @@ import {
   CONTINUITY_CODES,
   analyzeEpisodeContinuity,
 } from './fableLoomContinuity.js';
+import { resolveSceneCast } from './fableLoomCast.js';
 import { inspectNodeProductionReadiness } from './fableLoomPlayback.js';
 import { buildEpisodeProductionPlan } from './fableLoomProduction.js';
 
@@ -128,7 +129,7 @@ describe('fableLoomContinuity', () => {
         participationMode: 'helper',
         protagonistCharacterId: 'char-elena',
         protagonistWardrobeId: 'wardrobe-explorer',
-        protagonistWardrobeLocked: true,
+        protagonistWardrobeLocked: false,
       },
       episode: {
         id: 'ep-1',
@@ -368,6 +369,21 @@ describe('fableLoomContinuity', () => {
       });
       expect(review.findings.filter(({ code }) => code === 'WARDROBE_DRIFT').map(({ message }) => message))
         .toEqual(expected.map((text) => expect.stringMatching(text)));
+    });
+
+    it.each([
+      ['is silent when the locked outfit replaces the choice of the scene', true, 'wardrobe-explorer'],
+      ['notes the choice when the scene wears it', false, 'wardrobe-gala'],
+    ])('about the outfit of the story, %s', (_case, protagonistWardrobeLocked, worn) => {
+      const loom = { protagonistCharacterId: 'char-elena', protagonistWardrobeId: 'wardrobe-explorer', protagonistWardrobeLocked };
+      const node = { id: 'a', title: 'A', transitions: [], visualCanon: { mode: 'draft', characterAppearances: [{ characterId: 'char-elena', wardrobeId: 'wardrobe-gala' }] } };
+      const { appearances } = resolveSceneCast(node.visualCanon.characterAppearances, {
+        node, loom, characterById: new Map(graphUniverse.characters.map((character) => [character.id, character])),
+      });
+      expect(appearances).toMatchObject([{ wardrobeId: worn }]);
+      const drift = analyzeEpisodeContinuity({ loom, universe: graphUniverse, episode: { id: 'ep-1', startNodeId: 'a', nodes: [node] } })
+        .findings.filter(({ code }) => code === CONTINUITY_CODES.CANONICAL_WARDROBE_DRIFT);
+      expect(drift.map(({ severity }) => severity)).toEqual(worn === 'wardrobe-explorer' ? [] : ['info']);
     });
 
     it('keeps finding order, ids, and category counts stable across domains', () => {
