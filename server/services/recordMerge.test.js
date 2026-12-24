@@ -543,6 +543,14 @@ describe('recordMerge — mergeSeries (integration)', () => {
     expect([...characters, ...places].map(({ sourceSeriesId }) => sourceSeriesId)).toEqual([survivor.id, 'ser-other', survivor.id]);
   });
 
+  it('still merges two series whose universe another machine deleted', async () => {
+    const u = await universeSvc.createUniverse({ name: 'U' });
+    const survivor = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    const loser = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    vi.spyOn(universeSvc, 'updateUniverse').mockRejectedValue(Object.assign(new Error('Universe not found'), { code: universeSvc.ERR_NOT_FOUND }));
+    expect((await merge.mergeSeries(survivor.id, loser.id, {})).merged).toBe(true);
+  });
+
   it('preserves issue→season grouping by number across the merge', async () => {
     const u = await universeSvc.createUniverse({ name: 'U' });
     const survivor = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
