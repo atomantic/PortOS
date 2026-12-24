@@ -207,7 +207,8 @@ describe('CommissionConfigForm music length', () => {
     fireEvent.change(screen.getByLabelText('Music engine'), { target: { value: 'gemini-web' } });
     expect(screen.getByText('Gemini app chooses the length.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Music engine'), { target: { value: '' } });
-    expect(screen.getByLabelText('Music engine')).toHaveDisplayValue('Automatic (ACE-Step)');
+    expect(screen.getByLabelText('Music engine')).toHaveDisplayValue('Automatic');
+    expect(screen.getByText('ACE-Step makes at most 240 seconds.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Music model'), { target: { value: 'acestep-model' } });
     expect(JSON.parse(screen.getByTestId('music-taste').textContent)).toMatchObject({ musicEngineId: 'acestep', musicModelId: 'acestep-model' });
   });
