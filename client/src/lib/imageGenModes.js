@@ -58,6 +58,7 @@ import {
   LOCAL_IMAGEGEN_DEFAULT_MODEL,
   MODEL_OVERRIDE_CAPABLE_MODES,
   cloudPromptRequired,
+  isLocalImageConfigured,
   maxInputImages,
   supportsCloudModelOverride,
 } from '../../../server/lib/image/imageGenCapabilities.js';
@@ -147,6 +148,7 @@ export {
   IMAGE_RUNTIME_READINESS,
   IMAGE_RUNTIME_REMEDY,
   MOSS_IMAGE_MODEL_ID,
+  isLocalImageConfigured,
   isSelfManagedLocalImageModelId,
   // The local model a blank `imageGen.local.modelId` resolves to, so the
   // Settings Local tab can name the install default instead of showing a blank

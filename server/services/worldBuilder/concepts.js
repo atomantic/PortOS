@@ -80,7 +80,7 @@ export async function addWorldConcept(projectId, { catalogId }) {
   const blenderModelId = await modelFromOtherWorld(projectId, ids);
   return mutateWorldProject(projectId, (current) => (current.concepts.some((c) => ids.includes(c.catalogId)) ? current : {
     ...current,
-    concepts: [...current.concepts, { catalogId: item.id, type: item.type, approved: false, modelBuildId: null, ...(blenderModelId ? { blenderModelId, modelShared: true } : {}) }],
+    concepts: [...current.concepts, { catalogId: item.id, type: item.type, approved: true, modelBuildId: null, ...(blenderModelId ? { blenderModelId, modelShared: true } : {}) }],
   }));
 }
 
@@ -134,7 +134,7 @@ function changeConcept(projectId, catalogId, change) {
   });
 }
 
-/** Approve a concept for building, or take the approval back. */
+/** Include a concept in Build all (`approved: true`), or leave it out. */
 export async function updateWorldConcept(projectId, catalogId, { approved }) {
   await requireProject(projectId);
   return changeConcept(projectId, catalogId, (list) => list.map((c) => (c.catalogId === catalogId ? { ...c, approved } : c)));

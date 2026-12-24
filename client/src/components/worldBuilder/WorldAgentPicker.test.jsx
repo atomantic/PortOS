@@ -1,22 +1,28 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import WorldAgentPicker from './WorldAgentPicker';
 
 vi.mock('../../hooks/useProviderCatalog', () => ({ default: () => ({ loading: false, presets: [
-  { id: 'api', type: 'api', enabled: true, imageReview: true, authoringOneShot: true, models: ['m'] },
-  { id: 'claude-tui', type: 'tui', enabled: true, imageReview: false, authoringOneShot: false, models: ['m'] },
-  { id: 'opencode', type: 'cli', enabled: true, imageReview: false, authoringOneShot: false, models: ['m'] },
-  { id: 'off', type: 'api', enabled: false, imageReview: true, authoringOneShot: true, models: ['m'] },
+  { id: 'codex', name: 'Codex', type: 'cli', command: 'codex', enabled: true, imageReview: true, authoringOneShot: true, models: ['example-large', 'example-small'], defaultModel: 'example-large' },
+  { id: 'pi', name: 'Pi', type: 'cli', command: 'pi', enabled: true, imageReview: false, authoringOneShot: true, models: ['m'] },
+  { id: 'claude-tui', name: 'Claude Code TUI', type: 'tui', command: 'claude', enabled: true, imageReview: false, authoringOneShot: false, models: ['m'] },
+  { id: 'off', name: 'Old API', type: 'api', enabled: false, imageReview: true, authoringOneShot: true, models: ['m'] },
 ] }) }));
-vi.mock('../ProviderModelSelector', () => ({ default: ({ label, providers }) => <p>{label}: {providers.map((p) => p.id).join(',')}</p> }));
+
+const options = (select) => within(screen.getByRole('combobox', { name: select })).getAllByRole('option').map((option) => option.textContent);
 
 describe('WorldAgentPicker', () => {
-  it('offers only enabled providers with the capability a role needs', () => {
+  it('offers only the AIs that are switched on and can do the job, and says who does it when none is picked', () => {
     render(<>
-      <WorldAgentPicker label="Reviewer" capability="imageReview" value={null} onChange={() => {}} />
-      <WorldAgentPicker label="Modeler" value={null} onChange={() => {}} />
+      <WorldAgentPicker label="Checking" capability="imageReview" value={null} emptyLabel="Automatic: Codex" onChange={() => {}} />
+      <WorldAgentPicker label="Ideas" capability="authoringOneShot" value={null} emptyLabel="Automatic: Codex" onChange={() => {}} />
     </>);
-    expect(screen.getByText('Reviewer: api')).toBeInTheDocument();
-    expect(screen.getByText('Modeler: api,claude-tui,opencode')).toBeInTheDocument();
+    expect(options('Checking')).toEqual(['Automatic: Codex', 'Codex']);
+    expect(options('Ideas')).toEqual(['Automatic: Codex', 'Codex', 'Pi']);
+  });
+
+  it('names the model that runs when none is picked', () => {
+    render(<WorldAgentPicker label="Checking" capability="imageReview" value={{ providerId: 'codex', model: null, effort: null }} emptyLabel="Automatic" onChange={() => {}} />);
+    expect(options('Model')).toEqual(['Default model — example-large', 'example-large', 'example-small']);
   });
 });

@@ -22,7 +22,7 @@ router.get('/projects', asyncHandler(async (_req, res) => {
 
 router.post('/projects', asyncHandler(async (req, res) => {
   const input = validateRequest(createWorldProjectSchema, req.body ?? {});
-  const { createWorldProject } = await store();
+  const { createWorldProject } = await projects();
   res.status(201).json(await createWorldProject(input));
 }));
 
@@ -37,7 +37,7 @@ router.patch('/projects/:id', asyncHandler(async (req, res) => {
   res.json(await updateWorldProject(req.params.id, patch));
 }));
 
-// Concepts (#25638) are catalog items: link, approve or unlink one. Each answers with the project state.
+// Concepts (#25638) are catalog items: link one, leave it out of Build all, or unlink it. Each answers with the project state.
 const concepts = () => import('../../services/worldBuilder/concepts.js');
 const answer = async (res, project) => res.json(await (await projects()).withTool(project));
 
@@ -84,7 +84,7 @@ router.post('/projects/:id/runs', asyncHandler(async (req, res) => {
   await answer(res, await (await orchestrator()).startWorldRun(req.params.id, input));
 }));
 
-// Build every approved concept that has no up-to-date model (#25620); over the concurrency cap they wait queued.
+// Build every concept that has no up-to-date model and is not left out (#25620); over the concurrency cap they wait queued.
 router.post('/projects/:id/runs/build-all', asyncHandler(async (req, res) => {
   const input = validateRequest(buildAllWorldConceptsSchema, req.body ?? {});
   const { project, started, skipped } = await (await orchestrator()).buildAllWorldConcepts(req.params.id, input);

@@ -1,7 +1,9 @@
 /**
  * API client for World Builder projects: list, create, read, change and delete.
  *
- * `world-project:changed` invalidates a record; a project read also carries this machine's Blender readiness (`tool`).
+ * `world-project:changed` invalidates a record. A project read also carries this machine's Blender readiness (`tool`),
+ * who does each job now (`agents`: `{ providerId, providerName, model, effort, source }` or `{ error }`), and whether the
+ * source of its views and maps can run (`mapSource`: `{ id, ready, reason }`).
  */
 
 import { request } from './apiCore.js';
@@ -16,6 +18,7 @@ export const createWorldProject = (input, options) => request('/world-builder/pr
 export const getWorldProject = (id, options) => request(`/world-builder/projects/${encodeURIComponent(id)}`, options);
 
 // `patch.style` is `{ universeId, moodBoardId }`; the server copies those sources' style again on every send.
+// `patch.agent` is the AI for every job, `{ providerId, model, effort }`, or null for none.
 export const updateWorldProject = (id, patch, options) =>
   request(`/world-builder/projects/${encodeURIComponent(id)}`, { ...json('PATCH', patch), ...options });
 
@@ -46,7 +49,7 @@ export const composeWorldRun = (id, input, options) => request(`/world-builder/p
 
 export const startWorldRun = (id, input, options) => request(`/world-builder/projects/${encodeURIComponent(id)}/runs`, { ...json('POST', input), ...options });
 
-/** Build every approved concept without an up-to-date model; answers the project plus `buildAll: { started, skipped }`. */
+/** Build every concept that has no up-to-date model and is not left out; answers the project plus `buildAll: { started, skipped }`. */
 export const buildAllWorldConcepts = (id, input, options) =>
   request(`/world-builder/projects/${encodeURIComponent(id)}/runs/build-all`, { ...json('POST', input), ...options });
 

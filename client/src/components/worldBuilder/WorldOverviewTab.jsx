@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { Link } from '../../lib/router/index.js';
 import { Trash2 } from '../icons';
+import WorldAgentsSection from './WorldAgentsSection';
 import FormField from '../ui/FormField';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
@@ -7,7 +9,7 @@ import UniverseMoodBoardPicker, { useStyleSourceLists } from '../media/UniverseM
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
-import { RENDER_TARGET } from '../../lib/imageGenModes';
+import { RENDER_TARGET, modeLabel } from '../../lib/imageGenModes';
 import { formatDateTime } from '../../lib/formatters';
 import { boardIdFromChoice } from '../../lib/styleSourceChoice.js';
 import { overviewEdited, savedOverview } from '../../lib/worldBuilder.js';
@@ -20,25 +22,34 @@ const LOCAL_DEPTH = 'local-depth';
 /** Which image model makes the world's depth and normal maps (#25619): any edit-capable backend, or depth on this machine. */
 function MapSourceField({ project, saving, onSave }) {
   const { backends } = useImageRenderSettings({ target: RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, needsInputImages: true });
+  const { depthProvider, mapSource } = project;
   const options = [...backends.map((b) => [b.id, b.label]), [LOCAL_DEPTH, 'This machine (Depth Anything V2 Small, depth only)']];
-  // A saved backend that is now disabled stays visible so the page shows what is stored.
-  if (!options.some(([id]) => id === project.depthProvider)) options.unshift([project.depthProvider, `${project.depthProvider} (not enabled)`]);
+  // A saved backend that is not offered stays visible so the page shows what is stored.
+  if (!options.some(([id]) => id === depthProvider)) options.unshift([depthProvider, `${modeLabel(depthProvider)}${mapSource.ready ? '' : ' (not enabled)'}`]);
   return (
     <section aria-labelledby="world-map-source" className="min-w-0 space-y-2 border-t border-port-border pt-4">
       <h2 id="world-map-source" className="text-sm font-medium text-port-text">Maps</h2>
       <FormField label="Make views and maps with" labelClassName={labelCls}
-        hint="The editor agent uses it for new views and maps. On this machine it makes depth maps only; views then use the catalog's default image model.">
-        <select value={project.depthProvider} disabled={saving} onChange={(event) => onSave({ depthProvider: event.target.value })} className={inputCls}>
+        hint="Used when a check asks for new views and maps. This machine makes depth maps only; views then use the catalog's default image model.">
+        <select value={depthProvider} disabled={saving} onChange={(event) => onSave({ depthProvider: event.target.value })} className={inputCls}>
           {options.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </FormField>
+      {!mapSource.ready && (
+        <div role="status" className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-warning">
+          <p>{mapSource.reason} Choose another one, or set it up in <Link to="/media/image?settings=1" className="underline">Media Gen Settings</Link>.</p>
+          {backends.length > 0 && (
+            <button type="button" className="port-btn port-btn-secondary text-xs" disabled={saving} onClick={() => onSave({ depthProvider: backends[0].id })}>Use {backends[0].label}</button>
+          )}
+        </div>
+      )}
     </section>
   );
 }
 
 /**
- * A World Project's name and description, its linked style, where its maps
- * come from, and deleting it.
+ * A World Project's name and description, who does its work, its linked style,
+ * where its maps come from, and deleting it.
  * `draft` holds only edited fields, so a change made elsewhere shows in the rest.
  */
 export default function WorldOverviewTab({ project, draft, setDraft, onSaved, onDeleted }) {
@@ -78,6 +89,8 @@ export default function WorldOverviewTab({ project, draft, setDraft, onSaved, on
           <button type="submit" className="port-btn port-btn-primary" disabled={!detailsDirty || !detailsValid}>Save details</button>
         </fieldset>
       </form>
+
+      <WorldAgentsSection project={project} onSaved={onSaved} />
 
       <form aria-label="Style" className="border-t border-port-border pt-4" onSubmit={(event) => { event.preventDefault(); if (!saving) saveStyle(); }}>
         <fieldset disabled={saving} className="min-w-0 space-y-3">

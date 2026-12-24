@@ -9,8 +9,8 @@ import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { resolveCliEffort } from '../../lib/provider/providerModels.js';
 
-// `merged` maps a catalog item merged away to the one it was merged into.
-const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, items: {}, merged: {}, media: {}, prompt: null, queued: [], failMutate: 0, created: [], holdMutate: null }));
+// `merged` maps a catalog item merged away to the one it was merged into; `active` is the active provider's id.
+const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, active: 'api', items: {}, merged: {}, media: {}, prompt: null, queued: [], failMutate: 0, created: [], holdMutate: null, paused: {} }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -39,10 +39,18 @@ vi.mock('../../services/modelStore.js', async () => {
   };
 });
 vi.mock('../../services/provider/providers.js', () => ({
+  getAllProviders: vi.fn(async () => ({ activeProvider: world.active, providers: Object.values(world.providers) })),
   getProviderById: vi.fn(async (id) => world.providers[id] ?? null),
-  getActiveProvider: vi.fn(async () => world.providers.api),
 }));
-vi.mock('../../services/promptRunner.js', () => ({ runPromptThroughProvider: vi.fn(async (args) => world.prompt(args)) }));
+// `paused` maps a provider to the status PortOS keeps while it is paused after an error.
+vi.mock('../../services/provider/providerStatus.js', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { providerStatusEvents: new EventEmitter(), getProviderStatus: (id) => world.paused[id] ?? { available: true } };
+});
+vi.mock('../../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
+vi.mock('../../services/promptRunner.js', () => ({
+  runPromptThroughProvider: vi.fn(async (args) => world.prompt(args)), resolveEffectiveModel: (provider, model) => model || provider.defaultModel || null,
+}));
 const makeRecord = async (input) => {
   world.created.push(input);
   world.items[input.id] = { id: input.id, type: input.type, name: input.name, payload: input.payload };
@@ -178,9 +186,15 @@ beforeEach(() => {
   world.holdMutate = null;
   world.created = [];
   world.merged = {};
+  world.paused = {};
+  world.active = 'api';
   world.providers = {
+    local: { id: 'local', name: 'LM Studio', type: 'api', endpoint: 'http://localhost:1234/v1', enabled: true, defaultModel: 'example-small' },
     api: { id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' },
     codex: { id: 'codex', name: 'Codex', type: 'cli', command: 'codex', harnessId: 'codex', enabled: true, defaultModel: 'gpt-5.5' },
+    claude: { id: 'claude', name: 'Claude Code', type: 'cli', command: 'claude', enabled: true, defaultModel: 'example-model' },
+    // Runs without host tools but cannot look at images: it can do some of the jobs.
+    pi: { id: 'pi', name: 'Pi', type: 'cli', command: 'pi', enabled: true, defaultModel: 'example-model' },
     tui: { id: 'tui', name: 'Claude Code TUI', type: 'tui', command: 'claude', enabled: true, defaultModel: 'example-model' },
     opencode: { id: 'opencode', name: 'OpenCode', type: 'cli', command: 'opencode', enabled: true, defaultModel: 'example-local' },
     off: { id: 'off', name: 'Off', type: 'api', enabled: false },
@@ -196,7 +210,7 @@ beforeEach(() => {
   world.rows.set(ID, {
     id: ID, schemaVersion: 2, name: 'Study', description: '', depthProvider: 'gemini', status: 'idle',
     style: { universeId: null, moodBoardId: null, styleSnapshot: null },
-    concepts: [{ catalogId: 'lamp', type: 'object', approved: false, modelBuildId: null }],
+    concepts: [{ catalogId: 'lamp', type: 'object', approved: true, modelBuildId: null }],
     assets: [], scenes: [], roles: {}, runs: [], shots: [], deleted: false,
   });
 });
@@ -241,6 +255,39 @@ describe('World Builder role capability (real provider checks, no doubles)', () 
     expect(started.body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     expect(project().runs).toEqual([]);
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
+  });
+});
+
+describe('who does a job', () => {
+  const design = { kind: 'concept', brief: 'Who works the night desk?' };
+  const compose = async (body) => (await request(app).post(`${BASE}/${ID}/runs/compose`).send(body)).body;
+  const agentFor = async (body) => (await compose(body)).agent?.providerId;
+  const turnOff = (...ids) => { for (const id of ids) world.providers[id].enabled = false; };
+
+  it('refuses a job when the active provider cannot do it and nobody chose an AI, and never moves it to another one', async () => {
+    world.active = 'tui';
+    const refused = await request(app).post(`${BASE}/${ID}/runs`).send(design);
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatchObject({ code: 'PROVIDER_ROLE_UNSUPPORTED',
+      error: 'Claude Code TUI, the active provider, cannot do "Ideas": it must run without host tools (an API provider, or a tool-free or read-only CLI).' });
+    expect(project().runs).toEqual([]);
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    turnOff('tui');
+    expect(await compose(design)).toMatchObject({ error: 'No AI is chosen for "Ideas", and no provider is active.' });
+  });
+
+  it('uses the world\'s AI for every job it can do and the active provider for the rest, and a job\'s own AI before both', async () => {
+    const saved = await request(app).patch(`${BASE}/${ID}`).send({ agent: { providerId: 'pi' } });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(await agentFor(design)).toBe('pi');
+    expect(await agentFor({ kind: 'review', target: lamp })).toBe('api');
+    await request(app).put(`${BASE}/${ID}/roles`).send({ concept: { providerId: 'codex' } });
+    expect(await agentFor(design)).toBe('codex');
+    // A choice is refused when it can no longer do its job, never swapped.
+    turnOff('codex', 'pi');
+    expect(await compose(design)).toMatchObject({ code: 'PROVIDER_UNAVAILABLE', error: 'Codex, the AI chosen for "Ideas", is switched off. Turn it on in AI Providers or choose another one.' });
+    await request(app).put(`${BASE}/${ID}/roles`).send({ concept: null });
+    expect(await compose(design)).toMatchObject({ code: 'PROVIDER_UNAVAILABLE', error: expect.stringContaining('Pi, the AI chosen for every job, is switched off') });
   });
 });
 
@@ -302,6 +349,54 @@ describe('World Builder runs', () => {
     expect(world.queued).toEqual([]);
   });
 
+  it('stops an answer that takes too long the way Stop does, so its provider is not paused for the others', async () => {
+    const clock = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(clock.signal);
+    let release;
+    runPromptThroughProvider.mockImplementationOnce(async () => new Promise((resolve) => { release = resolve; }));
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp });
+    await until(() => expect(runPromptThroughProvider).toHaveBeenCalled());
+    // The runner's own timeout pauses the provider, so it comes after this clock.
+    const [{ timeout: runnerLimit }] = runPromptThroughProvider.mock.calls[0];
+    expect(runnerLimit).toBeGreaterThan(timeout.mock.calls[0][0]);
+    clock.abort();
+    release({ text: JSON.stringify(review) });
+    await settled();
+    timeout.mockRestore();
+    expect(lastRun()).toMatchObject({ status: 'failed', error: 'Example API took longer than 15 minutes for one answer. A lower effort is faster.' });
+  });
+
+  it('waits out a short pause of the AI, can be stopped meanwhile, and lets a long pause refuse the run', async () => {
+    const { providerStatusEvents } = await import('../../services/provider/providerStatus.js');
+    const pauseFor = (minutes) => { world.paused.api = { available: false, estimatedRecovery: new Date(Date.now() + minutes * 60_000).toISOString() }; };
+    const waiting = () => until(() => expect(providerStatusEvents.listenerCount('status:changed')).toBe(1));
+    const start = () => request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp });
+    pauseFor(15);
+    await start();
+    await waiting();
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    world.paused = {};
+    providerStatusEvents.emit('status:changed', { providerId: 'api' });
+    await settled();
+    expect(lastRun()).toMatchObject({ status: 'complete' });
+
+    runPromptThroughProvider.mockClear();
+    pauseFor(15);
+    await start();
+    await waiting();
+    await request(app).post(`${BASE}/${ID}/runs/${lastRun().id}/cancel`).send({});
+    await settled();
+    expect(lastRun()).toMatchObject({ status: 'canceled', error: null });
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+
+    pauseFor(24 * 60);
+    world.prompt = async () => { throw new Error('Provider api is unavailable (usage-limit) and fallback is disabled'); };
+    await start();
+    await settled();
+    expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('usage-limit') });
+    expect(providerStatusEvents.listenerCount('status:changed')).toBe(0);
+  });
+
   it('cancels a run in flight and closes a run a restart cut off', async () => {
     let release;
     runPromptThroughProvider.mockImplementationOnce(async (args) => {
@@ -336,7 +431,6 @@ describe('World Builder runs', () => {
     expect((await post({ kind: 'review', target: { type: 'concept', catalogId: 'other' } })).body.code).toBe('WORLD_CONCEPT_NOT_LINKED');
     expect((await post({ kind: 'improve', target: lamp })).status).toBe(400);
     expect((await post({ kind: 'improve', target: lamp, parentRunId: 'run-missing' })).body.code).toBe('WORLD_REVIEW_REQUIRED');
-    expect((await post({ kind: 'build', target: lamp })).body.code).toBe('WORLD_CONCEPT_NOT_APPROVED');
     world.media.lamp = [];
     expect((await post({ kind: 'review', target: lamp })).body.code).toBe('WORLD_CONCEPT_EMPTY');
     expect(project().runs).toEqual([]);
@@ -391,7 +485,7 @@ describe('World Builder concept design (#25619)', () => {
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     expect(world.created).toHaveLength(1);
     expect(lastRun().proposals.map((p) => p.catalogId)).toEqual([made.id, null]);
-    expect(project().concepts.filter((c) => c.catalogId === made.id)).toEqual([{ catalogId: made.id, type: 'character', approved: false, modelBuildId: null }]);
+    expect(project().concepts.filter((c) => c.catalogId === made.id)).toEqual([{ catalogId: made.id, type: 'character', approved: true, modelBuildId: null }]);
     // Saving again changes nothing.
     expect((await save(0)).status).toBe(200);
     expect(world.created).toHaveLength(1);
@@ -476,7 +570,6 @@ describe('World Builder asset build (#25620)', () => {
     const dir = await mkdtemp(join(tmpdir(), 'world-build-'));
     blender.asset = { absolute: join(dir, 'model.glb') };
     await writeFile(blender.asset.absolute, Buffer.from('glb-bytes'));
-    world.rows.get(ID).concepts[0].approved = true;
     world.rows.get(ID).roles.modeler = { providerId: 'codex', model: 'gpt-5.5', effort: 'high' };
   });
   afterEach(async () => {
@@ -765,7 +858,18 @@ describe('World Builder asset build (#25620)', () => {
     expect(project().runs).toEqual([]);
   });
 
-  it('builds all approved concepts without an up-to-date model, two at a time, and the rest wait queued', async () => {
+  it('builds an item with the AI chosen for the world, also one left out of Build all', async () => {
+    world.active = 'tui';
+    Object.assign(world.rows.get(ID), { roles: {}, agent: { providerId: 'claude', model: null, effort: null }, concepts: [{ ...project().concepts[0], approved: false }] });
+    blender.reports = [{ publishable: true, findings: [] }];
+    say(answer(MODEL_PY, {}));
+    const started = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    expect(started.status, JSON.stringify(started.body)).toBe(200);
+    await settled();
+    expect(lastRun()).toMatchObject({ status: 'complete', agent: { providerId: 'claude' }, reviewer: { providerId: 'claude' } });
+  });
+
+  it('builds all concepts that have no up-to-date model and are not left out, two at a time, and the rest wait queued', async () => {
     const views = (key) => [
       { mediaKey: `${key}-front.png`, kind: 'reference', library: { view: { slot: 'front' } } },
       { mediaKey: `${key}-side.png`, kind: 'reference', library: { view: { slot: 'side' } } },
@@ -775,6 +879,9 @@ describe('World Builder asset build (#25620)', () => {
       world.media[key] = views(key);
       world.rows.get(ID).concepts.push({ catalogId: key, type: 'object', approved: key !== 'rug', modelBuildId: null });
     }
+    // Nobody has made pictures of the stool yet.
+    world.items.stool = { id: 'stool', name: 'stool', type: 'object', payload: {} };
+    world.rows.get(ID).concepts.push({ catalogId: 'stool', type: 'object', approved: true, modelBuildId: null });
     // The shelf already has a model built from its current views.
     world.media.shelf.push({ mediaKey: 'models/shelf.glb', kind: 'model', library: { builtFrom: { front: 'shelf-front.png', side: 'shelf-side.png' } } });
     blender.holdBuild = true;
@@ -783,7 +890,11 @@ describe('World Builder asset build (#25620)', () => {
 
     const res = await request(app).post(`${BASE}/${ID}/runs/build-all`).send({});
     expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(res.body.buildAll).toEqual({ started: 3, skipped: [{ catalogId: 'shelf', name: 'shelf', reason: 'has an up-to-date model' }] });
+    expect(res.body.buildAll).toEqual({ started: 3, skipped: [
+      { catalogId: 'shelf', name: 'shelf', reason: 'has an up-to-date model' },
+      { catalogId: 'rug', name: 'rug', reason: 'left out of Build all' },
+      { catalogId: 'stool', name: 'stool', reason: expect.stringContaining('has no view images yet') },
+    ] });
     const byTarget = () => Object.fromEntries(project().runs.map((r) => [r.target.catalogId, r.status]));
     expect(byTarget()).toEqual({ lamp: 'running', chair: 'running', desk: 'queued' });
     expect(project().runs.find((r) => r.target.catalogId === 'desk').startedAt).toBeNull();
@@ -791,7 +902,7 @@ describe('World Builder asset build (#25620)', () => {
     // Build all again: what is running or queued is skipped, not doubled.
     const again = await request(app).post(`${BASE}/${ID}/runs/build-all`).send({});
     expect(again.body.buildAll.started).toBe(0);
-    expect(again.body.buildAll.skipped.map((s) => s.reason)).toEqual(['already building', 'already building', 'already building', 'has an up-to-date model']);
+    expect(again.body.buildAll.skipped.map((s) => s.reason).slice(0, 4)).toEqual(['already building', 'already building', 'already building', 'has an up-to-date model']);
 
     // A queued build can be stopped before it starts.
     const desk = project().runs.find((r) => r.target.catalogId === 'desk');

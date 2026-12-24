@@ -9,9 +9,7 @@
  * `world-project:changed` with the id only.
  */
 import { randomUUID } from 'node:crypto';
-import {
-  DEFAULT_WORLD_DEPTH_PROVIDER, WORLD_PROJECT_SCHEMA_VERSION, upgradeWorldProject, worldProjectSchema,
-} from '../../lib/worldBuilder/worldBuilderValidation.js';
+import { WORLD_PROJECT_SCHEMA_VERSION, upgradeWorldProject, worldProjectSchema } from '../../lib/worldBuilder/worldBuilderValidation.js';
 import { createJsonRowStore } from '../modelStore.js';
 
 const worldProjectStatus = (project) => (project.runs.some((run) => run.status === 'running') ? 'running' : 'idle');
@@ -42,7 +40,8 @@ function checked(project) {
   return project;
 }
 
-export async function createWorldProject({ name, description = '', depthProvider = DEFAULT_WORLD_DEPTH_PROVIDER }) {
+/** Write a new, empty project; `createWorldProject` in projects.js fills in what the person left out. */
+export async function insertWorldProject({ name, description = '', depthProvider, agent = null }) {
   const now = new Date().toISOString();
   return store.insertRecord(checked({
     id: `world-${randomUUID()}`,
@@ -55,6 +54,7 @@ export async function createWorldProject({ name, description = '', depthProvider
     concepts: [],
     assets: [],
     scenes: [],
+    agent,
     roles: {},
     runs: [],
     shots: [],

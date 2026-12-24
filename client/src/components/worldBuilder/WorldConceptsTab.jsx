@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Bone, Box, Check, Plus, Search, Trash2 } from '../icons';
+import { Bone, Box, Plus, Search, Trash2 } from '../icons';
 import IngredientPicker from '../IngredientPicker';
 import RoleProblem from './RoleProblem';
 import WorldConceptDesign from './WorldConceptDesign';
-import useProviderCatalog from '../../hooks/useProviderCatalog';
 import FormField from '../ui/FormField';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import useAsyncAction from '../../hooks/useAsyncAction';
@@ -17,12 +16,11 @@ import { addWorldConcept, buildAllWorldConcepts, removeWorldConcept, setWorldCon
 
 const TYPES = ['character', 'object', 'place'];
 const MAP_LABELS = { depth: 'depth', normals: 'normals', mask: 'mask' };
-
-// What the item's 3D tab holds so far, in a few words.
 const BLENDER_EVENTS = ['blender-model:changed'];
 
+// What the item's 3D tab holds so far, in a few words.
 function readiness(item) {
-  const parts = [item.views.length ? `${item.views.join(', ')} view${item.views.length > 1 ? 's' : ''}` : 'no views yet'];
+  const parts = [item.views.length ? `${item.views.join(', ')} view${item.views.length > 1 ? 's' : ''}` : 'no pictures yet'];
   const maps = Object.entries(item.passingMaps).filter(([, n]) => n > 0).map(([type, n]) => `${n} ${MAP_LABELS[type]}`);
   if (maps.length) parts.push(`maps: ${maps.join(', ')}`);
   if (item.models) parts.push(`${item.models} model${item.models > 1 ? 's' : ''}${item.staleModels ? ` (${item.staleModels} out of date)` : ''}`);
@@ -35,7 +33,7 @@ const ACTION = 'grow px-2 text-xs @3xl:grow-0 @3xl:px-3';
 // Phones drop the action icons so every action fits on one line.
 const ACTION_ICON = 'hidden @md:block';
 
-function ConceptRow({ concept, busy, building, buildBlocker, rigBlocker, published, onApprove, onBuild, onRig, onUseModel, onRemove }) {
+function ConceptRow({ concept, busy, building, buildBlocker, rigBlocker, published, onLeaveOut, onBuild, onRig, onUseModel, onRemove }) {
   // `building` is null or the build or rig run on it: `{ kind, status }`, status 'queued' or 'running'.
   const [confirming, setConfirming] = useState(false);
   const { item } = concept;
@@ -48,13 +46,16 @@ function ConceptRow({ concept, busy, building, buildBlocker, rigBlocker, publish
       </li>
     );
   }
+  const itemPath = detailTabPath(library, item.id, '3d');
+  const noPictures = item.views.length === 0;
+  const held = busy || Boolean(building) || noPictures;
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded border border-port-border p-2 @3xl:flex @3xl:items-center">
       {item.imageKey
         ? <img src={`/data/images/${encodeURIComponent(item.imageKey)}`} alt="" className="h-14 w-14 shrink-0 rounded object-cover" loading="lazy" />
         : <div className="h-14 w-14 shrink-0 rounded bg-port-bg" aria-hidden="true" />}
       <div className="min-w-0 flex-1">
-        <Link to={detailTabPath(library, item.id, '3d')} className="break-words text-sm font-medium text-port-text hover:underline">{item.name}</Link>
+        <Link to={itemPath} className="break-words text-sm font-medium text-port-text hover:underline">{item.name}</Link>
         <p className="text-xs text-port-text-muted">{library?.singular} · {readiness(item)}{concept.rigActions?.length ? ` · rigged: ${concept.rigActions.join(', ')}` : ''}</p>
         {concept.blenderModelId && (
           <Link to={`/3d/blender/${encodeURIComponent(concept.blenderModelId)}`} className="text-xs text-port-accent hover:underline">Open its Blender model</Link>
@@ -69,23 +70,22 @@ function ConceptRow({ concept, busy, building, buildBlocker, rigBlocker, publish
         )}
       </div>
       <div className="col-span-2 flex flex-wrap items-center gap-1">
-        <button type="button" aria-pressed={concept.approved} disabled={busy} onClick={() => onApprove(!concept.approved)}
-          className={`port-btn ${concept.approved ? 'port-btn-tint' : 'port-btn-secondary'} ${ACTION}`}>
-          {concept.approved && <Check size={12} className={ACTION_ICON} aria-hidden="true" />}{concept.approved ? 'Approved' : 'Approve'}
+        {noPictures && <Link to={itemPath} className="w-full text-xs text-port-accent hover:underline @3xl:w-auto">Add a picture on its 3D tab first</Link>}
+        <button type="button" disabled={held || Boolean(buildBlocker)} onClick={onBuild} title={buildBlocker || 'Makes a Blender model from the item\'s pictures and saves it on the item'}
+          className={`port-btn port-btn-secondary ${ACTION}`}>
+          <Box size={12} className={ACTION_ICON} aria-hidden="true" />{building?.kind === 'build' ? (building.status === 'queued' ? 'Queued' : 'Building') : item.models ? 'Rebuild model' : 'Build model'}
         </button>
-        {concept.approved && (
-          <button type="button" disabled={busy || Boolean(building) || Boolean(buildBlocker)} onClick={onBuild} title={buildBlocker || 'The modeler builds it in Blender and saves the model on the item'}
-            className={`port-btn port-btn-secondary ${ACTION}`}>
-            <Box size={12} className={ACTION_ICON} aria-hidden="true" />{building?.kind === 'build' ? (building.status === 'queued' ? 'Queued' : 'Building') : item.models ? 'Rebuild model' : 'Build model'}
-          </button>
-        )}
         {concept.type !== 'place' && concept.blenderModelId && item.models > 0 && (
-          <button type="button" disabled={busy || Boolean(building) || Boolean(rigBlocker)} onClick={onRig}
-            title={rigBlocker || 'The rigger gives the model joints and the actions scenes use, then it is built and checked again'}
+          <button type="button" disabled={held || Boolean(rigBlocker)} onClick={onRig}
+            title={rigBlocker || 'Gives the model joints and the actions scenes use, then builds and checks it again'}
             className={`port-btn port-btn-secondary ${ACTION}`}>
             <Bone size={12} className={ACTION_ICON} aria-hidden="true" />{building?.kind === 'rig' ? (building.status === 'queued' ? 'Queued' : 'Rigging') : concept.rigActions?.length ? 'Rig again' : 'Rig'}
           </button>
         )}
+        <label className="flex items-center gap-1.5 text-xs text-port-text-muted pointer-coarse:min-h-11">
+          <input type="checkbox" className="accent-port-accent" checked={!concept.approved} disabled={busy} onChange={(event) => onLeaveOut(event.target.checked)} />
+          Leave out of Build all
+        </label>
         {confirming
           ? <InlineConfirmRow className="w-full @3xl:w-auto" question="Remove from this world?" confirmText="Remove" confirmDisabled={busy} onConfirm={onRemove} onCancel={() => setConfirming(false)} />
           : <button type="button" aria-label={`Remove ${item.name} from this world`} title="Remove from this world" disabled={busy} onClick={() => setConfirming(true)}
@@ -98,8 +98,8 @@ function ConceptRow({ concept, busy, building, buildBlocker, rigBlocker, publish
 /**
  * The world's concepts (#25638): Casting, Objects and Environments items. Their
  * views, maps, size and model are made on each item's 3D tab; here they are
- * linked, designed by the concept agent (#25619), approved and built into a
- * Blender model by the modeler (#25620), or unlinked.
+ * linked, designed by the concept agent (#25619), built into a Blender model by
+ * the modeler (#25620), one at a time or all together, or unlinked.
  */
 export default function WorldConceptsTab({ project, brief, setBrief, onSaved }) {
   const [type, setType] = useState('character');
@@ -109,21 +109,17 @@ export default function WorldConceptsTab({ project, brief, setBrief, onSaved }) 
   const buildState = new Map((project.runs || []).filter((r) => (r.kind === 'build' || r.kind === 'rig') && (r.status === 'running' || r.status === 'queued'))
     .map((r) => [r.target?.catalogId, { kind: r.kind, status: r.status }]));
   const [buildAllResult, setBuildAllResult] = useState(null);
-  const catalog = useProviderCatalog(true);
-  const toolBlocker = project.tool?.ready ? null : 'Building needs Blender in Trusted local mode';
-  const buildRoleBlocker = runRoleProblem(project, 'build', catalog);
-  const rigRoleBlocker = runRoleProblem(project, 'rig', catalog);
-  const buildBlocker = toolBlocker || buildRoleBlocker;
-  const rigBlocker = toolBlocker || rigRoleBlocker;
-  // One line for both when they are blocked for the same reason; a rig needs a built model that is not a place.
+  const toolBlocker = project.tool?.ready ? null : 'Blender cannot build models on this computer yet. The note at the top says why.';
+  const roleBlockers = { build: runRoleProblem(project, 'build'), rig: runRoleProblem(project, 'rig') };
+  const buildBlocker = toolBlocker || roleBlockers.build;
+  const rigBlocker = toolBlocker || roleBlockers.rig;
   const canRig = items.some((c) => c.type !== 'place' && c.blenderModelId && c.item?.models > 0);
-  const roleBlockers = [...new Set([items.some((c) => c.approved) && buildRoleBlocker, canRig && rigRoleBlocker].filter(Boolean))];
   const library = libraryForType(type);
   // Published Blender models (Create > 3D, other worlds) a concept can use instead of building one.
   const blenderModels = useSocketResource(({ signal }) => listBlenderModelSummaries({ silent: true, signal }), { events: BLENDER_EVENTS });
   const published = (blenderModels.data?.models || []).filter((model) => model.status === 'published');
 
-  const [run, busy] = useAsyncAction(async (call) => onSaved(await call()), { errorMessage: 'Could not change the concepts' });
+  const [run, busy] = useAsyncAction(async (call) => onSaved(await call()), { errorMessage: 'Could not complete that' });
   const link = (catalogId) => run(() => addWorldConcept(project.id, catalogId, { silent: true }));
   const create = () => run(async () => {
     const created = await createCatalogIngredient({ type, name: name.trim(), tags: [], payload: {} }, { silent: true });
@@ -133,7 +129,7 @@ export default function WorldConceptsTab({ project, brief, setBrief, onSaved }) 
 
   return (
     <div className="max-w-4xl min-w-0 space-y-4">
-      <div role="group" aria-label="Kind of concept" className="flex flex-wrap gap-1">
+      <div role="group" aria-label="Kind of item" className="flex flex-wrap gap-1">
         {TYPES.map((t) => (
           <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)}
             className={`port-btn ${type === t ? 'port-btn-tint' : 'port-btn-secondary'} text-xs`}>{libraryForType(t).label}</button>
@@ -155,38 +151,35 @@ export default function WorldConceptsTab({ project, brief, setBrief, onSaved }) 
       </div>
       <WorldConceptDesign project={project} brief={brief} setBrief={setBrief} onSaved={onSaved} />
       {items.length === 0
-        ? <p className="text-sm text-port-text-muted">No concepts yet. Add cast, objects and environments from the catalog, or create new ones. Each one gets its views, depth and normal maps, mask, size and model on its 3D tab.</p>
+        ? <p className="text-sm text-port-text-muted">Nothing here yet. Add cast, objects and environments from the catalog, or create new ones. Each one gets its pictures, maps, size and 3D model on its own 3D tab.</p>
         : (
           <>
-          {items.some((c) => c.approved) && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="port-btn port-btn-primary" disabled={busy || Boolean(buildBlocker)} title={buildBlocker || undefined}
-                onClick={() => run(async () => {
-                  const { buildAll, ...next } = await buildAllWorldConcepts(project.id, {}, { silent: true });
-                  setBuildAllResult(buildAll);
-                  return next;
-                })}>
-                <Box size={14} aria-hidden="true" /> Build all
-              </button>
-              {buildAllResult && (
-                <p role="status" className="text-xs text-port-text-muted">
-                  {buildAllResult.started ? `Started ${buildAllResult.started}.` : 'Nothing to build.'}
-                  {buildAllResult.skipped.length > 0 && ` Skipped: ${buildAllResult.skipped.map((s) => `${s.name} (${s.reason})`).join(', ')}.`}
-                </p>
-              )}
-            </div>
-          )}
-          {items.some((c) => c.approved) && (
-            <details className="text-xs text-port-text-muted">
-              <summary className="cursor-pointer pointer-coarse:min-h-11 content-center">Builds run AI-written Python on this computer with your permissions. Build only concepts you trust.</summary>
-              Build model has the modeler write a Python script from the concept's images, and Rig has the rigger add joints and actions to it; either then runs that script in Blender on this computer with your permissions (Trusted local). It is asked not to touch files or the network, but nothing stops it, so build only concepts whose images and text you trust.
-            </details>
-          )}
-          {roleBlockers.map((reason) => <RoleProblem key={reason} projectId={project.id} reason={reason} />)}
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="port-btn port-btn-primary" disabled={busy || Boolean(buildBlocker)}
+              title={buildBlocker || 'Builds a model for every item that has no up-to-date one, except those left out'}
+              onClick={() => run(async () => {
+                const { buildAll, ...next } = await buildAllWorldConcepts(project.id, {}, { silent: true });
+                setBuildAllResult(buildAll);
+                return next;
+              })}>
+              <Box size={14} aria-hidden="true" /> Build all
+            </button>
+            {buildAllResult && (
+              <p role="status" className="text-xs text-port-text-muted">
+                {buildAllResult.started ? `Started ${buildAllResult.started}.` : 'Nothing to build.'}
+                {buildAllResult.skipped.length > 0 && ` Skipped: ${buildAllResult.skipped.map((s) => `${s.name} (${s.reason})`).join(', ')}.`}
+              </p>
+            )}
+          </div>
+          <details className="text-xs text-port-text-muted">
+            <summary className="cursor-pointer pointer-coarse:min-h-11 content-center">Builds run AI-written Python on this computer with your permissions. Build only items you trust.</summary>
+            Build model has an AI write a Python script from the item's pictures, and Rig has it add joints and actions. PortOS then runs that script in Blender on this computer with your permissions. The AI is asked not to touch files or the network, but nothing stops it, so build only items whose pictures and text you trust.
+          </details>
+          {[...new Set([roleBlockers.build, canRig && roleBlockers.rig].filter(Boolean))].map((reason) => <RoleProblem key={reason} projectId={project.id} reason={reason} />)}
           <ul className="@container space-y-2" aria-label="Concepts">
             {items.map((concept) => (
               <ConceptRow key={concept.catalogId} concept={concept} busy={busy} building={buildState.get(concept.catalogId) || null} buildBlocker={buildBlocker} rigBlocker={rigBlocker}
-                onApprove={(approved) => run(() => updateWorldConcept(project.id, concept.catalogId, { approved }, { silent: true }))}
+                onLeaveOut={(leftOut) => run(() => updateWorldConcept(project.id, concept.catalogId, { approved: !leftOut }, { silent: true }))}
                 onBuild={() => run(() => startWorldRun(project.id, { kind: 'build', target: { type: 'concept', catalogId: concept.catalogId } }, { silent: true }))}
                 onRig={() => run(() => startWorldRun(project.id, { kind: 'rig', target: { type: 'concept', catalogId: concept.catalogId } }, { silent: true }))}
                 published={published}

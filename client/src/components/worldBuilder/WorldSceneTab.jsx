@@ -5,7 +5,6 @@ import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
-import useProviderCatalog from '../../hooks/useProviderCatalog';
 import { isSceneBusy, runRoleProblem, sceneRunBlocker } from '../../lib/worldBuilder.js';
 import {
   addNewWorldSceneModels, createWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
@@ -53,9 +52,8 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
   const sceneBusy = isSceneBusy(project);
   const sceneReady = scene?.dataValid === true;
   const runBlocker = sceneRunBlocker(project, scene);
-  const catalog = useProviderCatalog(true);
-  const assembleRole = runRoleProblem(project, 'assemble', catalog);
-  const animateRole = runRoleProblem(project, 'animate', catalog);
+  const assembleRole = runRoleProblem(project, 'assemble');
+  const animateRole = runRoleProblem(project, 'animate');
   const runsPath = `/world-builder/${encodeURIComponent(project.id)}/runs`;
   const names = new Map((scene?.assets || []).map((a) => [a.slug, a.name]));
 

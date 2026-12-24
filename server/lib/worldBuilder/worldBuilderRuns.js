@@ -1,5 +1,5 @@
 /**
- * World Builder runs (#25618): which role does each kind of run, the reviewer's
+ * World Builder runs (#25618): the kinds a person can start, the reviewer's
  * structured findings, and the editor's actions. Pure.
  *
  * A reviewer looks at a target and returns findings. An improve run hands
@@ -16,14 +16,6 @@ import { MAX_ROOM_OPENINGS, MAX_SCENE_ANCHORS, MAX_SCENE_PLACEMENTS, anchorSchem
 
 /** Catalog record types a world can hold as concepts. */
 export const WORLD_CONCEPT_TYPES = Object.freeze(['character', 'object', 'place']);
-
-export const WORLD_ROLES = Object.freeze(['concept', 'modeler', 'assembler', 'rigger', 'animator', 'director', 'reviewer', 'editor']);
-
-/** The role whose assigned agent runs each kind of run. */
-export const ROLE_FOR_RUN_KIND = Object.freeze({
-  concept: 'concept', build: 'modeler', assemble: 'assembler', rig: 'rigger',
-  animate: 'animator', direct: 'director', review: 'reviewer', improve: 'editor',
-});
 
 /** The kinds a person can start today; the others arrive with their stages. */
 export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'rig', 'assemble', 'animate', 'direct', 'review', 'improve']);
