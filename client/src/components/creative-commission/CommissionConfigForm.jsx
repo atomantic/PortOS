@@ -454,6 +454,12 @@ function GenerationSection({ ability, generation, limits, warning, patchForm }) 
   );
 }
 
+// A stored choice that is not in the list, so the select never shows the default in its place.
+function MissingOption({ id, list = [] }) {
+  if (!id || list.some((entry) => entry.id === id)) return null;
+  return <option value={id}>{id}{list.length > 0 && ' (not on this machine)'}</option>;
+}
+
 function MusicTasteSection({ musicTaste, music, patchForm }) {
   const { catalog, engine: selectedEngine, warning } = music;
   // A model saved without its engine is one of the default engine's.
@@ -528,6 +534,7 @@ function MusicTasteSection({ musicTaste, music, patchForm }) {
               }}
             >
               <option value="">Automatic</option>
+              <MissingOption id={pickedEngineId} list={catalog?.engines} />
               {(catalog?.engines || []).map((engine) => <option key={engine.id} value={engine.id}>{engine.name}</option>)}
             </select>
           </div>
@@ -544,6 +551,7 @@ function MusicTasteSection({ musicTaste, music, patchForm }) {
               }}
             >
               <option value="">{pickedEngineId ? `Default model${selectedEngine ? ` (${selectedEngine.defaultModelId})` : ''}` : 'Automatic'}</option>
+              <MissingOption id={musicTaste.musicModelId} list={selectedEngine?.models} />
               {(selectedEngine?.models || []).map((model) => <option key={model.id} value={model.id}>{model.name || model.id}</option>)}
             </select>
           </div>
@@ -646,6 +654,7 @@ function RenderBackendSection({ ability, generation, models, patchForm }) {
                     onChange={(e) => patchForm(['generation', field.modelKey], e.target.value || null)}
                   >
                     <option value="">Default ({list.find((m) => m.default)?.name || list[0]?.name || 'install default'})</option>
+                    <MissingOption id={generation?.[field.modelKey]} list={list} />
                     {list.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
                   </select>
                 </div>
