@@ -103,7 +103,7 @@ export async function startForgeScopeRefresh({ appId, host, scopes, expectedAcco
     if (expectedAccount && active.toLowerCase() !== expectedAccount.toLowerCase()) {
       throw new ServerError(
         `PortOS merges as ${expectedAccount} on ${host}, but gh's active account there is ${active}, and gh can only refresh the active one. `
-        + `Switch to ${expectedAccount} from the account menu on the GitHub page, then try again.`,
+        + `Switch to ${expectedAccount} on ${host}, then try again.`,
         { status: 409, code: 'FORGE_ACCOUNT_NOT_ACTIVE', context: { host, expectedAccount, active } },
       );
     }
