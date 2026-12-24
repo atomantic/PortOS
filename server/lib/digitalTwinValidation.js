@@ -54,6 +54,7 @@ export const createDocumentInputSchema = z.object({
 export const updateDocumentInputSchema = z.object({
   content: z.string().min(1).max(1000000).optional(),
   title: z.string().min(1).max(200).optional(),
+  category: documentCategoryEnum.exclude(['behavioral']).optional(),
   enabled: z.boolean().optional(),
   priority: z.number().int().min(0).optional(),
   weight: z.number().int().min(1).max(10).optional()

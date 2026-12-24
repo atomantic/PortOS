@@ -537,3 +537,18 @@ it('asks before a navigation drops the text of a new document', async () => {
   await user.click(await screen.findByRole('button', { name: 'Discard' }));
   expect(await screen.findByText('Other page')).toBeInTheDocument();
 });
+
+it('changes the category of a document, which moves it in the list', async () => {
+  vi.clearAllMocks();
+  getDigitalTwinDocuments.mockResolvedValue([DOC]);
+  getDigitalTwinDocument.mockResolvedValue(DOC);
+  updateDigitalTwinDocument.mockResolvedValue({ ...DOC, category: 'creative' });
+  const user = userEvent.setup();
+  renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+  const category = await screen.findByRole('combobox', { name: 'Document category' });
+  expect(category).toHaveValue('core');
+  await user.selectOptions(category, 'creative');
+  expect(updateDigitalTwinDocument).toHaveBeenCalledExactlyOnceWith('doc-1', { category: 'creative' });
+  await waitFor(() => expect(category).toHaveValue('creative'));
+  expect(toast.success).toHaveBeenCalledWith('Category saved');
+});
