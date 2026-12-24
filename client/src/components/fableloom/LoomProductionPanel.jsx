@@ -6,6 +6,7 @@ import useListResource from '../../hooks/useListResource';
 import ListLoadError from '../ui/ListLoadError';
 import {
   cancelLoomEpisodeProductionBatch,
+  getLoom,
   getLoomEpisodeProductionBatchStatus,
   planLoomEpisodeProduction,
   resumeLoomEpisodeProductionBatch,
@@ -18,6 +19,7 @@ import { asFableLoomRenderPreferences, asFableLoomRenderSettings } from '../../.
 import LoomRenderFormatControls from './LoomRenderFormatControls';
 import { LoomAssetProgressList, LoomAssetProvenanceList } from './LoomAssetProgressList';
 import InlineStatus from '../ui/InlineStatus';
+import toast from '../ui/Toast';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 /**
@@ -131,7 +133,12 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     episodeId: episode.id,
     event: 'fableloom:production:run',
     loadRun: () => getLoomEpisodeProductionBatchStatus(loom.id, episode.id, { silent: true }).then(response => response.run),
-    onTerminal: () => fetchPlan(),
+    onTerminal: (_run, isCurrent) => {
+      fetchPlan();
+      getLoom(loom.id, { silent: true })
+        .then((current) => { if (isCurrent()) onLoomUpdate?.(current); })
+        .catch(() => toast.error('The batch is over, but the story could not be refreshed. Reload to see the new images and clips.'));
+    },
   });
 
   const [startBatch, startingBatch] = useAsyncAction(async () => {
