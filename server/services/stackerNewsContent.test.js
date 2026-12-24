@@ -5,7 +5,7 @@ const query = vi.fn(async (sql, params) => {
   return {
     rows: [{
       id: params[0], account_id: params[1], territory_id: params[2], remote_id: params[3], kind: params[4],
-      author_name: params[5], title: params[6], body: params[7], source_url: params[8], image_urls: params[9],
+      author_name: params[5], title: params[6], body: params[7], source_url: params[8], image_urls: JSON.parse(params[9]),
       content_hash: params[10], remote_created_at: params[11], remote_updated_at: params[12],
     }],
   };
@@ -30,5 +30,18 @@ describe('Stacker News content snapshots', () => {
     const item = await ingestItem({ accountId: 'account', remoteId: '3', kind: 'post', title: 't'.repeat(2_100), body: 'b'.repeat(41_000) });
     expect(item.title).toHaveLength(2_000);
     expect(item.body).toHaveLength(40_000);
+  });
+
+  it('serializes image_urls as JSON text via toPgJson so node-postgres writes JSONB arrays', async () => {
+    query.mockClear();
+    const withImages = await ingestItem({
+      accountId: 'account', remoteId: '4', kind: 'post', title: 'Art', body: 'Look',
+      imageUrls: ['https://cdn.example.com/one.png', 'https://cdn.example.com/two.jpg'],
+    });
+    expect(withImages.imageUrls).toEqual(['https://cdn.example.com/one.png', 'https://cdn.example.com/two.jpg']);
+    expect(query.mock.calls[0][1][9]).toBe('["https://cdn.example.com/one.png","https://cdn.example.com/two.jpg"]');
+
+    await ingestItem({ accountId: 'account', remoteId: '5', kind: 'post', title: 'Plain', body: 'No images' });
+    expect(query.mock.calls[1][1][9]).toBe('[]');
   });
 });

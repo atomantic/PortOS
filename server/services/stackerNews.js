@@ -413,7 +413,7 @@ export async function ingestItem(input) {
   const result = await mapPgConstraintErrors(() => query(
     `INSERT INTO stacker_news_items
      (id,account_id,territory_id,remote_id,kind,author_name,title,body,source_url,image_urls,content_hash,remote_created_at,remote_updated_at,analysis_pending)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$15)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$15)
      ON CONFLICT (account_id,remote_id) DO UPDATE SET territory_id=EXCLUDED.territory_id,kind=EXCLUDED.kind,
        author_name=EXCLUDED.author_name,title=EXCLUDED.title,body=EXCLUDED.body,source_url=EXCLUDED.source_url,
        image_urls=EXCLUDED.image_urls,content_hash=EXCLUDED.content_hash,remote_created_at=EXCLUDED.remote_created_at,
@@ -422,12 +422,12 @@ export async function ingestItem(input) {
          THEN stacker_news_items.received_at ELSE NOW() END,
        analysis_pending=stacker_news_items.analysis_pending OR EXCLUDED.analysis_pending,
        updated_at=NOW() RETURNING *`,
-    [row.id, row.accountId, row.territoryId, row.remoteId, row.kind, row.authorName, row.title, row.body, row.sourceUrl, row.imageUrls, row.contentHash, row.remoteCreatedAt, row.remoteUpdatedAt, row.legacyHash, row.analysisPending],
+    [row.id, row.accountId, row.territoryId, row.remoteId, row.kind, row.authorName, row.title, row.body, row.sourceUrl, toPgJson(row.imageUrls), row.contentHash, row.remoteCreatedAt, row.remoteUpdatedAt, row.legacyHash, row.analysisPending],
   ), ITEM_CONSTRAINT_MESSAGES);
   return itemView(result.rows[0]);
 }
 
-async function ingestItems(items) {
+export async function ingestItems(items) {
   if (!items.length) return [];
   // Deduplicate by (account_id, remote_id) within the batch so PostgreSQL
   // `ON CONFLICT DO UPDATE` never touches the same target row twice.
