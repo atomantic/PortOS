@@ -124,3 +124,14 @@ export function withMainClip(node, videoHistoryId, visualConditioning = null) {
   if (!entryVideoHistoryId && !holdLoopVideoHistoryIds?.length) return next;
   return { ...withPlaybackClip(node, { role: 'entry', videoHistoryId, visualConditioning }), visualConditioning };
 }
+
+/**
+ * `node` with both main-clip fields on the clip it plays. A record from before they had one writer can name
+ * two clips, or a hold loop as the main clip, and a machine on an older version reads only one of them.
+ */
+export function withSettledMainClip(node) {
+  const { entry } = resolveSceneClips(node);
+  const production = node.playbackAssets?.entryVideoHistoryId;
+  if ((node.videoHistoryId || null) === entry && (!production || production === entry)) return node;
+  return { ...withMainClip(node, entry), visualConditioning: node.visualConditioning };
+}

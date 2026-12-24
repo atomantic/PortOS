@@ -167,6 +167,32 @@ describe('fableLoom production batches on real stories', () => {
     expect(queue.jobs.map(slot).at(-1)).toBe('gate entry');
   });
 
+  it('gives a scene whose old record names a loop as its main clip a main clip of its own', async () => {
+    const loomId = await createStory([
+      {
+        id: 'gate', playbackMode: 'decision', image: frame('gate.png'), transitions: [go('enter', 'road'), go('leave', 'home')],
+        videoHistoryId: 'old-loop', playbackAssets: { holdLoopVideoHistoryIds: ['old-loop'] },
+      },
+      ending('road'), ending('home'),
+    ]);
+    media.videos = [{ id: 'old-loop', width: 576, height: 1024 }];
+    const run = await start(loomId, { nodeIds: ['gate'] });
+    const entry = await queued('gate entry');
+    finish(await queued('gate hold'));
+    finish(await queued('gate exit enter'));
+    finish(await queued('gate exit leave'));
+    await vi.waitFor(() => expect(run.summary.completed).toBe(4));
+    settle(entry, 'failed', { error: 'Example render failed' });
+    await vi.waitFor(() => expect(run.status).toBe('failed'));
+    production.resumeEpisodeProductionBatch(run.id);
+    await finishBatch(run);
+
+    expect(run.status).toBe('completed');
+    const again = queue.jobs.at(-1);
+    expect(slot(again)).toBe('gate entry');
+    expect((await sceneOf(loomId, 'gate')).videoHistoryId).toBe(`clip-${again.id}`);
+  });
+
   it('waits for renders that a restart left in the queue instead of queueing them again', async () => {
     const loomId = await twoScenes();
     await start(loomId);
@@ -187,11 +213,11 @@ describe('fableLoom production batches on real stories', () => {
     expect(basename(queue.jobs.at(-1).params.sourceImagePath)).toBe((await sceneOf(loomId, 'road')).image);
   });
 
-  it('refuses the second of two starts that arrive together', async () => {
+  it('lets only one of two starts that arrive together through', async () => {
     const loomId = await twoScenes();
     const results = await Promise.allSettled([start(loomId), start(loomId)]);
-    expect(results.map(({ status, reason }) => reason?.code || status)).toEqual(['fulfilled', 'PRODUCTION_RUN_ACTIVE']);
-    await finishBatch(results[0].value);
+    expect(results.map(({ status, reason }) => reason?.code || status).sort()).toEqual(['PRODUCTION_RUN_ACTIVE', 'fulfilled']);
+    await finishBatch(results.find(({ status }) => status === 'fulfilled').value);
     expect(queue.jobs).toHaveLength(4);
   });
 
