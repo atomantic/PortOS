@@ -22,14 +22,16 @@ describe('VideoGen backend switch — fal.ai/reactor.inc usability', () => {
     state.getVideoGenModelContext.mockResolvedValue(videoGenModelContext([MODEL]));
   });
 
-  it.each([true, false])('reserves the lane switch until hosted context settles (enabled: %s)', async enabled => {
+  it.each([true, false])('keeps Runway available while other hosted context settles (enabled: %s)', async enabled => {
     const context = Promise.withResolvers();
     state.getVideoGenModelContext.mockReturnValue(context.promise);
     state.getVideoGenStatus.mockResolvedValue(videoGenStatus([MODEL]));
     await renderVideoGenPage();
     const reservedLane = screen.getByText('Local', { selector: 'button' });
-    expect(reservedLane.parentElement).toHaveClass('invisible');
-    expect(reservedLane.parentElement).toHaveAttribute('inert');
+    expect(reservedLane.parentElement).not.toHaveClass('invisible');
+    expect(reservedLane.parentElement).not.toHaveAttribute('inert');
+    expect(screen.getByRole('button', { name: 'Runway' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'fal.ai' })).toBeNull();
 
     context.resolve(videoGenModelContext([MODEL], { falEnabled: enabled }));
     await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue(MODEL.id));
@@ -37,7 +39,9 @@ describe('VideoGen backend switch — fal.ai/reactor.inc usability', () => {
       expect(screen.getByRole('button', { name: 'Local' })).toBe(reservedLane);
       expect(screen.getByRole('button', { name: 'fal.ai' })).toBeVisible();
     } else {
-      await waitFor(() => expect(reservedLane).not.toBeInTheDocument());
+      expect(screen.getByRole('button', { name: 'Local' })).toBe(reservedLane);
+      expect(screen.queryByRole('button', { name: 'fal.ai' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Runway' })).toBeVisible();
     }
   });
 
@@ -58,7 +62,7 @@ describe('VideoGen backend switch — fal.ai/reactor.inc usability', () => {
     expect(screen.getByRole('button', { name: 'Reactor.inc' })).toBeInTheDocument();
   });
 
-  it('hides the switch entirely when neither backend is usable', async () => {
+  it('keeps Local and Runway Creative available when neither API backend is usable', async () => {
     state.getVideoGenStatus.mockResolvedValue(videoGenStatus([MODEL], {
       falEnabled: false,
       reactorEnabled: false,
@@ -66,6 +70,7 @@ describe('VideoGen backend switch — fal.ai/reactor.inc usability', () => {
     await renderVideoGenPage();
 
     await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue(MODEL.id));
-    expect(screen.queryByRole('group', { name: 'Video generation backend' })).toBeNull();
+    const group = screen.getByRole('group', { name: 'Video generation backend' });
+    expect([...group.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Local', 'Runway']);
   });
 });

@@ -214,4 +214,19 @@ describe('VideoGen embedded Runway Creative remix handoff', () => {
     expect(state.generateVideo).not.toHaveBeenCalled();
     expect(runwayApi.generate).not.toHaveBeenCalled();
   });
+  it('opens the Creative connection without a Runway Dev API and returns to Local without submitting a render', async () => {
+    state.getVideoGenStatus.mockResolvedValue(videoGenStatus([MODEL], { runwayEnabled: false }));
+    runwayApi.status.mockResolvedValue({ connected: false });
+    await renderEmbedded('/media/video');
+    await screen.findByTestId('video-primary-actions');
+    fireEvent.click(screen.getByRole('button', { name: 'Runway', exact: true }));
+    const creative = await screen.findByRole('region', { name: 'Runway Creative workspace' });
+    expect(await within(creative).findByRole('button', { name: 'Connect Runway Creative' })).toBeEnabled();
+    expect(screen.queryByTestId('video-primary-actions')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Local', exact: true }));
+    expect(await screen.findByTestId('video-primary-actions')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Runway Creative workspace' })).toBeNull();
+    expect(runwayApi.generate).not.toHaveBeenCalled();
+    expect(state.generateVideo).not.toHaveBeenCalled();
+  });
 });

@@ -27,7 +27,8 @@ const BACKEND_TITLES = {
 
 /**
  * Backend switch — shown only when the user enabled Grok in Settings → Image
- * Gen and/or configured a hosted provider. Every cloud backend's
+ * Gen and/or configured a hosted provider. Video Gen also keeps Runway visible
+ * so Creative connects independently of the Dev API. Every cloud backend's
  * image-to-video only supports text (image-first) and image modes, so
  * switching to one snaps an unsupported mode back to the nearest one.
  * `laneEnabled` maps each hosted lane id to whether it is usable here.
