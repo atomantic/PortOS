@@ -34,6 +34,10 @@ the owning process. If PortOS already owns the listener, inspect
 Some settings have no control in PortOS and are set in the `.env` file in the
 PortOS folder. [`.env.example`](../.env.example) describes them.
 
+These steps work for the settings that `ecosystem.config.cjs` passes on to PortOS
+processes (search that file for the name). For any other one, see the end of this
+section.
+
 1. Add, change or remove the line in `.env`, for example `PORTOS_VNC_PORT=5901`.
 2. Run `npm run pm2:restart` in the PortOS folder. This stops running agents and
    renders, so wait until they finish.
@@ -41,6 +45,23 @@ PortOS folder. [`.env.example`](../.env.example) describes them.
 Restarting one app by name with PM2, or PortOS from its page under **Apps**, does
 not read `.env` again. A value exported in the terminal you run the command from
 wins over `.env`.
+
+A setting that `ecosystem.config.cjs` does not pass on, and that no setup command
+or helper reads from `.env`, has to be exported. A restart through the ecosystem
+file (`npm run pm2:restart`) does not pick the export up.
+
+1. Export it in your shell profile (on Windows, as a user environment variable),
+   then open a new terminal, for example
+   `export PORTOS_GITHUB_RULESET_MIGRATION_REPOS=owner/repository`.
+2. In the PortOS folder, run
+   `node scripts/pm2-cli.js restart portos-server --update-env`, then
+   `npm run pm2:save`. Use `portos-cos` in place of `portos-server` for a setting
+   that the Chief of Staff runner reads. This stops running agents and renders.
+
+Keep the line in the profile, because an update creates the processes again. To
+remove the setting, delete the line, open a new terminal, run `unset NAME` if it is
+still set, and set it to an empty value for one restart
+(`NAME= node scripts/pm2-cli.js restart portos-server --update-env`), then save.
 
 ### PM2 Process Not Starting
 
