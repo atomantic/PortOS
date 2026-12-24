@@ -10,10 +10,8 @@ import { request } from './apiCore.js';
 // `options` is forwarded to the request helper so callers that own their own
 // error UI (useAsyncAction / custom catch) can pass `{ silent: true }`.
 
-export const listMoodBoards = ({ view, limit, ...options } = {}) => {
-  const query = new URLSearchParams({ ...(view === 'summary' ? { view } : {}), ...(limit ? { limit } : {}) }).toString();
-  return request(`/mood-boards${query ? `?${query}` : ''}`, options);
-};
+// `limit` returns the page envelope `{ items, total }` instead of the array.
+export const listMoodBoards = ({ limit, ...options } = {}) => request(`/mood-boards${limit ? `?limit=${encodeURIComponent(limit)}` : ''}`, options);
 
 // `{ id, name }` only — for pickers; skips every board's inline items.
 export const listMoodBoardNames = (options) => request('/mood-boards/names', options);

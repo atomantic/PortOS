@@ -11,6 +11,9 @@ const api = vi.hoisted(() => ({
   syncGitHubSecret: vi.fn(),
   deleteGitHubSecret: vi.fn(),
   removeGitHubRepo: vi.fn(),
+  startGitHubSignIn: vi.fn(),
+  gitHubSignInEventsUrl: vi.fn(),
+  cancelGitHubSignIn: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }));
 

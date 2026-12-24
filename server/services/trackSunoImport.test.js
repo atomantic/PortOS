@@ -14,11 +14,17 @@ vi.mock('./pipeline/musicLibrary.js', () => ({
 vi.mock('./tracks/index.js', () => ({
   createTrack: vi.fn(async (input) => ({ id: 'track-new', ...input })),
   listTracks: vi.fn(async () => []),
+  getTrack: async (id) => (await listTracks()).find((track) => track.id === id) ?? null,
+  buildRenderAppend: (track, input) => {
+    const render = { id: 'render-new', ...input };
+    return { render, renders: [...(track.renders || []), render] };
+  },
   mutateTrackRenders: async (id, change) => {
     const current = (await listTracks()).find((track) => track.id === id);
     if (!current) return null;
     const mutation = change(current);
-    return mutation ? updateTrack(id, mutation.patch) : current;
+    if (!mutation) return current;
+    return updateTrack(id, mutation.renders ? { ...mutation.patch, renders: mutation.renders } : mutation.patch);
   },
   updateTrack: vi.fn(async (id, patch) => ({ id, ...patch })),
 }));

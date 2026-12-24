@@ -3,7 +3,7 @@
 import { z } from './schema/index.js';
 import * as limits from './mediaCollectionConstraints.js';
 import { isValidKey } from './mediaItemKey.js';
-import { paginationQuerySchema } from './queryValidation.js';
+import { listViewQuerySchema, paginationQuerySchema } from './queryValidation.js';
 
 const nameSchema = z.string().trim().min(1).max(limits.NAME_MAX_LENGTH);
 
@@ -40,9 +40,9 @@ export const itemSchema = z.object({
 
 export const localizeSchema = z.object({ keys: z.array(z.string().min(1).max(limits.REF_MAX_LENGTH + 8)).max(limits.ITEMS_MAX).optional() });
 
-// GET /api/media/collections. `view=summary` drops each collection's `items`; `member=<kind>:<ref>`
+// GET /api/media/collections. Rows omit each collection's `items` unless `view=full`; `member=<kind>:<ref>`
 // (summary only) adds a per-row `hasMember` so a picker needn't download every item list.
 export const listQuerySchema = paginationQuerySchema.extend({
-  view: z.enum(['summary']).optional(),
+  ...listViewQuerySchema.shape,
   member: z.string().refine(isValidKey, 'member must be a valid `<kind>:<ref>` media key').optional(),
 }).refine((q) => q.member === undefined || q.view === 'summary', { message: 'member requires view=summary', path: ['member'] });

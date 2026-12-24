@@ -149,3 +149,6 @@ export const saveTrackIntelData = (trackId, renderId, data) => changeTrackIntel(
 export const setTrackMidiTranscription = (audio, midiTranscription) => changeTrackIntel(audio.trackId, {
   audio, fields: { midiTranscription },
 });
+
+/** Give another track the cached analysis, cues and transcription of these files. */
+export const copyTrackIntel = async (fromTrackId, toTrackId, audioFilenames) => (await selectBackend()).copy(fromTrackId, toTrackId, audioFilenames);

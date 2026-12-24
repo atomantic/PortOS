@@ -67,12 +67,14 @@ function assertVideoDispatchAvailable(project) {
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(creativeDirectorProjectQuerySchema, req.query);
   const { ids, view } = query;
+  // A caller naming ids gets those records in full unless it asks for cards.
+  const summary = view ? view === 'summary' : !ids;
   const paginated = isPaginationRequested(query);
   if (paginated && !ids) {
     // No id filter: slice in storage so only this page's projects are hydrated.
-    return res.json(await listProjectPage({ ...parsePagination(query, { defaultLimit: 50, maxLimit: 500 }), summary: view === 'summary' }));
+    return res.json(await listProjectPage({ ...parsePagination(query, { defaultLimit: 50, maxLimit: 500 }), summary }));
   }
-  const projects = view === 'summary'
+  const projects = summary
     ? await listProjectSummaries(ids)
     : await (ids ? getProjectsByIds(ids) : listProjects());
   res.json(paginated ? paginateArray(projects, query, { defaultLimit: 50, maxLimit: 500 }) : projects);
@@ -138,10 +140,10 @@ function slimProject(p) {
 }
 
 router.get('/:id', asyncHandler(async (req, res) => {
-  const { slim } = validateRequest(creativeDirectorProjectSlimQuerySchema, req.query);
+  const { slim, view } = validateRequest(creativeDirectorProjectSlimQuerySchema, req.query);
   const p = await getProject(req.params.id);
   if (!p) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(slim === '1' ? slimProject(p) : p);
+  res.json((view ? view === 'summary' : slim === '1') ? slimProject(p) : p);
 }));
 
 router.post('/:id/voice-over/preview', asyncHandler(async (req, res) => {

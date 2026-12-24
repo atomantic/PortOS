@@ -301,9 +301,6 @@ vi.mock('../services/apiImageVideo.js', () => ({
     : { items: [], total: 0 }),
 }));
 vi.mock('../services/apiTracks.js', () => ({
-  // The page reads the library as summary rows; `listTracks` (full records) stays mocked so a test can
-  // assert the page never asks for it. Fields a summary omits come from `getTrack`.
-  listTracks: vi.fn(async () => []),
   listTrackSummaries: vi.fn(async () => []),
   getTrack: vi.fn(async (id) => ({ id })),
   trackAudioUrl: (filename) => `/data/music/${encodeURIComponent(filename)}`,
