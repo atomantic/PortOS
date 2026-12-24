@@ -425,7 +425,7 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
             {saving && <span className="self-center font-mono text-xs tabular-nums text-port-text-muted">{formatTimecode(recordedSec)}</span>}
           </div>
           {!validLength && (
-            <p id={`daw-take-length-${lane.id}`} className="text-xs text-port-error">Use a whole number from {TAKE_SEC.MIN} to {TAKE_SEC.MAX} seconds.</p>
+            <p id={`daw-take-length-${lane.id}`} role="alert" className="text-xs text-port-error">Use a whole number from {TAKE_SEC.MIN} to {TAKE_SEC.MAX} seconds.</p>
           )}
           <div role="status">
             {frameState === 'blocked' ? (

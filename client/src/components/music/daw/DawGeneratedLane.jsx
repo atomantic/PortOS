@@ -245,7 +245,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
           </button>
         )}
       </div>
-      {!validLength && <p id={`daw-length-${lane.id}`} className="text-xs text-port-error">Use a whole number from {SC_SECONDS.min} to {SC_SECONDS.max} seconds.</p>}
+      {!validLength && <p id={`daw-length-${lane.id}`} role="alert" className="text-xs text-port-error">Use a whole number from {SC_SECONDS.min} to {SC_SECONDS.max} seconds.</p>}
       <p className="text-[11px] text-gray-500">
         Renders at the session tempo ({clamp(session.bpm, SC_TEMPO)} BPM) in the contained SuperCollider runtime and places the take at bar 1.
       </p>
