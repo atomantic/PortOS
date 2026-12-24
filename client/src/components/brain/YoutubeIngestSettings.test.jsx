@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
   getYoutubeIngestSettings: vi.fn(),
@@ -92,13 +92,60 @@ describe('YoutubeIngestSettings ingest history pagination (#8267)', () => {
     render(<YoutubeIngestSettings />);
     await waitFor(() => expect(screen.getByText('Video v1')).toBeInTheDocument());
 
-    const forgetButton = screen.getByRole('button', { name: /forget ingest: video v1/i });
-    fireEvent.click(forgetButton); // arm
-    fireEvent.click(forgetButton); // confirm
+    fireEvent.click(screen.getByRole('button', { name: /forget ingest: video v1/i }));
+    expect(api.deleteYoutubeIngest).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
 
     await waitFor(() => expect(screen.queryByText('Video v1')).not.toBeInTheDocument());
     expect(api.deleteYoutubeIngest).toHaveBeenCalledWith('v1', expect.objectContaining({ silent: true }));
     expect(api.getYoutubeIngests).toHaveBeenCalledTimes(1);
+  });
+
+  it('disarms the previous row when arming another, and dismisses on Cancel or Escape with focus restored', async () => {
+    api.getYoutubeIngests.mockResolvedValue({
+      ingests: [
+        ingest('v1', '2026-01-02T00:00:00.000Z'),
+        ingest('v2', '2026-01-01T00:00:00.000Z'),
+      ],
+    });
+
+    render(<YoutubeIngestSettings />);
+    await waitFor(() => expect(screen.getByText('Video v1')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /forget ingest: video v1/i }));
+    expect(screen.getByRole('group', { name: /confirm forget ingest: video v1/i })).toBeInTheDocument();
+
+    // Arming v2 automatically disarms v1 via useConfirmDelete.
+    fireEvent.click(screen.getByRole('button', { name: /forget ingest: video v2/i }));
+    expect(screen.queryByRole('group', { name: /confirm forget ingest: video v1/i })).not.toBeInTheDocument();
+    const v2Group = screen.getByRole('group', { name: /confirm forget ingest: video v2/i });
+    expect(v2Group).toBeInTheDocument();
+
+    // Dismissing on Escape restores focus to the v2 trigger.
+    v2Group.focus();
+    fireEvent.keyDown(v2Group, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: /confirm forget ingest: video v2/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /forget ingest: video v2/i })).toHaveFocus();
+  });
+
+  it('disables both confirmation buttons while an async forget is in flight', async () => {
+    let finishDelete;
+    api.getYoutubeIngests.mockResolvedValue({ ingests: [ingest('v1', '2026-01-02T00:00:00.000Z')] });
+    api.deleteYoutubeIngest.mockImplementation(() => new Promise((resolve) => { finishDelete = resolve; }));
+
+    render(<YoutubeIngestSettings />);
+    await waitFor(() => expect(screen.getByText('Video v1')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /forget ingest: video v1/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
+
+    expect(screen.getByRole('button', { name: 'Forgetting' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    await act(async () => { finishDelete({ message: 'Ingest removed' }); });
+    expect(screen.queryByText('Video v1')).not.toBeInTheDocument();
   });
 });
 

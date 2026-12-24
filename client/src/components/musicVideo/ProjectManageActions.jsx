@@ -16,7 +16,7 @@ export default function ProjectManageActions({ project, onRestored, cloning, onF
   return (
     <div className="min-w-0 space-y-3">
       <ProjectCuts key={project.id} project={project} onRestored={onRestored} />
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <section aria-label="Fork and delete" className="flex min-w-0 flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => onFork()}
@@ -56,7 +56,7 @@ export default function ProjectManageActions({ project, onRestored, cloning, onF
             </button>
           )}
         </div>}
-      </div>
+      </section>
     </div>
   );
 }

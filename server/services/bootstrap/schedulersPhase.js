@@ -6,7 +6,6 @@ import { startBackupScheduler } from '../backupScheduler.js';
 import { startAutoUpdateScheduler } from '../autoUpdateScheduler.js';
 import { startSoftwareAutoMaintenanceScheduler } from '../software/softwareAutoMaintenance.js';
 import { startPrivacyRecheckScheduler } from '../privacy/privacyRecheckScheduler.js';
-import { startQuotaBurnScheduler } from '../quotaBurnRunner.js';
 import { startMaintenanceRunScheduler } from '../maintenanceRun.js';
 import { startNotificationResolveListener } from '../github/githubNotificationResolveTask.js';
 import { startProjectReviewListener } from '../projectReview/projectReviewService.js';
@@ -97,12 +96,6 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // re-runs the broker scan + opt-out pass when the user opts in via
   // Settings → Privacy (sanctioned scheduled-automation exception) (#2145).
   startPrivacyRecheckScheduler({ catchUpMissedSlot: true }).catch(err => logBootstrapFailure('❌ Privacy recheck scheduler init failed', err));
-  // Quota-burn loop — ONE install-level loop that spends subscription quota that
-  // would otherwise expire. OFF by default: the tick returns before touching a
-  // provider unless the user enabled it on the Quota Burn page, where the
-  // family, provider, model, and work are all named first (sanctioned
-  // scheduled-automation exception).
-  startQuotaBurnScheduler();
   // Manual maintenance runs (Schedule tab → "Run maintenance now"): arms a
   // listener and a slow sweep; dispatches only for a run the user started.
   startMaintenanceRunScheduler();

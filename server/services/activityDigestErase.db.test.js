@@ -7,6 +7,8 @@
  * Placeholder data with a per-run nonce; the Daily Log is in a temp data root.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import express from '../lib/http/index.js';
 import { checkHealth, close, ensureSchema, query } from '../lib/db.js';
@@ -26,6 +28,7 @@ vi.mock('../lib/fileUtils.js', async (original) => {
 vi.mock('./userTimezone.js', async (original) => ({ ...await original(), getUserTimezone: async () => 'America/Los_Angeles' }));
 afterAll(cleanupTempDataRoots);
 
+import { PATHS } from '../lib/fileUtils.js';
 import timelineRoutes from '../routes/timeline.js';
 import { runDigestForDate } from './activityDigest.js';
 import * as journal from './brain/brainJournal.js';
@@ -72,11 +75,19 @@ const meeting = (source, day, title) => ({
   source, kind: 'calendar.event', happenedAt: eveningOf(day), dedupeKey: `${nonce}:${source}:${day}`, title,
 });
 
+/** A saved AI run, which keeps its exact prompt until the erase. */
+async function savedRun(source) {
+  const dir = join(PATHS.runs, `${source}-run`);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'metadata.json'), JSON.stringify({ source }));
+  return () => existsSync(dir);
+}
+
 const app = express();
 app.use('/api/timeline', timelineRoutes);
 app.use(errorMiddleware);
 
-describe.skipIf(!runDb)('Activity Digest after an erase (#26075)', () => {
+describe.skipIf(!runDb)('Activity Digest after an erase (#26075, #26116)', () => {
   it('DELETE /api/timeline/events takes the erased source out of each affected digest and leaves other days alone', async () => {
     await humanActivity.recordEvents([
       meeting(ERASED, MIXED_DAY, 'Private appointment'),
@@ -94,9 +105,14 @@ describe.skipIf(!runDb)('Activity Digest after an erase (#26075)', () => {
     const undrafted = await journal.getJournal(UNDRAFTED_DAY);
     const untouched = await journal.getJournal(UNTOUCHED_DAY);
 
+    const digestRunExists = await savedRun('activity-digest');
+    expect((await request(app).delete(`/api/timeline/events?source=none-${nonce}`)).body).toEqual({ deleted: 0 });
+    expect(digestRunExists()).toBe(true);
+
     const response = await request(app).delete(`/api/timeline/events?source=${ERASED}`);
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ deleted: 3 });
+    expect(digestRunExists()).toBe(false);
 
     const mixed = await journal.getJournal(MIXED_DAY);
     expect(mixed.content).toMatch(/^My own note\n\n/);
@@ -118,8 +134,10 @@ describe.skipIf(!runDb)('Activity Digest after an erase (#26075)', () => {
     await runDigestForDate(PURGE_DAY);
     expect((await journal.getJournal(PURGE_DAY)).content).toContain('Example Contact');
 
+    const digestRunExists = await savedRun('activity-digest');
     expect(await purgeConversation(encodeChatKey(CHAT))).toEqual({ deleted: 1, chatGuid: CHAT, chatKey: encodeChatKey(CHAT) });
 
+    expect(digestRunExists()).toBe(false);
     const { content } = await journal.getJournal(PURGE_DAY);
     expect(content).not.toContain('Example Contact');
     expect(content).toContain('- Team standup');

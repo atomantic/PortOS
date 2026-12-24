@@ -13,7 +13,9 @@
  *   2. LLM narrative (opt-in). Only when a provider is configured in settings —
  *      the config UI names the provider/model. See "AI Provider Usage Policy" in
  *      AGENTS.md: the feature is silent until the user enables it, and the
- *      scheduled run is a sanctioned automation the user set up.
+ *      scheduled run is a sanctioned automation the user set up. It is written
+ *      without the Google Calendar and Gmail events, which stay out of every
+ *      model (lib/googleWorkspaceAccess.js).
  *
  * The scheduler lives in activityDigestScheduler.js; the manual "draft today
  * now" button hits POST /brain/daily-log/:date/draft (a direct user action).
@@ -23,18 +25,19 @@ import { join } from 'path';
 import { PATHS } from '../lib/fileUtils.js';
 import { createSettingsStore } from '../lib/settingsStore.js';
 import { createMutex } from '../lib/asyncMutex.js';
-import { buildMarkers, hasMarkedSection } from '../lib/markedSection.js';
+import { DIGEST_MARKERS, joinDigestParts } from '../lib/brain/activityDigestSection.js';
+import { isGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js';
+import { hasMarkedSection } from '../lib/markedSection.js';
+import { listAccounts } from './calendarAccounts.js';
 import { getDaySummary } from './humanActivity.js';
 import * as journal from './brain/brainJournal.js';
 import { getPerson } from './tribe.js';
 import { getProviderById } from './provider/providers.js';
 import { runPromptThroughProvider } from './promptRunner.js';
+import { purgeStoredRunsBySource } from './privacy/runPurge.js';
 import { isToolFreeOneShotProvider } from '../lib/provider/providerVendors.js';
 
 const SETTINGS_FILE = join(PATHS.brain, 'activity-digest-settings.json');
-
-// Stable marker pair — a re-run replaces ONLY this region in the journal entry.
-export const DIGEST_MARKERS = buildMarkers('activity-digest');
 
 const DEFAULT_SETTINGS = {
   // Scheduler opt-in. When false the feature is entirely silent — no scheduled
@@ -299,21 +302,40 @@ async function generateNarrative(template, date, settings) {
 const openDrafts = new Set();
 const withDigestWrite = createMutex();
 
-// The day's bullets, or a null template when it has no tracked events.
-async function readDigestTemplate(date) {
-  const daySummary = await getDaySummary({ date });
-  const events = daySummary?.events || [];
-  const template = formatActivityDigest(daySummary, { nameByPersonId: await buildNameMap(events) });
-  return { template, eventCount: events.length };
+// Run history keeps the exact prompt of each narrative, whichever day it was for.
+const purgeNarrativeRuns = () => purgeStoredRunsBySource('activity-digest', { runsPath: PATHS.runs });
+
+// Whether an event came from a Google account. A calendar event names only its
+// account, so it counts as Google unless that account is a known Outlook one.
+async function googleEventCheck(events) {
+  const accounts = events.some((event) => event.source === 'calendar') ? await listAccounts().catch(() => []) : [];
+  const outlookIds = new Set(accounts.filter((account) => account.type === 'outlook-calendar').map((account) => account.id));
+  return (event) => isGoogleWorkspaceSource(event.source)
+    || (event.source === 'calendar' && !outlookIds.has(event.accountId));
+}
+
+// The day's bullets in two parts: `forModels`, and the `google` events that no
+// model may read. A part is null when it has no events.
+async function readDigest(date) {
+  const events = (await getDaySummary({ date }))?.events || [];
+  const nameByPersonId = await buildNameMap(events);
+  const isGoogle = await googleEventCheck(events);
+  const bullets = (part) => formatActivityDigest({ events: part }, { nameByPersonId });
+  return {
+    forModels: bullets(events.filter((event) => !isGoogle(event))),
+    google: bullets(events.filter(isGoogle)),
+    eventCount: events.length,
+  };
 }
 
 // Write the day's section, or clear it when there is nothing to show.
-function writeDigestSection(date, template, narrative = null) {
-  if (!template) return journal.upsertAutoSection(date, '', DIGEST_MARKERS);
+function writeDigestSection(date, { forModels, google }, narrative = null) {
   // Prose narrative on top; keep the structured bullets beneath it for
   // provenance / at-a-glance scanning.
-  const body = narrative ? `${narrative}\n\n${template}` : template;
-  return journal.upsertAutoSection(date, buildSectionBody(date, body, { usedLlm: Boolean(narrative) }), DIGEST_MARKERS);
+  const body = joinDigestParts({ forModels: narrative ? `${narrative}\n\n${forModels}` : forModels, google });
+  return journal.upsertAutoSection(
+    date, body && buildSectionBody(date, body, { usedLlm: Boolean(narrative) }), DIGEST_MARKERS,
+  );
 }
 
 /**
@@ -325,27 +347,31 @@ function writeDigestSection(date, template, narrative = null) {
  * sync between machines but the Timeline does not, so another day's digest may
  * come from events this machine never had.
  *
- * Every day is attempted; a failure is then thrown so the user learns that a
+ * The saved narrative runs quote the same events, so they go too, all of them:
+ * they are only a record of what was sent (#26116).
+ *
+ * Every step is attempted; a failure is then thrown so the user learns that a
  * copy may remain.
  */
 export async function refreshDigestsAfterErase(days = []) {
+  if (!days.length) return;
   for (const draft of openDrafts) {
     if (days.includes(draft.date)) draft.erased = true;
   }
   let refreshed = 0;
   const errors = [];
+  await purgeNarrativeRuns().catch((err) => { errors.push(err); });
   for (const date of days) {
     await withDigestWrite(async () => {
       const entry = await journal.getJournal(date);
       if (!hasMarkedSection(entry?.content, DIGEST_MARKERS)) return;
-      const { template } = await readDigestTemplate(date);
-      await writeDigestSection(date, template);
+      await writeDigestSection(date, await readDigest(date));
       refreshed += 1;
     }).catch((err) => { errors.push(err); });
   }
   if (refreshed) console.log(`🗓️  Activity digest refreshed for ${refreshed} day(s) after an erase`);
   if (errors.length) {
-    console.error(`❌ Activity digest refresh failed for ${errors.length} day(s) after an erase: ${errors[0].message}`);
+    console.error(`❌ Activity digest cleanup after an erase failed in ${errors.length} step(s): ${errors[0].message}`);
     throw errors[0];
   }
 }
@@ -360,8 +386,9 @@ export async function refreshDigestsAfterErase(days = []) {
  * @param {boolean} [opts.recordRun=false] — stamp settings.lastRun* on success
  *   (the scheduler sets this; manual drafts don't move the scheduler cursor).
  * @returns {Promise<{ date, drafted: boolean, usedLlm: boolean, reason?: string, narrativeSkipped?: string }>}
- *   `narrativeSkipped: 'provider-not-tool-free'` names why a configured
- *   provider drafted no narrative, so the UI can say so.
+ *   `narrativeSkipped` names why a configured provider drafted no narrative, so
+ *   the UI can say so: 'provider-not-tool-free', or 'google-only' for a day with
+ *   nothing but Google Calendar and Gmail events.
  */
 export async function runDigestForDate(date, { recordRun = false } = {}) {
   if (!journal.isIsoDate(date)) throw new Error(`invalid date: ${date}`);
@@ -374,32 +401,40 @@ async function draftDigest(draft, { recordRun }) {
   const { date } = draft;
   const started = Date.now();
   const settings = await getSettings();
-  let { template, eventCount } = await readDigestTemplate(date);
+  let digest = await readDigest(date);
 
   let narrative = null;
   let narrativeSkipped = null;
-  if (template && settings.provider) {
-    const { text, skipped } = await generateNarrative(template, date, settings);
+  if (settings.provider && digest.forModels) {
+    const { text, skipped } = await generateNarrative(digest.forModels, date, settings);
     narrative = text;
     narrativeSkipped = skipped || null;
+  } else if (settings.provider && digest.google) {
+    narrativeSkipped = 'google-only';
   }
 
   await withDigestWrite(async () => {
     if (draft.erased) {
-      ({ template, eventCount } = await readDigestTemplate(date));
+      digest = await readDigest(date);
       narrative = null;
+    } else if (!digest.eventCount) {
+      // No local events does not mean the day is empty: journal entries sync
+      // between machines, the Timeline does not. Keep the section another
+      // machine wrote. An erase that removed this day's events still clears it.
+      return;
     }
-    // With no template this clears a stale section from a previous draft.
-    await writeDigestSection(date, template, narrative);
+    await writeDigestSection(date, digest, narrative);
   });
+  // Its own run may have started after the erase removed the others.
+  if (draft.erased) await purgeNarrativeRuns();
   if (recordRun) await stampRun(date);
 
-  if (!template) {
+  if (!digest.eventCount) {
     console.log(`🗓️  Activity digest ${date}: no tracked activity — nothing to draft`);
     return { date, drafted: false, usedLlm: false, reason: 'no-activity' };
   }
   const usedLlm = Boolean(narrative);
-  console.log(`🗓️  Activity digest drafted ${date} (${eventCount} event(s), ${usedLlm ? 'LLM' : 'non-LLM'}) in ${Date.now() - started}ms`);
+  console.log(`🗓️  Activity digest drafted ${date} (${digest.eventCount} event(s), ${usedLlm ? 'LLM' : 'non-LLM'}) in ${Date.now() - started}ms`);
   return { date, drafted: true, usedLlm, ...(narrativeSkipped ? { narrativeSkipped } : {}) };
 }
 

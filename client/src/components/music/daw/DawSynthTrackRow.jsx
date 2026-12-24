@@ -14,7 +14,7 @@ import { dragTrackWindow, writeTrackWindows } from '../studio/trackWindows';
 import { CommitSlider } from './DawFields';
 import { mapLane, synthTrackMixOf, synthTrackSilentNames, updateSynthTrackMix } from './dawArrangement.js';
 
-const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 const DRAG_SLOP_PX = 4;
 
 function SynthTrackMeter({ engine, laneId, trackIndex, color, playing }) {
@@ -153,9 +153,8 @@ export default function DawSynthTrackRow({
 
   return (
     <div className="flex border-b border-port-border last:border-b-0" data-synth-lane-id={lane.id} data-synth-track={track.name}>
-      <div className={`sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card ${selected ? 'bg-port-accent/10' : ''}`}
-        style={{ width: `${headerWidthRem}rem` }}>
-        <div className="space-y-1 p-2">
+      <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card port-opaque-surface" style={{ width: `${headerWidthRem}rem` }}>
+        <div className={`h-full space-y-1 p-2 ${selected ? 'bg-port-accent/10' : ''}`}>
           <div className="flex min-w-0 items-center gap-1.5">
             <SynthTrackMeter engine={engine} laneId={lane.id} trackIndex={trackIndex} color={color} playing={playing} />
             <button

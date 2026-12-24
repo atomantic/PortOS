@@ -124,6 +124,20 @@ describe('runMoaPreset', () => {
     await expect(runMoaPreset({ provider: moaRecord, prompt: 'P', source: 'ask', completion: {}, responseSchema: () => true }, { runPrompt })).rejects.toThrow(/does not support responseSchema/);
   });
 
+  it.each([['completion', { completion: {} }], ['streamed', {}]])(
+    'passes persistContent to every advisor and the aggregator of a %s request, and leaves the default alone (#26120)',
+    async (_kind, request) => {
+      const runPrompt = vi.fn(async (args) => ({ text: 'ok', runId: `run-${args.provider.id}` }));
+      const sent = async (extra) => {
+        runPrompt.mockClear();
+        await runMoaPreset({ provider: moaRecord, prompt: 'P', source: 'ask', ...request, ...extra }, { runPrompt });
+        return runPrompt.mock.calls.map(([args]) => [args.provider.id, args.persistContent]);
+      };
+      expect(await sent({ persistContent: false })).toEqual([['a', false], ['b', false], ['agg', false]]);
+      expect(await sent({})).toEqual([['a', undefined], ['b', undefined], ['agg', undefined]]);
+    },
+  );
+
   it('gives advisors a real deadline when the caller passes no stall bound', async () => {
     const runPrompt = vi.fn(async (args) => ({ text: 'ok', runId: `run-${args.provider.id}` }));
     await runMoaPreset({ provider: moaRecord, prompt: 'P', source: 'ask', timeout: 0 }, { runPrompt });

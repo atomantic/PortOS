@@ -20,6 +20,12 @@ import { listStorySessions, createStorySession, deleteStorySession } from '../..
 import { listCatalogIngredientsByIds } from '../../services/apiCatalog.js';
 import { IMPORTER_CONTENT_TYPES } from '../../services/apiImporter.js';
 import ProviderModelPicker from './ProviderModelPicker';
+import { useAnnotationMap } from '../../hooks/useMediaAnnotations';
+import { CREATIVE_ANNOTATION_KINDS, storySessionAnnotationKey } from '../../lib/creativeAnnotationKeys.js';
+import CreativeRating from '../media/CreativeRating';
+import RatingFilterChips from '../media/RatingFilterChips';
+
+const STORY_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.storySession];
 
 // Intake tabs on the index view. The active one lives in `?intake=` (via
 // useDrawerTab) rather than local state so it's shareable and reload-safe.
@@ -102,36 +108,36 @@ function ImportPanel({ intake }) {
 
   return (
     <div className="p-4 space-y-3">
-      <p className="text-sm text-gray-400">
+      <p className="text-sm text-port-text-muted">
         Paste a finished story (comic script, screenplay, novel, or short story). It's reverse-engineered into a
         universe, plot arc, characters, and issues — then you review and lock each stage in the builder.
       </p>
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="text-xs text-gray-500">Provider/model used for this import and every later step:</span>
+        <span className="text-xs text-port-text-muted">Provider/model used for this import and every later step:</span>
         <ProviderModelPicker value={llm} onChange={(next) => patch({ llm: next })} />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="imp-uni" className="block text-sm text-gray-400 mb-1">Universe name</label>
+          <label htmlFor="imp-uni" className="block text-sm text-port-text-muted mb-1">Universe name</label>
           <input id="imp-uni" type="text" value={universeName} onChange={(e) => patch({ universeName: e.target.value })}
             placeholder="e.g. Giant" className="w-full bg-port-bg border border-port-border rounded px-3 py-2" />
         </div>
         <div>
-          <label htmlFor="imp-ser" className="block text-sm text-gray-400 mb-1">Series name</label>
+          <label htmlFor="imp-ser" className="block text-sm text-port-text-muted mb-1">Series name</label>
           <input id="imp-ser" type="text" value={seriesName} onChange={(e) => patch({ seriesName: e.target.value })}
             placeholder="e.g. Giant" className="w-full bg-port-bg border border-port-border rounded px-3 py-2" />
         </div>
       </div>
       <div>
-        <label htmlFor="imp-type" className="block text-sm text-gray-400 mb-1">Content type</label>
+        <label htmlFor="imp-type" className="block text-sm text-port-text-muted mb-1">Content type</label>
         <select id="imp-type" value={contentType} onChange={(e) => patch({ contentType: e.target.value })}
           className="w-full bg-port-bg border border-port-border rounded px-3 py-2">
           {IMPORTER_CONTENT_TYPES.map((t) => <option key={t} value={t}>{CONTENT_TYPE_LABELS[t] || t}</option>)}
         </select>
       </div>
       <div>
-        <label htmlFor="imp-src" className="block text-sm text-gray-400 mb-1">
-          Source text <span className="text-gray-600">({formatCount(source.length)} chars)</span>
+        <label htmlFor="imp-src" className="block text-sm text-port-text-muted mb-1">
+          Source text <span className="text-port-text-muted">({formatCount(source.length)} chars)</span>
         </label>
         <textarea id="imp-src" value={source} onChange={(e) => patch({ source: e.target.value })} rows={8}
           placeholder="Paste the full script / manuscript here…"
@@ -150,14 +156,14 @@ function ImportPanel({ intake }) {
             Extracted “{preview.universe?.name}”
             {preview.isExistingUniverse && <span className="text-xs text-port-warning ml-2">(existing universe — will merge)</span>}
           </div>
-          <div className="text-xs text-gray-400 flex flex-wrap gap-x-4 gap-y-1">
+          <div className="text-xs text-port-text-muted flex flex-wrap gap-x-4 gap-y-1">
             <span>{(canon.characters || []).length} characters</span>
             <span>{(canon.places || []).length} places</span>
             <span>{(canon.objects || []).length} objects</span>
             <span>{(preview.seasonsPreview || []).length} volumes</span>
             <span className={issueCount === 0 ? 'text-port-error' : ''}>{issueCount} issues</span>
           </div>
-          {preview.arcPreview?.logline && <div className="text-xs text-gray-300 italic">“{preview.arcPreview.logline}”</div>}
+          {preview.arcPreview?.logline && <div className="text-xs text-port-text italic">“{preview.arcPreview.logline}”</div>}
           {(preview.issueSplitFailed || issueCount === 0) && (
             <div className="text-xs text-port-warning flex items-center gap-2">
               <AlertTriangle className="w-3.5 h-3.5" /> Issue split didn’t produce issues.
@@ -168,12 +174,12 @@ function ImportPanel({ intake }) {
           )}
           <div className="flex items-center gap-2 pt-1">
             <button onClick={importAndBuild} disabled={committing || issueCount === 0}
-              className="inline-flex items-center gap-2 bg-port-success hover:bg-port-success/80 disabled:opacity-50 text-white px-4 py-2 rounded text-sm">
+              className="inline-flex items-center gap-2 bg-port-success hover:bg-port-success/80 disabled:opacity-50 text-port-text px-4 py-2 rounded text-sm">
               {committing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
               {committed ? 'Retry starting the builder' : arcAlreadyPersisted ? 'Retry issues & start building' : 'Import & start building'}
             </button>
             <button onClick={() => patch({ preview: null })} disabled={committing}
-              className="text-sm text-gray-400 hover:text-white px-2">Re-analyze</button>
+              className="text-sm text-port-text-muted hover:text-port-text px-2">Re-analyze</button>
           </div>
         </div>
       )}
@@ -208,6 +214,11 @@ export default function StoryBuilderIndex() {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const [deletingId, setDeletingId] = useState(null);
   const [removingId, setRemovingId] = useState(null);
+  const [rating, setRating] = useState(null);
+  const ratings = useAnnotationMap({ kinds: STORY_RATING_KINDS });
+  const shownSessions = rating
+    ? sessions.filter((s) => ratings.annotations[storySessionAnnotationKey(s.id)]?.rating === rating)
+    : sessions;
 
   const removeSession = async (session) => {
     setDeletingId(session.id);
@@ -311,7 +322,7 @@ export default function StoryBuilderIndex() {
                   {remixIngredients.map((ing) => (
                     <span
                       key={ing.id}
-                      className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-port-bg border border-port-border text-gray-200"
+                      className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-port-bg border border-port-border text-port-text"
                     >
                       <Sparkles className="w-3 h-3 text-port-accent" aria-hidden="true" />
                       {ing.name || '(untitled)'}
@@ -321,7 +332,7 @@ export default function StoryBuilderIndex() {
               </div>
             )}
             <div>
-              <label htmlFor="stb-title" className="block text-sm text-gray-400 mb-1">Universe / story name</label>
+              <label htmlFor="stb-title" className="block text-sm text-port-text-muted mb-1">Universe / story name</label>
               <input
                 id="stb-title" type="text" value={title} onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. The Salt Run"
@@ -329,7 +340,7 @@ export default function StoryBuilderIndex() {
               />
             </div>
             <div>
-              <label htmlFor="stb-seed" className="block text-sm text-gray-400 mb-1">Starter idea</label>
+              <label htmlFor="stb-seed" className="block text-sm text-port-text-muted mb-1">Starter idea</label>
               <textarea
                 id="stb-seed" value={seedIdea} onChange={(e) => setSeedIdea(e.target.value)} rows={3}
                 placeholder="A one-line or one-paragraph seed. You'll expand it with AI in the first step."
@@ -355,7 +366,14 @@ export default function StoryBuilderIndex() {
           successful, genuinely-empty list hides the section. */}
       {(sessionsLoading || sessionsError || sessions.length > 0) && (
         <section className="space-y-2">
-          <h2 className="font-semibold text-gray-300">Continue a story</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold text-port-text">Continue a story</h2>
+            {sessions.length > 0 && (
+              <div className="flex items-center gap-1" role="group" aria-label="Filter by rating">
+                <RatingFilterChips value={rating} onChange={setRating} />
+              </div>
+            )}
+          </div>
           {sessionsLoading ? (
             <div className="space-y-2" role="status" aria-busy="true" aria-label="Loading your stories">
               {['w-2/3', 'w-1/2', 'w-1/3'].map((w) => (
@@ -374,7 +392,7 @@ export default function StoryBuilderIndex() {
                 <button
                   type="button"
                   onClick={retrySessions}
-                  className="inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded border border-port-border text-gray-300 hover:text-white"
+                  className="inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded border border-port-border text-port-text hover:text-port-text"
                 >
                   <RefreshCw className="w-3 h-3" aria-hidden="true" /> Retry
                 </button>
@@ -384,7 +402,10 @@ export default function StoryBuilderIndex() {
             </Banner>
           ) : (
             <div>
-              {sessions.map((s) => (
+              {shownSessions.length === 0 && (
+                <p className="text-sm text-port-text-muted">No stories rated {rating} yet.</p>
+              )}
+              {shownSessions.map((s) => (
                 <CollapsibleListItem
                   key={s.id}
                   removing={removingId === s.id}
@@ -408,23 +429,27 @@ export default function StoryBuilderIndex() {
                       />
                     </div>
                   ) : (
-                    <div className="flex items-stretch gap-1 min-w-0">
+                    <div className="flex flex-wrap items-stretch gap-1 min-w-0">
                       <Link
                         to={`/story-builder/${s.id}/${s.currentStep || 'idea'}`}
                         className="flex-1 min-w-0 flex items-center justify-between gap-2 bg-port-card border border-port-border rounded-lg px-4 py-3 hover:border-port-accent"
                       >
                         <span className="font-medium truncate min-w-0">{s.title}</span>
-                        <span className="text-xs text-gray-500 whitespace-nowrap">at “{s.currentStep}” <ChevronRight className="w-4 h-4 inline" /></span>
+                        <span className="text-xs text-port-text-muted whitespace-nowrap">at “{s.currentStep}” <ChevronRight className="w-4 h-4 inline" /></span>
                       </Link>
                       <button
                         type="button"
                         onClick={() => requestDelete(s.id)}
-                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-port-border text-gray-400 hover:text-port-error hover:border-port-error/40"
+                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-port-border text-port-text-muted hover:text-port-error hover:border-port-error/40"
                         title={`Delete ${s.title}`}
                         aria-label={`Delete ${s.title}`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
+                      <div className="flex flex-wrap items-center justify-end gap-1 basis-full">
+                        <CreativeRating annotationKey={storySessionAnnotationKey(s.id)} annotations={ratings.annotations}
+                          onUpdate={ratings.updateAnnotation} label={s.title} />
+                      </div>
                     </div>
                   )}
                 </CollapsibleListItem>

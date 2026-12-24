@@ -5,36 +5,37 @@
 import { describe, it, expect } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
-  PROJECT_WITH_CLIP,
-  PROJECT_NO_CLIP,
-  sseState,
-  getYtSseState,
-  PROJECT_ANALYZED,
-  renderMV,
-  settle,
-  selectProject,
-  openSettings,
-  openStage,
-  openProject,
-  pushSocket,
-  openCreateForm,
-  forceRerender,
-  renderMVWithNav,
-  installMusicVideoPageHooks,
-  editResult,
+  PROJECT_WITH_CLIP, PROJECT_NO_CLIP, sseState, getYtSseState, PROJECT_ANALYZED, renderMV, settle, selectProject, openSettings, openStage, openProject,
+  pushSocket, openCreateForm, forceRerender, renderMVWithNav, installMusicVideoPageHooks, editResult, alertBox, changeTrackField, deleteProjectControl,
+  locationReadout, midiButton, noTracksInTheMusicLibraryText, projectNameField, renderFinalButton, retryButton, trackStepRegion, inertAround,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import toast from '../../ui/Toast';
 import { listMusicVideoProjects, createMusicVideoProject, renderMusicVideoProject, updateMusicVideoProject, deleteMusicVideoProject, transcribeMusicVideoMidi, prepareMusicVideoSong, importMusicVideoLyrics, alignMusicVideoLyrics, getMusicVideoActiveJobs, getMusicVideoProject, saveMusicVideoCutBeforeSongChange, cloneMusicVideoProject, reviseMusicVideoSongFromTrack } from '../../../services/apiMusicVideo.js';
 import { importTrackFromYoutube, importTrackFromSuno, trackImportEventsUrl, listTrackSummaries, getTrack } from '../../../services/apiTracks.js';
+import { locator } from '../../../test/locator.js';
+
+const importButton = locator('Role', 'button', { name: /Import/i });
+const lyricsStepRegion = locator('Role', 'region', { name: 'Step 3: Lyrics' });
+const pasteAYouTubeOrSunoLinkField = locator('PlaceholderText', /Paste a YouTube or Suno link/i);
+const lyricsToImportField = locator('LabelText', 'Lyrics to import', undefined, lyricsStepRegion);
+const previewTrackAudioField = locator('LabelText', 'Preview track audio', undefined, trackStepRegion);
 
 installMusicVideoPageHooks();
+
+const createLinkInput = () => pasteAYouTubeOrSunoLinkField.getAll().find((el) => el.id === 'mv-yt-create');
+const editLinkInput = () => pasteAYouTubeOrSunoLinkField.getAll().find((el) => el.id !== 'mv-yt-create');
+const importButtonBeside = (input) => importButton.get(within(input.closest('div')));
+const importLink = (input, url) => {
+  fireEvent.change(input, { target: { value: url } });
+  fireEvent.click(importButtonBeside(input));
+};
 
 describe('MusicVideo audio preview + download', () => {
   it('shows preview player + download link for a linked track', async () => {
     listTrackSummaries.mockResolvedValue([{ id: 't1', title: 'Neon Song', audioFilename: 'neon song.mp3' }]);
     await openProject(PROJECT_WITH_CLIP, 'setup');
-    const player = await screen.findByLabelText('Preview track audio');
+    const player = await previewTrackAudioField.find();
     expect(player.getAttribute('src')).toBe('/data/music/neon%20song.mp3');
     const dl = screen.getByRole('link', { name: /Download audio/i });
     expect(dl.getAttribute('href')).toBe('/data/music/neon%20song.mp3');
@@ -53,15 +54,15 @@ describe('MusicVideo audio preview + download', () => {
 
   it('falls back to the project uploaded-audio file when there is no linked track', async () => {
     await openProject({ ...PROJECT_WITH_CLIP, trackId: null, uploadedAudioFilename: 'upload.wav' }, 'setup');
-    const player = await screen.findByLabelText('Preview track audio');
+    const player = await previewTrackAudioField.find();
     expect(player.getAttribute('src')).toBe('/data/music/upload.wav');
   });
 
   it('renders no audio controls when the project has no audio', async () => {
     await openProject({ ...PROJECT_WITH_CLIP, trackId: null, uploadedAudioFilename: null }, 'setup');
     // Setup opened (the track picker is present) but no audio surface.
-    await screen.findByLabelText('Change track');
-    expect(screen.queryByLabelText('Preview track audio')).toBeNull();
+    await changeTrackField.find();
+    expect(previewTrackAudioField.query()).toBeNull();
     expect(screen.queryByRole('link', { name: /Download audio/i })).toBeNull();
   });
 });
@@ -87,14 +88,14 @@ describe('MusicVideo audio → MIDI transcription (MuScriptor)', () => {
   it('disables the MIDI button when the project has no audio source', async () => {
     await openProject({ ...PROJECT_WITH_CLIP, trackId: null, uploadedAudioFilename: null });
     await openSettings('Audio');
-    const btn = await screen.findByRole('button', { name: /^MIDI$/ });
+    const btn = await midiButton.find();
     expect(btn).toHaveProperty('disabled', true);
   });
 
   it('kicks off a transcription for the selected project with the default model', async () => {
     await openProject(PROJECT_WITH_CLIP);
     await openSettings('Audio');
-    const btn = await screen.findByRole('button', { name: /^MIDI$/ });
+    const btn = await midiButton.find();
     expect(btn).toHaveProperty('disabled', false);
     fireEvent.click(btn);
     await waitFor(() => expect(transcribeMusicVideoMidi).toHaveBeenCalledWith('mv-1', { model: 'medium' }, { silent: true }));
@@ -104,7 +105,7 @@ describe('MusicVideo audio → MIDI transcription (MuScriptor)', () => {
     await openProject(PROJECT_WITH_CLIP);
     await openSettings('Audio');
     fireEvent.change(await screen.findByLabelText('MuScriptor model size'), { target: { value: 'large' } });
-    fireEvent.click(await screen.findByRole('button', { name: /^MIDI$/ }));
+    fireEvent.click(await midiButton.find());
     await waitFor(() => expect(transcribeMusicVideoMidi).toHaveBeenCalledWith('mv-1', { model: 'large' }, { silent: true }));
   });
 
@@ -130,7 +131,7 @@ describe('MusicVideo lyrics and shot coverage (#8964)', () => {
     importMusicVideoLyrics.mockResolvedValue({ edit: editResult([], [], { updatedAt: '2026-01-01T00:00:00.500Z', project: { lyricCues: cues, lyricMarkers: [] } }), imported: 2, format: 'lrc' });
     await openProject(PROJECT_ANALYZED, 'setup');
 
-    fireEvent.change(screen.getByLabelText('Lyrics to import'), { target: { value: '[00:01.00]first line\n[00:03.00]second line' } });
+    fireEvent.change(lyricsToImportField.get(), { target: { value: '[00:01.00]first line\n[00:03.00]second line' } });
     fireEvent.click(screen.getByRole('button', { name: /^Import lyrics$/ }));
     await waitFor(() => expect(importMusicVideoLyrics).toHaveBeenCalledWith(
       'mv-3',
@@ -139,7 +140,7 @@ describe('MusicVideo lyrics and shot coverage (#8964)', () => {
     ));
     const line = await screen.findByLabelText('Line 2 text');
     expect(line).toHaveValue('second line');
-    expect(screen.getByLabelText('Lyrics to import')).toHaveValue('');
+    expect(lyricsToImportField.get()).toHaveValue('');
 
     updateMusicVideoProject.mockResolvedValue({ edit: editResult([], [], { updatedAt: '2026-01-01T00:00:01.000Z', project: { lyricCues: cues } }) });
     fireEvent.change(line, { target: { value: 'second line, retold' } });
@@ -157,7 +158,7 @@ describe('MusicVideo lyrics and shot coverage (#8964)', () => {
     importMusicVideoLyrics.mockResolvedValue({ edit: editResult([], [], { project: { lyricCues: cues, lyricMarkers: [] } }), imported: 1, format: 'text' });
     prepareMusicVideoSong.mockResolvedValueOnce({ project: { ...PROJECT_ANALYZED, lyricCues: cues }, analyzed: false, alignJobId: 'align-auto' });
     await openProject(PROJECT_ANALYZED, 'setup');
-    fireEvent.change(screen.getByLabelText('Lyrics to import'), { target: { value: 'first line' } });
+    fireEvent.change(lyricsToImportField.get(), { target: { value: 'first line' } });
     fireEvent.click(screen.getByRole('button', { name: /^Import lyrics$/ }));
     await waitFor(() => expect(prepareMusicVideoSong).toHaveBeenCalledWith('mv-3', { silent: true }));
     expect((await screen.findAllByRole('button', { name: 'Aligning…' })).length).toBeGreaterThan(0);
@@ -208,18 +209,17 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     else listTrackSummaries.mockImplementationOnce(() => new Promise((resolve) => { resolveFresh = resolve; }));
     renderMV();
     await openCreateForm();
-    const input = await screen.findByPlaceholderText(/Paste a YouTube or Suno link/i);
-    fireEvent.change(input, { target: { value: 'https://youtu.be/example' } });
-    fireEvent.click(within(input.closest('div')).getByRole('button', { name: /Import/i }));
+    const input = await pasteAYouTubeOrSunoLinkField.find();
+    importLink(input, 'https://youtu.be/example');
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalled());
     await settle();
     getYtSseState(trackImportEventsUrl('yt-job-1')).latest = { type: 'complete', trackId: track.id, track };
     fireEvent.change(input, { target: { value: 'https://youtu.be/completed' } });
     if (fails) {
-      expect(await screen.findByRole('alert')).toHaveTextContent('Library reconciliation offline');
-      expect(screen.queryByText(/No tracks in the music library yet/)).not.toBeInTheDocument();
+      expect(await alertBox.find()).toHaveTextContent('Library reconciliation offline');
+      expect(noTracksInTheMusicLibraryText.query()).not.toBeInTheDocument();
       listTrackSummaries.mockResolvedValueOnce([track]);
-      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      retryButton.click();
     } else {
       await waitFor(() => expect(resolveFresh).toBeTypeOf('function'));
       await act(async () => resolveFresh([track]));
@@ -231,10 +231,8 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
 
   it('starts an import from the detail view and attaches the finished track to the project', async () => {
     await openProject(PROJECT_NO_CLIP, 'setup');
-    const urlInput = screen.getByPlaceholderText(/Paste a YouTube or Suno link/i);
-    fireEvent.change(urlInput, { target: { value: 'https://youtu.be/dQw4w9WgXcQ' } });
-    const row = urlInput.closest('div');
-    fireEvent.click(within(row).getByRole('button', { name: /Import/i }));
+    const urlInput = pasteAYouTubeOrSunoLinkField.get();
+    importLink(urlInput, 'https://youtu.be/dQw4w9WgXcQ');
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalledWith('https://youtu.be/dQw4w9WgXcQ', { silent: true }));
 
     // Simulate the SSE terminal frame the job's kickoff subscribed to. The mock
@@ -251,10 +249,9 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
 
   it('imports a pasted Suno song link through the Suno import', async () => {
     await openProject(PROJECT_NO_CLIP, 'setup');
-    const urlInput = screen.getByPlaceholderText(/Paste a YouTube or Suno link/i);
+    const urlInput = pasteAYouTubeOrSunoLinkField.get();
     const songUrl = 'https://suno.com/song/11111111-2222-4333-8444-555555555555';
-    fireEvent.change(urlInput, { target: { value: songUrl } });
-    fireEvent.click(within(urlInput.closest('div')).getByRole('button', { name: /Import/i }));
+    importLink(urlInput, songUrl);
     await waitFor(() => expect(importTrackFromSuno).toHaveBeenCalledWith(songUrl, { silent: true }));
     expect(importTrackFromYoutube).not.toHaveBeenCalled();
   });
@@ -274,16 +271,14 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
       .mockResolvedValueOnce({ jobId: 'yt-job-create' })
       .mockResolvedValueOnce({ jobId: 'yt-job-edit' });
 
-    const inputs = screen.getAllByPlaceholderText(/Paste a YouTube or Suno link/i);
-    const createInput = inputs.find((el) => el.id === 'mv-yt-create');
-    const editInput = inputs.find((el) => el.id !== 'mv-yt-create');
+    const createInput = createLinkInput();
+    const editInput = editLinkInput();
 
-    fireEvent.change(createInput, { target: { value: 'https://youtu.be/create111' } });
-    fireEvent.click(within(createInput.closest('div')).getByRole('button', { name: /Import/i }));
+    importLink(createInput, 'https://youtu.be/create111');
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalledWith('https://youtu.be/create111', { silent: true }));
 
     fireEvent.change(editInput, { target: { value: 'https://youtu.be/edit222' } });
-    expect(editInput.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    expect(inertAround(editInput)).toHaveAttribute('aria-hidden', 'true');
     fireEvent.keyDown(editInput, { key: 'Enter' });
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalledWith('https://youtu.be/edit222', { silent: true }));
 
@@ -296,7 +291,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     getYtSseState(trackImportEventsUrl('yt-job-edit')).latest = {
       type: 'complete', trackId: 'track-edit', track: { id: 'track-edit', title: 'Edit Track' },
     };
-    fireEvent.change(screen.getByPlaceholderText('Project name'), { target: { value: 'x' } });
+    fireEvent.change(projectNameField.get(), { target: { value: 'x' } });
     await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith('mv-2', { trackId: 'track-edit' }, { silent: true }));
     // The create-form job is still running — its progress line remains.
     expect(screen.getAllByText('Starting the import…')).toHaveLength(1);
@@ -305,7 +300,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     getYtSseState(trackImportEventsUrl('yt-job-create')).latest = {
       type: 'complete', trackId: 'track-create', track: { id: 'track-create', title: 'Create Track' },
     };
-    fireEvent.change(screen.getByPlaceholderText('Project name'), { target: { value: 'y' } });
+    fireEvent.change(projectNameField.get(), { target: { value: 'y' } });
     await waitFor(() => expect(screen.getByText(/Track set: Create Track/i)).toBeTruthy());
   });
 
@@ -315,10 +310,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     renderMV();
     const picker = await selectProject(PROJECT_NO_CLIP.id);
 
-    const editInput = screen.getAllByPlaceholderText(/Paste a YouTube or Suno link/i)
-      .find((el) => el.id !== 'mv-yt-create');
-    fireEvent.change(editInput, { target: { value: 'https://youtu.be/xyz' } });
-    fireEvent.click(within(editInput.closest('div')).getByRole('button', { name: /Import/i }));
+    importLink(editLinkInput(), 'https://youtu.be/xyz');
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalled());
 
     // Switching to the OTHER project while this one's import is in flight
@@ -334,11 +326,8 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     renderMVWithNav('/music-video/mv-3');
     // Open mv-2 and start its detail-view import.
     await selectProject(PROJECT_NO_CLIP.id);
-    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/music-video/mv-2'));
-    const editInput = screen.getAllByPlaceholderText(/Paste a YouTube or Suno link/i)
-      .find((el) => el.id !== 'mv-yt-create');
-    fireEvent.change(editInput, { target: { value: 'https://youtu.be/xyz' } });
-    fireEvent.click(within(editInput.closest('div')).getByRole('button', { name: /Import/i }));
+    await waitFor(() => expect(locationReadout.get().textContent).toBe('/music-video/mv-2'));
+    importLink(editLinkInput(), 'https://youtu.be/xyz');
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalled());
 
     // A router-driven jump to another project (not via the list buttons, so it
@@ -346,19 +335,16 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     // project with the same guard message.
     fireEvent.click(screen.getByRole('button', { name: 'go-/music-video/mv-3' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/before switching projects/i)));
-    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/music-video/mv-2'));
+    await waitFor(() => expect(locationReadout.get().textContent).toBe('/music-video/mv-2'));
   });
 
   it('blocks deleting an archived project while its import is in flight', async () => {
     await openProject({ ...PROJECT_NO_CLIP, libraryArchived: true }, 'setup');
-    const editInput = screen.getAllByPlaceholderText(/Paste a YouTube or Suno link/i)
-      .find((el) => el.id !== 'mv-yt-create');
-    fireEvent.change(editInput, { target: { value: 'https://youtu.be/xyz' } });
-    fireEvent.click(within(editInput.closest('div')).getByRole('button', { name: /Import/i }));
+    importLink(editLinkInput(), 'https://youtu.be/xyz');
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalled());
 
     await openSettings('Project');
-    fireEvent.click(screen.getByTitle('Delete project'));
+    deleteProjectControl.click();
     expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/before deleting this project/i));
     expect(deleteMusicVideoProject).not.toHaveBeenCalled();
   });
@@ -367,7 +353,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     listMusicVideoProjects.mockResolvedValue([]);
     renderMV();
     await openCreateForm();
-    const createInput = await screen.findByPlaceholderText(/Paste a YouTube or Suno link/i);
+    const createInput = await pasteAYouTubeOrSunoLinkField.find();
     fireEvent.change(createInput, { target: { value: 'https://youtu.be/enterkey' } });
     fireEvent.keyDown(createInput, { key: 'Enter' });
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalledWith('https://youtu.be/enterkey', { silent: true }));
@@ -380,9 +366,9 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     importTrackFromYoutube.mockImplementation(() => new Promise((resolve) => { resolveKickoff = resolve; }));
     renderMV();
     await openCreateForm();
-    const createInput = await screen.findByPlaceholderText(/Paste a YouTube or Suno link/i);
+    const createInput = await pasteAYouTubeOrSunoLinkField.find();
     fireEvent.change(createInput, { target: { value: 'https://youtu.be/doubleclick' } });
-    const importBtn = within(createInput.closest('div')).getByRole('button', { name: /Import/i });
+    const importBtn = importButtonBeside(createInput);
     fireEvent.click(importBtn);
     fireEvent.click(importBtn); // fires before the first request resolves
     resolveKickoff({ jobId: 'yt-job-1' });
@@ -397,10 +383,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     renderMV();
     const picker = await selectProject(PROJECT_NO_CLIP.id);
 
-    const editInput = screen.getAllByPlaceholderText(/Paste a YouTube or Suno link/i)
-      .find((el) => el.id !== 'mv-yt-create');
-    fireEvent.change(editInput, { target: { value: 'https://youtu.be/pending' } });
-    fireEvent.click(within(editInput.closest('div')).getByRole('button', { name: /Import/i }));
+    importLink(editLinkInput(), 'https://youtu.be/pending');
     // The kickoff POST has NOT resolved yet — no jobId, no SSE subscription —
     // but switching away must already be blocked, or this project's import
     // would attach with nobody listening once it lands.
@@ -420,12 +403,9 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     listMusicVideoProjects.mockResolvedValue([]);
     renderMV();
     await openCreateForm();
-    const nameInput = await screen.findByPlaceholderText('Project name');
+    const nameInput = await projectNameField.find();
     fireEvent.change(nameInput, { target: { value: 'New MV' } });
-    const createInput = screen.getAllByPlaceholderText(/Paste a YouTube or Suno link/i)
-      .find((el) => el.id === 'mv-yt-create');
-    fireEvent.change(createInput, { target: { value: 'https://youtu.be/xyz' } });
-    fireEvent.click(within(createInput.closest('div')).getByRole('button', { name: /Import/i }));
+    importLink(createLinkInput(), 'https://youtu.be/xyz');
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalled());
 
     const createBtn = screen.getByRole('button', { name: /^Create/ });
@@ -454,7 +434,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     fireEvent.change(trackSelect, { target: { value: 'track-cool' } });
 
     // Project name was auto-filled from track title
-    expect(screen.getByPlaceholderText('Project name')).toHaveValue('Neon Horizon');
+    expect(projectNameField.get()).toHaveValue('Neon Horizon');
     // Track info badge showing lyrics and concept detected
     expect(await screen.findByText(/3 lyric lines loaded/i)).toBeInTheDocument();
     expect(getTrack).toHaveBeenCalledWith('track-cool', { silent: true });
@@ -484,7 +464,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     fireEvent.change(await screen.findByLabelText(/Track/i), { target: { value: 'track-cool' } });
     expect(await screen.findByText(/Loading lyrics/)).toBeInTheDocument();
     await act(async () => rejectRead(new Error('track offline')));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Could not read this track's lyrics/);
+    expect(await alertBox.find()).toHaveTextContent(/Could not read this track's lyrics/);
     expect(screen.queryByText(/No lyrics in track/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Create/ }));
     await waitFor(() => expect(createMusicVideoProject).toHaveBeenCalled());
@@ -497,7 +477,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     getTrack.mockRejectedValue(new Error('track offline'));
     updateMusicVideoProject.mockResolvedValue({ ...project, trackId: 'track-new' });
     await openProject(project, 'setup');
-    fireEvent.change(screen.getByLabelText('Change track'), { target: { value: 'track-new' } });
+    fireEvent.change(changeTrackField.get(), { target: { value: 'track-new' } });
     await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith(project.id, { trackId: 'track-new' }, { silent: true }));
     expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/concept, so it was not copied/));
   });
@@ -509,7 +489,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     updateMusicVideoProject.mockResolvedValue({ ...project, trackId: 'track-new', concept: { prompt: 'Space journey', songStyle: 'Cosmic sci-fi' } });
     await openProject(project, 'setup');
 
-    const changeTrackSelect = screen.getByLabelText('Change track');
+    const changeTrackSelect = changeTrackField.get();
     fireEvent.change(changeTrackSelect, { target: { value: 'track-new' } });
 
     await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith(
@@ -555,17 +535,16 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
 
   it('blocks relinking the track while a render is in progress for the selected project', async () => {
     await openProject(PROJECT_WITH_CLIP, 'review');
-    fireEvent.click(await screen.findByRole('button', { name: /^Render final$/ }));
+    fireEvent.click(await renderFinalButton.find());
     await waitFor(() => expect(renderMusicVideoProject).toHaveBeenCalled());
 
     await openStage('setup');
-    const trackSelect = screen.getByLabelText('Change track');
+    const trackSelect = changeTrackField.get();
     expect(trackSelect).toHaveProperty('disabled', true);
     fireEvent.change(trackSelect, { target: { value: 'other-track' } });
     expect(updateMusicVideoProject).not.toHaveBeenCalled();
 
-    const editInput = screen.getAllByPlaceholderText(/Paste a YouTube or Suno link/i)
-      .find((el) => el.id !== 'mv-yt-create');
+    const editInput = editLinkInput();
     expect(editInput).toHaveProperty('disabled', true);
   });
 });

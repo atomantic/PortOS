@@ -45,7 +45,11 @@ export function blenderHandleFrameParts(name) {
   return frame == null ? null : { side: match[1], frame };
 }
 
-const isFile = async (path) => (await lstat(path).catch(() => null))?.isFile() === true;
+const fileInfo = async (path) => {
+  const info = await lstat(path).catch(() => null);
+  return info?.isFile() ? info : null;
+};
+const isFile = async (path) => (await fileInfo(path)) !== null;
 
 export const blenderRenderFile = (owner, shotId, quality) => join(blenderShotDir(owner, shotId, quality), 'render.json');
 export async function writeBlenderRender(owner, shotId, quality, metadata) {
@@ -77,6 +81,24 @@ export const blenderSheetsFile = (owner, shotId) => join(blenderShotDir(owner, s
 export const isListedStill = (still) => typeof still?.file === 'string' && /^t(?:m\d{9,}|\d{9,})\.png$/.test(still.file);
 export const isListedSheet = (sheet) => typeof sheet?.file === 'string' && /^sheet--?\d+--?\d+-e\d+\.jpg$/.test(sheet.file);
 export const blenderSheetName = (firstFrame, lastFrame, every) => `sheet-${firstFrame}-${lastFrame}-e${every}.jpg`;
+
+/**
+ * What the `shot.mp4` on disk (`video`, its stat) was made as, given the
+ * render.json `record` beside it; null when no finished render left it there.
+ * A render replaces the video before its record turns complete, so the carried
+ * `lastFinished` holds only while the file still has its size. After that the
+ * video is the one `record` itself describes.
+ */
+function blenderLastFinished(record, video) {
+  if (!video || !(record?.complete === true || record?.lastFinished)) return null;
+  if (record.lastFinished?.videoBytes === video.size) return record.lastFinished;
+  const { width, height, fps, frameCount, startFrame, endFrame } = record;
+  const finishedAt = record.finishedAt || video.mtime.toISOString();
+  return { width, height, fps, frameCount, startFrame, endFrame, finishedAt, videoBytes: video.size };
+}
+
+/** The `blenderLastFinished` of the video now in a shot's `quality` folder. */
+export const readBlenderLastFinished = async (owner, shotId, quality, record) => blenderLastFinished(record, await fileInfo(blenderShotVideo(owner, shotId, quality)));
 
 /** How many of the frames `[startFrame, endFrame)` are on disk. */
 export async function countBlenderFrames(owner, shotId, quality, { startFrame, endFrame }) {
@@ -135,9 +157,9 @@ function staleReasons(meta, range, handleRanges, { fps, shotHash, settingsHash, 
   return reasons;
 }
 
-// Only small, completed-render posters belong in lists, never lossless frame PNGs.
-async function posterOf(owner, shot, quality, complete) {
-  if (!complete) return null;
+// Only small, finished-video posters belong in lists, never lossless frame PNGs.
+async function posterOf(owner, shot, quality, finished) {
+  if (!finished) return null;
   const poster = blenderShotPoster(owner, shot.id, quality);
   return await isFile(poster) ? blenderMediaPath(owner, poster) : null;
 }
@@ -149,12 +171,14 @@ async function readQuality(owner, shot, quality, current) {
   const meta = await readBlenderJson(blenderRenderFile(owner, shot.id, quality));
   if (!meta || typeof meta !== 'object') return null;
   const video = blenderShotVideo(owner, shot.id, quality);
-  const hasVideo = await isFile(video);
+  const videoInfo = await fileInfo(video);
+  const hasVideo = videoInfo !== null;
   const range = blenderShotFrameRange(shot, current.fps);
   const handleRanges = blenderShotHandleRanges(shot, current.fps);
   const complete = meta.complete === true && hasVideo;
   const reasons = staleReasons(meta, range, handleRanges, current);
-  const poster = await posterOf(owner, shot, quality, complete);
+  const last = complete ? null : blenderLastFinished(meta, videoInfo);
+  const poster = await posterOf(owner, shot, quality, complete || last);
   const hasAnyHandles = handleRanges.in.frameCount > 0 || handleRanges.out.frameCount > 0;
   const handleFrames = complete && hasAnyHandles ? await countBlenderHandleFrames(owner, shot.id, quality, handleRanges) : null;
   return {
@@ -172,6 +196,10 @@ async function readQuality(owner, shot, quality, current) {
     fps: meta.fps ?? null,
     ...(handleFrames ? { handleFrames } : {}),
     ...(complete ? {} : { partialFrames: await countBlenderFrames(owner, shot.id, quality, range) }),
+    ...(last ? { lastFinished: {
+      width: last.width, height: last.height, fps: last.fps, frames: last.frameCount,
+      startFrame: last.startFrame, endFrame: last.endFrame, finishedAt: last.finishedAt,
+    } } : {}),
     ...(poster ? { poster } : {}),
   };
 }

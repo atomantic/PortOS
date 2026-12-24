@@ -9,6 +9,7 @@ import {
   evaluateFableLoomLiveInput,
   resolvePlaybackPhaseAsset,
 } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { initialPlaybackPhase } from '../../lib/fableLoom/fableLoomClips.js';
 import { getLoom } from './records.js';
 import { publicNode } from './weave.js';
 import {
@@ -23,18 +24,6 @@ import {
 // missing completion is not a successful playback. Long enough for a spoken
 // paragraph, short enough that a vanished client cannot hold the scene.
 export const HOSTED_SPEECH_ACK_TIMEOUT_MS = 90_000;
-
-/** Helper to derive initial playback phase for a node */
-export function initialPhaseForNode(node) {
-  if (!node) return 'ended';
-  if (node.isEnding) return 'ended';
-  if (node.playbackAssets?.entryVideoHistoryId) return 'entry';
-  if (node.playbackAssets?.holdLoopVideoHistoryIds?.length) return 'hold';
-  if (node.videoHistoryId) {
-    return node.playbackMode === 'cut' ? 'entry' : 'hold';
-  }
-  return 'hold';
-}
 
 /**
  * Revalidate the live conversation gate at runtime.
@@ -200,7 +189,7 @@ export function armPendingSpeech(session, sessionId, { io, turn, playResult, tar
 
 export function commitHostedMove(session, sessionId, { io, loom, targetNode, transitionId, turnId }) {
   session.currentNodeId = targetNode.id;
-  session.playbackPhase = initialPhaseForNode(targetNode);
+  session.playbackPhase = initialPlaybackPhase(targetNode);
   session.activeHoldIndex = 0;
   session.sceneGeneration += 1;
   session.turnPhase = 'idle';

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { draft, open } from '../test/filmPageMocks.jsx';
+import { compareSide, draft, open } from '../test/filmPageMocks.jsx';
 import { getFilmVersionChanges, getWritersRoomWork, listFilmVersions } from '../services/apiWritersRoom.js';
 
 const body = `INT. HALL - DAY
@@ -59,7 +59,14 @@ describe('Film version changes', () => {
     vi.unstubAllGlobals();
   });
 
-  const openChanges = async () => fireEvent.click(await screen.findByRole('button', { name: '1 shot changed since Rough cut' }));
+  const projectMenu = () => screen.getByText('Project', { selector: 'summary' }).parentElement;
+  // The list lives under Version in the Project menu.
+  const openChanges = async () => {
+    const button = await screen.findByRole('button', { name: '1 shot changed since Rough cut' });
+    projectMenu().open = true;
+    expect(within(screen.getByRole('region', { name: 'Version' })).getByRole('button', { name: button.textContent })).toBe(button);
+    fireEvent.click(button);
+  };
   const stageShot = (name) => screen.queryByRole('heading', { name: 'INT. HALL - DAY' })?.previousSibling?.textContent.includes(`· ${name}`);
 
   it('lists what changed, plays only that shot with a second either side, and stops', async () => {
@@ -70,6 +77,7 @@ describe('Film version changes', () => {
     expect(within(list).getByRole('img', { name: 'Shot b before' }).getAttribute('src')).toContain('old');
 
     fireEvent.click(screen.getByRole('button', { name: 'Play changes' }));
+    expect(projectMenu().open).toBe(false);
     // Shot b runs 4 s to 8 s, so playback starts at 3 s, inside shot a.
     // The transport reads the clock on animation frames, which this test drives.
     await waitFor(() => { advance(0); screen.getByRole('button', { name: 'Pause' }); });
@@ -91,9 +99,9 @@ describe('Film version changes', () => {
     await openChanges();
     fireEvent.click(screen.getByRole('button', { name: 'Compare takes of shot b' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Shot editor' }));
-    expect(within(dialog.getByRole('region', { name: 'Left take' })).getByRole('img', { name: 'Previous version' }))
+    expect(compareSide(dialog, 'Left').getByRole('img', { name: 'Previous version' }))
       .toHaveAttribute('src', '/data/images/old.png');
-    expect(within(dialog.getByRole('region', { name: 'Right take' })).getByRole('img'))
+    expect(compareSide(dialog, 'Right').getByRole('img'))
       .toHaveAttribute('src', '/data/images/new.png');
   });
 

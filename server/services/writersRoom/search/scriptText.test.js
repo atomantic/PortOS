@@ -3,6 +3,7 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 const readDraftFile = vi.hoisted(() => vi.fn());
 vi.mock('../workManifest.js', () => ({ readDraftFile }));
 
+const { writersRoomEvents } = await import('../../writersRoomEvents.js');
 const { readScriptText, matchingScriptLine, _resetScriptTextCache, SCRIPT_TEXT_MAX_CHARS, SCRIPT_CACHE_MAX_WORKS } = await import('./scriptText.js');
 
 const work = (id, extra = {}) => ({ id, activeDraftVersionId: `${id}-d1`, updatedAt: '2026-01-01T00:00:00.000Z', ...extra });
@@ -42,6 +43,35 @@ describe('readScriptText', () => {
     expect(readDraftFile).not.toHaveBeenCalled();
     await readScriptText(work('w1'));
     expect(readDraftFile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('readScriptText after a draft body write', () => {
+  const arrive = (workId) => writersRoomEvents.emit('work-changed', { workId, draftId: `${workId}-d1`, part: 'body' });
+  beforeEach(() => {
+    _resetScriptTextCache();
+    readDraftFile.mockReset();
+  });
+
+  it('drops only that work', async () => {
+    readDraftFile.mockResolvedValue('old');
+    await readScriptText(work('a'));
+    await readScriptText(work('b'));
+    readDraftFile.mockResolvedValue('new');
+    arrive('a');
+    expect(await readScriptText(work('a'))).toBe('new');
+    expect(await readScriptText(work('b'))).toBe('old');
+  });
+
+  it('does not cache a read the write overtook', async () => {
+    let finish;
+    readDraftFile.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const inFlight = readScriptText(work('a'));
+    arrive('a');
+    finish('old');
+    await inFlight;
+    readDraftFile.mockResolvedValue('new');
+    expect(await readScriptText(work('a'))).toBe('new');
   });
 });
 

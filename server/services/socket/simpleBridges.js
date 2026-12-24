@@ -17,7 +17,6 @@ import { openProjectView } from '../musicVideo/projects/openProjectView.js';
 import { nativeUsageEvents } from '../nativeUsageEvents.js';
 import { projectReviewEvents } from '../projectReview/projectReviewEvents.js';
 import { providerQuotaEvents } from '../provider/providerQuotaEvents.js';
-import { quotaBurnEvents } from '../provider/quotaBurnEvents.js';
 import { settingsEvents } from './settingsEvents.js';
 import { emitToOperators } from '../socketIo.js';
 import { updateEvents } from './updateEvents.js';
@@ -37,6 +36,7 @@ export const SIMPLE_BRIDGES = [
   { emitter: modelLifecycleEvents, event: 'blender-model:changed', channel: 'blender-model:changed' },
   { emitter: modelLifecycleEvents, event: 'world-project:changed', channel: 'world-project:changed' },
   { emitter: modelLifecycleEvents, event: 'threejs-model:changed', channel: 'threejs-model:changed' },
+  { emitter: modelLifecycleEvents, event: 'video-timeline:changed', channel: 'video-timeline:changed' },
   { emitter: modelLifecycleEvents, event: 'html-page-run:changed', channel: 'html-page-run:changed' },
   { emitter: meatspaceEvents, event: 'death-clock:changed', channel: 'meatspace:death-clock:changed' },
   { emitter: meatspaceEvents, event: 'changed', channel: 'meatspace:changed' },
@@ -51,7 +51,6 @@ export const SIMPLE_BRIDGES = [
   { emitter: guardCandidateEvents, event: 'status', channel: 'guard-candidate:status', payload: noPayload },
   { emitter: guardCandidateEvents, event: 'agreement', channel: 'guard-candidate:agreement', payload: noPayload },
   { emitter: providerQuotaEvents, event: 'updated', channel: 'provider-quota:updated', payload: noPayload },
-  { emitter: quotaBurnEvents, event: 'changed', channel: 'quota-burn:changed', payload: noPayload },
   { emitter: settingsEvents, event: 'usage:fleet-billing-updated', channel: 'usage:fleet-billing-updated', payload: noPayload },
   { emitter: settingsEvents, event: 'usage:provider-classes-updated', channel: 'usage:provider-classes-updated', payload: noPayload },
   { emitter: updateEvents, event: 'update:available', channel: 'portos:update:available' },

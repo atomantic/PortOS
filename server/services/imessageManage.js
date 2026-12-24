@@ -66,11 +66,14 @@ const matchesHandleKeys = (row, keys) => {
   });
 };
 
-// Runs once the purge has committed, so the digests are rebuilt without the erased events.
-async function refreshDigests(days) {
-  if (!days.size) return;
-  const { refreshDigestsAfterErase } = await import('./activityDigest.js');
-  await refreshDigestsAfterErase([...days]);
+// Runs once the purge has committed, so what was made from the erased events is rebuilt without them or deleted.
+async function eraseCopies(days) {
+  if (days.size) {
+    const { refreshDigestsAfterErase } = await import('./activityDigest.js');
+    await refreshDigestsAfterErase([...days]);
+  }
+  const { deleteErasedOutreachDrafts } = await import('./messageDrafts.js');
+  await deleteErasedOutreachDrafts();
 }
 
 /**
@@ -146,7 +149,7 @@ async function purgeHandles(keys, blockedKeys) {
     }
     return { events, touchpoints };
   });
-  await refreshDigests(erasedDays);
+  await eraseCopies(erasedDays);
   return purged;
 }
 
@@ -375,7 +378,7 @@ export function purgeConversation(chatKey) {
       await deleteAutoTouchpoints({ dedupePrefix: `imsg:${chatGuid}:`, client });
       return result;
     });
-    await refreshDigests(new Set(days));
+    await eraseCopies(new Set(days));
     return { deleted, chatGuid, chatKey: encodeChatKey(chatGuid) };
   });
 }
@@ -385,7 +388,7 @@ export function deleteEvent(id) {
   // Scope to imessage so a typo'd id from another source can't be wiped via this route.
   return withImessagePrivacyLock(async () => {
     const { deleted, days } = await humanActivity.deleteEvents({ ids: [String(id)], source: SOURCE });
-    await refreshDigests(new Set(days));
+    await eraseCopies(new Set(days));
     return { deleted };
   });
 }

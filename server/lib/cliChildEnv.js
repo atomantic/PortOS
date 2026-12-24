@@ -12,6 +12,7 @@
  * above it (TERM/COLORTERM for a PTY). `cliChildEnv.test.js` asserts the order.
  */
 
+import { withLocalServerKeyEnv } from './localServerKeys.js';
 import { withSpawnCwdEnv } from './spawnCwd.js';
 import { buildOpencodeEnvVars, isolatedOpenCodeEnv } from './opencodeConfig.js';
 import { buildPiEndpointEnvVars } from './pi.js';
@@ -170,7 +171,8 @@ export function composeProviderEnv({ before = null, provider = null, model = nul
   // NOT a record to generate env from: generators below sit ABOVE `before` and
   // would overwrite the already-composed env (e.g. OpenCode's declared-models map).
   if (provider?.authOnly) return { ...(before || {}), ...(extra || {}) };
-  return {
+  // LAST: the key of a server PortOS launched replaces whatever the layers hold for its address.
+  return withLocalServerKeyEnv({
     ...(before || {}),
     ...claudeLocalEnvDefaults(provider),
     ...codexOllamaEnvDefaults(provider, before, extra),
@@ -185,7 +187,7 @@ export function composeProviderEnv({ before = null, provider = null, model = nul
     // A Pi record on a custom endpoint hands it to the PortOS endpoint extension.
     ...buildPiEndpointEnvVars(provider, model),
     ...(extra || {}),
-  };
+  });
 }
 
 // Public contributor content runs through a no-tools local harness. Keep only

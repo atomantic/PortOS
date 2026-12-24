@@ -317,7 +317,7 @@ describe('repository discovery from the CLI', () => {
   });
 
   it.each([
-    ['Quota Burn', 'models-ai'], ['/devtools/quota-burn', 'models-ai'], ['quota-burn', 'models-ai'], ['mood-boards', 'story-studio'],
+    ['Usage', 'models-ai'], ['/devtools/usage', 'models-ai'], ['usage', 'models-ai'], ['mood-boards', 'story-studio'],
   ])('prints the whole area for the page %s', async (query, id) => {
     const result = await run('--area', query);
     expect(result.status, result.stderr).toBe(0);
@@ -357,7 +357,7 @@ describe('auto-discovery', () => {
   it('walks shared and nested lib dirs but skips internals, vendored code, and fixture dirs', () => {
     expect(dirs).toEqual(expect.arrayContaining([
       'server/lib', 'server/lib/editorial', 'server/lib/db/schema', 'server/lib/agentGuard',
-      'server/lib/skills', 'server/lib/aiToolkit', 'scripts/lib', 'client/src/hooks', 'lib',
+      'server/lib/story', 'server/lib/aiToolkit', 'scripts/lib', 'client/src/hooks', 'lib',
     ]));
     expect(dirs).not.toContain('server/lib/aiToolkit/internal');
     expect(dirs).not.toContain('lib/slashdo');

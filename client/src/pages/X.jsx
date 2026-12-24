@@ -1,4 +1,5 @@
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import { AtSign, BarChart3, Bookmark, Check, ExternalLink, FilePen, Flame, Link2, Plus, RefreshCw, ShieldAlert, X as XIcon } from '../components/icons';
@@ -744,15 +745,24 @@ export default function XPage() {
       <TabPills tabs={selected ? TABS : TABS.map(tab => ({ ...tab, disabled: tab.id !== 'accounts' }))} activeTab={activeTab}
         onChange={(tab) => { if (accountId) navigate(xAccountPath(accountId, tab)); }} ariaLabel="X sections" mobileCompact controlsIdPrefix="x-panel" />
       <section role="tabpanel" id={`x-panel-${activeTab}`} aria-labelledby={tabButtonId('x-panel', activeTab)} className="flex-1 overflow-auto p-4">
-        {error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error}</div>}
-        {notice && <div className="mb-3 rounded border border-port-border p-3 text-sm text-gray-200">{notice}</div>}
-        {notFound && <div role="status" className="mb-3 rounded border border-port-error p-4 text-sm text-port-error">This X account was not found. <button type="button" className="underline" onClick={() => navigate(defaultAccount ? xAccountPath(defaultAccount.id, 'accounts') : '/x')}>Return to accounts.</button></div>}
-        {activeTab === 'health' && selected && renderHealth()}
-        {activeTab === 'posts' && selected && renderPosts()}
-        {activeTab === 'drafts' && selected && renderDrafts()}
-        {activeTab === 'saved' && selected && <XSavedPanel key={selected.id} account={selected} />}
-        {activeTab === 'accounts' && renderAccounts()}
-        {accountDrawer}
+        <TabbedSectionOutlet
+          label={TABS.find((t) => t.id === activeTab)?.label || activeTab}
+          resetKey={`${accountId ?? ''}:${activeTab}`}
+        >
+          {() => (
+            <>
+          {error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error}</div>}
+          {notice && <div className="mb-3 rounded border border-port-border p-3 text-sm text-gray-200">{notice}</div>}
+          {notFound && <div role="status" className="mb-3 rounded border border-port-error p-4 text-sm text-port-error">This X account was not found. <button type="button" className="underline" onClick={() => navigate(defaultAccount ? xAccountPath(defaultAccount.id, 'accounts') : '/x')}>Return to accounts.</button></div>}
+          {activeTab === 'health' && selected && renderHealth()}
+          {activeTab === 'posts' && selected && renderPosts()}
+          {activeTab === 'drafts' && selected && renderDrafts()}
+          {activeTab === 'saved' && selected && <XSavedPanel key={selected.id} account={selected} />}
+          {activeTab === 'accounts' && renderAccounts()}
+          {accountDrawer}
+            </>
+          )}
+        </TabbedSectionOutlet>
       </section>
     </div>
   );

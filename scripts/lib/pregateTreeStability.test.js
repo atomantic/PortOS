@@ -149,7 +149,7 @@ describe('CLI tree stability', () => {
       syncBuiltinESMExports();
     `;
     const result = spawnSync(process.execPath, [
-      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--base', fixture.base,
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--base', fixture.base, '--tests',
     ], { cwd: fixture.root, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(hashError ? 2 : 1);
     if (hashError) {

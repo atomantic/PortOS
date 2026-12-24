@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { parentPort } from 'node:worker_threads';
 import { safeJSONParse } from '../../lib/jsonIo.js';
-import { conversationChunks, findMatch } from './conversationTextIndex.js';
+import { conversationChunks, findMatch } from '../../lib/brain/conversationTextIndex.js';
 
 const OPS = {
   index: (archive) => ({ title: String(archive.title ?? '').replaceAll('\u0000', ''), chunks: conversationChunks(archive) }),

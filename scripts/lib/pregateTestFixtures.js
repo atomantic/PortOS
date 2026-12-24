@@ -24,7 +24,7 @@ export const PREGATE_CLI_FILES = [
   'scripts/lib/dbTestFiles.js', 'scripts/lib/guardScanners.js', 'scripts/lib/trackedFiles.js',
   'lib/trackedFiles.js', 'lib/gitWorktree.js', 'scripts/lib/browserSuites.js', 'scripts/lib/sourceTokens.js',
   'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateTreeStability.js', 'scripts/lib/pregateGitState.js',
-  'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js',
+  'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateTestSlot.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js',
   'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js',
   'scripts/lib/shellcheck.js', 'scripts/run-shellcheck.js', 'scripts/lib/testChrome.js',
   'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js', 'scripts/migrations/shippedPromptHistory.js',
@@ -51,7 +51,7 @@ export const planWith = (overrides = {}) => ({
 });
 
 export const DEFAULT_OPTIONS = {
-  base: null, full: false, skipLint: false, planOnly: false, help: false, guardsOnly: false,
+  base: null, tests: false, full: false, skipLint: false, planOnly: false, help: false, guardsOnly: false,
   skipDb: false, skipBrowser: false, skipBuild: false, skipSmoke: false,
 };
 

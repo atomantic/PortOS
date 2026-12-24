@@ -17,6 +17,8 @@ import {
   asFableLoomRenderPreferences,
   asFableLoomRenderSettings,
   buildEpisodeProductionPlan,
+  countAssetsByStatus,
+  holdClipsForApproval,
   inspectEpisodeProductionOrder,
 } from '../../lib/fableLoom/fableLoomProduction.js';
 import { analyzeEpisodeContinuity } from '../../lib/fableLoom/fableLoomContinuity.js';
@@ -26,6 +28,8 @@ import { listVoiceProfiles } from '../voice/profiles.js';
 import { getLoom, findEpisode } from './records.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
+  finishedRendersSaved,
+  liveProductionJobs,
   normalizedRenderOptions,
   requestedLocalVideoModelId,
   requestedVideoBackend,
@@ -117,13 +121,6 @@ async function flagRenderFormatMismatches(plan, episode, render) {
     }
   }
   plan.formatMismatches = formatMismatches;
-  plan.readyAssetsCount = plan.plannedAssets.filter((asset) => asset.status === 'ready').length;
-  plan.alreadyRenderedCount = plan.plannedAssets.filter((asset) => asset.status === 'already_rendered').length;
-  plan.skippedAssetsCount = plan.plannedAssets.filter((asset) => asset.status === 'skipped').length;
-  plan.blockedAssetsCount = plan.plannedAssets.filter((asset) => asset.status === 'blocked').length;
-  plan.isFullyReady = plan.blockedAssetsCount === 0
-    && plan.planningIssues.length === 0;
-  return plan;
 }
 
 /** Planning issues for the requested image backend or model this machine cannot run. */
@@ -162,7 +159,7 @@ function addClipLengths(plan, episode, render, settings) {
   const model = modelId && listVideoModels().find((candidate) => candidate.id === modelId);
   const shotById = new Map((episode.nodes || []).map((node) => [node.id, node.shot]));
   for (const asset of plan.plannedAssets) {
-    if (!asset.type.startsWith('video_') || ['already_rendered', 'skipped'].includes(asset.status)) continue;
+    if (!asset.type.startsWith('video_') || ['already_rendered', 'skipped', 'queued'].includes(asset.status)) continue;
     const shotSeconds = shotById.get(asset.nodeId)?.durationSeconds;
     const clip = shotClipLength(render.videoMode, shotSeconds, { model });
     if (clip) asset.clip = { shotSeconds, seconds: clip.seconds };
@@ -171,6 +168,8 @@ function addClipLengths(plan, episode, render, settings) {
 
 /** Plan production assets and topological execution for an episode. */
 export async function planEpisodeProduction(loomId, episodeId, options = {}) {
+  const liveJobs = liveProductionJobs({ loomId, episodeId });
+  await finishedRendersSaved();
   const loom = await getLoom(loomId);
   if (!loom) throw new ServerError('Loom not found', { status: 404, code: 'NOT_FOUND' });
   const episode = findEpisode(loom, episodeId);
@@ -194,6 +193,11 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   // Named here, not at each clip, so a changed default cannot move a started batch to another provider.
   render.videoMode = requestedVideoBackend(settings, render);
   await flagRenderFormatMismatches(plan, episode, render);
+  holdClipsForApproval(plan.plannedAssets, episode.nodes || []);
+  for (const asset of plan.plannedAssets) {
+    if (asset.status === 'ready' && liveJobs.has(asset.id)) asset.status = 'queued';
+  }
+  Object.assign(plan, countAssetsByStatus(plan.plannedAssets));
   addClipLengths(plan, episode, render, settings);
   const episodeOrderReadiness = inspectEpisodeProductionOrder(loom, episode);
   plan.episodeOrderReadiness = episodeOrderReadiness;

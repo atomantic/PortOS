@@ -141,6 +141,11 @@ current final renders are required for the final join. Re-rendering a shot or
 making it stale invalidates the existing final's basis. Review excerpts can
 use current finals or fitted previews.
 
+While a shot renders again, or after that render fails or is canceled, cuts,
+excerpts and the players keep its last finished video as out of date. The shot's
+status still reads rendering, failed or partial, the final join refuses it, and
+it has no transition handles until a render finishes.
+
 A final, or a preview at 1080p or above, gets a 1024 MB EEVEE shadow pool unless
 the film already set its own. When Blender logs `Shadow buffer full` anyway, the
 frames keep rendering without shadows. PortOS records `shadow-pool-overflow` on

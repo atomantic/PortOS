@@ -12,6 +12,7 @@ import {
   CODE_ANIMATION_RESOLUTIONS,
 } from './presets.js';
 import { CREATIVE_PROVIDER_POLICIES } from './benchmarkParams.js';
+import { MEDIA_RATINGS } from '../mediaAnnotationConstraints.js';
 
 const providerPolicySchema = z.preprocess(emptyToNull, z.enum(CREATIVE_PROVIDER_POLICIES).nullable().optional());
 
@@ -124,6 +125,8 @@ export const briefIdeaSchema = z.object({
 export const jobsPageSchema = z.object({
   limit: z.coerce.number().int().min(1).max(1000).optional(),
   cursor: z.string().min(1).max(256).optional(),
+  // Only the generations this machine's user rated good or bad.
+  rating: z.enum(MEDIA_RATINGS).optional(),
 }).strict();
 
 export const exportParamsSchema = z.object({ id: z.string().uuid() }).strict();
@@ -137,6 +140,8 @@ export const projectPageSchema = z.object({
 export const projectListSchema = projectPageSchema.extend({
   kind: z.enum(['film', 'package']).optional(),
   sort: z.enum(['updated']).optional(),
+  // Only the productions this machine's user rated good or bad.
+  rating: z.enum(MEDIA_RATINGS).optional(),
 }).refine((query) => !(query.sort && query.cursor), { message: 'sort cannot be combined with a cursor', path: ['cursor'] });
 
 export const revisionParamsSchema = exportParamsSchema.extend({ revisionId: z.string().uuid() });
