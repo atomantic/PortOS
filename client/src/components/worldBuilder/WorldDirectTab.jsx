@@ -199,8 +199,8 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
               <p className={labelCls}>Lamps on assets</p>
               <ul className="space-y-1" aria-label="Lamps">
                 {practicals.map((lamp, index) => (
-                  <li key={index} className="grid grid-cols-[1fr_6rem_6rem_auto] items-end gap-2">
-                    <FormField label="On" labelClassName={labelCls}>
+                  <li key={index} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 sm:grid-cols-[1fr_6rem_6rem_auto]">
+                    <FormField label="On" className="col-span-full sm:col-span-1" labelClassName={labelCls}>
                       <select value={lamp.slug} className={inputCls}
                         onChange={(event) => setLight({ practicals: practicals.map((p, i) => (i === index ? { ...p, slug: event.target.value } : p)) })}>
                         <GoneOption value={lamp.slug} ids={slugs} />
