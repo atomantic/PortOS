@@ -2,7 +2,7 @@
  * DevelopAsMenu — "Develop as…" for an idea (#24598) or a sketch from the Ideas feed (#25740): creates one of
  * `targets`, in their order, from the source's text and media, links both ways through a Brain thread, then
  * opens it. "Link to a project…" attaches the source to one already in progress instead and stays
- * on the page (#25021).
+ * on the page (#25021). `unsaved` says that the source has edits a new project would not get, so only linking stays.
  */
 
 import { useState } from 'react';
@@ -25,7 +25,7 @@ const TARGETS = {
 };
 const PROJECTS = ['screenplay', 'music-video', 'storyboard', 'story-builder'];
 
-export default function DevelopAsMenu({ source, targets = PROJECTS, label = 'Develop as…', className = '', triggerClassName = '', showLabel = false }) {
+export default function DevelopAsMenu({ source, targets = PROJECTS, label = 'Develop as…', className = '', triggerClassName = '', showLabel = false, unsaved = false }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
 
@@ -61,7 +61,7 @@ export default function DevelopAsMenu({ source, targets = PROJECTS, label = 'Dev
       triggerClassName={triggerClassName}
       showLabel={showLabel}
       items={[
-        ...targets.map((target) => ({ id: target, ...TARGETS[target], disabled: busy, onSelect: () => develop(target) })),
+        ...targets.map((target) => ({ id: target, ...TARGETS[target], disabled: busy || unsaved, group: unsaved ? 'Save your changes first' : null, onSelect: () => develop(target) })),
         { id: 'link-existing', label: 'Link to a project…', icon: Link2, disabled: busy, onSelect: () => setLinking(true) },
       ]}
     />
