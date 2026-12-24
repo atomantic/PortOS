@@ -14,6 +14,7 @@ import {
   createTrack, deleteTrack, getTrack, listMusicLibrary, saveSuperColliderTake, updateTrack, uploadTrackAudio,
 } from '../../../services/apiTracks.js';
 import { previewMusicCode, renderSuperCollider, writeMusicCode } from '../../../services/apiMusic.js';
+import { encodeMidiFile } from '../../../../../server/lib/midiFile.js';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { validateSynthScore } from '../synthPlayer';
 import { newCodeLane, newLane } from './dawLaneStarters.js';
@@ -367,6 +368,13 @@ describe('<DawStudio>', () => {
     expect(within(codePanel).getByText(/Imported source is kept as text/)).toBeInTheDocument();
     expect(within(codePanel).queryByRole('button', { name: 'AI code editor' })).not.toBeInTheDocument();
     expect(compiler.compile).not.toHaveBeenCalled();
+
+    // Imported project bundles are read-only and must not offer Synth studio / MIDI import.
+    fireEvent.click(screen.getByRole('button', { name: 'Vocal' }));
+    fireEvent.click(screen.getByRole('tab', { name: /Inspector/ }));
+    expect(await screen.findByRole('region', { name: 'Lane inspector' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Synth studio' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Import .mid')).not.toBeInTheDocument();
   });
 
   it('keeps the SuperCollider writer and render disabled for imported sessions', async () => {
@@ -1048,6 +1056,33 @@ describe('<DawStudio>', () => {
     const appended = within(studio).getByRole('group', { name: 'Section 2: Reprise' });
     expect(within(appended).getByRole('spinbutton', { name: 'First bar' })).toHaveValue(2);
     expect(within(appended).getByRole('spinbutton', { name: 'Last bar' })).toHaveValue(3);
+  });
+
+  it('imports a .mid file into a Synth lane and restores the previous source on one undo', async () => {
+    const initialSource = 'export default song({ title: "Original", bpm: 100, bars: 1 }, { lead: note("c4") });';
+    getDawSession.mockResolvedValue({
+      ...session(),
+      lanes: [{ id: 'lane-synth', name: 'Synth', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: initialSource }],
+    });
+    compiler.compile = vi.fn(async (source) => validateSynthScore({ score: compileSongSynth(source) }, source));
+    renderAt(`/music/daw/${SESSION_ID}`);
+
+    await waitFor(() => expect(compiler.compile).toHaveBeenCalledWith(initialSource));
+    fireEvent.click(await screen.findByTitle('Inspect lead'));
+    fireEvent.click(screen.getByRole('tab', { name: /Inspector/ }));
+    const studio = await screen.findByRole('region', { name: 'Synth studio' });
+
+    const bytes = encodeMidiFile({
+      tempos: [{ timeSec: 0, bpm: 120 }],
+      tracks: [{ name: 'Lead', program: 80 }],
+      notes: [{ midi: 60, startSec: 0, durationSec: 0.5 }, { midi: 67, startSec: 0.5, durationSec: 0.5 }],
+    });
+    const file = new File([bytes], 'Imported Motif.mid', { type: 'audio/midi' });
+    fireEvent.change(within(studio).getByLabelText('Import .mid'), { target: { files: [file] } });
+
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes[0].synthSource).toContain('Imported Motif'), { timeout: 2000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes[0].synthSource).toBe(initialSource), { timeout: 2000 });
   });
 
   it('keeps the Synth studio open and the keyboard on the pressed control while an edit compiles, and when it fails', async () => {
