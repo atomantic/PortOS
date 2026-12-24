@@ -1,7 +1,7 @@
 import { useState, memo } from 'react';
 import AppIcon from '../../../AppIcon';
 import CronInput from '../../../CronInput';
-import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_OPTIONS, DEPFREE_MODE_TASK_TYPES, depfreeModeOption, ISSUE_AUTHOR_FILTER_OPTIONS, ISSUE_AUTHOR_FILTER_TASK_TYPES, PR_COMPLETION_OPTIONS, TASK_PR_COMPLETION_OPTIONS, pinnedPrCompletion, prCompletionOption, SWARM_COUNT_OPTIONS, SWARM_TASK_TYPES, agentOptionButtonClass } from '../../constants';
+import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_OPTIONS, DEPFREE_MODE_TASK_TYPES, depfreeModeOption, ISSUE_AUTHOR_FILTER_OPTIONS, ISSUE_AUTHOR_FILTER_TASK_TYPES, PR_COMPLETION_OPTIONS, TASK_PR_COMPLETION_OPTIONS, pinnedPrCompletion, prCompletionOption, resolveAppPrCompletion, SWARM_COUNT_OPTIONS, SWARM_TASK_TYPES, agentOptionButtonClass } from '../../constants';
 import { appTaskOptions, readOnlyManagedNote, toggleAppFileIssues, toggleAppTaskOption } from '../../appTaskOptions';
 import AppProviderPin from '../../AppProviderPin';
 import { isCronExpression, describeCron } from '../../../../lib/cronHelpers';
@@ -202,7 +202,7 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
             title="What happens to the PR this app's runs open"
             className="bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white min-w-[120px] min-h-[40px]"
           >
-            <option value="">Inherit ({prCompletionOption(pinnedPrCompletion(globalTaskMetadata))?.label || (claimFlow ? 'Automatic merge after reviews and CI' : 'app default')})</option>
+            <option value="">Inherit ({prCompletionOption(pinnedPrCompletion(globalTaskMetadata) || (claimFlow && resolveAppPrCompletion(app, { claimFlow })))?.label || 'app default'})</option>
             {(claimFlow ? PR_COMPLETION_OPTIONS : TASK_PR_COMPLETION_OPTIONS).map(opt => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}

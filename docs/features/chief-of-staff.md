@@ -42,8 +42,8 @@ The configured delivery mode can leave a PR open, require review or merge when g
 
 **Chief of Staff → Schedule → Claim issue → After opening PR** sets what a claim does with its PR, for every app or for one app. The run settings of a single claim have the same choice.
 
-- **Review then merge** is the default. The configured reviewers read the change first, so the PR waits for them.
-- **Merge, then review** merges as soon as the required checks pass. The same run then gives the merged change once to every configured reviewer, checks what they found, and ships the fixes as one follow-up PR that merges on green CI. A change that migrates or deletes stored data, or handles credentials, is still reviewed first, because a later fix cannot undo it.
+- **Review then merge** is the default for every app except PortOS itself. The configured reviewers read the change first, so the PR waits for them.
+- **Merge, then review** is the default for claims on PortOS itself: its `main` runs every test after each merge, and automatic updates install only a commit that passed there. The PR merges as soon as the required checks pass. The same run then gives the merged change once to every configured reviewer, checks what they found, and ships the fixes as one follow-up PR that merges on green CI. A change that migrates or deletes stored data, or handles credentials, is still reviewed first, because a later fix cannot undo it.
 - **Merge on green CI** runs no reviewers.
 
 Only a claim can review after its merge. Any other task's agent ends before its PR merges, so a stored **Merge, then review** counts there as **Review then merge**. If a claim run stops between its merge and the review, that change stays unreviewed. PortOS does not start the review again.

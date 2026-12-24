@@ -117,6 +117,9 @@ function claimReviewersFrom(metadata, codeReviewDefaults, explicit = {}, provide
   }, codeReviewDefaults, codeReviewDefaults?.reviewers, providers);
 }
 
+/** The policy a claim on `app` runs under when its launch names none. Every task built here is a claim, whatever its stored settings say. */
+const claimPrCompletion = (app, metadata) => metadata?.prCompletion ?? resolveAppPrCompletion(app, { ...metadata, claimFlow: true });
+
 /**
  * What a `/do:next` claim would resolve for `app` right now, without queuing one:
  * the reviewer bundle plus `overridden`, which says whether the claim-work task
@@ -135,7 +138,7 @@ export async function resolveAppClaimReviewers(app) {
     getCodeReviewDefaults().catch(() => null),
     Promise.resolve().then(() => listProviders()).catch(() => [])
   ]);
-  const prCompletion = metadata?.prCompletion ?? resolveAppPrCompletion(app, metadata);
+  const prCompletion = claimPrCompletion(app, metadata);
   return {
     ...claimReviewersFrom(metadata, codeReviewDefaults, { prCompletion }, providers),
     prCompletion,
@@ -205,7 +208,7 @@ export async function buildClaimWorkTask(app, {
   ]);
   const promptTaskType = trackerToClaimTaskType(wt.resolved) || 'plan-task';
   const targetRef = normalizeWorkItemRef(target);
-  const effectivePrCompletion = prCompletion ?? metadata?.prCompletion ?? resolveAppPrCompletion(app, metadata);
+  const effectivePrCompletion = prCompletion ?? claimPrCompletion(app, metadata);
   // A verified non-epic issue gets its claim checkout from PortOS at spawn, so
   // its prompt starts inside it (#15517). An epic ships a child under the
   // child's own branch, so it keeps the agent-cut checkout.
@@ -340,7 +343,7 @@ async function resolveClaimReviewerPrompt(app) {
   // The app's configured claim-work metadata layers over the Code Review
   // Defaults through the same claimReviewersFrom the scheduled path uses —
   // resolving from the defaults alone would silently drop a pinned override.
-  const effectivePrCompletion = metadata?.prCompletion ?? resolveAppPrCompletion(app, metadata);
+  const effectivePrCompletion = claimPrCompletion(app, metadata);
   const config = claimReviewersFrom(metadata, codeReviewDefaults, { prCompletion: effectivePrCompletion });
   const reviewerIdentityNotice = await preflightClaimReviewers(app, config, { metadata, appOverrideMetadata });
   const { reviewers: list, reviewerModels, reviewerEfforts, reviewerMaxRounds, csv } = config;

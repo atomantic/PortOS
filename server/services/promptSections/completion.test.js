@@ -276,6 +276,13 @@ describe('claim flow Use auto-merge', () => {
     const merging = buildClaimFlowCompletionSection({ agentId: 'example-claim', autoMerge: true });
     expect(merging).toContain('## Use auto-merge');
     expect(merging).toContain('Keep watching CI on that head until the PR reports MERGED');
+    expect(merging).toContain('As soon as every configured review requirement has passed');
+    // Nothing reads these PRs before the merge, so no line may tell the agent to wait for a review.
+    for (const rawPrCompletion of ['merge-then-review', 'merge-on-green']) {
+      const [section] = buildClaimFlowCompletionSection({ agentId: 'example-claim', autoMerge: true, rawPrCompletion }).split('## Use auto-merge\n')[1].split('\n\n');
+      expect(section).toContain('Right after opening the PR, enable auto-merge without waiting for CI: `gh pr merge <PR_URL> --auto');
+      expect(section).not.toMatch(/review/i);
+    }
     expect(buildClaimFlowCompletionSection({ agentId: 'example-claim' })).not.toContain('## Use auto-merge');
     expect(buildClaimFlowCompletionSection({ agentId: 'example-claim', autoMerge: true, prStaysOpen: true })).not.toContain('## Use auto-merge');
   });

@@ -14,7 +14,15 @@ import { filesIssuesOnly } from './scheduleConstants';
 // Shown for the unpinned ('' → inherit) choice: the task type is global, so the
 // policy is whatever each target app configured, and PortOS's own self-improvement
 // runs (no app) land on the server-side fallback.
-const PR_COMPLETION_INHERIT_HINT = `Uses the target app's "After opening PR" default (Apps → Edit App), or "${prCompletionOption(IMPLICIT_PR_COMPLETION)?.label}" when it has none.`;
+const inheritHint = (fallback) => `Uses the target app's "After opening PR" default (Apps → Edit App), or ${fallback} when it has none.`;
+const PR_COMPLETION_INHERIT_HINT = inheritHint(`"${prCompletionOption(IMPLICIT_PR_COMPLETION)?.label}"`);
+
+// A claim runs its reviewers itself, so these policies read differently on it.
+const CLAIM_PR_COMPLETION_HINTS = {
+  '': inheritHint(`"${prCompletionOption(IMPLICIT_PR_COMPLETION)?.label}" ("${prCompletionOption('merge-then-review')?.label}" on PortOS itself)`),
+  'review-then-merge': 'Configured reviews and CI still run. Automatic merge after reviews and CI pass.',
+  'leave-open': 'Configured reviews and CI still run. Leave open hands the PR to you for further review without merging or closing the issue.',
+};
 
 // The task-local reviewer-loop override is REVIEWER_OVERRIDE_KEYS (imported as
 // REVIEW_CONFIG_KEYS above). Removing those keys lets the picker and the server
@@ -89,19 +97,14 @@ export default function ReviewerPolicySection({ taskType, config, updating, edit
             disabled={updating}
             className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
           >
-            <option value="">{claimFlow ? 'Automatic merge after reviews and CI (default)' : 'App default'}</option>
+            <option value="">App default</option>
             {(claimFlow ? PR_COMPLETION_OPTIONS : TASK_PR_COMPLETION_OPTIONS).map(option => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
           </select>
           <p className="text-xs text-gray-500 mt-1">
-            {claimFlow
-              ? (['merge-on-green', 'merge-then-review'].includes(prCompletion)
-                  ? prCompletionOption(prCompletion)?.description
-                  : (prCompletion === 'leave-open'
-                      ? 'Configured reviews and CI still run. Leave open hands the PR to you for further review without merging or closing the issue.'
-                      : 'Configured reviews and CI still run. Automatic merge after reviews and CI pass.'))
-              : prCompletionOption(prCompletion)?.description || PR_COMPLETION_INHERIT_HINT}
+            {(claimFlow && CLAIM_PR_COMPLETION_HINTS[prCompletion])
+              || prCompletionOption(prCompletion)?.description || PR_COMPLETION_INHERIT_HINT}
           </p>
         </FormField>
       )}

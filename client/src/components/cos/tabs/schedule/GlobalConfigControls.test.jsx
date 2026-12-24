@@ -642,6 +642,7 @@ it('persists leave-open for claim-issue while keeping configured reviews availab
    const taskMetadata = { useWorktree: false, openPR: false, claimFlow: true };
    const onUpdate = renderControls({ taskType: 'claim-issue', taskMetadata });
    expect(prSelect()).toHaveValue('');
+   expect(screen.getByText(/"Merge, then review" on PortOS itself/)).toBeInTheDocument();
    fireEvent.change(prSelect(), { target: { value: 'leave-open' } });
    expect(onUpdate).toHaveBeenCalledWith('claim-issue', { taskMetadata: { ...taskMetadata, prCompletion: 'leave-open' } });
    expect(screen.getByTestId('reviewer-picker')).toBeInTheDocument();
