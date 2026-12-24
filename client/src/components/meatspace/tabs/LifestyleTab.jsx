@@ -53,8 +53,8 @@ export default function LifestyleTab() {
     const seq = ++loadSeq.current;
     const data = await getMeatspaceConfig({ silent: true }).catch(() => null);
     if (seq !== loadSeq.current) return;
-    // Save sends sex and every lifestyle field, so a form seeded with defaults
-    // after a failed read would overwrite the stored profile (and MortalLoom's).
+    // A form seeded with defaults after a failed read would show them as the stored
+    // profile, and an edit would be compared with them.
     if (!data) {
       setLoadFailed(true);
       setLoading(false);
@@ -83,19 +83,25 @@ export default function LifestyleTab() {
 
   const handleSave = async () => {
     setSaving(true);
-    // `sexSource = 'questionnaire'` whenever the user sets sex manually, so the
-    // auto-detect-from-genome code path in getConfig() doesn't clobber it next load.
+    // Send only what was edited here, so a tab opened earlier cannot undo a newer
+    // answer. `sexSource` follows a manual choice, so genome detection keeps it.
+    const answers = Object.fromEntries(Object.entries(lifestyle)
+      .filter(([key, value]) => (value ?? null) !== (saved.lifestyle[key] ?? null)));
     const payload = {
-      sex,
-      sexSource: sex ? 'questionnaire' : null,
-      lifestyle
+      ...(sex === saved.sex ? {} : { sex, sexSource: sex ? 'questionnaire' : null }),
+      ...(Object.keys(answers).length ? { lifestyle: answers } : {})
     };
     const result = await updateMeatspaceConfig(payload).catch(() => null);
     setSaving(false);
     if (result) {
       setConfig(result);
-      // Baseline is what was sent, so edits made during the save stay dirty.
-      setSaved({ sex, lifestyle });
+      // Take over answers changed elsewhere; edits made during the save stay and stay dirty.
+      const stored = { ...lifestyle, ...result.lifestyle };
+      setLifestyle(prev => ({
+        ...stored,
+        ...Object.fromEntries(Object.entries(prev).filter(([key, value]) => value !== lifestyle[key]))
+      }));
+      setSaved({ sex, lifestyle: stored });
       toast.success('Lifestyle updated — death clock recalculated');
     }
   };
