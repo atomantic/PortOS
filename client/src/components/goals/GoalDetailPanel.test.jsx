@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../models/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => null }));
 vi.mock('../../hooks/useDefaultModel', () => ({ default: () => ({ source: 'system' }), defaultModelSelection: () => ({ providerId: '', model: '', effort: '' }) }));
-import { act, render, screen, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { pressControl } from '../../test/pressControl.js';
 
 // The panel fires getActivities()/getCalendarAccounts() on mount; stub them so the
 // read view renders without network. The badge assertions below only care about
@@ -251,6 +253,61 @@ it('adds a milestone with its target date', async () => {
   await act(async () => { await Promise.resolve(); });
   expect(addGoalMilestone).toHaveBeenCalledWith('g-1', { title: 'Draft', targetDate: '2026-09-01' });
   expect(screen.getByLabelText('New milestone target date')).toHaveValue('');
+});
+
+describe('GoalDetailPanel keyboard focus', () => {
+  const button = (name) => screen.getByRole('button', { name });
+
+  it('goes into the edit form and back to Edit after Cancel and Save', async () => {
+    const user = userEvent.setup();
+    await renderPanel();
+    await pressControl(user, button('Edit'));
+    expect(screen.getByLabelText('Title')).toHaveFocus();
+    await pressControl(user, button('Cancel'));
+    expect(button('Edit')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await pressControl(user, button('Save'));
+    await waitFor(() => expect(button('Edit')).toHaveFocus());
+  });
+
+  it('returns to the control that opened a progress form or asked for a proposal', async () => {
+    const user = userEvent.setup();
+    generateGoalPhases.mockResolvedValue([{ title: 'P', description: '', targetDate: '2030-01-01', order: 0 }]);
+    decomposeGoal.mockResolvedValue([{ title: 'M', description: '', tasks: [], order: 0 }]);
+    await renderPanel({ ...baseGoal, targetDate: '2030-01-01' });
+    await pressControl(user, button('Log progress'));
+    await pressControl(user, button('Cancel'));
+    expect(button('Log progress')).toHaveFocus();
+
+    await pressControl(user, button('Plan'));
+    for (const name of ['Generate Plan', 'Decompose into Tasks']) {
+      await pressControl(user, button(name));
+      await pressControl(user, await screen.findByRole('button', { name: 'Discard' }));
+      expect(button(name)).toHaveFocus();
+    }
+  });
+
+  it('stays in the list that a deleted or unlinked row was in', async () => {
+    const user = userEvent.setup();
+    const goal = {
+      ...baseGoal, todos: [{ id: 't1', title: 'Todo', status: 'pending' }],
+      progressLog: [{ id: 'p1', date: '2026-01-01', note: 'Work' }],
+      linkedActivities: [{ activityName: 'Run' }], linkedCalendars: [{ subcalendarId: 'c1', subcalendarName: 'Home' }],
+    };
+    const panel = (over) => <MemoryRouter><GoalDetailPanel goal={{ ...goal, ...over }} allGoals={[goal]} onClose={() => {}} onRefresh={() => {}} /></MemoryRouter>;
+    const { rerender } = render(panel());
+    await act(async () => {});
+    const removeRow = async (name, over, target) => {
+      act(() => button(name).focus());
+      await user.keyboard('{Shift}');
+      rerender(panel(over));
+      expect(target()).toHaveFocus();
+    };
+    await removeRow('Delete todo Todo', { todos: [] }, () => screen.getByLabelText('New todo title'));
+    await removeRow(/Delete progress entry 1/, { progressLog: [] }, () => button('Log progress'));
+    await removeRow('Unlink Run', { linkedActivities: [] }, () => screen.getByRole('group', { name: 'Linked activities' }));
+    await removeRow('Unlink Home', { linkedCalendars: [] }, () => screen.getByRole('group', { name: 'Linked calendars' }));
+  });
 });
 
 describe('GoalDetailPanel deletion', () => {

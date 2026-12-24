@@ -371,7 +371,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
   const handleCreateGoal = async () => {
     if (await createGoal(newGoal)) {
       setNewGoal({ ...DEFAULT_NEW_GOAL });
-      setShowNewGoal(false);
+      closeAddForm();
     }
   };
 

@@ -288,6 +288,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
   const [searchParams] = useSearchParams();
   const [showNewGoal, setShowNewGoal] = useState(() => searchParams.get(NEW_GOAL_PARAM) === '1');
   const newGoalTriggerRef = useSwapFocus(showNewGoal);
+  const listRef = useSwapFocus(data?.flat?.length);
   const [newGoal, setNewGoal] = useState({ ...DEFAULT_NEW_GOAL });
   const [quickAdd, setQuickAdd] = useState('');
   const { isCreating, createGoal, quickAddGoal } = useGoalCreate(onRefresh);
@@ -578,7 +579,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
           onDragEnd={handleDragEnd}
           onDragCancel={handleDragCancel}
         >
-          <div className="flex-1 overflow-y-auto">
+          <div ref={listRef} role="group" aria-label="Goals" className="flex-1 overflow-y-auto">
             <RootDropZone />
             {filteredRoots.length === 0 ? (
               searchQuery ? (
