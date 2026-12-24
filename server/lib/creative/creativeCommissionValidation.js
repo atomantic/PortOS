@@ -124,6 +124,12 @@ const commissionConstraintsSchema = z.object({
   moodBoardId: z.string().max(120).nullable().optional(),
 });
 
+// GET /music-mood: the form's style-source choice, before it is saved.
+export const commissionMusicMoodQuerySchema = z.object({
+  universeId: z.string().max(120).optional(),
+  moodBoardId: z.string().max(120).optional(),
+});
+
 // The brief the commission steers by. `intent` is the free-text core ("something
 // surreal, dreamlike, unsettlingly beautiful"); `genre`/`category` are optional
 // lightweight tags (a real taxonomy arrives in Phase 5); `styleSpec` maps to the

@@ -12,7 +12,7 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector';
 import IngredientPicker from '../IngredientPicker';
 import ListLoadError from '../ui/ListLoadError';
@@ -21,7 +21,7 @@ import { Plus, X } from '../icons';
 import { getCatalogIngredientCards } from '../../services/apiCatalog.js';
 import { isProcessProvider } from '../../lib/providers/providerTypes';
 import { supportsToolFreeOneShot } from '../../lib/providers/providerSelection.js';
-import { getSketchWriter } from '../../services/apiCreativeCommission.js';
+import { getCommissionMusicMood, getSketchWriter } from '../../services/apiCreativeCommission.js';
 import { isCompositeProviderId } from '../../lib/providers/providerRef';
 import { getProviders } from '../../services/apiProviders.js';
 import { Link } from '../../lib/router/index.js';
@@ -30,6 +30,8 @@ import { HOSTED_CHOSEN_SECONDS_MAX } from '../../../../server/lib/creative/creat
 import { videoFormatIssue } from '../../../../server/lib/video/videoFormats.js';
 import UniverseMoodBoardPicker, { useStyleSourceLists } from '../media/UniverseMoodBoardPicker';
 import CronSchedulePicker from '../CronSchedulePicker';
+import useListResource from '../../hooks/useListResource.js';
+import { boardIdFromChoice } from '../../lib/styleSourceChoice.js';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
 import {
   inputCls, labelCls,
@@ -210,7 +212,7 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
       </section>
 
       {/* Style source — a universe / mood board as the art-direction base */}
-      <StyleSourceSection styleSource={form.styleSource} sketchSet={!!form.sketchSet} patchForm={patchForm} />
+      <StyleSourceSection styleSource={form.styleSource} sketchSet={!!form.sketchSet} tasteOn={tasteOn && !form.sketchSet} patchForm={patchForm} />
 
 
       {!form.sketchSet && schedule}
@@ -344,7 +346,7 @@ function SeedEntriesField({ seedRefs, universeId, onChange }) {
 // notes, and style images plus the board's through-line and pins become the
 // art-direction base the Creative Director works from; the Style notes above
 // refine it.
-function StyleSourceSection({ styleSource, sketchSet, patchForm }) {
+function StyleSourceSection({ styleSource, sketchSet, tasteOn, patchForm }) {
   const lists = useStyleSourceLists();
   return (
     <section className="space-y-3 border-t border-port-border pt-4">
@@ -364,8 +366,25 @@ function StyleSourceSection({ styleSource, sketchSet, patchForm }) {
         onUniverseChange={(value) => patchForm(['styleSource', 'universeId'], value)}
         onBoardChoiceChange={(value) => patchForm(['styleSource', 'moodBoardChoice'], value)}
       />
+      {tasteOn && <MusicMoodNote universeId={styleSource.universeId} moodBoardId={boardIdFromChoice(styleSource.moodBoardChoice)} />}
     </section>
   );
+}
+
+// A taste run's music engine reads only the look's mood words, so say which they are.
+function MusicMoodNote({ universeId, moodBoardId }) {
+  const picked = !!(universeId || moodBoardId);
+  const fetchMood = useCallback(
+    () => getCommissionMusicMood({ universeId, moodBoardId }, { silent: true }).then(({ mood }) => [mood]),
+    [universeId, moodBoardId],
+  );
+  const { items: [mood], state, error, retry } = useListResource(fetchMood, { enabled: picked });
+  if (!picked) return null;
+  if (state === 'error') return <ListLoadError what="the mood words" error={error} onRetry={retry} />;
+  if (state !== 'ready') return null;
+  return mood
+    ? <p className="text-xs text-port-text-muted break-words">The music prompt adds: “Mood: {mood}.”</p>
+    : <p className="text-xs text-port-warning">This look has no text, so it has no effect on the music.</p>;
 }
 
 // Generation params for the selected output type (#2769). Renders the ability's
