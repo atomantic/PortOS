@@ -81,7 +81,7 @@ export function ItemStatus({ item, inDrawer }) {
     <>
       <p role="status" className="break-words text-sm text-port-text">{item.path.status}</p>
       {item.estimated && <p className="text-xs text-port-text-muted">AI estimated the size{item.dimensions?.heightM ? ` at ${item.dimensions.heightM} m tall` : ''}. {inDrawer ? 'You can change it below.' : 'Open the item to correct it.'}</p>}
-      {item.path.action !== 'show' && <ol className="flex gap-1" aria-label="Model progress">
+      {item.path.next.kind !== 'done' && <ol className="flex gap-1" aria-label="Model progress">
         {Object.entries(steps).map(([key, label]) => {
           const done = item.path.steps[key];
           return (

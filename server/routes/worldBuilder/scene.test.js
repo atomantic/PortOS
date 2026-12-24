@@ -399,6 +399,15 @@ describe('World Builder scene', () => {
     await addModel('bmodel-girl', 'Reader', 'girl-v1');
     await showModelInScene('world-1', 'girl', 'bmodel-girl');
     expect((await worldJson()).assets).toEqual(assets);
+    // In the world with a finished model, she still joins only when the person adds her.
+    world.rows.get('world-1').concepts.push(concept('girl', 'character', 'bmodel-girl'));
+    const slugs = async () => (await worldJson()).assets.map((a) => a.slug);
+    await showModelInScene('world-1', 'desk', 'bmodel-desk');
+    expect(await slugs()).toEqual(['writing-desk', 'desk-lamp']);
+    await request(app).post(`${BASE}/scene/models/desk-lamp/update`).send({});
+    expect(await slugs()).toEqual(['writing-desk', 'desk-lamp']);
+    await request(app).post(`${BASE}/scene/models`).send({});
+    expect(await slugs()).toEqual(['writing-desk', 'desk-lamp', 'reader']);
   });
 
   it('rolls the film back when the scene cannot be made, and refuses a body on scene actions', async () => {
