@@ -181,10 +181,11 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   const handleSkip = () => {
     if (!activeCategory || !question) return;
     const idx = question.questionType === 'scale' ? -(question.scaleIndex + 1) : question.questionIndex;
-    // Fallback/generated questions have no index — treat skip as category exhaustion
+    // Generated questions have no index: go to the next gap, or offer another one when this is the last.
     if (idx == null) {
-      setCurrentDimension(nextGapDimension(gaps, activeCategory, activeDimension));
-      setQuestion(null);
+      const next = nextGapDimension(gaps, activeCategory, activeDimension);
+      setCurrentDimension(next);
+      setQuestion(next === activeDimension ? { category: activeCategory, exhausted: true } : null);
       return;
     }
     skippedRef.current[activeCategory] = [...(skippedRef.current[activeCategory] ?? []), idx];
