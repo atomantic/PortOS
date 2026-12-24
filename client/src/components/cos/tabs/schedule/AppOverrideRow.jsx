@@ -8,10 +8,10 @@ import { isCronExpression, describeCron } from '../../../../lib/cronHelpers';
 import ToggleSwitch from '../../../ToggleSwitch';
 import useFieldDraft from '../../../../hooks/useFieldDraft';
 import { useSaveQueue } from '../../../../hooks/useSaveQueue';
-import { INTERVAL_LABELS, setMetadataOverride } from './scheduleConstants';
+import { cadenceLabel, setMetadataOverride } from './scheduleConstants';
 
 const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inheritedProviderText, providers, providersLoaded = true, override: savedOverride, onUpdate }) {
-  const { type: globalIntervalType, taskMetadata: globalTaskMetadata } = config;
+  const { taskMetadata: globalTaskMetadata } = config;
   // The server replaces taskMetadata whole, so each save starts from the one before it. A rejected or
   // refused `onUpdate` has already shown its error.
   const { value: override, save } = useSaveQueue(savedOverride, async (patch, current) => {
@@ -125,7 +125,7 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
             onChange={(e) => handleIntervalChange(e.target.value)}
             className="bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white min-w-[120px] min-h-[40px]"
           >
-            <option value="">Inherit ({INTERVAL_LABELS[globalIntervalType] || globalIntervalType})</option>
+            <option value="">Inherit ({cadenceLabel(config)})</option>
             <option value="on-demand">On Demand</option>
             <option value="cron">Scheduled</option>
           </select>

@@ -100,6 +100,19 @@ describe('ScheduleEditor task schedule', () => {
     }, { silent: true });
   });
 
+  it('goes from a start when agents are done back to on demand, though the response leaves the cleared field out', async () => {
+    const node = { ...taskNode({ type: 'on-demand', cronExpression: null, perpetual: true, autoStart: false, quietStartMinutes: 15 }), id: 'task:branch-reconcile' };
+    api.updateCosTaskInterval.mockResolvedValue({ success: true, interval: { enabled: true, type: 'on-demand', perpetual: true, autoStart: false } });
+    renderEditor(node);
+    expect(screen.getByLabelText('Interval Type')).toHaveValue('when-agents-done');
+
+    await act(async () => fireEvent.change(screen.getByLabelText('Interval Type'), { target: { value: 'on-demand' } }));
+
+    expect(api.updateCosTaskInterval).toHaveBeenCalledWith('branch-reconcile', expect.objectContaining({ quietStartMinutes: null }), { silent: true });
+    expect(screen.getByLabelText('Interval Type')).toHaveValue('on-demand');
+    expect(screen.queryByLabelText(/Quiet time/)).not.toBeInTheDocument();
+  });
+
   it('refuses an out-of-range cron expression with the drawer message', () => {
     renderEditor();
     fireEvent.click(screen.getByRole('button', { name: /Edit schedule/ }));

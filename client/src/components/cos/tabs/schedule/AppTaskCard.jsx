@@ -37,6 +37,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
       type: isCronExpression(appContext.interval) ? 'cron' : appContext.interval,
       cronExpression: isCronExpression(appContext.interval) ? appContext.interval : undefined,
       perpetual: false,
+      quietStartMinutes: null,
     } : {}),
   } : config;
   const retryParks = appContext ? [] : config.failureParks || [];
@@ -94,6 +95,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
               ? `Last run ${timeAgo(config.globalLastRun)} · ${config.globalRunCount || 0}×`
               : 'Never run'}
           </div>
+          {config.quietStart?.lastRunAt && <div>Last started by itself {timeAgo(config.quietStart.lastRunAt)}</div>}
           {/* "waits for" is the ENFORCED gate; the advisory order renders as
               "Run first:" chips in TaskHeader above. Spelling out the
               difference here keeps the two lines from reading as one. */}

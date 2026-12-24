@@ -25,6 +25,7 @@ const cases = [
   ['disabled', { interval: { enabled: false } }],
   ['feature-disabled', { interval: { feature: 'example-feature' }, featureEnabled: () => false }],
   ['on-demand-only', {}],
+  ['when-agents-done', { interval: { autoStart: false, quietStartMinutes: 15 } }],
   ['weekday-only', { interval: { weekdaysOnly: true } }],
   ['disabled-for-app', { appId: APP, appEnabled: false }],
   ['failure-parked', { execution: { failureParkedAt: PAST } }],

@@ -1,4 +1,5 @@
 import { GitBranch, GitMerge, ListOrdered, Users } from '../../../icons';
+import { quietStartMinutes } from '../../../../../../server/lib/cos/quietStart.js';
 import { taskLabels, badge, statusDot, getTaskStatusGroup, pipelineStages } from './scheduleConstants';
 import IntervalBadge from './IntervalBadge';
 import MusicVideoAutopilotBlocker from './MusicVideoAutopilotBlocker';
@@ -84,7 +85,7 @@ export default function TaskHeader({ taskType, config, orderStep, onTitleClick, 
               {stages.length}
             </span>
           )}
-          <IntervalBadge type={config.type} cronExpression={config.cronExpression} perpetual={config.perpetual} autoStart={config.autoStart} appSchedules={config.appSchedules} />
+          <IntervalBadge type={config.type} cronExpression={config.cronExpression} perpetual={config.perpetual} autoStart={config.autoStart} quietMinutes={quietStartMinutes(config)} appSchedules={config.appSchedules} />
         </div>
       </div>
       {config.description && (

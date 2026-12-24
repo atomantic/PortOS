@@ -180,6 +180,24 @@ function agentCounts(agents, cosStatus, pendingTaskIds, shell) {
 }
 
 /**
+ * What a "When agents are done" task waits for: running or queued CoS agents,
+ * app operations and an update. Renders, provider runs and the Persistent Mind
+ * do not work on branches, so they do not hold it. A task that waits for the
+ * user's approval is not queued: nothing will start it.
+ */
+export async function getAgentWorkActivity() {
+  const [pendingTaskIds, agents] = await Promise.all([
+    getPendingTaskIds({ awaitingApproval: false }).catch(() => null),
+    getAgents().catch(() => null),
+  ]);
+  return summarizeSystemActivity({
+    agents: agentCounts(agents, null, pendingTaskIds, null),
+    appOperations: listActiveAppOperations(),
+    update: { inProgress: isUpdateInProgress() },
+  });
+}
+
+/**
  * Just the slices `summarizeSystemActivity` reads, plus the verdict.
  *
  * Split out because two callers — `GET /api/update/auto` and the auto-update

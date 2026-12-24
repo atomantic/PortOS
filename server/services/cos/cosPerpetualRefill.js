@@ -21,10 +21,11 @@ export function agentScheduledType(agent) {
 
 /**
  * The on-demand origins whose completed perpetual run may re-issue itself: a
- * human Run, and the drain re-issuing itself through the same lane. Everything
- * else — a scheduled step today, whatever is added tomorrow — stops after one unit.
+ * human Run, a start when agents are done, and the drain re-issuing itself through
+ * the same lane. Everything else — a scheduled step today, whatever is added
+ * tomorrow — stops after one unit.
  */
-const DRAINABLE_ON_DEMAND_ORIGINS = new Set([ON_DEMAND_ORIGINS.USER, ON_DEMAND_ORIGINS.REFILL]);
+const DRAINABLE_ON_DEMAND_ORIGINS = new Set([ON_DEMAND_ORIGINS.USER, ON_DEMAND_ORIGINS.AGENTS_DONE, ON_DEMAND_ORIGINS.REFILL]);
 
 /** Decides whether this completion can refill its drain before the next scheduled check. */
 export function isPerpetualRefillCandidate(agent, schedule) {

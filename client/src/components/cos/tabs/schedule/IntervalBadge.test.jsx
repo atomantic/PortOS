@@ -23,4 +23,11 @@ describe('IntervalBadge', () => {
     expect(screen.getByText('1 app schedule')).toBeTruthy();
     expect(screen.getByText('Scheduled')).toBeTruthy();
   });
+
+  it('names the start after a quiet time instead of On Demand, also beside an app schedule', () => {
+    render(<IntervalBadge type="on-demand" perpetual autoStart={false} quietMinutes={15} appSchedules={APP_CRON} />);
+    expect(screen.getByText('When agents are done')).toHaveAttribute('title', expect.stringContaining('15 quiet minutes'));
+    expect(screen.queryByText('On Demand')).toBeNull();
+    expect(screen.getByText('1 app schedule')).toBeTruthy();
+  });
 });

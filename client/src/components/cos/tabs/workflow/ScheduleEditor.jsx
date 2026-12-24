@@ -26,13 +26,14 @@ function taskConfigFromNode(node) {
     cronExpression: schedule.cronExpression,
     perpetual: !!schedule.perpetual,
     autoStart: schedule.autoStart,
+    quietStartMinutes: schedule.quietStartMinutes,
     recheckCron: schedule.recheckCron,
     runAfter: node.runAfter || [],
   };
 }
 
 // The schedule fields a PUT /api/cos/schedule/task response echoes back.
-const TASK_CONFIG_FIELDS = ['enabled', 'type', 'cronExpression', 'perpetual', 'autoStart', 'recheckCron', 'runAfter'];
+const TASK_CONFIG_FIELDS = ['enabled', 'type', 'cronExpression', 'perpetual', 'autoStart', 'quietStartMinutes', 'recheckCron', 'runAfter'];
 
 function jobFormFromNode(node) {
   const schedule = node.schedule || {};
@@ -81,14 +82,15 @@ function TaskScheduleForm({ node, allNodes, onSaved }) {
       });
       if (!result?.success) return false;
       toast.success(`Updated ${node.label}`);
-      setApplied(current => ({ ...current, ...(result.interval || patch) }));
+      // The response leaves out a field the save cleared.
+      setApplied(current => ({ ...current, ...patch, ...result.interval }));
       onSaved();
       return true;
     } finally {
       setUpdating(false);
     }
   };
-  const edit = useTaskScheduleEdit({ config, runUpdate });
+  const edit = useTaskScheduleEdit({ taskType, config, runUpdate });
 
   return (
     <div className="space-y-4 p-4">

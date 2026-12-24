@@ -13,6 +13,7 @@ import { cronWeekdayHours } from '../lib/cronFields.js';
 import { getUserTimezone } from './userTimezone.js';
 import { parseCronToNextRun, parseCronToPrevRun } from './eventScheduler.js';
 import { INTERVAL_TYPES, isCronExpression, resolveAppOverrideCadence } from './taskScheduleConstants.js';
+import { quietStartMinutes } from '../lib/cos/quietStart.js';
 import { INSTALL_WIDE_TASK_TYPES, TASK_INPUT_PATHS, requiresInstallWideTarget } from './taskScheduleRegistry.js';
 import { loadSchedule, resolveExecutionRecord } from './taskScheduleStore.js';
 import { inputsUnchangedSince } from './taskInputGate.js';
@@ -146,7 +147,7 @@ async function pendingRunAfterDeps(schedule, runAfter, appId, { featureEnabled, 
 
 // `now` pins the clock for one scheduler tick so every app is judged against the
 // same instant, however long earlier apps took to prepare (#11755).
-async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain, hasActiveTask, schedule: injected = null, now = Date.now() }) {
+async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain, agentsDone = false, hasActiveTask, schedule: injected = null, now = Date.now() }) {
   if (appId && requiresInstallWideTarget(taskType)) {
     return { shouldRun: false, reason: TASK_READINESS_REASON.REQUIRES_INSTALL_WIDE_TARGET };
   }
@@ -214,17 +215,19 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   // Missing autoStart preserves existing automatic drains across upgrades. An app
   // that states On Demand itself is manual whatever autoStart says.
   const startsItself = interval.autoStart !== false && inherited;
+  const whenAgentsDone = inherited && quietStartMinutes(interval) !== null && !continuingPerpetualDrain;
   // The one prediction every waiting verdict shows: the first instant at or after
   // now, the park end and the failure cooldown that the cadence permits a run.
   // Null when nothing will start one (manual, or a cron on barred days only).
   const nextPermittedAt = () => {
-    const parkUntil = isPerpetual ? parkedUntilMs(appExecution) : 0;
+    const parkUntil = isPerpetual && !whenAgentsDone ? parkedUntilMs(appExecution) : 0;
     const cooldownEndsAt = failureCooldownEndsAt(appExecution);
     const from = Math.max(now, parkUntil, cooldownEndsAt);
     const permittedDay = !isWeekday || isWeekday(from);
     const firstMatch = cron => parseCronToNextRun(cron, new Date(from - 1), timezone, null, isWeekday)?.getTime() ?? null;
     if (!hasCron) {
-      if (!isPerpetual || !(startsItself || continuingPerpetualDrain)) return null;
+      const startsNow = (whenAgentsDone && agentsDone) || (isPerpetual && (startsItself || continuingPerpetualDrain));
+      if (!startsNow) return null;
       return permittedDay ? from : firstMatch('* * * * *');
     }
     // A park is rechecked in any hour and weekday the expression covers,
@@ -277,6 +280,12 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
       // Drain-until-done when perpetual; otherwise a manual trigger is the only
       // way this ever runs.
       // Manual drains only refill after their own successful completion.
+      // A "When agents are done" task starts from its quiet timer alone, and no
+      // park holds that start: the run looks at the branches again.
+      if (whenAgentsDone) {
+        result = { shouldRun: agentsDone, reason: TASK_READINESS_REASON.WHEN_AGENTS_DONE };
+        break;
+      }
       result = isPerpetual && (startsItself || continuingPerpetualDrain)
         ? (perpetualParkResult() || { shouldRun: true, reason: TASK_READINESS_REASON.PERPETUAL_DRAIN })
         : { shouldRun: false, reason: TASK_READINESS_REASON.ON_DEMAND_ONLY };
@@ -397,6 +406,11 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
  */
 export async function shouldRunTask(taskType, appId = null, { featureEnabled = createFeatureGate(), hasActiveTask, schedule = null, now = Date.now() } = {}) {
   return evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain: false, hasActiveTask, schedule, now });
+}
+
+/** Check whether a "When agents are done" task may start in one of its `quietStartScopes`, now that its quiet time has passed. */
+export async function shouldStartWhenAgentsDone(taskType, appId, { hasActiveTask, schedule }) {
+  return evaluateTaskReadiness(taskType, appId, { featureEnabled: createFeatureGate(), continuingPerpetualDrain: false, agentsDone: true, hasActiveTask, schedule });
 }
 
 /**
