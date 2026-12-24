@@ -56,7 +56,7 @@ async def render(params):
     generated = asyncio.Event()
     finished = asyncio.Event()
     state = {
-        "active": False, "frames": 0, "error": None, "size": None, "audio": None,
+        "active": False, "frames": 0, "error": None, "rejected": False, "size": None, "audio": None,
         "videoBuffers": [], "audioBuffers": [], "timestamps": [], "sizes": [], "arrivals": [],
     }
 
@@ -64,6 +64,8 @@ async def render(params):
         kind = message.get("type")
         if kind in ("command_error", "clip_failed"):
             state["error"] = "Reactor rejected the clip or command"
+            # A rejection before clip_generated means that nothing was rendered.
+            state["rejected"] = not generated.is_set()
             generated.set()
             finished.set()
         elif kind == "clip_generated":
@@ -211,6 +213,7 @@ async def render(params):
         status = getattr(error, "status", None)
         emit("error", phase=phase, errorType=type(error).__name__,
              **({"httpStatus": status} if type(status) is int and 400 <= status <= 599 else {}),
+             **({"code": "CLIP_REJECTED"} if phase == "generating" and state["rejected"] else {}),
              **({"code": "INVALID_FRAME_BUFFER"} if state["error"] == "Invalid Reactor video frame buffer" else {}))
         raise
     finally:

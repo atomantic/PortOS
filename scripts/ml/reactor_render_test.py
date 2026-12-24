@@ -175,6 +175,28 @@ class CaptureLifecycleTest(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(reactor.disconnected)
                 self.assertFalse(Path(str(self.output) + ".capture").exists())
 
+    async def test_only_a_clip_rejected_before_it_was_rendered_is_reported_as_rejected(self):
+        for rejected_after in ("enqueue", "play"):
+            with self.subTest(rejected_after=rejected_after):
+                reactor = FakeReactor()
+
+                async def send(name, data):
+                    if name == rejected_after:
+                        reactor.message({"type": "clip_failed"})
+                    elif name == "enqueue":
+                        reactor.message({"type": "clip_generated"})
+                    return {"clip": {"clip_id": "example-clip"}} if name == "enqueue" else {}
+
+                reactor.send_command = send
+                log = io.StringIO()
+                with patch.object(self.runner, "Reactor", return_value=reactor), \
+                        patch.object(self.runner.asyncio, "sleep", AsyncMock()), redirect_stdout(log):
+                    with self.assertRaises(RuntimeError):
+                        await self.runner.render(self.params)
+                error = json.loads(log.getvalue().splitlines()[-1])
+                self.assertEqual(error["phase"], "generating" if rejected_after == "enqueue" else "playing")
+                self.assertEqual(error.get("code"), "CLIP_REJECTED" if rejected_after == "enqueue" else None)
+
     async def test_canvas_opens_on_the_requested_aspect_and_rejects_one_fast_h3_cannot_render(self):
         reactor = FakeReactor()
 
