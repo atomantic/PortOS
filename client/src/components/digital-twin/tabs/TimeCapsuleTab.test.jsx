@@ -231,3 +231,17 @@ describe('TimeCapsuleTab keyboard focus', () => {
     expect(button('Compare')).toHaveAttribute('aria-pressed', 'false');
   });
 });
+
+it('shows the whole notes of an opened snapshot', async () => {
+  const row = { id: 's1', label: 'Example Snapshot', description: 'First line.\nSecond line.', createdAt: '2026-01-01T00:00:00.000Z', sizeBytes: 10 };
+  listTimeCapsuleSnapshots.mockResolvedValue([row]);
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(row), { status: 200, headers: { 'content-type': 'application/json' } })));
+  try {
+    render(<TimeCapsuleTab />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^View details of/ }));
+    const notes = await screen.findByRole('heading', { name: 'Notes' });
+    expect(notes.nextElementSibling.textContent).toBe(row.description);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
