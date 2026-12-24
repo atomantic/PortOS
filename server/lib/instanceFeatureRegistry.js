@@ -84,12 +84,6 @@ export const INSTANCE_FEATURES = Object.freeze([
     defaultEnabled: true,
   }),
   Object.freeze({
-    id: 'gsd',
-    label: 'GSD',
-    description: 'Get Stuff Done project planning and progress tracking for managed apps.',
-    defaultEnabled: false,
-  }),
-  Object.freeze({
     id: 'cos-task-templates',
     label: 'CoS task templates',
     description: 'Quick reusable task templates in the Chief of Staff task form.',
@@ -187,7 +181,7 @@ export const INSTANCE_FEATURE_GROUP_IDS = Object.freeze(INSTANCE_FEATURE_GROUPS.
 // These are the feature tabs shown on a managed app. POST is install-wide only;
 // it has no app-level tab or override. Keep this list next to the registry so
 // the app schema and client resolver cannot drift from the feature catalog.
-export const APP_FEATURE_IDS = Object.freeze(['datadog', 'jira', 'gsd']);
+export const APP_FEATURE_IDS = Object.freeze(['datadog', 'jira']);
 
 // Features whose runtime state can auto-enable via a detector in
 // `server/services/instanceFeatures.js`. Kept in this pure leaf so post-listen

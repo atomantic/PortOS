@@ -153,9 +153,9 @@ describe('lazy route mounts', () => {
     const always = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'always' }) });
     const app = express();
     app.use('/enabled', createLazyRouter(enabled, { featureId: 'jira' }));
-    app.use('/disabled', createLazyRouter(disabled, { featureId: 'gsd' }));
-    app.use('/shared-disabled', createLazyRouter(sharedDisabled, { featureIds: ['gsd', 'rigging'] }));
-    app.use('/shared-partial', createLazyRouter(sharedPartial, { featureIds: ['gsd', 'jira'] }));
+    app.use('/disabled', createLazyRouter(disabled, { featureId: 'docker-containment' }));
+    app.use('/shared-disabled', createLazyRouter(sharedDisabled, { featureIds: ['docker-containment', 'rigging'] }));
+    app.use('/shared-partial', createLazyRouter(sharedPartial, { featureIds: ['docker-containment', 'jira'] }));
     app.use('/always', createLazyRouter(always));
 
     const isFeatureEnabled = vi.fn(async (featureId) => featureId === 'jira');
@@ -189,7 +189,7 @@ describe('lazy route mounts', () => {
     });
 
     const tagged = routerEntries.filter(entry => entry.featureIds.length > 0);
-    expect(tagged.length).toBeGreaterThanOrEqual(18);
+    expect(tagged.length).toBeGreaterThanOrEqual(17);
     const canonical = new Set(INSTANCE_FEATURE_IDS);
     const unknown = tagged.flatMap(entry => entry.featureIds.filter(id => !canonical.has(id)));
     expect(unknown).toEqual([]);
@@ -215,10 +215,10 @@ describe('lazy route mounts', () => {
   it('warms untouched detector-backed routers (iterm/rigging) via shouldWarmInstanceFeature and skips them when disabled', async () => {
     const iterm = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
     const rigging = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
-    const gsd = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
+    const containment = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
     createLazyRouter(iterm, { featureId: 'iterm' });
     createLazyRouter(rigging, { featureId: 'rigging' });
-    createLazyRouter(gsd, { featureId: 'gsd' });
+    createLazyRouter(containment, { featureId: 'docker-containment' });
 
     await warmLazyRouters({
       isFeatureEnabled: (featureId) => shouldWarmInstanceFeature(featureId, {
@@ -228,6 +228,6 @@ describe('lazy route mounts', () => {
 
     expect(iterm).toHaveBeenCalledOnce();
     expect(rigging).not.toHaveBeenCalled();
-    expect(gsd).not.toHaveBeenCalled();
+    expect(containment).not.toHaveBeenCalled();
   });
 });

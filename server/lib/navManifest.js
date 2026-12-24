@@ -213,7 +213,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.calendar.sync', path: '/calendar/sync', label: 'Sync', section: 'Calendar', tabGroup: 'calendar', tabId: 'sync' },
   { id: 'nav.calendar.config', path: '/calendar/config', label: 'Config', section: 'Calendar', tabGroup: 'calendar', tabId: 'config' },
 
-  { id: 'nav.cos.dashboard', path: '/cos/dashboard', label: 'Dashboard', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'dashboard', navGroup: 'Operations' },
+  { id: 'nav.cos.dashboard', path: '/cos/dashboard', label: 'Dashboard', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'dashboard', navGroup: 'Operations', previousPaths: ['/cos/gsd'], preservePreviousPathSuffix: false },
   { id: 'nav.cos.briefing', path: '/cos/briefing', label: 'Briefing', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'briefing', navGroup: 'Operations' },
   { id: 'nav.cos.tasks', path: '/cos/tasks', label: 'Tasks', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'tasks', navGroup: 'Operations' },
   { id: 'nav.cos.agents', path: '/cos/agents', label: 'Agents', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'agents', navGroup: 'Operations' },
@@ -224,7 +224,6 @@ const RAW_NAV_COMMANDS = [
   // Keep the workflow aliases for the Schedule Timeline. Bare timeline belongs to Media Gen.
   { id: 'nav.cos.workflow', path: '/cos/schedule/timeline', label: 'Timeline', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'workflow', navGroup: 'Planning', previousPaths: ['/cos/workflow'] },
   { id: 'nav.cos.digest', path: '/cos/briefing/digest', label: 'Digest', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'digest', navGroup: 'Planning', previousPaths: ['/cos/digest'] },
-  { id: 'nav.cos.gsd', path: '/cos/gsd', label: TABS.cosGsd, section: 'Chief of Staff', tabGroup: 'cos', tabId: 'gsd', navGroup: 'Planning', feature: 'gsd' },
   { id: 'nav.cos.learning', path: '/cos/learning', label: 'Learning', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'learning', navGroup: 'Intelligence' },
   { id: 'nav.cos.memory', path: '/cos/memory', label: 'Memory', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'memory', navGroup: 'Intelligence' },
   { id: 'nav.cos.mind', path: '/cos/mind', label: 'Mind', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'mind', navGroup: 'Intelligence' },

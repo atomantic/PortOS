@@ -1,7 +1,7 @@
 /**
  * Read a repo document with its content revision, and refuse a save that starts from another revision.
  *
- * An app's agents and updates change the same files the Documents and GSD editors open, so a save
+ * An app's agents and updates change the same files the Documents editor opens, so a save
  * names the revision its edit started from.
  */
 

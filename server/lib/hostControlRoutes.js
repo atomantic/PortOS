@@ -96,7 +96,6 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/continuous-video': 'open',
   '/api/cos': 'open',
   // Planning documents read from managed host repositories (#19495).
-  '/api/cos/gsd': 'operator',
   '/api/creative-commission': 'open',
   '/api/creative-director': 'open',
   // Sketches quote private notes, boards and the user's own reactions.
