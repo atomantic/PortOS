@@ -17,7 +17,7 @@ import { compareIssuesInSeries } from '../../../server/lib/pipeline/pipelineIssu
  * Mobile (< lg): single column, sidebar reflows above canvas.
  */
 
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from '../lib/router/index.js';
 import {
   ArrowLeft, Save, Loader2, Workflow as WorkflowIcon, Globe, NotebookPen,
@@ -26,6 +26,7 @@ import {
 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageLayout from '../components/PageLayout';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import PageHeader from '../components/PageHeader';
 import AddToThreadButton from '../components/threads/AddToThreadButton';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -353,34 +354,36 @@ export default function PipelineSeries() {
           {/* Once visited, keep editor tabs mounted to preserve their drafts. */}
           <div role="tabpanel" id="series-editor-editorial" aria-labelledby={tabButtonId('series-editor', 'editorial')} hidden={editorTab !== 'editorial'}>
             {(editorTab === 'editorial' || visitedEditorTabs.has('editorial')) && (
-              <Suspense fallback={<PageLoader />}>
+              <TabbedSectionOutlet label="Editorial" resetKey={`editorial:${series.id}`} fallback={<PageLoader />}>
                 <SeriesReviewPanel series={series} />
-              </Suspense>
+              </TabbedSectionOutlet>
             )}
           </div>
           <div role="tabpanel" id="series-editor-autopilot" aria-labelledby={tabButtonId('series-editor', 'autopilot')} hidden={editorTab !== 'autopilot'}>
             {(editorTab === 'autopilot' || visitedEditorTabs.has('autopilot')) && (
-              <Suspense fallback={<PageLoader />}>
+              <TabbedSectionOutlet label="Autopilot" resetKey={`autopilot:${series.id}`} fallback={<PageLoader />}>
                 <AutopilotPanel series={series} session={autopilotSession} />
-              </Suspense>
+              </TabbedSectionOutlet>
             )}
           </div>
           <div role="tabpanel" id="series-editor-branching" aria-labelledby={tabButtonId('series-editor', 'branching')} hidden={editorTab !== 'branching'}>
             {(editorTab === 'branching' || visitedEditorTabs.has('branching')) && (
-              <Suspense fallback={<PageLoader />}>
+              <TabbedSectionOutlet label="Branching" resetKey={`branching:${series.id}`} fallback={<PageLoader />}>
                 <SeriesLoomsPanel series={series} />
-              </Suspense>
+              </TabbedSectionOutlet>
             )}
           </div>
           <div role="tabpanel" id="series-editor-issues" aria-labelledby={tabButtonId('series-editor', 'issues')} hidden={editorTab !== 'issues'}>
-            <ArcCanvas
-              series={series}
-              issues={issues}
-              onSeriesUpdate={updateSeriesFromServer}
-              onIssuesUpdate={handleIssuesUpdate}
-              onFlushPending={flushPending}
-              onRegisterDraftFlush={registerDraftFlush}
-            />
+            <TabbedSectionOutlet label="Issues" resetKey={`issues:${series.id}`}>
+              <ArcCanvas
+                series={series}
+                issues={issues}
+                onSeriesUpdate={updateSeriesFromServer}
+                onIssuesUpdate={handleIssuesUpdate}
+                onFlushPending={flushPending}
+                onRegisterDraftFlush={registerDraftFlush}
+              />
+            </TabbedSectionOutlet>
           </div>
         </section>
         {sidebarCollapsed ? (

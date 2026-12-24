@@ -29,3 +29,10 @@ describe('FilmChapters cut staleness (#25005)', () => {
     await waitFor(() => expect(screen.getByText('Stale')).toBeTruthy());
   });
 });
+
+it('tells two cuts of the same name and day apart by their time', async () => {
+  listFilmCuts.mockResolvedValueOnce([{ ...cut, createdAt: '2026-12-01T10:41:00' }, { ...cut, projectId: 'cut-2', createdAt: '2026-12-01T10:07:00' }]);
+  renderChapters(revisionAfter());
+  expect(await screen.findByText(/10:41/)).toBeTruthy();
+  expect(screen.getByText(/10:07/)).toBeTruthy();
+});

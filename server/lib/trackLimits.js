@@ -18,6 +18,9 @@ export const AUDIO_FILENAME_MAX = 256;
 export const RENDER_ID_MAX = 80;
 export const RENDER_SOURCE_MAX = 40;
 export const RENDERS_MAX = 100;
+// The owner's judgement of one take: a thumb (or none), a note and a name.
+export const RENDER_NOTE_MAX = 1000;
+export const RENDER_RATINGS = Object.freeze(['up', 'down']);
 
 export const RENDER_SOURCES = Object.freeze({ UPLOAD: 'upload', SUNO: 'suno', YOUTUBE: 'youtube' });
 

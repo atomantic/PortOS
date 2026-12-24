@@ -25,8 +25,10 @@ import { useSocketEvent } from '../hooks/useSocketEvent';
 import Drawer from '../components/Drawer';
 import PageHeader from '../components/PageHeader';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
+import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
+import useConfirmDelete from '../hooks/useConfirmDelete';
 import useDrawerTab from '../hooks/useDrawerTab';
 import useLocalModels from '../hooks/useLocalModels';
 import useVisionModelIds from '../hooks/useVisionModelIds';
@@ -155,7 +157,7 @@ export default function StackerNews() {
   const [newTerritory, setNewTerritory] = useState(emptyTerritory);
   const [editingTerritoryId, setEditingTerritoryId] = useState(null);
   const [editTerritory, setEditTerritory] = useState(emptyTerritory);
-  const [deleteTerritoryId, setDeleteTerritoryId] = useState(null);
+  const { isConfirming: isConfirmingTerritory, requestDelete: requestDeleteTerritory, cancelDelete: cancelDeleteTerritory } = useConfirmDelete();
   const [draft, setDraft] = useState(emptyDraft);
   const [accountFormError, setAccountFormError] = useState('');
   const [analysisResults, setAnalysisResults] = useState({});
@@ -273,9 +275,9 @@ export default function StackerNews() {
   useEffect(() => {
     setEditingTerritoryId(null);
     setEditTerritory(emptyTerritory);
-    setDeleteTerritoryId(null);
+    cancelDeleteTerritory();
     setConfirmRemoveAccount(false);
-  }, [accountId]);
+  }, [accountId, cancelDeleteTerritory]);
   useEffect(() => {
     if (!selected) {
       selectedAccountIdRef.current = null;
@@ -378,7 +380,7 @@ export default function StackerNews() {
 
   const removeTerritory = (territory) => finish(`delete-territory-${territory.id}`, deleteStackerNewsTerritory(territory.id, { silent: true }), () => {
     setTerritories((previous) => previous.filter((candidate) => candidate.id !== territory.id));
-    setDeleteTerritoryId(null);
+    cancelDeleteTerritory();
     if (editingTerritoryId === territory.id) { setEditingTerritoryId(null); setEditTerritory(emptyTerritory); }
     setNotice('Community removed.');
   });
@@ -569,8 +571,18 @@ export default function StackerNews() {
               <p className="mt-1 text-sm text-port-text-muted">{territory.rules?.guidance || (territory.inheritAccountRules ? 'Inherits account rules.' : 'No custom guidance.')}</p>
               <div className="mt-1 text-xs text-port-text-muted">Monitoring: {territory.monitoringEnabled == null ? 'inherit account' : territory.monitoringEnabled ? 'on' : 'off'}</div>
               <div className="mt-2 flex flex-wrap gap-2">
-                <button type="button" className={secondaryButton} onClick={() => { setEditingTerritoryId(territory.id); setEditTerritory(territoryToForm(territory)); setDeleteTerritoryId(null); }}>Edit</button>
-                {deleteTerritoryId === territory.id ? <><button type="button" className={secondaryButton} onClick={() => setDeleteTerritoryId(null)}>Cancel</button><button type="button" className="rounded bg-port-error px-3 py-2 text-sm font-medium text-port-on-error disabled:opacity-50" disabled={busy === `delete-territory-${territory.id}`} onClick={() => removeTerritory(territory)}>Confirm delete</button></> : <button type="button" className={secondaryButton} onClick={() => setDeleteTerritoryId(territory.id)}>Delete</button>}
+                <button type="button" className={secondaryButton} onClick={() => { setEditingTerritoryId(territory.id); setEditTerritory(territoryToForm(territory)); cancelDeleteTerritory(); }}>Edit</button>
+                {isConfirmingTerritory(territory.id) ? (
+                  <ConfirmButtonPair
+                    confirmText="Confirm delete"
+                    busy={busy === `delete-territory-${territory.id}`}
+                    ariaLabel={`Confirm delete community ${territory.label || territory.slug}`}
+                    onConfirm={() => removeTerritory(territory)}
+                    onCancel={cancelDeleteTerritory}
+                  />
+                ) : (
+                  <button type="button" className={secondaryButton} onClick={() => requestDeleteTerritory(territory.id)}>Delete</button>
+                )}
               </div>
             </div>
           ))}

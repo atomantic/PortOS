@@ -26,7 +26,7 @@ import { entryKey } from '../lib/entryKey';
 import EmptyState from '../components/EmptyState';
 import ListLoadError from '../components/ui/ListLoadError';
 import ProviderModelSelector from '../components/ProviderModelSelector';
-import InlineStatus from '../components/ui/InlineStatus';
+import { CardGridSkeleton } from '../components/ui/TabSkeleton';
 import useSwapFocus from '../hooks/useSwapFocus.js';
 
 function formatLoopInterval(ms) {
@@ -501,7 +501,7 @@ function LoopsContent() {
       {data !== null && <LoopForm providers={providers} onCreated={fetchLoops} promptRef={promptRef} />}
 
       {loading ? (
-        <InlineStatus as="div" iconSize={20} className="flex items-center justify-center py-12 text-gray-500">Loading loops...</InlineStatus>
+        <CardGridSkeleton label="Loading loops" cards={3} gridColsClass="lg:grid-cols-2 xl:grid-cols-3" />
       ) : error && data === null ? (
         <ListLoadError what="loops" error={error} onRetry={fetchLoops} />
       ) : (

@@ -54,6 +54,8 @@ const buildApp = async () => {
   const { default: settingsRoutes } = await import('./settings.js');
   const app = express();
   app.use(express.json());
+  // What authGate records for a local caller on an install with no password: the operator, who reads the whole document.
+  app.use((req, _res, next) => { req.portosAuthContext = { enabled: false }; next(); });
   app.use('/api/settings', settingsRoutes);
   return app;
 };
@@ -132,6 +134,24 @@ it('keeps GPU quiet hours outside the general settings read and write surface', 
 // GET /api/settings. The Settings UI reads only their presence from dedicated
 // status routes, so stripping the raw values is non-breaking.
 describe('GET /api/settings — external token redaction', () => {
+  it('returns no saved private key from a read or a save, for every key the registry stores', async () => {
+    const { PRIVATE_CREDENTIALS, putCredential } = await import('../services/privateKeyStore.js');
+    const seeded = {};
+    for (const entry of PRIVATE_CREDENTIALS) putCredential(seeded, entry, `private-value-${entry.id}`);
+    await seedSettings(seeded);
+    const app = await buildApp();
+    const read = await request(app).get('/api/settings');
+    const saved = await request(app).put('/api/settings').send({ timezone: 'UTC' });
+    const reread = await request(app).get('/api/settings');
+    for (const res of [read, saved, reread]) {
+      expect(res.status).toBe(200);
+      const text = JSON.stringify(res.body);
+      for (const { id } of PRIVATE_CREDENTIALS) expect(text.includes(`private-value-${id}`), id).toBe(false);
+    }
+    // The unrelated save kept every key.
+    for (const { id } of PRIVATE_CREDENTIALS) expect(readPrivateKeys()[id], id).toBe(`private-value-${id}`);
+  });
+
   it('omits imageGen.hfToken, civitai.apiKey and elevenlabs.apiKey while preserving siblings', async () => {
     await seedSettings({
       timezone: 'UTC',

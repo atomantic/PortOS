@@ -21,8 +21,13 @@ vi.mock('../lib/fileUtils.js', () => ({
   safeJSONParse: (s, fallback) => { try { return JSON.parse(s); } catch { return fallback; } }
 }));
 
+const timeline = vi.hoisted(() => ({ findConversationKeysWithEvents: vi.fn() }));
+vi.mock('./humanActivity.js', () => timeline);
+const emitToOperators = vi.hoisted(() => vi.fn());
+vi.mock('./socketIo.js', () => ({ emitToOperators }));
+
 const {
-  listDrafts, createDraft, updateDraft, approveDraft, claimDraftForSend, finishDraftSend, releaseDraftSend,
+  listDrafts, deleteErasedOutreachDrafts, createDraft, updateDraft, approveDraft, claimDraftForSend, finishDraftSend, releaseDraftSend,
   reconcileDraftSend, assertNoDraftIsSending, erasePrivacyDrafts, scrubLegacyPrivacyDraftValues,
   PRIVACY_DRAFT_REDACTION_NOTICE, PRIVACY_DRAFT_SUBJECT_REDACTION_NOTICE
 } = await import('./messageDrafts.js');
@@ -257,5 +262,39 @@ describe('messageDrafts.assertNoDraftIsSending', () => {
       releaseDraftSend('d-1', claimed.sendAttemptId);
     }
     expect(assertNoDraftIsSending).not.toThrow();
+  });
+});
+
+describe('messageDrafts.deleteErasedOutreachDrafts (#26121)', () => {
+  const outreach = (id, conversationKey) => ({ id, status: 'draft', generatedBy: 'tribe-outreach', conversationKey, to: ['+15550100001'] });
+  const ids = async () => (await listDrafts()).map((draft) => draft.id).sort();
+  beforeEach(() => { fileStore.clear(); vi.clearAllMocks(); });
+
+  it('deletes only outreach drafts whose conversation has no event left, and tells the open pages', async () => {
+    seed([
+      outreach('erased', 'chat-erased'), outreach('erased-newer', 'chat-erased'), outreach('kept', 'chat-kept'), outreach('no-key', null),
+      { id: 'ordinary', status: 'draft', generatedBy: 'ai', conversationKey: null },
+      { id: 'opt-out', status: 'approved', generatedBy: 'privacy-optout', privacyMeta: { caseId: 'case' } },
+    ]);
+    timeline.findConversationKeysWithEvents.mockResolvedValue(['chat-kept']);
+    await deleteErasedOutreachDrafts();
+    expect(timeline.findConversationKeysWithEvents).toHaveBeenCalledExactlyOnceWith(['chat-erased', 'chat-kept']);
+    expect(await ids()).toEqual(['kept', 'no-key', 'opt-out', 'ordinary']);
+    expect(emitToOperators.mock.calls).toEqual([['messages:changed', {}]]);
+
+    await deleteErasedOutreachDrafts();
+    expect(emitToOperators).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps every draft when the Timeline cannot be read, and reports it', async () => {
+    seed([outreach('erased', 'chat-erased')]);
+    timeline.findConversationKeysWithEvents.mockRejectedValue(new Error('Database unavailable'));
+    await expect(deleteErasedOutreachDrafts()).rejects.toThrow('Database unavailable');
+    expect(await ids()).toEqual(['erased']);
+  });
+
+  it('does not read the Timeline without an outreach draft', async () => {
+    await deleteErasedOutreachDrafts();
+    expect(timeline.findConversationKeysWithEvents).not.toHaveBeenCalled();
   });
 });

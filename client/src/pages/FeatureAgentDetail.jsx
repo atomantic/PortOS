@@ -1,4 +1,5 @@
 import TabPills, { tabButtonId, tabPanelId } from '../components/ui/TabPills';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import { useEffect, useCallback, useId } from 'react';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
@@ -124,18 +125,23 @@ export default function FeatureAgentDetail() {
         id: tabPanelId(tabPrefix, activeTab),
         'aria-labelledby': tabButtonId(tabPrefix, activeTab),
       })}>
-        {appsError && (isCreate || activeTab === 'config') && (
-          <ListLoadError what="managed apps" error={appsError} onRetry={retryApps} className="mb-4" />
-        )}
-        {(isCreate || activeTab === 'config') && (
-          <ConfigTab agent={agent} isCreate={isCreate} apps={apps} onSave={handleSave} />
-        )}
-        {!isCreate && activeTab === 'overview' && (
-          <OverviewTab agent={agent} {...actions} />
-        )}
-        {!isCreate && activeTab === 'runs' && <RunsTab agent={agent} />}
-        {!isCreate && activeTab === 'output' && <OutputTab agent={agent} />}
-        {!isCreate && activeTab === 'git' && <GitTab agent={agent} />}
+        <TabbedSectionOutlet
+          label={isCreate ? 'Config' : (TABS.find((t) => t.id === activeTab)?.label || activeTab)}
+          resetKey={isCreate ? 'create' : `${id ?? ''}:${activeTab}`}
+        >
+          {appsError && (isCreate || activeTab === 'config') && (
+            <ListLoadError what="managed apps" error={appsError} onRetry={retryApps} className="mb-4" />
+          )}
+          {(isCreate || activeTab === 'config') && (
+            <ConfigTab agent={agent} isCreate={isCreate} apps={apps} onSave={handleSave} />
+          )}
+          {!isCreate && activeTab === 'overview' && (
+            <OverviewTab agent={agent} {...actions} />
+          )}
+          {!isCreate && activeTab === 'runs' && <RunsTab agent={agent} />}
+          {!isCreate && activeTab === 'output' && <OutputTab agent={agent} />}
+          {!isCreate && activeTab === 'git' && <GitTab agent={agent} />}
+        </TabbedSectionOutlet>
       </div>
     </div>
   );
