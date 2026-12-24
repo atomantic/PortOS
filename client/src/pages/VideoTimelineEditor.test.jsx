@@ -502,7 +502,7 @@ describe('where an added entry starts (playhead at the end of the cut)', () => {
     seekTo(148.63);
     await addSong('Song');
     expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(0);
-    expect(screen.getByLabelText('Duration (s)')).toHaveValue(148.63);
+    expect(screen.getByRole('spinbutton', { name: 'Duration (s)' })).toHaveValue(148.63);
   });
 
   it('a playhead exactly 0.1 s before the end, or closer, still counts as the end', async () => {
@@ -537,7 +537,7 @@ describe('where an added entry starts (playhead at the end of the cut)', () => {
     seekTo(120);
     await addSong('Song');
     expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(120);
-    expect(screen.getByLabelText('Duration (s)')).toHaveValue(28.63);
+    expect(screen.getByRole('spinbutton', { name: 'Duration (s)' })).toHaveValue(28.63);
 
     await addOverlay();
     const { overlays } = await savedEntries();
@@ -548,7 +548,7 @@ describe('where an added entry starts (playhead at the end of the cut)', () => {
     await renderEditor();
     await addSong('Song');
     expect(screen.getByRole('spinbutton', { name: 'Start (s)' })).toHaveValue(0);
-    expect(screen.getByLabelText('Duration (s)')).toHaveValue(180);
+    expect(screen.getByRole('spinbutton', { name: 'Duration (s)' })).toHaveValue(180);
   });
 });
 
