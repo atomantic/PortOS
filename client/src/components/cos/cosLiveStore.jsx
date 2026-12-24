@@ -15,7 +15,7 @@ const NOOP_UNSUBSCRIBE = () => {};
  * `useSyncExternalStore` without reconciling the ChiefOfStaff page shell or
  * unrelated sibling tabs/panels on every 100ms flush.
  */
-export function createCosLiveStore() {
+export function createCosLiveStore({ maxOutputLines = MAX_OUTPUT_LINES } = {}) {
   const outputs = new Map();
   const pendingOutputs = new Map();
   const agentListeners = new Map();
@@ -56,7 +56,7 @@ export function createCosLiveStore() {
     for (const [id, lines] of batch) {
       const prev = outputs.get(id);
       const hadLines = (prev?.length ?? 0) > 0;
-      const next = (prev || []).concat(lines).slice(-MAX_OUTPUT_LINES);
+      const next = (prev || []).concat(lines).slice(-maxOutputLines);
       outputs.set(id, next);
       notifyAgent(id);
       if (!hadLines && next.length > 0) {

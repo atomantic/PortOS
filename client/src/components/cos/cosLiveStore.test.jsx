@@ -198,6 +198,19 @@ describe('cosLiveStore core behavior', () => {
     expect(logsRenders).toBe(1);
     store.destroy();
   });
+
+  it('respects a custom maxOutputLines cap when provided', () => {
+    const store = createCosLiveStore({ maxOutputLines: 200 });
+    for (let i = 0; i < 250; i += 1) {
+      store.queueAgentOutput('peer-agent-1', `line-${i}`, 1000 + i);
+    }
+    vi.advanceTimersByTime(100);
+    const retained = store.getAgentOutput('peer-agent-1');
+    expect(retained).toHaveLength(200);
+    expect(retained[0].line).toBe('line-50');
+    expect(retained[199].line).toBe('line-249');
+    store.destroy();
+  });
 });
 
 describe('Chief of Staff render isolation regressions', () => {
