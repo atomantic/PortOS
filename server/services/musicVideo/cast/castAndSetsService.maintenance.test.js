@@ -3,6 +3,8 @@ import { rm } from 'node:fs/promises';
 import {
   projects, service, jobs, runPrompt, queueJob, enqueue, keyOf, current, until, runTo, seed, testDeps,
 } from './castAndSetsService.testFixtures.js';
+import { musicVideoEvents } from '../events.js';
+import { presentProjectCastAndSets } from '../processPins.js';
 
 // The real journal, in a temporary folder.
 const gate = vi.hoisted(() => ({ root: null, admission: null }));
@@ -25,6 +27,7 @@ const listeners = () => gate.admission.events.listenerCount('changed');
 const admitted = (work) => gate.admission.run('fixture', 'cast-sets', work);
 const waiting = () => vi.waitFor(() => expect(listeners()).toBe(1));
 const stageOf = async (id) => (await current(id)).castAndSets;
+const shownStage = (project) => presentProjectCastAndSets(project).castAndSets;
 
 beforeEach(endHold);
 afterAll(() => rm(gate.root, { recursive: true, force: true }));
@@ -34,12 +37,18 @@ describe('Cast & Sets during a maintenance hold', () => {
     const answer = await runPrompt();
     runPrompt.mockClear().mockImplementation(() => admitted(async () => answer));
     const project = await seed();
+    const events = [];
+    musicVideoEvents.on('cast-and-sets', (event) => events.push(event));
     beginHold();
     await service.startCastAndSets(project.id);
     await waiting();
     expect(await stageOf(project.id)).toMatchObject({ status: 'directing', stopReason: null });
+    expect(shownStage(await current(project.id))).toMatchObject({ waitingForMaintenance: true });
+    await vi.waitFor(() => expect(events.at(-1)?.stage).toMatchObject({ waitingForMaintenance: true }));
     endHold();
     await runTo(project.id, 'review');
+    expect(events.at(-1).stage).not.toHaveProperty('waitingForMaintenance');
+    expect(shownStage(await current(project.id))).not.toHaveProperty('waitingForMaintenance');
     expect(runPrompt).toHaveBeenCalledTimes(2); // refused, then run
   });
 

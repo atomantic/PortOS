@@ -18,8 +18,10 @@
  *     sections (`scene-image` / `scene-video`).
  * Nothing at boot advances a run, and a run that is not `running` ignores
  * every event — so no provider call is ever made without the director's
- * explicit, limited request. Advances for one run are coalesced in-process,
- * so an event arriving mid-step can never start a second review.
+ * explicit, limited request. A review that a maintenance hold refuses is given
+ * back and asked again when the hold ends; that wait does not survive a restart.
+ * Advances for one run are coalesced in-process, so an event arriving mid-step
+ * can never start a second review.
  */
 
 import { isLipSyncScene, selectedPerformanceInstruction } from '../../../lib/musicVideo/musicVideoShotTiming.js';
@@ -30,6 +32,8 @@ import { join } from 'path';
 import { promisify } from 'util';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { trimTo } from '../../../lib/textUtils.js';
+import { maintenance, maintenanceEnded, refusedByHold } from '../../../lib/maintenanceAdmission.js';
+import { AUTO_REVIEW_HOLD_WAITS as holdWaits, presentProjectAutoReviews } from '../processPins.js';
 import { isFreeProvider } from '../../../lib/modelPricing.js';
 import { isToolFreeOneShotProvider } from '../../../lib/provider/providerVendors.js';
 import { PATHS, ensureDir } from '../../../lib/fileUtils.js';
@@ -103,7 +107,28 @@ function findRun(project, runId) {
 }
 
 function publish(projectId, project, run, action) {
-  musicVideoEvents.emit('auto-review', { projectId, runId: run.id, run, action, project });
+  const presented = presentProjectAutoReviews(project);
+  musicVideoEvents.emit('auto-review', { projectId, runId: run.id,
+    run: presented?.autoReviews?.find((r) => r.id === run.id) || run, action, project: presented });
+}
+
+function dropHoldWait(runId) {
+  holdWaits.get(runId)?.abort();
+  holdWaits.delete(runId);
+}
+
+/** Advance the run again when the maintenance hold ends, replacing any earlier wait. */
+function waitOutHold(projectId, runId) {
+  dropHoldWait(runId);
+  const controller = new AbortController();
+  holdWaits.set(runId, controller);
+  console.log(`⏸️ Music Video auto-review ${short(runId)} waits for maintenance to end`);
+  // Detached: the caller may be an admitted job's completion, which the hold is waiting on.
+  maintenanceEnded(maintenance, controller.signal).then((ended) => {
+    if (!ended) return null;
+    holdWaits.delete(runId);
+    return continueFromEvent(projectId, (project) => projectAutoReviews(project).find((run) => run.id === runId && run.status === 'running'));
+  }).catch((err) => console.error(`❌ Music Video auto-review ${short(runId)} could not continue after maintenance: ${err.message}`));
 }
 
 async function halt(projectId, runId, { status, reason, error = null }) {
@@ -186,7 +211,10 @@ async function extractStripSheets(excerptPath, jobId, times) {
   return { sheets, captured };
 }
 
-/** Review one rendered draft. Never throws — a failed look is an inconclusive review. */
+/**
+ * Review one rendered draft. Never throws — a failed look is an inconclusive review.
+ * Returns null when a maintenance hold refused the reviewer: there is no review to record.
+ */
 async function reviewDraft(project, run, excerpt) {
   const excerptPath = safeUnder(PATHS.videos, excerpt.filename || '');
   const spanSec = excerpt.endSec - excerpt.startSec;
@@ -218,6 +246,7 @@ async function reviewDraft(project, run, excerpt) {
   let parsed = null;
   let reviewerError = null;
   let providerErrorCode = null;
+  let held = false;
   let used = { providerId: run.reviewer.providerId, model: run.reviewer.model };
   if (screenshots.length) {
     // Every shot in the excerpt carries its own intent: the action contract when it has one,
@@ -235,6 +264,8 @@ async function reviewDraft(project, run, excerpt) {
       parsed = parseAutoReviewResponse(reply.text);
       if (!parsed) reviewerError = 'The reviewer returned no usable verdict';
     } catch (err) {
+      // Asked at the refusal: the hold may have ended by the time the caller looks.
+      held = refusedByHold(maintenance, err);
       reviewerError = err.message;
       providerErrorCode = err.code || null;
       console.warn(`⚠️ Music Video auto-review ${short(run.id)} reviewer call failed: ${err.message}`);
@@ -243,6 +274,7 @@ async function reviewDraft(project, run, excerpt) {
     reviewerError = 'No frames could be extracted from the draft';
   }
   await Promise.all(strip.map((p) => unlink(p).catch(() => {})));
+  if (held) return null;
   const review = gateAutoReview({ parsed, analysis, evidence });
   return {
     ...review,
@@ -293,10 +325,18 @@ async function takeSteps(projectId, runId) {
     }
 
     if (step.type === 'review') {
+      const waiting = { type: 'wait', on: 'maintenance' };
+      if (holdWaits.has(runId) && maintenance.held()) return { project, run, action: waiting };
       const begun = await mutateProjectRecord(projectId, (current) => beginAttemptReview(current, runId));
       publish(projectId, begun.project, begun.run, { type: 'reviewing', excerptId: step.excerptId });
       const excerpt = projectExcerpts(project).find((e) => e.id === step.excerptId);
       let review = await reviewDraft(project, run, excerpt);
+      if (!review) {
+        const out = await mutateProjectRecord(projectId, (current) => deferAttemptReview(current, runId, null));
+        if (out.run.status !== 'running') return { ...out, action: { type: 'idle' } };
+        waitOutHold(projectId, runId);
+        return { ...out, action: waiting };
+      }
       if (['PRODUCTION_REVIEW_LIMIT', 'PRODUCTION_BUDGET_EXHAUSTED', 'PRODUCTION_COST_UNKNOWN', 'PRODUCTION_NOT_RUNNING', 'PRODUCTION_BASIS_CHANGED'].includes(review.providerErrorCode)) {
         const out = await mutateProjectRecord(projectId, (current) => deferAttemptReview(current, runId,
           { code: review.providerErrorCode, message: review.reason }));
@@ -478,6 +518,7 @@ export async function resumeAutoReview(projectId, runId, { limits, reviewer } = 
 /** Pause a run: nothing new is handed out; work already in flight lands on the checkpoint. */
 export async function stopAutoReview(projectId, runId) {
   const out = await mutateProjectRecord(projectId, (current) => stopAutoReviewOnProject(current, runId));
+  dropHoldWait(runId);
   publish(projectId, out.project, out.run, { type: 'idle' });
   return out;
 }
@@ -498,6 +539,7 @@ export async function cancelAutoReview(projectId, runId) {
     })
     : false;
   if (!withRevision) await mutateProjectRecord(projectId, (current) => ({ project: cancelRun(current) }));
+  dropHoldWait(runId);
   const project = await requireProject(projectId);
   const run = findRun(project, runId);
   publish(projectId, project, run, { type: 'idle' });
