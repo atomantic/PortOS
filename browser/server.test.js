@@ -412,9 +412,13 @@ describe('browser Chrome supervise loop', () => {
   });
 
   it.each([
-    ['linux', { headless: true, ...CONFIGURED_LOCATIONS }, 'Failed to spawn Chrome (code=ENOENT)'],
-    ['darwin', { ...CONFIGURED_LOCATIONS, headless: false }, 'Failed to spawn Chrome via open (code=ENOENT)'],
-  ])('reports a redacted %s spawn error on /health and clears it on recovery', async (platform, config, expected) => {
+    ['linux', { headless: true, ...CONFIGURED_LOCATIONS }, 'Failed to spawn Chrome (code=ENOENT)', (child) => {
+      child.emit('error', Object.assign(new Error(`spawn ${CONFIGURED_LOCATIONS.chromePath}`), { code: 'ENOENT' }));
+    }],
+    ['darwin', { ...CONFIGURED_LOCATIONS, headless: false }, 'Chrome could not be opened (open exited with code 1). Check the app path in Browser Config.', (child) => {
+      child.emit('exit', 1, null);
+    }],
+  ])('reports a redacted %s spawn error on /health and clears it on recovery', async (platform, config, expected, fail) => {
     let cdpUp = false;
     const session = start({
       platform,
@@ -424,10 +428,42 @@ describe('browser Chrome supervise loop', () => {
     });
     await session.supervisor.ready;
     expect(await waitForSleep(session.sleeper)).toBe(LAUNCH_POLL_MS);
-    session.spawn.mock.results[0].value.emit('error', Object.assign(new Error(`spawn ${CONFIGURED_LOCATIONS.chromePath}`), { code: 'ENOENT' }));
-    expect(await advanceToSuperviseSleep(session.sleeper)).toBe(2000);
+    fail(session.spawn.mock.results[0].value);
+    // The failure ends the wait on the next poll: one 500ms poll, then the backoff.
+    releasePending(session.sleeper);
+    expect(await waitForSleep(session.sleeper)).toBe(2000);
     const port = session.supervisor.healthServer.address().port;
     expect(await readHealth(port)).toMatchObject({ statusCode: 503, body: { lastError: expected } });
+    expect(errorSpy).toHaveBeenCalledWith(`❌ ${expected}`);
+    const logs = [logSpy, errorSpy, warnSpy].flatMap(spy => spy.mock.calls.flat()).join('\n');
+    for (const path of [CONFIGURED_LOCATIONS.chromePath, CONFIGURED_LOCATIONS.userDataDir, CONFIGURED_LOCATIONS.downloadDir]) {
+      expect(logs).not.toContain(path);
+      expect(JSON.stringify(await readHealth(port))).not.toContain(path);
+    }
+
+    cdpUp = true;
+    releasePending(session.sleeper);
+    await advanceToSuperviseSleep(session.sleeper);
+    expect(await readHealth(port)).toMatchObject({ statusCode: 200, body: { lastError: null } });
+  });
+
+  it('treats a zero exit from macOS open as a handed-off launch, not a failure', async () => {
+    let cdpUp = false;
+    const session = start({
+      platform: 'darwin',
+      config: { ...CONFIGURED_LOCATIONS, headless: false },
+      checkCdp: async () => (cdpUp ? CDP_UP : null),
+      ensureDirectory: async () => {},
+    });
+    await session.supervisor.ready;
+    expect(await waitForSleep(session.sleeper)).toBe(LAUNCH_POLL_MS);
+    session.spawn.mock.results[0].value.emit('exit', 0, null);
+    releasePending(session.sleeper);
+    // Polling continues: the next wait is another launch poll, not the backoff.
+    expect(await waitForSleep(session.sleeper)).toBe(LAUNCH_POLL_MS);
+    expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('Chrome could not be opened'));
+    const port = session.supervisor.healthServer.address().port;
+    expect(await readHealth(port)).toMatchObject({ statusCode: 503, body: { lastError: null } });
 
     cdpUp = true;
     releasePending(session.sleeper);
