@@ -62,9 +62,9 @@ vi.mock('../services/mediaJobQueue/index.js', () => ({
 }));
 vi.mock('../services/mediaJobQueue/sanitizeJob.js', async (importOriginal) => {
   const actual = await importOriginal();
-  return { sanitizeJob: (job) => {
+  return { sanitizeJobFor: (job, access) => {
     stubs.sanitizeJob(job);
-    return actual.sanitizeJob(job);
+    return actual.sanitizeJobFor(job, access);
   } };
 });
 vi.mock('../services/videoGen/prepareParams.js', () => ({

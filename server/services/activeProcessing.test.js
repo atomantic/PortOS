@@ -11,7 +11,7 @@ vi.mock('../lib/heavyJobClaim.js', () => ({ findSurvivingTrainer: deps.retiredTr
 vi.mock('../lib/platform.js', async (importOriginal) => ({ ...(await importOriginal()), isAppleSilicon: deps.appleSilicon }));
 vi.mock('../lib/cudaCapability.js', () => ({ getCudaCapability: deps.capability, getCudaUtilization: deps.utilization }));
 vi.mock('./mediaJobQueue/index.js', () => ({ listJobs: deps.jobs, getRunningJob: deps.running, getQueueCapacity: deps.capacity }));
-vi.mock('./mediaJobQueue/sanitizeJob.js', () => ({ sanitizeJob: (job) => ({ id: job.id, kind: job.kind, status: job.status, params: { musicStudio: job.params.musicStudio } }) }));
+vi.mock('./mediaJobQueue/sanitizeJob.js', () => ({ sanitizeJobFor: (job) => ({ id: job.id, kind: job.kind, status: job.status, params: { musicStudio: job.params.musicStudio } }) }));
 vi.mock('./imageTo3d/db.js', () => ({ listGeneratingModelSummaries: deps.models }));
 vi.mock('./imageTo3d/operations.js', () => ({ getActiveModelOperationCount: deps.modelCount }));
 vi.mock('./persistent/persistentMindSupervisor.js', () => ({ isPersistentMindTurnRunning: deps.mindRunning }));

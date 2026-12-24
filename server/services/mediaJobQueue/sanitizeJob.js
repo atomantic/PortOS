@@ -75,6 +75,19 @@ const referenceInputs = (params, routed) => {
   });
 };
 
+/**
+ * `sanitizeJob` for a caller that may lack host control: status and queue position stay visible, private render
+ * details do not. They are removed before projection, so no field derived from them can bring them back.
+ */
+export function sanitizeJobFor(job, { hostControl }) {
+  if (hostControl) return sanitizeJob(job);
+  if (job.kind === 'daw-bounce') return sanitizeJob({ ...job, result: null, error: null, statusMsg: null });
+  // A taste-based track prompt quotes Digital Twin taste and listening history (#26473).
+  if (job.params?.provenance?.kind !== 'creative-commission-music-taste') return sanitizeJob(job);
+  const { prompt: _prompt, ...params } = job.params;
+  return sanitizeJob({ ...job, params });
+}
+
 export function sanitizeJob(job) {
   if (!job) return job;
   if (job.durabilityPending) {
