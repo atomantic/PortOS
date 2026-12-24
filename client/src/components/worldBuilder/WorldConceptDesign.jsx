@@ -19,9 +19,9 @@ function Proposal({ project, run, proposal, index, busy, onSave }) {
   const library = libraryForType(proposal.type);
   const size = sizeText(proposal.dimensions);
   return (
-    <li className="rounded border border-port-border p-2 space-y-1">
+    <li className="break-words rounded border border-port-border p-2 space-y-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-port-text">{proposal.name} <span className="text-xs text-port-text-muted">· {library?.singular || proposal.type}{size ? ` · ${size}` : ''}</span></p>
+        <p className="min-w-0 text-sm text-port-text">{proposal.name} <span className="text-xs text-port-text-muted">· {library?.singular || proposal.type}{size ? ` · ${size}` : ''}</span></p>
         {proposal.catalogId
           ? <Link to={worldItemPath(project.id, proposal.catalogId)} className="text-xs text-port-accent hover:underline">Open</Link>
           : <button type="button" className="port-btn port-btn-primary text-xs" disabled={busy} onClick={() => onSave(run, index)}>Add to world</button>}
@@ -94,7 +94,7 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
       {runs.map((run) => (
         <div key={run.id} className="space-y-1 border-t border-port-border pt-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-port-text-muted">Request: {run.brief}</p>
+            <p className="min-w-0 break-words text-xs text-port-text-muted">Request: {run.brief}</p>
             {run.status === 'running' && (
               <span className="inline-flex items-center gap-2 text-xs text-port-accent">
                 <span role="status" className="inline-flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Designing</span>

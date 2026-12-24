@@ -20,7 +20,7 @@ function RunCard({ run, name, who, busy, improveProblem, reviewProblem, onStop, 
   const canReview = run.status !== 'running' && run.status !== 'queued' && Boolean(run.target);
   const sceneRun = SCENE_RUN_KINDS.has(run.kind);
   return (
-    <li className="rounded border border-port-border p-3 space-y-2">
+    <li className="min-w-0 break-words rounded border border-port-border p-3 space-y-2">
       <div className="space-y-1">
         <p className="text-sm text-port-text">
           {runJob(run)} · {name}
@@ -150,10 +150,10 @@ export default function WorldRunsTab({ project, onSaved }) {
         {concepts.length === 0 ? <p className="text-xs text-port-text-muted">Add a cast member, object or place in Assets first.</p> : (
           <>
             <div className="flex flex-wrap items-end gap-3">
-              <label htmlFor="world-review-concept" className="flex flex-col gap-1 text-xs text-port-text-muted">
+              <label htmlFor="world-review-concept" className="flex min-w-0 max-w-full flex-col gap-1 text-xs text-port-text-muted">
                 Item
                 <select id="world-review-concept" value={chosen} onChange={(e) => { setCatalogId(e.target.value); setPreview(null); }}
-                  className="rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text">
+                  className="max-w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text">
                   {concepts.map((c) => <option key={c.catalogId} value={c.catalogId}>{c.item.name}</option>)}
                 </select>
               </label>
