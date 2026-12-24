@@ -305,3 +305,22 @@ it('moves the playhead from the time ruler by press, drag and keys, leaving the 
   fireEvent.change(zoom, { target: { value: zoom.min } });
   expect([...ruler.children].map((label) => label.textContent)).toEqual(['0:00', '2:00', '4:00', '6:00', '8:00', '10:00']);
 });
+
+it('drags the selected overlay in the preview, in canvas fractions, with one edit on release', () => {
+  const props = { ...fixture(), patchLane: vi.fn() };
+  const { rerender } = render(<VideoTimelineWorkspace {...props} />);
+  fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: '3.5' } });
+  const caption = screen.getByTestId('overlay-preview');
+  expect(caption).toHaveClass('pointer-events-none');
+
+  rerender(<VideoTimelineWorkspace {...props} selection={{ lane: 'overlay', key: 'overlay' }} />);
+  expect(caption).not.toHaveClass('pointer-events-none');
+  vi.spyOn(caption.parentElement, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 300, height: 400 });
+  fireEvent.pointerDown(caption, { pointerId: 1, button: 0, clientX: 50, clientY: 100 });
+  fireEvent.pointerMove(caption, { pointerId: 1, clientX: 110, clientY: 200 });
+  expect(caption).toHaveStyle({ left: '30%', top: '45%' });
+  expect(props.patchLane).not.toHaveBeenCalled();
+  fireEvent.pointerUp(caption, { pointerId: 1 });
+  expect(props.patchLane).toHaveBeenCalledExactlyOnceWith('overlay', 'overlay', expect.any(Function), 'position change');
+  expect(props.patchLane.mock.calls[0][2]()).toEqual({ x: 0.3, y: 0.45 });
+});

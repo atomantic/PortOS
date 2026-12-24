@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useSearchParams, Link, useNavigate, useLocation } from '../lib/router/index.js';
-import { Pencil, Eraser, Undo2, Trash2, Save, Download, ArrowLeft, ImageOff, Images, Wand2, Loader2, RefreshCw } from '../components/icons';
+import { useParams, useSearchParams, BackLink, Link, useNavigate, useLocation } from '../lib/router/index.js';
+import { Pencil, Eraser, Undo2, Trash2, Save, Download, ArrowLeft, ImageOff, Images, Wand2, Loader2, Maximize2, Minimize2, RefreshCw } from '../components/icons';
 import toast from '../components/ui/Toast';
 import Modal from '../components/ui/Modal';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -126,6 +126,7 @@ export default function MediaAnnotate() {
   const [color, setColor] = useState(DEFAULT_COLOR);
   const [size, setSize] = useState(DEFAULT_SIZE);
   const [mode, setMode] = useState('draw'); // 'draw' | 'erase'
+  const [fullWidth, setFullWidth] = useState(false); // false: the whole picture is in view
   // Saved-state read result, tagged with the key it belongs to. Deriving status
   // from the tag makes a key change read as 'pending' in the same render, so no
   // frame can offer Save against the previous key's (or an unknown) saved state.
@@ -259,7 +260,7 @@ export default function MediaAnnotate() {
 
   const noun = isBlank ? 'Sketch' : 'Annotation';
   const backPath = returnTo || '/media/history';
-  const backLabel = returnTo ? 'Back' : 'Media History';
+  const backLabel = /^\/media\/history(\?|$)/.test(backPath) ? 'Media History' : 'Back';
 
   const handleSave = useCallback(async () => {
     const res = await save();
@@ -391,9 +392,9 @@ export default function MediaAnnotate() {
         onDiscard={discardAndLeave}
       />
       <div className="p-3 md:p-4 border-b border-port-border flex flex-wrap items-center gap-2 sticky top-0 bg-port-bg/95 backdrop-blur z-10">
-        <Link to={backPath} aria-label={backLabel} className="min-h-[44px] min-w-[44px] justify-center text-gray-400 hover:text-white inline-flex items-center gap-1 text-sm mr-1" title={`Back to ${backLabel}`}>
+        <BackLink to={backPath} aria-label={backLabel} className="min-h-[44px] min-w-[44px] justify-center text-gray-400 hover:text-white inline-flex items-center gap-1 text-sm mr-1" title={backLabel === 'Back' ? 'Back' : `Back to ${backLabel}`}>
           <ArrowLeft className="w-4 h-4" /> <span className="max-sm:sr-only">{backLabel}</span>
-        </Link>
+        </BackLink>
 
         {/* Draw / erase */}
         <div className="flex rounded-lg overflow-hidden border border-port-border">
@@ -416,7 +417,7 @@ export default function MediaAnnotate() {
         </div>
 
         {/* Color swatches */}
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {COLOR_SWATCHES.map((c) => (
             <button
               key={c}
@@ -454,6 +455,14 @@ export default function MediaAnnotate() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1 ml-auto">
+          <button
+            type="button"
+            onClick={() => setFullWidth((on) => !on)}
+            className="px-2 py-1.5 text-xs bg-port-card border border-port-border rounded hover:bg-port-border inline-flex items-center justify-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            title={fullWidth ? 'Show the whole picture' : 'Use the full width, to draw details'}
+          >
+            {fullWidth ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />} <span className="max-sm:sr-only">{fullWidth ? 'Fit' : 'Full width'}</span>
+          </button>
           <button
             type="button"
             onClick={handleUndo}
@@ -506,7 +515,7 @@ export default function MediaAnnotate() {
         </div>
       </div>
 
-      <div className="flex-1 p-3 md:p-6 flex items-start justify-center">
+      <div className={`flex-1 p-3 md:p-6 flex justify-center ${fullWidth ? 'items-start' : ''}`}>
         {imageError ? (
           <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-sm text-gray-400 max-w-md">
             <ImageOff className="w-8 h-8 mx-auto mb-2 text-gray-600" />
@@ -516,7 +525,7 @@ export default function MediaAnnotate() {
             </div>
           </div>
         ) : (
-          <div className="w-full max-w-4xl">
+          <div className="w-full max-w-4xl flex flex-col">
             {loadStatus === 'pending' && <div className="text-gray-500 text-sm mb-2">Loading saved {noun.toLowerCase()}…</div>}
             {loadStatus === 'failed' && (
               <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-port-error/40 bg-port-error/10 px-3 py-2 text-sm text-port-error">
@@ -531,17 +540,20 @@ export default function MediaAnnotate() {
               </div>
             )}
             {typeof continuityNote === 'string' && <p className="whitespace-pre-wrap break-words text-sm text-port-warning">{continuityNote}</p>}
-            <AnnotationCanvas
-              ref={canvasApiRef}
-              imageSrc={imageSrc}
-              blankWidth={blankWidth}
-              blankHeight={blankHeight}
-              strokes={strokes}
-              tool={tool}
-              onStrokesChange={handleStrokesChange}
-              onImageLoad={setDims}
-              onImageError={() => setImageError(true)}
-            />
+            <div className={`flex justify-center items-start ${fullWidth ? '' : 'flex-1 min-h-60 [container-type:size]'}`}>
+              <AnnotationCanvas
+                ref={canvasApiRef}
+                fit={!fullWidth}
+                imageSrc={imageSrc}
+                blankWidth={blankWidth}
+                blankHeight={blankHeight}
+                strokes={strokes}
+                tool={tool}
+                onStrokesChange={handleStrokesChange}
+                onImageLoad={setDims}
+                onImageError={() => setImageError(true)}
+              />
+            </div>
           </div>
         )}
       </div>

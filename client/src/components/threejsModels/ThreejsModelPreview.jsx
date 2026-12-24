@@ -714,6 +714,7 @@ export default function ThreejsModelPreview({ spec, family = null, className = '
             shadows={quality.shadows}
             camera={{ position: auditCameraPosition, fov: spec.camera.fov, near: 0.01, far: 10_000 }}
             dpr={quality.dpr}
+            ariaLabel={spec.name ? `3D preview of ${spec.name}` : '3D model preview'}
             // The colour-management half of the render profile the export stamps on
             // every model. outputColorSpace and toneMapping come from the canvas's
             // own defaults (sRGB output, ACES filmic), so neither is passed here,

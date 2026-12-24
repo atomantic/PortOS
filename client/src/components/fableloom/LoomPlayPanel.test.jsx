@@ -63,6 +63,23 @@ describe('LoomPlayPanel', () => {
     }));
   });
 
+  it('goes on after the clip of a decision that a disconnected audience cannot answer', async () => {
+    const nodes = [
+      { ...episode.nodes[0], playbackMode: 'decision', audienceConnection: 'disconnected', videoHistoryId: 'gate-clip' },
+      episode.nodes[1],
+    ];
+    playLoomTurn.mockResolvedValue({ action: 'move', transitionId: 't1', narration: '', node: { ...episode.nodes[1], choices: [] } });
+    render(<LoomPlayPanel
+      loom={{ ...loom, participationMode: 'helper', audienceCommunicationMedium: 'radio' }}
+      episode={{ ...episode, nodes }}
+    />);
+
+    expect(screen.getByRole('button', { name: 'Video advances automatically' })).toBeDisabled();
+    fireEvent.ended(screen.getByLabelText('The Gate'));
+    expect((await screen.findAllByText('Inside')).length).toBeGreaterThan(0);
+    expect(playLoomTurn).toHaveBeenCalledWith('loom-1', 'ep-1', expect.objectContaining({ transitionId: 't1' }), { silent: true });
+  });
+
   it('presents produced media as the main stage with the teleplay beside it', () => {
     const onClose = vi.fn();
     const producedEpisode = {

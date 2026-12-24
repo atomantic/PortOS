@@ -158,7 +158,12 @@ export default function WorldViewer({ world, places, clockMinutes = 21 * 60 }) {
   const [cx, cz] = extent.center;
   return (
     <div ref={labelPortal} className="relative w-full overflow-hidden rounded-lg border border-port-border bg-black" style={{ aspectRatio: '16 / 10' }} data-port-graphics-surface="webgl" data-testid="world-viewer">
-      <ThreeCanvas camera={{ position: [cx, extent.size * 0.6, cz + extent.size * 0.6], fov: 45, near: 0.5, far: 20000 }} dpr={[1, 2]} frameloop="demand">
+      <ThreeCanvas
+        camera={{ position: [cx, extent.size * 0.6, cz + extent.size * 0.6], fov: 45, near: 0.5, far: 20000 }}
+        dpr={[1, 2]}
+        frameloop="demand"
+        ariaLabel={world?.name ? `3D world viewer: ${world.name}` : '3D world viewer'}
+      >
         <WorldScene world={world} places={places} clockMinutes={clockMinutes} labelPortal={labelPortal} />
         <MapControls makeDefault target={[cx, 0, cz]} maxPolarAngle={Math.PI * 0.49} />
       </ThreeCanvas>

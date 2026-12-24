@@ -369,7 +369,7 @@ export default function AppQualityScheduleForm({ app }) {
       {!!byDay.length && <div className="overflow-x-auto">
         <table className="w-full text-xs text-left">
           <caption className="sr-only">Planned weekly quality schedule</caption>
-          <thead className="text-gray-400"><tr><th className="py-1 pr-3">Day</th><th className="py-1 pr-3">Checks</th></tr></thead>
+          <thead className="text-gray-400"><tr><th scope="col" className="py-1 pr-3">Day</th><th scope="col" className="py-1 pr-3">Checks</th></tr></thead>
           <tbody>{byDay.map(({ day, slots }) => (
             <tr key={day} className="border-t border-port-border align-top">
               <th scope="row" className="py-1.5 pr-3 font-medium whitespace-nowrap">{WEEKDAYS[day].label}</th>

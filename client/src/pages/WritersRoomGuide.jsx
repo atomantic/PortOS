@@ -8,6 +8,7 @@ import {
   PLANNED_ANALYSES,
 } from '../lib/writingGuide';
 import Pill from '../components/ui/Pill';
+import DataTable, { DataTableHead, DataTableHeaderCell } from '../components/ui/DataTable';
 
 // Writers Room Guide — deep-linkable docs at /writers-room/guide. Renders from
 // the canonical reference data in lib/writingGuide.js so length targets stay in
@@ -111,22 +112,22 @@ export default function WritersRoomGuide() {
           <section className="space-y-4">
             <div className="flex items-center gap-2">
               <BookOpen className="w-5 h-5 text-port-accent" />
-              <h2 className="text-lg font-bold text-white">Book-Length Estimates</h2>
+              <h2 id="book-length-estimates-heading" className="text-lg font-bold text-white">Book-Length Estimates</h2>
             </div>
             <p className="text-xs text-gray-500 max-w-3xl">
               A printed page holds roughly 250–300 words depending on trim size, font, margins, and
               genre. These are planning estimates, not guarantees.
             </p>
             <div className="overflow-x-auto -mx-1 px-1">
-              <table className="w-full text-sm border border-port-border rounded-lg overflow-hidden">
-                <thead className="bg-port-bg text-gray-400 text-xs uppercase tracking-wide">
+              <DataTable ariaLabelledBy="book-length-estimates-heading" className="w-full text-sm border border-port-border rounded-lg overflow-hidden">
+                <DataTableHead className="bg-port-bg text-gray-400 text-xs uppercase tracking-wide">
                   <tr>
-                    <th className="text-left font-medium px-3 py-2">Book length</th>
-                    <th className="text-left font-medium px-3 py-2">Words / page</th>
-                    <th className="text-left font-medium px-3 py-2">Approx. words</th>
-                    <th className="text-left font-medium px-3 py-2">Approx. characters</th>
+                    <DataTableHeaderCell className="text-left font-medium px-3 py-2">Book length</DataTableHeaderCell>
+                    <DataTableHeaderCell className="text-left font-medium px-3 py-2">Words / page</DataTableHeaderCell>
+                    <DataTableHeaderCell className="text-left font-medium px-3 py-2">Approx. words</DataTableHeaderCell>
+                    <DataTableHeaderCell className="text-left font-medium px-3 py-2">Approx. characters</DataTableHeaderCell>
                   </tr>
-                </thead>
+                </DataTableHead>
                 <tbody>
                   {BOOK_LENGTH_ESTIMATES.map((row) => (
                     <tr key={row.id} className="border-t border-port-border bg-port-card">
@@ -137,7 +138,7 @@ export default function WritersRoomGuide() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
           </section>
 

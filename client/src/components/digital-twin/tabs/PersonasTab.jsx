@@ -24,6 +24,8 @@ import {
   BIG_FIVE_DELTA_MAX,
   EMOJI_USAGE_VALUES
 } from '../../../lib/personaTraitBlend.js';
+import useDraftExit from '../../../hooks/useDraftExit.js';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const PERSONA_INSTRUCTIONS_LIMIT = 5000;
@@ -110,6 +112,12 @@ export default function PersonasTab({ onRefresh }) {
   const listRef = useSwapFocus(personas.length);
   const [editForm, setEditForm] = useState(makeEmptyForm());
 
+  // The form as startEdit filled it in.
+  const [editOriginal, setEditOriginal] = useState('');
+  const editDirty = editingId !== null && JSON.stringify(editForm) !== editOriginal;
+  const createDirty = showCreate && JSON.stringify(createForm) !== JSON.stringify(makeEmptyForm());
+  const draft = useDraftExit(editDirty || createDirty);
+
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const createPersona = async () => {
@@ -137,12 +145,14 @@ export default function PersonasTab({ onRefresh }) {
   const startEdit = (persona) => {
     setEditingId(persona.id);
     setLastEditedId(persona.id);
-    setEditForm({
+    const form = {
       name: persona.name,
       description: persona.description || '',
       instructions: persona.instructions,
       adjustments: adjustmentsToForm(persona.traitAdjustments)
-    });
+    };
+    setEditForm(form);
+    setEditOriginal(JSON.stringify(form));
   };
 
   const saveEdit = async (id) => {
@@ -216,6 +226,7 @@ export default function PersonasTab({ onRefresh }) {
 
   return (
     <div className="space-y-6">
+      <UnsavedChangesConfirm guard={draft.exit} when={!busy} question="Discard your unsaved persona changes?" label="Discard unsaved persona changes" onDiscard={draft.discard} />
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-white flex items-center gap-2">
@@ -330,7 +341,7 @@ export default function PersonasTab({ onRefresh }) {
                         </button>
                         <button
                           ref={persona.id === lastEditedId ? editRef : undefined}
-                          onClick={() => startEdit(persona)}
+                          onClick={() => (editDirty ? draft.leave(() => startEdit(persona)) : startEdit(persona))}
                           aria-label={`Edit persona ${persona.name}`}
                           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[36px] text-gray-400 hover:text-white rounded-lg"
                         >

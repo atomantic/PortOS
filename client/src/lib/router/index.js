@@ -8,7 +8,7 @@
 
 export { createBrowserRouter, createMemoryRouter } from './router.js';
 export { createRoutesFromElements, MemoryRouter, Navigate, Outlet, Route, RouterProvider, Routes } from './components.jsx';
-export { Link, NavLink, registerRoutePrefetcher } from './links.jsx';
+export { BackLink, Link, NavLink, registerRoutePrefetcher } from './links.jsx';
 export {
   isRouteErrorResponse,
   useBlocker,

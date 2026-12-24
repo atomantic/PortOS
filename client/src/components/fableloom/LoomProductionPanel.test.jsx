@@ -363,6 +363,31 @@ describe('LoomProductionPanel', () => {
     expect(screen.getByRole('button', { name: /Door challenge · image: 576×1024 → 16:9/i })).toBeInTheDocument();
   });
 
+  it('plans again when the story changes, and does not start from the older plan meanwhile', async () => {
+    const story = { ...sampleLoom, participationMode: 'protagonist', updatedAt: '2026-01-01T00:00:00.000Z' };
+    const { rerender } = render(<LoomProductionPanel loom={story} episode={sampleEpisode} onSelectNode={vi.fn()} />);
+    const start = await screen.findByRole('button', { name: 'Generate Storyboard Images' });
+    await waitFor(() => expect(start).toBeEnabled());
+
+    let resolvePlan;
+    planLoomEpisodeProduction.mockReturnValueOnce(new Promise((resolve) => { resolvePlan = resolve; }));
+    rerender(
+      <LoomProductionPanel
+        loom={{ ...story, participationMode: 'helper', updatedAt: '2026-01-01T00:01:00.000Z' }}
+        episode={sampleEpisode}
+        onSelectNode={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenCalledTimes(2));
+    // The older plan stays on screen, so a batch in progress does not make the panel flash with each finished render.
+    expect(screen.getByRole('button', { name: 'Generate Storyboard Images' })).toBeDisabled();
+    expect(screen.getByText('3 / 3')).toBeInTheDocument();
+
+    await act(async () => resolvePlan({ ...samplePlan, reachableNodeCount: 2 }));
+    expect(await screen.findByText('2 / 3')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Storyboard Images' })).toBeEnabled());
+  });
+
   it('plans again when the protagonist or their outfit changes', async () => {
     const { rerender } = render(
       <LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />,
@@ -370,13 +395,13 @@ describe('LoomProductionPanel', () => {
     await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenCalledTimes(1));
 
     rerender(
-      <LoomProductionPanel loom={{ ...sampleLoom, protagonistCharacterId: 'character-2' }} episode={sampleEpisode} onSelectNode={vi.fn()} />,
+      <LoomProductionPanel loom={{ ...sampleLoom, protagonistCharacterId: 'character-2', updatedAt: '2026-01-01T00:01:00.000Z' }} episode={sampleEpisode} onSelectNode={vi.fn()} />,
     );
     await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenCalledTimes(2));
 
     rerender(
       <LoomProductionPanel
-        loom={{ ...sampleLoom, protagonistCharacterId: 'character-2', protagonistWardrobeId: 'wardrobe-2', protagonistWardrobeLocked: true }}
+        loom={{ ...sampleLoom, protagonistCharacterId: 'character-2', protagonistWardrobeId: 'wardrobe-2', protagonistWardrobeLocked: true, updatedAt: '2026-01-01T00:02:00.000Z' }}
         episode={sampleEpisode}
         onSelectNode={vi.fn()}
       />,

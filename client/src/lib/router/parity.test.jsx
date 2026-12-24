@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
+  BackLink,
   Link,
   MemoryRouter,
   Navigate,
@@ -601,5 +602,54 @@ describe('memory router', () => {
       registerRoutePrefetcher(null);
       vi.useRealTimers();
     }
+  });
+});
+
+describe('BackLink', () => {
+  const routes = <Route path="*" element={<><LocationProbe /><BackLink to="/list">Back</BackLink></>} />;
+  const click = (init) => act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Back' }), init); });
+
+  it('returns to the last visit of the list with its search, past the entries in between', async () => {
+    const router = renderRoutes(routes, ['/list']);
+    await go(router, '/list?q=harbor');
+    await go(router, '/list?q=harbor&sort=name', { replace: true });
+    await go(router, '/list/1');
+    await go(router, '/list/1?preview=a');
+    await go(router, '/list/1', { replace: true });
+    await click();
+    expect(readLocation()).toMatchObject({ path: '/list?q=harbor&sort=name', type: 'POP' });
+    // Forward entries are still there, so the click went back instead of adding an entry.
+    await go(router, 1);
+    expect(readLocation().path).toBe('/list/1');
+  });
+
+  it('forgets the entries a push cut off', async () => {
+    const router = renderRoutes(routes, ['/start']);
+    await go(router, '/list?q=old');
+    await go(router, -1);
+    await go(router, '/list/1');
+    await click();
+    expect(readLocation()).toMatchObject({ path: '/list', type: 'PUSH' });
+  });
+
+  it('opens its target when this page load has not seen the list', async () => {
+    // As after a reload: the older entry exists, but the router did not see it.
+    renderRoutes(routes, ['/list?q=harbor', '/list/1']);
+    await click();
+    expect(readLocation()).toMatchObject({ path: '/list', type: 'PUSH' });
+  });
+
+  it('leaves a modified click to the browser', async () => {
+    const router = renderRoutes(routes, ['/list?q=harbor']);
+    await go(router, '/list/1');
+    const link = screen.getByRole('link', { name: 'Back' });
+    expect(link).toHaveAttribute('href', '/list');
+    let prevented;
+    const stop = (event) => { prevented = event.defaultPrevented; event.preventDefault(); };
+    window.addEventListener('click', stop);
+    await click({ metaKey: true });
+    window.removeEventListener('click', stop);
+    expect(prevented).toBe(false);
+    expect(readLocation().path).toBe('/list/1');
   });
 });

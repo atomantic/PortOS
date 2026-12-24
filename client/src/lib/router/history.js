@@ -123,6 +123,7 @@ export function createBrowserHistory() {
   return {
     get action() { return action; },
     get location() { return readLocation(); },
+    get index() { return index; },
     createHref: hrefFor,
     createURL: (to) => urlFor(origin, to),
     encodeLocation(to) {
@@ -183,6 +184,7 @@ export function createMemoryHistory({ initialEntries = ['/'], initialIndex } = {
   return {
     get action() { return action; },
     get location() { return entries[index]; },
+    get index() { return index; },
     createHref: hrefFor,
     createURL: (to) => urlFor(origin, to),
     encodeLocation(to) {

@@ -54,8 +54,8 @@
   --port-on-warning: 17 24 39;
   --port-on-error: 48 8 8;
   --port-text: 212 212 216;
-  --port-text-muted: 161 161 170;
-  --port-text-subtle: 140 140 149;
+  --port-text-muted: 168 168 178;
+  --port-text-subtle: 156 156 165;
   --port-control-text: 212 212 216;
   --port-focus-ring: 37 99 235;
   /* Writers Room "light reading" theme — sepia paper tone used by the prose
@@ -106,7 +106,7 @@
   --port-sidebar-bg: rgb(var(--port-card));
   --port-input-bg: rgb(var(--port-bg));
   --port-control-bg: rgb(var(--port-border));
-  --port-control-bg-hover: rgb(64 64 64);
+  --port-control-bg-hover: rgb(50 50 50);
   --port-control-border: rgb(108 108 117);
   --port-active-bg: rgb(var(--port-accent) / 0.1);
   --port-hover-bg: rgb(var(--port-border) / 0.5);
@@ -170,8 +170,8 @@ html[data-port-theme="kestrel-neon"] {
   --port-on-accent-2: 48 0 40;
   --port-accent-2-text: 255 120 226;
   --port-text: 208 220 244;
-  --port-text-muted: 150 162 196;
-  --port-text-subtle: 126 138 172;
+  --port-text-muted: 158 170 204;
+  --port-text-subtle: 144 156 190;
   --port-accent-text: 0 224 240;
   --port-control-text: 220 236 255;
   --port-focus-ring: 0 240 255;
@@ -220,7 +220,7 @@ html[data-port-theme="kestrel-neon"] {
   --port-input-bg: rgb(3 4 8 / 0.8);
   --port-control-bg: rgb(14 18 36 / 0.94);
   --port-control-bg-hover: rgb(22 30 56 / 0.98);
-  --port-active-bg: linear-gradient(90deg, rgb(var(--port-accent) / 0.16), rgb(var(--port-accent-2) / 0.1));
+  --port-active-bg: linear-gradient(90deg, rgb(var(--port-accent) / 0.11), rgb(var(--port-accent-2) / 0.09));
   --port-hover-bg: rgb(var(--port-accent) / 0.08);
   --port-terminal-bg: rgb(3 4 8);
   --port-terminal-text: rgb(208 220 244);

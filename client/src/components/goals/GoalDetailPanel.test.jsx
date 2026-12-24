@@ -22,6 +22,8 @@ vi.mock('../../services/apiCalendar.js', () => ({
 vi.mock('../../services/apiGoals.js', () => ({
   updateGoal: vi.fn(() => Promise.resolve({})),
   completeGoalMilestone: vi.fn(),
+  updateGoalMilestone: vi.fn(),
+  deleteGoalMilestone: vi.fn(),
   deleteGoal: vi.fn(),
   addGoalMilestone: vi.fn(),
   checkInGoal: vi.fn(),
@@ -39,7 +41,7 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
 }));
 
 import toast from '../ui/Toast';
-import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
+import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
 import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -260,6 +262,39 @@ describe('GoalDetailPanel completion', () => {
     await renderPanel({ ...baseGoal, milestones: [{ id: 'ms-1', title: 'Draft', completedAt: '2026-05-01T00:00:00.000Z' }] });
     await press('Mark Draft incomplete');
     expect(completeGoalMilestone).toHaveBeenCalledWith('g-1', 'ms-1');
+  });
+});
+
+describe('a milestone of a goal', () => {
+  const milestone = { id: 'ms-1', title: 'Drfat', description: 'Ten pages', targetDate: '2026-09-01', completedAt: null, tasks: [{ id: 't1', title: 'Outline' }] };
+  const goal = { ...baseGoal, updatedAt: '2026-05-01T00:00:00.000Z', milestones: [milestone], scheduledEvents: [{ id: 's1', milestoneId: 'ms-1' }, { id: 's2', milestoneId: 'ms-2' }] };
+
+  it('shows its description and can be corrected, with the keyboard going to the form and back', async () => {
+    const user = userEvent.setup();
+    const saved = { ...milestone, title: 'Draft', targetDate: null };
+    updateGoalMilestone.mockResolvedValue({ ...goal, updatedAt: '2026-05-02T00:00:00.000Z', milestones: [saved] });
+    await renderPanel(goal);
+    expect(screen.getByText('Ten pages')).toBeInTheDocument();
+    await pressControl(user, screen.getByRole('button', { name: 'Edit milestone Drfat' }));
+    expect(screen.getByLabelText('Title')).toHaveFocus();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Draft' } });
+    fireEvent.change(screen.getByLabelText('Target date'), { target: { value: '' } });
+    await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+    expect(updateGoalMilestone).toHaveBeenCalledWith('g-1', 'ms-1', { title: 'Draft', description: 'Ten pages', targetDate: null });
+    expect(await screen.findByRole('button', { name: 'Edit milestone Draft' })).toHaveFocus();
+  });
+
+  it('is deleted after a question that names what goes with it', async () => {
+    const user = userEvent.setup();
+    deleteGoalMilestone.mockResolvedValue({ goal: { ...goal, updatedAt: '2026-05-02T00:00:00.000Z', milestones: [] }, timeBlocksLeft: 1 });
+    await renderPanel(goal);
+    await pressControl(user, screen.getByRole('button', { name: 'Delete milestone Drfat' }));
+    expect(screen.getByText('Delete this milestone and its 1 task? Its 1 time block is removed from Google Calendar. This cannot be undone.')).toBeInTheDocument();
+    await pressControl(user, screen.getByTitle('Confirm delete milestone'));
+    expect(deleteGoalMilestone).toHaveBeenCalledWith('g-1', 'ms-1');
+    await waitFor(() => expect(screen.queryByText('Drfat')).toBeNull());
+    expect(screen.getByText('Milestone deleted')).toBeInTheDocument();
+    expect(toast.warning).toHaveBeenLastCalledWith('Milestone deleted. 1 time block stays in Google Calendar because it is not connected.');
   });
 });
 

@@ -814,7 +814,7 @@ export default function MediaHistory() {
           annotations={annotations}
           onToggleStar={toggleStar}
           onRemix={actions.cardActions.onRemix}
-          onOpen={(item) => { exitCompare(); setPreview(item); }}
+          onOpen={(item) => { setComparing(false); setPreview(item); }}
           onClose={() => setComparing(false)}
         />
       )}

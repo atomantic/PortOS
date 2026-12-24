@@ -604,6 +604,7 @@ export default function BrainGraph() {
             style={{ background: 'rgb(var(--port-bg))' }}
             gl={{ antialias: true }}
             onPointerMissed={handlePointerMissed}
+            ariaLabel="Brain knowledge graph"
           >
             <GraphScene
               graph={graph}

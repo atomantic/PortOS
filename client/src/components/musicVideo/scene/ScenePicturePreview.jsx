@@ -103,7 +103,7 @@ export default function ScenePicturePreview({ scene, projectId, beats = [], fps 
         <img src={src} alt="" onLoad={() => hasPreview && paintAt(playing ? getTime() : clampedPausedAt)} className="h-full w-full object-cover" />
       )}
       {glitches.length > 0 && (
-        <canvas ref={canvasRef} data-testid="picture-preview-glitch" style={{ visibility: 'hidden' }}
+        <canvas ref={canvasRef} tabIndex={-1} aria-hidden="true" data-testid="picture-preview-glitch" style={{ visibility: 'hidden' }}
           className="pointer-events-none absolute inset-0 h-full w-full" />
       )}
       {hasPreview && (

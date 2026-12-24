@@ -314,14 +314,14 @@ export default function PortosModelBenchmarkPanel() {
       </section>
 
       <section className="rounded-xl border border-port-border bg-port-card p-4 md:p-5">
-        <h2 className="mb-3 text-lg font-semibold">PortOS run history</h2>
+        <h2 id="portos-run-history-heading" className="mb-3 text-lg font-semibold">PortOS run history</h2>
         {observations.length === 0 ? (
           <p className="text-sm text-port-text-muted">Completed and partial PortOS benchmark runs will appear here.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table aria-labelledby="portos-run-history-heading" className="w-full min-w-[760px] text-left text-sm">
               <thead className="border-b border-port-border text-xs uppercase text-port-text-muted">
-                <tr><th className="py-2 pr-3">Run date</th><th className="py-2 pr-3">Provider / model</th><th className="py-2 pr-3">Effort</th><th className="py-2 pr-3">Score</th><th className="py-2 pr-3">Tokens</th><th className="py-2 pr-3">API equivalent / 1,000 runs</th></tr>
+                <tr><th scope="col" className="py-2 pr-3">Run date</th><th scope="col" className="py-2 pr-3">Provider / model</th><th scope="col" className="py-2 pr-3">Effort</th><th scope="col" className="py-2 pr-3">Score</th><th scope="col" className="py-2 pr-3">Tokens</th><th scope="col" className="py-2 pr-3">API equivalent / 1,000 runs</th></tr>
               </thead>
               <tbody>
                 {observations.map(row => (

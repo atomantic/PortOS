@@ -39,6 +39,13 @@ export const addGoalMilestone = (goalId, data) => request(`/digital-twin/identit
   method: 'POST',
   body: JSON.stringify(data)
 });
+export const updateGoalMilestone = (goalId, milestoneId, data) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(milestoneId)}`, {
+  method: 'PUT',
+  body: JSON.stringify(data)
+});
+// Resolves `{ goal, timeBlocksLeft }`.
+export const deleteGoalMilestone = (goalId, milestoneId) =>
+  request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(milestoneId)}`, { method: 'DELETE' });
 export const completeGoalMilestone = (goalId, milestoneId) =>
   request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(milestoneId)}/complete`, { method: 'PUT' });
 export const linkGoalActivity = (goalId, data) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/activities`, {

@@ -387,6 +387,39 @@ html[data-port-theme] [role="button"] {
   background-color: rgb(var(--port-text) / 0.2);
 }
 
+/* Toggle switches: reuse --port-control-border on the track, match on-state
+   knobs to each filled track's --port-on-* ink token, keep off-state knobs
+   solid white in night themes and opaque card color (without --port-card-alpha)
+   in day themes, and reserve a 1px border on the knob for forced-colors mode. */
+.port-toggle-track {
+  border-color: var(--port-control-border);
+}
+
+.port-toggle-knob {
+  background-color: rgb(255 255 255);
+  border: 1px solid transparent;
+}
+
+.bg-port-accent > .port-toggle-knob {
+  background-color: rgb(var(--port-on-accent));
+}
+
+.bg-port-accent-2 > .port-toggle-knob {
+  background-color: rgb(var(--port-on-accent-2));
+}
+
+.bg-port-success > .port-toggle-knob {
+  background-color: rgb(var(--port-on-success));
+}
+
+.bg-port-warning > .port-toggle-knob {
+  background-color: rgb(var(--port-on-warning));
+}
+
+.bg-port-error > .port-toggle-knob {
+  background-color: rgb(var(--port-on-error));
+}
+
 /* Accessibility: Global focus styles for keyboard navigation */
 .cmdk-option-active {
   outline: 2px solid rgb(var(--port-focus-ring));
@@ -396,6 +429,11 @@ html[data-port-theme] [role="button"] {
 @media (forced-colors: active) {
   .cmdk-option-active {
     outline-color: Highlight;
+  }
+
+  .port-toggle-track,
+  .port-toggle-knob {
+    border-color: ButtonText;
   }
 }
 

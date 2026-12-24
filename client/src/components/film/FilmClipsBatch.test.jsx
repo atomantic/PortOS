@@ -41,6 +41,12 @@ describe('FilmClipsBatch waiting count', () => {
   });
 });
 
+it('says on Retry failed what the shown failures cost, without a shot that renders again (#26763)', () => {
+  const failed = new Map([['A', 0.27], ['B', null], ['C', 5]].map(([shotId, retryCostUsd]) => [shotId, { jobId: shotId, shotId, status: 'failed', retryCostUsd }]));
+  renderBatch({ failed, rendering: new Set(['C']) });
+  expect(screen.getByRole('button', { name: /^Retry failed/ })).toHaveTextContent('Retry failed · about $0.27 + unknown');
+});
+
 describe('FilmClipsBatch ranges and Open shot', () => {
   it('offers only shots at or after the From shot as To shot choices', () => {
     renderBatch();

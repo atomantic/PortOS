@@ -12,6 +12,8 @@ import { drawStrokes, createStroke, appendPoint } from '../../lib/sketchCanvas';
 // committed strokes via `onStrokesChange`. Pointer events cover mouse, pen, AND
 // touch (the canvas sets `touch-action: none` so a drag doesn't scroll the page).
 //
+// `fit` keeps the whole surface inside the nearest size container (`container-type: size`).
+//
 // The imperative handle exposes `exportPng()` (flattened output) and
 // `dimensions` so the parent can persist / download without reaching into refs.
 const DEFAULT_BLANK_BG = '#ffffff';
@@ -26,6 +28,7 @@ function AnnotationCanvas({
   blankWidth = 1024,
   blankHeight = 1024,
   backgroundColor = DEFAULT_BLANK_BG,
+  fit = false,
   ref,
 }) {
   const isBlank = !imageSrc;
@@ -154,7 +157,12 @@ function AnnotationCanvas({
         // the canvas's natural pixels and never wider than the container — or
         // the surface collapses to 0×0.
         <div
-          style={{ width: dims?.w || blankWidth, aspectRatio: `${dims?.w || blankWidth} / ${dims?.h || blankHeight}` }}
+          style={{
+            width: fit
+              ? `min(${dims?.w || blankWidth}px, 100cqw, 100cqh * ${(dims?.w || blankWidth) / (dims?.h || blankHeight)})`
+              : dims?.w || blankWidth,
+            aspectRatio: `${dims?.w || blankWidth} / ${dims?.h || blankHeight}`,
+          }}
           className="max-w-full"
         />
       ) : (
@@ -164,13 +172,15 @@ function AnnotationCanvas({
           onLoad={handleImgLoad}
           onError={onImageError}
           alt="Media being annotated"
-          className="block max-w-full h-auto select-none"
+          className={`block max-w-full h-auto select-none ${fit ? 'max-h-[100cqh]' : ''}`}
           draggable={false}
         />
       )}
       {dims && (
         <canvas
           ref={canvasRef}
+          role="img"
+          aria-label={isBlank ? 'Blank drawing canvas' : 'Image annotation drawing canvas'}
           width={dims.w}
           height={dims.h}
           onPointerDown={handlePointerDown}

@@ -35,6 +35,13 @@ export const audienceCanParticipate = (loom, node) => (
 );
 
 /**
+ * True when hosted play and the exported player accept no answers in a scene that could take them. In a helper
+ * story every scene says whether the channel works; otherwise only one that waits for a choice does.
+ */
+export const liveAnswersOff = (loom, node) => asFableLoomAudienceConnection(node?.audienceConnection) !== 'connected'
+  && (loom?.participationMode === 'helper' || sceneTakesChoice(node));
+
+/**
  * True when a scene of a protagonist story became a decision scene and the request did not say whether it
  * takes live answers. It then does: hosted play and the exported player accept them only on `connected` scenes.
  * `tookChoice` says that it was a decision scene before, so its connection is a choice that stays.

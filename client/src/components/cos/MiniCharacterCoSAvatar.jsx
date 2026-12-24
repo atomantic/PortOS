@@ -177,6 +177,7 @@ export default function MiniCharacterCoSAvatar({ state, speaking, background = f
       resetKey={url}
     >
       <ThreeCanvas
+        decorative
         camera={{ position: [0, 0.2, 3.0], fov: 40 }}
         style={{ width: '100%', height: '100%', background: 'transparent' }}
         gl={{ alpha: true, antialias: true }}

@@ -286,6 +286,7 @@ export default function NexusCoSAvatar({ state, speaking, background = false }) 
   return (
     <CoSCanvasGuard label="Nexus 3D avatar. Drag to rotate." background={background}>
       <ThreeCanvas
+        decorative
         camera={{ position: [0, 0.2, 3.5], fov: 45 }}
         style={{ width: '100%', height: '100%', background: 'transparent' }}
         gl={{ alpha: true, antialias: true }}

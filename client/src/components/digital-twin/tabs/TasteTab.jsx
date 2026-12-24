@@ -13,6 +13,8 @@ import {
 import socket from '../../../services/socket';
 import toast from '../../ui/Toast';
 import useProviderList from '../../../hooks/useProviderList';
+import useDraftExit from '../../../hooks/useDraftExit.js';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { startingSelection } from '../../../lib/providers/providerModels.js';
 import { isApiProvider } from '../../../lib/providers/providerTypes';
@@ -105,6 +107,8 @@ export default function TasteTab({ onRefresh }) {
   if (reviewSection) view = `review ${loadingReview}`;
   else if (activeSection) view = loadingQuestion || loadingPersonalized ? 'loading' : currentQuestion?.questionId ?? 'done';
   const viewRef = useSwapFocus(view);
+
+  const draft = useDraftExit(!!activeSection && !submitting && answer.trim() !== '');
 
   const loadProfile = useCallback(async () => {
     setProfileError(null);
@@ -331,11 +335,15 @@ export default function TasteTab({ onRefresh }) {
     );
   }
 
+  // A review keeps the typed answer, so leaving the tab from there asks too.
+  const exitConfirm = <UnsavedChangesConfirm guard={draft.exit} question="Discard the answer you typed?" label="Discard the typed answer" onDiscard={draft.discard} className="mt-4" variant="box" />;
+
   if (reviewSection) {
     const section = profile?.sections?.find(s => s.id === reviewSection);
     return (
       <TasteReviewView
         ref={viewRef}
+        exitConfirm={exitConfirm}
         section={section}
         reviewResponses={reviewResponses}
         loadingReview={loadingReview}
@@ -362,6 +370,7 @@ export default function TasteTab({ onRefresh }) {
       <TasteQuestionSession
         ref={viewRef}
         reviewButtonRef={reviewButtonRef}
+        exitConfirm={exitConfirm}
         section={section}
         currentQuestion={currentQuestion}
         answer={answer}
@@ -372,17 +381,17 @@ export default function TasteTab({ onRefresh }) {
         providersResource={providersResource}
         selectedProvider={selectedProvider}
         generatingSummary={generatingSummary}
-        onBack={exitSection}
+        onBack={() => draft.leave(exitSection)}
         onRetry={() => startSection(activeSection)}
         onReview={() => handleReviewSection(activeSection)}
         onGoDeeper={handleGoDeeper}
         onGenerateSummary={() => handleGenerateSummary(activeSection)}
         onAnswerChange={setAnswer}
-        onDoneExploring={() => {
+        onDoneExploring={() => draft.leave(() => {
           setCurrentQuestion(null);
           setAnswer('');
-        }}
-        onSkip={skipQuestion}
+        })}
+        onSkip={() => draft.leave(skipQuestion)}
         onSubmit={submitAnswer}
       />
     );

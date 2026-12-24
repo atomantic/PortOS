@@ -22,6 +22,8 @@ import {
   rescheduleGoalTimeBlocks,
   deleteGoal,
   addGoalMilestone,
+  updateGoalMilestone,
+  deleteGoalMilestone,
   completeGoalMilestone,
   linkGoalActivity,
   addGoalProgress,
@@ -374,6 +376,27 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     }
   };
 
+  const handleUpdateMilestone = (milestoneId, data) => (
+    runGoalUpdate(`edit-milestone:${milestoneId}`, () => updateGoalMilestone(goal.id, milestoneId, data))
+  );
+
+  const handleDeleteMilestone = async (milestoneId) => {
+    setResultStatus('');
+    let left = 0;
+    const ok = await runGoalUpdate(`delete-milestone:${milestoneId}`, async () => {
+      const { goal: updated, timeBlocksLeft } = await deleteGoalMilestone(goal.id, milestoneId);
+      left = timeBlocksLeft;
+      return updated;
+    });
+    if (!ok) {
+      // Some of its time blocks can be gone from the calendar before the failure.
+      if (goal.scheduledEvents?.length) onRefresh();
+      return;
+    }
+    setResultStatus('Milestone deleted');
+    if (left) toast.warning(`Milestone deleted. ${plural(left, 'time block')} ${left === 1 ? 'stays' : 'stay'} in Google Calendar because it is not connected.`);
+  };
+
   const handleLinkActivity = async () => {
     if (!selectedActivity) return;
     const ok = await runGoalUpdate('link-activity', () => linkGoalActivity(goal.id, { activityName: selectedActivity }));
@@ -557,7 +580,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     handleDecompose, handleAcceptDecomposition, handleCompleteMilestoneTask,
     handleCheckIn, handleSchedule, handleRemoveSchedule, handleReschedule,
     handleDelete, handleToggleComplete,
-    handleAddMilestone, handleCompleteMilestone,
+    handleAddMilestone, handleUpdateMilestone, handleDeleteMilestone, handleCompleteMilestone,
     handleLinkActivity, handleAddProgress, resetProgressForm, handleDeleteProgress,
     handleUnlinkActivity, handleLinkCalendar, handleUnlinkCalendar,
     handleProgressChange, handleAddTodo, handleToggleTodo, handleDeleteTodo,

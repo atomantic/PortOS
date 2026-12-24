@@ -96,14 +96,14 @@ function StoryboardPanel({
       const next = new URLSearchParams(prev);
       next.set('settings', 'imagegen');
       return next;
-    });
+    }, { preserveScroll: true });
   }, [setSearchParams]);
   const closeImageGenSettings = useCallback(() => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.delete('settings');
       return next;
-    });
+    }, { replace: true, stepBack: true });
   }, [setSearchParams]);
   const [latestScript, setLatestScript] = useState(null);
   const [latestFailure, setLatestFailure] = useState(null);

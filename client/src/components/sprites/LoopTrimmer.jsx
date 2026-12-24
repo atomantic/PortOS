@@ -80,7 +80,15 @@ function FrameCanvas({ img, col, cellW, cellH, checkerCell = 5 }) {
       }}
     >
       {ready && (
-        <canvas ref={ref} width={w} height={h} className="w-full h-auto block" style={PIXELATED} />
+        <canvas
+          ref={ref}
+          role="img"
+          aria-label={`Sprite frame ${col + 1} preview`}
+          width={w}
+          height={h}
+          className="w-full h-auto block"
+          style={PIXELATED}
+        />
       )}
     </div>
   );

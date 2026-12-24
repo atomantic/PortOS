@@ -287,7 +287,7 @@ describe('fableLoomContinuity', () => {
       }
     });
 
-    const live = (protagonistCharacterId) => ({ interactionWindow: { enabled: true, protagonistCharacterId } });
+    const live = (protagonistCharacterId) => ({ audienceConnection: 'connected', interactionWindow: { enabled: true, protagonistCharacterId } });
     const linked = { ...graphUniverse, id: 'universe-1' };
     const approvedVoice = { binding: { universeId: 'universe-1', characterId: 'char-elena' }, approval: { status: 'approved' } };
     it.each([
@@ -340,6 +340,27 @@ describe('fableLoomContinuity', () => {
         CONTINUITY_CODES.CANONICAL_WARDROBE_UNRESOLVED,
         CONTINUITY_CODES.CANONICAL_IDENTITY_PACK_NOT_READY,
       ]);
+    });
+
+    it.each([
+      ['no change when the locked outfit of the story replaces an old scene choice', true, ['wardrobe-explorer', 'wardrobe-gala'], []],
+      ['a change from the outfit of the story to one the scene chose', false, [null, 'wardrobe-gala'], [/from "wardrobe-explorer" to "wardrobe-gala"/]],
+    ])('reports %s, as the pictures show it', (_case, protagonistWardrobeLocked, outfits, expected) => {
+      const [a, b] = outfits.map((wardrobeId) => ({ characterAppearances: [{ characterId: 'char-elena', wardrobeId }] }));
+      const review = analyzeEpisodeContinuity({
+        loom: { protagonistCharacterId: 'char-elena', protagonistWardrobeId: 'wardrobe-explorer', protagonistWardrobeLocked },
+        universe: graphUniverse,
+        episode: {
+          id: 'ep-1',
+          startNodeId: 'a',
+          nodes: [
+            { id: 'a', title: 'A', image: 'a.png', visualCanon: a, transitions: [edge('t1', 'b')] },
+            { id: 'b', title: 'B', image: 'b.png', visualCanon: b, isEnding: true, transitions: [] },
+          ],
+        },
+      });
+      expect(review.findings.filter(({ code }) => code === 'WARDROBE_DRIFT').map(({ message }) => message))
+        .toEqual(expected.map((text) => expect.stringMatching(text)));
     });
 
     it('keeps finding order, ids, and category counts stable across domains', () => {

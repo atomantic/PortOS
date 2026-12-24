@@ -144,7 +144,7 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
         </button>
       </div>
       {loadError && <p role="alert" className="mt-1 text-[11px] text-port-error">Could not read the stills in the render queue: {loadError}</p>}
-      <BatchQueueStrip noun="still" rendering={rendering} waitingCount={waiting.length} failedCount={failedShots.size} queue={queue} practiceOffer={practiceOffer} />
+      <BatchQueueStrip noun="still" rendering={rendering} waitingCount={waiting.length} failed={failedShots} queue={queue} practiceOffer={practiceOffer} />
       <BatchWaitingList noun="still" waiting={waiting} scenes={scenes} />
       {blocked && <p className="mt-1 text-[11px] text-port-text-muted">{blocked}</p>}
       {open && !blocked && (

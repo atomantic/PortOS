@@ -13,33 +13,15 @@ import { ArrowRight, ChevronRight, Flag, Play, Waypoints } from '../icons';
 import LoomReferenceReview from './LoomReferenceReview';
 import { sceneProseClass } from './fieldStyles';
 import { asArray } from '../../../../server/lib/arrayUtils.js';
+import { computeGraphLayers } from '../../../../server/lib/fableLoom/fableLoomGraph.js';
 
 const orderEpisodeNodes = (episode) => {
   const nodes = asArray(episode?.nodes);
   const byId = new Map(nodes.map((node) => [node.id, node]));
-  const ordered = [];
-  const visited = new Set();
-  const queue = byId.has(episode?.startNodeId) ? [episode.startNodeId] : [];
-  let queueIndex = 0;
-
-  while (queueIndex < queue.length) {
-    const nodeId = queue[queueIndex];
-    queueIndex += 1;
-    if (visited.has(nodeId)) continue;
-    visited.add(nodeId);
-    const node = byId.get(nodeId);
-    if (!node) continue;
-    ordered.push(node);
-    for (const transition of asArray(node.transitions)) {
-      if (byId.has(transition?.targetNodeId) && !visited.has(transition.targetNodeId)) {
-        queue.push(transition.targetNodeId);
-      }
-    }
-  }
-
+  const { layers, depthById } = computeGraphLayers(episode);
   return {
-    reachable: ordered,
-    unreachable: nodes.filter((node) => !visited.has(node.id)),
+    reachable: layers.flat().map((id) => byId.get(id)),
+    unreachable: nodes.filter((node) => !depthById.has(node.id)),
     byId,
   };
 };

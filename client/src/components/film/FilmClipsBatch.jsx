@@ -168,7 +168,7 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
         </button>
       </div>
       {loadError && <p role="alert" className="mt-1 text-[11px] text-port-error">Could not read the clips in the render queue: {loadError}</p>}
-      <BatchQueueStrip noun="clip" rendering={rendering} waitingCount={waiting.length} failedCount={failedShots.size} queue={queue} practiceOffer={practiceOffer} />
+      <BatchQueueStrip noun="clip" rendering={rendering} waitingCount={waiting.length} failed={failedShots} queue={queue} practiceOffer={practiceOffer} />
       <BatchWaitingList noun="clip" waiting={waiting} scenes={scenes} />
       {blocked && <p className="mt-1 text-[11px] text-port-text-muted">{blocked}</p>}
       {open && !blocked && (

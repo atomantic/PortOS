@@ -1,4 +1,4 @@
-// The reaction store against a stand-in for its one table, so a failed copy is covered without PostgreSQL.
+// The reactions and decisions of the store against a stand-in for its one table, so a failed copy is covered without PostgreSQL.
 import { afterEach, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ rows: new Map(), annotate: vi.fn(), feedback: vi.fn(), mind: vi.fn() }));
@@ -7,7 +7,8 @@ vi.mock('../../lib/db.js', () => ({
   withTransaction: async (work) => work({
     query: async (sql, [id, rating, note]) => {
       const row = h.rows.get(id);
-      if (row && sql.startsWith('UPDATE')) Object.assign(row, { rating, note, rated_at: new Date() });
+      if (row && sql.includes('SET status')) row.status = rating; // The second parameter of a decision is the status.
+      else if (row && sql.startsWith('UPDATE')) Object.assign(row, { rating, note, rated_at: new Date() });
       return { rows: row ? [{ ...row }] : [] };
     },
   }),
@@ -18,7 +19,7 @@ vi.mock('../creativeCommissions/store.js', () => ({ submitCommissionFeedback: h.
 vi.mock('../persistent/persistentMindContext.js', () => ({ appendPersistentMindAnnotation: h.mind }));
 vi.mock('../socketIo.js', () => ({ emitToOperators: vi.fn() }));
 
-const { rateSketch } = await import('./store.js');
+const { decideSketch, rateSketch } = await import('./store.js');
 afterEach(() => { vi.restoreAllMocks(); });
 
 const sketch = (id, fields) => h.rows.set(id, { id, title: 'Low tide', rating: null, note: null, ...fields });
@@ -40,4 +41,13 @@ it('answers with the stored reaction when a copy fails, still makes the other co
   expect(logged).toHaveBeenLastCalledWith(expect.stringMatching(/its media item: disk full/));
 
   await expect(rateSketch('gone', { rating: 'good' })).rejects.toMatchObject({ status: 404 });
+});
+
+it('restores a parked sketch that failed to `failed`, and refuses one that was never made', async () => {
+  sketch('failed', { status: 'parked', failure_reason: 'The renderer was off.' });
+  expect(await decideSketch('failed', { action: 'restore' })).toMatchObject({ status: 'failed' });
+  sketch('made', { status: 'parked', media_key: 'image:a.png' });
+  expect(await decideSketch('made', { action: 'restore' })).toMatchObject({ status: 'ready' });
+  sketch('waiting', { status: 'parked' });
+  await expect(decideSketch('waiting', { action: 'restore' })).rejects.toMatchObject({ code: 'SKETCH_STATE' });
 });

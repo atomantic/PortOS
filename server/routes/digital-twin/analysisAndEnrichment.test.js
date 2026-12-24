@@ -140,6 +140,10 @@ describe('Digital Twin analysis and enrichment routes', () => {
       input: { category, content: listContent, items },
       invalid: { category, content: listContent, items: [{ title: '' }] }, args: [category, listContent, items],
     },
+    {
+      method: 'post', path: '/enrich/save-list', service: twin.saveEnrichmentListDocument,
+      input: { category, items: [] }, invalid: { category, content: listContent, items: [] }, args: [category, undefined, []],
+    },
   ];
 
   it.each(mutations)('$method $path forwards parsed inputs and returns the result', async ({ method, path, service, input, args, wrap }) => {

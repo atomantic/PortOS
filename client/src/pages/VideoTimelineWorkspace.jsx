@@ -1,16 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import toast from '../components/ui/Toast';
 import { formatTimecode } from '../lib/formatters';
 import {
-  assetUrl, bedAssetId, cutClip, fadeMultiplier, historySourceDuration, overlayOpacityAt, segmentDuration, segmentStarts, timelineFps,
+  assetUrl, bedAssetId, clampOverlayPlace, cutClip, fadeMultiplier, historySourceDuration, overlayOpacityAt, segmentDuration, segmentStarts, timelineFps,
 } from '../lib/videoTimelineModel';
 import { MAX_SEGMENTS } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { fitPxPerSec } from '../lib/musicVideoTimeline.js';
 import useContainerWidth from '../hooks/useContainerWidth.js';
 import useKeyCapture from '../hooks/useKeyCapture.js';
+import usePointerDrag from '../hooks/usePointerDrag.js';
 import { useTimelinePlayback } from './useTimelinePlayback';
 
 // The three edits of the clip in the preview. `what` names the edit on the Undo button.
@@ -20,9 +21,32 @@ const CUT_EDITS = [
   { edit: 'end', label: 'End here', what: 'end change', title: 'The clip ends at this picture' },
 ];
 
+// An overlay's picture over the preview. Only the selected one takes the pointer: a drag moves it.
+function OverlayPicture({ overlay, src, opacity, selected, onMove }) {
+  const { value, handlers } = usePointerDrag({
+    resolve: ({ dx, dy, frame }) => ({
+      x: clampOverlayPlace((overlay.x || 0) + dx / frame.width),
+      y: clampOverlayPlace((overlay.y || 0) + dy / frame.height),
+    }),
+    onDrop: onMove,
+  });
+  const { x, y } = value ?? overlay;
+  return (
+    <img
+      src={src}
+      alt=""
+      draggable={false}
+      data-testid="overlay-preview"
+      style={{ left: `${(x || 0) * 100}%`, top: `${(y || 0) * 100}%`, width: `${(overlay.width || 0.25) * 100}%`, opacity }}
+      className={`absolute ${selected ? 'cursor-move touch-none outline-2 outline-dashed outline-port-accent' : 'pointer-events-none'}`}
+      {...(selected ? handlers : {})}
+    />
+  );
+}
+
 export default function VideoTimelineWorkspace({
   visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, playersRef, reportBedDuration,
-  metaFor, imageFor, selection, setSelection, removeFromLane, moveSegment, cutSegment,
+  metaFor, imageFor, selection, setSelection, patchLane, removeFromLane, moveSegment, cutSegment,
   isSegmentMissing, isOverlayMissing, isBedMissing, bedName,
 }) {
   const { segments, overlays, audio } = lanes;
@@ -65,17 +89,6 @@ export default function VideoTimelineWorkspace({
     const index = playSegments.findIndex((segment) => segment._key === selection.key);
     if (index >= 0) seek(segmentStarts(playSegments)[index]);
   }, [selection]);
-
-  // Everything about an overlay except its opacity is frame-invariant; only the
-  // opacity is recomputed as the playhead moves.
-  const overlayChrome = useMemo(() => overlays.map((ov) => ({
-    key: ov._key,
-    src: assetUrl(ov.assetKind, ov.assetFile),
-    left: `${(ov.x || 0) * 100}%`,
-    top: `${(ov.y || 0) * 100}%`,
-    width: `${(ov.width || 0.25) * 100}%`,
-    overlay: ov,
-  })), [overlays]);
 
   const activeStillSrc = activeSegment?.type === 'still'
     ? assetUrl(activeSegment.assetKind, activeSegment.assetFile)
@@ -159,16 +172,20 @@ export default function VideoTimelineWorkspace({
             Every overlay stays MOUNTED and rides its opacity to zero —
             unmounting at the window edge would re-decode the image on each
             boundary crossing while scrubbing. */}
-        {overlayChrome.map(({ key, src, left, top, width, overlay }) => (src ? (
-          <img
-            key={key}
-            src={src}
-            alt=""
-            data-testid="overlay-preview"
-            style={{ left, top, width, opacity: overlayOpacityAt(overlay, t, total) }}
-            className="absolute pointer-events-none"
-          />
-        ) : null))}
+        {overlays.map((overlay) => {
+          const src = assetUrl(overlay.assetKind, overlay.assetFile);
+          const opacity = overlayOpacityAt(overlay, t, total);
+          return src && (
+            <OverlayPicture
+              key={overlay._key}
+              overlay={overlay}
+              src={src}
+              opacity={opacity}
+              selected={opacity > 0 && selection?.lane === 'overlay' && selection.key === overlay._key}
+              onMove={(place) => patchLane('overlay', overlay._key, () => place, 'position change')}
+            />
+          );
+        })}
         {segments.length === 0 && (
           <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
             Add clips to start
@@ -254,6 +271,8 @@ export default function VideoTimelineWorkspace({
         playTracks={playTracks}
         selection={selection}
         setSelection={setSelection}
+        patchLane={patchLane}
+        playheadRef={playheadRef}
         removeFromLane={removeFromLane}
         moveSegment={moveSegment}
         metaFor={metaFor}

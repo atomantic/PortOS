@@ -41,6 +41,9 @@ export const GRAPH_ISSUE_CODES = Object.freeze({
   LATE_AUDIENCE_CONNECTION: 'LATE_AUDIENCE_CONNECTION',
 });
 
+/** The paths a viewer can take out of a scene or a beat. Paths left on an ending never fire. */
+export const pathsOut = (scene) => (scene?.isEnding ? [] : asArray(scene?.transitions));
+
 /**
  * Breadth-first layering from the episode's start node. Returns
  * `{ layers, depthById }` where `layers` is an array of node-id arrays
@@ -62,7 +65,7 @@ export function computeGraphLayers(episode) {
     layers.push(frontier);
     const next = [];
     for (const id of frontier) {
-      for (const tr of asArray(byId.get(id)?.transitions)) {
+      for (const tr of pathsOut(byId.get(id))) {
         const target = tr?.targetNodeId;
         if (byId.has(target) && !depthById.has(target)) {
           depthById.set(target, layers.length);
@@ -77,7 +80,7 @@ export function computeGraphLayers(episode) {
 
 /**
  * The scenes that lead into each scene, as `Map(sceneId → scenes)`. The opening
- * scene follows nothing, a scene does not lead into itself, two links from one
+ * scene follows nothing, an ending leads nowhere, a scene does not lead into itself, two links from one
  * scene count once, and a scene no path reaches does not lead into one that a
  * path does reach.
  */
@@ -85,7 +88,7 @@ export function computeIncomingScenes(episode, { depthById } = computeGraphLayer
   const nodes = asArray(episode?.nodes);
   const incoming = new Map(nodes.map((node) => [node.id, []]));
   for (const node of nodes) {
-    for (const targetId of new Set(asArray(node.transitions).map((tr) => tr?.targetNodeId))) {
+    for (const targetId of new Set(pathsOut(node).map((tr) => tr?.targetNodeId))) {
       if (targetId === node.id || targetId === episode.startNodeId) continue;
       if (depthById.has(targetId) !== depthById.has(node.id)) continue;
       incoming.get(targetId)?.push(node);
@@ -207,7 +210,7 @@ export function analyzeEpisodeGraph(episode, {
     } else {
       const dramaticDepth = computeDramaticDepths(
         episode.startNodeId,
-        (id) => asArray(byId.get(id).transitions).map((tr) => tr?.targetNodeId).filter((target) => byId.has(target)),
+        (id) => pathsOut(byId.get(id)).map((tr) => tr?.targetNodeId).filter((target) => byId.has(target)),
         (id) => byId.get(id).shot?.dramaticSceneId || id,
       );
       const firstDepth = Math.min(...connected.map((node) => dramaticDepth.get(node.id)));

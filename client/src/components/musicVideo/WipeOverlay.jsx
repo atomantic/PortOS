@@ -112,6 +112,8 @@ export default function WipeOverlay({ scenes, figureRef, audioRef = null, clock 
   return (
     <canvas
       ref={canvasRef}
+      tabIndex={-1}
+      aria-hidden="true"
       data-testid="animatic-wipe"
       data-wipes={cuts.length}
       style={{ visibility: 'hidden' }}

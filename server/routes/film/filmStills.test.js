@@ -413,8 +413,8 @@ describe('Film stills batch', () => {
     const res = await request(app).get(`/api/writers-room/works/${workId}/film/stills`);
     expect(res.body.jobs.map((job) => job.jobId)).toEqual(['retry']);
     expect(res.body.failed).toEqual([
-      { jobId: 'new-fail', shotId: 'A2', draftId: snapshot.draftVersionId, status: 'failed', error: 'x'.repeat(300) },
-      { jobId: 'cancelled', shotId: 'B1', draftId: snapshot.draftVersionId, status: 'canceled', error: null },
+      { jobId: 'new-fail', shotId: 'A2', draftId: snapshot.draftVersionId, status: 'failed', error: 'x'.repeat(300), retryCostUsd: 0 },
+      { jobId: 'cancelled', shotId: 'B1', draftId: snapshot.draftVersionId, status: 'canceled', error: null, retryCostUsd: 0 },
     ]);
   });
 

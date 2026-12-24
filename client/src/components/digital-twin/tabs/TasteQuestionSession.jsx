@@ -14,7 +14,7 @@ export default function TasteQuestionSession({
   section, currentQuestion, answer, submitting, loadingQuestion, questionError,
   loadingPersonalized, providersResource, selectedProvider, generatingSummary,
   onBack, onRetry, onReview, onGoDeeper, onGenerateSummary, onAnswerChange,
-  onDoneExploring, onSkip, onSubmit, ref, reviewButtonRef,
+  onDoneExploring, onSkip, onSubmit, exitConfirm, ref, reviewButtonRef,
 }) {
   const headingId = useId();
   const questionId = useId();
@@ -216,6 +216,7 @@ export default function TasteQuestionSession({
               )}
             </button>
           </div>
+          {exitConfirm}
         </div>
       )}
     </div>
