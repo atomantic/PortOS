@@ -228,7 +228,7 @@ export async function requeueSketch(id) {
 // A changed mind is a second request soon after the first. Each waits for the one before it, so every store ends with the last word.
 const inOrder = createKeyCachedQueue();
 
-/** Save the user's reaction, then copy it to each store that already learns from one. */
+/** Save the user's reaction, then copy it to each store that already learns from one. The saved reaction stands when a copy fails. */
 export const rateSketch = (id, { tags, ...input }) => inOrder(id, async () => {
   const instanceId = await owner();
   const { sketch, before } = await withTransaction(async client => {
@@ -240,12 +240,12 @@ export const rateSketch = (id, { tags, ...input }) => inOrder(id, async () => {
     return { sketch: saved, before: current };
   });
   await announce([id]);
+  const copyTo = (place, copy) => copy().catch(err => console.error(`❌ Reaction to idea ${id} was saved but not copied to ${place}: ${err.message}`));
   if (/^(image|video):/.test(sketch.media_key ?? '')) {
-    const { setAnnotation } = await import('../mediaAnnotations.js');
-    await setAnnotation(sketch.media_key, input);
+    await copyTo('its media item', async () => (await import('../mediaAnnotations.js')).setAnnotation(sketch.media_key, input));
   }
-  if (sketch.source === 'commission' && sketch.run_id) await rateCommissionRun(sketch, tags);
-  if (sketch.source === 'mind' && (sketch.rating || sketch.note || before.rating || before.note)) await tellMind(sketch);
+  if (sketch.source === 'commission' && sketch.run_id) await copyTo('its commission run', () => rateCommissionRun(sketch, tags));
+  if (sketch.source === 'mind' && (sketch.rating || sketch.note || before.rating || before.note)) await copyTo('the Mind', () => tellMind(sketch));
   return sketch;
 });
 
