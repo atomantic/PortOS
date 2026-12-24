@@ -159,13 +159,13 @@ export default function GoalEditForm({
             </div>
             {atSetTime && (
               <div>
-                <label htmlFor="goal-set-time" className="block text-[10px] text-port-text-muted">Start time</label>
+                <label htmlFor="goal-set-time" className="text-[10px] text-port-text-muted">Start time</label>
                 <input
                   id="goal-set-time"
                   type="time"
                   value={timeBlocks.timeSlot}
                   onChange={e => { if (e.target.value) changeTimeBlocks({ timeSlot: e.target.value }); }}
-                  className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text mt-0.5"
+                  className="block bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text mt-0.5"
                 />
               </div>
             )}
