@@ -195,6 +195,21 @@ describe('credential pool routes', () => {
     expect(await nextKey()).toBe(EXTRA);
   });
 
+  it.each([
+    ['a switched-off environment key', 'keys/env:NVIDIA_API_KEY_2', { enabled: false }],
+    ['a strategy', '', { strategy: 'round_robin' }],
+  ])('keeps %s when it is the only thing saved in the pool', async (_label, path, body) => {
+    vi.stubEnv('NVIDIA_API_KEY_2', 'example-nim-env-key-0003');
+    const pool = '/api/providers/services/nvidia-nim/credential-pool';
+    const saved = await request(app()).patch(path ? `${pool}/${path}` : pool).send(body);
+    expect(saved.status).toBe(200);
+    const read = (await request(app()).get(pool)).body;
+    const envKey = read.entries.find((entry) => entry.id === 'env:NVIDIA_API_KEY_2');
+    expect({ strategy: read.strategy, withheld: envKey.withheld }).toEqual({
+      strategy: body.strategy ?? 'fill_first', withheld: body.enabled === false ? 'disabled' : null,
+    });
+  });
+
   it('sends the value of a named environment variable, only to the service host and only while switched on', async () => {
     const pool = '/api/providers/services/nvidia-nim/credential-pool';
     vi.stubEnv('NVIDIA_API_KEY_9', undefined);
