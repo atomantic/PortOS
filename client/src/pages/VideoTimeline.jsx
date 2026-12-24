@@ -77,14 +77,14 @@ export default function VideoTimeline() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <form onSubmit={handleCreate} className="flex flex-1 min-w-0 gap-2 items-center">
+        <form onSubmit={handleCreate} className="flex flex-1 basis-full sm:basis-auto min-w-0 gap-2 items-center">
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="New project name…"
             aria-label="New project name"
-            className="flex-1 max-w-sm px-3 py-2 bg-port-card border border-port-border rounded-md text-white text-sm placeholder-gray-500 focus:outline-none focus:border-port-accent"
+            className="min-w-0 flex-1 sm:max-w-sm px-3 py-2 bg-port-card border border-port-border rounded-md text-white text-sm placeholder-gray-500 focus:outline-none focus:border-port-accent"
             disabled={creating}
           />
           <button
