@@ -513,7 +513,7 @@ Respond in JSON format:
 }
 
 /**
- * Save analyzed list content to document
+ * Save a list and its analyzed document. Without `content` the document, if there is one, stays as it is.
  */
 export const saveEnrichmentListDocument = (category, content, items) =>
   withBackupAssetPublication(() => withMetaLock(() => saveEnrichmentListDocumentLeased(category, content, items)));
@@ -524,11 +524,11 @@ async function saveEnrichmentListDocumentLeased(category, content, items) {
     throw new Error(`Unknown enrichment category: ${category}`);
   }
 
-  const target = await readEnrichmentTarget(config);
+  const target = content && await readEnrichmentTarget(config);
   const meta = structuredClone(await loadMeta());
 
-  // Mark as completed since they provided a full list
-  if (!meta.enrichment.completedCategories.includes(category)) {
+  // A list with its document completes the category
+  if (content && !meta.enrichment.completedCategories.includes(category)) {
     meta.enrichment.completedCategories.push(category);
   }
 
@@ -544,15 +544,18 @@ async function saveEnrichmentListDocumentLeased(category, content, items) {
 
   meta.enrichment.lastSession = now();
 
-  ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');
-
-  await saveEnrichmentDocument(target, content, meta);
+  if (content) {
+    ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');
+    await saveEnrichmentDocument(target, content, meta);
+  } else {
+    await saveMeta(meta);
+  }
 
   console.log(`🧬 Saved list-based enrichment for ${category} (${items.length} items)`);
 
   return {
     category,
-    targetDoc: config.targetDoc,
+    targetDoc: content ? config.targetDoc : null,
     itemCount: items.length
   };
 }

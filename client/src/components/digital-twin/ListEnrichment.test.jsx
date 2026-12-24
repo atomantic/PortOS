@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render as renderView, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../services/apiDigitalTwin.js', () => ({
@@ -13,6 +13,9 @@ vi.mock('../ui/Toast');
 import { getEnrichmentListItems, analyzeEnrichmentList, saveEnrichmentList } from '../../services/apiDigitalTwin.js';
 import ListEnrichment from './ListEnrichment';
 import { pressControl } from '../../test/pressControl.js';
+import { MemoryRouter } from '../../lib/router/index.js';
+
+const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
 const ANALYSIS = {
   itemAnalysis: [{ title: 'Example Book', insights: 'Example insight' }],
@@ -206,4 +209,28 @@ it('moves keyboard focus to the next Remove, then to the title when one item is 
   expect(screen.getAllByRole('button', { name: /^Remove/ })[1]).toHaveFocus();
   await user.keyboard('{Enter}');
   expect(screen.getByDisplayValue('One')).toHaveFocus();
+});
+
+it('saves the list without a model, and asks before Back drops what is not saved', async () => {
+  vi.clearAllMocks();
+  getEnrichmentListItems.mockResolvedValue([]);
+  saveEnrichmentList.mockResolvedValue({ targetDoc: null });
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  render(<ListEnrichment categoryId="favorite_books" onBack={onBack} onRefresh={() => {}} providers={[]} selectedProvider={null} setSelectedProvider={() => {}} />);
+  await user.type(await screen.findByLabelText(/ 1$/), 'Example Book');
+  const back = screen.getByRole('button', { name: 'Back to categories' });
+  await pressControl(user, back);
+  expect(onBack).not.toHaveBeenCalled();
+  expect(screen.getByRole('group', { name: 'Discard unsaved changes' })).toHaveFocus();
+  await pressControl(user, screen.getByRole('button', { name: 'Keep editing' }));
+  expect(back).toHaveFocus();
+  expect(screen.getByDisplayValue('Example Book')).toBeInTheDocument();
+
+  await pressControl(user, screen.getByRole('button', { name: 'Save list' }));
+  expect(saveEnrichmentList).toHaveBeenCalledExactlyOnceWith('favorite_books', undefined, [{ title: 'Example Book', note: '' }], { silent: true });
+  expect(analyzeEnrichmentList).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save list' })).toHaveAttribute('aria-disabled', 'true'));
+  await user.click(back);
+  expect(onBack).toHaveBeenCalledTimes(1);
 });

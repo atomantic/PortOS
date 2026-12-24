@@ -59,7 +59,7 @@ router.post('/enrich/analyze-list', asyncHandler(async (req, res) => {
 
 /**
  * POST /api/digital-twin/enrich/save-list
- * Save analyzed list content to document
+ * Save a list, and with `content` its analyzed document
  */
 router.post('/enrich/save-list', asyncHandler(async (req, res) => {
   const { category, content, items } = validateRequest(saveListDocumentInputSchema, req.body);
