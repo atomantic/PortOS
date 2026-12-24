@@ -257,11 +257,12 @@ export function holdClipsForApproval(plannedAssets, nodes) {
 }
 
 /**
- * Blocks each new image of a locked scene that the render would refuse, because a character in the picture has
- * no complete identity images, or because `soloProvider` cannot keep several characters apart. An image that
- * exists stays usable. `soloProvider` is that provider's name, known only once the run's provider is.
+ * Blocks each new image of a locked scene that the render would refuse: a character in the picture has no
+ * complete identity images, or the provider cannot keep several characters apart, or it takes fewer pictures
+ * than the compiler requires (one for each character, and the scene before). An image that exists stays usable.
+ * `provider` is `{ name, capability }`, known only once the run's provider is.
  */
-export function blockUnrenderableImages(plannedAssets, { loom, nodes, universe, soloProvider = null }) {
+export function blockUnrenderableImages(plannedAssets, { loom, nodes, universe, provider = null }) {
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const characterById = new Map((universe?.characters || []).map((character) => [character.id, character]));
   for (const image of plannedAssets) {
@@ -271,8 +272,16 @@ export function blockUnrenderableImages(plannedAssets, { loom, nodes, universe, 
     const reasons = castWithoutIdentity(appearances, characterById).map((character) => (
       `${character.name || character.id} needs one approved neutral, profile and full-body image in the Universe before a locked scene can show them.`
     ));
-    if (soloProvider && appearances.filter(({ characterId }) => characterById.has(characterId)).length > 1) {
-      reasons.push(`${soloProvider} cannot keep several characters apart in a locked scene. Choose Runway or a local FLUX.2 model for images, or allow a degraded draft in the scene.`);
+    if (provider) {
+      const { name, capability: { multiCharacterPreservation, referenceBudget } } = provider;
+      const characterCount = appearances.filter(({ characterId }) => characterById.has(characterId)).length;
+      const pictureCount = characterCount + (image.temporalSourceNodeId ? 1 : 0);
+      if (characterCount > 1 && !multiCharacterPreservation) {
+        reasons.push(`${name} cannot keep several characters apart in a locked scene. Choose Runway or a local FLUX.2 model for images, or allow a degraded draft in the scene.`);
+      }
+      if (pictureCount > referenceBudget) {
+        reasons.push(`This locked scene needs ${pictureCount} reference picture${pictureCount === 1 ? '' : 's'} (one for each character and one of the scene before it), but ${name} takes ${referenceBudget}. Choose an image model that takes more, or allow a degraded draft in the scene.`);
+      }
     }
     if (!reasons.length) continue;
     image.status = 'blocked';

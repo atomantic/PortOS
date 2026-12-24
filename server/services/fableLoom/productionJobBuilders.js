@@ -1,7 +1,6 @@
 /** Builds FableLoom image and video jobs for the shared media queue. */
 
 import { randomInt } from 'node:crypto';
-import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { applyImageVisualProfile } from '../imageGen/visualProfile.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveImageInputPath } from '../../lib/fileUtils.js';
@@ -9,7 +8,7 @@ import { getImageModels, isEditOnly } from '../../lib/mediaModels.js';
 import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
 import { imageJob, resolveQueueableImage } from '../imageGen/queueableParams.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
-import { maxInputImages } from '../imageGen/cloudProviderConfig.js';
+import { fableLoomImageBackend } from '../imageGen/fableLoomParams.js';
 import { hostedVideoConditioningModel } from '../../lib/generationModes.js';
 import { localClipFps, shotClipLength } from '../../lib/video/shotClipLength.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
@@ -18,7 +17,7 @@ import { DEFAULT_NUM_FRAMES, resolveVideoModel } from '../videoGen/local.js';
 import { videoBackendJobParams } from '../videoGen/backendPin.js';
 import { REACTOR_MODEL_ID, validateReactorRequest } from '../videoGen/reactor.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
-import { fableLoomImageCapabilities, fableLoomVideoCapabilities } from './visualConditioning.js';
+import { fableLoomVideoCapabilities } from './visualConditioning.js';
 import { sceneRender, sceneRenderChanged } from '../../lib/fableLoom/fableLoomClips.js';
 import { LOCKED_STORYBOARD_APPROVAL_BLOCKER, needsStoryboardApproval, plannedAssetPrompt } from '../../lib/fableLoom/fableLoomProduction.js';
 import { HOLD_LOOP_ADDITION } from '../../lib/fableLoom/fableLoomVisualPrompts.js';
@@ -57,13 +56,7 @@ async function prepareImageJob(run, asset) {
     savedCleaners: false,
   }, { what: 'FableLoom frames', status: 400, code: 'IMAGE_PROVIDER_DISABLED' });
   const { cloud, localModel } = target;
-  const capability = fableLoomImageCapabilities({
-    mode,
-    model: mode === IMAGE_GEN_MODE.LOCAL ? localModel : { id: cloud?.modelId || null },
-    // A local model's declared cap can be below the default canon budget.
-    inputBudget: mode === IMAGE_GEN_MODE.LOCAL
-      ? Math.min(4, localImageInputLimits(localModel).maxReferences) : maxInputImages(mode, cloud?.modelId) || 4,
-  });
+  const { capability } = fableLoomImageBackend({ mode, localModel, cloudModel: cloud?.modelId });
   const conditioned = await conditionRequest(run, asset, 'image', capability);
   const shared = buildSharedImageParams(run, asset, conditioned);
   const common = mode === IMAGE_GEN_MODE.LOCAL

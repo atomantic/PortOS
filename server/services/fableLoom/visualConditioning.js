@@ -18,7 +18,7 @@ import {
 } from '../../lib/scenePrompt.js';
 import { resolveSceneCast } from '../../lib/fableLoom/fableLoomCast.js';
 import { resolveContinuitySources } from '../../lib/fableLoom/fableLoomGraph.js';
-import { IMAGE_GEN_PROVIDER_CAPABILITIES, maxInputImages } from '../../lib/image/imageGenCapabilities.js';
+import { IMAGE_GEN_PROVIDER_CAPABILITIES } from '../../lib/image/imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT } from '../../lib/generationModes.js';
 import { imageRuntimeFor } from '../imageGen/isolatedRuntimes.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
@@ -363,8 +363,9 @@ export async function compileFableLoomVisualRequest({
 
   const allocation = allocateAssets(candidates, capability);
   omitted.push(...allocation.omitted);
-  if (locked && allocation.omitted.some((item) => candidates.find((asset) => asset.role === item.role && asset.bindingId === item.bindingId)?.required)) {
-    failures.push('required canon assets exceed or are unsupported by the backend capability manifest');
+  const requiredCount = candidates.filter(({ required }) => required).length;
+  if (requiredCount > allocation.accepted.filter(({ required }) => required).length) {
+    failures.push(`the scene needs ${requiredCount} canon picture${requiredCount === 1 ? '' : 's'}, but the ${capability.backend} backend has room for ${capability.referenceBudget}`);
   }
 
   const { supportsNegativePrompt, appliesReferenceStrength, ...recordedCapability } = capability;
@@ -414,7 +415,8 @@ export async function compileFableLoomVisualRequest({
   };
 }
 
-export function fableLoomImageCapabilities({ mode, model = null, inputBudget = 4 }) {
+/** `inputBudget` is how many canon pictures fit. `fableLoomImageBackend` works it out. */
+export function fableLoomImageCapabilities({ mode, model = null, inputBudget }) {
   const localFlux2 = mode === 'local' && isFlux2(model);
   const localMax = mode === 'local' ? localImageInputLimits(model).maxReferences : 0;
   const runwayCapability = mode === 'runway' ? IMAGE_GEN_PROVIDER_CAPABILITIES.runway : null;
@@ -431,7 +433,7 @@ export function fableLoomImageCapabilities({ mode, model = null, inputBudget = 4
     referenceRoles: takesReferences
       ? ['temporal-predecessor', 'character-neutral', 'character-profile', 'character-full-body', 'character-expression-gesture', 'character-wardrobe', 'character-prop-scale', 'character-negative-identity', 'character-draft-reference', 'environment', 'object']
       : [],
-    referenceBudget: takesReferences ? Math.min(inputBudget, runwayCapability ? maxInputImages(mode, model?.id) ?? inputBudget : inputBudget) : 0,
+    referenceBudget: takesReferences ? inputBudget : 0,
     supportsLora: localFlux2 || (mode === 'local' && model?.runner === 'mflux'),
     loraCompatKey: model?.loraCompatKey || null,
     loraBudget: 8,
