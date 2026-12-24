@@ -32,7 +32,7 @@
 import { join } from 'path';
 import { BRAIN_ENTITY_TYPES, BRAIN_STORE_SCHEMA_VERSION, brainEvents } from '../brainEvents.js';
 import { v4 as uuidv4 } from '../../../lib/uuid.js';
-import { PATHS } from '../../../lib/fileUtils.js';
+import { PATHS, readJSONFileStrict } from '../../../lib/fileUtils.js';
 import { createCollectionStore } from '../../../lib/collectionStore.js';
 import { supersedingTimestamp } from '../../../lib/tombstones.js';
 import { getInstanceId } from '../../instanceIdentity.js';
@@ -333,6 +333,16 @@ export async function getRawRecords(type) {
 export async function getById(type, id) {
   const record = await storeFor(type).loadOne(id);
   return record && !isTombstone(record) ? { id, ...record } : null;
+}
+
+/**
+ * True only when the record is tombstoned or has no file (a pruned tombstone).
+ * `getById` also answers null for a file it cannot read, which is not a delete.
+ */
+export async function isDeleted(type, id) {
+  const absent = Symbol('absent');
+  const { ok, value } = await readJSONFileStrict(storeFor(type).recordPath(id), absent, { allowArray: false });
+  return ok && (value === absent || isTombstone(value));
 }
 
 /**

@@ -239,6 +239,7 @@ vi.mock('./brain/brainMemoryBridge.js', () => ({
 }));
 vi.mock('./brain/brainAskSources.js', () => ({ initBrainAskErasure: noop }));
 vi.mock('./brain/conversationErasure.js', () => ({ initConversationErasure: noop }));
+vi.mock('./brain/brainJournal.js', () => ({ initObsidianMirror: noop }));
 vi.mock('./idealoomAutoSync.js', () => ({ flushAutoSync: steps.flushIdeaLoom }));
 vi.mock('./meatspace/meatspacePostDrillCache.js', () => ({ initDrillCache: asyncNoop }));
 vi.mock('./meatspace/meatspacePostReminder.js', () => ({ registerPostReminderSchedule: asyncNoop }));

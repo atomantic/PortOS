@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -19,6 +19,7 @@ vi.mock('./brainSyncLog.js', async (importOriginal) => {
 
 import * as journal from './brainJournal.js';
 import * as storage from './brainStorage.js';
+import { applyRemoteChanges } from './brainSync.js';
 import { appendLocalChanges } from './brainSyncLog.js';
 import * as obsidian from '../obsidian.js';
 import { PATHS } from '../../lib/fileUtils.js';
@@ -163,6 +164,7 @@ describe('Obsidian mirror of a note the user also writes in', () => {
     writeFileSync(notePath(), text);
   };
   const mirror = () => journal.syncToObsidian({ date }, { force: true });
+  const storedLocations = () => JSON.parse(readFileSync(join(PATHS.brain, 'journal-obsidian-locations.json'), 'utf8'));
 
   it('creates a new note with the entry inside the region', async () => {
     await journal.setJournalContent(date, 'Cost $& and $1 stay as typed');
@@ -292,5 +294,125 @@ describe('Obsidian mirror of a note the user also writes in', () => {
     expect(read()).toBe(before);
     await journal.deleteJournal(date);
     expect(read()).toBe(before);
+  });
+
+  describe('changes from another machine', () => {
+    let listener;
+    let settled;
+    const track = (event) => { settled = listener(event); };
+
+    beforeAll(() => {
+      const on = vi.spyOn(storage.brainEvents, 'on');
+      journal.initObsidianMirror();
+      listener = on.mock.calls.find(([name]) => name === 'sync:applied')[1];
+      on.mockRestore();
+      storage.brainEvents.off('sync:applied', listener);
+      storage.brainEvents.on('sync:applied', track);
+    });
+    afterAll(() => storage.brainEvents.off('sync:applied', track));
+    beforeEach(() => journal.updateSettings({ autoSync: true }));
+
+    // The real peer merge, then the listener it wakes.
+    const fromPeer = async (op, content) => {
+      vi.setSystemTime(Date.now() + 1000);
+      const updatedAt = new Date().toISOString();
+      const record = { date, content, segments: [], updatedAt, originInstanceId: 'peer-instance' };
+      settled = undefined;
+      await applyRemoteChanges([{ op, type: 'journals', id: date, record, originInstanceId: 'peer-instance' }]);
+      expect(settled).toBeDefined();
+      await settled;
+    };
+    // A day from the peer that the sync has put into the note.
+    const mirroredFromPeer = async () => {
+      await fromPeer('create', 'From the peer');
+      expect(read()).toContain(region('From the peer'));
+    };
+
+    it('mirrors an entry written and then edited elsewhere, keeping the user\'s text', async () => {
+      write('Handwritten\n');
+      await fromPeer('create', 'From the peer');
+      expect(read()).toBe(`Handwritten\n\n${region('From the peer')}\n`);
+      expect(storedLocations()[date]).toEqual({ obsidianPath: `Daily Log/${date}.md`, obsidianVaultId: vaultId });
+
+      await fromPeer('update', 'Edited on the peer');
+      expect(read()).toBe(`Handwritten\n\n${region('Edited on the peer')}\n`);
+    });
+
+    it('removes only PortOS text for a day deleted elsewhere, and the file when nothing else is in it', async () => {
+      write('Handwritten\n');
+      await mirroredFromPeer();
+      await fromPeer('delete');
+      expect(read()).toBe('Handwritten\n');
+      expect(storedLocations()).not.toHaveProperty(date);
+
+      rmSync(notePath());
+      await fromPeer('create', 'Back again');
+      expect(read()).toContain(region('Back again'));
+      await fromPeer('delete');
+      expect(existsSync(notePath())).toBe(false);
+      expect(storedLocations()).not.toHaveProperty(date);
+    });
+
+    it('writes nothing with auto-mirror off, and the manual re-sync then clears the deleted day', async () => {
+      write('Handwritten\n');
+      await mirroredFromPeer();
+      const before = read();
+      await journal.updateSettings({ autoSync: false });
+
+      await fromPeer('update', 'Edited on the peer');
+      expect(read()).toBe(before);
+      await fromPeer('delete');
+      expect(read()).toBe(before);
+
+      await journal.resyncAllToObsidian();
+      expect(read()).toBe('Handwritten\n');
+      expect(storedLocations()).not.toHaveProperty(date);
+    });
+
+    it('re-sync clears a day whose tombstone was already pruned', async () => {
+      await mirroredFromPeer();
+      rmSync(store.recordDir(date), { recursive: true });
+
+      await journal.resyncAllToObsidian();
+
+      expect(existsSync(notePath())).toBe(false);
+      expect(storedLocations()).not.toHaveProperty(date);
+    });
+
+    it('never takes an unreadable entry for a deleted day', async () => {
+      await mirroredFromPeer();
+      const before = read();
+      writeFileSync(store.recordPath(date), '{ truncated');
+
+      await listener({ records: [{ type: 'journals', id: date }] });
+      await journal.resyncAllToObsidian();
+
+      expect(read()).toBe(before);
+      expect(storedLocations()).toHaveProperty(date);
+      rmSync(store.recordDir(date), { recursive: true });
+    });
+
+    it('keeps the location of a note it cannot read, and removes it on a later run', async () => {
+      await mirroredFromPeer();
+      vi.mocked(readIfMaterialized).mockRejectedValueOnce(Object.assign(new Error('evicted'), { code: ICLOUD_NOT_MATERIALIZED }));
+
+      await fromPeer('delete');
+      expect(existsSync(notePath())).toBe(true);
+      expect(storedLocations()).toHaveProperty(date);
+
+      await journal.resyncAllToObsidian();
+      expect(existsSync(notePath())).toBe(false);
+      expect(storedLocations()).not.toHaveProperty(date);
+    });
+
+    it('leaves a note from before the marked region as it is', async () => {
+      await mirroredFromPeer();
+      const old = `${header(date)}\nFrom the peer\nadded in Obsidian\n`;
+      write(old);
+
+      await fromPeer('delete');
+
+      expect(read()).toBe(old);
+    });
   });
 });
