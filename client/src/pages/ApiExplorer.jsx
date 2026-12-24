@@ -8,7 +8,8 @@ import {
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import LoadFailedState from '../components/ui/LoadFailedState';
-import BrailleSpinner from '../components/BrailleSpinner';
+import { CardGridSkeleton, StackedCardsSkeleton } from '../components/ui/TabSkeleton';
+import useMounted from '../hooks/useMounted';
 import { copyToClipboard } from '../lib/clipboard';
 import {
   getApiCatalog,
@@ -104,7 +105,18 @@ function CatalogView({ catalog, error, onRetry, retrying }) {
   const { visible, remaining, showMore } = usePagedList(filtered, PAGE_SIZE, `${coverage}|${domain}|${method}|${query}`);
 
   if (error) return <LoadFailedState title="API catalog unavailable" hint={error} onRetry={onRetry} retrying={retrying} />;
-  if (!catalog) return <div className="p-6"><BrailleSpinner text="Loading API catalog" /></div>;
+  if (!catalog) {
+    return (
+      <CardGridSkeleton
+        label="Loading API catalog"
+        stats={5}
+        statsColsClass="grid-cols-2 md:grid-cols-5"
+        cards={4}
+        gridColsClass="grid-cols-1"
+        className="p-3 sm:p-4 max-w-[1500px] mx-auto"
+      />
+    );
+  }
 
   return (
     <div className="p-3 sm:p-4 space-y-4 max-w-[1500px] mx-auto">
@@ -293,7 +305,16 @@ function RestReferenceView({ catalog, catalogError, onRetryCatalog, retryingCata
             retrying={retrying}
           />
         )}
-        {!error && !loaded && <div className="p-6"><BrailleSpinner text="Loading REST reference" /></div>}
+        {!error && !loaded && (
+          <CardGridSkeleton
+            label="Loading REST reference"
+            stats={3}
+            statsColsClass="grid-cols-2 md:grid-cols-3"
+            cards={4}
+            gridColsClass="grid-cols-1"
+            className="p-3 sm:p-4 max-w-[1500px] mx-auto"
+          />
+        )}
         {!error && loaded && (
           <div className="p-3 sm:p-4 space-y-4 max-w-[1500px] mx-auto">
             <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
@@ -418,7 +439,18 @@ function EventCatalogView() {
   );
 
   if (error) return <LoadFailedState title="Event catalog unavailable" hint={error} onRetry={retry} retrying={retrying} />;
-  if (!catalog) return <div className="p-6"><BrailleSpinner text="Loading event catalog" /></div>;
+  if (!catalog) {
+    return (
+      <CardGridSkeleton
+        label="Loading event catalog"
+        stats={5}
+        statsColsClass="grid-cols-2 md:grid-cols-5"
+        cards={4}
+        gridColsClass="grid-cols-1"
+        className="p-3 sm:p-4 max-w-[1500px] mx-auto"
+      />
+    );
+  }
 
   return (
     <div className="p-3 sm:p-4 space-y-4 max-w-[1500px] mx-auto">
@@ -536,7 +568,15 @@ function AgentToolsView() {
   };
 
   if (error) return <LoadFailedState title="Agent tool catalog unavailable" hint={error} onRetry={retry} retrying={retrying} />;
-  if (!data) return <div className="p-6"><BrailleSpinner text="Loading agent tools" /></div>;
+  if (!data) {
+    return (
+      <StackedCardsSkeleton
+        label="Loading agent tools"
+        cards={4}
+        className="p-3 sm:p-4 max-w-5xl mx-auto"
+      />
+    );
+  }
 
   const { catalog, agentCatalog, authority, agentContext } = data;
   const agentToolsByName = new Map(agentCatalog.tools.map((tool) => [tool.name, tool]));
@@ -628,15 +668,10 @@ export default function ApiExplorer() {
   const [catalogRetryCount, setCatalogRetryCount] = useState(0);
   const apiCatalogRequestedRef = useRef(false);
   const catalogRequestIdRef = useRef(0);
-  const isMountedRef = useRef(true);
+  const mountedRef = useMounted();
   const needsCatalog = tab === 'catalog' || tab === 'rest';
   const needsCatalogRef = useRef(needsCatalog);
   needsCatalogRef.current = needsCatalog;
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => { isMountedRef.current = false; };
-  }, []);
 
   useEffect(() => {
     if (!needsCatalog) {
@@ -649,14 +684,14 @@ export default function ApiExplorer() {
     apiCatalogRequestedRef.current = true;
     getApiCatalog({ silent: true })
       .then((value) => {
-        if (!isMountedRef.current || requestId !== catalogRequestIdRef.current) return;
+        if (!mountedRef.current || requestId !== catalogRequestIdRef.current) return;
         setApiCatalog(value);
         setApiCatalogError('');
         setApiCatalogRetrying(false);
       })
       .catch((err) => {
         if (requestId === catalogRequestIdRef.current) apiCatalogRequestedRef.current = false;
-        if (!isMountedRef.current || requestId !== catalogRequestIdRef.current) return;
+        if (!mountedRef.current || requestId !== catalogRequestIdRef.current) return;
         if (needsCatalogRef.current) {
           setApiCatalogError(err?.message || 'Could not load API catalog.');
         }

@@ -31,6 +31,7 @@ vi.mock('../../../hooks/useSseProgress', () => ({
   isTerminalSseFrame: (frame) => ['complete', 'error', 'canceled'].includes(frame?.type),
 }));
 vi.mock('../../../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn() }));
+vi.mock('../../../hooks/useMediaAnnotations', () => ({ useAnnotationMap: () => ({ annotations: {}, updateAnnotation: vi.fn() }) }));
 vi.mock('../../../services/apiAlbums.js', () => ({ listAlbums: vi.fn(async () => []) }));
 vi.mock('../../../services/apiArtists.js', () => ({ listArtists: vi.fn(async () => []) }));
 vi.mock('../../../services/apiMusicVideo.js', () => ({ listMusicVideoMidiSources: vi.fn(async () => ({ sources: [] })) }));
