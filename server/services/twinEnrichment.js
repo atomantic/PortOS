@@ -30,6 +30,7 @@ import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { query, ensureSchema } from '../lib/db.js';
 import { getLocalParts } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
+import { isStatedChronotype } from './identity/chronotype.js';
 
 const DIR = PATHS.digitalTwin;
 const TASTE_OBSERVED_FILE = join(DIR, 'taste-observed.json');
@@ -503,10 +504,9 @@ export async function getObservedEvidence() {
     // Read-only comparison: this stated record is never written by this service.
     readJSONFile(join(DIR, 'chronotype.json'), null),
   ]);
-  // Only treat the stated chronotype as a real answer once it's been derived —
-  // an underived record carries DEFAULT_CHRONOTYPE's 'intermediate', which would
-  // otherwise fake a stated value and produce a spurious divergence flag.
-  const stated = statedChronotype?.derivedAt ? statedChronotype : null;
+  // Reading the identity writes a default 'intermediate' record. Taken as a
+  // stated value, it would produce a spurious divergence flag.
+  const stated = isStatedChronotype(statedChronotype) ? statedChronotype : null;
   const statedType = stated?.type ?? null;
   const observedType = chronotype?.observedType ?? null;
   return {

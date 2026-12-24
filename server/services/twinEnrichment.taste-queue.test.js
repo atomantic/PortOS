@@ -8,18 +8,22 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const files = new Map();
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
-vi.mock('../lib/fileUtils.js', () => ({
-  PATHS: { digitalTwin: '/tw', data: '/tw' },
-  ensureDir: async () => {},
-  readJSONFile: async (p, fallback) => {
-    await tick();
-    return files.has(p) ? structuredClone(files.get(p)) : fallback;
-  },
-  atomicWrite: async (p, v) => {
-    await tick();
-    files.set(p, structuredClone(v));
-  },
-}));
+vi.mock('../lib/fileUtils.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    PATHS: { ...actual.PATHS, digitalTwin: '/tw', data: '/tw' },
+    ensureDir: async () => {},
+    readJSONFile: async (p, fallback) => {
+      await tick();
+      return files.has(p) ? structuredClone(files.get(p)) : fallback;
+    },
+    atomicWrite: async (p, v) => {
+      await tick();
+      files.set(p, structuredClone(v));
+    },
+  };
+});
 vi.mock('../lib/db.js', () => ({ ensureSchema: async () => {}, query: async () => ({ rows: [] }) }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
 const { aggregateTwinEvidence, applyTasteObservedMerge } = await import('./twinEnrichment.js');
