@@ -189,6 +189,7 @@ describe('ListEnrichment failed analysis', () => {
     await renderAnalyzed();
     arrange();
     fireEvent.click(screen.getByRole('button', { name: /Analyze & Generate/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Replace it' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The reply could not be read Below is the previous analysis.');
     expect(screen.getByDisplayValue('Example Book')).toBeInTheDocument();
@@ -199,6 +200,18 @@ describe('ListEnrichment failed analysis', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(analyzeEnrichmentList).toHaveBeenCalledTimes(3);
   });
+});
+
+it('asks before a new analysis replaces the document that is not saved', async () => {
+  vi.clearAllMocks();
+  await renderAnalyzed();
+  const analyze = screen.getByRole('button', { name: /Analyze & Generate/i });
+  fireEvent.click(analyze);
+  expect(analyzeEnrichmentList).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+  fireEvent.click(analyze);
+  fireEvent.click(screen.getByRole('button', { name: 'Replace it' }));
+  await waitFor(() => expect(analyzeEnrichmentList).toHaveBeenCalledTimes(2));
 });
 
 it('moves keyboard focus to the next Remove, then to the title when one item is left', async () => {
