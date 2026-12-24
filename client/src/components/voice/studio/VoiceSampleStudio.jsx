@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Link } from '../../../lib/router';
 import useDockLayout from '../../../hooks/useDockLayout';
+import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
 import PageHeader from '../../PageHeader';
 import { AudioLines, Plus, Wand2, Layers, SlidersHorizontal } from '../../icons';
 import DockWorkspace from '../../ui/dock/DockWorkspace';
@@ -21,6 +22,7 @@ import './voiceStudio.css';
 export default function VoiceSampleStudio(props) {
   const { profile, params, reference, recipe, status, library, cast, reset, refresh } = props;
   const dock = useDockLayout(VOICE_DOCK);
+  const transportRef = useStickyTopOffset();
   const [confirm, setConfirm] = useState(false);
   const editor = useVoiceEditor(props);
   const player = useVoicePlayback(editor, profile);
@@ -36,7 +38,7 @@ export default function VoiceSampleStudio(props) {
     </> :
       <VoiceSource {...{ take, status, reference, recipe }} showSetup={() => dock.showPanel('cast')} />,
     controls: <>
-      {take.samples && <div className="vs-narrow sticky top-0 z-10 mb-3 border-b border-port-border bg-port-card pb-2">
+      {take.samples && <div ref={transportRef} className="vs-narrow sticky top-0 z-10 mb-3 border-b border-port-border bg-port-card pb-2">
         <Transport {...{ editor, player }} />
         <button type="button" className="port-studio-btn mt-1.5" onClick={() => dock.showPanel('outputs')}>Save & export</button>
       </div>}

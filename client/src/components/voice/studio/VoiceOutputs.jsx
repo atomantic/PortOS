@@ -33,7 +33,7 @@ function SaveRow({ editor, profile }) {
       : 'Enter a voice name in the editor to save.'}</p>}
     {outputs.length >= MAX_SAMPLE_OUTPUTS && <p className="text-xs text-port-warning">Remove a clip to save another output.</p>}
     {render.pending && <p className="text-xs text-port-text-muted">Rendering the latest edit…</p>}
-    {render.current?.error && <p className="text-xs text-port-error">{render.current.error}</p>}
+    {render.current?.error && <p role="alert" className="text-xs text-port-error">{render.current.error}</p>}
   </div>;
 }
 
@@ -46,7 +46,8 @@ function OutputRow({ item, profile, editor, player, params }) {
   reuse.set('output', item.id);
   return <li className="space-y-2 border-t border-port-border py-2">
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className="port-studio-btn min-w-8" aria-label={`${playing ? 'Pause' : 'Play'} ${item.label}`}
+      <button type="button" className="port-studio-btn min-w-8 port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+        aria-label={`${playing ? 'Pause' : 'Play'} ${item.label}`}
         onClick={() => player.playSaved(item.id)}>{playing ? <Pause size={14} /> : <Play size={14} />}</button>
       <div className="min-w-0 flex-1 basis-36">
         <h3 className="text-sm font-medium break-words" title={formatDateTime(item.createdAt)}>{item.label}</h3>
@@ -58,7 +59,8 @@ function OutputRow({ item, profile, editor, player, params }) {
         <Link className="port-studio-btn" to={`/voices?${reuse}`} title="Use these settings on another recording"><Plus size={13} /> New take</Link>
         <a className="port-studio-btn" href={sampleUrl(profile.id, `${item.id}.wav`)} download={`${profile.label} - ${item.label}.wav`}
           aria-label={`Download ${item.label} WAV`}><Download size={14} /> WAV</a>
-        <button type="button" aria-label={`Delete ${item.label}`} className="port-studio-btn" onClick={() => setConfirm(true)} disabled={Boolean(editor.busy)}><Trash2 size={14} /></button>
+        <button type="button" aria-label={`Delete ${item.label}`} className="port-studio-btn port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          onClick={() => setConfirm(true)} disabled={Boolean(editor.busy)}><Trash2 size={14} /></button>
       </div>
     </div>
     {confirm && <InlineConfirmRow question={`Delete “${item.label}” and its WAV?`} onConfirm={() => editor.remove(item.id)}

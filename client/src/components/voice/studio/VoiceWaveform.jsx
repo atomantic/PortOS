@@ -85,7 +85,8 @@ export function Transport({ editor, player }) {
   const { render, take: { range: { start, end } } } = editor;
   const frames = player.saved?.frames ?? (player.side === 'base' ? end - start : render.current?.samples?.length);
   return <div className="flex flex-wrap items-center gap-1.5">
-    <button type="button" className="port-studio-btn min-w-8" onClick={() => player.seek(0)} aria-label="Restart"><SkipBack size={14} /></button>
+    <button type="button" className="port-studio-btn min-w-8 port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+      onClick={() => player.seek(0)} aria-label="Restart"><SkipBack size={14} /></button>
     <button type="button" className="port-studio-btn port-studio-btn-primary" onClick={player.toggle} disabled={!frames && !player.playing}>
       {player.playing ? <Pause size={14} /> : <Play size={14} />} {player.playing ? 'Pause' : 'Play'}
     </button>

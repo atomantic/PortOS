@@ -112,6 +112,8 @@ function MicMeter({ stream }) {
     const frame = new Float32Array(graph.analyser.fftSize);
     let animation;
     const draw = () => {
+      // A queued frame can run after the ref detaches and before passive cleanup.
+      if (!meter.current) return;
       graph.analyser.getFloatTimeDomainData(frame);
       const peak = frame.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
       const db = Math.max(-60, 20 * Math.log10(peak));
