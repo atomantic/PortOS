@@ -165,17 +165,27 @@ export default function MediaLightbox({
   useEffect(() => {
     const v = videoRef.current;
     const sound = soundRef.current;
-    if (!v || item?.kind !== 'video') return;
+    if (!v || item?.kind !== 'video') return undefined;
     // Promise.resolve() normalizes both a real play() promise and the
     // undefined some environments return, so the .catch chain is uniform.
     v.muted = sound.muted;
     v.volume = sound.volume;
-    if (prefersReducedMotion) return;
-    Promise.resolve(v.play()).catch(() => {
+    if (prefersReducedMotion) return undefined;
+    let active = true;
+    const invalidate = () => { active = false; };
+    v.addEventListener('pause', invalidate);
+    Promise.resolve(v.play()).catch((err) => {
+      if (!active || videoRef.current !== v) return;
+      const isAutoplayBlocked = err?.name === 'NotAllowedError' || err?.message === 'NotAllowedError';
+      if (!isAutoplayBlocked) return;
       sound.autoplayBlocked = true;
       v.muted = true;
       Promise.resolve(v.play()).catch(() => {});
     });
+    return () => {
+      active = false;
+      v.removeEventListener('pause', invalidate);
+    };
   }, [item?.key, item?.kind, prefersReducedMotion]);
   const keepSound = ({ currentTarget: { muted, volume } }) => {
     const sound = soundRef.current;

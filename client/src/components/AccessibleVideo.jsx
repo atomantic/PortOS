@@ -22,6 +22,7 @@ const TOGGLE_BUTTON_CLASS = [
 
 export default function AccessibleVideo({
   ref: forwardedRef,
+  src,
   autoPlay = false,
   loop = false,
   controls = false,
@@ -34,8 +35,11 @@ export default function AccessibleVideo({
   toggleLabel = 'preview',
   onPlayingChange,
   onPlay,
+  onPlaying,
   onPause,
   onEnded,
+  onError,
+  onEmptied,
   children,
   ...rest
 }) {
@@ -44,10 +48,12 @@ export default function AccessibleVideo({
   const showToggle = !controls && (Boolean(autoPlay) || Boolean(loop));
 
   const videoRef = useRef(null);
+  const playAttemptRef = useRef(0);
+  const prevSrcRef = useRef(src);
   const onPlayingChangeRef = useRef(onPlayingChange);
   onPlayingChangeRef.current = onPlayingChange;
 
-  const [playing, setPlaying] = useState(() => effectiveAutoPlay);
+  const [playing, setPlaying] = useState(false);
 
   const setRef = useCallback(
     (node) => {
@@ -61,9 +67,28 @@ export default function AccessibleVideo({
     [forwardedRef],
   );
 
+  // Sync with element state on mount and reset to stopped when `src` changes.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (prevSrcRef.current !== src) {
+      prevSrcRef.current = src;
+      playAttemptRef.current += 1;
+      setPlaying(false);
+      return;
+    }
+    if (video && !video.paused && !video.ended) {
+      setPlaying(true);
+    }
+  }, [src]);
+
+  useEffect(() => () => {
+    playAttemptRef.current += 1;
+  }, []);
+
   // Imperatively pause if prefers-reduced-motion flips on while mounted.
   useEffect(() => {
     if (!prefersReducedMotion) return;
+    playAttemptRef.current += 1;
     videoRef.current?.pause?.();
     setPlaying(false);
   }, [prefersReducedMotion]);
@@ -78,35 +103,65 @@ export default function AccessibleVideo({
     onPlay?.(e);
   };
 
+  const handlePlaying = (e) => {
+    setPlaying(true);
+    onPlaying?.(e);
+  };
+
   const handlePause = (e) => {
+    playAttemptRef.current += 1;
     setPlaying(false);
     onPause?.(e);
   };
 
   const handleEnded = (e) => {
-    if (!loop) setPlaying(false);
+    if (!loop) {
+      playAttemptRef.current += 1;
+      setPlaying(false);
+    }
     onEnded?.(e);
+  };
+
+  const handleError = (e) => {
+    playAttemptRef.current += 1;
+    setPlaying(false);
+    onError?.(e);
+  };
+
+  const handleEmptied = (e) => {
+    playAttemptRef.current += 1;
+    setPlaying(false);
+    onEmptied?.(e);
   };
 
   const handleToggle = (e) => {
     e.stopPropagation();
     const video = videoRef.current;
     if (!video) return;
-    if (playing) {
+    const isCurrentlyPlaying = playing || (!video.paused && !video.ended);
+    if (isCurrentlyPlaying) {
+      playAttemptRef.current += 1;
       video.pause?.();
       setPlaying(false);
-    } else {
-      setPlaying(true);
-      Promise.resolve(video.play?.()).catch(() => {
+      return;
+    }
+    const attempt = ++playAttemptRef.current;
+    Promise.resolve(video.play?.())
+      .then(() => {
+        if (playAttemptRef.current !== attempt || videoRef.current !== video) return;
+        setPlaying(true);
+      })
+      .catch(() => {
+        if (playAttemptRef.current !== attempt || videoRef.current !== video) return;
         setPlaying(false);
       });
-    }
   };
 
   const videoElement = (
     <video
       {...rest}
       ref={setRef}
+      src={src}
       className={className}
       controls={controls}
       autoPlay={effectiveAutoPlay}
@@ -114,8 +169,11 @@ export default function AccessibleVideo({
       muted={muted}
       playsInline={playsInline}
       onPlay={handlePlay}
+      onPlaying={handlePlaying}
       onPause={handlePause}
       onEnded={handleEnded}
+      onError={handleError}
+      onEmptied={handleEmptied}
     >
       {children}
     </video>

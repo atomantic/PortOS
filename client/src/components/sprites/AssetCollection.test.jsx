@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 vi.mock('../../services/apiSprites.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -105,6 +105,8 @@ describe('AssetCollection grouping', () => {
     try {
       const CLIP = 'grok/walk-east-abc12345/generated/source-video.mp4';
       render(<AssetCollection recordId="example-walker" assets={[asset(CLIP)]} />);
+      const video = screen.getByTitle(CLIP).querySelector('video');
+      fireEvent.play(video);
       const toggle = screen.getByRole('button', { name: 'Pause preview' });
       // Ensure no nested <button> inside <button>.
       expect(toggle.parentElement.closest('button')).toBeNull();

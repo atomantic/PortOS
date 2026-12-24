@@ -95,6 +95,9 @@ it('stops the requestAnimationFrame shake loop when paused or under prefers-redu
     const { container, unmount } = render(<HandheldCameraControl clipId="clip-1" onApply={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Handheld camera/ }));
     await waitFor(() => expect(container.querySelector('video')).not.toBeNull());
+    // Wait for actual media play event before starting rAF shake loop.
+    expect(rafSpy).not.toHaveBeenCalled();
+    fireEvent.play(container.querySelector('video'));
     expect(rafSpy).toHaveBeenCalled();
 
     rafSpy.mockClear();

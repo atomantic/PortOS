@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import AccessibleVideo from './AccessibleVideo.jsx';
 
@@ -61,11 +61,41 @@ describe('AccessibleVideo', () => {
     expect(onPlayingChange).toHaveBeenLastCalledWith(false);
   });
 
-  it('pauses imperatively when prefers-reduced-motion flips on while mounted', () => {
+  it('initializes stopped until a play event fires and calls play on first click when autoplay is blocked', async () => {
+    let resolvePlay;
+    playMock.mockImplementation(() => new Promise((resolve) => { resolvePlay = resolve; }));
     const onPlayingChange = vi.fn();
-    render(
+    const { container } = render(
       <AccessibleVideo src="/clip.mp4" autoPlay loop muted playsInline onPlayingChange={onPlayingChange} />,
     );
+    const video = container.querySelector('video');
+    expect(video.hasAttribute('autoplay')).toBe(true);
+    // No play event yet (e.g. browser blocked autoplay): toggle must offer Play, not Pause.
+    const toggle = screen.getByRole('button', { name: 'Play preview' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(onPlayingChange).toHaveBeenLastCalledWith(false);
+
+    // First click must call play(), not pause(), and wait for playback to start.
+    fireEvent.click(toggle);
+    expect(playMock).toHaveBeenCalledTimes(1);
+    expect(pauseMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Play preview' })).toHaveAttribute('aria-pressed', 'true');
+
+    await act(async () => {
+      fireEvent.play(video);
+      resolvePlay();
+    });
+    expect(screen.getByRole('button', { name: 'Pause preview' })).toHaveAttribute('aria-pressed', 'false');
+    expect(onPlayingChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it('pauses imperatively when prefers-reduced-motion flips on while playing', () => {
+    const onPlayingChange = vi.fn();
+    const { container } = render(
+      <AccessibleVideo src="/clip.mp4" autoPlay loop muted playsInline onPlayingChange={onPlayingChange} />,
+    );
+    const video = container.querySelector('video');
+    fireEvent.play(video);
     expect(screen.getByRole('button', { name: 'Pause preview' })).toHaveAttribute('aria-pressed', 'false');
     expect(onPlayingChange).toHaveBeenLastCalledWith(true);
 
@@ -78,14 +108,60 @@ describe('AccessibleVideo', () => {
     expect(onPlayingChange).toHaveBeenLastCalledWith(false);
   });
 
+  it('ignores stale deferred play() resolution after prefers-reduced-motion flips on', async () => {
+    let resolvePlay;
+    playMock.mockImplementation(() => new Promise((resolve) => { resolvePlay = resolve; }));
+    render(<AccessibleVideo src="/clip.mp4" autoPlay loop muted playsInline />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play preview' }));
+    expect(playMock).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      motion.setMatches(true);
+    });
+    expect(pauseMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolvePlay();
+    });
+    expect(screen.getByRole('button', { name: 'Play preview' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('resets to stopped on src change and media error events', () => {
+    const onPlayingChange = vi.fn();
+    const { container, rerender } = render(
+      <AccessibleVideo src="/clip-1.mp4" autoPlay loop muted playsInline onPlayingChange={onPlayingChange} />,
+    );
+    const video = container.querySelector('video');
+    fireEvent.play(video);
+    expect(screen.getByRole('button', { name: 'Pause preview' })).toHaveAttribute('aria-pressed', 'false');
+
+    rerender(
+      <AccessibleVideo src="/clip-2.mp4" autoPlay loop muted playsInline onPlayingChange={onPlayingChange} />,
+    );
+    expect(screen.getByRole('button', { name: 'Play preview' })).toHaveAttribute('aria-pressed', 'true');
+    expect(onPlayingChange).toHaveBeenLastCalledWith(false);
+
+    fireEvent.playing(video);
+    expect(screen.getByRole('button', { name: 'Pause preview' })).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.error(video);
+    expect(screen.getByRole('button', { name: 'Play preview' })).toHaveAttribute('aria-pressed', 'true');
+    expect(onPlayingChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('renders a keyboard-focusable pause/play toggle that stops propagation and toggles playback', async () => {
     const parentClick = vi.fn();
     const onPlayingChange = vi.fn();
-    render(
+    let resolvePlay;
+    playMock.mockImplementation(() => new Promise((resolve) => { resolvePlay = resolve; }));
+    const { container } = render(
       <div onClick={parentClick} onKeyDown={parentClick} role="presentation">
         <AccessibleVideo src="/clip.mp4" autoPlay loop muted playsInline onPlayingChange={onPlayingChange} />
       </div>,
     );
+    const video = container.querySelector('video');
+    fireEvent.play(video);
 
     const toggle = screen.getByRole('button', { name: 'Pause preview' });
     expect(toggle).toHaveAttribute('type', 'button');
@@ -102,20 +178,25 @@ describe('AccessibleVideo', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Play preview' }));
     expect(playMock).toHaveBeenCalledTimes(1);
     expect(parentClick).not.toHaveBeenCalled();
+    await act(async () => {
+      resolvePlay();
+    });
     expect(screen.getByRole('button', { name: 'Pause preview' })).toHaveAttribute('aria-pressed', 'false');
     expect(onPlayingChange).toHaveBeenLastCalledWith(true);
   });
 
-  it('handles rejected video.play() promises cleanly without unhandled rejection', async () => {
+  it('handles rejected deferred video.play() promises cleanly without unhandled rejection', async () => {
     motion.restore();
     motion = mockReducedMotion(true);
-    playMock.mockImplementation(() => Promise.reject(new Error('NotAllowedError')));
+    let rejectPlay;
+    playMock.mockImplementation(() => new Promise((_, reject) => { rejectPlay = reject; }));
     render(<AccessibleVideo src="/clip.mp4" autoPlay loop muted playsInline />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Play preview' }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Play preview' })).toHaveAttribute('aria-pressed', 'true');
+    await act(async () => {
+      rejectPlay(new DOMException('Playback blocked', 'NotAllowedError'));
     });
+    expect(screen.getByRole('button', { name: 'Play preview' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('renders a bare <video> with no wrapper div when native controls are enabled', () => {

@@ -20,7 +20,7 @@ describe('LoomSceneVideoSlot', () => {
 
   it('renders a pause toggle in compact mode that does not trigger onInteract', () => {
     const onInteract = vi.fn();
-    render(
+    const { container } = render(
       <LoomSceneVideoSlot
         videoHistoryId="vid-1"
         compact
@@ -29,6 +29,7 @@ describe('LoomSceneVideoSlot', () => {
         onInteract={onInteract}
       />,
     );
+    fireEvent.play(container.querySelector('video'));
     const toggle = screen.getByRole('button', { name: 'Pause preview' });
     fireEvent.pointerDown(toggle);
     fireEvent.click(toggle);

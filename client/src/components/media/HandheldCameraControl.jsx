@@ -28,7 +28,7 @@ export default function HandheldCameraControl({ clipId, onApply, disabled = fals
   const [loadError, setLoadError] = useState(null);
   const [retry, setRetry] = useState(0);
   const prefersReducedMotion = usePrefersReducedMotion();
-  const [playing, setPlaying] = useState(() => !prefersReducedMotion);
+  const [playing, setPlaying] = useState(false);
   const videoRef = useRef(null);
 
   // The steady clip to preview, and a handheld take's own settings to start from.
