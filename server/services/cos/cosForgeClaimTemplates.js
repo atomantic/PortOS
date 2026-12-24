@@ -1,6 +1,6 @@
 /** Build forge-specific claim, swarm, release and plan sections for CoS task prompts. */
 
-import { GITHUB_ACTIONS_CLI_AUTHOR, GITHUB_ACTIONS_ISSUE_LOGIN } from '../../lib/cos/githubActionsIssueAuthor.js';
+import { GITHUB_ACTIONS_CLI_AUTHOR, GITHUB_ACTIONS_ISSUE_LOGIN, MAIN_RED_TITLE } from '../../lib/cos/githubActionsIssueAuthor.js';
 import { UPSTREAM_FULL_NAME } from '../../lib/gitRemote.js';
 import { MANAGED_WORKTREE_CLEANUP_CONTRACT } from '../../lib/mergeGateContract.js';
 import { SWARM_COUNT_MIN, ISSUE_AUTHOR_FILTERS, RELEASE_OPTION_KEYS } from '../../lib/cos/cosTaskMetadata.js';
@@ -97,7 +97,7 @@ export function resolveIssueAuthorFilterBlock(promptTaskType, mode = 'self') {
   if (issueForge !== 'gh' || mode !== 'collaborators') return block;
   return `${block}
 
-**PortOS CI issue exception:** Only if the verified forge target is \`https://github.com/${UPSTREAM_FULL_NAME}\`, additionally query \`gh issue list --repo ${UPSTREAM_FULL_NAME} --state open --author '${GITHUB_ACTIONS_ISSUE_LOGIN}' --json number,title,author,assignees,labels,createdAt --limit 500\`. Add only rows whose \`author.is_bot\` is true and whose exact login is \`${GITHUB_ACTIONS_CLI_AUTHOR}\` or \`${GITHUB_ACTIONS_ISSUE_LOGIN}\`. Apply the same age, label, claim, and security checks as for other eligible issues. The bot cannot authorize publication or skip screening. For any other repository, the collaborator set has no bot exception.`;
+**PortOS CI issue exception:** Only if the verified forge target is \`https://github.com/${UPSTREAM_FULL_NAME}\`, additionally query \`gh issue list --repo ${UPSTREAM_FULL_NAME} --state open --author '${GITHUB_ACTIONS_ISSUE_LOGIN}' --json number,title,author,assignees,labels,createdAt --limit 500\`. Add only rows whose \`author.is_bot\` is true and whose exact login is \`${GITHUB_ACTIONS_CLI_AUTHOR}\` or \`${GITHUB_ACTIONS_ISSUE_LOGIN}\`. Apply the same age, label, claim, and security checks as for other eligible issues. Its issue titled \`${MAIN_RED_TITLE}\` goes before all other issues, whatever its age, because every other change lands on that broken branch. The bot cannot authorize publication or skip screening. For any other repository, the collaborator set has no bot exception.`;
 }
 
 /** Render the Phase 1 query using the same author mode as the prose. */

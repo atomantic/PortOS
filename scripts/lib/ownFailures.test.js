@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { vitestEntry } from './ciNpmRunner.js';
-import { splitFailures, statusOfOwnFailures } from './inheritedFailures.js';
+import { splitFailures, statusOfOwnFailures } from './ownFailures.js';
 import { fileResultsFromReport } from './testMemoRunner.js';
 
 const REPO_ROOT = join(import.meta.dirname, '../..');
@@ -49,7 +49,7 @@ describe.skipIf(process.platform === 'win32')('statusOfOwnFailures', () => {
     git('commit', '-qm', 'change');
     return git('rev-parse', 'HEAD');
   };
-  const judge = (results, overrides) => statusOfOwnFailures({ status: 1, failed: results, conclusive: true, ...overrides }, { scope: 'server', repoRoot: root, env });
+  const judge = (results, overrides, options) => statusOfOwnFailures({ status: 1, failed: results, conclusive: true, ...overrides }, { scope: 'server', repoRoot: root, env, ...options });
 
   beforeAll(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'portos-inherited-')));
@@ -101,14 +101,58 @@ describe.skipIf(process.platform === 'win32')('statusOfOwnFailures', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     expect(await judge(failed, { conclusive: false })).toBe(1);
     expect(await judge([])).toBe(1);
+    expect(await judge(failed, {}, { compareWithBase: false })).toBe(1);
     // An edited test is the pull request's own, and a changed manifest means other packages.
     const head = git('rev-parse', 'HEAD');
     commit({ 'server/two.test.js': '// edited' });
-    expect(await judge(failed)).toBe(1);
+    const runAgain = vi.fn();
+    expect(await judge(failed, {}, { runAgain })).toBe(1);
+    expect(runAgain).not.toHaveBeenCalled();
     git('reset', '-q', '--hard', head);
     commit({ 'server/package.json': '{ "type": "module", "version": "2.0.0" }' });
     expect(await judge(failed)).toBe(1);
     git('reset', '-q', '--hard', head);
-    expect(log).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().filter(line => !line.startsWith('❌ 2 test failures:'))).toEqual([]);
+  });
+});
+
+describe('statusOfOwnFailures on main', () => {
+  const result = (...names) => ({ file: '/repo/server/a.test.js', skipped: [], failures: names.map(name => ({ name, message: 'x' })) });
+  let output;
+  /** The status after a second run that ends as `again`. */
+  const judge = (again) => {
+    const runAgain = vi.fn(async () => ({ status: 1, conclusive: true, failed: [], ...again }));
+    return statusOfOwnFailures({ status: 1, conclusive: true, failed: [result('one', 'two')] }, { scope: 'server', repoRoot: '/repo', env: {}, runAgain });
+  };
+
+  beforeEach(() => {
+    output = join(realpathSync(mkdtempSync(join(tmpdir(), 'portos-flaky-'))), 'output');
+    writeFileSync(output, '');
+    vi.stubEnv('GITHUB_OUTPUT', output);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    rmSync(dirname(output), { recursive: true, force: true });
+  });
+
+  it('passes a run whose failures do not come back, and marks it as flaky', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await judge({ status: 0 })).toBe(0);
+    expect(log.mock.calls.flat()).toEqual([expect.stringMatching(/^::warning title=Flaky test::2 test failures not counted.*a\.test\.js: one%0A.*a\.test\.js: two$/)]);
+    expect(readFileSync(output, 'utf8')).toBe('flaky=true\n');
+  });
+
+  it('fails a run with one failure that comes back, and names only that one', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await judge({ failed: [result('two')] })).toBe(1);
+    expect(log.mock.calls.at(-1)[0]).toBe('❌ 1 test failure:\n   server/a.test.js: two');
+  });
+
+  it.each([['crashes', { conclusive: false }], ['ends red without a failed test', {}]])('counts every failure when the second run %s', async (_, again) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await judge(again)).toBe(1);
+    expect(log.mock.calls.at(-1)[0]).toContain('❌ 2 test failures:');
+    expect(readFileSync(output, 'utf8')).toBe('');
   });
 });

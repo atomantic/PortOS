@@ -1,6 +1,7 @@
 /**
- * Record the test files that failed a `main` CI run's first attempt but passed its automatic
- * re-run, so a hosted flake leaves a durable tracking issue per file (#23029).
+ * Read which tests failed in a CI run on `main`, and keep a tracking issue per file for the flaky ones (#23029).
+ *
+ * A test is flaky when it failed and then passed as the same job ran it again (scripts/lib/ownFailures.js).
  *
  * Everything written lands in a PUBLIC tracker, and a CI log is untrusted text (a test name or
  * assertion message can hold Markdown, mentions, closing keywords or a runner path). So the only
@@ -16,6 +17,8 @@ import { stripVTControlCharacters } from 'node:util';
 import { githubJson, githubRequest, isSuccess } from './githubActionsApi.js';
 
 export const FLAKY_TITLE_PREFIX = 'Flaky on main: ';
+/** ci.yml runs a step with this name when a job passed only because its failed tests passed in a second run. */
+export const FLAKY_STEP = 'Some tests passed only when run again';
 // Labels from MANDATORY_DISPATCH_HINT_GUIDANCE (server/lib/dispatchLabels.js), which this
 // builtin-only script cannot import.
 export const FLAKY_LABELS = ['tests', 'area:testing', 'model:medium', 'effort:low'];
@@ -69,6 +72,10 @@ export const onlyInfraSteps = (job) => {
   const failed = (Array.isArray(job?.steps) ? job.steps : []).filter((step) => step?.conclusion === 'failure');
   return failed.length > 0 && failed.every((step) => INFRA_STEP.test(String(step?.name || '')));
 };
+
+/** The job is green, but some of its tests failed first. */
+const hasFlakyTests = (job) => job?.conclusion === 'success'
+  && Array.isArray(job.steps) && job.steps.some((step) => step?.name === FLAKY_STEP && step.conclusion === 'success');
 
 /**
  * A repo-relative test path, or null when it cannot be placed: unsafe characters, an escape from
@@ -142,7 +149,7 @@ export function extractFailingTests(log, jobName) {
   return { files: found, unplaced };
 }
 
-function renderTests(tests) {
+export function renderTests(tests) {
   const shown = tests.slice(0, MAX_NAMES_PER_FILE).map(({ name, message }) => {
     const label = name ? codeSpan(name) : '(file-level failure)';
     return message ? `- ${label}: ${codeSpan(message)}` : `- ${label}`;
@@ -151,13 +158,13 @@ function renderTests(tests) {
   return shown.join('\n');
 }
 
-export function buildFlakyIssueBody({ file, tests, runUrl, runAttempt }) {
+export function buildFlakyIssueBody({ file, tests, runUrl }) {
   return [
-    `\`${file}\` failed on the first attempt of a \`main\` CI run and passed on the automatic re-run (attempt ${runAttempt}), so it is flaky on hosted CI.`,
+    `\`${file}\` failed in a CI run on \`main\` and passed when the same job ran it again, so it is flaky on hosted CI.`,
     '',
     `Run: ${runUrl}`,
     '',
-    'Failing tests (first attempt):',
+    'Tests that failed first:',
     renderTests(tests),
     '',
     'Verify any fix in hosted CI, or by running the file alone on an idle host: a run on a loaded machine proves nothing about this failure.',
@@ -166,8 +173,8 @@ export function buildFlakyIssueBody({ file, tests, runUrl, runAttempt }) {
   ].join('\n');
 }
 
-export const buildFlakyComment = ({ tests, runUrl, runAttempt }) => [
-  `Flaked again: first attempt failed, attempt ${runAttempt} passed.`,
+export const buildFlakyComment = ({ tests, runUrl }) => [
+  'Flaked again: it failed, then passed in the second run.',
   '',
   `Run: ${runUrl}`,
   '',
@@ -199,21 +206,24 @@ async function post(fetchImpl, target, logger, path, payload) {
   return false;
 }
 
-/** Failing tests per file from the first attempt's non-infrastructure failed jobs; null when unreadable. */
-async function readFirstAttemptFailures(fetchImpl, target, runId, logger) {
-  const body = await githubJson(fetchImpl, `${target.repoPath}/actions/runs/${runId}/attempts/1/jobs?per_page=${PAGE_SIZE}`, target.token, { timeoutMs: TIMEOUT_MS, logger });
+/**
+ * The failed tests per file in the logs of one run attempt's jobs that `isWanted` picks; null when unreadable.
+ * @returns {Promise<{files: Map<string, Array<{name: string, message: string}>>, unplacedJobs: string[]}|null>}
+ */
+async function readFailedTests(isWanted, { fetchImpl, target, runId, runAttempt, logger }) {
+  const body = await githubJson(fetchImpl, `${target.repoPath}/actions/runs/${runId}/attempts/${runAttempt}/jobs?per_page=${PAGE_SIZE}`, target.token, { timeoutMs: TIMEOUT_MS, logger });
   if (!Array.isArray(body?.jobs)) return null;
   const files = new Map();
   const unplacedJobs = [];
   for (const job of body.jobs) {
-    if (!isFailingJob(job) || onlyInfraSteps(job) || !Number.isSafeInteger(job.id)) continue;
+    if (!isWanted(job) || !Number.isSafeInteger(job.id)) continue;
     let log;
     try {
       const response = await githubRequest(fetchImpl, `${target.repoPath}/actions/jobs/${job.id}/logs`, target.token, { timeoutMs: TIMEOUT_MS });
       if (!isSuccess(response)) return null;
       log = await response.text();
     } catch (error) {
-      logger.error?.(`⚠️ Flaky-test recorder could not read a job log: ${error?.message || 'network request failed'}`);
+      logger.error?.(`⚠️ Could not read a job log: ${error?.message || 'network request failed'}`);
       return null;
     }
     const extracted = extractFailingTests(log, String(job.name || ''));
@@ -227,6 +237,9 @@ async function readFirstAttemptFailures(fetchImpl, target, runId, logger) {
   return { files, unplacedJobs };
 }
 
+/** The failed tests in a run's red jobs. */
+export const readRedTests = (input) => readFailedTests((job) => isFailingJob(job) && !onlyInfraSteps(job), input);
+
 /**
  * Create or comment on one tracking issue per flaky file. Idempotent: an issue or comment that
  * already names this run is left alone, so a re-triggered workflow adds nothing.
@@ -235,20 +248,17 @@ async function readFirstAttemptFailures(fetchImpl, target, runId, logger) {
  */
 export async function recordFlakyTests({ fetchImpl, target, runId, runAttempt, runUrl, logger = console }) {
   const result = { ok: true, created: [], commented: [], unfiled: [], summary: '' };
-  const read = await readFirstAttemptFailures(fetchImpl, target, runId, logger);
+  const read = await readFailedTests(hasFlakyTests, { fetchImpl, target, runId, runAttempt, logger });
   if (read === null) {
-    logger.error?.('⚠️ Flaky-test recorder could not read the first attempt logs.');
-    return { ...result, ok: false, summary: 'Flaky tests were not recorded: the first attempt logs could not be read.' };
+    logger.error?.('⚠️ Flaky-test recorder could not read the run.');
+    return { ...result, ok: false, summary: 'Flaky tests were not recorded: the jobs or a job log could not be read.' };
   }
   const { files: failures, unplacedJobs } = read;
   const skippedNote = unplacedJobs.length
     ? `Flaky test failures in ${unplacedJobs.map(codeSpan).join(', ')} were not filed: the job prints workspace-relative paths and its workspace is unknown, so the file cannot be placed.`
     : '';
   result.summary = skippedNote;
-  if (!failures.size) {
-    logger.log('⏭️ Flaky-test recorder: no test failures in the first attempt (capacity, registry or container-start failures are not recorded).');
-    return result;
-  }
+  if (!failures.size) return result;
   const open = await listPages(fetchImpl, target, `/issues?state=open&labels=${encodeURIComponent(FLAKY_LABELS[0])}`, logger);
   if (open === null) {
     logger.error?.('⚠️ Flaky-test recorder could not list open issues.');
@@ -265,14 +275,14 @@ export async function recordFlakyTests({ fetchImpl, target, runId, runAttempt, r
       const comments = await listPages(fetchImpl, target, `/issues/${existing.number}/comments`, logger);
       if (comments === null) { result.ok = false; continue; }
       if (comments.some((comment) => runMarker.test(String(comment?.body || '')))) continue;
-      if (await post(fetchImpl, target, logger, `/issues/${existing.number}/comments`, { body: buildFlakyComment({ tests, runUrl, runAttempt }) })) result.commented.push(file);
+      if (await post(fetchImpl, target, logger, `/issues/${existing.number}/comments`, { body: buildFlakyComment({ tests, runUrl }) })) result.commented.push(file);
       else result.ok = false;
       continue;
     }
     if (result.created.length >= MAX_CREATED_PER_RUN) { result.unfiled.push(file); continue; }
     const created = await post(fetchImpl, target, logger, '/issues', {
       title: `${FLAKY_TITLE_PREFIX}${file}`,
-      body: buildFlakyIssueBody({ file, tests, runUrl, runAttempt }),
+      body: buildFlakyIssueBody({ file, tests, runUrl }),
       labels: FLAKY_LABELS,
     });
     if (created) result.created.push(file);

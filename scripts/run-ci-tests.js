@@ -22,7 +22,7 @@ import { clientTestSelectors, listWorkspaceTests, serverTestSelectors, TEST_SCOP
 import { CI_GUARD_BUDGET_MS, describeGuardDurations, guardDurations, overBudgetGuards, readGuardLoads } from './lib/guardBudget.js';
 import { getAlwaysRunTests, PROMPT_STAGE_GUARD } from './lib/ciPlanRules.js';
 import { isClientBrowserSuite } from './lib/importReach.js';
-import { statusOfOwnFailures } from './lib/inheritedFailures.js';
+import { statusOfOwnFailures } from './lib/ownFailures.js';
 import { browserProfileArgs, spawnNpm, toRunnerPath } from './lib/ciNpmRunner.js';
 
 export { runNpm, toRunnerPath } from './lib/ciNpmRunner.js';
@@ -294,7 +294,7 @@ async function executeTestPasses(passes, {
   const timings = new Map();
   let interrupted = false;
   let status = 0;
-  // Whether `failed` accounts for the status: a crash, a cancelled run or an error outside every test does not.
+  // Whether `failed` accounts for the status: a crash, a cancelled run, an error outside every test or a slow guard does not.
   let conclusive = true;
   try {
     for (const [include, passLabel, budgetWatched] of passes) {
@@ -337,7 +337,10 @@ async function executeTestPasses(passes, {
       };
       try {
         status = (await spawnNpm(workspace, script, extraArgs, passLabel, { name: scope, onResult, env, signal: deadline?.signal })) || status;
-        if (loadLog) status = guardBudgetStatus(budgetWatched, results, readGuardLoads(loadLog)) || status;
+        if (loadLog && guardBudgetStatus(budgetWatched, results, readGuardLoads(loadLog)) !== 0) {
+          status = 1;
+          conclusive = false;
+        }
       } finally {
         rmSync(selection.dir, { recursive: true, force: true });
       }
@@ -484,9 +487,16 @@ async function main() {
     caseFilter,
     runFiles: plan.run,
   });
-  // The DB and browser jobs share state or tools with the run that failed, so their failures always count.
-  process.exitCode = scope === 'db' || input.browserJob || process.platform === 'win32' ? execution.status
-    : await statusOfOwnFailures(execution, { scope, repoRoot, signal: deadline?.signal });
+  const runAgain = (files) => executeTestPasses([[files, `${label}: second run`, []]], input, {
+    recordDependencies: false, caseFilter, runFiles: files,
+  });
+  process.exitCode = await statusOfOwnFailures(execution, {
+    scope, repoRoot, signal: deadline?.signal,
+    // GitHub's shared runners stall now and then. On your own machine a failure is news right away.
+    runAgain: process.env.GITHUB_ACTIONS === 'true' ? runAgain : null,
+    // The DB and browser jobs share state or tools with the run that failed, so the base commit proves nothing there.
+    compareWithBase: scope !== 'db' && !input.browserJob && process.platform !== 'win32',
+  });
   if (timingsFile && execution.status === 0 && execution.timings.size > 0) {
     mkdirSync(dirname(timingsFile), { recursive: true });
     const files = [...execution.timings.entries()]
