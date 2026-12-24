@@ -59,6 +59,8 @@ vi.mock('../../tracks/index.js', () => ({ getTrack: vi.fn() }));
 vi.mock('../../instanceIdentity.js', () => ({ ensureInstanceId: vi.fn(async () => 'inst-self') }));
 vi.mock('../../mediaCollectionRules.js', () => ({ fileOwnedMediaBestEffort: vi.fn(async () => {}), videoItem: (id) => ({ id }) }));
 vi.mock('../statsOutro.js', () => ({ appendStatsOutro: vi.fn(async () => 0), sweepStatsOutroScratch: vi.fn(async () => {}) }));
+vi.mock('../coldOpen.js', () => ({ prependColdOpen: vi.fn(async () => 0) }));
+vi.mock('../frameHold.js', async (load) => ({ ...await load(), applyFrameHold: vi.fn(async () => ({ held: true })) }));
 vi.mock('../composition/codeRender.js', async (load) => ({ ...await load(), writeCodeProofSheet: vi.fn(async () => null) }));
 vi.mock('../projects/projects.js', () => ({ getProject: vi.fn(), listProjects: vi.fn(async () => []), updateProject: vi.fn(), mutateProjectRecord: vi.fn() }));
 vi.mock('./renderCleanup.js', () => ({ cleanupSupersededFinals: vi.fn(async () => ({})) }));
@@ -95,6 +97,10 @@ import { findFfmpeg, generateThumbnail } from '../../../lib/ffmpeg.js';
 import { loadHistory, mutateVideoHistory } from '../../videoGen/history.js';
 import { getTrack } from '../../tracks/index.js';
 import { getProject, updateProject, mutateProjectRecord } from '../projects/projects.js';
+import { prependColdOpen } from '../coldOpen.js';
+import { appendStatsOutro } from '../statsOutro.js';
+import { applyFrameHold } from '../frameHold.js';
+import { withRenderCleanupReservation } from './renderCleanupActivity.js';
 import { unlink } from 'fs/promises';
 import { join } from 'node:path';
 import { musicVideoEvents } from '../events.js';
@@ -510,5 +516,49 @@ const { planShotSegments } = await import('./shotSegmentPlan.js');
       expect(retract([{ id: jobId }, { id: 'other' }])).toEqual([{ id: 'other' }]);
       expect(fileOwnedMediaBestEffort).not.toHaveBeenCalled();
     });
+  });
+});
+
+// The finishing passes of a footage film. Each works on the file the one before it left.
+describe('footage film finishing passes', () => {
+  it('cuts the cold open in front, then adds the ending, then steps the motion past the cold open', async () => {
+    pid = `finish-${++sequence}`;
+    rows.set(pid, {
+      id: pid, name: 'P', trackId: 't1', status: 'ready', productionMedium: 'stepped', statsOutro: { enabled: true },
+      scenes: [
+        { sceneId: 'open', order: 0, videoHistoryId: 'h1', preMusic: { durationSec: 2 } },
+        { sceneId: 's1', order: 1, videoHistoryId: 'h1' },
+      ],
+    });
+    const passes = [];
+    prependColdOpen.mockImplementationOnce(async () => { passes.push('cold open'); return 3; });
+    appendStatsOutro.mockImplementationOnce(async () => { passes.push('ending'); return 0; });
+    applyFrameHold.mockImplementationOnce(async () => { passes.push('stepped motion'); return { held: true }; });
+
+    await renderMusicVideo(pid);
+    lastProc().emit('spawn');
+    lastProc().emit('close', 0, null);
+    await expect.poll(() => steps().includes('close'), { timeout: 5000 }).toBe(true);
+
+    expect(rows.get(pid)).toMatchObject({ status: 'complete' });
+    expect(passes).toEqual(['cold open', 'ending', 'stepped motion']);
+    // The song's shots start after the cold open, so the held frames must too.
+    expect(applyFrameHold).toHaveBeenCalledWith(expect.objectContaining({ leadSec: 3, sections: [expect.objectContaining({ sceneId: 's1', startSec: 0 })] }));
+  });
+});
+
+describe('a final render during a render cleanup', () => {
+  it('is refused before it starts FFmpeg or touches the project', async () => {
+    pid = `cleanup-${++sequence}`;
+    const row = { id: pid, name: 'P', trackId: 't1', status: 'ready', scenes: [{ sceneId: 's1', order: 0, videoHistoryId: 'h1' }] };
+    rows.set(pid, row);
+
+    await withRenderCleanupReservation(pid, async () => {
+      await expect(renderMusicVideo(pid)).rejects.toMatchObject({ status: 409, code: 'RENDER_CLEANUP_ACTIVE' });
+    });
+
+    expect(h.procs).toEqual([]);
+    expect(rows.get(pid)).toBe(row);
+    expect(getActiveRenderJobId(pid)).toBeNull();
   });
 });
