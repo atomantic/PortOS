@@ -22,19 +22,29 @@ The Brain asks at most one question a day, in the notification bell, on the dash
 
 Paste a single video URL into **Quick Capture**. Open the advanced controls to choose artifacts, tags and a prompt for follow-up. Review captures in **Brain → YouTube**. Downloads and provider calls happen through user actions or configured jobs.
 
+## Search an imported ChatGPT conversation
+
+⌘K and the search box in **Brain → Memory** look through the whole text of each imported conversation, not only the beginning that its Memory entry holds. Type at least three characters. Every word must be in the conversation, and the last one can be unfinished. Punctuation separates words. A result opens the conversation at the first message with those words. ⌘K adds at most five conversations that matched only further down; the Memory list pages through all of them. No model is called.
+
+PortOS indexes a conversation when you import it. After an update, or after you restore a backup, it indexes the archives it already has in the background, one at a time, so results can be incomplete until that finishes. The index stays on the machine that holds the archives. It does not sync to peers, and backups leave it out because PortOS rebuilds it from the archives. Deleting a conversation removes it from the index.
+
 ## Continue a story from an imported ChatGPT conversation
 
 In **Brain → Memory**, turn on **Your writing** to list only the imported conversations in which you wrote a message of more than 200 words. Each one shows the length of your longest message. Open a conversation and choose **Open in Writers Room**. Select the messages that are the story. PortOS starts with your long messages, or with ChatGPT's when ChatGPT told the story. A text that is there twice is chosen once: an earlier version, or a passage pasted again later, stays unselected and says so. The line beside the button tells whose messages are chosen and how many stay behind. The draft gets each selected message whole and unchanged, in conversation order; only Windows line ends become plain ones. No model is called.
 
 A Brain thread links the conversation and the work. The conversation shows the work it became, and the work shows **Developed from** with the conversation. Opening the conversation again leads to that work. **Start another work** makes a second one from other messages. When you delete a conversation that has a work, its images stay, because the draft can link them.
 
-The Memory entry of a long conversation holds only its beginning. The complete text is in an archive that stays on the machine that imported it, so the message list and the filter work only there. To get them on another machine, import the same ChatGPT export on it. Existing entries stay as they are.
+The Memory entry of a long conversation holds only its beginning. The complete text is in an archive that stays on the machine that imported it, so the message list, the filter and the search of the later messages work only there. To get them on another machine, import the same ChatGPT export on it. Existing entries stay as they are.
+
+Importing a newer export keeps the images, voice clips and files that PortOS already has, also when ChatGPT leaves them out of that export. To add them to conversations you imported from `conversations.json`, import the ZIP of the same export.
+
+When you delete an imported conversation on any of your machines, the machine that imported it also removes the archive, and the images, voice clips and files that nothing else links. A file stays when another Brain record, another conversation or a Writers Room draft links it. If PortOS stops before the files are removed, it removes them at the next start. Restoring a backup from before the delete brings the conversation and its files back on that machine. When it next syncs with a machine that has the delete, both go again.
 
 ## Exchange IdeaLoom lists with Obsidian
 
 Open **Brain → Ideas**. IdeaLoom lists are separate from Brain ideas. Enable the integration and select an existing Obsidian vault to use **Import** and **Export**. Import scans only the vault's `Idea Loom/` folder. Review the per-note result for skipped, conflicted, missing, malformed and unavailable notes.
 
-If a vault note and local list both changed since their last exchange, neither is overwritten. Merge the changes by hand and rerun the exchange. An externally deleted note is reported as missing and its local list stays available. Use **Recreate deleted notes** to restore it. Deleting a local list leaves its vault note alone. An undownloaded iCloud file is unavailable and must be downloaded before exchange.
+If a vault note and local list both changed since their last exchange, neither is overwritten. Merge the changes by hand and rerun the exchange. An externally deleted note is reported as missing and its local list stays available. To restore it, use the button that reads, for example, **Recreate 2 deleted notes**. It appears only after an import or export reports missing notes. Deleting a local list leaves its vault note alone. An undownloaded iCloud file is unavailable and must be downloaded before exchange.
 
 **Export automatically after an edit** is a separate opt-in. It updates only an existing note without a conflict. Turning off either sync setting cancels pending automatic writes. The lists and vault identifiers remain local.
 
@@ -60,19 +70,27 @@ tool access, browsing, media generation, or publishing.
 The Workbench attempts at most one queued draft during the 10:00–10:15 p.m. window in the instance’s
 configured timezone, if Brain autonomy is set to Execute and its budget allows
 it. It does not catch up on a missed slot or retry a failed attempt automatically.
-**Review Hub** links to ready drafts. Open the draft to see the exact input,
-keep the result, queue a revision with feedback, or park it. Previous versions
-stay in **Ideas → Workbench**. Feedback is specific to that revision; it does
-not automatically change Brain memories, other projects, or future ideas.
+Ready drafts appear in **Ideas → Workbench** and, with the pictures, clips and
+tunes that commissions and Mind made, at the top of **Create → Creative
+Commissions**. Like or dislike a draft there, or open it to add a note, see the
+exact input, keep it, park it, or queue a revision with feedback. A new version
+takes the place of the one before it, which stays one click away. An idea whose
+render or draft failed is listed below its day with the reason. Your likes,
+dislikes and notes become part of your [taste memory](./digital-twin.md);
+feedback on a revision changes only that revision.
 
-A ready or kept draft has **Develop this draft as…** (Screenplay, Music Video, Storyboard or Story Builder story). It
-copies the draft's title and text into the new project, with no model call, and
-links it to the parent idea's thread, so the idea and the draft both show
+An open sketch has **Develop as…**: a Screenplay, Music Video, Storyboard, Story Builder story, mood board, track or
+Catalog idea, best match first. It copies the sketch's title and text, with no model call, and carries its media: a
+picture is pinned to the mood board, becomes a reference of the Music Video or Storyboard, the poster of the film and
+the portrait of the Catalog idea; a clip is pinned to the mood board and waits with the unused footage of the Music
+Video; a tune becomes the song of the Music Video and opens as the track it already is. The mood board a sketch started
+from becomes the project's mood board. Media you deleted is left out. The sketch is kept, and it and the new record are
+linked by a thread. A draft of a Brain idea links to that idea's thread, so the idea and the draft both show
 "Developed as". **Develop as…** on the idea card starts from the original one-liner
-and notes instead. A Music Video concept holds 8,000 characters: a longer draft is
-cut and the toast reports the kept and full counts; a screenplay keeps the whole
-draft; a Story Builder story seeds 4,000. The thread carries the parent idea's tags.
-**Link to an existing project…** attaches the idea to a Film, Music Video, Storyboard
+and notes instead. A Music Video concept and a track hold 8,000 characters, a mood board
+5,000 and a Story Builder story 4,000: longer text is cut and the toast reports the kept
+and full counts. A screenplay keeps the whole text. The thread carries the parent idea's tags.
+**Link to a project…** attaches the idea to a Film, Music Video, Storyboard
 or Story Builder story already in progress, with no new project: the project shows
 "Developed from" the idea and the idea shows "Developed as" the project. The idea
 stores stay separate; this is a promotion path only.

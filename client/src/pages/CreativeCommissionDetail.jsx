@@ -31,7 +31,7 @@ import RenderHistory from '../components/creative-commission/RenderHistory.jsx';
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';
 import {
   toForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
-  COMMISSION_STOP_COPY,
+  commissionStopCopy,
 } from '../components/creative-commission/commissionForm.js';
 import {
   getCommission,
@@ -114,14 +114,14 @@ function CommissionDetail({ id }) {
   );
   const projectsById = useMemo(() => new Map((projects || []).map(project => [project.id, project])), [projects]);
 
-  // The newest sketches of this commission in one read; an older run loads its own on request.
+  // The newest sketches of this commission in one read; an older sketch set loads its own on request.
+  // A finished render is a sketch too, so rating it here and in the Ideas feed is one reaction.
   const { data: sketches, error: sketchesError, updateData: setSketches } = useSocketResource(
     () => listSketches({ source: 'commission', sourceId: id, limit: 100 }, { silent: true }),
     {
       events: SKETCH_EVENTS,
       resourceKey: `${id}:${latestRunId}`,
-      enabled: !!commission?.runs?.some((run) => run.sketchIds),
-      matchesEvent: (event) => !!commission?.runs?.some((run) => run.sketchIds?.some((sketchId) => event?.ids?.includes(sketchId))),
+      enabled: !!commission?.runs?.length,
     },
   );
   const [olderSketches, setOlderSketches] = useState([]);
@@ -130,17 +130,22 @@ function CommissionDetail({ id }) {
     const byId = new Map([...olderSketches, ...(sketches || [])].map((sketch) => [sketch.id, sketch]));
     return Map.groupBy(byId.values(), (sketch) => sketch.run_id);
   }, [sketches, sketchesError, olderSketches]);
-  const handleRateSketch = useCallback(async (sketchId, rating, note) => {
+  const handleRateSketch = useCallback(async (sketchId, rating, note, tags) => {
     try {
-      const { rating: saved, note: savedNote, rated_at } = await rateSketch(sketchId, { rating: rating === 'up' ? 'good' : 'bad', note }, { silent: true });
+      const { rating: saved, note: savedNote, rated_at, run_id: runId } = await rateSketch(sketchId, { rating: rating && (rating === 'up' ? 'good' : 'bad'), note, tags }, { silent: true });
       const apply = (rows) => (rows || []).map((row) => (row.id === sketchId ? { ...row, rating: saved, note: savedNote, rated_at } : row));
       setSketches(apply);
       setOlderSketches(apply);
-      toast.success('Feedback saved. It steers the next run');
+      // The steering choices are kept with the run's feedback. Taking the rating back takes them back too.
+      if (tags) {
+        const own = saved ? [{ runId, rating, note, tags }] : [];
+        setCommission((prev) => prev && { ...prev, feedback: [...prev.feedback.filter((entry) => entry.runId !== runId), ...own] });
+      }
+      toast.success(saved ? 'Feedback saved. It steers the next run' : 'Saved');
     } catch (e) {
       toast.error(e?.message || 'Failed to save feedback');
     }
-  }, [setSketches]);
+  }, [setCommission, setSketches]);
 
   const patchForm = useCallback((path, value) => setForm((prev) => patchFormState(prev, path, value)), []);
 
@@ -182,7 +187,7 @@ function CommissionDetail({ id }) {
   const handleDelete = async () => {
     try {
       await deleteCommission(id, { silent: true });
-      toast.success(COMMISSION_STOP_COPY.deletedToast);
+      toast.success(commissionStopCopy(commission).deletedToast);
       navigate('/creative-commission');
     } catch (e) {
       toast.error(e?.message || 'Delete failed');
@@ -238,7 +243,7 @@ function CommissionDetail({ id }) {
     setForm((prev) => ({ ...prev, enabled: next }));
     try {
       await updateCommission(id, { enabled: next }, { silent: true });
-      toast.success(next ? COMMISSION_STOP_COPY.resumedToast : COMMISSION_STOP_COPY.pausedToast);
+      toast.success(next ? commissionStopCopy(commission).resumedToast : commissionStopCopy(commission).pausedToast);
     } catch (e) {
       setCommission((prev) => ({ ...prev, enabled: !next }));
       setForm((prev) => ({ ...prev, enabled: !next }));
@@ -327,7 +332,7 @@ function CommissionDetail({ id }) {
               </button>
               <button
                 onClick={toggleEnabled}
-                title={commission.enabled ? COMMISSION_STOP_COPY.pauseTitle : COMMISSION_STOP_COPY.resumeTitle}
+                title={commission.enabled ? commissionStopCopy(commission).pauseTitle : commissionStopCopy(commission).resumeTitle}
                 aria-label={commission.enabled ? 'Pause commission' : 'Resume commission'}
                 className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-gray-100"
               >
@@ -344,7 +349,7 @@ function CommissionDetail({ id }) {
                 <button
                   type="button"
                   onClick={() => requestDelete(commission.id)}
-                  title={COMMISSION_STOP_COPY.deleteTitle}
+                  title={commissionStopCopy(commission).deleteTitle}
                   aria-label={`Delete commission ${commission.name}`}
                   className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-port-error"
                 >

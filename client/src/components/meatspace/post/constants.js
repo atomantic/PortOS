@@ -77,6 +77,66 @@ export function memoryItemSupportsDrill(item, drillType) {
   return true;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SPOT_CHECK_MIN_DAYS = 30;
+const SPOT_CHECK_MAX_INTERVAL_DAYS = 180;
+
+function resolveSpotCheckIntervalDays(item) {
+  const retention = item?.mastery?.retention;
+  const scheduleInterval = Number.isFinite(item?.schedule?.intervalDays) && item.schedule.intervalDays > 0
+    ? item.schedule.intervalDays
+    : 0;
+  const completedMs = Date.parse(retention?.spotCheckCompletedAt ?? '');
+  const dueMs = Date.parse(retention?.spotCheckAt ?? '');
+  const anchorMs = Number.isFinite(completedMs) && Number.isFinite(dueMs) && dueMs > completedMs
+    ? completedMs
+    : Date.parse(retention?.masteredAt || retention?.attestedAt || '');
+  const derivedInterval = Number.isFinite(anchorMs) && Number.isFinite(dueMs) && dueMs > anchorMs
+    ? Math.round((dueMs - anchorMs) / DAY_MS)
+    : 0;
+  return Math.max(SPOT_CHECK_MIN_DAYS, scheduleInterval || derivedInterval || SPOT_CHECK_MIN_DAYS);
+}
+
+/**
+ * Effective timestamp (ms) when a mastered/attested item's next spot check is
+ * due, mirroring server `effectiveSpotCheckAtMs`. Legacy one-time verified
+ * items (`spotCheckAt <= spotCheckCompletedAt`) derive their next recurring
+ * audit date from `spotCheckCompletedAt` while preserving completed evidence.
+ */
+export function effectiveSpotCheckAtMs(item) {
+  const retention = item?.mastery?.retention;
+  if (retention?.status !== 'attested' && retention?.status !== 'mastered') return null;
+  const dueMs = Date.parse(retention.spotCheckAt ?? '');
+  const completedMs = Date.parse(retention.spotCheckCompletedAt ?? '');
+  if (Number.isFinite(dueMs) && (!Number.isFinite(completedMs) || dueMs > completedMs)) {
+    return dueMs;
+  }
+  if (Number.isFinite(completedMs)) {
+    const baseDays = resolveSpotCheckIntervalDays(item);
+    const nextDays = Math.min(SPOT_CHECK_MAX_INTERVAL_DAYS, Math.round(baseDays * 2));
+    return completedMs + nextDays * DAY_MS;
+  }
+  return null;
+}
+
+/** True when a mastered/attested memory item's scheduled spot check is due. */
+export function isMemorySpotCheckDue(item, nowMs = Date.now()) {
+  const dueMs = effectiveSpotCheckAtMs(item);
+  return Number.isFinite(dueMs) && dueMs <= nowMs;
+}
+
+/** True when a memory item is due for routine review or a recurring spot check. */
+export function isMemoryItemDue(item, nowMs = Date.now()) {
+  const retention = item?.mastery?.retention;
+  if (retention?.status === 'attested' || retention?.status === 'mastered') {
+    return isMemorySpotCheckDue(item, nowMs);
+  }
+  const nextReview = item?.schedule?.nextReview;
+  if (typeof nextReview !== 'string') return true;
+  const dueAt = Date.parse(nextReview);
+  return Number.isNaN(dueAt) || dueAt <= nowMs;
+}
+
 /** Lowest-mastery enabled item that can generate a specific memory drill. */
 export function selectMemoryItemForDrill(items, drillType) {
   const compatible = (items || []).filter(item => memoryItemSupportsDrill(item, drillType));

@@ -13,6 +13,7 @@
  *                  true (user hit "Add Selected").
  *   type         — optional `'character' | 'place' | ...` to scope the search.
  *   multi        — checkbox-mode toggle; defaults to single-click select.
+ *   maxSelected  — optional; how many may be checked at once in `multi` mode.
  *   excludeIds   — ids to hide from the result list (already-attached set).
  *   preferUniverseId — optional; that universe's Catalog entries are listed first (a film's linked universe).
  *   refKind/refId — currently unused by this component, but accepted so
@@ -44,6 +45,7 @@ export default function IngredientPicker({
   onSelect,
   type,
   multi = false,
+  maxSelected = Number.POSITIVE_INFINITY,
   excludeIds = [],
   preferUniverseId = null,
 }) {
@@ -205,6 +207,7 @@ export default function IngredientPicker({
                           id={checkboxId}
                           type="checkbox"
                           checked={checked}
+                          disabled={!checked && selectedIds.size >= maxSelected}
                           onChange={() => toggleSelected(it.id)}
                           className="accent-port-accent"
                           aria-label={`Select ${it.name || it.id}`}
@@ -259,7 +262,7 @@ export default function IngredientPicker({
 
       {multi && (
         <div className="p-4 border-t border-port-border flex items-center justify-between flex-shrink-0">
-          <span className="text-xs text-gray-400">{selectedIds.size} selected</span>
+          <span className="text-xs text-gray-400">{selectedIds.size} selected{Number.isFinite(maxSelected) ? ` of up to ${maxSelected}` : ''}</span>
           <div className="flex items-center gap-2">
             <button
               type="button"

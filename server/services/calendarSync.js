@@ -2,7 +2,7 @@ import { emitToOperatorsOn } from './socketIo.js';
 import { readdir, unlink } from 'fs/promises';
 import { join } from 'path';
 import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS, readJSONFile, UUID_RE } from '../lib/fileUtils.js';
-import { createFileWorkFence, createKeyedFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { createKeyedFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { overlapsSyncWindow } from '../lib/calendarSyncWindow.js';
 import { calendarTouchpointDedupeKey } from '../lib/tribeMatch.js';
@@ -13,13 +13,7 @@ import { getAccount, updateSyncStatus, listAccounts } from './calendarAccounts.j
 
 export const CACHE_DIR = join(PATHS.calendar, 'cache');
 const syncLocks = new Map();
-const queueAccountCacheWrite = createKeyedFileWriteQueue();
-// Live restore drains admitted cache writers before replacing `calendar/cache`
-// and holds new ones out until it finishes.
-const cacheFence = createFileWorkFence();
-const queueCacheWrite = (accountId, work) => cacheFence.run(() => queueAccountCacheWrite(accountId, work));
-
-export const withLiveRestore = restore => cacheFence.exclusive(restore);
+const queueCacheWrite = createKeyedFileWriteQueue();
 
 const CALENDAR_SEARCH_FIELDS = ['title', 'description', 'location', 'organizer.name'];
 function filterBySearch(events, search) {
@@ -243,7 +237,12 @@ export async function purgeDisabledSubcalendars(accountId) {
         ...(disabledSubcalendarIds.length > 0 ? { subcalendarIds: disabledSubcalendarIds } : {}),
         ...(removedEventKeys.length > 0 ? { calendarEventIds: removedEventKeys } : {}),
       };
-      await humanActivity.deleteEvents({ ...scope, source: 'calendar' });
+      const { days } = await humanActivity.deleteEvents({ ...scope, source: 'calendar' });
+      // First, because a retry of this delete no longer knows the days; the later steps can be repeated.
+      if (days?.length) {
+        const { refreshDigestsAfterErase } = await import('./activityDigest.js');
+        await refreshDigestsAfterErase(days);
+      }
       await deleteAutoTouchpoints(scope);
     }
     if (removed.length > 0) {

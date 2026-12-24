@@ -5,8 +5,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDurationSec, plural } from '../../lib/formatters.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
-import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Zap } from '../icons';
+import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Merge, Trash2, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
+import HouseRulesLine from '../media/HouseRulesLine.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper';
 import FilePickerButton from '../ui/FilePickerButton';
 import { failedClipShots, failedStillShots } from './filmTakes.js';
@@ -15,7 +16,7 @@ import FilmShotTests from './shotTest/FilmShotTests.jsx';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
 import FilmChecklist from './checklist/FilmChecklist.jsx';
 import { filmChecklist } from '../../lib/filmChecklist.js';
-import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../lib/filmScript.js';
+import { FILM_SHOT_STATUSES, filmShotMergeBlock, filmShotStatus, filmShotStatusLabel } from '../../lib/filmScript.js';
 
 const time = formatDurationSec;
 const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
@@ -23,7 +24,7 @@ const NO_SHOTS = Object.freeze(new Set());
 const NO_FAILED_STILLS = Object.freeze(new Map());
 const NO_FAILED_CLIPS = Object.freeze(new Map());
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onOpenEditor, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onMerge = null, onRemove = null, onOpenEditor, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
@@ -88,9 +89,26 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         {onAdd && (
           <button type="button" className="port-studio-btn" onClick={() => onAdd(shot.sceneId)} title="Insert a new 5s shot after this one and open it for editing">Add shot</button>
         )}
+        {onMerge && [['previous', 'Merge with previous', 'Remove the previous shot and start this one where it started. Its takes become alternate takes here.'],
+          ['next', 'Merge with next', 'Remove the next shot and run this one to its end. Its takes become alternate takes here.']].map(([side, label, hint]) => {
+          const blocked = filmShotMergeBlock(scenes, shot.sceneId, side);
+          return (
+            <button key={side} type="button" className="port-studio-btn" disabled={Boolean(blocked)} title={blocked || hint} onClick={() => onMerge(shot.sceneId, side)}>
+              <Merge size={13} aria-hidden="true" />{label}
+            </button>
+          );
+        })}
+        {onRemove && (
+          <button type="button" className="port-studio-btn" disabled={shot.estimated || scenes.length < 2}
+            title={shot.estimated ? 'This shot has no [[SHOT]] note. Remove its text in Script.' : scenes.length < 2 ? 'The film keeps at least one shot.' : 'Delete this shot, its takes and its script text. Later shots move up. Undo brings it back.'}
+            onClick={() => onRemove(shot.sceneId)}>
+            <Trash2 size={13} aria-hidden="true" />Remove shot
+          </button>
+        )}
       </div>
       <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
       {clips && <FilmShotTests workId={clips.workId} revision={clips.revision} scenes={scenes} blocked={clips.blocked ? 'Save the script before testing a shot.' : null} />}
+      {stills && <div className="px-2"><HouseRulesLine kind="film" projectId={stills.workId} revision={stills.revision?.contentHash} /></div>}
       {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size > 0} />}
       {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size === 0 && clips.rendering?.size > 0} />}
       <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots

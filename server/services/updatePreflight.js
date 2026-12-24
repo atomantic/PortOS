@@ -123,7 +123,7 @@ export async function checkPortosUpdatePreflight({
   if (!deferActivity && !acknowledgeInterruption) {
     const activeCosAgents = await countActiveCosAgents();
     if (activeCosAgents > 0) throw agentsActiveError(activeCosAgents);
-    const renders = listActiveRenders();
+    const renders = listActiveRenders().filter((render) => !render.queued);
     if (renders.length > 0) throw rendersActiveError(renders);
   }
 

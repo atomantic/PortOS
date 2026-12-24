@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { awaitEnabled } from '../../../test/enabledBarrier.js';
+import { PRIVATE_SECURITY_DELIVERY, PRIVATE_SECURITY_TASK_TYPE } from '../../../../../server/lib/privateSecurityPolicy.js';
 
 // ── Mock router — capture navigate calls, no real Router needed ────────────────
 const mockNavigate = vi.hoisted(() => vi.fn());
@@ -24,6 +25,7 @@ const api = vi.hoisted(() => ({
   toggleAllAppTaskTypes: vi.fn(),
   triggerCosOnDemandTask: vi.fn(),
   resumeCos: vi.fn(),
+  startCos: vi.fn(),
   // Consumed by the nested CustomTasksSection on mount.
   getCosJobs: vi.fn(),
   createCosJob: vi.fn(),
@@ -43,6 +45,7 @@ vi.mock('../../../services/apiAgents.js', () => ({
   getCosStatus: api.getCosStatus,
   triggerCosOnDemandTask: api.triggerCosOnDemandTask,
   resumeCos: api.resumeCos,
+  startCos: api.startCos,
   getCosJobs: api.getCosJobs,
   createCosJob: api.createCosJob,
   updateCosJob: api.updateCosJob,
@@ -75,22 +78,22 @@ const PROVIDERS = {
 
 let currentSearch = '';
 const LocationProbe = () => { currentSearch = useLocation().search; return null; };
-const mountTab = (entry = '/?show=all') => render(
+const mountTab = (entry = '/?show=all', app = {}) => render(
   <MemoryRouter initialEntries={[entry]}>
     <LocationProbe />
-    <AutomationTab appId="app-1" appName="MyApp" />
+    <AutomationTab app={{ id: 'app-1', name: 'MyApp', ...app }} />
   </MemoryRouter>
 );
 
-const renderTab = async (overrides = {}, entry) => {
+const renderTab = async (overrides = {}, entry, app, schedule = SCHEDULE) => {
   api.getAppTaskTypes.mockResolvedValue({ taskTypeOverrides: overrides });
-  api.getCosSchedule.mockResolvedValue(SCHEDULE);
-  api.getCosStatus.mockResolvedValue({ paused: false });
+  api.getCosSchedule.mockResolvedValue(schedule);
+  api.getCosStatus.mockResolvedValue({ running: true, paused: false });
   api.getProviders.mockResolvedValue(PROVIDERS);
   api.getCosJobs.mockResolvedValue({ jobs: [] });
   api.getSettings.mockResolvedValue({ timezone: 'UTC' });
   api.updateAppTaskTypeOverride.mockResolvedValue({ success: true });
-  mountTab(entry);
+  mountTab(entry, app);
   await screen.findByRole('group', { name: 'Task visibility' });
   // Drain the remaining mount fetches (CustomTasksSection's getCosJobs etc.)
   // inside act — the schedule findByText above can win before they land.
@@ -337,16 +340,55 @@ describe('AutomationTab per-app options', () => {
     ));
   });
 
-  it('Iss toggle PATCHes fileIssues on and forces the no-code posture', async () => {
+  it('shows the worktree an app default turns on, and one click turns it off for this task', async () => {
+    await renderTab({}, undefined, { defaultUseWorktree: true, defaultOpenPR: true });
+    const button = (name) => within(rowFor('app-improvement')).getByRole('button', { name });
+    expect(button('Open PR: on (app default)')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button('Worktree: on (app default)'));
+    expect(await within(rowFor('app-improvement')).findByRole('button', { name: 'Worktree: off (app override)' })).toHaveAttribute('aria-pressed', 'false');
+    expect(api.updateAppTaskTypeOverride).toHaveBeenLastCalledWith('app-1', 'app-improvement', { taskMetadata: { useWorktree: false } }, { silent: true });
+  });
+
+  it('Iss on and off again leaves the app with the override it started with', async () => {
     await renderTab();
-    const row = rowFor('security');
-    fireEvent.click(within(row).getByRole('button', { name: /File issues only/i }));
-    await waitFor(() => expect(api.updateAppTaskTypeOverride).toHaveBeenCalledWith(
+    const iss = () => within(rowFor('security')).getByRole('button', { name: /File issues only/i });
+    fireEvent.click(iss());
+    await waitFor(() => expect(iss()).toHaveAttribute('aria-pressed', 'true'));
+    expect(api.updateAppTaskTypeOverride).toHaveBeenLastCalledWith(
       'app-1',
       'security',
       { taskMetadata: { fileIssues: true, useWorktree: false, openPR: false, simplify: false } },
       { silent: true }
-    ));
+    );
+    fireEvent.click(iss());
+    await waitFor(() => expect(iss()).toHaveAttribute('aria-pressed', 'false'));
+    expect(api.updateAppTaskTypeOverride).toHaveBeenLastCalledWith('app-1', 'security', { taskMetadata: null }, { silent: true });
+  });
+});
+
+describe('AutomationTab private security assessment', () => {
+  const managedAgentOptions = Object.keys(PRIVATE_SECURITY_DELIVERY).filter((field) => field !== 'executionProfile');
+  const schedule = {
+    tasks: { [PRIVATE_SECURITY_TASK_TYPE]: { type: 'on-demand', taskMetadata: { ...PRIVATE_SECURITY_DELIVERY }, managedAgentOptions } },
+  };
+
+  it('fixes every delivery switch off over a stored override of true, and says why', async () => {
+    await renderTab(
+      { [PRIVATE_SECURITY_TASK_TYPE]: { enabled: true, taskMetadata: { useWorktree: true, openPR: true, simplify: true, fileIssues: true } } },
+      '/?show=all',
+      { defaultUseWorktree: true, defaultOpenPR: true },
+      schedule,
+    );
+    const row = within(rowFor(PRIVATE_SECURITY_TASK_TYPE));
+    for (const label of ['Worktree', 'Open PR', 'Run /simplify', 'File issues only']) {
+      const button = row.getByRole('button', { name: new RegExp(`^${label}: managed by task$`) });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+      expect(button).toHaveAccessibleDescription(expect.stringContaining('This task only reads the app'));
+    }
+    expect(row.getByText('This task only reads the app, so File issues only, Worktree, Open PR and Run /simplify are always off.')).toBeInTheDocument();
+    fireEvent.click(row.getByRole('button', { name: /^Worktree: managed by task$/ }));
+    expect(api.updateAppTaskTypeOverride).not.toHaveBeenCalled();
   });
 });
 
@@ -393,6 +435,41 @@ describe('AutomationTab task visibility filter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show all tasks' }));
     expect(currentSearch).toBe('?show=all');
     expect(cardOrder()).toHaveLength(3);
+  });
+});
+
+describe('AutomationTab with Chief of Staff stopped', () => {
+  const runNow = () => fireEvent.click(within(rowFor('app-improvement')).getByRole('button', { name: 'Run Now' }));
+
+  it('says that nothing runs, says it on Run Now too, and Start clears it', async () => {
+    api.getCosStatus.mockResolvedValueOnce({ running: false, paused: true });
+    api.triggerCosOnDemandTask.mockResolvedValue({ success: true });
+    api.startCos.mockResolvedValue({ success: true });
+    await renderTab();
+    expect(screen.getByText('No task will run until it is started.')).toBeInTheDocument();
+    expect(screen.queryByText('Scheduled automation is globally paused')).toBeNull();
+
+    runNow();
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith(expect.stringContaining('it will not run until you start it')));
+    expect(api.triggerCosOnDemandTask).toHaveBeenCalledWith('app-improvement', 'app-1', { silent: true });
+    expect(mockToast.success).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(screen.queryByText('Chief of Staff is stopped')).toBeNull());
+    expect(screen.getByText('Scheduled automation is globally paused')).toBeInTheDocument();
+  });
+
+  it('keeps the usual answer while it runs, and never calls an unread status stopped', async () => {
+    api.triggerCosOnDemandTask.mockResolvedValue({ success: true });
+    api.getCosStatus.mockRejectedValueOnce(new Error('status down'));
+    await renderTab();
+    expect(screen.queryByText('Chief of Staff is stopped')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(/Could not load/)).toBeNull());
+    expect(screen.queryByText('Chief of Staff is stopped')).toBeNull();
+    runNow();
+    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith(expect.stringContaining('checks and available capacity')));
+    expect(mockToast.error).not.toHaveBeenCalled();
   });
 });
 
@@ -453,5 +530,20 @@ describe('AutomationTab read failures', () => {
     api.getProviders.mockRejectedValueOnce(new Error('providers down'));
     mountTab();
     expect(await screen.findByText(/Could not load the provider list/)).toBeInTheDocument();
+  });
+
+  it('says the Chief of Staff status could not be read, and a failed refresh keeps the paused banner', async () => {
+    api.getCosStatus.mockRejectedValueOnce(new Error('status down')).mockResolvedValueOnce({ paused: true }).mockRejectedValueOnce(new Error('status down'));
+    await renderTab();
+    const alert = screen.getByText(/Could not load the Chief of Staff status/).closest('[role="alert"]');
+    expect(screen.queryByText('Scheduled automation is globally paused')).toBeNull();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Scheduled automation is globally paused')).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/Could not load the Chief of Staff status/)).toBeInTheDocument();
+    expect(screen.getByText('Scheduled automation is globally paused')).toBeInTheDocument();
   });
 });

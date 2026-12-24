@@ -22,7 +22,7 @@ vi.mock('../lib/secureAuthStore.js', () => ({
 import * as googleOAuthClient from '../lib/googleOAuthClient.js';
 import { atomicWrite, tryReadFile, tryReadFileStrict } from '../lib/fileUtils.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
-import { clearAuth, getAuthenticatedClient, getAuthUrl, handleCallback, saveCredentials, withLiveRestore } from './googleAuth.js';
+import { clearAuth, getAuthenticatedClient, getAuthUrl, handleCallback, saveCredentials } from './googleAuth.js';
 
 function atomicWriteMock(...args) { return atomicWrite(...args); }
 
@@ -500,36 +500,5 @@ describe('googleAuth credentials and disconnect', () => {
     expect(storedCredentials).toMatchObject({ clientId: 'new-client-id', clientSecret: 'new-secret' });
     expect(storedTokens).toEqual({});
     expect(await getAuthenticatedClient()).toBeNull();
-  });
-});
-
-describe('googleAuth withLiveRestore', () => {
-  it('fences token writes and readers for the transfer, then rebuilds the client from the restored files', async () => {
-    stubFiles({ tokens: expiredTokens() });
-    const before = await getAuthenticatedClient();
-    expect(before).not.toBeNull();
-
-    const entered = Promise.withResolvers();
-    const release = Promise.withResolvers();
-    const restoring = withLiveRestore(async () => {
-      entered.resolve();
-      await release.promise;
-      stubFiles({ tokens: { ...expiredTokens(), access_token: 'restored-access' } });
-    });
-    await entered.promise;
-
-    // Readers stand down mid-transfer; credential writes queue behind it.
-    expect(await getAuthenticatedClient()).toBeNull();
-    const saving = saveCredentials({ clientId: 'later-id', clientSecret: 'later-secret' });
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(atomicWrite.mock.calls.filter(([file]) => file.endsWith('credentials.json'))).toHaveLength(0);
-
-    release.resolve();
-    await Promise.all([restoring, saving]);
-
-    stubFiles({ tokens: { ...expiredTokens(), access_token: 'restored-access' } });
-    const after = await getAuthenticatedClient();
-    expect(after).not.toBe(before);
-    expect(after.credentials.access_token).toBe('restored-access');
   });
 });

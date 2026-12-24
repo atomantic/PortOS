@@ -105,6 +105,11 @@ export async function listProjectFields(name) {
   return (await selectBackend()).listProjectFields(name);
 }
 
+/** `listProjectFields` that projects only the projects saved since the last read, whose rows the caller keeps in `held`. */
+export async function refreshProjectFields(name, held) {
+  return (await selectBackend()).refreshProjectFields(name, held);
+}
+
 export async function listProjectVersionPage(rootId, options) {
   return (await selectBackend()).listProjectVersionPage(rootId, options);
 }

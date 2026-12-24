@@ -2,10 +2,11 @@ import CollectionPrimaryControl from '../components/media/CollectionPrimaryContr
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, Link } from '../lib/router/index.js';
-import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDriveDownload, Inbox, LayoutGrid, Lock, Pencil, Star } from '../components/icons';
+import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDrive, HardDriveDownload, Inbox, LayoutGrid, Lock, Pencil, Star } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
 import toast from '../components/ui/Toast';
+import OverflowMenu from '../components/ui/OverflowMenu';
 import MediaLibraryGrid from '../components/media/MediaLibraryGrid';
 import MediaPreview from '../components/media/MediaPreview';
 import VideoUpscaleDrawer from '../components/media/VideoUpscaleDrawer';
@@ -33,6 +34,7 @@ import useCoalescedRead from '../hooks/useCoalescedRead';
 import useMounted from '../hooks/useMounted';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import useRecordTitle from '../hooks/useRecordTitle.js';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 const COLLECTION_GALLERY_KEY = 'portos:mediaCollectionGalleryView';
 const GALLERY_DENSITY = { gridClassName: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8', gap: 6 };
@@ -106,12 +108,14 @@ function MediaCollectionDetailContent() {
   } = collectionsResource;
   const [loading, setLoading] = useState(true);
   const [editingName, setEditingName] = useState(false);
+  const renameRef = useSwapFocus(editingName);
   const [nameDraft, setNameDraft] = useState('');
   // Preview state is URL-driven (`?preview=<filename>`) — see `usePreviewRoute`
   // call below, declared after `items` so the resolver can match against it.
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState(new Map());
   const [galleryView, setGalleryView] = useState(() => safeReadStorage(COLLECTION_GALLERY_KEY) === '1');
+  const [storageOpen, setStorageOpen] = useState(false);
   const toggleGalleryView = useCallback(() => {
     setGalleryView((prev) => {
       const next = !prev;
@@ -347,7 +351,7 @@ function MediaCollectionDetailContent() {
       />
     );
     return (
-      <button type="button" onClick={() => setEditingName(true)} className="hover:text-port-accent inline-flex items-center gap-2 pointer-coarse:min-h-11">
+      <button ref={renameRef} type="button" onClick={() => setEditingName(true)} className="hover:text-port-accent inline-flex items-center gap-2 pointer-coarse:min-h-11">
         {collection.name}
         <Pencil className="w-4 h-4 text-gray-500" />
       </button>
@@ -427,11 +431,15 @@ function MediaCollectionDetailContent() {
                 </button>
               </>
             )}
+            <OverflowMenu
+              label="Collection actions"
+              items={[{ id: 'storage', label: 'Storage', icon: HardDrive, checked: storageOpen, onSelect: () => setStorageOpen((open) => !open) }]}
+            />
           </>
         ) : undefined}
       />
 
-      <CollectionPrimaryControl collectionId={id} oneShot={isUnsorted} />
+      <CollectionPrimaryControl collectionId={id} oneShot={isUnsorted} open={storageOpen} />
 
       <MediaBatchImport key={id} collectionId={isUnsorted ? undefined : id} onImported={(item, updated) => {
         if (updated) setCollection(previous => {

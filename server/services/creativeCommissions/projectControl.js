@@ -7,7 +7,8 @@
  *   - **Stop it.** Pausing or deleting a commission cancels the cron, but projects already
  *     spawned keep re-dispatching and the orphan sweeps (boot + the 15-minute health check
  *     in cos.js) keep respawning their agent tasks. `stopCommissionProjects` runs the CD
- *     hard stop over everything the commission spawned.
+ *     hard stop over everything the commission spawned, and cancels the renders of its
+ *     sketch sets that have not started.
  *
  *   - **Re-provider it.** The LLM pin is resolved at DISPATCH time (agentBridge →
  *     `commissionStagePin`), so an edit reaches every not-yet-dispatched stage. A task
@@ -142,11 +143,14 @@ export async function restartCommissionStages(commissionId, commission) {
  * this stops running work (agent processes, CoS tasks, run rows, media jobs).
  *
  * Stopped projects are parked as `paused` with the reason, NOT deleted: outputs stay
- * browsable and the user can Resume an individual project.
+ * browsable and the user can Resume an individual project. A sketch set has no project,
+ * so its waiting renders are canceled on their own.
  *
  * @returns {Promise<{stopped: string[], checked: number}>}
  */
 export async function stopCommissionProjects(commissionId, { reason = 'Commission stopped', commission } = {}) {
+  await import('../creativeSketches/sketchSet.js').then(({ stopSketchSet }) => stopSketchSet(commissionId))
+    .catch((e) => console.error(`❌ Commission ${commissionId}: stop of its sketch renders failed: ${e.message}`));
   const projects = await commissionProjects(commissionId, commission);
   if (!projects.length) return { stopped: [], checked: 0 };
 

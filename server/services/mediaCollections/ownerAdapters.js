@@ -409,6 +409,12 @@ export const findOrCreateTimelineCollection = ({ id, name }) => findOrCreateFixe
   description: 'Videos exported from this timeline.',
 });
 
+// Every cut of one film files its renders here, whichever Video Timeline made them.
+export const findOrCreateFilmCollection = ({ id, title }) => findOrCreateFixedCollection(`film-${id}`, {
+  name: `Film: ${title}`.slice(0, NAME_MAX_LENGTH),
+  description: 'Videos exported from the cuts of this film.',
+});
+
 export const findOrCreateSpriteCollection = ({ id, name }) => findOrCreateFixedCollection(`sprite-${id}`, {
   name: `Sprite: ${name}`.slice(0, NAME_MAX_LENGTH),
   description: 'Generated reference images for this sprite.',

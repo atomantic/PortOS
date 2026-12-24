@@ -13,6 +13,7 @@ import { useInstallStream } from '../../hooks/useInstallStream';
 import Modal from '../ui/Modal';
 import InstallErrorFooter from './InstallErrorFooter';
 import InlineStatus from '../ui/InlineStatus';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const MAX_LOG_LINES = 1000;
 
@@ -120,6 +121,7 @@ export default function RuntimeInstallModal({
 
   const hasStages = stages?.length > 0;
   const installRunning = streamStarted && !done && !error;
+  const cancelRef = useSwapFocus(confirmingCancel && installRunning);
 
   const performClose = () => {
     close();
@@ -196,6 +198,7 @@ export default function RuntimeInstallModal({
               </span>
               <div className="flex gap-2">
                 <button
+                  ref={cancelRef}
                   onClick={() => setConfirmingCancel(false)}
                   className="px-3 py-1.5 rounded-lg text-xs font-medium bg-port-border text-gray-300 hover:bg-port-border/70"
                 >
@@ -227,6 +230,7 @@ export default function RuntimeInstallModal({
                   : description}
               </span>
               <button
+                ref={cancelRef}
                 onClick={handleClose}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                   done

@@ -33,7 +33,7 @@ export default function PostStartCard({
       <PrimaryIcon size={18} className="shrink-0" />
       <span className="min-w-0 flex-1 text-left">
         <span className="block font-medium truncate">{primaryAction.label}</span>
-        {primaryAction.detail && <span className="block text-xs opacity-75 truncate">{primaryAction.detail}</span>}
+        {primaryAction.detail && <span className="block text-xs truncate">{primaryAction.detail}</span>}
       </span>
       <ArrowRight size={16} className="shrink-0" />
     </>

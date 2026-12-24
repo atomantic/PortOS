@@ -18,6 +18,11 @@ const SLOTS = ['soundtrack', 'finishing', 'previz', 'audioCue'];
 const PARTS = new Set(['body', 'meta', 'all', 'deleted', ...SLOTS]);
 // Renders skipped by one batch arrive as separate events; one toast covers those within this window.
 const SKIP_TOAST_MS = 400;
+const SKIP_REASONS = {
+  inactive: (renders) => `${renders} finished for an earlier version and stayed in Media History.`,
+  'shot-gone': (renders, shots) => `${renders} for ${shots} finished after the shot left the script and stayed in Media History.`,
+  'text-pending': (renders, shots) => `${renders} for ${shots} finished before the latest script text arrived: in Media History now, in the script when the text is here.`,
+};
 const META_FIELDS = ['title', 'status', 'kind', 'folderId', 'imageStyle', 'releaseUrl', 'posterFile', 'moodBoardId', 'universeId'];
 // Absent on a fresh copy means cleared (the server deletes them); the rest always arrive.
 const CLEARABLE_FIELDS = new Set(['folderId', 'imageStyle', 'releaseUrl', 'posterFile', 'moodBoardId', 'universeId']);
@@ -59,6 +64,9 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
       change((previous) => ({ ...previous, ...Object.fromEntries(fields.map((field) => [field, fresh[field] ?? undefined])) }));
     }
     if (part !== 'body' && part !== 'all') return;
+    // The saved text can be on its way from another machine, or arrive, while the editor's text stays as it is.
+    change((previous) => (previous.activeDraftVersionId === fresh.activeDraftVersionId
+      ? { ...previous, activeDraftTextPending: fresh.activeDraftTextPending } : previous));
     const sameText = fresh.activeDraftVersionId === current.activeDraftVersionId && (fresh.activeDraftBody ?? '') === editor.savedBodyRef.current;
     if (sameText) {
       setElsewhere(false);
@@ -105,7 +113,7 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
   useEffect(() => () => clearTimeout(skipped.current.timer), []);
   const noteSkipped = ({ reason, shotId }) => {
     const pending = skipped.current;
-    const key = reason === 'shot-gone' ? 'shot-gone' : 'inactive';
+    const key = reason in SKIP_REASONS ? reason : 'inactive';
     const entry = pending.reasons.get(key) ?? { count: 0, shots: new Set() };
     entry.count += 1;
     if (shotId) entry.shots.add(shotId);
@@ -116,9 +124,7 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
       pending.reasons.clear();
       pending.timer = null;
       for (const [key, { count, shots }] of batches) {
-        toast(key === 'shot-gone'
-          ? `${plural(count, 'render')} for ${shots.size ? `shots ${[...shots].join(', ')}` : 'shots'} finished after the shot left the script and stayed in Media History.`
-          : `${plural(count, 'render')} finished for an earlier version and stayed in Media History.`, { icon: 'ℹ️' });
+        toast(SKIP_REASONS[key](plural(count, 'render'), shots.size ? `${shots.size === 1 ? 'shot' : 'shots'} ${[...shots].join(', ')}` : 'shots'), { icon: 'ℹ️' });
       }
     }, SKIP_TOAST_MS);
   };

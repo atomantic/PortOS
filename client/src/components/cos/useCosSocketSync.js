@@ -51,6 +51,8 @@ export default function useCosSocketSync({
     const refreshQueue = coalesce(fetchQueue, 400);
     const handleInsightsChanged = () => { if (needsRef.current.tasks) refreshQueue(); };
     const stopInsightsChanged = subscribeSocketEvent('cos:insights:changed', handleInsightsChanged, socket);
+    // The space scan finishes after the health check that started it.
+    const stopSpaceRecovery = subscribeSocketEvent('cos:space-recovery:changed', handleInsightsChanged, socket);
     // The learning summary changes when learning data is persisted (the server's
     // `cos:learning:changed`: outcomes, resets, backfills) and when an agent
     // finishes. A tab switch must not be what refreshes the tile.
@@ -178,10 +180,6 @@ export default function useCosSocketSync({
       }
     };
     const stopCosLog = subscribeSocketEvent('cos:log', handleCosLog, socket);
-    const handleRecoveryScheduleChanged = event => {
-      if (needsRef.current.agents && event?.id === 'cos-pending-merge-sweep') refreshQueue();
-    };
-    const stopSchedulerChanged = subscribeSocketEvent('cos:scheduler:changed', handleRecoveryScheduleChanged, socket);
 
     // Stable reference data has its own invalidation path, independent of the queue.
     const handleAppsChanged = coalesce(() => {
@@ -209,6 +207,7 @@ export default function useCosSocketSync({
       stopCosStatus();
       stopTasksChanged();
       stopInsightsChanged();
+      stopSpaceRecovery();
       stopAgentSpawned();
       stopAgentUpdated();
       stopAgentOutput();
@@ -216,7 +215,6 @@ export default function useCosSocketSync({
       stopAgentCompleted();
       stopHealthCheck();
       stopCosLog();
-      stopSchedulerChanged();
       stopLearningChanged();
       stopAgentsChanged();
       refreshAgents.cancel();

@@ -17,6 +17,7 @@ import {
   normalizeMusicVideoProductionPolicy,
 } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
 import { randomUUID } from 'crypto';
+import { isMaintenanceHold } from '../../../lib/maintenanceAdmission.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
 import { PRODUCTION_TRANSIENT_RETRIES, transientProductionRetry } from '../production/productionPlan.js';
@@ -233,6 +234,8 @@ export async function alignRunLyrics(projectId, run) {
   } catch (err) {
     // Stopped or canceled mid-alignment: the run is already released, so record nothing.
     if (err?.canceled) return null;
+    // A maintenance hold is a wait, not an alignment that failed.
+    if (isMaintenanceHold(err)) throw err;
     alignError = err.message;
   } finally {
     alignControllers.delete(run.id);
@@ -470,6 +473,7 @@ async function applyProductionRevision(projectId, run, stage, review) {
     reviewer: orchestratorIdentity(run, review.route),
   });
   if (failure) {
+    if (isMaintenanceHold(failure)) throw failure;
     throw runError(502, 'ORCHESTRATOR_REVISION_FAILED', `The storyboard re-plan failed: ${trimTo(failure.message, 200)}`);
   }
   return true;

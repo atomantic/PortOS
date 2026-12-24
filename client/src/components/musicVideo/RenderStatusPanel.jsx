@@ -1,30 +1,23 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
 import Banner from '../ui/Banner.jsx';
-import { useRef, useState } from 'react';
-import { Film, Download, Maximize2, AlertTriangle } from '../icons';
+import { useState } from 'react';
+import { Film, Download, AlertTriangle } from '../icons';
 import { STALE_RENDER_MESSAGE } from '../../lib/musicVideoStages.js';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { formatDateTime } from '../../lib/formatters.js';
 import { shotNamer } from './shot/shotCardHelpers.js';
 import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
 
-// The final-render surface: a progress bar while the assemble job runs, and the
-// finished MP4 (inline player + download + Media History deep link) once the
-// project carries a renderHistoryId.
+// The final-render surface: a progress bar while the assemble job runs, then the
+// finished MP4's actions once the project carries a renderHistoryId. The docked
+// preview is the player.
 //
-// `finalVideo` is resolved by the page (`useVideoFileSrc`) so MusicVideo can
-// also build the lightbox item from the real filename — the final render's
+// `finalVideo` is resolved by the page (`useVideoFileSrc`): the final render's
 // history id is NOT its filename stem (`music-video-*.mp4`), so reconstructing
-// `/data/videos/<id>.mp4` 404s. `onOpenPreview(key)` opens the page-level
-// MediaLightbox; the expand control sits in the player corner so native
-// play/pause keeps working. Opening the lightbox pauses this player first so
-// the lightbox's autoplay unmute doesn't double-play the same audio. "Open in
-// Media History →" stays — it goes to the full history grid, not the same-page
-// lightbox.
+// `/data/videos/<id>.mp4` 404s. "Open in Media History →" goes to the history grid.
 export default function RenderStatusPanel({
-  rendering, progress, renderHistoryId, finalVideo, onOpenPreview, stale = false, previousFinal = null, onUsePreviousFinal,
+  rendering, progress, renderHistoryId, finalVideo, stale = false, previousFinal = null, onUsePreviousFinal,
 }) {
-  const playerRef = useRef(null);
   const [switching, setSwitching] = useState(false);
   if (rendering) {
     return (
@@ -78,37 +71,6 @@ export default function RenderStatusPanel({
             className="min-h-[44px] pointer-fine:sm:min-h-0 bg-port-bg border border-port-border rounded px-2 py-1 hover:bg-port-border/40 disabled:opacity-50"
           >
             Use previous final
-          </button>
-        </div>
-      )}
-      {finalVideo?.src && (
-        // aspect-video reserves the box before the video's intrinsic dimensions
-        // resolve, so the actions above it don't jump — same as the scene
-        // thumbnails below. The render inherits its first scene clip's
-        // dimensions, which are not always 16:9, so object-contain is explicit:
-        // a 3:2 cut letterboxes inside the reserved box (against the player's
-        // own black) instead of being stretched to fill it.
-        <div className="relative">
-          <video
-            ref={playerRef}
-            src={finalVideo.src}
-            controls
-            playsInline
-            preload="metadata"
-            className="mx-auto block w-full aspect-video max-w-[calc(65vh*16/9)] object-contain rounded bg-black border border-port-border"
-            aria-label="Play final music video"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              playerRef.current?.pause();
-              onOpenPreview?.(`video:${renderHistoryId}`);
-            }}
-            aria-label="View final video full size"
-            title="View final video full size"
-            className="always-dark absolute top-2 right-2 min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0 p-1.5 flex items-center justify-center rounded bg-black/50 text-white hover:bg-black/80 focus:outline-none focus:ring-2 focus:ring-port-accent"
-          >
-            <Maximize2 className="w-3.5 h-3.5" />
           </button>
         </div>
       )}

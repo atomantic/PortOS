@@ -8,6 +8,7 @@ import {
   Newspaper,
   ListTodo,
   MessageSquare,
+  HardDrive,
   ChevronRight,
   ChevronDown,
   X,
@@ -63,7 +64,8 @@ export const INSIGHT_ICONS = {
   Brain,
   Newspaper,
   ListTodo,
-  MessageSquare
+  MessageSquare,
+  HardDrive
 };
 
 export const INSIGHT_PRIORITY_STYLES = {
@@ -110,7 +112,7 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
   const [dismissed, setDismissed] = useState([]);
   const [expanded, setExpanded] = useState({});
   const navigate = useNavigate();
-  const { isApproving, reconcileButton, approveTask: handleApproveTask, runReconcile: handleRunReconcile, unblockTask: handleUnblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
+  const { isApproving, reconcileButton, recoverButton, runRecovery, approveTask: handleApproveTask, runReconcile: handleRunReconcile, unblockTask: handleUnblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
 
   const handleDismiss = (type) => {
     setDismissed(prev => [...prev, type]);
@@ -119,6 +121,10 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
   const handleAction = (insight) => {
     if (insight.type === 'approval' && insight.tasks?.[0]) {
       handleApproveTask(insight.tasks[0]);
+      return;
+    }
+    if (insight.recovery) {
+      runRecovery(insight.recovery);
       return;
     }
     // For blocked insights, toggle expand to show individual tasks
@@ -167,6 +173,7 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
   const expandsInPlace = hasBlockedTasks || expandsLeftoverApps;
   const primaryButton = approvalTask && isApproving(approvalTask.id)
     ? { label: 'Approving…', disabled: true }
+    : primaryInsight.recovery ? recoverButton(primaryInsight.recovery)
     : singleLeftoverApp ? reconcileButton(singleLeftoverApp)
       : expandsLeftoverApps ? { label: isExpanded ? 'Collapse' : `View ${leftoverApps.length} Apps`, disabled: false }
         : hasBlockedTasks ? { label: isExpanded ? 'Collapse' : 'View Tasks', disabled: false }
@@ -199,6 +206,16 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
             <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">
               {primaryInsight.description}
             </p>
+          )}
+
+          {primaryInsight.recovery && (
+            <button
+              type="button"
+              onClick={() => navigate(primaryInsight.action.route)}
+              className="mt-1 text-xs text-port-accent underline underline-offset-2 hover:no-underline pointer-coarse:min-h-11"
+            >
+              {primaryInsight.action.label}
+            </button>
           )}
 
           {/* Expanded blocked tasks list */}

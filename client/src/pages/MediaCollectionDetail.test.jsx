@@ -227,6 +227,24 @@ describe('MediaCollectionDetail — collection list loading', () => {
 });
 
 describe('MediaCollectionDetail — Unsorted view', () => {
+  it('keeps Storage closed until the menu opens it', async () => {
+    const user = userEvent.setup();
+    renderUnsorted();
+    await user.click(await screen.findByRole('button', { name: 'Collection actions' }));
+    expect(screen.queryByRole('combobox', { name: 'Primary machine' })).toBeNull();
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Storage' }));
+    expect(await screen.findByRole('combobox', { name: 'Primary machine' })).toBeInTheDocument();
+  });
+
+  it('shows Storage by itself while a consolidation runs', async () => {
+    mockGetMediaCollectionPrimary.mockResolvedValueOnce({
+      instanceId: 'inst-a', machines: [{ instanceId: 'inst-a', name: 'Studio' }],
+      run: { running: true, cancelling: false, completed: 0, total: 3, released: 0, pending: 0, kept: 0, failed: 0, details: [] },
+    });
+    renderUnsorted();
+    expect(await screen.findByRole('combobox', { name: 'Primary machine' })).toBeInTheDocument();
+  });
+
   it('confirms a one-time Unsorted consolidation against the selected machine', async () => {
     mockSetMediaCollectionPrimary.mockImplementationOnce(async () => {
       mockGetMediaCollectionPrimary.mockResolvedValueOnce({
@@ -237,6 +255,8 @@ describe('MediaCollectionDetail — Unsorted view', () => {
     });
     const user = userEvent.setup();
     renderUnsorted();
+    await user.click(await screen.findByRole('button', { name: 'Collection actions' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Storage' }));
     const machine = await screen.findByRole('option', { name: 'Studio' });
     await user.selectOptions(screen.getByLabelText('Primary machine'), machine);
     expect(screen.getByText(/outside the current page or filters/)).toBeInTheDocument();
@@ -396,6 +416,8 @@ describe('MediaCollectionDetail — regular collection view', () => {
     });
     const user = userEvent.setup();
     renderReal();
+    await user.click(await screen.findByRole('button', { name: 'Collection actions' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Storage' }));
     const machine = await screen.findByRole('option', { name: 'Studio' });
     await user.selectOptions(screen.getByLabelText('Primary machine'), machine);
     await user.click(screen.getByRole('button', { name: 'Set primary and consolidate' }));
@@ -603,7 +625,7 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     await selectAll(user);
     await user.click(screen.getByRole('button', { name: 'Verify' }));
     expect(screen.getByRole('button', { name: 'Verify' })).toBeDisabled();
-    expect(screen.getByText('Verifying 1 of 2…')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
     const { signal } = mockVerifyImageNow.mock.lastCall[1];
     expect(signal.aborted).toBe(false);
 
@@ -631,7 +653,7 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     mockListImageGallery.mockClear();
     await user.click(screen.getByRole('button', { name: 'Verify' }));
     expect(screen.queryByRole('group', { name: 'Remove 3 selected?' })).toBeNull();
-    await screen.findByText('Verifying 2 of 2…');
+    await screen.findByText('2 of 2');
     expect(mockListImageGallery).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Cancel verification' }));

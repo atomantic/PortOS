@@ -87,7 +87,7 @@ function AudioSpectrumMeter({ level, spectrum, stage, muted }) {
           );
         })}
       </div>
-      <span className="font-mono text-[8px] uppercase tracking-[0.14em] opacity-70">
+      <span className="font-mono text-[8px] uppercase tracking-[0.14em]">
         {active === 'tx' ? 'TX WAVE' : active === 'rx' ? 'RX SPEC' : 'SIGNAL'}
       </span>
     </div>
@@ -115,14 +115,14 @@ function PipelineProgressStrip({ stage }) {
           return (
             <span key={step.id} className="flex flex-1 items-center gap-1 min-w-0">
               <span className={`h-1 flex-1 rounded-full transition-colors ${barTone}`} />
-              <span className={`font-mono text-[7px] font-semibold tracking-wider ${isActive ? 'opacity-100' : isDone ? 'opacity-85' : 'opacity-75'}`}>
+              <span className="font-mono text-[7px] font-semibold tracking-wider">
                 {step.label}
               </span>
             </span>
           );
         })}
       </div>
-      <span className="shrink-0 tabular-nums font-mono text-[8px] opacity-75">
+      <span className="shrink-0 tabular-nums font-mono text-[8px]">
         {latencyLabel || '—'}
       </span>
     </div>
@@ -198,7 +198,7 @@ function SatPhoneTalkButton({
       </span>
       {keycap && (
         <kbd
-          className={`pointer-coarse:hidden ml-0.5 rounded border border-current/25 bg-current/10 px-1 py-0.5 font-mono text-[8px] font-semibold leading-none tracking-wider opacity-75 ${
+          className={`pointer-coarse:hidden ml-0.5 rounded border border-current/25 bg-current/10 px-1 py-0.5 font-mono text-[8px] font-semibold leading-none tracking-wider ${
             canChangeMicMode ? 'hidden min-[400px]:inline-block' : 'inline-block'
           }`}
         >
@@ -342,7 +342,7 @@ export function SatPhoneTelemetry({
               <span className="truncate">{llmLine}</span>
             </span>
           )}
-          <span className="font-mono text-[10px] opacity-75 truncate">
+          <span className="font-mono text-[10px] truncate">
             {voiceDisplay}
           </span>
         </div>

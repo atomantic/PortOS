@@ -1,7 +1,7 @@
 /**
  * Creative Commission surfacing (#2657): tell the user when a standing commission is blocked. BEST-EFFORT and
  * MUST NOT throw: callers run outside the Express request lifecycle or inside a project write. A finished run
- * needs nothing here; it gets its own Review Hub row (portosProductMetrics.js).
+ * needs nothing here; finishedRun.js puts its work in the Ideas feed.
  *
  * Notification-only, not the brain inbox: commissions are machine-local (see store.js) and the
  * `notifications` store never federates, whereas the inbox does, so a reminder there would put a

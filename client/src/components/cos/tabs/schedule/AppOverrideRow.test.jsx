@@ -2,10 +2,12 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 
 import AppOverrideRow from './AppOverrideRow';
+import { PRIVATE_SECURITY_DELIVERY, PRIVATE_SECURITY_TASK_TYPE } from '../../../../../../server/lib/privateSecurityPolicy.js';
 
 const APP = { id: 'app-1', name: 'Acme' };
 
 function renderRow({
+  app = APP,
   globalTaskMetadata = {},
   override = null,
   onUpdate = vi.fn().mockResolvedValue(undefined),
@@ -15,17 +17,13 @@ function renderRow({
   doWorkRequiresWorktree,
   inheritedProviderText,
   providers,
+  managedAgentOptions,
 } = {}) {
   render(
     <AppOverrideRow
-      app={APP}
+      app={app}
       taskType={taskType}
-      globalIntervalType="daily"
-      globalTaskMetadata={globalTaskMetadata}
-      managedAgentOptions={[]}
-      fileIssuesCapable={fileIssuesCapable}
-      defaultFileIssues={defaultFileIssues}
-      doWorkRequiresWorktree={doWorkRequiresWorktree}
+      config={{ type: 'daily', taskMetadata: globalTaskMetadata, fileIssuesCapable, defaultFileIssues, doWorkRequiresWorktree, managedAgentOptions }}
       inheritedProviderText={inheritedProviderText}
       providers={providers}
       override={override}
@@ -42,6 +40,54 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('AppOverrideRow — task-managed private assessment', () => {
+  const managedAgentOptions = Object.keys(PRIVATE_SECURITY_DELIVERY).filter((field) => field !== 'executionProfile');
+  const renderPrivate = (override) => renderRow({
+    taskType: PRIVATE_SECURITY_TASK_TYPE,
+    globalTaskMetadata: { ...PRIVATE_SECURITY_DELIVERY },
+    managedAgentOptions,
+    app: { ...APP, defaultUseWorktree: true, defaultOpenPR: true },
+    override,
+  });
+  const LOCKED = ['Worktree', 'Open PR', 'Run /simplify', 'File issues only'];
+
+  it('fixes every delivery switch off over a stored override of true, with the reason in the accessible description', () => {
+    renderPrivate({ taskMetadata: { useWorktree: true, openPR: true, simplify: true, fileIssues: true } });
+    for (const label of LOCKED) {
+      const name = `${label}: managed by task`;
+      const button = screen.getByRole('button', { name: new RegExp(`^${label}: managed by task$`) });
+      expect(button, name).toBeDisabled();
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+      expect(button).toHaveAccessibleDescription(expect.stringContaining('This task only reads the app'));
+    }
+    expect(screen.getByText('This task only reads the app, so File issues only, Worktree, Open PR and Run /simplify are always off.')).toBeInTheDocument();
+  });
+
+  it('does not write the stored override when a fixed switch is clicked', () => {
+    const onUpdate = renderPrivate({ taskMetadata: { useWorktree: true } });
+    fireEvent.click(screen.getByRole('button', { name: /^Worktree: managed by task$/ }));
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('shows no reason for a managed task that is not read-only', () => {
+    renderRow({
+      taskType: 'claim-work',
+      globalTaskMetadata: { useWorktree: false, openPR: false },
+      managedAgentOptions: ['useWorktree', 'openPR', 'claimFlow'],
+      app: { ...APP, defaultUseWorktree: true, defaultOpenPR: true },
+    });
+    const worktree = screen.getByRole('button', { name: /^Worktree: managed by task$/ });
+    expect(worktree).toBeDisabled();
+    expect(worktree).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByText(/only reads the app|always off|managed internally/)).not.toBeInTheDocument();
+  });
+
+  it('shows no reason for a task that is not managed at all', () => {
+    renderRow({ app: { ...APP, defaultUseWorktree: true, defaultOpenPR: true } });
+    expect(screen.queryByText(/only reads the app/)).not.toBeInTheDocument();
+  });
+});
+
 describe('AppOverrideRow — After opening PR override', () => {
   it('is absent when neither the app nor the global config opens a PR', () => {
     renderRow({ globalTaskMetadata: { useWorktree: true, openPR: false } });
@@ -51,6 +97,12 @@ describe('AppOverrideRow — After opening PR override', () => {
   it('appears when the app override turns Open PR on for an otherwise-off task', () => {
     renderRow({ globalTaskMetadata: { openPR: false }, override: { taskMetadata: { openPR: true } } });
     expect(prSelect()).toBeInTheDocument();
+  });
+
+  it('appears when only the app default opens a PR, and the switches say so', () => {
+    renderRow({ app: { ...APP, defaultUseWorktree: true, defaultOpenPR: true } });
+    expect(prSelect()).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open PR: on (app default)' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('names the inherited policy on the Inherit option', () => {
@@ -191,20 +243,18 @@ describe('AppOverrideRow — file issues only', () => {
     });
   });
 
-  it('restores required worktree isolation in a per-app do-work override', async () => {
+  it('switches one app to fix mode with worktree and PR inherited when the schedule files issues', async () => {
     const onUpdate = renderRow({
       taskType: 'module-hygiene',
       fileIssuesCapable: true,
       defaultFileIssues: true,
       doWorkRequiresWorktree: true,
-      globalTaskMetadata: { fileIssues: true, useWorktree: false, openPR: false },
+      globalTaskMetadata: { fileIssues: true, useWorktree: true, openPR: true },
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /File issues only/i }));
     });
-    expect(onUpdate).toHaveBeenCalledWith('app-1', 'module-hygiene', {
-      taskMetadata: { fileIssues: false, useWorktree: true },
-    });
+    expect(onUpdate).toHaveBeenCalledWith('app-1', 'module-hygiene', { taskMetadata: { fileIssues: false } });
   });
 });
 

@@ -52,13 +52,13 @@ router.post('/install', asyncHandler(async (req, res) => {
     target: MUSCRIPTOR_VENV_DEFAULT,
     env: { [MUSCRIPTOR_INSTALL_ENV]: '1' },
     busyMessage: 'A MuScriptor install is already running. Wait for it to finish or restart PortOS.',
-    startingMessage: `Starting MuScriptor install via ${MUSCRIPTOR_INSTALL_ENV}=1 bash scripts/setup-image-video.sh`,
+    startingMessage: 'Starting the MuScriptor install',
     send,
     safeEnd,
     onDisconnect: (handler) => onClientDisconnect(req, res, handler),
     isResponseEnded: () => res.writableEnded,
     preflight: async () => {
-      // Probe the import fresh: a partial venv needs repair despite having a binary.
+      // Probe the import and version fresh: a partial venv needs repair despite having a binary.
       invalidateMuscriptorPython();
       if (await isMuscriptorRuntimeReady()) return { installedAt: resolveMuscriptorPython() };
     },
@@ -68,7 +68,7 @@ router.post('/install', asyncHandler(async (req, res) => {
       const ready = await isMuscriptorRuntimeReady();
       if (code !== 0) return { type: 'error', message: `Installer exited with code ${code}.` };
       if (ready) return { type: 'complete', message: `MuScriptor ready: ${resolveMuscriptorPython()}` };
-      return { type: 'error', message: `Installer exited 0 but MuScriptor can't be imported from ${MUSCRIPTOR_VENV_DEFAULT}. See the install log above for what happened.` };
+      return { type: 'error', message: `Installer exited 0 but MuScriptor in ${MUSCRIPTOR_VENV_DEFAULT} still can't be imported or is the wrong version. See the install log above for what happened.` };
     },
   });
 }));

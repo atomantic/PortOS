@@ -5,8 +5,8 @@ import { emitRecordUpdated, autoSubscribeRecordToAllPeers } from '../sharing/rec
 import { nowIso, badRequest, notFound, queueWorkWrite, queueExerciseWrite, restoreBodylessRecord } from './_shared.js';
 import { writersRoomStore } from './store.js';
 import { WRITERS_ROOM_EXERCISE_KIND } from './syncLogic.js';
-import { getWork, getWorkWithBody } from './workManifest.js';
-import { saveDraftBodyNow } from './drafts.js';
+import { announceWorkChanged, draftTextPending, getWork, getWorkWithBody } from './workManifest.js';
+import { onceDraftTextArrives, saveDraftBodyNow } from './drafts.js';
 
 const store = () => writersRoomStore();
 
@@ -96,7 +96,12 @@ export async function promoteExercise(id) {
   return queueWorkWrite(initial.workId, () => queueExerciseWrite(async () => {
     const { exercise: existing, text } = await requirePromotableExercise(id);
     if (existing.workId !== initial.workId) throw badRequest('Exercise work changed; retry promotion');
-    const { body } = await getWorkWithBody(existing.workId);
+    const { manifest, body, textPending } = await getWorkWithBody(existing.workId);
+    if (textPending) {
+      // The second announcement comes after the sprint's own record is saved, so an open sprint list can re-read it.
+      onceDraftTextArrives(manifest.activeDraftVersionId, id, () => promoteExercise(id).then(() => announceWorkChanged(manifest.id, null, 'meta')));
+      throw draftTextPending('The sprint is kept, and is added when the text is here.');
+    }
     const nextBody = body.trimEnd() === '' ? text : `${body.trimEnd()}\n\n${text}\n`;
     const { manifest: updatedManifest } = await saveDraftBodyNow(existing.workId, nextBody);
     const promoted = {

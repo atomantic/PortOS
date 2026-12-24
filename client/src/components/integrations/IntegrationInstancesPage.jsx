@@ -7,6 +7,7 @@ import PageHeader from '../PageHeader';
 import Modal from '../ui/Modal';
 import api from '../../services/apiCore.js';
 import { invalidateInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const inputClass = 'w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-white';
 
@@ -19,6 +20,7 @@ export default function IntegrationInstancesPage({
   const [loadError, setLoadError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [editingInstance, setEditingInstance] = useState(null);
+  const addRef = useSwapFocus(!!editingInstance);
   const [testingInstance, setTestingInstance] = useState(null);
   const [testResults, setTestResults] = useState({});
   const [saveError, setSaveError] = useState(null);
@@ -176,7 +178,7 @@ export default function IntegrationInstancesPage({
         title={title}
         actions={<>
           {headerActions}
-          {!editingInstance && <button onClick={handleCreate} className="port-btn port-btn-primary">+ Add {title} Instance</button>}
+          {!editingInstance && <button ref={addRef} onClick={handleCreate} className="port-btn port-btn-primary">+ Add {title} Instance</button>}
         </>}
       />
       <div className="@container/page min-w-0 flex-1 min-h-0 overflow-auto p-4 md:p-6">
@@ -206,7 +208,7 @@ export default function IntegrationInstancesPage({
               <p className="text-xs text-gray-400 mt-1">Unique identifier (cannot be changed after creation)</p>
             </FormField>
             <FormField label="Display Name" labelClassName="block text-sm font-medium text-gray-300 mb-1">
-              <input type="text" name="name" value={formData.name} onChange={handleInputChange} aria-invalid={nameError ? true : undefined} className={inputClass} placeholder={`e.g., Company ${title}`} />
+              <input ref={addRef} type="text" name="name" value={formData.name} onChange={handleInputChange} aria-invalid={nameError ? true : undefined} className={inputClass} placeholder={`e.g., Company ${title}`} />
               {nameError && <p role="alert" className="text-xs text-port-error mt-1">{nameError}</p>}
             </FormField>
             {fields.map(field => field.type === 'checkbox' ? <label key={field.name} className="flex items-start gap-2 text-sm text-gray-300">

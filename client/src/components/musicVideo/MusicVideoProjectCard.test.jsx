@@ -1,10 +1,17 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render as rtlRender, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import MusicVideoProjectCard from './MusicVideoProjectCard.jsx';
 import { summarizeMusicVideoProject } from '../../../../server/lib/musicVideo/musicVideoSummary.js';
 import { autopilotStatus, deriveNextAction, deriveStages, describeProjectStatus } from '../../lib/musicVideoStages.js';
 import { deriveAttentionItems } from '../../lib/musicVideoAttention.js';
+
+// The card's picture and title are router links, so every render sits inside a router.
+const withRouter = (ui) => <MemoryRouter>{ui}</MemoryRouter>;
+const render = (ui, options) => {
+  const result = rtlRender(withRouter(ui), options);
+  return { ...result, rerender: (next) => result.rerender(withRouter(next)) };
+};
 
 vi.mock('../../services/apiImageVideo.js', () => ({
   getVideoHistoryItem: vi.fn(async (id) => ({ id, filename: `${id}.mp4` })),
@@ -98,15 +105,13 @@ describe('MusicVideoProjectCard', () => {
   it('renders richly detailed metadata and configuration options', () => {
     const onSelect = vi.fn();
     render(
-      <MemoryRouter>
-        <MusicVideoProjectCard
-          project={BASE_PROJECT}
-          trackLabel="Synth Dreams"
-          trackLinkable
-          universeNames={new Map([['neon-city', 'Neon City']])}
-          onSelect={onSelect}
-        />
-      </MemoryRouter>,
+      <MusicVideoProjectCard
+        project={BASE_PROJECT}
+        trackLabel="Synth Dreams"
+        trackLinkable
+        universeNames={new Map([['neon-city', 'Neon City']])}
+        onSelect={onSelect}
+      />,
     );
 
     // Title and version
@@ -146,7 +151,7 @@ describe('MusicVideoProjectCard', () => {
     expect(screen.getByAltText('Cyber Horizon preview').getAttribute('src')).toBe('/data/video-poster-thumbnails/job-1.webp');
   });
 
-  it('offers the footer as the single project entry on every preview surface', () => {
+  it('opens the project from the picture or the title, and keeps the review entry where a review exists', () => {
     const src = '/api/music-video/example/dev-artifacts/film/file?version=2';
     const cases = {
       placeholder: { ...BASE_PROJECT, preview: { kind: 'none', source: null } },
@@ -157,16 +162,39 @@ describe('MusicVideoProjectCard', () => {
     };
     for (const [name, project] of Object.entries(cases)) {
       const onSelect = vi.fn(), onReview = vi.fn();
-      const { unmount } = render(<MusicVideoProjectCard project={project} onSelect={onSelect} onReview={name === 'final' || name === 'imported' ? onReview : undefined} />);
+      const isReview = name === 'final' || name === 'imported';
+      const { unmount } = render(<MusicVideoProjectCard project={project} onSelect={onSelect} onReview={isReview ? onReview : undefined} />);
+      expect(screen.queryByRole('button', { name: /^Open / })).toBeNull();
+      const link = screen.getByRole('link', { name: /Cyber Horizon/ });
+      expect(link).toHaveAttribute('href', '/music-video/mv-card-1');
       expect(screen.getByRole('heading', { name: 'Cyber Horizon' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Cyber Horizon' })).toBeNull();
-      expect(screen.queryByRole('button', { name: /Open project/ })).toBeNull();
-      const entry = screen.getByRole('button', { name: /^(Open|Review video|Review draft) Cyber Horizon$/ });
-      fireEvent.click(entry);
-      const expected = name === 'final' || name === 'imported' ? onReview : onSelect;
-      expect(expected).toHaveBeenCalledTimes(1);
+      fireEvent.click(link);
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      if (isReview) {
+        fireEvent.click(screen.getByRole('button', { name: `${name === 'final' ? 'Review video' : 'Review draft'} Cyber Horizon` }));
+        expect(onReview).toHaveBeenCalledTimes(1);
+        expect(onSelect).toHaveBeenCalledTimes(1);
+      } else {
+        expect(screen.queryByRole('button', { name: /^Review / })).toBeNull();
+      }
       unmount();
     }
+  });
+
+  it('lets modified clicks on the title keep the browser link (new tab)', () => {
+    const onSelect = vi.fn();
+    render(<MusicVideoProjectCard project={BASE_PROJECT} onSelect={onSelect} />);
+    const link = screen.getByRole('link', { name: /Cyber Horizon/ });
+    fireEvent.click(link, { ctrlKey: true });
+    fireEvent.click(link, { button: 1 });
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('keeps the play control outside the project link', () => {
+    render(<MusicVideoProjectCard project={BASE_PROJECT} onSelect={vi.fn()} />);
+    const play = screen.getByRole('button', { name: /Play Scene 1 clip/i });
+    expect(play.closest('a')).toBeNull();
+    expect(screen.getByRole('link', { name: /Cyber Horizon/ }).contains(play)).toBe(false);
   });
 
   it('renders video preview with play button and handles clicking play', async () => {
@@ -208,7 +236,8 @@ describe('MusicVideoProjectCard', () => {
     );
 
     // Fork
-    fireEvent.click(screen.getByRole('button', { name: `Fork ${BASE_PROJECT.name}` }));
+    fireEvent.click(screen.getByRole('button', { name: `More actions for ${BASE_PROJECT.name}` }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Fork' }));
     expect(onClone).toHaveBeenCalledTimes(1);
 
     // Delete request
@@ -346,7 +375,7 @@ describe('completed project with an old stills checkpoint', () => {
 
 describe('release link', () => {
   const watch = (project) => {
-    render(<MemoryRouter><MusicVideoProjectCard project={project} onSelect={vi.fn()} /></MemoryRouter>);
+    render(<MusicVideoProjectCard project={project} onSelect={vi.fn()} />);
     return screen.queryByRole('link', { name: `Watch ${project.name}` });
   };
   it('offers Watch on a completed project from its summary', () => {

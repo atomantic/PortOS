@@ -1,4 +1,4 @@
-/** One sketch set in a commission's history: every idea it made, to look at and react to. */
+/** The ideas of one run in a commission's history, to look at and react to. */
 import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import useAsyncAction from '../../hooks/useAsyncAction';
@@ -10,14 +10,13 @@ import MediaPreview from '../media/MediaPreview';
 import { normalizeImage } from '../media/normalize';
 import SentPromptPanel from '../media/SentPromptPanel';
 import CollapsibleText from '../ui/CollapsibleText';
+import { mediaRef, sketchReaction } from '../ideas/ideaRows';
 import { RunFeedback } from './RunFeedback.jsx';
 import SketchSeed from './SketchSeed.jsx';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const KIND_LABEL = { image: 'Image', clip: 'Clip', synth: 'Synth tune', text: 'Text' };
 const WAITING = { queued: 'Waiting to render…', running: 'Making it…' };
-
-// `image:<filename>`, `video:<job id>` or `track:<track id>`, as the render hook stores it.
-const mediaRef = (key) => { const at = (key || '').indexOf(':'); return at < 0 ? {} : { type: key.slice(0, at), ref: key.slice(at + 1) }; };
 
 function SketchMedia({ sketch, onOpen }) {
   const { type, ref } = mediaRef(sketch.media_key);
@@ -58,7 +57,6 @@ function SentPrompt({ id }) {
 }
 
 function SketchTile({ sketch, onOpen, onRate }) {
-  const { rating, note, rated_at: at } = sketch;
   return (
     <li className="flex min-w-0 flex-col overflow-hidden rounded border border-port-border bg-port-card">
       <SketchMedia sketch={sketch} onOpen={onOpen} />
@@ -70,8 +68,7 @@ function SketchTile({ sketch, onOpen, onRate }) {
         <SentPrompt id={sketch.id} />
         {sketch.status !== 'failed' && !WAITING[sketch.status] && (
           <div className="mt-auto pt-1">
-            <RunFeedback key={at || 'unrated'} runId={sketch.id} name={sketch.title} onRate={onRate}
-              current={rating && { rating: rating === 'good' ? 'up' : 'down', note }} />
+            <RunFeedback sketch runId={sketch.id} name={sketch.title} onRate={onRate} current={sketchReaction(sketch)} />
           </div>
         )}
       </div>
@@ -82,22 +79,23 @@ function SketchTile({ sketch, onOpen, onRate }) {
 /** `sketches` is undefined for a run older than the page's list, which loads on request. */
 export default function SketchSetRun({ run, sketches, onRateSketch, onSketchesLoaded }) {
   const [preview, setPreview] = useState(null);
+  const sketchesRef = useSwapFocus(!!sketches);
   const [load, loading] = useAsyncAction(
     async () => onSketchesLoaded(await listSketches({ source: 'commission', runId: run.id, limit: 100 }, { silent: true })),
     { errorMessage: 'The sketches could not be loaded' },
   );
   if (!sketches) {
-    return <button type="button" disabled={loading} onClick={load} className="port-btn port-btn-secondary self-start">Show {run.sketchIds.length} sketches</button>;
+    return <button ref={sketchesRef} type="button" disabled={loading} onClick={load} className="port-btn port-btn-secondary self-start">Show {run.sketchIds.length} sketches</button>;
   }
-  // The set's own order, not the order the renders finished in.
+  // The set's own order, not the order the renders finished in. A finished project's pictures were saved together, in order.
   const byId = new Map(sketches.map((sketch) => [sketch.id, sketch]));
-  const ordered = run.sketchIds.map((id) => byId.get(id)).filter(Boolean);
+  const ordered = run.sketchIds ? run.sketchIds.map((id) => byId.get(id)).filter(Boolean) : sketches;
   const images = ordered.map((sketch) => [sketch, mediaRef(sketch.media_key)]).filter(([, { type }]) => type === 'image')
     .map(([sketch, { ref }]) => normalizeImage({ filename: ref, prompt: sketch.premise }));
   return (
     <>
       {run.status === 'completed' && run.reason && <p className="text-xs text-port-warning">{run.reason}</p>}
-      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <ul ref={sketchesRef} aria-label="Sketches" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {ordered.map((sketch) => (
           <SketchTile key={sketch.id} sketch={sketch} onRate={onRateSketch} onOpen={(filename) => setPreview(images.find((item) => item.filename === filename))} />
         ))}

@@ -10,6 +10,7 @@ import { DEV_PROXY_CLIENT_ADDRESS_HEADER, HOST_CONTROL_FORBIDDEN_MESSAGE } from 
 import { markRemoteServer } from '../../lib/requestOrigin.js';
 import { createTailcatIngressServer } from '../tailcatIngress.js';
 import { EIDOVERSE_ROOT_EXACT_PATHS } from '../../lib/eidoverse/eidoverseProxyRoutes.js';
+import { installLoopbackServe } from '../../lib/eidoverse/eidoverseSequencerPreload.js';
 import { registerSessionRevocation } from '../../sessionRevocation.js';
 import {
   authorizeEidoverseProxyRequest,
@@ -824,4 +825,20 @@ describe('upstream credential stripping', () => {
     expect(head).not.toMatch(/portos_auth|authorization|x-portos-peer-auth|portos_eidoverse_guest/i);
     expect(head).toContain('cookie: eido=keep');
   });
+});
+
+// The sequencer's preload refuses a browser request with a foreign Origin unless this proxy forwarded it.
+it('forwards requests the sequencer preload admits', async () => {
+  const bun = { serve: (options) => options };
+  installLoopbackServe(bun, {});
+  const { fetch } = bun.serve({ port: 8940, fetch: () => new Response('sequencer') });
+  const headers = { host: 'portos.example:5555', origin: 'https://portos.example:5555' };
+  const http = forwardedHeaders({ headers }, 'https', '127.0.0.1', 8940);
+  const head = websocketRequestHead(
+    { rawHeaders: Object.entries(headers).flat(), headers, method: 'GET', url: '/ws', httpVersion: '1.1' }, 'https', '127.0.0.1', 8940,
+  );
+  const socket = head.trim().split('\r\n').slice(1).map((line) => line.split(/: (.*)/).slice(0, 2));
+  expect((await fetch({ headers: new Headers(http) })).status).toBe(200);
+  expect((await fetch({ headers: new Headers(socket) })).status).toBe(200);
+  expect((await fetch({ headers: new Headers(headers) })).status).toBe(403);
 });

@@ -333,11 +333,12 @@ export const getAppDocuments = (id, options) => request(`/apps/${enc(id)}/docume
 const documentPath = (id, filename) =>
   `/apps/${enc(id)}/documents/${String(filename).split('/').map(encodeURIComponent).join('/')}`;
 export const getAppDocument = (id, filename, options) => request(documentPath(id, filename), options);
-export const saveAppDocument = (id, filename, content, commitMessage, options) =>
+// `data` is `{ content, baseRevision }`: the revision the edit started from, null for a new file.
+export const saveAppDocument = (id, filename, data, options) =>
   request(documentPath(id, filename), {
     ...options,
     method: 'PUT',
-    body: JSON.stringify({ content, ...(commitMessage && { commitMessage }) })
+    body: JSON.stringify(data)
   });
 export const getAppAgents = (id, limit = 50, options = {}) => request(`/apps/${enc(id)}/agents?${new URLSearchParams({ limit })}`, options);
 

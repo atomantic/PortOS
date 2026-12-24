@@ -47,6 +47,35 @@ describe('RenderHistory taste-aware runs', () => {
   });
 });
 
+describe('RenderHistory finished tune', () => {
+  const tune = { id: 's-tune', run_id: 'run-tune', kind: 'music', status: 'ready', title: 'Slow bell', media_key: 'track:track-1', rating: 'good', note: '', rated_at: 'now' };
+  const mount = (run, props) => render(
+    <MemoryRouter>
+      <RenderHistory
+        runs={[{ id: 'run-tune', ranAt: new Date().toISOString(), status: 'completed', projectId: 'cd-tune', ...run }]}
+        feedback={[{ runId: 'run-tune', rating: 'up', note: '', tags: ['keep-anchors'] }]}
+        projectsById={new Map([['cd-tune', { id: 'cd-tune', status: 'complete' }]])} projectsLoading={false}
+        sketchesByRun={new Map([['run-tune', [tune]]])} onRate={vi.fn()} {...props}
+      />
+    </MemoryRouter>,
+  );
+
+  it('keeps the steering buttons of a taste run, shows the saved choice and saves a new one', async () => {
+    const onRateSketch = vi.fn(async () => {});
+    mount({ tasteRecipe: recipe }, { onRateSketch });
+    expect(screen.getByRole('button', { name: 'Keep anchors' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'More experimental' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save feedback for Slow bell' }));
+    await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-tune', 'up', '', ['keep-anchors', 'more-experimental']));
+  });
+
+  it('offers no steering on a run without a taste recipe', () => {
+    mount({});
+    expect(screen.getByRole('button', { name: 'Like Slow bell' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Keep anchors' })).toBeNull();
+  });
+});
+
 describe('RenderHistory render state', () => {
   const now = new Date().toISOString();
   const runs = [
@@ -76,6 +105,18 @@ describe('RenderHistory render state', () => {
     expect(screen.getAllByText('Render removed').length).toBeGreaterThan(0);
     // The removed-render run is still rateable.
     expect(screen.getAllByRole('button', { name: 'Like this result' })).toHaveLength(3);
+  });
+
+  it.each([
+    ['auto', 10, 42.4, 'Length: 42 seconds, chosen by the Creative Director'],
+    ['manual', 10, 10.04, 'Length: 10 seconds'],
+    ['manual', 60, 15.1, 'Length: 15 seconds. You set 60, but the renderer made a shorter clip.'],
+  ])('says how long the finished video plays (%s, %s set)', (durationMode, targetDurationSeconds, durationSeconds, text) => {
+    mount({ projectsById: new Map([['cd-done', {
+      id: 'cd-done', status: 'complete', targetDurationSeconds, directive: { constraints: { generation: { durationMode } } },
+      plan: { steps: [{ toolName: 'media_enqueueVideoJob', status: 'done', result: { jobId: 'job-1', durationSeconds } }] },
+    }]]) });
+    expect(screen.getByText(text)).toBeInTheDocument();
   });
 
   it('shows Loading… and no removed grouping while projects load', () => {
@@ -112,7 +153,7 @@ describe('RenderHistory sketch sets', () => {
     expect(screen.getByRole('button', { name: 'Like Title s-image' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('button', { name: 'Like Title s-late' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dislike Title s-text' }));
-    await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-text', 'down', '', []));
+    await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-text', 'down', '', undefined));
   });
 
   it('plays a tune in place, from the new set and from a run before sets existed', () => {
@@ -129,7 +170,7 @@ describe('RenderHistory sketch sets', () => {
     mount({ sketchesByRun: new Map([[run.id, sketches.map((row) => ({ ...row, seed: { 's-image': mashup, 's-text': idea }[row.id] ?? null }))]]) });
     expect(screen.getByRole('link', { name: 'Kiln' })).toHaveAttribute('href', '/mood-boards/mb-1');
     expect(screen.getByRole('link', { name: 'Glass orchard' })).toHaveAttribute('href', '/catalog/idea/idea-1');
-    fireEvent.click(screen.getByRole('button', { name: 'Save as mood board' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Combine the two boards' }));
     expect(await screen.findByLabelText('First board')).toHaveValue('mb-1');
     expect(screen.getByLabelText('Second board')).toHaveValue('mb-2');
     expect(screen.getByLabelText('New board name')).toHaveValue('Kiln and Harbour');

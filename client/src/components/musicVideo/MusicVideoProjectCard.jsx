@@ -1,11 +1,12 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
-import { useState, useEffect } from 'react';
-import { ExternalLink, Film, Play, Music, Wand2, Sparkles, Copy, Trash2, ArrowUpRight, ChevronLeft, ChevronRight, Pencil } from '../icons';
+import { useState, useEffect, useRef } from 'react';
+import { ExternalLink, Film, Play, Music, Wand2, Sparkles, Copy, Trash2, ArrowUpRight, ChevronLeft, ChevronRight, ListTodo, Pencil } from '../icons';
 import MediaImage from '../MediaImage.jsx';
 import ScenePreview from '../creative-director/ScenePreview.jsx';
 import VideoArtifactThumbnail from './VideoArtifactThumbnail.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import AddToThreadButton from '../threads/AddToThreadButton.jsx';
+import OverflowMenu from '../ui/OverflowMenu.jsx';
 import ThreadNextStepLine from '../threads/ThreadNextStepLine.jsx';
 import { Link } from '../../lib/router/index.js';
 import { threadRefUrl } from '../../lib/threadRefKinds.js';
@@ -50,42 +51,47 @@ export default function MusicVideoProjectCard({
   // full record (just created or forked) still derives them from its own fields.
   const preview = project.preview || selectMusicVideoPreview(project);
   const [draftMedia, setDraftMedia] = useState(null);
+  const [threadPickerOpen, setThreadPickerOpen] = useState(false);
+  const menuRef = useRef(null);
   const importedDraft = preview.source === 'animatic';
-  const entryLabel = importedDraft ? 'Review draft' : preview.source === 'final' ? 'Review video' : 'Open';
-  const forkLabel = cloning ? 'Forking…' : 'Fork';
+  // The review entry is the only footer button; a plain project entry is the picture and title link.
+  const reviewLabel = importedDraft ? 'Review draft' : preview.source === 'final' ? 'Review video' : null;
+  const href = `/music-video/${encodeURIComponent(project.id)}`;
+  // Plain clicks go through the page's selectProject (the URL and its guards); modified clicks and
+  // middle-click keep the browser's own link behaviour and open a new tab.
+  const openProject = (event) => {
+    if (!onSelect || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onSelect();
+  };
 
   const pill = resolveProjectRunPill(project);
   // A summary carries releaseUrl; a full record reads the Publish kit link. Only a completed project offers it.
   const releaseLink = project.releaseUrl ?? project.publishKit?.links?.youtube;
   const releaseUrl = (project.isCompleted ?? project.status === 'complete') && isHttpUrl(releaseLink) ? releaseLink : null;
+  const menuItems = [
+    onRename && { id: 'rename', label: 'Rename', icon: Pencil, onSelect: onRename },
+    { id: 'fork', label: cloning ? 'Forking…' : 'Fork', icon: Copy, disabled: cloning, onSelect: () => onClone?.() },
+    { id: 'thread', label: 'Add to thread', icon: ListTodo, onSelect: () => setThreadPickerOpen(true) },
+  ].filter(Boolean);
 
   return (
     <div
       data-testid={`mv-project-card-${project.id}`}
       className="bg-port-card border border-port-border rounded-lg p-4 flex flex-col justify-between hover:border-port-accent/40 transition-colors space-y-3 min-w-0"
     >
-      {/* Top Header & Identification */}
+      <MusicVideoCardPicture
+        name={project.name}
+        href={href}
+        onOpen={openProject}
+        preview={preview}
+        importedDraft={importedDraft}
+        onDraftMediaChange={setDraftMedia}
+      />
+      {/* Version, run and stage state, then the actions that used to crowd the title */}
       <div className="space-y-1.5 min-w-0">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <h3
-            className="text-left font-semibold text-base text-port-text break-words max-w-full flex-1 basis-full sm:basis-auto"
-            title={project.name}
-          >
-            {project.name}
-          </h3>
-          {thread && <div className="basis-full min-w-0"><ThreadNextStepLine thread={thread} /></div>}
-          <div className="flex items-center gap-1 shrink-0">
-            {onRename && (
-              <button
-                type="button"
-                onClick={onRename}
-                aria-label={`Rename v${project.version || 1} of ${project.name}`}
-                title="Rename this version"
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-port-text-muted hover:text-port-text pointer-fine:sm:min-h-[28px] pointer-fine:sm:min-w-[28px]"
-              >
-                <Pencil size={13} aria-hidden="true" />
-              </button>
-            )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1 min-w-0">
             {versionCount > 1 ? (
               <span className="flex items-center gap-0.5 text-[10px] px-1 py-0.5 rounded bg-port-border text-port-text-muted font-mono" data-testid={`mv-version-switcher-${project.id}`}>
                 <button
@@ -118,33 +124,38 @@ export default function MusicVideoProjectCard({
               {resolveProjectStatusLabel(project.status, preview, draftMedia)}
             </Pill>
           </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <OverflowMenu
+              label={`More actions for ${project.name}`}
+              triggerRef={menuRef}
+              items={menuItems}
+            />
+            <AddToThreadButton
+              refItem={{ kind: 'music-video', id: project.id, label: project.name || project.id }}
+              hideTrigger
+              open={threadPickerOpen}
+              onOpenChange={setThreadPickerOpen}
+              anchorRef={menuRef}
+            />
+          </div>
         </div>
-
+        {thread && <div className="min-w-0"><ThreadNextStepLine thread={thread} /></div>}
       </div>
 
-      <MusicVideoCardPreview name={project.name} preview={preview} importedDraft={importedDraft} onDraftMediaChange={setDraftMedia} />
       <MusicVideoCardDetails project={project} trackLabel={trackLabel} trackLinkable={trackLinkable} universeNames={universeNames} />
       {/* Footer Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-port-border mt-auto shrink-0">
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onReview || onSelect}
-            aria-label={`${entryLabel} ${project.name}`}
-            className="port-studio-btn port-studio-btn-primary flex gap-1 min-h-[44px]"
-          >
-            {entryLabel} <ArrowUpRight size={13} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onClone?.()}
-            disabled={cloning}
-            aria-label={`${forkLabel} ${project.name}`}
-            title="Fork this project version"
-            className="bg-port-bg border border-port-border hover:bg-port-border/40 text-port-text rounded px-2 py-1 text-xs flex items-center gap-1 min-h-[44px] disabled:opacity-50 transition-colors"
-          >
-            <Copy size={13} aria-hidden="true" /> {forkLabel}
-          </button>
+          {reviewLabel && onReview && (
+            <button
+              type="button"
+              onClick={onReview}
+              aria-label={`${reviewLabel} ${project.name}`}
+              className="port-studio-btn port-studio-btn-primary flex gap-1 min-h-[44px]"
+            >
+              {reviewLabel} <ArrowUpRight size={13} aria-hidden="true" />
+            </button>
+          )}
           {releaseUrl && (
             <a
               href={releaseUrl}
@@ -157,11 +168,6 @@ export default function MusicVideoProjectCard({
               Watch <ExternalLink size={13} aria-hidden="true" />
             </a>
           )}
-          <AddToThreadButton
-            refItem={{ kind: 'music-video', id: project.id, label: project.name || project.id }}
-            size="sm"
-            ariaLabel={`Add music video "${project.name || project.id}" to Brain thread`}
-          />
         </div>
 
         {project.libraryArchived === true && (isConfirmingDelete ? (
@@ -211,7 +217,11 @@ function resolveProjectStatusLabel(status, preview, draftMedia) {
   return 'Changes requested';
 }
 
-function MusicVideoCardPreview({ name, preview, importedDraft, onDraftMediaChange }) {
+/**
+ * The picture and the title are one link to the project. The play control sits over the picture as a
+ * sibling, not inside the link, so it can start playback without navigating.
+ */
+function MusicVideoCardPicture({ name, href, onOpen, preview, importedDraft, onDraftMediaChange }) {
   const [playing, setPlaying] = useState(false);
   // When preview target changes, stop playing
   useEffect(() => {
@@ -222,63 +232,86 @@ function MusicVideoCardPreview({ name, preview, importedDraft, onDraftMediaChang
   const { src: resolvedSrc, resolving, retry: retryResolve } = useVideoFileSrc(preview.jobId, {
     enabled: playing && preview.kind === 'video',
   });
+  const canPlay = !playing && preview.kind === 'video';
 
   return (
-    <div className={`relative ${preview.kind === 'none' ? 'min-h-[4rem]' : 'aspect-video'} rounded bg-port-bg border border-port-border overflow-hidden group shrink-0`}>
-      {preview.kind === 'video' && playing ? (
-        resolving ? (
-          <div className="w-full h-full flex items-center justify-center text-xs text-port-text-muted">
-            Loading video…
-          </div>
-        ) : (
-          <ScenePreview
-            jobId={preview.jobId}
-            src={resolvedSrc || preview.src}
-            onRetry={retryResolve}
-            label={`${name} — ${preview.label}`}
-            aspectClass="aspect-video"
-            autoPlay
-          />
-        )
-      ) : preview.kind === 'video' ? (
-        <>
-          <div className="block w-full h-full">
-            {importedDraft ? <VideoArtifactThumbnail src={preview.src}
-              className="w-full h-full object-cover"
-              onLoadedData={() => onDraftMediaChange({ src: preview.src, available: true })}
-              onError={() => onDraftMediaChange({ src: preview.src, available: false })} /> : <MediaImage
-              thumbnail
-              src={preview.poster}
-              alt={`${name} preview`}
-              loading="lazy"
-              className="w-full h-full object-cover"
-            />}
-          </div>
+    <div className="relative min-w-0 space-y-2">
+      {playing && (
+        <div className="relative aspect-video rounded bg-port-bg border border-port-border overflow-hidden">
+          {resolving ? (
+            <div className="w-full h-full flex items-center justify-center text-xs text-port-text-muted">
+              Loading video…
+            </div>
+          ) : (
+            <ScenePreview
+              jobId={preview.jobId}
+              src={resolvedSrc || preview.src}
+              onRetry={retryResolve}
+              label={`${name} — ${preview.label}`}
+              aspectClass="aspect-video"
+              autoPlay
+            />
+          )}
+        </div>
+      )}
+      <Link
+        to={href}
+        onClick={onOpen}
+        className="block min-w-0 space-y-2 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent"
+      >
+        {!playing && (
+          <MusicVideoCardFrame name={name} preview={preview} importedDraft={importedDraft} onDraftMediaChange={onDraftMediaChange} />
+        )}
+        <h3 className="text-left font-semibold text-base text-port-text break-words" title={name}>
+          {name}
+        </h3>
+      </Link>
+      {canPlay && (
+        <div className="pointer-events-none absolute inset-x-0 top-0 aspect-video flex items-center justify-center">
           <button
             type="button"
             onClick={() => setPlaying(true)}
             aria-label={`Play ${preview.label} for ${name}`}
             title={`Play ${preview.label}`}
-            className="port-media-overlay-strong absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-full hover:scale-105 transition-all shadow-lg focus:outline-none focus:ring-2 focus:ring-port-accent"
+            className="pointer-events-auto port-media-overlay-strong w-11 h-11 flex items-center justify-center rounded-full hover:scale-105 transition-all shadow-lg focus:outline-none focus:ring-2 focus:ring-port-accent"
           >
             <Play size={16} className="ml-0.5" aria-hidden="true" />
           </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MusicVideoCardFrame({ name, preview, importedDraft, onDraftMediaChange }) {
+  return (
+    <div className={`relative ${preview.kind === 'none' ? 'min-h-[4rem]' : 'aspect-video'} rounded bg-port-bg border border-port-border overflow-hidden shrink-0`}>
+      {preview.kind === 'video' ? (
+        <>
+          {importedDraft ? <VideoArtifactThumbnail src={preview.src}
+            className="w-full h-full object-cover"
+            onLoadedData={() => onDraftMediaChange({ src: preview.src, available: true })}
+            onError={() => onDraftMediaChange({ src: preview.src, available: false })} /> : <MediaImage
+            thumbnail
+            src={preview.poster}
+            alt={`${name} preview`}
+            loading="lazy"
+            className="w-full h-full object-cover"
+          />}
           <span className="port-media-overlay-strong absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded text-[10px] font-medium pointer-events-none flex items-center gap-1">
             <Film size={10} aria-hidden="true" /> {preview.label}
           </span>
         </>
       ) : preview.kind === 'image' ? (
         <>
-          <div className="block w-full h-full">
-            <MediaImage
-              thumbnail
-              src={preview.src}
-              fallbackSrc={preview.fallbackSrc}
-              alt={`${name} frame`}
-              loading="lazy"
-              className="w-full h-full object-cover"
-            />
-          </div>
+          <MediaImage
+            thumbnail
+            src={preview.src}
+            fallbackSrc={preview.fallbackSrc}
+            alt={`${name} frame`}
+            loading="lazy"
+            className="w-full h-full object-cover"
+          />
           <span className="port-media-overlay-strong absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded text-[10px] font-medium pointer-events-none">
             {preview.label}
           </span>

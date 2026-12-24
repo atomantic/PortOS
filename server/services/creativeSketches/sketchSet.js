@@ -8,7 +8,7 @@ import { isLocalOnlyModel, LOCAL_ONLY_RUN } from '../../lib/provider/localOnlyMo
 import { resolveAspectDimensions } from '../../lib/creative/creativeDirectorPresets.js';
 import { STORYBOARD_RENDER_SIZES } from '../../lib/storyboard/storyboardRecipe.js';
 import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
-import { insertSketches, listEarlierSketches, listSeedHistory, setSketchJob, settleSketch } from './store.js';
+import { insertSketches, listEarlierSketches, listSeedHistory, listSketches, readSketch, requeueSketch, setSketchJob, settleSketch } from './store.js';
 import { pickSeeds } from './seeds.js';
 import { readSeedCandidates } from './seedSources.js';
 import { buildSketchSetPrompt, parseSketchSet, sketchKinds } from './sketchPrompt.js';
@@ -16,10 +16,17 @@ import { NO_LOCAL_WRITER, resolveSketchWriter } from './sketchWriter.js';
 
 const running = new Set();
 
+// Commission id → how often it was stopped, so a set that is still being made sees a stop and a later set does not.
+const stops = new Map();
+const watchStops = (commissionId) => {
+  const before = stops.get(commissionId);
+  return () => stops.get(commissionId) !== before;
+};
+
 const imageParams = async (settings, { imageMode }, common) => {
   const { queueableImageParams } = await import('../imageGen/queueableParams.js');
-  return queueableImageParams(settings, { mode: imageMode }, common,
-    { what: 'sketches here. Set it up in Media Gen Settings, or choose another one for this commission', code: 'SKETCH_RENDERER' });
+  return (await queueableImageParams(settings, { mode: imageMode }, common,
+    { what: 'sketches here. Set it up in Media Gen Settings, or choose another one for this commission', code: 'SKETCH_RENDERER' })).params;
 };
 
 async function assertClipBackend(settings, mode) {
@@ -32,17 +39,20 @@ async function assertClipBackend(settings, mode) {
 // A local clip is 4 seconds, as a Mind draft is; a hosted backend renders its own default length.
 const LOCAL_CLIP = { fps: 24, numFrames: 97 };
 
-async function queueImage({ sketch, commission, settings, frame }) {
+const frameOf = ({ generation }) => STORYBOARD_RENDER_SIZES[generation?.aspectRatio] ?? STORYBOARD_RENDER_SIZES['16:9'];
+
+async function queueImage({ sketch, commission, settings }) {
   const { enqueueJob } = await import('../mediaJobQueue/index.js');
-  const params = await imageParams(settings, commission.sketchSet, { prompt: sketch.request.prompt, ...frame, creativeSketch: { sketchId: sketch.id } });
+  const params = await imageParams(settings, commission.sketchSet, { prompt: sketch.request.prompt, ...frameOf(commission), creativeSketch: { sketchId: sketch.id } });
   return enqueueJob({ kind: 'image', params, owner: `creative-sketch:${commission.id}` });
 }
 
-async function queueClip({ sketch, commission }) {
+async function queueClip({ sketch, commission, settings }) {
   const [{ submitVideoGenJob }, { generateBodySchema }] = await Promise.all([
     import('../videoGen/submitJob.js'), import('../../lib/video/videoGenValidation.js'),
   ]);
   const backend = commission.sketchSet.clipMode;
+  await assertClipBackend(settings, backend);
   const body = generateBodySchema.parse({ backend, mode: 'text', prompt: sketch.request.prompt,
     ...resolveAspectDimensions(commission.generation?.aspectRatio, resolveAspectDimensions('16:9')), ...(backend === 'local' ? LOCAL_CLIP : {}) });
   return submitVideoGenJob({ ...body, creativeSketch: { sketchId: sketch.id } }, {});
@@ -63,6 +73,49 @@ async function queueRender(context) {
     await failSketch(sketch, err);
     return false;
   }
+}
+
+const cancelSketch = ({ id }) => settleSketch(id, { status: 'failed', failureReason: 'The render was canceled.' });
+
+/**
+ * Cancel the renders of a commission's sketches that have not started. The render hook writes the reason on each sketch.
+ * A sketch in any state can have one: the user parked it, or tried a failed one again in the Render Queue.
+ */
+async function cancelWaitingRenders(commissionId) {
+  const [sketches, { cancelQueuedJobs }] = await Promise.all([
+    listSketches({ source: 'commission', sourceId: commissionId, limit: 1000 }), import('../mediaJobQueue/index.js'),
+  ]);
+  const ids = new Set(sketches.map(({ id }) => id));
+  const { canceled } = await cancelQueuedJobs({ match: (job) => ids.has(job.params?.creativeSketch?.sketchId) });
+  if (canceled) console.log(`🛑 Creative commission ${commissionId} canceled ${canceled} sketch render(s) that had not started`);
+}
+
+/** The commission was paused or deleted: nothing more of its sets is started. What already started finishes. */
+export async function stopSketchSet(commissionId) {
+  stops.set(commissionId, (stops.get(commissionId) ?? 0) + 1);
+  await cancelWaitingRenders(commissionId);
+}
+
+const nothingToRenderWith = () => new ServerError('The commission of this idea was deleted or makes something else now, so nothing says how to render it.', { status: 409, code: 'SKETCH_COMMISSION' });
+
+/**
+ * Render a failed image or clip of a commission again, from its saved prompt and on the renderer the commission
+ * has now. No text model runs. Resolves the sketch: `queued`, or `failed` when that renderer still cannot run.
+ */
+export async function retrySketch(id) {
+  const [{ getCommission, ERR_NOT_FOUND }, { getSettings }, { listJobs }] = await Promise.all([
+    import('../creativeCommissions/store.js'), import('../settings.js'), import('../mediaJobQueue/index.js'),
+  ]);
+  const { source_id: commissionId } = await readSketch(id);
+  const commission = await getCommission(commissionId).catch(err => { throw err.code === ERR_NOT_FOUND ? nothingToRenderWith() : err; });
+  if (!commission.sketchSet) throw nothingToRenderWith();
+  const settings = await getSettings();
+  const sketch = await requeueSketch(id);
+  // The Render Queue can already hold a render of this sketch. Wait for that one instead of paying for another.
+  const live = listJobs().find(job => job.params?.creativeSketch?.sketchId === id && ['queued', 'running'].includes(job.status));
+  if (live) await setSketchJob(id, live.id);
+  else await queueRender({ sketch, commission, settings });
+  return readSketch(id);
 }
 
 const TUNE_RULES = 'Write an original instrumental of 32 bars at 100 to 120 BPM, about 64 to 77 seconds, with a clear beginning and ending. Use named imports from portos-synth, const declarations and one final export default song(...). Use DSL calls and method chains, literals, arrays, plain objects and simple numeric arithmetic. No callbacks (including each), functions, spread, computed keys or other JavaScript.';
@@ -93,9 +146,12 @@ async function makeTune(sketch, { provider, model, effort }) {
 }
 
 // One at a time: a local model and the synth renderer share this machine.
-async function makeTunes(sketches, writer) {
+async function makeTunes(sketches, writer, stopped) {
   let made = 0;
-  for (const sketch of sketches) if (await makeTune(sketch, writer)) made += 1;
+  for (const sketch of sketches) {
+    if (stopped()) await cancelSketch(sketch);
+    else if (await makeTune(sketch, writer)) made += 1;
+  }
   return made;
 }
 
@@ -116,6 +172,7 @@ const saveIdeas = (items, { commission, runId, writer, seeds, sentPrompt, prompt
 async function writeSet({ commission, charge }) {
   const { sketchSet, assignment } = commission;
   const { counts, notes: [note] } = sketchSet;
+  const stopped = watchStops(commission.id);
   const { getSettings } = await import('../settings.js');
   const settings = await getSettings();
   // Refuse a renderer or a writer that cannot run before the text call is spent.
@@ -132,8 +189,7 @@ async function writeSet({ commission, charge }) {
     listEarlierSketches(commission.id),
     note ? [] : chooseSeeds(sketchSet),
   ]);
-  const frame = STORYBOARD_RENDER_SIZES[commission.generation?.aspectRatio] ?? STORYBOARD_RENDER_SIZES['16:9'];
-  const { prompt, promptAdditions } = buildSketchSetPrompt({ commission, frame, note, seeds, look: style?.text, twinBriefing, earlier });
+  const { prompt, promptAdditions } = buildSketchSetPrompt({ commission, frame: frameOf(commission), note, seeds, look: style?.text, twinBriefing, earlier });
   await assertTextFitsKnownWindow(writer.provider, writer.model, prompt, 'The sketch prompt');
   await charge();
   const { text } = await runPromptThroughProvider({ provider: writer.provider, model: writer.model, effort: writer.effort, prompt,
@@ -145,7 +201,12 @@ async function writeSet({ commission, charge }) {
   const renders = sketches.filter(({ kind }) => kind === 'image' || kind === 'clip');
   const tunes = sketches.filter(({ kind }) => kind === 'synth');
   let queued = 0;
-  for (const sketch of renders) if (await queueRender({ sketch, commission, settings, frame })) queued += 1;
+  for (const sketch of renders) {
+    if (stopped()) await cancelSketch(sketch);
+    else if (await queueRender({ sketch, commission, settings })) queued += 1;
+  }
+  // The render that was being queued during the stop.
+  if (stopped()) await cancelWaitingRenders(commission.id);
   console.log(`🎨 Creative commission ${commission.id} wrote ${sketches.length} sketches, ${queued} render(s) queued`);
   const useNote = async () => {
     const { removeSketchNote } = await import('../creativeCommissions/store.js');
@@ -160,7 +221,7 @@ async function writeSet({ commission, charge }) {
       ? { status: 'failed', reason: 'No render could be queued. Each sketch shows its reason.' }
       : { status: 'completed', reason: sketches.length < items.length ? `The model wrote ${sketches.length} of ${items.length} sketches.` : null }),
     // Writing a tune can take a local model an hour, so nothing waits for it.
-    tunes: makeTunes(tunes, writer).then(made => (note && onlyTunes && made ? useNote() : null))
+    tunes: makeTunes(tunes, writer, stopped).then(made => (note && onlyTunes && made ? useNote() : null))
       .catch(err => console.error(`❌ Creative commission ${commission.id} could not finish its tunes: ${err.message}`)),
   };
 }

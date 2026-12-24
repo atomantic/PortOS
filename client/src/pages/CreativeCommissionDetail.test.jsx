@@ -53,6 +53,7 @@ vi.mock('../components/creative-commission/CommissionConfigForm.jsx', () => ({
 }));
 // Callable: the degraded run-history warning (#7529) is a render-prop toast,
 // so the double has to be a function with the named helpers hung off it.
+vi.mock('../services/apiCreativeSketches.js', () => ({ listSketches: async () => [], rateSketch: vi.fn() }));
 vi.mock('../components/ui/Toast');
 // ProjectPreview reaches into the media/job graph; the assertions here are about
 // which projects resolved (and, for #4149, which snapshot of a project is on
@@ -382,7 +383,14 @@ describe('CreativeCommissionDetail stop controls', () => {
     });
 
     expect(updateCommission).toHaveBeenCalledWith('cc-1', { enabled: false }, { silent: true });
-    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('still in flight'));
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('still making is stopped'));
+  });
+
+  it('says which renders of a sketch set pausing cancels', async () => {
+    getCommission.mockResolvedValue({ ...COMMISSION, targetAbility: 'image', sketchSet: { counts: { image: 2, clip: 0, synth: 0, text: 0 }, notes: [] } });
+    await renderRouted();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Pause commission/i })); });
+    expect(toast.success).toHaveBeenCalledWith('Commission paused. Renders that had not started are canceled.');
   });
 
   it('says nothing about in-flight work when RESUMING the schedule', async () => {
@@ -408,7 +416,7 @@ describe('CreativeCommissionDetail stop controls', () => {
 
     expect(deleteCommission).toHaveBeenCalledWith('cc-1', { silent: true });
     expect(await screen.findByRole('heading', { name: 'Creative commissions' })).toBeInTheDocument();
-    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('still in flight'));
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('still making is stopped'));
   });
 });
 

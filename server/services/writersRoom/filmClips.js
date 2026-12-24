@@ -150,6 +150,7 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
   return {
     draftId: active.id,
     frame: frameSize(active.finishing?.frame),
+    houseRules: input.houseRules,
     skipped,
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
       ...omitReferences(composeFilmShot(work, active, shot, { characters, places, clip: true })),
@@ -271,7 +272,7 @@ function clipRequest(plan, shot, target, workId) {
     prompt: shot.prompt, ...(shot.promptAdditions.length ? { promptAdditions: shot.promptAdditions } : {}),
     ...clipSize(plan.frame),
     ...take.fields,
-    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { seconds: shot.seconds, still: shot.still, promptHash: shotPromptHash(shot) } },
+    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules, expected: { seconds: shot.seconds, still: shot.still, promptHash: shotPromptHash(shot) } },
   };
   const parsed = generateBodySchema.safeParse(body);
   if (!parsed.success) failValidation(parsed);
@@ -324,24 +325,15 @@ export async function queueFilmClips(workId, input) {
   if (totalUsd(plan.shots) === null && input.acceptUnpriced !== true) {
     throw fail(`${LANE_LABELS[target.lane]} has no price for these clips. Confirm that you accept an unpriced batch.`, 409, 'FILM_CLIPS_PRICE_UNKNOWN');
   }
-  const [{ submitVideoGenJob }, { assertMediaQueueRoom }, { partialBatchAdmissionError }] = await Promise.all([
-    import('../videoGen/submitJob.js'), import('../mediaJobQueue/index.js'), import('../mediaJobQueue/admission.js'),
+  const [{ submitVideoGenJob }, { enqueueMediaBatch }] = await Promise.all([
+    import('../videoGen/submitJob.js'), import('../mediaJobQueue/admission.js'),
   ]);
-  assertMediaQueueRoom(plan.shots.length);
-  const jobs = [];
-  for (const shot of plan.shots) {
-    try {
-      const job = await submitVideoGenJob(shot.body, {});
-      jobs.push({ jobId: job.jobId, shotId: shot.shotId });
-    } catch (err) {
-      if (!jobs.length) throw err;
-      // Clips already queued keep rendering; tell the caller which ones landed.
-      const partial = partialBatchAdmissionError(err, { admitted: jobs.length, total: plan.shots.length, noun: 'clips' });
-      throw new ServerError(partial === err ? `Queued ${jobs.length} of ${plan.shots.length} clips — ${err.message}` : partial.message, {
-        status: err.status || 503, code: err.code, context: { ...(err.context || {}), jobs },
-      });
-    }
-  }
+  const jobs = await enqueueMediaBatch(plan.shots, {
+    noun: 'clips',
+    enqueue: async shot => ({ jobId: (await submitVideoGenJob(shot.body, {})).jobId, shotId: shot.shotId }),
+    // Clips already queued keep rendering; tell the caller which ones landed.
+    partialContext: queued => ({ jobs: queued }),
+  });
   console.log(`🎬 Film clips ${workId}: ${jobs.length} queued lane=${target.lane}`);
   return { draftId: plan.draftId, lane: target.lane, model: target.modelId, jobs };
 }

@@ -1,6 +1,6 @@
 import { Film, GitBranch, Image as ImageIcon, Music, SlidersHorizontal, Type } from '../icons';
 import { GEMINI_OMNI_WEB_MODEL } from '../../../../server/lib/geminiWebVideo.js';
-import { IC_LORA_MODES } from '../../lib/videoGenParams.js';
+import { IC_LORA_MODES, isModeMissingLtx2 } from '../../lib/videoGenParams.js';
 
 const MODES = [
   { id: 'text',   label: 'Text',   icon: Type,       desc: 'Text-to-video' },
@@ -79,12 +79,13 @@ export function VideoGenBackendSwitch({ laneEnabled, backend, onBackendChange, l
  * roving-tabindex/arrow-key focus. A hosted lane offers only Text and Image;
  * Runway adds its two special video modes.
  */
-export function VideoGenModeSwitch({ mode, isRunway, rendersOffMachine, onSelectMode }) {
+export function VideoGenModeSwitch({ mode, isRunway, rendersOffMachine, ltx2Available, onSelectMode }) {
   const modes = isRunway
     ? [...MODES.filter((m) => m.id === 'text' || m.id === 'image'),
       { id: 'video-edit', label: 'Video edit', icon: SlidersHorizontal, desc: 'Edit a source video with Aleph 2' },
       { id: 'character-performance', label: 'Character performance', icon: SlidersHorizontal, desc: 'Apply a performance to a character with Act-Two' }]
-    : rendersOffMachine ? MODES.filter((m) => m.id === 'text' || m.id === 'image') : MODES;
+    : rendersOffMachine ? MODES.filter((m) => m.id === 'text' || m.id === 'image')
+      : MODES.filter((m) => !isModeMissingLtx2(m.id, ltx2Available));
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-0.5 flex flex-wrap gap-0.5" role="group" aria-label="Video generation mode">
       {modes.map(({ id, label, icon: Icon, desc }) => {

@@ -1,16 +1,13 @@
 import { saveCredential } from '../services/credentialWriter.js';
 import { Router } from '../lib/http/index.js';
 import {
-  settingsPutSchema, onboardingDecisionSchema, onboardingRecipeSchema, onboardingPresentationRequestSchema, onboardingAcknowledgmentSchema, recoveryCoverageSchema,
+  settingsPutSchema,
   aiAssignmentUpdateSchema,
   eidoverseRepoSchema,
   overlayParsedSlice,
 } from '../lib/settingsValidation.js';
 import { settingsSlicePatchSchema, SETTINGS_SLICE_VALIDATORS, isKnownSettingsRoot, withoutRetiredSliceKeys } from '../lib/settingsSlices.js';
-import { emitToOperators } from '../services/socketIo.js';
-import { emptyQuerySchema } from '../lib/queryValidation.js';
-import { SETUP_RECIPES } from '../lib/setupRecipes.js';
-import { getSettings, updateSettingsWith, reserveSetupPresentation, acknowledgeSetupPresentation, setSetupRecipeDecision, setRecoveryCoverage } from '../services/settings.js';
+import { getSettings, updateSettingsWith } from '../services/settings.js';
 import { getAiAssignments, updateAiAssignment } from '../services/aiAssignments.js';
 import { assertAutofixerProvider } from '../services/provider/autofixerProvider.js';
 import { saveSubscriptionCosts } from '../services/subscriptionCosts.js';
@@ -353,6 +350,15 @@ async function reconcileDockerContainmentOnToggle(enabled) {
     .catch((err) => console.error(`❌ Docker containment reconcile (feature-toggle) failed: ${err.message}`));
 }
 
+// Rigging's runtime is software PortOS installs and removes itself: turning the
+// feature on starts the install job, turning it off removes the PortOS-owned runtime.
+async function reconcileRiggingOnToggle(enabled) {
+  const [{ reconcileRiggingRuntime }, { getIo }] = await Promise.all([
+    import('../services/rigging/runtimeInstall.js'), import('../services/socketIo.js'),
+  ]);
+  await reconcileRiggingRuntime({ io: getIo(), enabled });
+}
+
 // PUT /api/settings/features/:featureId
 // `enabled` is nullable: null clears a grouped feature's override back to
 // "inherit" (see instanceFeatureUpdateSchema and updateInstanceFeature).
@@ -364,6 +370,7 @@ router.put('/features/:featureId', asyncHandler(async (req, res) => {
   if (featureId === 'docker-containment') {
     await reconcileDockerContainmentOnToggle(result.features.find((feature) => feature.id === 'docker-containment')?.enabled === true);
   }
+  if (featureId === 'rigging') await reconcileRiggingOnToggle(result.features.find((feature) => feature.id === 'rigging')?.enabled === true);
   res.json(result);
 }));
 
@@ -507,6 +514,8 @@ const saveSettingsPatch = async (body, slicePatch) => {
     usageNativeAccountSelections: _ignoredNativeAccountSelections,
     // Retired with the Calendar sync AI assignment (#23796): calendar sync runs on the Google/Outlook API and needs no provider pin.
     calendarSync: _ignoredCalendarSync,
+    // Retired with the setup guide (#25928): a client that sends its whole settings form back must not write it.
+    onboarding: _ignoredOnboarding,
     subscriptionCosts: subscriptionCostsPatch,
     subscriptionPlanTiers: subscriptionPlanTiersPatch,
     usageApiBilledInstanceIds: apiBilledPatch,
@@ -521,6 +530,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
   // writes), which keep the `'system'` default in the operator-action ledger (#5594).
   let settingsPatch = initialSettingsPatch;
   let previousItermFeature;
+  let previousRiggingFeature;
   let previousDockerContainmentEnabled;
   let merged = await updateSettingsWith(async (current) => {
     // Read inside the queue, against the freshest persisted snapshot — a stale pre-image here could
@@ -536,6 +546,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
       settingsPatch = { [root]: child ? { ...parent, [child]: updated } : updated };
     }
     previousItermFeature = current?.instanceFeatures?.iterm?.enabled;
+    previousRiggingFeature = current?.instanceFeatures?.rigging?.enabled;
     previousDockerContainmentEnabled = current?.instanceFeatures?.['docker-containment']?.enabled === true;
     const next = mergeSlices(current, settingsPatch);
     if (next.codeReview !== undefined) next.codeReview = withoutRetiredSliceKeys('codeReview', next.codeReview);
@@ -561,6 +572,12 @@ const saveSettingsPatch = async (body, slicePatch) => {
   const nextDockerContainmentEnabled = merged?.instanceFeatures?.['docker-containment']?.enabled === true;
   if (nextDockerContainmentEnabled !== previousDockerContainmentEnabled) {
     await reconcileDockerContainmentOnToggle(nextDockerContainmentEnabled);
+  }
+  // Rigging installs or removes its runtime only on an explicit on/off; a return to
+  // "inherit" leaves the machine alone.
+  const nextRiggingFeature = merged?.instanceFeatures?.rigging?.enabled;
+  if (typeof nextRiggingFeature === 'boolean' && nextRiggingFeature !== previousRiggingFeature) {
+    await reconcileRiggingOnToggle(nextRiggingFeature);
   }
   if (subscriptionCostsPatch !== undefined) {
     const costs = await saveSubscriptionCosts(subscriptionCostsPatch, { actor: 'user' });
@@ -598,7 +615,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
 };
 
 // Keys a PUT may still carry but never writes: `saveSettingsPatch` strips them, so a legacy client or restore dump that echoes one is tolerated.
-const STRIPPED_PUT_KEYS = new Set(['secrets', 'passwordRiskRevision', 'gpuQuietHours', 'catalogUserTypes', 'usageNativeAccountSelections', 'calendarSync']);
+const STRIPPED_PUT_KEYS = new Set(['secrets', 'passwordRiskRevision', 'gpuQuietHours', 'catalogUserTypes', 'usageNativeAccountSelections', 'calendarSync', 'onboarding']);
 
 // PUT writes top-level keys. A key whose stored value is an object is merged one level, exactly as the slice PATCH merges (see mergeSlices), and
 // every slice is validated through the same table. A key no validator owns is refused rather than stored unchecked.
@@ -609,43 +626,7 @@ router.put('/', asyncHandler(async (req, res) => {
     throw new ServerError(`Unknown settings key: ${unknown.join(', ')}`, { status: 400, code: 'VALIDATION_ERROR' });
   }
   const patch = await parseSettingsPatch(body);
-  // Whole-form clients may echo an old GET. Only keyed operations own guide choices.
-  delete patch.onboarding;
   res.json(await saveSettingsPatch(patch));
-}));
-
-router.post('/onboarding/present', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  validateRequest(onboardingPresentationRequestSchema, req.body);
-  const { getGettingStarted } = await import('../services/gettingStarted.js');
-  const { welcome, recipes } = await getGettingStarted({ dashboard: true });
-  if (!welcome && !recipes.length) return res.json({ welcome: false, suggestions: [] });
-  res.json(await reserveSetupPresentation({ welcome,
-    recipes: recipes.map(({ id, revision, suggest }) => ({ id, revision, suggested: suggest })) }, SETUP_RECIPES));
-}));
-
-router.post('/onboarding/presented', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const { presentationId } = validateRequest(onboardingAcknowledgmentSchema, req.body);
-  await acknowledgeSetupPresentation(presentationId);
-  res.json({ success: true });
-}));
-
-router.put('/onboarding/recovery-coverage', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const { kind } = validateRequest(recoveryCoverageSchema, req.body);
-  const saved = await setRecoveryCoverage(kind);
-  emitToOperators('onboarding:changed', { id: 'recovery-plan', decision: 'coverage' });
-  res.json(saved);
-}));
-
-router.patch('/onboarding/:recipeId', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const id = validateRequest(onboardingRecipeSchema, req.params.recipeId);
-  const { decision } = validateRequest(onboardingDecisionSchema, req.body);
-  const saved = await setSetupRecipeDecision(id, decision, SETUP_RECIPES.find(recipe => recipe.id === id).revision);
-  emitToOperators('onboarding:changed', { id, decision });
-  res.json(saved);
 }));
 
 router.patch('/slice', asyncHandler(async (req, res) => {

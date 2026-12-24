@@ -32,6 +32,7 @@ import { openExternalUrl } from '../lib/openExternalUrl.js';
 
 import { ID_RE as CONV_ID_RE, formatAskId } from '../../../server/lib/askConversationIds.js';
 import { uuidv4 } from '../lib/uuid.js';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 export const ASK_MODES = [
   { id: 'ask', label: 'Ask', help: 'Answer as yourself, grounded in your own notes and goals.' },
@@ -280,9 +281,11 @@ function PromoteButton({ label, savedLabel, icon: Icon, savedRef, pending, disab
 }
 
 function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabled, open, onToggle, onPick }) {
+  const toggleRef = useSwapFocus(open);
   if (!open) {
     return (
       <button
+        ref={toggleRef}
         type="button"
         onClick={onToggle}
         disabled={disabled}
@@ -298,6 +301,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
       <div className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         <ListLoadError what="goals" error={goalsError} onRetry={retryGoals} />
         <button
+          ref={toggleRef}
           type="button"
           onClick={onToggle}
           className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
@@ -313,6 +317,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
       <div className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         <span className="text-xs text-gray-400"><BrailleSpinner text="Loading goals…" /></span>
         <button
+          ref={toggleRef}
           type="button"
           onClick={onToggle}
           className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
@@ -341,6 +346,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
         ))}
       </select>
       <button
+        ref={toggleRef}
         type="button"
         onClick={onToggle}
         className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"

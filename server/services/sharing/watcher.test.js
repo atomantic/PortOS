@@ -13,6 +13,7 @@ vi.mock('./buckets.js', () => ({
   ensureBucketLayout: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('./manifest.js', () => ({ isManifestPruning: vi.fn(), pruneBucketManifests: vi.fn(), removeBucketCursor: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('./bucketAssetIndex.js', () => ({ removeAssetIndex: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('./importerInbox.js', () => ({ removeBucketInbox: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: vi.fn() }));
 vi.mock('./subscriptions.js', () => ({ reconcileSubscriptionsOnBoot: vi.fn(), unsubscribeAllForBucket: vi.fn().mockResolvedValue({ removed: [] }) }));
@@ -23,6 +24,7 @@ import { processBacklog, processManifest, handleUnshare, sharingEvents } from '.
 import { deleteBucket, getBucket, listBuckets, ensureBucketLayout } from './buckets.js';
 import { isManifestPruning, pruneBucketManifests, removeBucketCursor } from './manifest.js';
 import { removeBucketInbox } from './importerInbox.js';
+import { removeAssetIndex } from './bucketAssetIndex.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { reconcileSubscriptionsOnBoot, unsubscribeAllForBucket } from './subscriptions.js';
 
@@ -166,6 +168,7 @@ it('unregisterWatchedBucket drops the bucket subscriptions and its inbox and cur
   expect(unsubscribeAllForBucket).toHaveBeenCalledExactlyOnceWith('bucket-example');
   expect(removeBucketInbox).toHaveBeenCalledExactlyOnceWith('bucket-example');
   expect(removeBucketCursor).toHaveBeenCalledExactlyOnceWith('bucket-example');
+  expect(removeAssetIndex).toHaveBeenCalledExactlyOnceWith('bucket-example');
 });
 
 it('retries immediately after a native watcher error and replaces the failed handle', async () => {

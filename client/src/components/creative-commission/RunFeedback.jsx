@@ -1,5 +1,5 @@
 /** Like, dislike and note control that steers a commission's next run. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ThumbsDown, ThumbsUp } from '../icons';
 
 const TASTE_FEEDBACK_OPTIONS = [
@@ -16,7 +16,7 @@ const TASTE_FEEDBACK_OPPOSITES = {
   'change-anchors': 'keep-anchors',
 };
 
-// Rate/annotate control for one run, or for one sketch of a run (`name` is its title). Thumbs submit immediately,
+// Rate/annotate control for one run, or for one sketch (`sketch`, with `name` its title). Thumbs submit immediately,
 // carrying whatever note is in the field; the current rating (if any) is shown
 // highlighted. Note state is local so typing doesn't re-render the whole gallery.
 //
@@ -27,27 +27,39 @@ const TASTE_FEEDBACK_OPPOSITES = {
 // dirty) makes the unsaved state obvious and unambiguous, and Enter is a
 // shortcut for the same action. A note can't be saved before a rating exists (a
 // rating is required), so the affordance only appears once the run is thumbed.
-export function RunFeedback({ runId, name = null, current, onRate, tasteAware = false }) {
-  const [note, setNote] = useState(current?.note || '');
+//
+// A sketch is freer: its note needs no rating, and the chosen thumb pressed again takes the rating back.
+export function RunFeedback({ runId, name = null, current, onRate, tasteAware = false, sketch = false }) {
+  const savedNote = current?.note || '';
+  const savedTags = JSON.stringify(current?.tags || []);
+  const [note, setNote] = useState(savedNote);
   const [tags, setTags] = useState(current?.tags || []);
   const [busy, setBusy] = useState(false);
   const rating = current?.rating;
   const isUp = rating === 'up' || (typeof rating === 'number' && rating > 0);
   const isDown = rating === 'down' || (typeof rating === 'number' && rating < 0);
 
+  // A reaction saved elsewhere, such as on another machine, replaces what the fields show.
+  useEffect(() => { setNote(savedNote); }, [savedNote]);
+  useEffect(() => { setTags(JSON.parse(savedTags)); }, [savedTags]);
+
   const submit = async (value) => {
     setBusy(true);
-    try { await onRate(runId, value, note.trim(), tags); }
+    try { await onRate(runId, value, note.trim(), tasteAware ? tags : undefined); }
     finally { setBusy(false); }
   };
 
   // A note edited after the run was rated is "dirty" until re-saved under the
   // existing rating. The Save button/Enter shortcut is gated on this.
-  const noteDirty = !!rating && note.trim() !== (current?.note || '');
+  const canNote = sketch || !!rating;
+  const noteDirty = canNote && note.trim() !== savedNote;
   const currentTags = current?.tags || [];
   const tagsDirty = !!rating && JSON.stringify([...tags].sort()) !== JSON.stringify([...currentTags].sort());
   const feedbackDirty = noteDirty || tagsDirty;
-  const saveNote = () => { if (feedbackDirty && !busy) submit(rating); };
+  const saveNote = () => { if (feedbackDirty && !busy) submit(rating ?? null); };
+
+  const thumbSize = sketch ? 'min-h-11 min-w-11' : '';
+  const iconClass = (on) => (sketch ? `w-5 h-5 ${on ? 'fill-current' : ''}` : 'w-3.5 h-3.5');
 
   const toggleTag = (tag) => {
     setTags((value) => {
@@ -78,31 +90,31 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
       <div className="flex items-center gap-1.5">
       <button
         type="button"
-        disabled={busy}
-        onClick={() => submit('up')}
+        disabled={busy && !sketch}
+        onClick={() => submit(sketch && isUp ? null : 'up')}
         aria-label={`Like ${name || 'this result'}`}
         aria-pressed={isUp}
-        title="Like — steer future runs toward this"
-        className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1 rounded disabled:opacity-50 ${isUp ? 'text-port-success' : 'text-port-text-muted hover:text-port-text'}`}
+        title={sketch ? 'Like (L)' : 'Like — steer future runs toward this'}
+        className={`${thumbSize} inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 p-1 rounded disabled:opacity-50 ${isUp ? 'text-port-success' : 'text-port-text-muted hover:text-port-text'}`}
       >
-        <ThumbsUp className="w-3.5 h-3.5" />
+        <ThumbsUp className={iconClass(isUp)} />
       </button>
       <button
         type="button"
-        disabled={busy}
-        onClick={() => submit('down')}
+        disabled={busy && !sketch}
+        onClick={() => submit(sketch && isDown ? null : 'down')}
         aria-label={`Dislike ${name || 'this result'}`}
         aria-pressed={isDown}
-        title="Dislike — steer future runs away from this"
-        className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1 rounded disabled:opacity-50 ${isDown ? 'text-port-error' : 'text-port-text-muted hover:text-port-text'}`}
+        title={sketch ? 'Dislike (D)' : 'Dislike — steer future runs away from this'}
+        className={`${thumbSize} inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 p-1 rounded disabled:opacity-50 ${isDown ? 'text-port-error' : 'text-port-text-muted hover:text-port-text'}`}
       >
-        <ThumbsDown className="w-3.5 h-3.5" />
+        <ThumbsDown className={iconClass(isDown)} />
       </button>
       <input
         className="flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text focus:outline-none focus:border-port-accent"
         value={note}
         maxLength={1000}
-        placeholder={rating ? 'note (Enter to save)' : 'note — rate first'}
+        placeholder={sketch ? 'Add a note' : rating ? 'note (Enter to save)' : 'note — rate first'}
         aria-label={`Feedback note for ${name || `run ${runId}`}`}
         onChange={(e) => setNote(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveNote(); } }}

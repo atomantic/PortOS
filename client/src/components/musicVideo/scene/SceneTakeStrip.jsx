@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { Loader2 } from '../../icons';
-import { sceneTakeList, TAKE_SLOT } from '../../../lib/musicVideoTakes.js';
+import { useRef, useState } from 'react';
+import { sceneTakeList, takePreviewKey, TAKE_SLOT } from '../../../lib/musicVideoTakes.js';
 import SceneTakeCard from './SceneTakeCard.jsx';
+import SceneTakeNote from './SceneTakeNote.jsx';
 import useClipTravelAdvice from '../../../hooks/useClipTravelAdvice.js';
+import InlineStatus from '../../ui/InlineStatus.jsx';
 
 const KIND_LABEL = { image: 'Frame takes', video: 'Clip takes', endImage: 'End frame takes' };
 
 /**
  * Side-by-side review of one scene slot's takes (#8965): every render or
  * import is a candidate; the director explicitly picks the one the render uses,
- * rejects the ones that miss (with a note for the next attempt), and restores a
+ * rejects the ones that miss (with optional reasons and a note for the next attempt), and restores a
  * rejected take by selecting it. Used compactly on each SceneCard and at a
  * larger size in the project contact sheet.
  *
@@ -38,14 +39,10 @@ export default function SceneTakeStrip({
 }) {
   const [noteFor, setNoteFor] = useState(null);
   const [moveFor, setMoveFor] = useState(null);
-  const [noteDraft, setNoteDraft] = useState('');
   const [playingId, setPlayingId] = useState(null);
   const [openVerdict, setOpenVerdict] = useState(null);
-  const noteInputRef = useRef(null);
   const copyPointer = useRef(false);
-  useEffect(() => {
-    if (noteFor) noteInputRef.current?.focus();
-  }, [noteFor]);
+  const listRef = useRef(null);
   const takes = sceneTakeList(scene, kind);
   const selected = scene[TAKE_SLOT[kind]] || null;
   const travelAdvice = useClipTravelAdvice(travel && kind === 'video' ? takes.map((take) => ({ key: take.assetId, id: take.assetId, travel: take.clipTravel })) : [],
@@ -54,11 +51,8 @@ export default function SceneTakeStrip({
   const rendering = Array.isArray(pending) ? pending : [];
   if (takes.length === 0 && rendering.length === 0) return null;
 
-  const openNote = (take) => { setNoteFor(take.takeId); setNoteDraft(take.note || ''); };
-  const saveNote = (take) => {
-    setNoteFor(null);
-    if ((take.note || '') !== noteDraft.trim()) onReview?.(take, { note: noteDraft.trim() || null });
-  };
+  const noted = noteFor ? takes.find((take) => take.takeId === noteFor) : null;
+  const judged = noted?.status === 'rejected' || (noted && marks?.[takePreviewKey(noted)] === 'bad');
   const thumbClass = grid ? 'min-w-0' : `${large ? 'w-40' : 'w-24'} shrink-0`;
   const moveTargets = onMove ? (project?.scenes || []).filter((entry) => entry.sceneId !== scene.sceneId)
     .slice().sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
@@ -68,12 +62,12 @@ export default function SceneTakeStrip({
       <div className="text-[11px] text-port-text-muted">
         {KIND_LABEL[kind]} ({takes.length}){rendering.length ? ` · ${rendering.length} rendering` : ''}
       </div>
-      <ul className={grid ? 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(6rem,1fr))]' : 'flex gap-2 overflow-x-auto pb-1'} aria-label={`${KIND_LABEL[kind]} for ${scene.label || `scene ${scene.order + 1}`}`}>
+      <ul ref={listRef} className={grid ? 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(6rem,1fr))]' : 'flex gap-2 overflow-x-auto p-1'} aria-label={`${KIND_LABEL[kind]} for ${scene.label || `scene ${scene.order + 1}`}`}>
         {takes.map((take) => (
           <SceneTakeCard key={take.takeId || `legacy-${take.assetId}`} take={take} scene={scene} project={project} greyboxPlaces={greyboxPlaces}
             kind={kind} thumbClass={thumbClass} isSelected={take.assetId === selected} busy={busy} saving={saving}
             playback={{ playingId, setPlayingId, copyPointer }} verdict={{ openVerdict, setOpenVerdict }}
-            notes={{ noteFor, noteDraft, setNoteDraft, noteInputRef, openNote, saveNote }}
+            notes={{ noteFor, openNote: (opened) => setNoteFor(opened.takeId) }}
             move={{ moveFor, setMoveFor, moveTargets, onMove }}
             actions={{ onSelect, onReview, onOpenPreview, marks, onMark, onCheck, checking, onRefine, refineDisabled }}
             travel={travelFor(take)} />
@@ -82,15 +76,17 @@ export default function SceneTakeStrip({
           const pct = job.running && typeof job.progress === 'number' ? Math.round(job.progress * 100) : null;
           return (
             <li key={`pending-${job.key}`} className={thumbClass} data-testid="pending-take">
-              <div role="status" className="flex aspect-video w-full flex-col items-center justify-center gap-1 rounded border border-dashed border-port-accent/60 bg-port-bg px-1 text-center text-[10px] text-port-text-muted">
-                <Loader2 size={14} className="animate-spin text-port-accent" aria-hidden="true" />
-                <span className="text-port-text">Rendering{job.label ? ` ${job.label}` : ''}…</span>
+              <div className="flex aspect-video w-full flex-col items-center justify-center gap-1 rounded border border-dashed border-port-accent/60 bg-port-bg px-1 text-center text-[10px] text-port-text-muted">
+                <InlineStatus className="flex-col gap-1 text-port-text" iconClassName="text-port-accent">Rendering{job.label ? ` ${job.label}` : ''}…</InlineStatus>
                 <span>{job.running ? (pct != null ? `${pct}%` : 'Running') : 'Queued'}</span>
               </div>
             </li>
           );
         })}
       </ul>
+      {noted && <SceneTakeNote key={noted.takeId} take={noted} name={`Take ${takes.indexOf(noted) + 1}`} onClose={() => setNoteFor(null)}
+        onEnter={() => listRef.current.children[takes.indexOf(noted)].querySelector('button').focus()}
+        onSave={(patch) => onReview?.(noted, patch)} onReasons={judged && onReview ? (reasons) => onReview(noted, { reasons }) : null} />}
     </div>
   );
 }

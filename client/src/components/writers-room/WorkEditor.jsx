@@ -5,6 +5,7 @@ import toast from '../ui/Toast';
 import TabPills, { TabPanel } from '../ui/TabPills';
 import Drawer from '../Drawer';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import InlineStatus from '../ui/InlineStatus.jsx';
 import { updateWritersRoomWork } from '../../services/apiWritersRoom';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 import { formatDurationSec } from '../../lib/formatters';
@@ -18,6 +19,7 @@ import useWorkLiveDirector from './useWorkLiveDirector';
 import WorkEditorToolbar, { DRAWER } from './WorkEditorToolbar';
 import WorkEditorSidebar from './WorkEditorSidebar';
 import WorkEditorProsePane from './WorkEditorProsePane';
+import DraftTextNotice from './DraftTextNotice';
 import useWorkDraftPersistence from './useWorkDraftPersistence';
 import useWorkExternalSync from './useWorkExternalSync';
 import useWorkAnalysisPipeline, { ANALYSIS_LABELS } from './useWorkAnalysisPipeline';
@@ -340,13 +342,7 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
         onDiscard={discardAndExit}
       />
 
-      {external.elsewhere && (
-        <div role="alert" className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded border border-port-warning/40 bg-port-warning/10 px-3 py-2 text-sm text-port-warning">
-          <span className="flex-1 min-w-0">This work was changed elsewhere. Your unsaved edits are untouched.</span>
-          <button type="button" onClick={external.reload} className="port-btn port-btn-secondary min-h-[44px]">Reload latest</button>
-          <button type="button" onClick={external.keepEditing} className="port-btn port-btn-tint min-h-[44px]">Keep editing</button>
-        </div>
-      )}
+      <DraftTextNotice work={work} draft={persistence} sync={external} busy={saving || switchingDraft || polishBusy || exercisePending} />
 
       {runningKind && (
         <AnalysisRunBanner
@@ -524,16 +520,10 @@ function AnalysisRunBanner({ kind, startedAt }) {
     : 'Almost there — keep this tab open while the agent finishes.';
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={`shrink-0 flex items-center gap-3 px-4 py-2 border-b text-[12px] ${tone}`}
-      data-kind={kind}
-    >
-      <Loader2 size={14} className="animate-spin shrink-0" />
-      <span className="font-semibold shrink-0">{ANALYSIS_LABELS[kind] || kind}</span>
+    <div className={`shrink-0 flex items-center gap-3 px-4 py-2 border-b text-[12px] ${tone}`} data-kind={kind}>
+      <InlineStatus className="gap-3 font-semibold shrink-0">{ANALYSIS_LABELS[kind] || kind}</InlineStatus>
       <span className="tabular-nums text-gray-300 shrink-0" aria-label="elapsed time">{timeStr}</span>
-      <span className="truncate text-gray-400">{reassurance}</span>
+      <span role="status" className="truncate text-gray-400">{reassurance}</span>
     </div>
   );
 }

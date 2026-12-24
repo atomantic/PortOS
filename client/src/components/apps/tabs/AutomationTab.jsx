@@ -5,14 +5,17 @@ import toast from '../../ui/Toast';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
+import Banner from '../../ui/Banner';
 import useListResource from '../../../hooks/useListResource.js';
+import { useSocketResource } from '../../../hooks/useSocketResource';
 import CronInput from '../../CronInput';
 import ToggleSwitch from '../../ToggleSwitch';
 import AppProviderPin from '../../cos/AppProviderPin';
 import { getAppTaskTypes, updateAppTaskTypeOverride, toggleAllAppTaskTypes } from '../../../services/apiApps.js';
-import { getCosSchedule, getCosStatus, resumeCos, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
+import { getCosSchedule, getCosStatus, resumeCos, startCos, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
-import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, toggleAppMetadataOverride, agentOptionButtonClass } from '../../cos/constants';
+import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, agentOptionButtonClass } from '../../cos/constants';
+import { appTaskOptions, readOnlyManagedNote, toggleAppFileIssues, toggleAppTaskOption } from '../../cos/appTaskOptions';
 import { isCronExpression, describeCron } from '../../../lib/cronHelpers';
 import { PROVIDER_TYPES } from '../../../lib/providers/providerTypes';
 import { providerDisplayName } from '../../../lib/providers/providerAssignments';
@@ -20,6 +23,8 @@ import AppTaskCard from '../../cos/tabs/schedule/AppTaskCard';
 import CustomTasksSection from './CustomTasksSection';
 
 const RUNNABLE_PROVIDER_TYPES = Object.values(PROVIDER_TYPES);
+
+const COS_STATUS_EVENTS = ['cos:status', 'cos:status:paused', 'cos:status:resumed'];
 
 const INTERVAL_OPTIONS = [
   { value: null, label: 'Inherit Global' },
@@ -34,7 +39,22 @@ const orderTaskTypes = (taskTypes, overrides) => [...taskTypes].sort((a, b) => {
   return onA === onB ? a.localeCompare(b) : onA ? -1 : 1;
 });
 
-export default function AutomationTab({ appId, appName }) {
+function CosActionButton({ onClick, busy, label, busyLabel }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      className="px-3 py-1.5 pointer-coarse:min-h-11 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 rounded-lg text-xs font-medium flex items-center gap-1 disabled:opacity-50"
+    >
+      <Play size={14} />
+      {busy ? busyLabel : label}
+    </button>
+  );
+}
+
+export default function AutomationTab({ app }) {
+  const { id: appId, name: appName } = app;
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const showParam = searchParams.get('show');
@@ -49,7 +69,12 @@ export default function AutomationTab({ appId, appName }) {
   const [providersError, setProvidersError] = useState(null);
   const [providerCatalog, setProviderCatalog] = useState([]);
   const [activeProviderId, setActiveProviderId] = useState('');
-  const [paused, setPaused] = useState(false);
+  const { data: cosStatus, error: cosStatusError, refetch: fetchCosStatus, updateData: updateCosStatus } = useSocketResource(
+    ({ signal }) => getCosStatus({ signal, silent: true }),
+    { namespace: 'cos', events: COS_STATUS_EVENTS },
+  );
+  const cosStopped = cosStatus?.running === false;
+  const [starting, setStarting] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -77,12 +102,8 @@ export default function AutomationTab({ appId, appName }) {
   const overridesReady = overridesResource.state === 'ready';
   const scheduleReady = scheduleResource.state === 'ready';
 
-  const fetchData = useCallback(async () => {
-    const [statusData, providersData] = await Promise.all([
-      getCosStatus({ silent: true }).catch(() => null),
-      getProviders({ silent: true }).catch((error) => ({ error }))
-    ]);
-    setPaused(statusData?.paused === true);
+  const fetchProviders = useCallback(async () => {
+    const providersData = await getProviders({ silent: true }).catch((error) => ({ error }));
     // A failed provider read keeps the last good catalogue and shows a retry row.
     setProvidersError(providersData?.error || null);
     if (providersData?.error) { setLoading(false); return; }
@@ -97,8 +118,8 @@ export default function AutomationTab({ appId, appName }) {
   }, [appId]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    fetchProviders();
+  }, [fetchProviders]);
 
   const handleResume = async () => {
     setResuming(true);
@@ -108,8 +129,21 @@ export default function AutomationTab({ appId, appName }) {
     });
     setResuming(false);
     if (result?.success) {
-      setPaused(false);
+      updateCosStatus(status => ({ ...status, paused: false }));
       toast.success('Scheduled automation resumed');
+    }
+  };
+
+  const handleStart = async () => {
+    setStarting(true);
+    const result = await startCos({ silent: true }).catch(err => {
+      toast.error(err.message);
+      return null;
+    });
+    setStarting(false);
+    if (result?.success) {
+      updateCosStatus(status => ({ ...status, running: true }));
+      toast.success('Chief of Staff started');
     }
   };
 
@@ -147,16 +181,14 @@ export default function AutomationTab({ appId, appName }) {
     if (saved) setCronEditing(prev => { const n = { ...prev }; delete n[taskType]; return n; });
   };
 
-  const handleMetaToggle = async (taskType, field, globalTaskMetadata) => {
-    let taskMetadata = toggleAppMetadataOverride(overrides[taskType]?.taskMetadata, globalTaskMetadata, field);
-    const globalConfig = schedule?.tasks?.[taskType] || {};
-    const nextFileIssues = field === 'fileIssues'
-      ? (taskMetadata?.fileIssues ?? globalTaskMetadata?.fileIssues ?? globalConfig.defaultFileIssues)
-      : null;
-    if (field === 'fileIssues' && nextFileIssues === true && taskMetadata) {
-      taskMetadata = { ...taskMetadata, useWorktree: false, openPR: false, simplify: false };
-    }
-    await saveOverride(taskType, { taskMetadata });
+  const handleMetaToggle = async (taskType, field) => {
+    const globalConfig = schedule.tasks[taskType];
+    const own = overrides[taskType]?.taskMetadata;
+    await saveOverride(taskType, {
+      taskMetadata: field === 'fileIssues'
+        ? toggleAppFileIssues(globalConfig, own)
+        : toggleAppTaskOption(globalConfig, own, app, field),
+    });
   };
 
   // One mutation for the whole pin — AppProviderPin hands back an already
@@ -173,7 +205,9 @@ export default function AutomationTab({ appId, appName }) {
       return null;
     }).finally(() => toast.dismiss(toastId));
     if (result?.success) {
-      toast.success(`Queued ${taskType} request for ${appName} — checks and available capacity determine when an agent appears`);
+      const queued = `Queued ${taskType} request for ${appName}`;
+      if (cosStopped) toast.error(`${queued} — but the CoS daemon is stopped, so it will not run until you start it`);
+      else toast.success(`${queued} — checks and available capacity determine when an agent appears`);
     }
     return result?.success ? result : null;
   };
@@ -181,7 +215,8 @@ export default function AutomationTab({ appId, appName }) {
   const refreshAll = () => {
     overridesResource.retry();
     scheduleResource.retry();
-    fetchData();
+    fetchCosStatus();
+    fetchProviders();
   };
 
   if (loading) {
@@ -238,27 +273,24 @@ export default function AutomationTab({ appId, appName }) {
           activeProviderId={activeProviderId}
         />
       </div>
-      {paused && (
-        <div className="bg-port-warning/10 border border-port-warning/40 rounded-lg p-3 flex items-start gap-3">
-          <PauseCircle size={18} className="text-port-warning shrink-0 mt-0.5" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-port-warning">Scheduled automation is globally paused</p>
-            <p className="text-xs text-gray-400 mt-0.5">
-              Scheduled and autonomous tasks won&apos;t run until resumed. Any task can still be run once with <span className="text-gray-300">Run Now</span>.
-            </p>
-          </div>
-          <button
-            onClick={handleResume}
-            disabled={resuming}
-            className="px-3 py-1.5 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 rounded-lg text-xs font-medium flex items-center gap-1 disabled:opacity-50 shrink-0"
-          >
-            <Play size={14} />
-            {resuming ? 'Resuming…' : 'Resume'}
-          </button>
-        </div>
+      {cosStatusError && (
+        <ListLoadError what="the Chief of Staff status" error={cosStatusError} onRetry={fetchCosStatus} />
+      )}
+      {cosStopped ? (
+        <Banner tone="warning" size="md" icon={AlertTriangle} title="Chief of Staff is stopped"
+          actions={<CosActionButton onClick={handleStart} busy={starting} label="Start" busyLabel="Starting…" />}>
+          <p className="text-xs text-gray-400">No task will run until it is started.</p>
+        </Banner>
+      ) : cosStatus?.paused && (
+        <Banner tone="warning" size="md" icon={PauseCircle} title="Scheduled automation is globally paused"
+          actions={<CosActionButton onClick={handleResume} busy={resuming} label="Resume" busyLabel="Resuming…" />}>
+          <p className="text-xs text-gray-400">
+            Scheduled and autonomous tasks won&apos;t run until resumed. Any task can still be run once with <span className="text-gray-300">Run Now</span>.
+          </p>
+        </Banner>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-4 min-w-0">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 min-w-0 sm:flex-nowrap">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-white">Scheduled Task Options</h2>
             <p className="text-sm text-gray-500 max-w-3xl">
@@ -301,7 +333,7 @@ export default function AutomationTab({ appId, appName }) {
       )}
 
       {providersError && (
-        <ListLoadError what="the provider list" error={providersError} onRetry={fetchData} />
+        <ListLoadError what="the provider list" error={providersError} onRetry={fetchProviders} />
       )}
       {overridesResource.state === 'error' && (
         <ListLoadError what="this app's automation settings" error={overridesResource.error} onRetry={overridesResource.retry} />
@@ -359,6 +391,9 @@ export default function AutomationTab({ appId, appName }) {
           {visibleTaskTypes.map(taskType => {
             const override = overrides[taskType] || {};
             const globalConfig = schedule.tasks[taskType] || {};
+            const options = appTaskOptions(globalConfig, override.taskMetadata, app);
+            const managedNote = readOnlyManagedNote(globalConfig, options);
+            const managedNoteId = `managed-note-${taskType}`;
             const isEnabled = override.enabled === true;
             const overrideInterval = override.interval || null;
             const effectiveLabel = isCronExpression(overrideInterval)
@@ -443,48 +478,38 @@ export default function AutomationTab({ appId, appName }) {
                         <option value="quick">Quick</option><option value="deep">Deep</option>
                       </select>
                     </label>}
-                    {globalConfig.fileIssuesCapable && (() => {
-                      const effective = override.taskMetadata?.fileIssues ?? globalConfig.taskMetadata?.fileIssues ?? globalConfig.defaultFileIssues === true;
-                      const hasOverride = override.taskMetadata?.fileIssues !== undefined;
-                      return (
-                        <button
-                          key="fileIssues"
-                          onClick={() => handleMetaToggle(taskType, 'fileIssues', globalConfig.taskMetadata)}
-                          aria-pressed={effective}
-                          aria-label={`File issues only: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`}
-                          className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(effective, hasOverride)}`}
-                          title={`File issues only: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`}
-                        >
-                          Iss
-                        </button>
-                      );
-                    })()}
+                    {(globalConfig.fileIssuesCapable || options.fileIssues.managed) && (
+                      <button
+                        onClick={() => handleMetaToggle(taskType, 'fileIssues')}
+                        disabled={options.fileIssues.managed}
+                        aria-pressed={options.fileIssues.on}
+                        aria-label={`File issues only: ${options.fileIssues.state}`}
+                        aria-describedby={options.fileIssues.managed && managedNote ? managedNoteId : undefined}
+                        className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(options.fileIssues.on, options.fileIssues.own)} ${options.fileIssues.managed ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        title={`File issues only: ${options.fileIssues.state}`}
+                      >
+                        Iss
+                      </button>
+                    )}
                     {AGENT_OPTIONS.map(({ field, shortLabel, label }) => {
-                      const effective = override.taskMetadata?.[field] ?? globalConfig.taskMetadata?.[field] ?? false;
-                      const hasOverride = override.taskMetadata?.[field] !== undefined;
-                      const fileIssuesOn = (override.taskMetadata?.fileIssues ?? globalConfig.taskMetadata?.fileIssues ?? globalConfig.defaultFileIssues) === true;
-                      const managed = globalConfig.managedAgentOptions?.includes(field)
-                        || (globalConfig.fileIssuesCapable && fileIssuesOn && ['useWorktree', 'openPR', 'simplify'].includes(field));
-                      const titleText = managed
-                        ? `${label}: managed internally by ${taskType}`
-                        : `${label}: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`;
+                      const { on, own, managed, state } = options[field];
                       return (
                         <button
                           key={field}
-                          onClick={() => handleMetaToggle(taskType, field, globalConfig.taskMetadata)}
+                          onClick={() => handleMetaToggle(taskType, field)}
                           disabled={managed}
-                          aria-pressed={effective}
-                          aria-label={managed
-                            ? `${label}: managed by task`
-                            : `${label}: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`}
-                          className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(effective, hasOverride)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
-                          title={titleText}
+                          aria-pressed={on}
+                          aria-label={`${label}: ${state}`}
+                          aria-describedby={managed && managedNote ? managedNoteId : undefined}
+                          className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(on, own)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          title={`${label}: ${state}`}
                         >
                           {shortLabel}
                         </button>
                       );
                     })}
                   </div>
+                  {managedNote && <p id={managedNoteId} className="w-full text-xs text-gray-500">{managedNote}</p>}
                 </div>
                 {/* Expanded config: per-app provider/model override (+ LI behavior link) */}
                 {isExpanded && (

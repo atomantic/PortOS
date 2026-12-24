@@ -289,8 +289,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
 
     // Both slots must independently show themselves as in-flight — a shared
     // slot would have the second kickoff silently take over the first's spot.
-    const cancelBtns = screen.getAllByText(/\d+%$/, { selector: 'button' });
-    expect(cancelBtns).toHaveLength(2);
+    expect(screen.getAllByText('Starting the import…')).toHaveLength(2);
 
     // Completing the EDIT job must attach to the project without disturbing
     // the still-in-flight CREATE job.
@@ -299,8 +298,8 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     };
     fireEvent.change(screen.getByPlaceholderText('Project name'), { target: { value: 'x' } });
     await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith('mv-2', { trackId: 'track-edit' }, { silent: true }));
-    // The create-form job is still running — its Cancel/percent button remains.
-    expect(screen.getAllByRole('button', { name: /%$/ })).toHaveLength(1);
+    // The create-form job is still running — its progress line remains.
+    expect(screen.getAllByText('Starting the import…')).toHaveLength(1);
 
     // Completing the CREATE job independently attaches to the form.
     getYtSseState(trackImportEventsUrl('yt-job-create')).latest = {

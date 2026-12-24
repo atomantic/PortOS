@@ -1,12 +1,17 @@
 /** Operator cleanup of historical, untagged Digital Twin scoring runs and test-response excerpts. */
 import { basename, join } from 'node:path';
-import { atomicWrite, PATHS, rmGuarded, safeJSONParse, UUID_RE } from '../../lib/fileUtils.js';
+import { atomicWrite, ensureDir, PATHS, rmGuarded, safeJSONParse, UUID_RE } from '../../lib/fileUtils.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { PRIVACY_SELF_SUBJECT_ID, PRIVACY_SENSITIVE_TYPES } from '../../lib/privacyConstants.js';
 import { privacyFactPattern } from '../../lib/privacyRecording.js';
 import { withRuntimeFileTurn } from '../../lib/runtimeFilePublication.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { applyFeedbackMerge } from '../feedbackStore.js';
 import { childDirectories, readArtifact, withPrivacyScrub } from './privacyScrubFiles.js';
+
+// Legacy "sounds like me" ratings file. Nothing writes it any more; this cleanup
+// is the only path that edits it, so its read-modify-write runs in one queue.
+const legacyFeedbackFile = () => join(PATHS.digitalTwin, 'feedback.json');
+const queueLegacyFeedbackWrite = createFileWriteQueue();
 
 // The runner recorded the workflow family, but not the stage name. Match the
 // opening and the excerpt delimiter of shipped and inline scoring templates.
@@ -94,8 +99,12 @@ export async function updateHistoricalFeedback(request, scrub) {
   const candidates = [];
   let changed = 0;
   let found = false;
-  await applyFeedbackMerge(data => {
-    for (const entry of data?.entries ?? []) {
+  await queueLegacyFeedbackWrite(async () => {
+    const raw = await readArtifact(legacyFeedbackFile());
+    if (raw === null) return;
+    const data = JSON.parse(raw);
+    if (!Array.isArray(data?.entries)) throw new Error('Invalid feedback store');
+    for (const entry of data.entries) {
       if (entry?.contentType !== 'test_response' || typeof entry.contentSnippet !== 'string') continue;
       if (request.action === 'list') {
         if (UUID_RE.test(entry.id) && entry.contentSnippet) candidates.push(candidate('feedback', entry.id, entry.createdAt));
@@ -103,21 +112,17 @@ export async function updateHistoricalFeedback(request, scrub) {
       }
       if (request.action === 'delete' && entry.id !== request.id) continue;
       found = true;
-      // Clear the generated excerpt only. Keeping the immutable entry ID and
-      // rating also prevents a normal peer merge restoring the old excerpt.
+      // Clear the generated excerpt only. The entry stays so the file remains a
+      // valid list, and the cleanup never drops a rating along with its excerpt.
       const cleaned = scrub ? scrub(entry.contentSnippet) : '';
       if (entry.contentSnippet !== cleaned) {
         entry.contentSnippet = cleaned;
         changed++;
       }
     }
-    return { changed: changed > 0, merged: data };
-  }, async path => {
-    const raw = await readArtifact(path);
-    if (raw === null) return null;
-    const data = JSON.parse(raw);
-    if (!Array.isArray(data?.entries)) throw new Error('Invalid feedback store');
-    return data;
+    if (!changed) return;
+    await ensureDir(PATHS.digitalTwin, { mode: 0o700 });
+    await atomicWrite(legacyFeedbackFile(), data, { mode: 0o600, dirMode: 0o700 });
   });
   if (request.action === 'delete' && !found) throw unavailable();
   return { changed, candidates };

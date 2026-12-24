@@ -1,10 +1,11 @@
 /**
- * Creative Commissions page — the Autonomous Creation Engine index (#2657).
+ * Creative Commissions page — the Ideas feed, and below it the Autonomous Creation Engine index (#2657).
  *
+ * The feed (`components/ideas/IdeaFeed.jsx`) shows everything PortOS made for the user, from any source.
  * A Creative Commission is a standing, recurring creative brief the server fires
  * on a schedule through the Creative Director directive pipeline. This page lists
  * every commission and hosts the deep-linked create Drawer:
- *   /creative-commission        → index (list)
+ *   /creative-commission        → index (feed and list); `?sketch=<id>` opens one idea
  *   /creative-commission/new    → preset chooser or preset configuration
  *   /creative-commission/:id     → routed detail page (CreativeCommissionDetail.jsx)
  *
@@ -14,7 +15,7 @@
  * rule. Mutations update local state directly (no full refetch).
  */
 
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useRef, useState, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from '../lib/router/index.js';
 import { CalendarClock, Plus, Sparkles, Trash2, Clock, Cpu, Pause, Play, Zap, Images } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -23,6 +24,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import EmptyState from '../components/EmptyState';
+import IdeaFeed from '../components/ideas/IdeaFeed';
 import toast from '../components/ui/Toast';
 import Drawer from '../components/Drawer';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
@@ -33,7 +35,7 @@ import { toastRunOutcome } from '../components/creative-commission/runOutcomeToa
 import { PROJECT_STATE } from '../components/creative-commission/RenderHistory.jsx';
 import {
   blankForm, dailySketchSetForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
-  COMMISSION_STOP_COPY,
+  commissionStopCopy,
 } from '../components/creative-commission/commissionForm.js';
 import {
   listCommissions,
@@ -144,6 +146,7 @@ function CreateCommissionForm({ makeForm, onCreated, onCancel }) {
 export default function CreativeCommissions() {
   const navigate = useNavigate();
   const location = useLocation();
+  const listRef = useRef(null);
   const { items: commissions, setItems: setCommissions, state, error, retry } = useListResource(fetchCommissions, { retainOnRetry: true });
   useSocketEvent('commission:changed', retry, { reconcile: retry });
   // A row states what its newest run came to, and that run's project settles later.
@@ -170,7 +173,7 @@ export default function CreativeCommissions() {
     setCommissions((cur) => cur.filter((c) => c.id !== commission.id));
     try {
       await deleteCommission(commission.id, { silent: true });
-      toast.success(COMMISSION_STOP_COPY.deletedToast);
+      toast.success(commissionStopCopy(commission).deletedToast);
     } catch (err) {
       setCommissions(prev); // rollback
       toast.error(err?.message || 'Delete failed');
@@ -206,7 +209,7 @@ export default function CreativeCommissions() {
     setCommissions((prev) => prev.map((c) => (c.id === commission.id ? { ...c, enabled: next } : c)));
     try {
       await updateCommission(commission.id, { enabled: next }, { silent: true });
-      toast.success(next ? COMMISSION_STOP_COPY.resumedToast : COMMISSION_STOP_COPY.pausedToast);
+      toast.success(next ? commissionStopCopy(commission).resumedToast : commissionStopCopy(commission).pausedToast);
     } catch (err) {
       setCommissions((prev) => prev.map((c) => (c.id === commission.id ? { ...c, enabled: commission.enabled } : c)));
       toast.error(err?.message || 'Update failed');
@@ -223,17 +226,27 @@ export default function CreativeCommissions() {
       <PageHeader
         icon={CalendarClock}
         title="Creative Commissions"
-        subtitle="Standing briefs that create on a schedule and steer by your taste"
+        subtitle="What PortOS made for you, and the standing briefs behind it"
         actions={(
-          <Link
-            to={NEW_COMMISSION_PATH}
-            className="port-btn port-btn-primary flex gap-2"
-          >
-            <Plus className="w-4 h-4" /> New Commission
-          </Link>
+          <>
+            <button type="button" onClick={() => listRef.current.scrollIntoView()} className="port-btn port-btn-secondary">Your commissions</button>
+            <Link
+              to={NEW_COMMISSION_PATH}
+              className="port-btn port-btn-primary flex gap-2"
+            >
+              <Plus className="w-4 h-4" /> New Commission
+            </Link>
+          </>
         )}
       />
       <div className="flex-1 min-h-0 overflow-auto p-4">
+        <IdeaFeed empty={(
+          <p className="rounded-lg border border-dashed border-port-border px-4 py-12 text-center text-port-text-muted">
+            The pictures, clips, tunes and texts PortOS makes for you appear here.{' '}
+            <Link to={`${NEW_COMMISSION_PATH}?preset=daily-sketches`} className="text-port-accent hover:underline">Start a daily sketch set</Link>
+          </p>
+        )} />
+        <h2 ref={listRef} className="mb-3 mt-12 scroll-mt-4 text-lg font-semibold text-port-text">Your commissions</h2>
         {loading ? (
           <PageSkeleton header="none" label="Loading commissions" cards={3} sidebar={false} />
         ) : state === 'error' ? (
@@ -242,6 +255,7 @@ export default function CreativeCommissions() {
           <EmptyState
             icon={Sparkles}
             title="No commissions yet"
+            headingLevel={3}
             message="Create a standing brief like “every night at 2am, make me something surreal” and it runs unattended."
             actionTo={NEW_COMMISSION_PATH}
             actionLabel="Create your first commission"
@@ -257,8 +271,8 @@ export default function CreativeCommissions() {
                   className="flex-1 text-left min-w-0"
                   onClick={() => navigate(`/creative-commission/${encodeURIComponent(c.id)}`)}
                 >
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="max-w-full text-port-text font-medium truncate">{c.name}</span>
+                  <div className="text-port-text font-medium break-words">{c.name}</div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
                     <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded ${c.enabled ? 'bg-port-success/20 text-port-success' : 'bg-port-border text-port-text-muted'}`}>
                       {c.enabled ? 'Active' : 'Paused'}
                     </span>
@@ -283,7 +297,7 @@ export default function CreativeCommissions() {
                 </button>
                 <button
                   onClick={() => toggleEnabled(c)}
-                  title={c.enabled ? COMMISSION_STOP_COPY.pauseTitle : COMMISSION_STOP_COPY.resumeTitle}
+                  title={c.enabled ? commissionStopCopy(c).pauseTitle : commissionStopCopy(c).resumeTitle}
                   aria-label={c.enabled ? 'Pause' : 'Resume'}
                   className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-port-text-muted hover:text-port-text"
                 >
@@ -300,7 +314,7 @@ export default function CreativeCommissions() {
                   <button
                     type="button"
                     onClick={() => requestDelete(c.id)}
-                    title={COMMISSION_STOP_COPY.deleteTitle}
+                    title={commissionStopCopy(c).deleteTitle}
                     aria-label={`Delete commission ${c.name}`}
                     className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-port-text-muted hover:text-port-error"
                   >

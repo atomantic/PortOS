@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { getJiraInstances, getJiraProjects, getJiraBoards, getJiraBoardSprints, getMySprintTickets } from '../../../services/apiJira.js';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { MemoryRouter, useLocation, useNavigate } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiJira.js', () => ({
   getJiraInstances: vi.fn(),
@@ -74,6 +74,25 @@ describe('JiraTab', () => {
     // Custom error UI lives in the panel, so the helper must not also toast.
     expect(options).toEqual({ silent: true });
     await waitFor(() => expect(onRefresh).toHaveBeenCalled());
+  });
+
+  it('keeps unsaved settings through an unrelated app change and asks before another tab drops them', async () => {
+    const OtherTab = () => {
+      const navigate = useNavigate();
+      return <button type="button" onClick={() => navigate('/other')}>{useLocation().pathname}</button>;
+    };
+    const tab = (app) => <MemoryRouter><OtherTab /><JiraTab app={app} onRefresh={() => {}} /></MemoryRouter>;
+    const { rerender } = render(tab({ ...APP, updatedAt: '1' }));
+    fireEvent.change(await screen.findByLabelText('Assignee'), { target: { value: 'user@example.com' } });
+    rerender(tab({ ...APP, updatedAt: '2', name: 'Renamed' }));
+    expect(screen.getByLabelText('Assignee')).toHaveValue('user@example.com');
+
+    fireEvent.click(screen.getByRole('button', { name: '/' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save JIRA Settings/ }));
+    await waitFor(() => expect(updateApp).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: '/' }));
+    expect(await screen.findByRole('button', { name: '/other' })).toBeInTheDocument();
   });
 
   it('collapses to just the config form when JIRA is not configured', async () => {

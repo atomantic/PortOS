@@ -21,10 +21,8 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 
 import { enqueueUnattendedMediaJob, hasConfiguredMediaRoute } from '../federatedMedia/defaultRouting.js';
 import { getSettings } from '../settings.js';
-import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
-import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
-import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
-import { resolveLocalImageModel } from '../imageGen/prepareParams.js';
+import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../imageGen/modes.js';
+import { imageJob, NO_LOCAL_IMAGE_MODEL, resolveQueueableImage } from '../imageGen/queueableParams.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getIngredient, listMediaForIngredient } from '../catalog/catalogDB.js';
@@ -71,55 +69,27 @@ async function resolveOrRouteQueueParams(project = null) {
 }
 
 async function resolveQueueModeParams(project = null) {
-  const settings = await getSettings();
   // Render-target ladder: the CD project's persisted renderBackend image pin → the
   // series-first-pass pin in settings.renderDefaults → the install default → external.
-  // The record pin follows the shared resolver, matching
-  // enforceRenderBackendPin's live-settings contract.
-  const projectPin = project?.renderBackend?.image || null;
-  const { mode, cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.SERIES_FIRST_PASS, {
-    recordMode: projectPin?.mode || null,
-    recordModel: projectPin?.modelId || null,
+  const projectPin = project?.renderBackend?.image;
+  const target = await resolveQueueableImage(await getSettings(), {
+    pin: { mode: projectPin?.mode || null, modelId: projectPin?.modelId || null },
+    target: RENDER_TARGET.SERIES_FIRST_PASS,
     fallbackMode: IMAGE_GEN_MODE.EXTERNAL,
+    usableInstallFallback: false,
     needsInputImages: false, // a portrait renders from its text prompt alone
-  });
-  if (cloud) {
-    if (!cloud.enabled) return { mode, ready: false, reason: cloud.disabledReason };
-    const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, mode);
-    return { mode, ready: true, jobParams: { ...cloud.jobParams, cleanC2PA, denoise } };
+    localModelId: null,
+    noLocalModel: NO_LOCAL_IMAGE_MODEL,
+  }, null);
+  const { mode, cloud } = target;
+  if (cloud && !cloud.enabled) return { mode, ready: false, reason: cloud.disabledReason };
+  if (!QUEUEABLE_IMAGE_MODES.includes(mode)) return { mode, ready: false, reason: 'mode-unsupported' };
+  try {
+    return { mode, ready: true, jobParams: (await imageJob(target, {})).params };
+  } catch (err) {
+    if (!(err instanceof ServerError)) throw err;
+    return { mode, ready: false, reason: err.code };
   }
-  if (mode === IMAGE_GEN_MODE.LOCAL) {
-    let localModel;
-    try {
-      localModel = resolveLocalImageModel(settings, {});
-    } catch (err) {
-      if (!(err instanceof ServerError)) throw err;
-      return { mode, ready: false, reason: err.code };
-    }
-    if (!localModel.selectedModel) return { mode, ready: false, reason: 'IMAGE_GEN_UNKNOWN_MODEL' };
-    const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, mode);
-    return {
-      mode,
-      ready: true,
-      jobParams: {
-        pythonPath: localModel.pythonPath,
-        modelId: localModel.selectedModel.id,
-        cleanC2PA,
-        denoise,
-      },
-    };
-  }
-  if (mode === IMAGE_GEN_MODE.EXTERNAL) {
-    const { externalImageJobParams } = await import('../imageGen/external.js');
-    try {
-      const cleaners = resolveImageCleaners(undefined, settings, mode);
-      return { mode, ready: true, jobParams: externalImageJobParams(settings, cleaners) };
-    } catch (err) {
-      if (!(err instanceof ServerError)) throw err;
-      return { mode, ready: false, reason: err.code };
-    }
-  }
-  return { mode, ready: false, reason: 'mode-unsupported' };
 }
 
 /**
@@ -208,11 +178,9 @@ export async function enqueueFirstPassPortraits(members = [], project = null) {
  * missing a prompt is recorded in `skipped`, never thrown, since this runs as a side effect of
  * writing the treatment and must not fail that write.
  *
- * Fire-and-forget: the orchestrator can advance to rendering the first pending scene
- * (`completionHook.js`) before its seed job finishes, in which case that scene falls back to
- * text-to-video for its first attempt and the frame lands afterward for retries / manual
- * reference (race window tracked in #1929; fixing it would touch completionHook.js's
- * pause/resume/orphan-detection state machine).
+ * Fire-and-forget: the orchestrator can reach the first pending scene before its seed job
+ * finishes, so `completionHook.js` defers that render until the job settles. A failed or
+ * canceled seed job leaves the scene to render as text-to-video.
  *
  * Renders at the project's `aspectRatio` (via `ASPECT_PRESETS`) so the frame matches what
  * sceneRunner.js force-crops the source to; an unscaled square would lose its edges.

@@ -16,6 +16,7 @@
 import { mediaJobEvents } from './mediaJobQueue/index.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
+import { trimToClause } from '../lib/textUtils.js';
 import { findOrCreateAvatarCollection, findOrCreateCollectionByName, findOrCreateResearchCollection, addItem, ERR_DUPLICATE } from './mediaCollections.js';
 import { emitToOperators } from './socketIo.js';
 
@@ -51,28 +52,20 @@ async function addCollectionItemOnce(collectionId, item) {
   });
 }
 
-/** Shared completion path for durable media assets produced by trusted Mind actions. */
-export async function fileMindResearchRender(item) {
-  const collectionId = await findOrCreateResearchCollection()
-    .then(async ({ id }) => {
-      await addCollectionItemOnce(id, item);
-      return id;
-    })
-    .catch((err) => {
-      console.error(`❌ Research collection filing failed: ${err?.message || err}`);
-      return null;
-    });
-  const { addNotificationOnce, NOTIFICATION_TYPES, PRIORITY_LEVELS } = await import('./notifications.js');
-  const label = item.kind === 'image' && /\.gif$/i.test(item.ref) ? 'GIF' : item.kind;
-  const renderId = `${item.kind}:${item.ref}`;
-  await addNotificationOnce('renderId', renderId, {
-    type: NOTIFICATION_TYPES.MIND_RESEARCH_READY,
-    title: `Mind's research ${label} is ready`,
-    description: collectionId ? 'Saved in Research. Open the draft to review it.' : 'The render finished, but could not be filed in Research. Open it in Media History.',
-    priority: PRIORITY_LEVELS.MEDIUM,
-    link: `${collectionId ? `/media/collections/${encodeURIComponent(collectionId)}` : '/media/history'}?preview=${encodeURIComponent(renderId)}`,
-    metadata: { renderId, collectionId },
-  });
+const SKETCH_TITLE_MAX = 90;
+
+/** File one finished Mind draft in Research and put it in the Ideas feed, where the user looks at it and rates it. */
+async function fileMindResearchRender(item, { prompt, creativeSketch }) {
+  await findOrCreateResearchCollection()
+    .then(({ id }) => addCollectionItemOnce(id, item))
+    .catch((err) => console.error(`❌ Research collection filing failed: ${err?.message || err}`));
+  // A creative-play sketch is in the feed since the Mind thought of it; its own hook gives it this media.
+  if (creativeSketch) return;
+  const { insertFinishedSketches } = await import('./creativeSketches/store.js');
+  await insertFinishedSketches([{
+    kind: item.kind === 'video' ? 'clip' : 'image', source: 'mind', mediaKey: `${item.kind}:${item.ref}`,
+    title: trimToClause(prompt, SKETCH_TITLE_MAX) || 'An idea from the Mind', request: { premise: prompt ?? '' },
+  }]);
 }
 
 export function initRequestedCollectionHook() {
@@ -81,7 +74,7 @@ export function initRequestedCollectionHook() {
     const target = requestedTarget(job);
     if (!target) return;
     const handled = (target.research
-      ? serialize.admitted('research', withBackupAssetPublication, () => fileMindResearchRender(target.item))
+      ? serialize.admitted('research', withBackupAssetPublication, () => fileMindResearchRender(target.item, job.params))
       : fileIntoRequestedCollection(target.name, target.item))
       .catch((err) => console.error(`❌ requested-collection hook failed for "${target.name}": ${err?.message || err}`));
     inFlight.add(handled);

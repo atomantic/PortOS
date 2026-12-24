@@ -42,7 +42,7 @@ The configured delivery mode can leave a PR open, require review or merge when g
 
 Retirement follows confirmed delivery and ownership checks. CoS reconciles the exact claim branch and checkout, preserving dirty, untracked, uniquely owned or uncertain content. A remote branch disappearing is not evidence of local worktree retirement. Keep live owners and open work intact. A cleanup-only failure preserves the PR evidence and identifies the retained target for supported recovery.
 
-When a completion audit verifies that an already removed checkout was integrated, it can finish the held cleanup step. If the task has been deleted and both the checkout and local branch are gone, the audit is abandoned. When the same hold persists through 14 daily retries with no local checkout or branch, the scheduled audit stops as unresolved and keeps its reasons. Retirement, ownership and delivery follow-up events can reopen an unresolved audit.
+Cleanup runs once when an agent completes. A step that could not finish, for example because the agent still used its checkout or its pull request was still open, is saved as pending and runs again when the agent's process exits, when its review follow-up completes and when CoS starts. While CoS auto-run is on, PortOS also asks every 30 minutes whether the pull request of a pending run has merged, and finishes the cleanup when it has. A repeated cleanup never opens a second pull request or queues a second follow-up. Runs older than the live run history are not tried again: run branch reconcile for a branch or checkout that is still left.
 
 ## Claim branch ownership
 
@@ -53,6 +53,27 @@ Claim selection checks current need, security-model compatibility, active owners
 `server/services/cos/` owns task evaluation, ownership, completion and persistence. `server/routes/cos.js` exposes the operator surface. Current operation and incident endpoints are searchable in the [API Explorer](../API.md) under `/api/cos`. See [autonomous job reliability](autonomous-job-reliability.md) for incident handling and [Quota Burn](../QUOTA-BURN.md) for quota-fed dispatch.
 
 The Persistent Mind is separately opt-in. Its decision journal stores typed, source-grounded decisions, commitments, questions, risks, goals and preferences. Superseding or resolving an entry keeps the historical record while excluding outdated statements from active context. Extraction shares the rollup's configured provider boundary, answers in the closed operations schema, and does not block the rollup on failure; the journal keeps its own extraction watermark, so a failed range is retried on a later wake. On a bounded local window, extraction is chunked to fit the prompt budget and counts any event too large to fit instead of truncating it. History cleanup includes cited journal state. See [continuous play](persistent-mind-continuous-play.md).
+
+### Disk space and performance
+
+Each health check reads the free space on the volume that holds the home directory. Below
+**Low-space limit** (20 GB by default), CoS raises one alert with a **Recover** button, on the
+Chief of Staff page and in **System Resources → Storage**. It alerts again only if space gets
+worse. The check also reports critical memory pressure, and a CPU load of four or more waiting
+tasks per core over 15 minutes. High memory use alone is not reported.
+
+- **Rebuildable caches** (uv, npm, pip, Homebrew, Go, grype and Xcode DerivedData) are cleared
+  together by the button. With **Clear caches automatically** on, CoS clears them itself when
+  space is low. That setting is off by default, needs the CoS domain set to Execute, and runs
+  at most every six hours.
+- Items under **Needs your decision** (shut-down iOS simulators, simulator runtimes the selected
+  Xcode does not use, and models of 1 GB or more) are never cleared automatically.
+
+The cache list is fixed in `server/lib/hostCaches.js`. A cache is skipped while its tool may be
+running, when the process list cannot be read (always on Windows), or when a folder on the way to
+it is a link. The automatic grant is read again before each cache, so turning it off, pausing CoS
+or leaving Execute stops a cleanup that is under way. Only the simulators named in the list you
+confirmed are deleted.
 
 ## Hybrid memory search and local models
 

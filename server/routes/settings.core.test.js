@@ -36,15 +36,6 @@ vi.mock('../services/prWatcher.js', () => ({ clearPendingMergeAssessmentHolds })
 const syncSoftwareAutoMaintenanceSchedule = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('../services/software/softwareAutoMaintenance.js', () => ({ syncSoftwareAutoMaintenanceSchedule }));
 
-const onboardingMocks = vi.hoisted(() => ({
-  getGettingStarted: vi.fn(),
-  reserveSetupPresentation: vi.fn(),
-  acknowledgeSetupPresentation: vi.fn(),
-  setSetupRecipeDecision: vi.fn(),
-  setRecoveryCoverage: vi.fn(),
-}));
-vi.mock('../services/gettingStarted.js', () => ({ getGettingStarted: onboardingMocks.getGettingStarted }));
-
 const listLocalMediaShareCandidates = vi.hoisted(() => vi.fn());
 vi.mock('../services/federatedMediaProvider.js', () => ({ listLocalMediaShareCandidates }));
 
@@ -61,10 +52,6 @@ vi.mock('../services/settings.js', async () => {
   const settingsEvents = new EventEmitter();
   return {
     settingsEvents,
-    reserveSetupPresentation: onboardingMocks.reserveSetupPresentation,
-    acknowledgeSetupPresentation: onboardingMocks.acknowledgeSetupPresentation,
-    setSetupRecipeDecision: onboardingMocks.setSetupRecipeDecision,
-    setRecoveryCoverage: onboardingMocks.setRecoveryCoverage,
     refreshSettingsIfChangedOnDisk: vi.fn(),
     getSettings: vi.fn(async () => ({ ...store })),
     getSettingsWithStatus: vi.fn(async () => ({ corrupt: false, settings: { ...store } })),
@@ -152,7 +139,14 @@ vi.mock('../services/dockerContainment.js', () => ({
   reconcileDockerContainment: vi.fn(async () => ({ enabled: false, changed: false })),
 }));
 
+// Rigging installs/removes its runtime on toggle; what that does is covered by
+// services/rigging/runtimeInstall.test.js.
+vi.mock('../services/rigging/runtimeInstall.js', () => ({
+  reconcileRiggingRuntime: vi.fn(async () => null),
+}));
+
 import settingsRoutes from './settings.js';
+import { reconcileRiggingRuntime } from '../services/rigging/runtimeInstall.js';
 import { resolveReviewLoopOptions } from '../services/codeReview.js';
 import { buildReviewLoopFollowUpSection, reviewPolicyToLoopMetadata } from '../services/promptSections/reviewLifecycle.js';
 import { buildReviewWithArgs } from '../lib/reviewerConfig.js';
@@ -397,6 +391,13 @@ describe('Settings routes — apiAccess slice', () => {
     expect(store.usageNativeAccountSelections).toBeUndefined();
   });
 
+  it('saves other settings on an install with a stored onboarding value, and never writes one an older client echoes', async () => {
+    store = { onboarding: { welcomeRevision: 1, recipes: {} } };
+    const saved = await request(buildApp()).put('/api/settings').send({ theme: 'dark', onboarding: { welcomeRevision: 0 } });
+    expect(saved.status).toBe(200);
+    expect(store).toMatchObject({ theme: 'dark', onboarding: { welcomeRevision: 1, recipes: {} } });
+  });
+
   it('drops the retired calendarSync assignment instead of persisting or rejecting it', async () => {
     const saved = await request(buildApp()).put('/api/settings').send({ theme: 'dark', calendarSync: { providerId: 'example-cli', model: 'example-model' } });
     expect(saved.status).toBe(200);
@@ -548,6 +549,24 @@ describe('Settings routes — instance feature participation', () => {
 
     expect(res.status).toBe(200);
     expect(reconcileDockerContainment).toHaveBeenCalledWith({ enabled: true, reason: 'feature-toggle' });
+  });
+
+  it('installs the rigging runtime when rigging is turned on, and removes it when turned off', async () => {
+    let res = await request(buildApp()).put('/api/settings/features/rigging').send({ enabled: true });
+    expect(res.status).toBe(200);
+    expect(reconcileRiggingRuntime).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
+
+    res = await request(buildApp()).put('/api/settings/features/rigging').send({ enabled: false });
+    expect(res.status).toBe(200);
+    expect(reconcileRiggingRuntime).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+  });
+
+  it('reconciles the rigging runtime on a bulk save only when its toggle changes', async () => {
+    const app = buildApp();
+    await request(app).put('/api/settings').send({ instanceFeatures: { rigging: { enabled: true } } });
+    expect(reconcileRiggingRuntime).toHaveBeenCalledTimes(1);
+    await request(app).put('/api/settings').send({ instanceFeatures: { rigging: { enabled: true } } });
+    expect(reconcileRiggingRuntime).toHaveBeenCalledTimes(1);
   });
 
   // #21391: bulk settings saves must reconcile iTerm2 and Docker containment

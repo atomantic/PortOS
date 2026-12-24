@@ -163,9 +163,12 @@ export default function PostProgress({ subtab, onBack }) {
 
   const streak = progress?.streak || { current: 0, longest: 0 };
   const totals = progress?.totals || { minutesTrained: 0, sessions: 0, practiceEntries: 0 };
-  const mastery = progress?.mastery || { multiplication: null, cognitive: {}, memoryItems: [], reviews: null };
+  const mastery = progress?.mastery || { multiplication: null, cognitive: {}, memoryItems: [], reviews: undefined };
   const cognitiveMastery = Object.values(mastery.cognitive || {}).filter(Boolean);
-  const dueTotal = (mastery.memoryItems || []).reduce((n, m) => n + (m.dueCount || 0), 0);
+  const memoryUnavailable = progress?.mastery?.memoryItems === null;
+  const memoryItems = Array.isArray(mastery.memoryItems) ? mastery.memoryItems : [];
+  const dueTotal = memoryItems.reduce((n, m) => n + (m.dueCount || 0), 0);
+  const reviewsUnavailable = progress?.mastery?.reviews === null;
   const reviews = mastery.reviews || null;
   const hasAny = totals.sessions > 0 || totals.practiceEntries > 0;
 
@@ -409,15 +412,19 @@ export default function PostProgress({ subtab, onBack }) {
             <div className="bg-port-card border border-port-border rounded-lg p-4">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-medium text-gray-400">Memory Mastery</h3>
-                {dueTotal > 0 && (
+                {!memoryUnavailable && dueTotal > 0 && (
                   <span className="px-2 py-0.5 bg-port-warning/20 text-port-warning text-xs rounded-full">
                     {dueTotal} due
                   </span>
                 )}
               </div>
-              {(mastery.memoryItems || []).length > 0 ? (
+              {memoryUnavailable ? (
+                <div className="text-center text-port-warning py-6 text-sm">
+                  Memory items could not be read. This is not zero progress.
+                </div>
+              ) : memoryItems.length > 0 ? (
                 <div className="space-y-2">
-                  {mastery.memoryItems.map(item => (
+                  {memoryItems.map(item => (
                     <div key={item.id} className="flex items-center gap-3">
                       <span className="text-xs text-gray-400 w-32 shrink-0 truncate" title={item.title}>{item.title}</span>
                       <ProgressBar
@@ -441,8 +448,18 @@ export default function PostProgress({ subtab, onBack }) {
           </div>
 
           {/* Skill retention panel (issue #2096) — mastered skills' re-verification
-              state + a 90-day retention %. Only shown once a skill is mastered. */}
-          {reviews && reviews.trackedCount > 0 && (
+              state + a 90-day retention %. Only shown once a skill is mastered,
+              or when the review schedule sub-store failed to load. */}
+          {reviewsUnavailable ? (
+            <div className="bg-port-card border border-port-border rounded-lg p-4">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-medium text-gray-400">Skill Retention</h3>
+              </div>
+              <div className="text-center text-port-warning py-4 text-sm">
+                Skill retention could not be read.
+              </div>
+            </div>
+          ) : reviews && reviews.trackedCount > 0 && (
             <div className="bg-port-card border border-port-border rounded-lg p-4">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-medium text-gray-400">Skill Retention</h3>
@@ -467,7 +484,7 @@ export default function PostProgress({ subtab, onBack }) {
                     title={RETENTION_STATE_LABEL[s.state] || s.state}
                   >
                     {s.label}
-                    <span className="ml-1 opacity-70">· {RETENTION_STATE_LABEL[s.state] || s.state}</span>
+                    <span className="ml-1">· {RETENTION_STATE_LABEL[s.state] || s.state}</span>
                   </span>
                 ))}
               </div>

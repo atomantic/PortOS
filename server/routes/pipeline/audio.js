@@ -55,7 +55,8 @@ import { deriveAudioCues, preserveRenderedCues } from '../../services/pipeline/a
 import { uploadSingle } from '../../lib/multipart.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { mapServiceError } from './shared.js';
-import { assertMediaQueueRoom, enqueueJob, listJobs, partialBatchAdmissionError } from '../../services/mediaJobQueue/index.js';
+import { listJobs } from '../../services/mediaJobQueue/index.js';
+import { enqueueMediaBatch } from '../../services/mediaJobQueue/admission.js';
 import { audioStatusAfterMusicChange, audioMusicJobOwner } from '../../lib/pipeline/pipelineIssueConfig.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 
@@ -434,17 +435,10 @@ function enqueuePipelineAudio(issueId, renders) {
         status: 409, code: 'PIPELINE_AUDIO_RENDER_PENDING',
       });
     }
-    assertMediaQueueRoom(renders.length);
-    const jobs = [];
-    for (const { params, target } of renders) {
-      const { jobId } = await enqueueJob({
-        kind: 'audio', owner, params: { ...params, pipelineAudio: { issueId, cue: target ?? null } },
-      }).catch((error) => {
-        throw partialBatchAdmissionError(error, { admitted: jobs.length, total: renders.length, noun: 'cues' });
-      });
-      jobs.push({ cueIdx: target?.index, jobId });
-    }
-    return jobs;
+    const jobs = await enqueueMediaBatch(renders.map(({ params, target }) => ({
+      kind: 'audio', owner, params: { ...params, pipelineAudio: { issueId, cue: target ?? null } },
+    })), { noun: 'cues' });
+    return jobs.map(({ jobId }, index) => ({ cueIdx: renders[index].target?.index, jobId }));
   });
 }
 

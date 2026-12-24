@@ -290,7 +290,6 @@ export function createProviderServiceState(config = {}) {
   const writes = new AsyncLocalStorage();
   const rootQueue = { tail: Promise.resolve(), loadInFlight: null };
   let activeWrite = null;
-  let restoring = false;
 
   function currentQueue() {
     const lease = writes.getStore();
@@ -389,7 +388,7 @@ export function createProviderServiceState(config = {}) {
     // A save hook may wait on host work that reads providers from another
     // async context. Keep these reads on the committed snapshot while a
     // transaction owns the queue, or share its initial load at startup.
-    if (queue === rootQueue && activeWrite && !restoring) {
+    if (queue === rootQueue && activeWrite) {
       if (providersCache) return Promise.resolve(providersCache);
       if (activeWrite.loadInFlight) return activeWrite.loadInFlight;
     }
@@ -405,18 +404,6 @@ export function createProviderServiceState(config = {}) {
     // The committed cache stays readable during an atomic write and survives
     // a failed write unchanged. Preserve the map's reserved-key protection.
     return normalizeProviderMap(structuredClone(await loadProviders()));
-  }
-
-  function restoreProvidersFile(restore) {
-    return withProvidersWrite(async () => {
-      restoring = true;
-      try {
-        return await restore();
-      } finally {
-        providersCache = null;
-        restoring = false;
-      }
-    });
   }
 
   async function notifyProvidersSaved(data) {
@@ -515,7 +502,6 @@ export function createProviderServiceState(config = {}) {
     loadProvidersForWrite,
     withProvidersWrite,
     saveProviders,
-    restoreProvidersFile,
     buildProviderRecord,
     storeProviderRecords,
     sampleFile,

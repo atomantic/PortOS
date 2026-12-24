@@ -23,6 +23,7 @@ import {
   checkInGoalInputSchema
 } from '../lib/identityValidation.js';
 import * as goalCalendarScheduler from '../services/goalCalendarScheduler.js';
+import { readGoalEvidence } from '../services/goalEvidence.js';
 
 const router = Router();
 
@@ -101,10 +102,10 @@ router.get('/goals', asyncHandler(async (req, res) => {
   res.json(goals);
 }));
 
-// GET /api/digital-twin/identity/goals/tree — Hierarchical goals tree
+// GET /api/digital-twin/identity/goals/tree — Hierarchical goals tree, with what PortOS recorded for each goal since its last update
 router.get('/goals/tree', asyncHandler(async (req, res) => {
   const tree = await identityService.getGoalsTree({ strict: true });
-  res.json(tree);
+  res.json({ ...tree, evidence: await readGoalEvidence(tree.flat) });
 }));
 
 // PUT /api/digital-twin/identity/goals/birth-date — Set birth date

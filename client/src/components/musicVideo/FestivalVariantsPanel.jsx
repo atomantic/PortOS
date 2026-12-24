@@ -11,6 +11,7 @@ import { formatTime } from '../../lib/formatters.js';
 import { reviewButtonClass as buttonClass, reviewFieldClass as fieldClass } from './controlClasses.js';
 import PublishCard from './publish/PublishCard.jsx';
 import CollapsibleListItem from '../ui/CollapsibleListItem.jsx';
+import JobProgress from '../ui/JobProgress.jsx';
 
 const STATE_LABELS = { current: 'Current', stale: 'Out of date', none: 'Not yet' };
 
@@ -33,7 +34,7 @@ function RenderProgress({ jobId, run }) {
   if (status === 'canceled') return <p role="status">Render canceled</p>;
   if (status === 'dropped') return <p role="alert" className="text-port-error">Render progress stream closed unexpectedly</p>;
   const { frame } = run;
-  return <p role="status">Rendering {frame?.progress != null ? `${Math.round(frame.progress * 100)}%` : '…'}</p>;
+  return <p><JobProgress label="Rendering…" percent={frame?.progress != null ? frame.progress * 100 : null} barLabel="Festival version progress" icon={null} /></p>;
 }
 
 function VariantRow({ projectId, variant, destinations, blocker, busy, run, onRemove }) {

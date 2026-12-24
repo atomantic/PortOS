@@ -30,13 +30,13 @@ import { withMusicVideoStyle } from '../styleReferences.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { resolveGalleryImage, resolveImageInputPath } from '../../../lib/pathSafety.js';
 import { RENDER_TARGET } from '../../../lib/renderTargets.js';
-import { IMAGE_GEN_MODE } from '../../../lib/generationModes.js';
 import { falSceneTake, falTakeRequestFields, grokCoverage, runwaySceneTake, runwayTakeRequestFields, shotRequestSpanSec } from '../../../lib/musicVideo/musicVideoShotTiming.js';
 import { sourceClipNeedSec } from '../../../lib/musicVideo/musicVideoSourceTake.js';
 import { authoredShotPrompt, musicVideoFrameModelInput } from '../../../lib/musicVideo/musicVideoShotPrompt.js';
 import { slotTakeNote } from '../../../lib/musicVideo/musicVideoTakeNote.js';
 import { sceneActiveEndImageId, sceneEndFrameRequestFields } from '../../../lib/musicVideo/musicVideoEndFrame.js';
 import { shotWantsClipSound } from '../../../lib/musicVideo/musicVideoClipSound.js';
+import { withMusicVideoHouseRules } from '../../productionRules/houseRules.js';
 import { conditioningReferences, falRouteVideoSettings, runwayRouteVideoSettings } from './productionPool.js';
 import { loadSceneCastMedia } from '../cast/castGuideMedia.js';
 import { castInputsFromReferences } from '../../../lib/musicVideo/musicVideoCastLook.js';
@@ -69,28 +69,24 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
   const fixes = typeof scene.stillFixes?.text === 'string' ? scene.stillFixes.text : '';
   const { loadMusicVideoGreybox } = await import('../greyboxReferences.js');
   const greybox = await loadMusicVideoGreybox(project, scene);
-  const [{ resolveRenderTargetConfig }, { resolveImageCleaners }, { enqueueJob }] = await Promise.all([
-    import('../../imageGen/cloudProviderConfig.js'),
-    import('../../../lib/image/imageCleanDefaults.js'),
-    import('../../mediaJobQueue/index.js'),
+  const [{ imageJob, resolveQueueableImage }, { getImageModels }, { selectLocalImageModelFromSettings }, { enqueueJob }] = await Promise.all([
+    import('../../imageGen/queueableParams.js'), import('../../../lib/mediaModels.js'),
+    import('../../imageGen/prepareParams.js'), import('../../mediaJobQueue/index.js'),
   ]);
   // A scene frame is conditioned on its cast media, greybox set and style references, which are
   // gathered below; the route is pinned and any substitution refused, so declare them up front.
-  const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, {
-    mode: route.mode, model: route.model, needsInputImages: true,
+  const target = await resolveQueueableImage(settings, {
+    exact: true, mode: route.mode, model: route.model, target: RENDER_TARGET.MUSIC_VIDEO,
+    usableInstallFallback: false, needsInputImages: true, localModelId: route.model,
+    pickLocalModel: () => {
+      const models = getImageModels();
+      return route.model ? models.find((model) => model.id === route.model) : selectLocalImageModelFromSettings(settings, null, models);
+    },
+  }, {
+    message: (mode) => `The ${route.mode} image backend is not available; the run will not substitute ${mode}`,
+    status: 409, code: 'PRODUCTION_ROUTE_INELIGIBLE',
   });
-  if (resolved.mode !== route.mode) {
-    throw new ServerError(`The ${route.mode} image backend is not available; the run will not substitute ${resolved.mode}`, { status: 409, code: 'PRODUCTION_ROUTE_INELIGIBLE' });
-  }
-  if (resolved.cloud && !resolved.cloud.enabled) throw resolved.cloud.disabledError;
-  let localModel = null;
-  if (route.mode === 'local') {
-    const [{ getImageModels }, { selectLocalImageModelFromSettings }] = await Promise.all([
-      import('../../../lib/mediaModels.js'), import('../../imageGen/prepareParams.js'),
-    ]);
-    const models = getImageModels();
-    localModel = route.model ? models.find((model) => model.id === route.model) : selectLocalImageModelFromSettings(settings, null, models);
-  }
+  const { cloud, localModel } = target;
   // A Casting guide may live in any image-input root (catalog.js validates it with resolveImageInputPath).
   const castMedia = await loadSceneCastMedia(scene, { project });
   // A director's explicit pick must never silently fall out of a paid render.
@@ -102,7 +98,7 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
   const [panel, sizes] = await Promise.all([loadLinkedStoryboardPanel(project, scene), loadMusicVideoSubjectSizes(project)]);
   const allReferences = conditioningReferences(project, scene, castMedia, greybox, { panel });
   // As many references, in priority order, as this route's image renderer takes.
-  const capacity = musicVideoReferenceCapacity(route.mode, { modelId: resolved.cloud?.modelId || route.model, localModel });
+  const capacity = musicVideoReferenceCapacity(route.mode, { modelId: cloud?.modelId || route.model, localModel });
   if (allReferences.length && !capacity) {
     throw new ServerError('The selected image renderer cannot use the shot’s reference images', { status: 409, code: 'PRODUCTION_ROUTE_INELIGIBLE' });
   }
@@ -126,24 +122,17 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
   const panelReference = scene.panelArt ? sent.findIndex((ref) => ref.imageId === scene.panelArt) + 1 : 0;
   const { prompt, promptAdditions } = musicVideoFrameModelInput(project, scene, { repairs: unmet, fixes, takeNote: slotTakeNote(scene, tag.slot === 'end' ? 'end' : 'start'), greybox, panel, panelReference, references: sent, sizes });
   if (!prompt) throw unprompted(scene, 'frame');
-  const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, route.mode);
   const common = {
     prompt,
     ...(promptAdditions.length ? { promptAdditions } : {}),
     // The project's aspect, never the backend's per-prompt choice (a portrait
     // close-up pillarboxes in a 16:9 render).
     ...musicVideoFrameGenSize(project, localModel),
-    cleanC2PA,
-    denoise,
     ...(referenceImagePaths.length ? { referenceImagePaths, referenceImageStrengths: referenceImagePaths.map(() => 1) } : {}),
     // Stamp the references this enqueue sends. The hook must not re-read Casting when the job finishes.
     musicVideo: { ...tag, castInputs: castInputsFromReferences(scene, sent), frameDependencies: captureImageFrameDependencies(project, scene, { slot: tag.slot === 'end' ? 'end' : 'start' }) },
   };
-  const localParams = route.mode === IMAGE_GEN_MODE.LOCAL
-    ? { pythonPath: settings.imageGen?.local?.pythonPath || null, modelId: localModel?.id || route.model }
-    : {};
-  const baseParams = { ...(resolved.cloud?.jobParams || localParams), ...common };
-  const styled = await withMusicVideoStyle(project, baseParams, route.mode, localModel?.id || resolved.cloud?.modelId || route.model, settings);
+  const styled = await withMusicVideoStyle(project, common, route.mode, localModel?.id || cloud?.modelId || route.model, settings);
   const { applyContinuityText, continuityForRender, selectContinuityReferences } = await import('../../continuityAudit/renderInputs.js');
   const continuity = await continuityForRender({ kind: 'music-video', id: project.id, shotId: scene.sceneId });
   const styledReferences = styled.referenceImagePaths ?? [];
@@ -153,15 +142,13 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
   if (additionalPaths.some(path => !path)) {
     throw new ServerError('A continuity reference still is missing from the image gallery', { status: 409, code: 'PRODUCTION_FRAME_REFERENCE_MISSING' });
   }
-  let params = applyContinuityText(styled, continuity?.chips, continuityFiles);
+  const ruled = await withMusicVideoHouseRules(styled, { kind: 'still', projectId: project.id, scene });
+  const input = applyContinuityText(ruled, continuity?.chips, continuityFiles);
   if (additionalPaths.length) {
-    params.referenceImagePaths = [...styledReferences, ...additionalPaths];
-    params.referenceImageStrengths = [...(styled.referenceImageStrengths ?? names.map(() => 1)), ...additionalPaths.map(() => 1)];
+    input.referenceImagePaths = [...styledReferences, ...additionalPaths];
+    input.referenceImageStrengths = [...(styled.referenceImageStrengths ?? names.map(() => 1)), ...additionalPaths.map(() => 1)];
   }
-  if (route.mode === IMAGE_GEN_MODE.EXTERNAL) {
-    const { externalImageJobParams } = await import('../../imageGen/external.js');
-    params = externalImageJobParams(settings, params);
-  }
+  const { params } = await imageJob(target, input);
   await guardRevision(tag, 'image');
   if (tag.productionRunId) {
     const { assertProductionSubmission } = await import('./productionService.js');

@@ -6,7 +6,7 @@ import { z } from './schema/index.js';
 import { THREAD_STATUSES } from './brainThreads.js';
 import { partialWithoutDefaults, optionalBooleanMap } from './zodCompat.js';
 import { REPO_INTAKE_KEYS } from './repoIntakeActions.js';
-import { DEVELOPED_REF_KIND_IDS } from './brain/developTargets.js';
+import { DEVELOP_TARGETS, DEVELOPED_REF_KIND_IDS, SKETCH_ONLY_TARGETS } from './brain/developTargets.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { MAX_QUALITY } from './spacedRepetition.js';
 import { httpUrlSchema, nullishString } from './sharedSchemas.js';
@@ -634,21 +634,23 @@ export const threadAttachSchema = z.object({
 }).strict();
 
 // POST /api/brain/develop — turn an idea into a screenplay, Music Video, Storyboard or Story Builder story, or link it to an existing one (#24598).
-// A `brain.workbench-draft` source id is a Workbench draft id; its thread attaches to the draft's parent idea (#24711).
+// A creative sketch can also become a mood board, a track or a Catalog idea (#25740); `brain.workbench-draft` is its older source name.
 const developSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.enum(['brain.idea', 'catalog.ingredient']), id: z.string().trim().min(1).max(128) }).strict(),
-  z.object({ kind: z.literal('brain.workbench-draft'), id: z.string().uuid() }).strict(),
+  z.object({ kind: z.enum(['creative.sketch', 'brain.workbench-draft']), id: z.string().uuid() }).strict(),
 ]);
 export const developIdeaSchema = z.object({
   source: developSourceSchema,
-  target: z.enum(['screenplay', 'music-video', 'storyboard', 'story-builder']),
+  target: z.enum(Object.keys(DEVELOP_TARGETS)),
   // Link the source to this existing project of the `target` kind instead of creating one.
   targetId: z.string().trim().min(1).max(128).optional(),
-}).strict();
+}).strict().refine(({ source, target, targetId }) => targetId || !SKETCH_ONLY_TARGETS.includes(target) || !['brain.idea', 'catalog.ingredient'].includes(source.kind), {
+  message: 'Only a sketch can become this', path: ['target'],
+});
 
 // POST /api/brain/develop/undo: unlink an idea from a project it was linked to; the project stays.
 export const undevelopIdeaSchema = z.object({
-  source: z.object({ kind: z.enum(['brain.idea', 'catalog.ingredient']), id: z.string().trim().min(1).max(128) }).strict(),
+  source: z.object({ kind: z.enum(['brain.idea', 'catalog.ingredient', 'creative.sketch']), id: z.string().trim().min(1).max(128) }).strict(),
   ref: z.object({ kind: z.enum(DEVELOPED_REF_KIND_IDS), id: z.string().trim().min(1).max(128) }).strict(),
 }).strict();
 

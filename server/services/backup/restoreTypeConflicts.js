@@ -90,7 +90,7 @@ export async function removeRestoreTypeConflicts(destDir, conflicts) {
     for (const { finding: { path }, live } of conflicts) {
       const target = join(destDir, path);
       try {
-        // Check again under the restore owners before recursive removal.
+        // Check again right before recursive removal.
         const parent = dirname(target);
         if (await realpath(parent) !== dirname(join(root, path))) {
           throw Object.assign(new Error('Live parent changed'), { code: 'ESTALE' });

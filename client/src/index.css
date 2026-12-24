@@ -533,7 +533,8 @@ input[type="color"],
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* 0s, not 0.01ms: any duration makes `visibility` animate too, and an element shown this instant then refuses focus. */
+    transition-duration: 0s !important;
   }
 }
 

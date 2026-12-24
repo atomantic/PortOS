@@ -25,8 +25,6 @@ const DIGITAL_TWIN_INVALIDATION_EVENTS = [
   'traits:updated',
   'taste:profile-updated',
   'interview:analyzed',
-  'feedback:submitted',
-  'feedback:weights-recalculated',
 ];
 
 const REVIEW_COS_INVALIDATION_EVENTS = [
@@ -170,6 +168,9 @@ export function setupDomainBridges(subscribers, { invalidateMindVisibility }) {
   // Forward only invalidations, never private traits, interview text or settings.
   for (const event of DIGITAL_TWIN_INVALIDATION_EVENTS) {
     digitalTwinEvents.on(event, () => emitToOperators('digital-twin:changed', {}));
+  }
+  for (const event of ['production-rules:changed', 'production-rules:reasons']) {
+    digitalTwinEvents.on(event, () => emitToOperators(event, {}));
   }
 
   setupBrainBridge();

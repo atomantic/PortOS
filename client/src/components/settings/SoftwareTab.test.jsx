@@ -256,13 +256,15 @@ describe('Settings › Software', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Update Ollama' }));
     expect(await screen.findByText('PortOS is busy (1 LLM run).')).toBeInTheDocument();
     expect(upgradeLocalLlmBackend).toHaveBeenLastCalledWith('ollama', { silent: true, acknowledgeBusy: false });
+    // While the override prompt is open, it is the only way to start the update.
+    expect(screen.getByRole('button', { name: 'Update Ollama' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Update anyway' }));
     await waitFor(() => expect(upgradeLocalLlmBackend).toHaveBeenLastCalledWith('ollama', { silent: true, acknowledgeBusy: true }));
     await act(async () => fire('localLlm:progress', {
       event: 'error', code: 'SYSTEM_BUSY', jobId: 'ollama-upgrade-1', kind: 'ollama-upgrade', message: 'More work started before the restart.',
     }));
     const retry = await screen.findByRole('button', { name: 'Update anyway' });
-    expect(retry.parentElement).toHaveTextContent('More work started before the restart.');
+    expect(retry.parentElement.parentElement).toHaveTextContent('More work started before the restart.');
     fireEvent.click(retry);
     await waitFor(() => expect(upgradeLocalLlmBackend).toHaveBeenCalledTimes(3));
   });

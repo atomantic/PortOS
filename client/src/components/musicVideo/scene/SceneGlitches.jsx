@@ -1,5 +1,6 @@
 import { selectXsClass as selectCls } from '../controlClasses.js';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { Plus, X } from '../../icons';
 import {
   MUSIC_VIDEO_GLITCH_EDGES, MUSIC_VIDEO_GLITCH_LENGTHS, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TINTED_GLITCHES,
@@ -20,18 +21,17 @@ const DEFAULT_LEAK_COLOR = '#ff4f8a';
 /** One glitch: its style, when it hits (a slider over the shot), how long and strong it is, and how often it repeats. */
 function GlitchRow({ fieldId, index, glitch, spanSec, onCommit, onPreview, onRemove, disabled }) {
   // The sliders and color keep their own value while dragging and save once let go.
-  const [atSec, setAtSec] = useState(glitch.atSec);
-  useEffect(() => { setAtSec(glitch.atSec); }, [glitch.atSec]);
+  const at = useFieldDraft(glitch.atSec, (text) => { if (Number(text) !== glitch.atSec) onCommit({ atSec: round3(Number(text)) }); });
   const savedStrength = glitch.strength ?? 1;
-  const [strength, setStrength] = useState(savedStrength);
-  useEffect(() => { setStrength(savedStrength); }, [savedStrength]);
-  const savedColor = glitch.color || MUSIC_VIDEO_TINTED_GLITCH_DEFAULT_COLORS[glitch.style] || DEFAULT_LEAK_COLOR;
-  const [color, setColor] = useState(savedColor);
-  useEffect(() => { setColor(savedColor); }, [savedColor]);
-  const commitTime = () => { if (atSec !== glitch.atSec) onCommit({ atSec: round3(atSec) }); };
   // Full strength is the style as it always played, so it is stored as no strength at all.
-  const commitStrength = () => { if (strength !== savedStrength) onCommit({ strength: strength === 1 ? undefined : strength }); };
-  const commitColor = () => { if (color !== savedColor) onCommit({ color }); };
+  const strengthDraft = useFieldDraft(savedStrength, (text) => {
+    const next = Number(text);
+    if (next !== savedStrength) onCommit({ strength: next === 1 ? undefined : next });
+  });
+  const savedColor = glitch.color || MUSIC_VIDEO_TINTED_GLITCH_DEFAULT_COLORS[glitch.style] || DEFAULT_LEAK_COLOR;
+  const color = useFieldDraft(savedColor, (next) => onCommit({ color: next }));
+  const atSec = Number(at.value);
+  const strength = Number(strengthDraft.value);
   const repeats = glitch.count > 1;
   const tinted = MUSIC_VIDEO_TINTED_GLITCHES.includes(glitch.style);
   const id = (name) => fieldId(`glitch-${index}-${name}`);
@@ -47,8 +47,8 @@ function GlitchRow({ fieldId, index, glitch, spanSec, onCommit, onPreview, onRem
         <span className="flex min-w-[8rem] flex-1 items-center gap-1">
           <label htmlFor={id('at')} className="shrink-0 tabular-nums text-port-text-muted">at {atSec.toFixed(2)}s</label>
           <input id={id('at')} type="range" min="0" max={spanSec} step={STEP_SEC} value={Math.min(atSec, spanSec)} disabled={disabled}
-            onChange={(e) => { const next = Number(e.target.value); setAtSec(next); onPreview?.({ atSec: round3(next) }); }}
-            onPointerUp={commitTime} onKeyUp={commitTime} onBlur={commitTime}
+            onChange={(e) => { at.onChange(e); onPreview?.({ atSec: round3(Number(e.target.value)) }); }}
+            onPointerUp={at.onBlur} onKeyUp={at.onBlur} onBlur={at.onBlur}
             className="min-w-0 flex-1 accent-port-accent min-h-[44px] pointer-fine:sm:min-h-0" />
         </span>
         <label htmlFor={id('length')} className="sr-only">Effect {index + 1} length</label>
@@ -70,8 +70,8 @@ function GlitchRow({ fieldId, index, glitch, spanSec, onCommit, onPreview, onRem
           </label>
           <input id={id('strength')} type="range" min="0" max="1" step="0.05" value={strength} disabled={disabled}
             title="0 switches the effect off and keeps its settings"
-            onChange={(e) => { const next = Number(e.target.value); setStrength(next); onPreview?.({ strength: next === 1 ? undefined : next }); }}
-            onPointerUp={commitStrength} onKeyUp={commitStrength} onBlur={commitStrength}
+            onChange={(e) => { strengthDraft.onChange(e); const next = Number(e.target.value); onPreview?.({ strength: next === 1 ? undefined : next }); }}
+            onPointerUp={strengthDraft.onBlur} onKeyUp={strengthDraft.onBlur} onBlur={strengthDraft.onBlur}
             className="min-w-0 flex-1 accent-port-accent min-h-[44px] pointer-fine:sm:min-h-0" />
         </span>
         <label htmlFor={id('count')} className="sr-only">Effect {index + 1} repeats</label>
@@ -96,8 +96,8 @@ function GlitchRow({ fieldId, index, glitch, spanSec, onCommit, onPreview, onRem
         {tinted && (
           <>
             <label htmlFor={id('color')} className="sr-only">Effect {index + 1} leak color</label>
-            <input id={id('color')} type="color" value={color} disabled={disabled}
-              onChange={(e) => { const next = e.target.value; setColor(next); onPreview?.({ color: next }); }} onBlur={commitColor}
+            <input id={id('color')} type="color" value={color.value} disabled={disabled}
+              onChange={(e) => { color.onChange(e); onPreview?.({ color: e.target.value }); }} onBlur={color.onBlur}
               className="h-8 w-10 shrink-0 rounded border border-port-border bg-port-bg disabled:opacity-50" />
             <label htmlFor={id('edge')} className="sr-only">Effect {index + 1} leak edge</label>
             <select id={id('edge')} value={glitch.edge ?? ''} disabled={disabled} title="Where the stray light washes in from"

@@ -142,6 +142,8 @@ const toolCallFingerprints = new Map();
 // silently. 'core' tools are always shown at full schema; everything else is
 // hidden behind its family until tools.activate names it.
 const CORE_TOOL_NAMES = Object.freeze(new Set(['tools.activate', 'tools.deactivate', 'user-actions.query']));
+// Shown only on the wake that offers them, so a Mind that is not asked to play does not read about it.
+const OFFERED_TOOL_NAMES = Object.freeze(new Set(['creative.sketch', 'creative.ask-taste']));
 const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'maintenance.refresh': 'mind',
   'maintenance.updates': 'mind',
@@ -174,7 +176,8 @@ const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'x-saved.act': 'tasks',
   'x-saved.render': 'tasks',
   'media.render-draft': 'tasks',
-  'media.quiet-wake-image': 'tasks',
+  'creative.sketch': 'tasks',
+  'creative.ask-taste': 'tasks',
   'x-saved.close': 'tasks',
   'skills.view': 'mind',
   'skills.manage': 'mind',
@@ -371,7 +374,8 @@ export const buildPersistentMindToolPrompt = async (capabilities, recipes = [], 
   const reportAccess = grants.auditReports && grants.readPortos
     ? await import('../persistent/persistentMindProcessAudit.js').then(({ readProcessAuditAccess }) => readProcessAuditAccess()) : undefined;
   const catalog = getCosToolCatalog({ scope: 'mind', capabilities, recipes, reportAccess });
-  const granted = catalog.tools.filter((tool) => tool.granted);
+  const granted = catalog.tools.filter((tool) => tool.granted
+    && (!OFFERED_TOOL_NAMES.has(tool.name) || requestedToolNames.includes(tool.name)));
   // tools.activate/tools.deactivate are withheld along with everything else
   // when there is nothing else granted to activate — matching the pre-#7624
   // "semantic tool access is OFF" contract exactly for a fully ungranted mind.
