@@ -3,7 +3,7 @@
  * Shared scanner: `src/test/a11yScan*.js`; rule overview in `a11yScanCore.js`.
  */
 import { describe, it, expect } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { CLIENT_ROOT, findButtonBody, trackedJsxFiles, trackedSourceFiles, maskedSourceOf, rawSourceOf, forEachOpeningTag, lineOf } from '../../a11yScanCore.js';
 import { attributeValue, normalizedAttributeValue, maskComments } from '../../a11yScanNames.js';
 import {

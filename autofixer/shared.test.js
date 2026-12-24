@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { existsSync } from 'fs';
-import { EventEmitter } from 'events';
-import { join, dirname } from 'path';
+import { existsSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { join, dirname } from 'node:path';
 
 // loadApps() reads a fixed on-disk path, so the read is faked to keep the
 // availability assertions independent of whether this install has a data/apps.json.
 const readFileMock = vi.hoisted(() => vi.fn());
-vi.mock('fs/promises', async (importOriginal) => ({
+vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal()),
   readFile: (...args) => readFileMock(...args),
 }));
@@ -15,7 +15,7 @@ vi.mock('fs/promises', async (importOriginal) => ({
 // don't depend on a real `pm2` daemon; every other test in this file leaves
 // spawn unmocked (real execPm2 calls, or short-circuits before spawning).
 const spawnMock = vi.hoisted(() => vi.fn());
-vi.mock('child_process', async (importOriginal) => {
+vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, spawn: (...args) => spawnMock(...args) };
 });
@@ -23,7 +23,7 @@ vi.mock('child_process', async (importOriginal) => {
 // execPm2's missing-binary guard is tested by faking existsSync rather than
 // actually deleting PM2_BIN, which would break every other test in this file.
 const existsSyncMock = vi.hoisted(() => vi.fn());
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, existsSync: (...args) => existsSyncMock(...args) };
 });
@@ -32,7 +32,7 @@ const shared = await import('./shared.js');
 
 // Default existsSync to the real filesystem; individual tests override with
 // mockReturnValueOnce to simulate a missing PM2_BIN.
-const actualFs = await vi.importActual('fs');
+const actualFs = await vi.importActual('node:fs');
 existsSyncMock.mockImplementation((...args) => actualFs.existsSync(...args));
 
 const AUTOFIXER_SRC_DIR = import.meta.dirname;

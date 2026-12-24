@@ -1,9 +1,9 @@
 // Shared PM2 and data access for the monitor and dashboard.
 import { spawn } from '../server/lib/childProcess.js';
 import { waitForChild, COMMAND_TIMEOUT_MS } from './childProcess.js';
-import { existsSync } from 'fs';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { parsePm2JlistStdout } from '../server/lib/pm2Jlist.js';
 import { PM2_BIN } from '../scripts/lib/pm2Resolve.js';
 

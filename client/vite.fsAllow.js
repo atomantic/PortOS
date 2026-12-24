@@ -7,7 +7,7 @@
 // needs only the checked-in release notes folder, not access to the entire repository;
 // it is allowed as a folder because Vite matches a single-file entry against the
 // request id exactly, and the `?raw` query on that id never matches it.
-import { resolve } from 'path';
+import { resolve } from 'node:path';
 
 const CLIENT_DIR = import.meta.dirname;
 

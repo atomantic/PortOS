@@ -1,5 +1,5 @@
 /** Serve the browser sidecar status and CDP coordinates on loopback. */
-import { createServer } from 'http';
+import { createServer } from 'node:http';
 
 export function createBrowserHealthServer({ checkCdp, getStatus, cdpPort, cdpHost, healthPort }) {
   async function healthBody() {

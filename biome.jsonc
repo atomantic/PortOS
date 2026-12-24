@@ -23,6 +23,23 @@
       "!**/node_modules/**"
     ]
   },
+  "overrides": [
+    {
+      "includes": [
+        "ecosystem.config.cjs",
+        "lib/**",
+        "browser/**",
+        "autofixer/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "useNodejsImportProtocol": "error"
+          }
+        }
+      }
+    }
+  ],
   "plugins": [
     {
       "path": "./lint-no-raw-pm2-jlist.grit",

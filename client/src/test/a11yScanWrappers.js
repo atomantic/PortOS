@@ -1,4 +1,4 @@
-import { posix } from 'path';
+import { posix } from 'node:path';
 import { trackedJsxFiles, trackedSourceSet, maskedSourceByFile, virtualSources, maskedSourceOf, COMPONENT_TAG_NAME, forEachTag, forEachOpeningTag, renderedTagNames } from './a11yScanCore.js';
 import { attributeValue, normalizedAttributeValue, maskComments, hasMatchingLabelElement, hasUsableLabelProp, forwardsLabelForId, isHiddenFromAccessibility, stripHiddenElementContent, hasUsableElementText, isNestedInLabel, hasUsableAccessibleNameAttribute, hasUsableNativeInputName, openWrapperInstancesAt, isNestedInLabeledCloner, forEachLocalComponent, wrapperShapes } from './a11yScanNames.js';
 

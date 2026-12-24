@@ -1,8 +1,8 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from './vite.react.js';
-import { readFileSync, existsSync } from 'fs';
-import { execFileSync } from 'child_process';
-import { resolve } from 'path';
+import { readFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
 
 import { resolveBundleNodeEnv } from '../lib/viteBuildEnv.js';
 import { bundleReport } from './vite.bundleReport.js';

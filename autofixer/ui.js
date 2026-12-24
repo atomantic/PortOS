@@ -1,8 +1,8 @@
 import { once } from 'node:events';
 import { spawn } from '../server/lib/childProcess.js';
 import { waitForChild } from './childProcess.js';
-import { readFile, realpath } from 'fs/promises';
-import { join, dirname } from 'path';
+import { readFile, realpath } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
 import { createTailscaleServers, watchCertReload } from '../lib/tailscale-https.js';
 import { certPaths } from '../lib/certPaths.js';
 import { createSidecarAuthGate } from '../lib/sidecarAuthGate.js';
