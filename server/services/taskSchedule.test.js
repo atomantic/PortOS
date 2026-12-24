@@ -1,6 +1,6 @@
 import { mockSchedule, PAUSED_SHIPPED_DRAINS, cronDueNow, installScheduleHooks } from './taskSchedule.test.fixture.js';
 import { getDefaultTaskPrompt } from './taskPromptDefaults/prompts.js';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   INTERVAL_TYPES,
   INSTALL_WIDE_TASK_TYPES,
@@ -36,7 +36,6 @@ import { modeContractFor, defaultFileIssuesFor, auditDoWorkRequiresWorktree, AUD
 import { NO_CHANGE_SCHEDULED_TYPES } from '../lib/noChangeCompletion.js'
 import { readJSONFile } from '../lib/fileUtils.js'
 import { writeFile } from 'fs/promises'
-import { readFileSync } from 'fs'
 
 const idle = { hasActiveTask: () => false };
 
@@ -190,6 +189,8 @@ describe('taskSchedule', () => {
     });
 
     it('moves a stored v3 default to the current prompt and keeps a customized one', async () => {
+      // The schedule fixture mocks `fs`, so read the prompt fixture through the real module.
+      const { readFileSync } = await vi.importActual('fs');
       const v3 = readFileSync(new URL('../test/fixtures/user-action-review-v3.txt', import.meta.url), 'utf8');
       const loadStored = async (stored) => {
         mockSchedule({
