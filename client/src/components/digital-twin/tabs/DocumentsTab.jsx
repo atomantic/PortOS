@@ -4,6 +4,7 @@ import {
   FileText,
   Plus,
   Trash2,
+  Pencil,
   Save,
   X,
   ToggleLeft,
@@ -53,6 +54,9 @@ export default function DocumentsTab({ onRefresh }) {
   const [showCreate, setShowCreate] = useState(false);
   const [newDoc, setNewDoc] = useState({ filename: '', title: '', category: 'core', content: '' });
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // The title being typed, or null while it is not edited.
+  const [titleDraft, setTitleDraft] = useState(null);
+  const titleRef = useSwapFocus(titleDraft !== null);
   const [removingId, setRemovingId] = useState(null);
   // Selection target parked behind the discard confirm: { id } (id null = back to the list).
   const [pendingSelect, setPendingSelect] = useState(null);
@@ -129,6 +133,7 @@ export default function DocumentsTab({ onRefresh }) {
   // ?doc=<id> is the source of truth for the selection; the body is fetched once per id.
   useEffect(() => {
     setConfirmingDelete(false);
+    setTitleDraft(null);
     setPendingSelect(null);
     setChangedElsewhere(false);
     if (!docId) { setSelectedDoc(null); return undefined; }
@@ -186,6 +191,23 @@ export default function DocumentsTab({ onRefresh }) {
     applyUpdated(doc, saved?.id ? saved : { enabled });
     onRefresh();
   });
+
+  const handleRename = (event) => {
+    event.preventDefault();
+    const title = titleDraft.trim();
+    if (!title) return;
+    if (title === selectedDoc.title) {
+      setTitleDraft(null);
+      return;
+    }
+    runMutation(async () => {
+      const saved = await updateDigitalTwinDocument(selectedDoc.id, { title });
+      applyUpdated(selectedDoc, saved?.id ? saved : { title });
+      setTitleDraft(null);
+      toast.success('Title saved');
+      onRefresh();
+    });
+  };
 
   const saveWeight = async (doc, weight) => {
     const save = { next: weight };
@@ -393,7 +415,35 @@ export default function DocumentsTab({ onRefresh }) {
                   >
                     <ArrowLeft size={18} />
                   </button>
-                  <h2 className="font-medium text-white truncate">{selectedDoc.title}</h2>
+                  {titleDraft === null ? (
+                    <div key="title" className="flex min-w-0 items-center">
+                      <h2 className="font-medium text-port-text truncate">{selectedDoc.title}</h2>
+                      <button
+                        ref={titleRef}
+                        type="button"
+                        onClick={() => setTitleDraft(selectedDoc.title)}
+                        className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center text-port-text-muted hover:text-port-text transition-colors"
+                        title="Change title" aria-label="Change title"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    </div>
+                  ) : (
+                    <form key="edit" onSubmit={handleRename} className="flex flex-1 min-w-0 flex-wrap items-center gap-2">
+                      <input
+                        ref={titleRef}
+                        type="text"
+                        aria-label="Document title"
+                        maxLength={200}
+                        value={titleDraft}
+                        onChange={(e) => setTitleDraft(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setTitleDraft(null); } }}
+                        className="min-h-[40px] min-w-40 flex-1 px-2 bg-port-bg border border-port-border rounded text-port-text"
+                      />
+                      <button type="submit" disabled={mutating || !titleDraft.trim()} className="port-btn port-btn-tint min-h-[40px]">Save title</button>
+                      <button type="button" onClick={() => setTitleDraft(null)} disabled={mutating} className="port-btn port-btn-secondary min-h-[40px]">Cancel</button>
+                    </form>
+                  )}
                   <span className={`hidden sm:inline text-xs px-2 py-0.5 rounded shrink-0 ${DOCUMENT_CATEGORIES[categoryOf(selectedDoc)].color}`}>
                     {DOCUMENT_CATEGORIES[categoryOf(selectedDoc)].label}
                   </span>
