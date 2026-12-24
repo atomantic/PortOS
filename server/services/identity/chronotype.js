@@ -1,6 +1,6 @@
 import { getGenomeSummary } from '../genome.js';
 import { CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE, loadJSON, saveJSON, queueDerivedIdentityWrite } from './store.js';
-import { MARKER_WEIGHTS, extractSleepMarkers, extractCaffeineMarkers } from './markers.js';
+import { MARKER_WEIGHTS, extractSleepMarkers, extractCaffeineMarkers, foundMarkers, holdsMissingMarkers } from './markers.js';
 
 const SCHEDULE_TEMPLATES = {
   morning: {
@@ -169,8 +169,29 @@ export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus, beha
 
 // === Service Functions ===
 
-export async function getChronotype() {
+const needsCorrection = (record) => holdsMissingMarkers(record.geneticMarkers, record.caffeineMarkers);
+
+/**
+ * The stored record. One that counted markers the genome file does not contain is derived again from
+ * its other markers. It keeps its `derivedAt`: a newer derivation on a peer must still win the sync.
+ */
+export async function readChronotype() {
   const existing = await loadJSON(CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE);
+  if (!needsCorrection(existing)) return existing;
+  return queueDerivedIdentityWrite(CHRONOTYPE_FILE, async () => {
+    const latest = await loadJSON(CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE, { strict: true });
+    if (!needsCorrection(latest)) return latest;
+    const corrected = {
+      ...latest,
+      ...chronotypeFields(foundMarkers(latest.geneticMarkers), foundMarkers(latest.caffeineMarkers), latest.behavioralData)
+    };
+    await saveJSON(CHRONOTYPE_FILE, corrected);
+    return corrected;
+  });
+}
+
+export async function getChronotype() {
+  const existing = await readChronotype();
   if (!existing.derivedAt) return writeChronotype({ initialize: true });
   if (!existing.recommendations) return existing;
   // Records from before the saved times counted, here or on a peer, hold the times of the type.
@@ -204,8 +225,8 @@ function writeChronotype({ withoutGenetics, initialize, overrides }) {
 
     // Behavioral edits on a peer without a local genome still use its synced markers.
     const useSyncedMarkers = overrides && !genomeSummary?.uploaded;
-    const geneticMarkers = useSyncedMarkers ? existing.geneticMarkers ?? {} : extractSleepMarkers(savedMarkers);
-    const caffeineMarkers = useSyncedMarkers ? existing.caffeineMarkers ?? {} : extractCaffeineMarkers(savedMarkers);
+    const geneticMarkers = useSyncedMarkers ? foundMarkers(existing.geneticMarkers) : extractSleepMarkers(savedMarkers);
+    const caffeineMarkers = useSyncedMarkers ? foundMarkers(existing.caffeineMarkers) : extractCaffeineMarkers(savedMarkers);
     // A behavioral edit on a cleared record keeps its erasure stamp; real markers drop it.
     const geneticsClearedAt = withoutGenetics
       ? new Date().toISOString()
@@ -214,20 +235,18 @@ function writeChronotype({ withoutGenetics, initialize, overrides }) {
   });
 }
 
-async function saveChronotype(geneticMarkers, caffeineMarkers, behavioralData, geneticsClearedAt) {
+function chronotypeFields(geneticMarkers, caffeineMarkers, behavioralData) {
   const { type, confidence, scores } = computeChronotype(geneticMarkers, behavioralData);
 
   const mtnr1bStatus = geneticMarkers.mtnr1b?.status ?? null;
   const recommendations = computeRecommendations(type, caffeineMarkers, mtnr1bStatus, behavioralData);
 
+  return { type, confidence, scores, geneticMarkers, caffeineMarkers, behavioralData, recommendations };
+}
+
+async function saveChronotype(geneticMarkers, caffeineMarkers, behavioralData, geneticsClearedAt) {
   const chronotype = {
-    type,
-    confidence,
-    scores,
-    geneticMarkers,
-    caffeineMarkers,
-    behavioralData,
-    recommendations,
+    ...chronotypeFields(geneticMarkers, caffeineMarkers, behavioralData),
     derivedAt: new Date().toISOString()
   };
   if (geneticsClearedAt) chronotype.geneticsClearedAt = geneticsClearedAt;

@@ -116,13 +116,15 @@ function newestObservedClearedAt(local, remote) {
 }
 
 const hasEntries = (value) => isPlainObject(value) && Object.keys(value).length > 0;
+// An older version also stored the markers the genome file does not contain; they are no evidence.
+const hasFoundMarkers = (markers) => isPlainObject(markers) && Object.values(markers).some((marker) => marker?.status !== 'not_found');
 
 function chronotypeHasSignal({ geneticMarkers, caffeineMarkers, behavioralData }) {
-  return hasEntries(geneticMarkers) || hasEntries(caffeineMarkers) || hasEntries(behavioralData);
+  return hasFoundMarkers(geneticMarkers) || hasFoundMarkers(caffeineMarkers) || hasEntries(behavioralData);
 }
 
 function longevityHasSignal({ longevityMarkers, cardiovascularMarkers, lifeExpectancy, timeHorizons }, defaultBaseline) {
-  if (hasEntries(longevityMarkers) || hasEntries(cardiovascularMarkers)) return true;
+  if (hasFoundMarkers(longevityMarkers) || hasFoundMarkers(cardiovascularMarkers)) return true;
   const { adjusted, baseline = defaultBaseline, longevityAdjustment, cardiovascularAdjustment } = lifeExpectancy ?? {};
   const nonzero = (value) => Number.isFinite(value) && value !== 0;
   if (nonzero(longevityAdjustment) || nonzero(cardiovascularAdjustment)) return true;

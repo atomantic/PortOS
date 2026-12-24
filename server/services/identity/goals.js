@@ -12,14 +12,12 @@ import {
 } from '../../lib/identityValidation.js';
 import {
   GOALS_FILE,
-  LONGEVITY_FILE,
   DEFAULT_GOALS,
-  DEFAULT_LONGEVITY,
   loadJSON,
   editGoals,
   mutateGoals
 } from './store.js';
-import { applyGoalTimeHorizons, deriveLongevity } from './longevity.js';
+import { applyGoalTimeHorizons, deriveLongevity, readStoredLongevity } from './longevity.js';
 import { tombstoneGoal } from './goalTombstones.js';
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { getHorizonYears } from './goalHorizons.js';
@@ -33,7 +31,7 @@ const GOAL_ANSWER_MAX_TOKENS = 4_000;
  * `goals` is passed in rather than re-read because every caller here already holds it.
  */
 async function loadLongevityFor(goals) {
-  const longevity = await loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY);
+  const longevity = await readStoredLongevity();
   return applyGoalTimeHorizons(longevity, goals);
 }
 

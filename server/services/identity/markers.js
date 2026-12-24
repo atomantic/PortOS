@@ -60,9 +60,19 @@ export const CARDIO_SIGNAL = { beneficial: -1, typical: 0, concern: 1, major_con
 
 // === Pure Functions (exported for testing) ===
 
+// A scan also saves the curated markers that the genome file does not contain. They say nothing about the user.
+const isFound = (marker) => marker?.status !== 'not_found';
+
+export const foundMarkers = (markers) =>
+  Object.fromEntries(Object.entries(markers ?? {}).filter(([, marker]) => isFound(marker)));
+
+/** True for a record derived before such markers were left out. */
+export const holdsMissingMarkers = (...markerMaps) =>
+  markerMaps.some((markers) => !Object.values(markers ?? {}).every(isFound));
+
 export function extractSleepMarkers(savedMarkers) {
   const results = {};
-  const markerValues = Object.values(savedMarkers || {});
+  const markerValues = Object.values(foundMarkers(savedMarkers));
 
   for (const [rsid, name] of Object.entries(SLEEP_MARKERS)) {
     const found = markerValues.find(m => m.rsid === rsid);
@@ -83,7 +93,7 @@ export function extractSleepMarkers(savedMarkers) {
 
 export function extractCaffeineMarkers(savedMarkers) {
   const results = {};
-  const markerValues = Object.values(savedMarkers || {});
+  const markerValues = Object.values(foundMarkers(savedMarkers));
 
   for (const [rsid, name] of Object.entries(CAFFEINE_MARKERS)) {
     const found = markerValues.find(m => m.rsid === rsid);
@@ -101,7 +111,7 @@ export function extractCaffeineMarkers(savedMarkers) {
 
 export function extractLongevityMarkers(savedMarkers) {
   const results = {};
-  const markerValues = Object.values(savedMarkers || {});
+  const markerValues = Object.values(foundMarkers(savedMarkers));
 
   for (const [rsid, def] of Object.entries(LONGEVITY_MARKERS)) {
     const found = markerValues.find(m => m.rsid === rsid);
@@ -124,7 +134,7 @@ export function extractLongevityMarkers(savedMarkers) {
 
 export function extractCardiovascularMarkers(savedMarkers) {
   const results = {};
-  const markerValues = Object.values(savedMarkers || {});
+  const markerValues = Object.values(foundMarkers(savedMarkers));
 
   for (const [rsid, def] of Object.entries(CARDIOVASCULAR_MARKERS)) {
     const found = markerValues.find(m => m.rsid === rsid);
