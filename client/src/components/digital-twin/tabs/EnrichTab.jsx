@@ -31,6 +31,67 @@ import ScaleInput from '../ScaleInput';
 import TwinContextChip from '../TwinContextChip';
 import { formatCount, formatDateNumeric } from '../../../lib/formatters';
 
+// Writing-analysis values are raw model output, and React throws on an object child:
+// keep non-empty texts and finite numbers, alone or in a list, and drop the rest.
+const printableItems = (value) => (Array.isArray(value) ? value : [value]).filter((item) => (
+  typeof item === 'string' ? item.trim() !== '' : Number.isFinite(item)
+));
+const printableText = (value) => printableItems(value).join(', ');
+
+// A number takes the unit, also when the model wrote it as text; other text is shown as written.
+const withUnit = (value, unit) => {
+  const text = printableText(value);
+  return text && Number.isFinite(Number(text)) ? `${text}${unit}` : text;
+};
+
+function WritingAnalysisFields({ analysis }) {
+  const stats = [
+    { label: 'Formality', text: printableText(analysis.formality), className: 'capitalize' },
+    { label: 'Directness', text: withUnit(analysis.directness, '/10') },
+    { label: 'Warmth', text: withUnit(analysis.warmth, '/10') },
+    { label: 'Humor', text: printableText(analysis.humor), className: 'capitalize' },
+    { label: 'Avg sentence', text: withUnit(analysis.avgSentenceLength, ' words') },
+  ].filter(({ text }) => text);
+  const passages = [
+    { label: 'Vocabulary', text: printableText(analysis.vocabulary) },
+    { label: 'Structure', text: printableText(analysis.structure) },
+    { label: 'Punctuation habits', text: printableText(analysis.punctuationHabits) },
+    { label: 'Overall Voice', text: printableText(analysis.overallVoice) },
+  ].filter(({ text }) => text);
+  const markers = printableItems(analysis.distinctiveMarkers);
+
+  return (
+    <>
+      {stats.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+          {stats.map(({ label, text, className = '' }) => (
+            <div key={label} className="p-3 bg-port-bg rounded-lg">
+              <div className="text-xs text-gray-500">{label}</div>
+              <div className={`text-white ${className}`}>{text}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {passages.map(({ label, text }) => (
+        <div key={label} className="p-3 bg-port-bg rounded-lg">
+          <div className="text-xs text-gray-500 mb-1">{label}</div>
+          <div className="text-white text-sm">{text}</div>
+        </div>
+      ))}
+      {markers.length > 0 && (
+        <div className="p-3 bg-port-bg rounded-lg">
+          <div className="text-xs text-gray-500 mb-1">Distinctive markers</div>
+          <div className="flex flex-wrap gap-1.5">
+            {markers.map((marker, i) => (
+              <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-port-border/60 text-gray-300">{marker}</span>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function EnrichTab({ onRefresh }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [progress, setProgress] = useState(null);
@@ -705,41 +766,7 @@ export default function EnrichTab({ onRefresh }) {
                   Analysis Results
                 </h4>
 
-                {writingAnalysis.analysis && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-                    {writingAnalysis.analysis.formality && (
-                      <div className="p-3 bg-port-bg rounded-lg">
-                        <div className="text-xs text-gray-500">Formality</div>
-                        <div className="text-white capitalize">{writingAnalysis.analysis.formality}</div>
-                      </div>
-                    )}
-                    {writingAnalysis.analysis.directness && (
-                      <div className="p-3 bg-port-bg rounded-lg">
-                        <div className="text-xs text-gray-500">Directness</div>
-                        <div className="text-white">{writingAnalysis.analysis.directness}/10</div>
-                      </div>
-                    )}
-                    {writingAnalysis.analysis.warmth && (
-                      <div className="p-3 bg-port-bg rounded-lg">
-                        <div className="text-xs text-gray-500">Warmth</div>
-                        <div className="text-white">{writingAnalysis.analysis.warmth}/10</div>
-                      </div>
-                    )}
-                    {writingAnalysis.analysis.humor && (
-                      <div className="p-3 bg-port-bg rounded-lg">
-                        <div className="text-xs text-gray-500">Humor</div>
-                        <div className="text-white capitalize">{writingAnalysis.analysis.humor}</div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {writingAnalysis.analysis?.overallVoice && (
-                  <div className="p-3 bg-port-bg rounded-lg">
-                    <div className="text-xs text-gray-500 mb-1">Overall Voice</div>
-                    <div className="text-white text-sm">{writingAnalysis.analysis.overallVoice}</div>
-                  </div>
-                )}
+                {writingAnalysis.analysis && <WritingAnalysisFields analysis={writingAnalysis.analysis} />}
 
                 <SuggestedDocuments
                   source="writing"
