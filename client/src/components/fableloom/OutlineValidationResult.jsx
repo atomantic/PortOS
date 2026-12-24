@@ -1,14 +1,11 @@
 import { AlertTriangle, CheckCircle2, CircleAlert } from '../icons';
 import { asArray } from '../../../../server/lib/arrayUtils.js';
 
-export default function OutlineValidationResult({ validation, teleplayReplacementReady = false }) {
+export default function OutlineValidationResult({ validation, status, teleplayReplacementReady = false }) {
   if (!validation) return null;
   const issues = asArray(validation.issues);
   const hasErrors = !teleplayReplacementReady
     && issues.some((issue) => issue.severity !== 'warning');
-  const status = validation.stats
-    ? (validation.stats.errorCount ? 'invalid' : 'valid')
-    : validation.status || 'draft';
   const label = teleplayReplacementReady
     ? 'Outline is ready to replace the old teleplay'
     : status === 'valid'

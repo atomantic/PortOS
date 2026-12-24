@@ -79,4 +79,4 @@ Return ONLY valid JSON matching this shape — no prose, markdown fence, or comm
 }
 ```
 
-Use short stable keys (`s1`, `s2`, …). Every `targetKey` must reference a key in `scenes`. The server will validate the outline before it can be expanded into a teleplay.
+When the existing teleplay graph lists scenes, return exactly one beat for each of them, with the scene's id as `key` and its new `summary`. Nothing else in such an outline is read, because the scenes decide it. When there are no scenes yet, use short stable keys (`s1`, `s2`, …), and every `targetKey` must reference a key in `scenes`. The server will validate the outline before it can be expanded into a teleplay.

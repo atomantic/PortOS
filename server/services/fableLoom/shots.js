@@ -5,7 +5,7 @@ import { shotGroupsSchema } from '../../lib/fableLoom/fableLoomValidation.js';
 import { analyzeEpisodeShots, estimatedShotSeconds } from '../../lib/fableLoom/fableLoomShots.js';
 import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
 import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
-import { analyzeEpisodeOutline } from '../../lib/fableLoom/fableLoomOutline.js';
+import { analyzeEpisodeOutline, outlineFromScenes } from '../../lib/fableLoom/fableLoomOutline.js';
 import { findLoomUniverse } from './linkedRecords.js';
 import { runStagedLLM, resolveStageRoute } from '../stageRunner.js';
 import { getLoom, findEpisode, mutateLoom } from './records.js';
@@ -56,11 +56,8 @@ function compile(loom, episode, groups) {
   const proposed = { ...episode, nodes, startNodeId: ids.get(episode.startNodeId)[0] };
   const timing = analyzeEpisodeShots(proposed);
   const graph = analyzeEpisodeGraph(proposed, { participationMode: loom.participationMode });
-  const outline = { version: 1, startKey: proposed.startNodeId, scenes: nodes.map((node) => ({
-    key: node.id, title: node.title, summary: node.prose.slice(0, 1200), plotPointId: node.plotPointId, challengePhase: node.challengePhase,
-    playbackMode: node.playbackMode, audienceConnection: node.audienceConnection, protagonistPresence: node.protagonistPresence,
-    isEnding: node.isEnding, endingLabel: node.endingLabel, transitions: node.transitions.map((t) => ({ targetKey: t.targetNodeId, intent: t.intent })),
-  })) };
+  // A log-line describes the whole scene, so each of its shots gets its own words instead.
+  const outline = outlineFromScenes(proposed, { participationMode: loom.participationMode, logLines: new Map() });
   const outlineCheck = analyzeEpisodeOutline(loom, proposed, outline);
   const issues = [...timing.issues, ...graph.issues.filter((issue) => issue.severity === 'error'), ...outlineCheck.issues.filter((issue) => issue.severity === 'error')];
   proposed.storyOutline = { ...outline, validation: { status: issues.length ? 'invalid' : 'valid', issues, validatedAt: new Date().toISOString() } };

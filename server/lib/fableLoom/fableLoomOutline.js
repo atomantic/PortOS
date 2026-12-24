@@ -65,6 +65,16 @@ export const isStoryOutlineTeleplaySyncIssue = (issue) => (
 
 const OUTLINE_STATUSES = new Set(['draft', 'valid', 'invalid']);
 
+/** Where the protagonist is in a scene or beat that does not say so. */
+const presenceOf = (scene, participationMode) => {
+  if (FABLELOOM_PROTAGONIST_PRESENCE.includes(scene?.protagonistPresence)) return scene.protagonistPresence;
+  return participationMode === 'helper'
+    && scene?.audienceConnection === 'connected'
+    && scene?.playbackMode !== 'cut'
+    ? 'offscreen'
+    : 'onscreen';
+};
+
 export const FABLELOOM_PLOT_POINT_KINDS = Object.freeze(['beat', 'challenge']);
 export const FABLELOOM_CHALLENGE_PHASES = Object.freeze([
   'setup', 'decision', 'success', 'failure', 'recovery',
@@ -96,7 +106,7 @@ const uniqueKey = (candidate, index, seen) => {
   return key;
 };
 
-const sanitizeValidation = (raw) => {
+export const sanitizeOutlineValidation = (raw) => {
   if (!isNonNullObject(raw)) return { status: 'draft', issues: [] };
   const status = OUTLINE_STATUSES.has(raw.status) ? raw.status : 'draft';
   const issues = asArray(raw.issues)
@@ -151,13 +161,7 @@ export function sanitizeStoryOutline(raw, { participationMode = 'protagonist' } 
       challengePhase: challengePhaseSet.has(scene?.challengePhase) ? scene.challengePhase : null,
       playbackMode: scene?.playbackMode === 'cut' ? 'cut' : 'decision',
       audienceConnection: scene?.audienceConnection === 'connected' ? 'connected' : 'disconnected',
-      protagonistPresence: FABLELOOM_PROTAGONIST_PRESENCE.includes(scene?.protagonistPresence)
-        ? scene.protagonistPresence
-        : participationMode === 'helper'
-          && scene?.audienceConnection === 'connected'
-          && scene?.playbackMode !== 'cut'
-          ? 'offscreen'
-          : 'onscreen',
+      protagonistPresence: presenceOf(scene, participationMode),
       isEnding: scene?.isEnding === true,
       endingLabel: trimTo(scene?.endingLabel, LOOM_LIMITS.ENDING_LABEL_MAX),
       transitions,
@@ -169,7 +173,7 @@ export function sanitizeStoryOutline(raw, { participationMode = 'protagonist' } 
     version: 1,
     startKey,
     scenes,
-    validation: sanitizeValidation(raw.validation),
+    validation: sanitizeOutlineValidation(raw.validation),
   };
 }
 
@@ -497,12 +501,6 @@ export function analyzeStoryOutlineTeleplaySync(episode, outline, {
   for (const node of nodes) {
     const scene = byKey.get(node.id);
     if (!scene) continue;
-    const expectedProtagonistPresence = node.protagonistPresence
-      || (participationMode === 'helper'
-        && node.audienceConnection === 'connected'
-        && node.playbackMode !== 'cut'
-        ? 'offscreen'
-        : 'onscreen');
     // An ending has no outgoing paths, so its playbackMode carries no meaning.
     const comparePlayback = !scene.isEnding || !node.isEnding;
     const fieldChecks = [
@@ -511,7 +509,7 @@ export function analyzeStoryOutlineTeleplaySync(episode, outline, {
       ['challengePhase', scene.challengePhase || null, node.challengePhase || null],
       ['playbackMode', comparePlayback ? scene.playbackMode : null, comparePlayback ? node.playbackMode : null],
       ['audienceConnection', scene.audienceConnection, node.audienceConnection],
-      ['protagonistPresence', scene.protagonistPresence, expectedProtagonistPresence],
+      ['protagonistPresence', scene.protagonistPresence, presenceOf(node, participationMode)],
       ['isEnding', scene.isEnding, node.isEnding],
       ['endingLabel', scene.endingLabel || '', node.endingLabel || ''],
     ];
@@ -542,6 +540,120 @@ export function analyzeStoryOutlineTeleplaySync(episode, outline, {
   return {
     issues,
     stats: { errorCount: issues.length, matches: issues.length === 0 },
+  };
+}
+
+/** The complete check of a stored outline: its own structure, and its agreement with the scenes that exist. */
+export const checkEpisodeOutline = (loom, episode) => {
+  const structural = analyzeEpisodeOutline(loom, episode);
+  const teleplaySync = analyzeStoryOutlineTeleplaySync(episode, episode.storyOutline, {
+    participationMode: loom.participationMode,
+  });
+  return {
+    issues: [...structural.issues, ...teleplaySync.issues],
+    stats: {
+      ...structural.stats,
+      errorCount: structural.stats.errorCount + teleplaySync.stats.errorCount,
+    },
+  };
+};
+
+/** A scene's own words for its beat, used until someone writes a log-line. */
+const sceneLogLine = (scene) => trimTo(scene?.prose, LOOM_LIMITS.OUTLINE_SUMMARY_MAX).trim() || scene?.title || '';
+
+/**
+ * The log-lines written for an episode's beats, by beat key. A line that only repeats its scene is left out,
+ * so that it goes on following that scene.
+ */
+export const writtenLogLines = (episode) => {
+  const scenesById = new Map(asArray(episode?.nodes).map((node) => [node.id, node]));
+  return new Map(asArray(episode?.storyOutline?.scenes)
+    .filter(({ key, summary }) => isNonBlankStr(summary) && summary !== sceneLogLine(scenesById.get(key)))
+    .map(({ key, summary }) => [key, summary]));
+};
+
+const beatFromScene = (scene) => ({
+  key: scene.id,
+  title: scene.title,
+  plotPointId: scene.plotPointId,
+  challengePhase: scene.challengePhase,
+  playbackMode: scene.playbackMode,
+  audienceConnection: scene.audienceConnection,
+  protagonistPresence: scene.protagonistPresence,
+  isEnding: scene.isEnding,
+  endingLabel: scene.endingLabel,
+  transitions: asArray(scene.transitions).map(({ targetNodeId, intent }) => ({ targetKey: targetNodeId, intent })),
+});
+
+/**
+ * The outline of an expanded episode. Its scenes decide everything in it except the log-lines, which come from
+ * `drafted` (an outline that a model returned) and then from `logLines`. Beats keep their order, and an outline
+ * that already matches changes in nothing but the log-lines.
+ */
+export function outlineFromScenes(episode, {
+  participationMode = 'protagonist', logLines = writtenLogLines(episode), drafted = null,
+} = {}) {
+  const scenes = asArray(episode.nodes);
+  const scenesById = new Map(scenes.map((scene) => [scene.id, scene]));
+  const outline = episode.storyOutline;
+  const order = asArray(outline?.scenes).map((beat) => beat.key);
+  const position = ({ id }) => (order.includes(id) ? order.indexOf(id) : order.length);
+  const beats = outline && analyzeStoryOutlineTeleplaySync(episode, outline, { participationMode }).stats.matches
+    ? outline.scenes
+    : scenes.toSorted((a, b) => position(a) - position(b)).map(beatFromScene);
+  const lines = new Map([...logLines, ...writtenLogLines({ nodes: scenes, storyOutline: drafted })]);
+  return sanitizeStoryOutline({
+    startKey: episode.startNodeId,
+    scenes: beats.map((beat) => ({
+      ...beat, summary: lines.get(beat.key) || sceneLogLine(scenesById.get(beat.key)),
+    })),
+    validation: outline?.validation,
+  }, { participationMode });
+}
+
+const outlineContent = ({ startKey, scenes }) => JSON.stringify([startKey, scenes]);
+
+/**
+ * The outlines that match their scenes, taken before a write. `settleExpandedEpisode` uses them to tell a
+ * changed scene from an outline that the author edited.
+ */
+export const matchingOutlines = ({ participationMode, episodes }) => new Map(asArray(episodes)
+  .filter((episode) => episode.nodes.length && episode.storyOutline
+    && analyzeStoryOutlineTeleplaySync(episode, episode.storyOutline, { participationMode }).stats.matches)
+  .map((episode) => [episode.id, {
+    content: outlineContent(episode.storyOutline), logLines: writtenLogLines(episode),
+  }]));
+
+/**
+ * Brings the outline and the scenes of an expanded episode together after one of them changed.
+ *
+ * After a change to the scenes, the outline follows them. An outline that the author edited stays as it is,
+ * because replacing the old scenes from it starts that way. The scenes take only its challenge mapping, which
+ * no scene editor offers.
+ *
+ * Without `before`, only a validated outline is known to have matched, because validation compares it with the
+ * scenes. Versions before this rule, which other machines may still run, turned such an outline into a draft
+ * that lists the differences.
+ */
+export function settleExpandedEpisode(episode, { participationMode, before = null }) {
+  const { nodes, storyOutline: outline } = episode;
+  const beats = new Map(asArray(outline?.scenes).map((beat) => [beat.key, beat]));
+  if (!nodes.some(({ id }) => beats.has(id))) return episode;
+  if (before?.content === outlineContent(outline)) {
+    return { ...episode, storyOutline: outlineFromScenes(episode, { participationMode, logLines: before.logLines }) };
+  }
+  const { validation } = outline;
+  const demoted = validation.status === 'draft' && validation.issues.some(isStoryOutlineTeleplaySyncIssue);
+  if (demoted || validation.status === 'valid') {
+    const followed = outlineFromScenes(episode, { participationMode });
+    return { ...episode, storyOutline: { ...followed, validation: { ...validation, status: 'valid' } } };
+  }
+  return {
+    ...episode,
+    nodes: nodes.map((node) => {
+      const beat = beats.get(node.id);
+      return beat ? { ...node, plotPointId: beat.plotPointId, challengePhase: beat.challengePhase } : node;
+    }),
   };
 }
 

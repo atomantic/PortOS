@@ -12,6 +12,7 @@
 
 import { isNonBlankStr } from './textUtils';
 import { sceneClipSlots } from '../../../server/lib/fableLoom/fableLoomClips.js';
+import { isStoryOutlineTeleplaySyncIssue } from '../../../server/lib/fableLoom/fableLoomOutline.js';
 const asArray = (value) => (Array.isArray(value) ? value : []);
 
 const reachableNodes = (episode) => {
@@ -91,9 +92,11 @@ export function fableLoomStoryReadiness(loom) {
   if (missingOutlines.length) {
     const labels = missingOutlines.slice(0, 3).map(({ number }) => `Episode ${number}`).join(', ');
     const suffix = missingOutlines.length > 3 ? '…' : '';
+    const problem = missingOutlines.flatMap(({ episode }) => asArray(episode?.storyOutline?.validation?.issues))
+      .find((issue) => issue.severity === 'error' && !isStoryOutlineTeleplaySyncIssue(issue));
     return {
       ready: false,
-      reason: `Validate the complete ordered beat arc before generating media (${labels}${suffix} still needs outline review).`,
+      reason: `Validate the complete ordered beat arc before generating media (${labels}${suffix} still needs outline review).${problem ? ` ${problem.message}` : ''}`,
     };
   }
 

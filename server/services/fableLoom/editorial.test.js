@@ -390,7 +390,7 @@ describe('applyFableLoomEditorialPatch', () => {
     })).toThrow(/introduced new continuity blockers/i);
   });
 
-  it('requires a replacement outline to cover the expanded teleplay exactly', () => {
+  it('takes only log-lines from the returned outline of an expanded episode', () => {
     const subsetOutline = {
       version: 1,
       startKey: 'opening',
@@ -408,13 +408,21 @@ describe('applyFableLoomEditorialPatch', () => {
       ],
     };
 
-    expect(() => applyFableLoomEditorialPatch(makeLoom(), {
+    const { storyOutline } = applyFableLoomEditorialPatch(makeLoom(), {
       episodes: [{ id: 'episode-example', storyOutline: subsetOutline }],
-    })).toThrow(/cover every expanded teleplay scene exactly once/i);
+    }).loom.episodes[0];
+    expect(storyOutline.validation.status).toBe('valid');
+    expect(storyOutline.scenes.map(({ title, summary }) => [title, summary])).toEqual([
+      ['The Split', 'The route begins.'],
+      ['Glass Bridge', 'The bridge remembers every footstep.'],
+      ['Buried Wire', 'The wire hums below the frost.'],
+      ['The Beacon', 'The route resolves.'],
+    ]);
   });
 
   it('rejects an outline that uses a plot point of another episode', () => {
     const loom = makeLoom();
+    loom.episodes[0].nodes = [];
     loom.seriesPlan.plotPoints = [{ id: 'plot-later', title: 'Later reveal', episodeId: 'episode-later' }];
     const storyOutline = completeOutline();
     storyOutline.scenes[0].plotPointId = 'plot-later';
@@ -423,23 +431,31 @@ describe('applyFableLoomEditorialPatch', () => {
     })).toThrow(/plot point assigned to another episode/i);
   });
 
-  it('rejects outline-relevant edits without a synchronized validated outline', () => {
+  it('updates the outline of a patched scene, and requires one when an unexpanded episode changes', () => {
     const loom = makeLoom();
     loom.episodes[0].storyOutline = {
       ...completeOutline(),
       validation: { status: 'valid', issues: [] },
     };
-
-    expect(() => applyFableLoomEditorialPatch(loom, {
-      episodes: [{ id: 'episode-example', synopsis: 'A different dramatic contract.' }],
-    })).toThrow(/without returning a synchronized storyOutline/i);
-
-    expect(() => applyFableLoomEditorialPatch(loom, {
+    const synopsis = 'A different dramatic contract.';
+    const { storyOutline } = applyFableLoomEditorialPatch(loom, {
       episodes: [{
         id: 'episode-example',
-        scenes: [{ id: 'opening', transitions: [{ id: 'take-left', intent: 'Flee left' }] }],
+        synopsis,
+        scenes: [{ id: 'opening', title: 'The Fork', transitions: [{ id: 'take-left', intent: 'Flee left' }] }],
       }],
-    })).toThrow(/without returning a synchronized storyOutline/i);
+    }).loom.episodes[0];
+    expect(storyOutline.validation.status).toBe('valid');
+    expect(storyOutline.scenes[0]).toMatchObject({
+      title: 'The Fork',
+      summary: 'The traveler must choose how to follow the signal.',
+      transitions: [{ targetKey: 'left', intent: 'Flee left' }, { targetKey: 'right', intent: 'Follow the buried wire' }],
+    });
+
+    loom.episodes[0].nodes = [];
+    expect(() => applyFableLoomEditorialPatch(loom, {
+      episodes: [{ id: 'episode-example', synopsis }],
+    })).toThrow(/without returning its storyOutline/i);
   });
 
   it('requires explicit intent before clearing populated series-plan collections', () => {
@@ -548,19 +564,6 @@ describe('applyFableLoomEditorialPatch', () => {
       overnightVoicemails: true,
       nextSeasonTeaser: true,
     });
-  });
-
-  it('rejects any edit while a claimed-valid expanded outline is already stale', () => {
-    const loom = makeLoom();
-    loom.episodes[0].storyOutline = {
-      ...completeOutline(),
-      scenes: completeOutline().scenes.slice(0, 2),
-      validation: { status: 'valid', issues: [] },
-    };
-
-    expect(() => applyFableLoomEditorialPatch(loom, {
-      seriesPlan: { storyArc: 'A revised arc.' },
-    })).toThrow(/stale validated outline/i);
   });
 
   it('rejects instructional exemplar text copied into story fields', () => {

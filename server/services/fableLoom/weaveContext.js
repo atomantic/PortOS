@@ -2,11 +2,7 @@
 
 import { renderStoryCanonDigest } from '../../lib/universe/universePromptRenderers.js';
 import { renderSeriesDesign } from '../../lib/story/storyArc.js';
-import {
-  analyzeEpisodeOutline,
-  analyzeStoryOutlineTeleplaySync,
-  fableLoomPlotPointKind,
-} from '../../lib/fableLoom/fableLoomOutline.js';
+import { fableLoomPlotPointKind } from '../../lib/fableLoom/fableLoomOutline.js';
 import { participationContractForPrompt } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { findLoomUniverse } from './linkedRecords.js';
 import { loomFormatLabel } from '../../lib/fableLoom/fableLoomFormats.js';
@@ -113,20 +109,6 @@ export const storyContext = (loom, episode, { includeSeriesPlan = true } = {}) =
   episode ? `CURRENT EPISODE ONLY: Episode ${episode.number}: ${episode.title || 'Untitled'} (id=${episode.id}). Other episode assignments are continuity context, not scenes to write here. Stop at this episode's ending; do not dramatize later episode plot points or challenge payoffs.` : '',
   episode?.synopsis ? `Synopsis: ${episode.synopsis}` : '',
 ].filter(Boolean).join('\n');
-
-export const outlineStructuralAnalysis = (loom, episode) => {
-  const structural = analyzeEpisodeOutline(loom, episode);
-  const teleplaySync = analyzeStoryOutlineTeleplaySync(episode, episode.storyOutline, {
-    participationMode: loom.participationMode,
-  });
-  return {
-    issues: [...structural.issues, ...teleplaySync.issues],
-    stats: {
-      ...structural.stats,
-      errorCount: structural.stats.errorCount + teleplaySync.stats.errorCount,
-    },
-  };
-};
 
 export const episodeSequenceDigest = (loom, currentEpisodeId) => loom.episodes.map((episode) => (
   `Episode ${episode.number}: ${episode.title || 'Untitled'}${episode.id === currentEpisodeId ? ' [CURRENT]' : ''}`

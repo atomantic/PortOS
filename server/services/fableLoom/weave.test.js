@@ -23,7 +23,8 @@ const getSeriesMock = vi.hoisted(() => vi.fn(async () => null));
 vi.mock('../pipeline/series.js', () => ({ getSeries: getSeriesMock }));
 
 const {
-  createLoom, addEpisode, addNode, mutateLoom, updateEpisode, updateLoom, updateNode, getLoom,
+  createLoom, addEpisode, addNode, addNodeTransition, deleteNode, mutateLoom, sanitizeLoom, updateEpisode, updateLoom,
+  updateNode, updateNodeTransition, getLoom,
 } = await import('./records.js');
 const { _resetFableLoomBackend } = await import('./store.js');
 const { aiStatusEvents } = await import('../aiStatusEvents.js');
@@ -440,22 +441,126 @@ describe('weaveEpisode', () => {
     ))).toBe(true);
   });
 
-  it('marks validation invalid when an expanded teleplay has drifted from its outline', async () => {
+});
+
+describe('the outline of an expanded episode', () => {
+  const expand = async (outline, graph) => {
     const { loomId, episodeId } = await setup();
-    runStagedLLM.mockResolvedValueOnce({ content: generatedOutline(), runId: 'outline-run' });
+    runStagedLLM.mockResolvedValueOnce({ content: outline, runId: 'outline-run' });
     await generateEpisodeOutline(loomId, episodeId, {});
     await validateEpisodeOutline(loomId, episodeId);
-    runStagedLLM.mockResolvedValueOnce({ content: generatedGraphFromOutline(), runId: 'expand-run' });
-    await weaveEpisode(loomId, episodeId, { expandFromOutline: true });
-    await updateNode(loomId, episodeId, (await getLoom(loomId)).episodes[0].nodes[0].id, {
-      title: 'Changed after expansion',
-    });
+    runStagedLLM.mockResolvedValueOnce({ content: graph, runId: 'expand-run' });
+    const { loom } = await weaveEpisode(loomId, episodeId, { expandFromOutline: true });
+    const [episode] = loom.episodes;
+    return { loomId, episodeId, episode, idOf: Object.fromEntries(episode.nodes.map((node) => [node.title, node.id])) };
+  };
+  const expandSignal = () => expand(generatedOutline(), generatedGraphFromOutline());
+  const linesOf = (loom) => Object.fromEntries(loom.episodes[0].storyOutline.scenes.map(({ title, summary }) => [title, summary]));
 
-    const checked = await validateEpisodeOutline(loomId, episodeId);
-    expect(checked.outline.validation.status).toBe('invalid');
-    expect(checked.validation.issues).toContainEqual(expect.objectContaining({
-      code: 'TELEPLAY_SCENE_CONTRACT_MISMATCH',
+  it('follows its scenes and stays valid while they are edited', async () => {
+    const { loomId, episodeId, episode, idOf } = await expandSignal();
+    await updateNode(loomId, episodeId, idOf.Signal, { title: 'A clear signal', prose: 'The static clears.' });
+    await updateNode(loomId, episodeId, idOf.Rescue, { endingLabel: 'Home at last', audienceConnection: 'connected' });
+    const choice = episode.nodes.find((node) => node.id === idOf['The choice']);
+    await updateNodeTransition(loomId, episodeId, choice.id, choice.transitions[0].id, { intent: 'save everyone' });
+    let loom = await addNode(loomId, episodeId, {
+      title: 'New scene', isEnding: true, endingLabel: 'Adrift', fromNodeId: choice.id, fromIntent: 'do nothing',
+    });
+    expect(linesOf(loom)['New scene']).toBe('New scene');
+    const added = loom.episodes[0].nodes.find((node) => node.title === 'New scene');
+    await updateNode(loomId, episodeId, added.id, { prose: 'The signal fades out.' });
+    loom = await deleteNode(loomId, episodeId, idOf.Shortcut);
+
+    const { storyOutline } = loom.episodes[0];
+    expect(storyOutline.validation).toMatchObject({ status: 'valid', issues: [] });
+    expect(storyOutline.scenes[2]).toMatchObject({ endingLabel: 'Home at last', audienceConnection: 'connected' });
+    expect(storyOutline.scenes[1].transitions).toEqual([
+      { targetKey: idOf.Rescue, intent: 'save everyone' }, { targetKey: added.id, intent: 'do nothing' },
+    ]);
+    expect(linesOf(loom)).toEqual({
+      'A clear signal': 'A signal proves the missing ship is alive.',
+      'The choice': 'The signal offers two routes with different costs.',
+      Rescue: 'The rescue succeeds but strands the protagonist.',
+      'New scene': 'The signal fades out.',
+    });
+  });
+
+  it('is invalid while a scene has no way out, and valid again when the scene is repaired', async () => {
+    const { loomId, episodeId, idOf } = await expandSignal();
+    const broken = await deleteNode(loomId, episodeId, idOf['The choice']);
+    expect(broken.episodes[0].storyOutline.validation.status).toBe('invalid');
+    expect(broken.episodes[0].storyOutline.validation.issues).toContainEqual(expect.objectContaining({
+      code: 'DEAD_END', message: expect.stringContaining('"Signal"'),
     }));
+
+    await deleteNode(loomId, episodeId, idOf.Rescue);
+    const { loom } = await addNodeTransition(loomId, episodeId, idOf.Signal, { targetNodeId: idOf.Shortcut, intent: 'continue' });
+    expect(loom.episodes[0].storyOutline.validation).toMatchObject({ status: 'valid', issues: [] });
+  });
+
+  it('keeps the edits of its author when a scene changes afterwards', async () => {
+    const { loomId, episodeId, episode, idOf } = await expandSignal();
+    const edited = {
+      ...episode.storyOutline,
+      scenes: episode.storyOutline.scenes.map((beat, index) => (index ? beat : { ...beat, title: 'Planned signal' })),
+    };
+    await updateEpisode(loomId, episodeId, { storyOutline: edited });
+    const loom = await updateNode(loomId, episodeId, idOf.Rescue, { title: 'A costly rescue' });
+    expect(loom.episodes[0].storyOutline.validation.status).toBe('draft');
+    expect(loom.episodes[0].storyOutline.scenes.map((beat) => beat.title))
+      .toEqual(['Planned signal', 'The choice', 'Rescue', 'Shortcut']);
+  });
+
+  it('passes the challenge mapping of its beats to the scenes', async () => {
+    const outline = generatedChallengeOutline();
+    const mapping = outline.scenes.map(({ plotPointId = null, challengePhase = null }) => ({ plotPointId, challengePhase }));
+    outline.scenes.forEach((beat) => Object.assign(beat, { plotPointId: null, challengePhase: null }));
+    const { loomId, episodeId, episode } = await expand(outline, generatedChallengeGraph());
+    await updateLoom(loomId, { seriesPlan: { storyArc: '', plotPoints: [
+      { id: 'plot-challenge', kind: 'challenge', title: 'Recall the gate code', description: '', episodeId },
+    ], sideQuests: [] } });
+    const saved = await updateEpisode(loomId, episodeId, { storyOutline: {
+      ...episode.storyOutline,
+      scenes: episode.storyOutline.scenes.map((beat, index) => ({ ...beat, ...mapping[index] })),
+    } });
+    expect(saved.episodes[0].nodes.map(({ plotPointId, challengePhase }) => ({ plotPointId, challengePhase }))).toEqual(mapping);
+    expect((await validateEpisodeOutline(loomId, episodeId)).outline.validation).toMatchObject({ status: 'valid', issues: [] });
+  });
+
+  it('takes only log-lines from an AI refresh', async () => {
+    const { loomId, episodeId, episode, idOf } = await expandSignal();
+    await updateEpisode(loomId, episodeId, { storyOutline: {
+      ...episode.storyOutline, scenes: episode.storyOutline.scenes.slice(0, 2),
+    } });
+    runStagedLLM.mockResolvedValueOnce({ content: { scenes: [{ key: 's1', title: 'Signal', summary: 'A new plan.' }] } });
+    await expect(generateEpisodeOutline(loomId, episodeId, {})).rejects.toThrow(/no usable episode outline/);
+
+    runStagedLLM.mockResolvedValueOnce({ content: { scenes: [
+      { key: idOf.Rescue, title: 'Another title', summary: 'Everyone gets home.' }, { key: 'invented', summary: 'Not a scene.' },
+    ] } });
+    await generateEpisodeOutline(loomId, episodeId, {});
+    const { loom, validation } = await validateEpisodeOutline(loomId, episodeId);
+    expect(validation.stats.errorCount).toBe(0);
+    expect(linesOf(loom)).toEqual({
+      Signal: 'A signal proves the missing ship is alive.',
+      'The choice': 'The signal offers two routes with different costs.',
+      Rescue: 'Everyone gets home.',
+      Shortcut: 'The door opens.',
+    });
+  });
+
+  it('is repaired in a story that an earlier version left behind its scenes', async () => {
+    const { loomId } = await expandSignal();
+    const stored = await getLoom(loomId);
+    stored.episodes[0].nodes[0].title = 'Renamed before the update';
+    stored.episodes[0].storyOutline.validation = {
+      status: 'draft', issues: [{ code: 'TELEPLAY_SCENE_CONTRACT_MISMATCH', severity: 'error', message: 'Out of date.' }],
+    };
+    const { storyOutline } = sanitizeLoom(stored).episodes[0];
+    expect(storyOutline.validation).toMatchObject({ status: 'valid', issues: [] });
+    expect(storyOutline.scenes[0]).toMatchObject({
+      title: 'Renamed before the update', summary: 'A signal proves the missing ship is alive.',
+    });
   });
 });
 

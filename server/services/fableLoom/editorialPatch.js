@@ -4,7 +4,7 @@
  */
 
 import { asArray } from '../../lib/arrayUtils.js';
-import { analyzeEpisodeOutline, analyzeSeriesStoryOutlines, analyzeStoryOutlineTeleplaySync, sanitizeStoryOutline } from '../../lib/fableLoom/fableLoomOutline.js';
+import { analyzeEpisodeOutline, analyzeSeriesStoryOutlines, matchingOutlines, outlineFromScenes, sanitizeStoryOutline, writtenLogLines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { computeIncomingScenes } from '../../lib/fableLoom/fableLoomGraph.js';
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
 import { isFableLoomPlaybackMode, FABLELOOM_PROTAGONIST_PRESENCE } from '../../lib/fableLoom/fableLoomPlayback.js';
@@ -191,29 +191,19 @@ const applySeriesPlanPatch = (currentPlan, raw, explicitClears, episodeIds) => {
   return next;
 };
 
-const outlineRelevantEpisodeFingerprint = (episode) => JSON.stringify({
-  title: episode.title,
-  synopsis: episode.synopsis,
-  startNodeId: episode.startNodeId,
-  nodes: episode.nodes.map((node) => ({
-    id: node.id,
-    title: node.title,
-    playbackMode: node.playbackMode,
-    audienceConnection: node.audienceConnection,
-    protagonistPresence: node.protagonistPresence,
-    isEnding: node.isEnding,
-    endingLabel: node.endingLabel,
-    transitions: asArray(node.transitions).map((transition) => ({
-      targetNodeId: transition.targetNodeId,
-      intent: transition.intent,
-    })),
-  })),
-});
-
-const assertOutlineMatchesExpandedEpisode = (episode, outline, participationMode) => {
-  const sync = analyzeStoryOutlineTeleplaySync(episode, outline, { participationMode });
-  if (sync.stats.matches) return;
-  throw aiShapeError(`The model returned a stale outline for episode ${episode.id}: ${sync.issues[0].message}`);
+/** The outline that a response leaves on an episode. `logLines` are the ones written before the patch. */
+const patchedOutline = (loom, episode, raw, logLines) => {
+  const { participationMode } = loom;
+  const drafted = sanitizeStoryOutline(raw, { participationMode });
+  if (!drafted) throw aiShapeError(`The model returned an unusable outline for episode ${episode.id}`);
+  const outline = episode.nodes.length
+    ? outlineFromScenes(episode, { participationMode, logLines, drafted })
+    : drafted;
+  const { issues, stats } = analyzeEpisodeOutline(loom, episode, outline);
+  if (stats.errorCount && !episode.nodes.length) {
+    throw aiShapeError(`The model returned an invalid outline for episode ${episode.id}: ${issues.find((issue) => issue.severity === 'error').message}`);
+  }
+  return { ...outline, validation: { status: 'valid', issues, validatedAt: new Date().toISOString() } };
 };
 
 const applyScenePatch = (episode, scene, rawScene) => {
@@ -331,10 +321,8 @@ export function applyFableLoomEditorialPatch(
       throw aiShapeError(`The model returned duplicate episode id ${episode.id}`);
     }
     returnedEpisodeIds.add(episode.id);
-    const beforeOutlineContract = outlineRelevantEpisodeFingerprint(episode);
-    const replacementOutline = hasOwn(rawEpisode, 'storyOutline')
-      ? rawEpisode.storyOutline
-      : undefined;
+    const { title, synopsis } = episode;
+    const logLines = writtenLogLines(episode);
     for (const key of allowedEpisodeFields) {
       if (!hasOwn(rawEpisode, key)) continue;
       const value = rawEpisode[key];
@@ -377,43 +365,18 @@ export function applyFableLoomEditorialPatch(
     for (const { scene, sourceId } of continuitySourcePatches) {
       applyContinuitySourcePatch(scene, sourceId, incomingByNodeId.get(scene.id));
     }
-    const outlineContractChanged = beforeOutlineContract !== outlineRelevantEpisodeFingerprint(episode);
-    if (replacementOutline !== undefined) {
-      const storyOutline = sanitizeStoryOutline(replacementOutline, {
-        participationMode: candidate.participationMode,
-      });
-      if (!storyOutline) throw aiShapeError(`The model returned an unusable outline for episode ${episode.id}`);
-      const analysis = analyzeEpisodeOutline(candidate, episode, storyOutline);
-      if (analysis.stats.errorCount) {
-        throw aiShapeError(`The model returned an invalid outline for episode ${episode.id}: ${analysis.issues.find((issue) => issue.severity === 'error')?.message}`);
+    if (hasOwn(rawEpisode, 'storyOutline')) {
+      episode.storyOutline = patchedOutline(candidate, episode, rawEpisode.storyOutline, logLines);
+    } else if (episode.storyOutline && !episode.nodes.length
+      && (episode.title !== title || episode.synopsis !== synopsis)) {
+      if (episode.storyOutline.validation.status === 'valid') {
+        throw aiShapeError(`The model changed the title or synopsis of episode ${episode.id} without returning its storyOutline`);
       }
-      assertOutlineMatchesExpandedEpisode(episode, storyOutline, candidate.participationMode);
-      episode.storyOutline = {
-        ...storyOutline,
-        validation: {
-          status: 'valid',
-          issues: analysis.issues,
-          validatedAt: new Date().toISOString(),
-        },
-      };
-    } else if (outlineContractChanged && episode.storyOutline?.validation?.status === 'valid') {
-      throw aiShapeError(`The model changed episode ${episode.id}'s outline contract without returning a synchronized storyOutline`);
-    } else if (outlineContractChanged && episode.storyOutline) {
       episode.storyOutline.validation = { status: 'draft', issues: [] };
     }
   }
 
-  for (const episode of candidate.episodes) {
-    if (!episode.nodes.length || episode.storyOutline?.validation?.status !== 'valid') continue;
-    const sync = analyzeStoryOutlineTeleplaySync(episode, episode.storyOutline, {
-      participationMode: candidate.participationMode,
-    });
-    if (!sync.stats.matches) {
-      throw aiShapeError(`Episode ${episode.id} has a stale validated outline; return a synchronized storyOutline before applying other edits`);
-    }
-  }
-
-  const sanitized = sanitizeLoom(candidate);
+  const sanitized = sanitizeLoom(candidate, { outlinesBefore: matchingOutlines(loom) });
   if (!sanitized) throw aiShapeError('The editorial response produced an invalid loom');
   const afterGraphErrors = countGraphErrors(sanitized);
   const afterOutlineErrors = analyzeSeriesStoryOutlines(sanitized).stats.errorCount;

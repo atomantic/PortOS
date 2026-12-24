@@ -4,11 +4,11 @@ import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { renderCharacterEvolutionListForPrompt } from '../../lib/characterEvolution.js';
 import { analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
-import { describeStoryOutlineForPrompt, fableLoomPlotPointKind } from '../../lib/fableLoom/fableLoomOutline.js';
+import { checkEpisodeOutline, describeStoryOutlineForPrompt, fableLoomPlotPointKind } from '../../lib/fableLoom/fableLoomOutline.js';
 import { LOOM_LIMITS, fableLoomEvolutionEvidenceRefs, findEpisode, mutateLoom } from './records.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { aiShapeError, requireLoom, createLoomAiStatus, runLoomAi } from './weaveShared.js';
-import { buildCanonDigest, storyContext, outlineStructuralAnalysis, episodeSequenceDigest } from './weaveContext.js';
+import { buildCanonDigest, storyContext, episodeSequenceDigest } from './weaveContext.js';
 
 const seriesPlanDigest = (loom) => JSON.stringify({
   ...(Object.hasOwn(loom.seriesPlan || {}, 'seriesDesign')
@@ -101,7 +101,7 @@ export async function reviewEpisodeOutline(loomId, episodeId, { providerId, mode
   if (!episode.storyOutline) {
     throw new ServerError('Draft an episode outline before reviewing it', { status: 409, code: 'OUTLINE_REQUIRED' });
   }
-  const structural = outlineStructuralAnalysis(loom, episode);
+  const structural = checkEpisodeOutline(loom, episode);
   const reviewStatus = createLoomAiStatus({ operationId }, { action: 'review-episode-outline', label: 'Reviewing episode outline' });
   if (loom.episodes[0]?.id === episode.id) {
     // A full bible gives the reviewer knowledge the audience has not earned.

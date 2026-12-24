@@ -17,6 +17,7 @@ import LoomAiRunStatus from './LoomAiRunStatus';
 import OutlineBeat from './OutlineBeat';
 import OutlineValidationResult from './OutlineValidationResult';
 import { asArray } from '../../../../server/lib/arrayUtils.js';
+import { outlineFromScenes } from '../../../../server/lib/fableLoom/fableLoomOutline.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 const TELEPLAY_SYNC_ISSUE_CODES = new Set([
   'TELEPLAY_SCENE_MEMBERSHIP_MISMATCH',
@@ -98,9 +99,7 @@ export default function LoomEpisodeOutlinePlanner({
   // A beat can still use a point that was given to another episode. It stays in the list so that it can be unmapped.
   const plotPoints = asArray(loom.seriesPlan?.plotPoints)
     .filter((item) => item.episodeId === episode.id || scenes.some((scene) => scene.plotPointId === item.id));
-  const outlineStatus = validation?.stats
-    ? (validation.stats.errorCount ? 'invalid' : 'valid')
-    : outline?.validation?.status || 'draft';
+  const outlineStatus = outline?.validation?.status || 'draft';
   const busy = shotPlanning || disabled || generateRun.run?.phase === 'running' || reviewRun.run?.phase === 'running';
   const hasScenes = episode.nodes.length > 0;
   const activeValidation = validation || outline?.validation;
@@ -112,6 +111,7 @@ export default function LoomEpisodeOutlinePlanner({
     && replacementBlockingIssues.length > 0
     && replacementBlockingIssues.every(isTeleplaySyncIssue);
   const canExpand = outlineStatus === 'valid' || teleplayReplacementReady;
+  const differsFromScenes = hasScenes && activeValidationIssues.some(isTeleplaySyncIssue);
 
   const updateOutline = (updater) => {
     setOutline((current) => {
@@ -141,7 +141,7 @@ export default function LoomEpisodeOutlinePlanner({
     });
     const next = cloneOutline(result.outline || result.loom?.episodes?.find((item) => item.id === episode.id)?.storyOutline);
     setOutline(next);
-    setValidation(result.validation || null);
+    setValidation(null);
     setReview(null);
     setDirty(false);
     publishOutlineUpdate(result.loom);
@@ -175,6 +175,14 @@ export default function LoomEpisodeOutlinePlanner({
     toast.success(result.validation.stats.errorCount ? 'Outline needs edits' : 'Outline validated — ready for expansion');
   }, { errorMessage: 'Outline validation failed' });
 
+  const [updateFromScenes, updatingFromScenes] = useAsyncAction(async () => {
+    const storyOutline = outlineFromScenes(episode, { participationMode: loom.participationMode });
+    await updateLoomEpisode(loom.id, episode.id, {
+      storyOutline: { ...storyOutline, validation: { ...draftValidation } },
+    }, { silent: true });
+    await validateOutline();
+  }, { errorMessage: 'Could not update the outline from its scenes' });
+
   const [reviewOutline, reviewing] = useAsyncAction(async () => {
     if (dirty) return;
     const operationId = reviewRun.begin();
@@ -184,7 +192,7 @@ export default function LoomEpisodeOutlinePlanner({
     if (result.structural) setValidation(result.structural);
   }, { errorMessage: 'Episode outline review failed' });
 
-  const actionsBusy = busy || generating || saving || validating || reviewing || expanding;
+  const actionsBusy = busy || generating || saving || validating || reviewing || updatingFromScenes || expanding;
 
   return (
     <section className="space-y-3 border-t border-port-border pt-4" aria-label="Episode story outline planner">
@@ -277,6 +285,7 @@ export default function LoomEpisodeOutlinePlanner({
           {dirty ? <p className="text-xs text-port-warning">Save the edited log-lines before asking the AI to review them.</p> : null}
           <OutlineValidationResult
             validation={activeValidation}
+            status={outlineStatus}
             teleplayReplacementReady={teleplayReplacementReady}
           />
           {onExpand ? (
@@ -292,6 +301,12 @@ export default function LoomEpisodeOutlinePlanner({
                 : teleplayReplacementReady
                   ? 'Replace old teleplay from this outline'
                   : 'Expand validated outline to teleplay'}
+            </button>
+          ) : null}
+          {differsFromScenes ? (
+            <button type="button" onClick={updateFromScenes} disabled={dirty || actionsBusy} className="port-btn port-btn-secondary flex w-full gap-2">
+              {updatingFromScenes ? <Loader2 size={14} className="animate-spin" /> : null}
+              {updatingFromScenes ? 'Updating the outline…' : 'Keep the scenes and update this outline'}
             </button>
           ) : null}
           {review ? (
