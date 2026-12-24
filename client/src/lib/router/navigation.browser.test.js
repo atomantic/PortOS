@@ -112,6 +112,21 @@ const fixtureModule = `
       h('div', { style: { height: 250 } }, 'Example dashboard footer'));
   }
 
+  // Tall on the first visit. After Back it starts short and grows by window.growthSteps steps, one every 500 ms.
+  let pagedVisits = 0;
+  function PagedList() {
+    const [steps, setSteps] = useState(() => pagedVisits++ ? 0 : 10);
+    useEffect(() => {
+      if (steps >= (window.growthSteps ?? 10)) return;
+      const timer = setTimeout(() => setSteps(steps + 1), 500);
+      return () => clearTimeout(timer);
+    }, [steps]);
+    return h('section', null,
+      h('h1', null, 'Paged list'),
+      h('span', { 'data-testid': 'growth' }, steps),
+      h('div', { style: { height: 1000 + steps * 400 } }));
+  }
+
   let visits = 0;
   function SplitPane() {
     const log = useRef();
@@ -148,6 +163,7 @@ const fixtureModule = `
         h(Link, { to: '/split-pane' }, 'Split pane'),
         h(Link, { to: '/' }, 'Dashboard'),
         h(Link, { to: '/dashboard-growing' }, 'Growing Dashboard'),
+        h(Link, { to: '/paged-list' }, 'Paged list'),
         h(Link, { to: '/dashboard-document' }, 'Dashboard document'),
         h(Link, { to: '/scroll-document' }, 'Document'),
         h('button', { onClick: () => navigate('?filter=1') }, 'Push a filter'),
@@ -170,6 +186,7 @@ const fixtureModule = `
     { element: h(PaddedMain), children: [
       { path: '/', element: h(ScrollContent, { title: 'Dashboard' }) },
       { path: '/dashboard-growing', element: h(GrowingDashboard) },
+      { path: '/paged-list', element: h(PagedList) },
       { path: '/scroll-detail', element: h(ScrollContent, { title: 'Detail' }) },
     ] },
     { path: '/scroll-document', element: h(ScrollContent, { title: 'Document' }) },
@@ -650,6 +667,54 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       expect(top).toBe(0);
     }, { showScroll: true });
   }, 30000);
+
+  describe('a list that loads page by page', () => {
+    const leaveAndReturn = async (page, growthSteps) => {
+      const scroller = page.locator(paddedBody);
+      await page.getByRole('link', { name: 'Paged list' }).click();
+      await page.getByRole('heading', { name: 'Paged list' }).waitFor();
+      await scrollToAndRecord(scroller, 4500);
+      await page.getByRole('link', { name: 'Detail' }).click();
+      await page.getByRole('heading', { name: 'Detail' }).waitFor();
+      await page.evaluate(steps => { window.growthSteps = steps; }, growthSteps);
+      await page.goBack();
+      await page.getByRole('heading', { name: 'Paged list' }).waitFor();
+      return scroller;
+    };
+    const growth = (page, steps) => page.getByTestId('growth').getByText(String(steps), { exact: true }).waitFor({ timeout: 8000 });
+
+    it('reaches the place while the list keeps growing for 5 seconds', async () => {
+      await withPage(async page => {
+        await leaveAndReturn(page, 10);
+        await growth(page, 10);
+        await expectScroll(page, paddedBody, 4500);
+      }, { showScroll: true });
+    }, 30000);
+
+    it('lets go 2 seconds after the last growth, and at once when the wheel turns', async () => {
+      await withPage(async page => {
+        const scroller = await leaveAndReturn(page, 3);
+        await growth(page, 3);
+        const place = () => scroller.evaluate(element => element.scrollTop);
+        const bottom = () => scroller.evaluate(element => element.scrollHeight - element.clientHeight);
+        await expectScroll(page, paddedBody, await bottom());
+        // Not reached: a script's scroll is put back while the place is still awaited, and stays afterwards.
+        await page.waitForTimeout(2500);
+        await scroller.evaluate(element => { element.scrollTop = 100; });
+        await page.waitForTimeout(100);
+        expect(await place()).toBe(100);
+      }, { showScroll: true });
+      await withPage(async page => {
+        const scroller = await leaveAndReturn(page, 10);
+        await growth(page, 2);
+        await scroller.hover();
+        await page.mouse.wheel(0, -5000);
+        await expectScroll(page, paddedBody, 0);
+        await growth(page, 4);
+        expect(await scroller.evaluate(element => element.scrollTop)).toBe(0);
+      }, { showScroll: true });
+    }, 30000);
+  });
 
   it('restores both page panes after a keyed pane moves, and keeps the log’s own position', async () => {
     await withPage(async page => {
