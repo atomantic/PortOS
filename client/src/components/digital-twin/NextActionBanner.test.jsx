@@ -133,6 +133,19 @@ describe('NextActionBanner question load', () => {
   });
 });
 
+it('offers another follow-up after a skipped one, and does not say that all were answered', async () => {
+  vi.clearAllMocks();
+  getActiveProvider.mockResolvedValue(null);
+  getDigitalTwinEnrichQuestion.mockResolvedValueOnce({ questionId: 'g1', question: 'A generated follow-up?', isGenerated: true });
+  renderBanner({ gaps: [GAPS[0]] });
+
+  await screen.findByText('A generated follow-up?');
+  fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+  expect(screen.getByRole('button', { name: 'Generate a follow-up question' })).toBeInTheDocument();
+  expect(screen.queryByText(/All enrichment questions answered/)).toBeNull();
+  expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(1);
+});
+
 describe('NextActionBanner when the gap list changes (#26706)', () => {
   const card = (gaps) => <MemoryRouter><NextActionBanner gaps={gaps} status={{}} traits={{ openness: 0.5 }} /></MemoryRouter>;
   const ask = (category) => ({ questionId: category, question: `${category} question`, questionIndex: 0 });
