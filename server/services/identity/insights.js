@@ -14,7 +14,7 @@ const INSIGHT_RULES = [
 
       const markers = [cyp1a2?.rsid, ada?.rsid].filter(Boolean);
       const sources = ['genome', 'chronotype'];
-      const isSlowMetabolizer = cyp1a2?.status === 'concern' || ada?.status === 'concern';
+      const isSlowMetabolizer = [cyp1a2, ada].some((marker) => ['concern', 'major_concern'].includes(marker?.status));
       const cutoff = chronotype.recommendations.caffeineCutoff;
       const type = chronotype.type || 'intermediate';
 
