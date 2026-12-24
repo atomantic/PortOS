@@ -94,7 +94,7 @@ export default function PrivacyOverviewTab({ subjectId }) {
             {keyConfigured && (
               <p className="text-xs text-gray-400 mt-2">
                 The key is in this install’s <code>.env</code> file. Backups leave it out, so keep a copy of
-                the <code className="break-all">PRIVACY_VAULT_KEY</code> line somewhere safe.
+                the <code className="break-words">PRIVACY_VAULT_KEY</code> line somewhere safe.
               </p>
             )}
             {!keyConfigured && totalRecords > 0 && (
