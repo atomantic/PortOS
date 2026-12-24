@@ -9,6 +9,7 @@ import {
   updateLoom,
 } from '../../services/apiFableLoom.js';
 import { getVideoGenModelContext, listImageModels } from '../../services/apiImageVideo.js';
+import { buildEpisodeProductionPlan } from '../../../../server/lib/fableLoom/fableLoomProduction.js';
 import { getSettings } from '../../services/apiSystem.js';
 import socket from '../../services/socket';
 
@@ -264,6 +265,22 @@ describe('LoomProductionPanel', () => {
     expect(screen.getByText(/1 prior scene image\(s\) still need to be rendered/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Finish storyboard images for Episode 1 before generating Episode 2/i)).toHaveLength(2);
     expect(startLoomEpisodeProductionBatch).not.toHaveBeenCalled();
+  });
+
+  // Uses the real plan: the server reuses an attached clip or image of a scene that has no text for it.
+  it('lets a batch start as the server does when an existing asset has no text to render it again', async () => {
+    const nodes = [
+      { id: 'start', title: 'Start', imagePrompt: 'A gate', playbackMode: 'cut', videoHistoryId: 'own-clip', transitions: [{ id: 'go', targetNodeId: 'end' }] },
+      { id: 'end', title: 'End', prose: 'Home.', isEnding: true, transitions: [] },
+    ];
+    const plan = buildEpisodeProductionPlan({ loom: sampleLoom, episode: { id: 'ep-1', startNodeId: 'start', nodes } });
+    expect(plan.blockedAssetsCount).toBe(0);
+    planLoomEpisodeProduction.mockResolvedValue({ ...plan, renderOptions: {} });
+    render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText('Production target:'), { target: { value: 'all' } });
+    await waitFor(() => expect(screen.getByText('Start Batch Production')).toBeEnabled());
+    expect(screen.queryByText('Resolve readiness blockers before starting')).not.toBeInTheDocument();
+    expect(screen.getByText('0 blocked')).toBeInTheDocument();
   });
 
   it('names an image model that cannot render here and keeps the batch from starting', async () => {
