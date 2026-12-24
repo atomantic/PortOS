@@ -197,6 +197,11 @@ describe('fableLoom hostedSession', () => {
       expect(checks.playback).toEqual({ ok: false });
       expect(checks).not.toHaveProperty('stt');
       expect(warnings).toContain('The opening hold loop has speech or loud sound, so live voice stays off while it plays.');
+
+      // An automatic cut never takes answers, so speech in its clip is no reason for a warning.
+      loom.episodes[0].nodes[0].playbackMode = 'cut';
+      playbackAssets.audioOccupancy['vid-entry-1'] = playbackAssets.audioOccupancy['vid-hold-1'];
+      expect((await check()).checks.playback).toEqual({ ok: true });
     });
 
     it('flags error if start scene is missing', async () => {
