@@ -162,8 +162,8 @@ router.post('/schedule/branch-reconcile/checkouts/retire-superseded', asyncHandl
   res.json(result);
 }));
 
-// Manual maintenance runs — the Schedule tab's "Run maintenance now"; see
-// services/maintenanceRun.js for why this is not a quota burn.
+// Manual maintenance runs — the Schedule tab's "Run maintenance now"
+// (services/maintenanceRun.js).
 router.get('/schedule/maintenance-runs', asyncHandler(async (req, res) => {
   const page = validateRequest(paginationQuerySchema, req.query);
   const runs = await listMaintenanceRuns();

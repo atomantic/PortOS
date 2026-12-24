@@ -707,12 +707,13 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
       panelRequest={dock.panelRequest}
       panels={panels}
       ariaLabel="DAW workspace"
-      className="flex-1 min-h-0"
+      // In a short window (200% zoom) the panels keep this height and the studio bar scrolls away above them.
+      className="flex-[1_0_min(100%,24rem)]"
     />
   );
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col" {...passPointerFocusProps}>
+    <div className="@container flex h-full min-h-0 flex-col overflow-y-auto" {...passPointerFocusProps}>
       <UnsavedChangesConfirm
         guard={routeGuard}
         when={daw.save.status !== 'saving'}

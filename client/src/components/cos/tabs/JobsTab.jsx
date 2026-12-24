@@ -13,6 +13,7 @@ import JobEditForm from '../JobEditForm';
 import { useJobActions } from '../useJobActions';
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
 import ListLoadError from '../../ui/ListLoadError';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useUnsavedEditors from '../../../hooks/useUnsavedEditors';
 import useListResource from '../../../hooks/useListResource';
@@ -118,11 +119,7 @@ export default function JobsTab() {
   );
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12 text-gray-500">
-        Loading system tasks...
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading system tasks" showHeader cards={3} />;
   }
 
   return (

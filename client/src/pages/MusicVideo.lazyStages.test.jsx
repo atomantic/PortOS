@@ -1,6 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MUSIC_VIDEO_PAGES, MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
+import { locator } from '../test/locator.js';
+
+const stageStub = (id) => locator('TestId', `stage-${id}`);
 
 vi.mock('../services/socket', () => ({ default: { on: () => {}, off: () => {}, emit: () => {}, connected: true, id: 'test-socket' } }));
 
@@ -79,14 +82,14 @@ it.each(STAGE_IDS)('a deep link to %s fetches only that stage and lands on its a
   renderAt(`/music-video/${PROJECT.id}/${id}#mv-anchor-${id}`);
   try {
     await screen.findByRole('status', { name: 'Loading step' });
-    expect(screen.queryByTestId(`stage-${id}`)).toBeNull();
+    expect(stageStub(id).query()).toBeNull();
   } finally {
     await act(async () => {
       resolve();
       await vi.dynamicImportSettled();
     });
   }
-  const panel = await screen.findByTestId(`stage-${id}`);
+  const panel = await stageStub(id).find();
   expect([...loaded].sort()).toEqual(['workspace', id].sort());
   // The anchor lives inside the lazily loaded panel, so landing has to wait for it to mount.
   await waitFor(() => expect(document.activeElement).toBe(panel));
@@ -100,7 +103,7 @@ it('switching steps fetches and renders each stage on first open', async () => {
   for (const id of STAGE_IDS.filter((stage) => stage !== 'setup')) {
     expect(loaded.has(id)).toBe(false);
     fireEvent.click(screen.getAllByRole('tab').find((tab) => tab.id === `mv-stage-tab-${id}`));
-    expect(await screen.findByTestId(`stage-${id}`)).toBeTruthy();
+    expect(await stageStub(id).find()).toBeTruthy();
     expect(loaded.has(id)).toBe(true);
   }
 });

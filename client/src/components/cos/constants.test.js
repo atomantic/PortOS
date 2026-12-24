@@ -404,7 +404,7 @@ describe('CoS TABS ↔ nav manifest', () => {
     expectPageNavTabs(TABS, [
       'dashboard:Dashboard', 'briefing:Briefing', 'tasks:Tasks', 'agents:Agents', 'jobs:System Tasks',
       'runs:Runs', 'run-events:Run Events', 'schedule:Schedule', 'workflow:Timeline',
-      'digest:Digest', 'gsd:Projects', 'learning:Learning',
+      'digest:Digest', 'learning:Learning',
       'memory:Memory', 'mind:Mind', 'config:Config',
     ]);
   });

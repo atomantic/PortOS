@@ -6,6 +6,12 @@ vi.mock('../../../lib/router/index.js', async (orig) => {
   return { ...(await orig()), Link: ({ to, children, ...rest }) => React.createElement('a', { href: to, ...rest }, children) };
 });
 import SetupStage from './SetupStage.jsx';
+import { locator } from '../../../test/locator.js';
+
+const doneText = locator('Text', 'Done');
+const notesOptionalField = locator('LabelText', 'Notes (optional)');
+const playthrough = locator('TestId', 'playthrough');
+const timingLooksRightButton = locator('Role', 'button', { name: 'Timing looks right' });
 
 // The linked track's provenance read is out of scope here: leave it pending.
 vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({ ...(await importOriginal()), getTrack: vi.fn(() => new Promise(() => {})) }));
@@ -32,7 +38,7 @@ describe('Song step', () => {
     expect(steps.map((s) => s.getAttribute('aria-label'))).toEqual([
       'Step 1: Track', 'Step 2: Analyze', 'Step 3: Lyrics', 'Step 4: Time and verify',
     ]);
-    steps.forEach((s) => expect(within(s).getByText('Done')).toBeTruthy());
+    steps.forEach((s) => expect(doneText.get(within(s))).toBeTruthy());
     // Advanced audio and project options moved to Project settings; no folds here.
     expect(document.getElementById('mv-setup-advanced-audio')).toBeNull();
     expect(document.querySelector('details#mv-setup-song')).toBeNull();
@@ -52,10 +58,10 @@ describe('Song step', () => {
     const project = { id: 'p', trackId: 't', audioAnalysis: {}, lyricCues: [{ id: 'c', text: 'hi', startSec: 1, endSec: 2, words: [{ w: 'hi' }] }],
       productionReview: { draft: { cast: 'kept', lyricsMode: 'vocal', timingStatus: 'provisional', timingNotes: '' } } };
     render(<SetupStage board={board(project, { productionReview: review({ save }), planningDraft: [{ cast: 'edited', lyricsMode: 'vocal' }, setPlanning] })} />);
-    fireEvent.change(screen.getByLabelText('Notes (optional)'), { target: { value: 'Listened through twice' } });
+    fireEvent.change(notesOptionalField.get(), { target: { value: 'Listened through twice' } });
     // The timing is judged on the lyric playthrough shown beside the button.
-    expect(screen.getByTestId('playthrough').textContent).toBe('lyrics');
-    await fireEvent.click(screen.getByRole('button', { name: 'Timing looks right' }));
+    expect(playthrough.get().textContent).toBe('lyrics');
+    await timingLooksRightButton.click();
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ cast: 'kept', lyricsMode: 'vocal', timingStatus: 'verified', timingNotes: 'Listened through twice' }));
     await vi.waitFor(() => expect(setPlanning).toHaveBeenCalledWith({ cast: 'edited', lyricsMode: 'vocal', timingStatus: 'verified', timingNotes: 'Listened through twice' }));
   });
@@ -70,9 +76,9 @@ describe('Song step', () => {
     const jump = screen.getByRole('button', { name: '1:01.20 — under blue skies' });
     expect(screen.queryByRole('button', { name: /walking home/ })).toBeNull();
     fireEvent.click(jump);
-    expect(JSON.parse(screen.getByTestId('playthrough').dataset.seek)).toEqual({ t: 61.2, n: 1, play: true });
+    expect(JSON.parse(playthrough.get().dataset.seek)).toEqual({ t: 61.2, n: 1, play: true });
     fireEvent.click(jump);
-    expect(JSON.parse(screen.getByTestId('playthrough').dataset.seek)).toEqual({ t: 61.2, n: 2, play: true });
+    expect(JSON.parse(playthrough.get().dataset.seek)).toEqual({ t: 61.2, n: 2, play: true });
   });
 
   it('flags words aligned to vocal silence with a one-tap line re-align, without blocking the confirmation', () => {
@@ -87,7 +93,7 @@ describe('Song step', () => {
     expect(within(jump).getByText('under').className).not.toContain('underline');
     fireEvent.click(screen.getByRole('button', { name: 'Re-align line' }));
     expect(onAlignLyrics).toHaveBeenCalledWith('c');
-    expect(screen.getByRole('button', { name: 'Timing looks right' })).toBeEnabled();
+    expect(timingLooksRightButton.get()).toBeEnabled();
   });
 
   describe('lines the sheet check could not confirm', () => {
@@ -118,12 +124,12 @@ describe('Song step', () => {
     it('names the count in an inline confirm before marking the timing verified', () => {
       const save = vi.fn(async () => ({}));
       render(<SetupStage board={board(makeProject(), { productionReview: review({ save }) })} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Timing looks right' }));
+      timingLooksRightButton.click();
       expect(save).not.toHaveBeenCalled();
       expect(screen.getByText(/2 lines are still unconfirmed by the check/)).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Keep listening' }));
-      expect(screen.getByRole('button', { name: 'Timing looks right' })).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Timing looks right' }));
+      expect(timingLooksRightButton.get()).toBeTruthy();
+      timingLooksRightButton.click();
       fireEvent.click(screen.getByRole('button', { name: 'Verify anyway' }));
       expect(save).toHaveBeenCalledWith(expect.objectContaining({ timingStatus: 'verified' }));
     });
@@ -133,7 +139,7 @@ describe('Song step', () => {
       const project = makeProject();
       project.lyricCues = project.lyricCues.map(({ unconfirmed: _u, ...cue }) => cue);
       render(<SetupStage board={board(project, { productionReview: review({ save }) })} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Timing looks right' }));
+      timingLooksRightButton.click();
       expect(save).toHaveBeenCalledOnce();
     });
   });
@@ -142,9 +148,9 @@ describe('Song step', () => {
     const project = { id: 'p', trackId: 't', audioAnalysis: {}, lyricCues: [{ id: 'c', text: 'hi', startSec: 1, endSec: 2 }],
       productionReview: { draft: { lyricsMode: 'vocal', timingStatus: 'provisional' } } };
     render(<SetupStage board={board(project, { productionReview: review(), aligningLyrics: true })} />);
-    expect(screen.queryByTestId('playthrough')).toBeNull();
+    expect(playthrough.query()).toBeNull();
     expect(screen.getByText(/Aligning the words to the vocal/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Timing looks right' })).toBeDisabled();
+    expect(timingLooksRightButton.get()).toBeDisabled();
   });
 
   it('re-verifies a stale timing through the alignment route without requiring a note', () => {
@@ -153,7 +159,7 @@ describe('Song step', () => {
     render(<SetupStage board={board(project, { productionReview: review({ reverifyAlignment, readiness: { alignment: { status: 'stale' } } }) })} />);
     const button = screen.getByRole('button', { name: 'Timing still looks right' });
     expect(button).toBeEnabled();
-    fireEvent.change(screen.getByLabelText('Notes (optional)'), { target: { value: 'New master checked' } });
+    fireEvent.change(notesOptionalField.get(), { target: { value: 'New master checked' } });
     fireEvent.click(button);
     expect(reverifyAlignment).toHaveBeenCalledWith('New master checked');
   });
@@ -165,7 +171,7 @@ describe('Song step', () => {
       productionReview: review({ readiness: { alignment: { status: 'stale' } } }),
       planningDraft: [{ cast: 'edited', timingStatus: 'verified', timingNotes: 'old' }, setPlanning],
     })} />);
-    fireEvent.change(screen.getByLabelText('Notes (optional)'), { target: { value: 'New master checked' } });
+    fireEvent.change(notesOptionalField.get(), { target: { value: 'New master checked' } });
     fireEvent.click(screen.getByRole('button', { name: 'Timing still looks right' }));
     await vi.waitFor(() => expect(setPlanning).toHaveBeenCalledWith({ cast: 'edited', timingStatus: 'verified', timingNotes: 'New master checked' }));
   });
@@ -196,8 +202,8 @@ describe('Song step', () => {
     const project = { id: 'p', trackId: 't', audioAnalysis: {}, productionReview: { draft: { lyricsMode: 'instrumental' } } };
     render(<SetupStage board={board(project, { productionReview: review({ save }) })} />);
     const lyricsStep = screen.getByRole('region', { name: 'Step 3: Lyrics' });
-    expect(within(lyricsStep).getByText('Done')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Step 4: Time and verify' })).getByText('Done')).toBeTruthy();
+    expect(doneText.get(within(lyricsStep))).toBeTruthy();
+    expect(doneText.get(within(screen.getByRole('region', { name: 'Step 4: Time and verify' })))).toBeTruthy();
     expect(within(lyricsStep).getByText(/saved as an instrumental/)).toBeTruthy();
     // The timing check below agrees instead of still offering the vocal check.
     expect(screen.getByRole('radio', { name: 'Instrumental' })).toBeChecked();

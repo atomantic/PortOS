@@ -6,6 +6,7 @@ import MediaHostsChip from './MediaHostsChip';
 import MediaUsageChip from './MediaUsageChip';
 import PinToMoodBoardMenu from './PinToMoodBoardMenu';
 import { AssetReferenceFeedback, useAssetReferenceCopy } from './AssetReferenceActions.jsx';
+import { isAssembledVideo } from '../../../../server/lib/video/assembledVideo.js';
 import { mediaRecordRef, resolveMoodBoardPin } from './mediaDetail.js';
 import MediaDeleteConfirm from './MediaDeleteConfirm';
 import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
@@ -100,7 +101,7 @@ export function buildCreateActions(item, isVideo, {
       key: 'vertical', placement: 'menu', group: 'Create', icon: Smartphone, label: 'Make vertical',
       title: 'Make a vertical copy (blurred fill)', onClick: onToggleVerticalPicker,
     },
-    isVideo && onRemix && {
+    isVideo && onRemix && !isAssembledVideo(item) && {
       key: 'remix', placement: 'menu', group: 'Create', icon: Sparkles, label: 'Remix',
       title: 'Reuse prompt and settings', onClick: () => onRemix(item),
     },

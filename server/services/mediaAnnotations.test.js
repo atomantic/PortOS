@@ -90,6 +90,24 @@ describe('mediaAnnotations service (multi-author)', () => {
     await expect(svc.setAnnotation('image:a.png', { rating: 'rejected' })).rejects.toMatchObject({ code: svc.ERR_VALIDATION });
   });
 
+  it('rates and notes the other creative outputs and lists them by kind', async () => {
+    await svc.setAnnotation('track:trk-1', { rating: 'bad', note: 'Drums too busy' });
+    await svc.setAnnotation('html-page:htmlpages-1~0', { rating: 'good' });
+    const songs = await svc.listAnnotations({ kind: 'track' });
+    expect(Object.keys(songs)).toEqual(['track:trk-1']);
+    expect(songs['track:trk-1'].own).toMatchObject({ rating: 'bad', note: 'Drums too busy' });
+    await expect(svc.setAnnotation('song:trk-1', { rating: 'good' })).rejects.toMatchObject({ code: svc.ERR_VALIDATION });
+  });
+
+  it('lists the refs of one kind this machine rated good or bad', async () => {
+    await svc.setAnnotation('sprite:robot', { rating: 'good' });
+    await svc.setAnnotation('sprite:cat', { rating: 'bad' });
+    await svc.setAnnotation('sprite:dog', { starred: true });
+    await svc.setAnnotation('story-session:stb-1', { rating: 'good' });
+    expect(await svc.listRatedRefs('sprite', 'good')).toEqual(['robot']);
+    expect(await svc.listRatedRefs('sprite', 'bad')).toEqual(['cat']);
+  });
+
   it('rates a reference sheet under image-ref:, kept apart from a same-named gallery image', async () => {
     await svc.setAnnotation('image-ref:sheet.png', { rating: 'good' });
     const all = await svc.listAnnotations();

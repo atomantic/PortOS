@@ -35,6 +35,7 @@ import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerSty
 import { mapClip, setClipRate } from './dawArrangement.js';
 import { bounceSynthScores } from './dawBounceScores.js';
 import useJobTerminalFrame from './useJobTerminalFrame';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const SUNO_CREATE_URL = 'https://suno.com/create';
 const TEMPO_MATCH_LIMIT = 0.15;
@@ -95,6 +96,15 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [importJobId, setImportJobId] = useState(null);
+  const [importedFrom, setImportedFrom] = useState(null); // The song ID whose button started the last import, or 'paste'.
+  // The pressed import button only turns itself off, and focus waits for such a button. The step as its `key` replaces it instead,
+  // so the keyboard goes on to "Cancel import" and then back, or to the link field if a finished import has emptied it.
+  const importStep = importJobId ? 'job' : paste ? 'link' : 'empty';
+  const importStepRef = useSwapFocus(importStep);
+  const importSpot = importJobId ? 'cancel' : importedFrom === 'paste' && !paste ? 'field' : importedFrom;
+  const importRefAt = (spot) => (spot === importSpot ? importStepRef : undefined);
+  // "Add as a take" goes away once it is done.
+  const splitRef = useSwapFocus(!!imported?.takeCandidate);
   // Reuse a submission key only when the same request is sent again after a failure.
   const retry = useRef(null);
   const { waitFor, progress } = useJobTerminalFrame();
@@ -168,7 +178,8 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
     setNotice(`${result.reused ? 'Already sent' : 'Sent'}: Suno made ${result.songs.length} private draft${result.songs.length === 1 ? '' : 's'}. Audition on Suno; import a keeper once it finishes.`);
   });
 
-  const importSong = (url) => act('import', async () => {
+  const importSong = (url, from) => act('import', async () => {
+    setImportedFrom(from);
     const { jobId } = await importTrackFromSuno(url, { ...(target ? { trackId: target } : {}), silent: true });
     setImportJobId(jobId);
     const frame = await waitFor(trackImportEventsUrl(jobId)).finally(() => setImportJobId(null));
@@ -239,7 +250,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
             : <JobProgress label="Working…" percent={percent} barLabel="Suno progress" icon={importJobId ? undefined : null} />}
         </p>
       )}
-      {importJobId && <button type="button" className={SMALL_BTN} onClick={() => cancelTrackImport(importJobId).catch(() => {})}>Cancel import</button>}
+      {importJobId && <button ref={importRefAt('cancel')} type="button" className={SMALL_BTN} onClick={() => cancelTrackImport(importJobId).catch(() => {})}>Cancel import</button>}
     </>
   );
 
@@ -392,7 +403,8 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
               {songs.map((song) => (
                 <li key={song.id} className="flex flex-wrap items-center gap-2">
                   <a href={song.songUrl} target="_blank" rel="noreferrer" className="flex-1 truncate text-port-accent hover:underline">{song.songUrl}</a>
-                  <button type="button" className={SMALL_BTN} aria-label={`Import to lane, ${song.songUrl}`} disabled={!!busy} onClick={() => importSong(song.songUrl)}>Import to lane</button>
+                  <button key={importStep} ref={importRefAt(song.id)} type="button" className={SMALL_BTN} aria-label={`Import to lane, ${song.songUrl}`} disabled={!!busy}
+                    onClick={() => importSong(song.songUrl, song.id)}>Import to lane</button>
                 </li>
               ))}
             </ul>
@@ -400,9 +412,9 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-56 flex-1">
               <label htmlFor="daw-suno-paste" className={LABEL_CLASS}>Any Suno song link</label>
-              <input id="daw-suno-paste" className={FIELD_CLASS} value={paste} onChange={(event) => setPaste(event.target.value)} placeholder="https://suno.com/song/…" />
+              <input ref={importRefAt('field')} id="daw-suno-paste" className={FIELD_CLASS} value={paste} onChange={(event) => setPaste(event.target.value)} placeholder="https://suno.com/song/…" />
             </div>
-            <button type="button" className={GHOST_BTN} disabled={!!busy || !isSunoSongUrl(paste)} onClick={() => importSong(paste.trim())}>
+            <button key={importStep} ref={importRefAt('paste')} type="button" className={GHOST_BTN} disabled={!!busy || !isSunoSongUrl(paste)} onClick={() => importSong(paste.trim(), 'paste')}>
               Import to lane
             </button>
           </div>
@@ -417,7 +429,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
             </button>
           )}
           {imported && (
-            <button type="button" className={GHOST_BTN} disabled={!!busy} onClick={splitVocals}>
+            <button ref={splitRef} type="button" className={GHOST_BTN} disabled={!!busy} onClick={splitVocals}>
               {spinner('split') || <Split className="h-4 w-4" />} Split vocals of “{imported.title}”
             </button>
           )}

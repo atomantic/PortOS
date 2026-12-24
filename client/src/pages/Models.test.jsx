@@ -64,7 +64,7 @@ const PANEL_MARKER = {
 
 // These destinations belong to Models in the sidebar but keep their own route
 // shells, so their pages render the shared header directly.
-const EXTERNAL_TAB_IDS = ['harnesses', 'playground', 'providers', 'quota-burn', 'services', 'usage'];
+const EXTERNAL_TAB_IDS = ['harnesses', 'playground', 'providers', 'services', 'usage'];
 const ownTabs = TABS.filter((t) => !EXTERNAL_TAB_IDS.includes(t.id));
 
 const renderAt = (path) => render(

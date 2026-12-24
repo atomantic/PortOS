@@ -22,8 +22,9 @@ here so it runs exactly once, in order, and is recorded.
 ## File format
 
 Files are applied in **lexical filename order**, so prefix with a zero-padded
-sequence: `001-`, `002-`, … Each filename is the migration **id** recorded in
-the `schema_migrations` table — never rename or reuse an id once shipped.
+sequence: `001-`, `002-`, … Take a number above every migration yours depends
+on. Each filename is the migration **id** recorded in the `schema_migrations`
+table, so two files may share a number, and a shipped file is never renamed.
 
 Two formats are supported:
 

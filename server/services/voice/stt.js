@@ -4,6 +4,8 @@
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
 import { getVoiceConfig } from './config.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
+import { redactLocalServerKeys } from '../../lib/localServerKeyToken.js';
+import { whisperBaseUrl } from './whisperEndpoint.js';
 
 export const STT_TIMEOUT_MS = 30_000;
 
@@ -61,7 +63,7 @@ export const transcribe = async (audio, opts = {}) => {
   // signal is already aborted, short-circuit without hitting the network.
   if (opts.signal?.aborted) throw new Error('transcribe aborted');
 
-  const res = await fetchWithTimeout(`${endpoint}/inference`, {
+  const res = await fetchWithTimeout(`${await whisperBaseUrl(endpoint)}/inference`, {
     method: 'POST',
     body: form,
     redirect: opts.redirect,
@@ -70,7 +72,8 @@ export const transcribe = async (audio, opts = {}) => {
 
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new Error(`whisper inference failed: ${res.status} ${res.statusText} ${body.slice(0, 200)}`);
+    // A 404 body quotes the request path, which holds the managed server's key.
+    throw new Error(`whisper inference failed: ${res.status} ${res.statusText} ${redactLocalServerKeys(body).slice(0, 200)}`);
   }
 
   const data = await res.json();

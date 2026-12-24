@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rm } from 'fs/promises';
 import { join } from 'path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
-import { MAINTENANCE_SEQUENCE_TYPES, MAINTENANCE_TASK_ORDER } from '../lib/maintenanceSequence.js';
+import { MAINTENANCE_TASK_ORDER } from '../lib/maintenanceSequence.js';
 
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-maintenance-run-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
@@ -51,10 +51,7 @@ vi.mock('./scheduledStepDrain.js', async (importActual) => ({
   ...(await importActual()),
   probeSequenceDrain: vi.fn(async (job) => state.probe || { job }),
 }));
-// The independence claim, made checkable: the plan store is never consulted.
-vi.mock('./quotaBurnStore.js', () => ({ getQuotaBurnConfig: vi.fn(async () => { throw new Error('quota burn config must not be read'); }) }));
 
-const { getQuotaBurnConfig } = await import('./quotaBurnStore.js');
 const { invokeScheduledStep } = await import('./scheduledStepInvoke.js');
 const {
   setMaintenanceRunArchived, startMaintenanceRun, stopMaintenanceRun, evaluateMaintenanceRun, getMaintenanceRun, listMaintenanceRuns,
@@ -153,11 +150,12 @@ describe('manual maintenance run', () => {
     expect((await getMaintenanceRun(run.id)).status).toBe('completed');
   });
 
-  it('walks the whole ladder to completion on agent completions and drain probes, never touching the burn plan', async () => {
+  it('walks the whole ladder to completion on agent completions and drain probes', async () => {
     const { run, result } = await start();
     expect(result).toMatchObject({ dispatched: true, taskType: 'architecture-maintainability' });
     expect(run).toMatchObject({ status: 'running', familyId: 'codex', active: { stepId: run.steps[0].id, requestId: 'demand-1' } });
-    expect(run.steps.map((step) => step.taskRef.taskType)).toEqual(MAINTENANCE_SEQUENCE_TYPES);
+    // A claim-issue drain sits between every pair of audits.
+    expect(run.steps.map((step) => step.taskRef.taskType)).toEqual(MAINTENANCE_TASK_ORDER.flatMap((type, index) => (index ? ['claim-issue', type] : [type])));
     expect(invokeScheduledStep).toHaveBeenCalledWith(expect.objectContaining({
       maintenanceRunId: run.id, family: { id: 'codex' },
       step: expect.objectContaining({ runOnce: true, taskRef: { kind: 'builtin', taskType: 'architecture-maintainability', appId: 'app-1' }, overrides: { providerId: 'codex', model: 'gpt-5', effort: 'high', params: { fileIssues: true } } }),
@@ -181,8 +179,7 @@ describe('manual maintenance run', () => {
     const finished = await getMaintenanceRun(run.id);
     expect(finished).toMatchObject({ status: 'completed', reason: 'maintenance sequence complete', active: null });
     expect(Object.keys(finished.completed)).toHaveLength(run.steps.length);
-    expect(dispatchedTypes().filter((type) => type !== 'claim-issue')).toEqual(MAINTENANCE_SEQUENCE_TYPES.filter((type) => type !== 'claim-issue'));
-    expect(getQuotaBurnConfig).not.toHaveBeenCalled();
+    expect(dispatchedTypes().filter((type) => type !== 'claim-issue')).toEqual([...MAINTENANCE_TASK_ORDER]);
   });
 
   it('holds on its own queued, running or blocked work and on a failed audit, then advances once the retried task succeeds', async () => {

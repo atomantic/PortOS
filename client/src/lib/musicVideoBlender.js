@@ -15,10 +15,10 @@ import { formatCount, formatTimecode } from './formatters.js';
 import { jobStatusTone } from './jobStatusTone.js';
 import {
   MUSIC_VIDEO_BLENDER_MOTION_REFERENCE_LIMITS, MUSIC_VIDEO_BLENDER_SETTING_LIMITS, MUSIC_VIDEO_BLENDER_SOURCE_PATH, MUSIC_VIDEO_BLENDER_TEXT_EXTENSIONS,
-  blenderEffectiveOptions, blenderOptionValueProblem, blenderRenderWanted, blenderShotsReady, summarizeBlenderShots,
+  blenderEffectiveOptions, blenderOptionValueProblem, blenderPlayableRender, blenderRenderWanted, blenderShotsReady, summarizeBlenderShots,
 } from '../../../server/lib/musicVideo/musicVideoBlender.js';
 
-export { blenderEffectiveOptions, blenderShotsReady, summarizeBlenderShots };
+export { blenderEffectiveOptions, blenderPlayableRender, blenderShotsReady, summarizeBlenderShots };
 export const blenderMotionReferenceLimits = MUSIC_VIDEO_BLENDER_MOTION_REFERENCE_LIMITS;
 export const BLENDER_SOURCE_PATH = MUSIC_VIDEO_BLENDER_SOURCE_PATH;
 export const BLENDER_TEXT_EXTENSIONS = MUSIC_VIDEO_BLENDER_TEXT_EXTENSIONS.map((extension) => `.${extension}`);
@@ -241,12 +241,12 @@ export function blenderShotRenderStatus(state, shotId, quality) {
 
 /**
  * What a shot can play: `{ quality, render, qualities }`, or null with nothing
- * finished. `preferred` picks a quality when it has a finished render;
+ * finished (`blenderPlayableRender`). `preferred` picks a quality when it has a video;
  * otherwise the most recently finished one plays (the final on a tie).
  */
 export function blenderShotPlayable(state, shotId, preferred = null) {
-  const renders = state?.renders?.[shotId];
-  const finished = ['preview', 'final'].filter((quality) => renders?.[quality]?.complete && renders[quality].file);
+  const renders = Object.fromEntries(['preview', 'final'].map((quality) => [quality, blenderPlayableRender(state?.renders?.[shotId]?.[quality])]));
+  const finished = ['preview', 'final'].filter((quality) => renders[quality]?.file);
   if (!finished.length) return null;
   const at = (quality) => Date.parse(renders[quality].finishedAt || '') || 0;
   const newest = finished.length === 2 && at('preview') > at('final') ? 'preview' : finished.at(-1);
@@ -257,11 +257,15 @@ export function blenderShotPlayable(state, shotId, preferred = null) {
 /**
  * The video a shot shows in the live film preview, from its renders
  * (`state.renders[shotId]`): its current final, else its current preview, else
- * a final that went out of date, else such a preview. `{ quality, stale,
- * render }`, or null when no render of it has finished.
+ * a final that went out of date, else such a preview. An unfinished render's
+ * last finished video counts as out of date. `{ quality, stale, render }`, or
+ * null when no render of it has finished.
  */
 export function blenderShotClip(renders) {
-  const finished = (quality) => (renders?.[quality]?.complete && renders[quality].file ? renders[quality] : null);
+  const finished = (quality) => {
+    const render = blenderPlayableRender(renders?.[quality]);
+    return render?.file ? render : null;
+  };
   const final = finished('final');
   const preview = finished('preview');
   const render = [final, preview].find((candidate) => candidate && !candidate.stale) || final || preview;

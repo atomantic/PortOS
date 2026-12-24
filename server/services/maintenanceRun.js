@@ -6,29 +6,14 @@
  * it to the END: each audit is dispatched when the previous step finishes, and
  * every `claim-issue` drain repeats until the app's issue backlog is empty.
  *
- * It is deliberately NOT a quota burn. The Quota Burn page offers the same
- * ladder as a family plan to be walked later, under that family's window gates
- * — and a run started here used to be written INTO that plan and force-started,
- * which coupled "run it now" to everything the plan is for: the master switch
- * had to be on, the family plan had to be empty, only the first step bypassed
- * the reset-window / reserve / cap gates (every later step waited on them), and
- * running again meant re-arming the plan. A manual run keeps its own record,
- * its own completion ledger and its own continuation, so none of that applies:
- * it runs whether or not Quota Burn is enabled, beside whatever plan the family
- * holds, and a second run is just a second record.
- *
- * What it shares with a burn is the INVOCATION: every step is dispatched through
- * `scheduledStepInvoke.invokeScheduledStep`. Manual runs bypass schedule switches;
- * master Improve, target scope and duplicate-request guards still apply, each
- * handler is pinned to the provider the user named, and the task carries the
- * provenance that makes it cooldown-exempt. When that provider belongs to a
- * subscription family the family rides along too, so an observed refusal is
- * credited to the window it actually spent; when it belongs to none — an
- * OpenCode TUI, a local-model wrapper — the run dispatches UNFAMILIED and
- * credits nothing, because it spent no window (`manualBurnFamily`). The
- * `maintenanceRunId` provenance field is what tells the quota-burn loop to leave
- * these agents alone (`quotaBurnRunner.js#onBurnAgentCompleted`), and on an
- * unfamilied run it is also the only attribution the task carries.
+ * Every step is dispatched through `scheduledStepInvoke.invokeScheduledStep`. Runs
+ * bypass schedule switches; master Improve, target scope and duplicate-request
+ * guards still apply, each handler is pinned to the provider the user named, and
+ * the task carries the provenance that makes it cooldown-exempt. When that provider
+ * belongs to a subscription family the family rides along; when it belongs to none
+ * (an OpenCode TUI, a local-model wrapper) the run dispatches UNFAMILIED
+ * (`familyPin`), and the `maintenanceRunId` provenance field is the only
+ * attribution the task carries.
  *
  * Pacing is by completion: `agent:completed` for one of the run's tasks
  * re-evaluates the run, and a slow interval re-evaluates every running run as
@@ -79,19 +64,14 @@ export const MAINTENANCE_RUN_STATUS = Object.freeze({ RUNNING: 'running', COMPLE
 const activeRunError = (appId, runId) => new ServerError(`a maintenance run is already in progress for "${appId}" (${runId})`, { status: 409, code: 'MAINTENANCE_RUN_ACTIVE' });
 
 /**
- * The burn identity one step of THIS run dispatches under.
+ * The provider family one step of this run dispatches under.
  *
- * A manual run is not a burn: it walks a ladder the user asked for, on the
- * provider the user named. Most of the time that provider belongs to a
- * subscription family and the family rides along, so a refusal is still credited
- * to the window it actually spent. But the picker offers every enabled process
- * provider (`enabledProcessProviderFilter`), and an OpenCode TUI or a
- * local-model wrapper belongs to no family at all — there is no window, so there
- * is nothing to credit. That is a legitimate state, not a failed resolution, and
- * this is the ONLY place that says so: the automatic burn sweep hands
- * `providerForFamily` a plan's family record and can never construct this.
+ * The picker offers every enabled process provider (`enabledProcessProviderFilter`),
+ * and an OpenCode TUI or a local-model wrapper belongs to no subscription family at
+ * all. That is a legitimate state, not a failed resolution, and `unfamilied` is what
+ * says so to `providerForFamily`.
  */
-const manualBurnFamily = (familyId) => (familyId ? { id: familyId } : { id: null, unfamilied: true });
+const familyPin = (familyId) => (familyId ? { id: familyId } : { id: null, unfamilied: true });
 
 /** One wording for the refusal, whichever gate raised it. */
 const unavailableProvider = (providerId) => `provider "${providerId}" is not an enabled CLI/TUI provider`;
@@ -106,7 +86,7 @@ const unavailableProvider = (providerId) => `provider "${providerId}" is not an 
  * the step under the run's real family and then refuse it for not belonging to it.
  */
 const inherited = (record, key, fallback) => (Object.hasOwn(record, key) ? record[key] : fallback);
-const stepBurnFamily = (step, run) => manualBurnFamily(inherited(step, 'familyId',
+const stepFamilyPin = (step, run) => familyPin(inherited(step, 'familyId',
   step.drain ? inherited(run, 'claimFamilyId', run.familyId) : run.familyId));
 
 const writeQueue = createFileWriteQueue();
@@ -175,24 +155,24 @@ export async function getMaintenanceRun(id) {
 /**
  * Start a run. Refused (with a thrown, coded error the route maps to a 4xx)
  * when the app is unknown or archived, the provider is not an enabled CLI/TUI
- * provider — the SAME gate every dispatch re-applies (`resolveBurnProvider`), so
+ * provider — the SAME gate every dispatch re-applies (`resolvePinnedProvider`), so
  * a run can never start on a provider its steps would then refuse — or a full
  * ladder targets an app with a running run. Belonging to a subscription family
  * is NOT part of that gate: the picker offers every enabled process provider,
- * and one outside every family runs unfamilied (see `manualBurnFamily`).
+ * and one outside every family runs unfamilied (see `familyPin`).
  * Explicit quality selections may run alongside other runs; they never claim backlog issues.
  *
  * The first evaluation runs before this returns, so the caller learns whether
  * step one actually went out (or why it is holding) in the same response.
  */
 export async function startMaintenanceRun({ appId, providerId, model = null, effort = null, executionOptions, mode = 'file-issues', prCompletion = null, claimBetweenAudits = true, claimHandler = null, taskTypes = null, explicitCheck = false, auditDepth = 'quick', exclusive = false }) {
-  const [{ getAppById }, { getProviderById }, { resolveBurnProvider }] = await Promise.all([
+  const [{ getAppById }, { getProviderById }, { resolvePinnedProvider }] = await Promise.all([
     import('./apps.js'), import('./provider/providers.js'), import('./scheduledHandlers/providerPick.js'),
   ]);
   const [app, provider] = await Promise.all([getAppById(appId), getProviderById(providerId)]);
   if (!app || app.archived === true) throw new ServerError(`managed app "${appId}" is not available`, { status: 400, code: 'MAINTENANCE_RUN_APP_UNAVAILABLE' });
   const familyId = familyForProvider(provider);
-  const pinned = await resolveBurnProvider({ job: { providerId }, family: manualBurnFamily(familyId) });
+  const pinned = await resolvePinnedProvider({ job: { providerId }, family: familyPin(familyId) });
   if (!pinned) throw new ServerError(unavailableProvider(providerId), { status: 400, code: 'MAINTENANCE_RUN_PROVIDER_UNAVAILABLE' });
   // Deep launches never drain unrelated work.
   if (auditDepth === 'deep') taskTypes = taskTypes || [...MAINTENANCE_TASK_ORDER];
@@ -201,7 +181,7 @@ export async function startMaintenanceRun({ appId, providerId, model = null, eff
   let claimFamilyId = familyId;
   if (effectiveClaimHandler) {
     claimFamilyId = familyForProvider(await getProviderById(effectiveClaimHandler.providerId));
-    const claimProvider = await resolveBurnProvider({ job: effectiveClaimHandler, family: manualBurnFamily(claimFamilyId) });
+    const claimProvider = await resolvePinnedProvider({ job: effectiveClaimHandler, family: familyPin(claimFamilyId) });
     if (!claimProvider) throw new ServerError(unavailableProvider(effectiveClaimHandler.providerId), { status: 400, code: 'MAINTENANCE_RUN_PROVIDER_UNAVAILABLE' });
   }
   // Older clients may omit this field. An explicit quality fix must fail safe
@@ -387,7 +367,7 @@ async function advanceCompletedOrDrainedStep(step, { completed, catalog, ignoreT
 
 /** Dispatch one applicable step, recording skips or the queued active step. */
 async function dispatchApplicableStep(id, run, step, { completed, skipped, catalog }) {
-  const result = await invokeScheduledStep({ step, family: stepBurnFamily(step, run), catalog, maintenanceRunId: id });
+  const result = await invokeScheduledStep({ step, family: stepFamilyPin(step, run), catalog, maintenanceRunId: id });
   // An audit this repository cannot have findings for is COMPLETED as
   // skipped: holding on it would leave the step pending forever, since the
   // verdict will not change on the next evaluation.

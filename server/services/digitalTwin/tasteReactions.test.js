@@ -10,6 +10,11 @@ vi.mock('../moodBoard/index.js', () => ({ listBoards: stores.listBoards }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: stores.listProjectFields }));
 vi.mock('../writersRoom/filmTakeUsage.js', () => ({ listFilmTakeOutcomes: stores.listFilmTakeOutcomes }));
 vi.mock('../mediaAssetIndex/db.js', () => ({ listAssetPrompts: stores.listAssetPrompts }));
+const creative = vi.hoisted(() => ({ getTrack: vi.fn(), listTracks: vi.fn(), getDawSession: vi.fn(), getRun: vi.fn(), getCodeAnimationJobRecord: vi.fn() }));
+vi.mock('../tracks/index.js', () => ({ getTrack: creative.getTrack, listTracks: creative.listTracks }));
+vi.mock('../dawSessions/index.js', () => ({ getDawSession: creative.getDawSession }));
+vi.mock('../htmlPages/db.js', () => ({ getRun: creative.getRun }));
+vi.mock('../codeAnimation/jobStore.js', () => ({ getCodeAnimationJobRecord: creative.getCodeAnimationJobRecord }));
 
 const { readTasteReactions, sketchReaction, MAX_ROWS_PER_GROUP } = await import('./tasteReactions.js');
 
@@ -27,6 +32,7 @@ beforeEach(() => {
   stores.listProjectFields.mockResolvedValue([]);
   stores.listSketches.mockResolvedValue([]);
   stores.listFilmTakeOutcomes.mockResolvedValue([]);
+  creative.listTracks.mockResolvedValue([]);
   stores.listAssetPrompts.mockImplementation(async (keys) => new Map(keys.map((key) => [key, { prompt: `prompt of ${key}`, createdAt: day(1) }])));
 });
 
@@ -62,6 +68,52 @@ describe('readTasteReactions', () => {
     expect(reactions[0].link).toBe('/media/history?preview=image%3Aa.png');
     // The starred reference has no text to learn from, so it is counted only.
     expect(stateOf(sources, 'annotation').count).toBe(4);
+  });
+
+  it('reads ratings on tracks, DAW projects, HTML pages and animations from their own stores', async () => {
+    const rated = (rating, note = '') => ({ own: { starred: false, rating, note, updatedAt: day(6) }, others: [] });
+    stores.listAnnotations.mockResolvedValue({
+      'track:t-1': rated('good'),
+      'daw-project:s-1': rated('good', 'Tight groove'),
+      'html-page:htmlpages-1~1': rated('bad'),
+      // Page 1 was rated, then regenerated: the rating stays evidence but no longer links to the new page.
+      'html-page:htmlpages-1~0~old': rated('bad'),
+      'code-animation:job-1': rated('good'),
+      'track:gone': rated('good'),
+    });
+    creative.getTrack.mockImplementation(async (id) => (id === 't-1'
+      ? { id, title: 'Night drive', prompt: 'warm synth pop', engine: 'suno' }
+      : null));
+    creative.getDawSession.mockResolvedValue({ id: 's-1', title: 'Sketch', lanes: [{ name: 'Bass' }] });
+    creative.getRun.mockResolvedValue({ id: 'htmlpages-1', modelId: 'm-1', themes: ['a', 'a pricing page'], pages: [{ finishedAt: '2026-12-01T00:00:00Z' }, {}] });
+    creative.getCodeAnimationJobRecord.mockResolvedValue({ id: 'job-1', title: 'Orbit', input: { concept: 'planets circle a lamp' } });
+    const { reactions } = await readTasteReactions();
+    const rows = Object.fromEntries(reactions.map((row) => [row.key, [row.verdict, row.domain, row.subject, row.link]]));
+    expect(rows).toEqual({
+      'track:t-1': ['like', 'music', 'Night drive. warm synth pop. Engine: suno', '/music/tracks/t-1'],
+      'daw-project:s-1': ['like', 'music', 'Sketch. Lanes: Bass', '/music/daw/s-1'],
+      'html-page:htmlpages-1~1': ['dislike', 'image', 'a pricing page. Model: m-1', '/html-pages/gallery/htmlpages-1/2'],
+      'html-page:htmlpages-1~0~old': ['dislike', 'image', 'a. Model: m-1. An earlier attempt, since regenerated', null],
+      'code-animation:job-1': ['like', 'video', 'Orbit. planets circle a lamp', '/code-animation/job-1'],
+    });
+    expect(byKey(reactions, 'daw-project:s-1').note).toBe('Tight groove');
+    expect(stores.listAssetPrompts).not.toHaveBeenCalled();
+  });
+
+  it('keeps a rated creative item\'s note when its store cannot be read', async () => {
+    stores.listAnnotations.mockResolvedValue({ 'track:t-1': { own: { starred: false, rating: 'bad', note: 'Flat mix', updatedAt: day(6) }, others: [] } });
+    creative.getTrack.mockRejectedValue(new Error('db down'));
+    const { reactions, sources } = await readTasteReactions();
+    expect(reactions).toEqual([expect.objectContaining({ key: 'track:t-1', verdict: 'dislike', note: 'Flat mix', subject: '', link: null })]);
+    expect(stateOf(sources, 'annotation')).toMatchObject({ state: 'ready', incomplete: true });
+  });
+
+  it('keeps a deleted creative item out of the way without marking its source incomplete', async () => {
+    stores.listAnnotations.mockResolvedValue({ 'track:gone': { own: { starred: false, rating: 'bad', note: '', updatedAt: day(6) }, others: [] } });
+    creative.getTrack.mockResolvedValue(null);
+    const { reactions, sources } = await readTasteReactions();
+    expect(reactions).toEqual([]);
+    expect(stateOf(sources, 'annotation')).toEqual({ source: 'annotation', state: 'ready', count: 1 });
   });
 
   it('reads a board as its composed look, its reference kit and its pins', async () => {
@@ -168,6 +220,23 @@ describe('readTasteReactions', () => {
     stores.listProjectFields.mockResolvedValue([project({ renderHistoryId: 'final', takes: [take('v-1', { selected: true }), take('v-2')] })]);
     const { reactions } = await readTasteReactions({ since: day(10) });
     expect(reactions).toEqual([expect.objectContaining({ key: 'video:v-1', verdict: 'picked', subject: 'a slow turn', at: day(20) })]);
+  });
+
+  it('reads thumbs and notes on music takes, dated by when they were judged', async () => {
+    creative.listTracks.mockResolvedValue([{ id: 't-1', title: 'Night drive', renders: [
+      { id: 'r-1', rating: 'down', note: 'Too busy in the drums', prompt: 'busy breakbeat', engine: 'suno', createdAt: day(1), ratedAt: day(9) },
+      { id: 'r-2', rating: 'up', authoredPrompt: 'sparse synth pop', prompt: 'expanded', codeProvenance: { language: 'synth' }, createdAt: day(2) },
+      { id: 'r-3', prompt: 'never judged', createdAt: day(3) },
+    ] }]);
+    const { reactions, sources } = await readTasteReactions({ since: day(5) });
+    expect(reactions).toEqual([expect.objectContaining({
+      key: 'take:t-1:r-1', verdict: 'dislike', strength: 3, domain: 'music', at: day(9), note: 'Too busy in the drums',
+      subject: 'Night drive. busy breakbeat. Engine: suno', link: '/music/tracks/t-1', context: 'Night drive',
+    })]);
+    expect(stateOf(sources, 'take')).toEqual({ source: 'take', state: 'ready', count: 1 });
+    const all = (await readTasteReactions()).reactions;
+    expect(byKey(all, 'take:t-1:r-2')).toMatchObject({ verdict: 'like', subject: 'Night drive. sparse synth pop. Engine: synth' });
+    expect(byKey(all, 'take:t-1:r-3')).toBeUndefined();
   });
 
   it.each([

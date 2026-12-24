@@ -158,7 +158,7 @@ describe('appLaneHealth', () => {
 
     await rm(laneHealthFile(APP));
     deps.exec = forgeExec({ issues: new Error('To get started with GitHub CLI, please run:  gh auth login') });
-    expect(await getAppLaneHealth(APP, { ...deps, refresh: true })).toMatchObject({ available: false, reason: 'issues', error: expect.stringContaining('gh auth login') });
+    expect(await getAppLaneHealth(APP, { ...deps, refresh: true })).toMatchObject({ available: false, reason: 'issues', error: expect.stringContaining('Sign in to github.com') });
 
     deps.resolveTracker.mockResolvedValueOnce({ forge: 'jira' });
     expect(await getAppLaneHealth(APP, deps)).toEqual({ available: false, reason: 'forge-unavailable' });

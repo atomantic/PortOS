@@ -57,7 +57,6 @@ export const BrainCircuit = createIcon(nodes.BrainCircuit);
 export const BrainCog = createIcon(nodes.BrainCog);
 export const Briefcase = createIcon(nodes.Briefcase);
 export const Brush = createIcon(nodes.Brush);
-export const Bug = createIcon(nodes.Bug);
 export const Building = createIcon(nodes.Building);
 export const Building2 = createIcon(nodes.BuildingComplex);
 export const Cake = createIcon(nodes.Cake);

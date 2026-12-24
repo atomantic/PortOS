@@ -5,6 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { ServerError } from './errorHandler.js';
 import { daemonReleaseReason } from './idleDaemonReaper.js';
+import { redactLocalServerKeys } from './localServerKeyToken.js';
 
 /** Same cap both managers used, and what the launcher cards render. */
 const DEFAULT_MAX_LINES = 100;
@@ -60,7 +61,7 @@ export async function readManagedPm2LogTail(pmId, execPm2) {
   const result = await execPm2(['logs', String(pmId), '--nostream', '--lines', String(maxLines)], { timeoutMs: 3000 }).catch(() => null);
   return `${result?.stdout ?? ''}\n${result?.stderr ?? ''}`.split('\n')
     .map((line) => line.trimEnd()).filter(Boolean).slice(-maxLines)
-    .map((line) => line.slice(-2000));
+    .map((line) => redactLocalServerKeys(line).slice(-2000));
 }
 
 /**
@@ -267,7 +268,7 @@ export function createDaemonWatcher({
     });
     clearStatusCache();
     setConfig(null);
-    onStopped?.();
+    await onStopped?.();
     return { success: true, message: `${label} stopped` };
   };
 

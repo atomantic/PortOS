@@ -3,7 +3,7 @@
  *
  * `resumeAgent` (and `relaunchAgent`) retire the old record with `success: false` and requeue the SAME task, usually
  * because the user swapped providers; reading `result.success` as the verdict would book a phantom failure per swap
- * (history, reports, success rate, quota-burn denials). Keyed on `result.resumed`, so already-archived relaunches are
+ * (history, reports, success rate). Keyed on `result.resumed`, so already-archived relaunches are
  * reclassified with no migration. Mirrored at `client/src/lib/agentOutcome.js` and pinned by
  * `agentOutcome.parity.test.js`. Pure and dependency-free so report builders and listeners avoid the agent-state graph.
  */

@@ -326,10 +326,6 @@ export const appSchema = z.object({
   // Hand-written path priorities that scope this app's quality audits (see
   // resolveAuditPriorityScope). Optional local metadata: absent or [] means no scope.
   featurePriorities: appFeaturePrioritiesSchema.optional(),
-  // Opt-in to the Skill Registry's `project` tier (#17387): the repo's
-  // `.agents/skills/` and `.claude/skills/` are discovered, security-scanned
-  // and offered to agents. Unset/false = never read (default off).
-  skillDiscovery: z.boolean().optional(),
   featureOverrides: appFeatureOverridesSchema.optional(),
   jira: jiraConfigSchema.optional().nullable(),
   datadog: datadogConfigSchema.optional().nullable(),

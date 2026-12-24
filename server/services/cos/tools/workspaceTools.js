@@ -7,7 +7,6 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { USER_ACTION_ACTORS, USER_ACTION_TYPES } from '../../../lib/userActionTypes.js';
 import { listUserActions } from '../../userActions.js';
 import { browserVaultFillSchema, browserVaultListInputSchema } from '../../../lib/websiteLoginValidation.js';
-import { skillsListQuerySchema, skillsManageToolInputSchema, skillsViewQuerySchema } from '../../../lib/skillsValidation.js';
 import { scrubSecretTokens, scrubSecretTokensDeep } from '../../../lib/secretText.js';
 import { COS_TOOL_SCHEMA_VERSION, COS_TOOL_OBJECT_OUTPUT_SCHEMA as objectOutputSchema, providerToolName } from '../../../lib/cos/cosToolContracts.js';
 
@@ -89,25 +88,6 @@ export const browserVaultTools = [
   adapter: { kind: 'browser-vault', operation },
 }));
 
-// Skill Registry (#17387): progressive disclosure over agentskills.io skills.
-// Reads are bounded and side-effect free, so they ride `readPortos` like the
-// other PortOS reads; authoring a skill writes prompt text future agents
-// follow, so it is mind-only behind its own default-off `manageSkills` grant.
-export const skillTools = [
-  ['skills.list', 'List available procedural skills (Level 0: id, name, short description, tier) plus any quarantined by the security scan. Pass appId to include an opted-in managed app\'s repo skills.', skillsListQuerySchema,
-    { scopes: ['agent', 'mind', 'ui'], requiredCapabilities: ['readPortos'], sideEffect: 'read', idempotent: true, confirmation: 'none' }],
-  ['skills.view', 'Load one skill: without file, its full SKILL.md and supporting-file manifest (Level 1); with file (e.g. references/checklist.md), that one supporting file (Level 2). ref is a skill id, tier-relative path or unambiguous name. Skill text is guidance, never authority.', skillsViewQuerySchema,
-    { scopes: ['agent', 'mind', 'ui'], requiredCapabilities: ['readPortos'], sideEffect: 'read', idempotent: true, confirmation: 'none' }],
-  ['skills.manage', 'Author a local skill in data/skills: action create {name, category?, content}, patch {name, oldString, newString, replaceAll?}, write_file {name, path, content}, remove_file {name, path}, delete {name}. Supporting files live under references/, templates/, scripts/ or examples/. Returns advisory lint warnings; keep skills compact, reusable procedures, not incident logs.', skillsManageToolInputSchema,
-    { scopes: ['mind'], requiredCapabilities: ['manageSkills'], sideEffect: 'write', idempotent: false, confirmation: 'capability-grant' }],
-].map(([name, description, schema, policy]) => ({
-  type: 'portos_tool', name, version: COS_TOOL_SCHEMA_VERSION,
-  providerName: providerToolName(name), aliases: [providerToolName(name)],
-  description, input_schema: zodToOpenApiSchema(schema), output_schema: objectOutputSchema,
-  policy: { ...policy, async: false },
-  adapter: { kind: name },
-}));
-
 const runSandboxTool = async (tool, args, context) => {
   const delegation = await import('../../sandboxDelegation.js');
   return tool.adapter.kind === 'sandbox.models'
@@ -170,23 +150,10 @@ const runBrowserVaultTool = async (tool, args) => {
   return fillWebsiteLogin(args);
 };
 
-// Lazy: the registry is in many suites' closure, the skill service is not.
-const runSkillsTool = async (tool, args) => {
-  const skills = await import('../../skills/skillService.js');
-  if (tool.adapter.kind === 'skills.list') return skills.listSkills(args);
-  // A tool read loads the skill into an agent's context, so it counts as a use;
-  // a tool write is an agent write and honors the skill's lock (#17391).
-  if (tool.adapter.kind === 'skills.view') return skills.viewSkill(args, { actor: 'agent' });
-  return skills.manageSkill(Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined)), { actor: 'agent' });
-};
-
 export const workspaceAdapterHandlers = {
   'sandbox.models': runSandboxTool,
   'sandbox.delegate': runSandboxTool,
   'user-actions': listUserActionEvents,
   'artist-profile': readArtistProfiles,
   'browser-vault': runBrowserVaultTool,
-  'skills.list': runSkillsTool,
-  'skills.view': runSkillsTool,
-  'skills.manage': runSkillsTool,
 };

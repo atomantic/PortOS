@@ -8,10 +8,14 @@ const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-taste-memory-
 vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
 
 // Only the stores with the evidence and the model are fakes; profile, document and briefing are real.
-const fake = vi.hoisted(() => ({ annotationsError: null, commissions: [], settings: {}, reply: null, prompts: [], provider: null }));
+const fake = vi.hoisted(() => ({ annotationsError: null, annotations: {}, trackError: null, commissions: [], settings: {}, reply: null, prompts: [], provider: null }));
 vi.mock('../creativeCommissions/store.js', () => ({ listCommissions: async () => fake.commissions }));
 vi.mock('../creativeSketches/store.js', () => ({ listSketches: async () => [] }));
-vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: async () => { if (fake.annotationsError) throw fake.annotationsError; return {}; } }));
+vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: async () => { if (fake.annotationsError) throw fake.annotationsError; return fake.annotations; } }));
+vi.mock('../tracks/index.js', () => ({
+  getTrack: async (id) => { if (fake.trackError) throw fake.trackError; return { id, title: 'Night drive', prompt: 'slow synth song' }; },
+  listTracks: async () => [],
+}));
 vi.mock('../moodBoard/index.js', () => ({ listBoards: async () => [] }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: async () => [] }));
 vi.mock('../mediaAssetIndex/db.js', () => ({ listAssetPrompts: async () => new Map() }));
@@ -56,7 +60,7 @@ beforeEach(async () => {
   taste.invalidateCache();
   invalidateDigitalTwinCaches();
   runPromptThroughProvider.mockClear();
-  Object.assign(fake, { annotationsError: null, commissions: [], settings: {}, reply: () => [], prompts: [], provider: { id: 'example', name: 'Example', type: 'api', enabled: true } });
+  Object.assign(fake, { annotationsError: null, annotations: {}, trackError: null, commissions: [], settings: {}, reply: () => [], prompts: [], provider: { id: 'example', name: 'Example', type: 'api', enabled: true } });
   day = 0;
 });
 afterAll(cleanup);
@@ -151,6 +155,17 @@ describe('learning', () => {
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
     fake.annotationsError = null;
     expect(await learn()).toMatchObject({ status: 'learned', newReactions: 5 });
+  });
+
+  it('does not move past a bare thumb on a track whose store cannot be read', async () => {
+    fake.annotations = { 'track:t-1': { own: { starred: false, rating: 'bad', note: '', updatedAt: new Date(Date.UTC(2026, 0, day + 1)).toISOString() }, others: [] } };
+    react(5);
+    fake.trackError = new Error('db down');
+    await expect(learn()).rejects.toMatchObject({ code: 'TASTE_EVIDENCE_UNAVAILABLE' });
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    fake.trackError = null;
+    expect(await learn()).toMatchObject({ status: 'learned', newReactions: 6 });
+    expect(fake.prompts.at(-1).prompt).toContain('slow synth song');
   });
 
   it('does not learn again what the user deleted, and tells the model so', async () => {
