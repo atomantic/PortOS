@@ -138,17 +138,6 @@ describe('refusedDerivedEdits', () => {
   });
 });
 
-describe('derivedPresetDrift', () => {
-  const harness = harnessById('claude');
-  const { record: derived } = materializeDerivedPreset({ record: claudePreset(), harness, instance: OLLAMA, catalog: KNOWN });
-
-  it('reports a key or an address the service would not write, so the record is not converted over it', () => {
-    expect(derivedPresetDrift(derived, derived, harness)).toEqual([]);
-    expect(derivedPresetDrift({ ...derived, apiKey: 'sk-test-other-key' }, derived, harness)).toEqual(['apiKey']);
-    expect(derivedPresetDrift({ ...derived, endpoint: 'http://elsewhere.test/v1' }, derived, harness)).toEqual(['endpoint']);
-  });
-});
-
 describe('derivedPresetPatch', () => {
   it('is only what changed, with a dropped key written as undefined', () => {
     const before = claudePreset({ credentialBootstrap: { command: 'gone' } });
@@ -268,6 +257,16 @@ describe('planPresetBackfill over the shipped samples', () => {
     expect(reasons['opencode-orcarouter']).toMatch(/^drift:.*orcarouterBacked/);
     expect(reasons['opencode-orcarouter-tui']).toMatch(/^drift:.*orcarouterBacked/);
     for (const id of Object.keys(reasons)) expect(patches).not.toHaveProperty(id);
+  });
+
+  it.each([
+    ['apiKey', 'sk-test-other-key'],
+    ['endpoint', 'http://elsewhere.test/v1'],
+  ])('leaves a record legacy when converting it would change its %s', (key, value) => {
+    const edited = { ...SAMPLES['nvidia-nim'], [key]: value };
+    const result = planPresetBackfill({ graph, providers: [edited], bootstraps: {}, env: {} });
+    expect(result.skipped).toMatchObject([{ id: 'nvidia-nim', reason: `drift:${key}` }]);
+    expect(result.patches).toEqual({});
   });
 
   it('is additive — a stamped file differs from the shipped one by added keys alone — and a second pass stamps nothing', () => {
