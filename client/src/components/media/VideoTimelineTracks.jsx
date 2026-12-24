@@ -4,6 +4,8 @@ import {
   closestCenter, SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates,
 } from '../../lib/dnd/index.js';
 import { imageLabel, segmentStarts } from '../../lib/videoTimelineModel';
+import { rulerStepSec, rulerTicks } from '../../lib/musicVideoTimeline.js';
+import { clamp, formatTimecode } from '../../lib/formatters';
 import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
 import { FloatingLane, LaneTitle, TimelineBlock } from './VideoTimelineLanes';
 
@@ -128,11 +130,55 @@ const SortableVideoLane = memo(function SortableVideoLane({
 // The lanes' padding: where project time 0 is drawn inside the scroll area.
 const LANES_PAD_PX = 8;
 
+// Memoized apart from the ruler, which renders on every move of the playhead.
+const RulerLabels = memo(function RulerLabels({ total, pxPerSec }) {
+  const step = rulerStepSec(pxPerSec);
+  return rulerTicks(total, step).map((at) => (
+    <span key={at} aria-hidden="true" style={{ left: `${at * pxPerSec}px` }} className="absolute inset-y-0 border-l border-port-border pl-1 font-mono text-[10px] leading-4 tabular-nums text-port-text-muted">
+      {formatTimecode(at, step < 1 ? 1 : 0)}
+    </span>
+  ));
+});
+
+/** The time scale over the lanes: a press or drag moves the playhead, as do the arrow keys (a frame; a second with Shift), Home and End. */
+function TimeRuler({ total, pxPerSec, playheadSec, fps, seek, scrubRef }) {
+  const seekTo = (seconds) => seek(clamp(seconds, 0, total));
+  // The ruler starts where the lanes draw time 0, and its rectangle moves with their scrolling.
+  const seekToPointer = (event) => seekTo((event.clientX - event.currentTarget.getBoundingClientRect().left) / pxPerSec);
+  return (
+    <div
+      role="slider" tabIndex={0} aria-label="Timeline ruler" aria-valuemin={0} aria-valuemax={total}
+      aria-valuenow={playheadSec} aria-valuetext={formatTimecode(playheadSec)}
+      className="relative h-7 pointer-coarse:h-11 overflow-hidden cursor-pointer select-none touch-none border-b border-port-border bg-port-bg focus-visible:-outline-offset-2!"
+      onPointerDown={(event) => {
+        if (event.button > 0) return;
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        scrubRef.current = event.pointerId;
+        seekToPointer(event);
+      }}
+      onPointerMove={(event) => { if (scrubRef.current === event.pointerId) seekToPointer(event); }}
+      // Follows both a release and a cancel.
+      onLostPointerCapture={() => { scrubRef.current = null; }}
+      onKeyDown={(event) => {
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        const step = event.shiftKey ? 1 : 1 / fps;
+        const target = { Home: 0, End: total, ArrowLeft: playheadSec - step, ArrowRight: playheadSec + step }[event.key];
+        if (target === undefined) return;
+        event.preventDefault();
+        seekTo(target);
+      }}
+    >
+      <RulerLabels total={total} pxPerSec={pxPerSec} />
+    </div>
+  );
+}
+
 /**
  * Keeps the playhead line in view while it moves, and what the user looks at in place while the zoom changes.
  * Scrolling by hand while paused moves neither, so the lanes stay where the user put them.
+ * While the playhead is dragged (`scrubRef` holds the pointer) the lanes stay still under the pointer.
  */
-function useLaneScroll({ laneRef, playheadSec, playing, pxPerSec, activeStartSec, activeDurationSec }) {
+function useLaneScroll({ laneRef, scrubRef, playheadSec, playing, pxPerSec, activeStartSec, activeDurationSec }) {
   // Zooming out shrinks the lanes, and the browser cuts the position down before an effect can read it.
   const viewRef = useRef({ left: 0, pxPerSec });
   const scrollTo = (left) => {
@@ -151,6 +197,7 @@ function useLaneScroll({ laneRef, playheadSec, playing, pxPerSec, activeStartSec
   }, [pxPerSec]);
 
   useLayoutEffect(() => {
+    if (scrubRef.current !== null) return;
     const { clientWidth, scrollLeft } = laneRef.current;
     const line = playheadSec * pxPerSec + LANES_PAD_PX;
     // A clip picked or added at the right edge has to show more than its first pixels.
@@ -165,7 +212,7 @@ function useLaneScroll({ laneRef, playheadSec, playing, pxPerSec, activeStartSec
 
 export default function VideoTimelineTracks({
   playSegments, overlays, playTracks, selection, setSelection, removeFromLane, moveSegment,
-  metaFor, imageFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef,
+  metaFor, imageFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef, fps, seek,
 }) {
   // Stable, so the overlay blocks do not re-render while the playhead moves.
   const overlayName = useCallback((overlay) => imageLabel(imageFor(overlay.assetFile), overlay.assetFile), [imageFor]);
@@ -177,7 +224,8 @@ export default function VideoTimelineTracks({
   const selectBed = useCallback((key) => setSelection({ lane: 'audio', key }), [setSelection]);
   const removeBed = useCallback((key) => removeFromLane('audio', key), [removeFromLane]);
 
-  const laneScroll = useLaneScroll({ laneRef, playheadSec, playing, pxPerSec, activeStartSec, activeDurationSec });
+  const scrubRef = useRef(null);
+  const laneScroll = useLaneScroll({ laneRef, scrubRef, playheadSec, playing, pxPerSec, activeStartSec, activeDurationSec });
 
   return (
     <div {...laneScroll} className="bg-port-card/30 border border-port-border rounded-lg p-2 overflow-x-auto">
@@ -191,6 +239,9 @@ export default function VideoTimelineTracks({
            added to an empty project — unselectable and unremovable until
            a video segment happened to be added. */
         <div className="relative min-w-60 space-y-1" style={{ width: `${total * pxPerSec}px` }}>
+          {playSegments.length > 0 && (
+            <TimeRuler total={total} pxPerSec={pxPerSec} playheadSec={playheadSec} fps={fps} seek={seek} scrubRef={scrubRef} />
+          )}
           <LaneTitle>Video</LaneTitle>
           <div className="relative h-20">
             {playSegments.length === 0 ? (
