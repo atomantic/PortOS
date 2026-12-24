@@ -3,6 +3,7 @@ import { applyProjectRenderPool } from './renderPool.js';
 import { musicVideoVideoSettingsSchema } from '../../../lib/musicVideo/musicVideoValidation.js';
 import { stripMusicVideoLocalRenderPins } from '../../../lib/syncWire.js';
 import { mergeProjectRecord } from '../projects/projectsLogic.js';
+import { CLOUD_VIDEO_GEN_MODES } from '../../../lib/generationModes.js';
 
 const m = vi.hoisted(() => ({ project: null, jobs: [], local: null, resolve: vi.fn() }));
 vi.mock('../projects/projects.js', () => ({ getProject: async () => m.project }));
@@ -119,6 +120,36 @@ describe('project render-pool submission policy', () => {
     m.project.videoSettings = { backend: 'local', generationMode: 'suppliedAudio' };
     const silent = { ...body(), backend: 'fal', musicVideo: { ...body().musicVideo, songAudio: false } };
     expect(await applyProjectRenderPool(silent)).toEqual(silent);
+  });
+});
+
+// Local load for a Both pool counts only jobs on this Mac's GPU lane. Hosted renders and upscales run at the provider.
+describe('render-pool local load counts only GPU-lane jobs', () => {
+  const bothWithLocalModel = () => {
+    m.project.videoSettings.renderPool.mode = 'both';
+    m.project.videoSettings.modelId = 'local-model';
+    m.local = ready().capability;
+  };
+  // Derived from the generation-mode registry so a newly added hosted video backend is covered automatically.
+  it.each(CLOUD_VIDEO_GEN_MODES)('keeps this Mac idle for a queued hosted %s render', async (mode) => {
+    bothWithLocalModel();
+    m.jobs = [{ kind: 'video', status: 'queued', params: { mode } }];
+    expect(await applyProjectRenderPool(body())).toMatchObject({ backend: 'local', modelId: 'local-model' });
+  });
+  it.each(['topaz', 'fal'])('keeps this Mac idle for a queued hosted %s upscale', async (mode) => {
+    bothWithLocalModel();
+    m.jobs = [{ kind: 'video-upscale', status: 'queued', params: { mode } }];
+    expect(await applyProjectRenderPool(body())).toMatchObject({ backend: 'local', modelId: 'local-model' });
+  });
+  it('keeps a peer-bound render off this Mac\'s load', async () => {
+    bothWithLocalModel();
+    m.jobs = [{ kind: 'video', status: 'running', params: { mode: 'image', remoteMedia: { peerId: 'peer-a' } } }];
+    expect(await applyProjectRenderPool(body())).toMatchObject({ backend: 'local', modelId: 'local-model' });
+  });
+  it('still counts a queued local render as busy on this Mac', async () => {
+    bothWithLocalModel();
+    m.jobs = [{ kind: 'video', status: 'queued', params: { mode: 'image' } }];
+    expect(await applyProjectRenderPool(body())).toMatchObject({ mediaProviderPeerId: 'peer-a', modelId: 'model-a' });
   });
 });
 
