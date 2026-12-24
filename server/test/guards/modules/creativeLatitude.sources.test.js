@@ -24,8 +24,10 @@ const SKIP_DIRS = new Set(['node_modules', 'aiToolkit']);
 // `callProviderAISimple` falls back to an operational tag when a caller names
 // none, so a creative call site that loses its `source` would go out without
 // the clause and with every other test green. Each call site is listed with
-// the tag it passes (`null` when it passes none).
-const SIMPLE_CALL = /\bcallProviderAISimple\s*\(/g;
+// the tag it passes (`null` when it passes none). `runStoryPrompt` forwards its
+// caller's tag, so its call sites are listed in place of the one inside it.
+const SIMPLE_CALL = /\b(?:callProviderAISimple|runStoryPrompt)\s*\(/g;
+const SIMPLE_NAME = /callProviderAISimple|runStoryPrompt/;
 const SIMPLE_CALL_HOME = join(SERVER_ROOT, 'services', 'aiProvider.js');
 
 function collectSimpleCallSites(dir, found = []) {
@@ -41,10 +43,12 @@ function collectSimpleCallSites(dir, found = []) {
     const text = readText(path);
     for (const call of text.matchAll(SIMPLE_CALL)) {
       // Up to the next call, so one site never borrows its neighbour's tag.
-      const next = text.indexOf('callProviderAISimple', call.index + 1);
-      const window = text.slice(call.index, Math.min(call.index + CALL_WINDOW, next === -1 ? text.length : next));
+      const rest = text.slice(call.index, call.index + CALL_WINDOW);
+      const next = rest.slice(1).search(SIMPLE_NAME);
+      const window = next === -1 ? rest : rest.slice(0, next + 1);
       // A mention in a comment or an import is not a call with options.
-      if (!/^\s*callProviderAISimple\s*\(\s*[\w{]/.test(window) || /^callProviderAISimple\s*\(\s*\)/.test(window)) continue;
+      if (!/^\w+\s*\(\s*[\w{]/.test(window)) continue;
+      if (/\bsource,/.test(window)) continue;
       const hit = /source:\s*'([^']+)'/.exec(window);
       found.push({ file: path.slice(SERVER_ROOT.length + 1).replaceAll('\\', '/'), source: hit ? hit[1] : null });
     }
@@ -96,9 +100,9 @@ describe('run-source census (IP-latitude clause)', () => {
 
   it('names a run source at every callProviderAISimple call site', () => {
     const sites = collectSimpleCallSites(SERVER_ROOT);
-    // Eleven call sites when this number was last set; a rename of the helper
+    // Thirteen call sites when this number was last set; a rename of the helper
     // would empty the scan and pass vacuously.
-    expect(sites.length).toBeGreaterThanOrEqual(11);
+    expect(sites.length).toBeGreaterThanOrEqual(13);
     expect(sites.filter((site) => site.source === null).map((site) => site.file)).toEqual([]);
   });
 
@@ -110,6 +114,7 @@ describe('run-source census (IP-latitude clause)', () => {
     // Reclassifying one of these, or stamping a new one, changes the prompt a
     // provider receives, so it has to be a deliberate edit here too.
     expect(creative).toEqual([
+      'services/autobiography.js: autobiography-weave',
       'services/taste-questionnaire.js: taste-deep-question',
       'services/taste-questionnaire.js: taste-summary',
     ]);
