@@ -90,6 +90,11 @@ const RUN_PARAM = 'run';
 // saves and still knows `?returnTo=`.
 const isOneDrillRun = (search) => new URLSearchParams(search).get('start') === 'one';
 
+// States that carry an in-progress, saving, or unsaved run in sessionStorage (`post.activeRun`).
+// `saving` is restored to `complete` by `loadRunSnapshot()`, and `loading` during `nextDrill`
+// retains completed results (`drillResults.length > 0`) and the prior between-drills snapshot.
+const RESTORABLE_RUN_STATES = new Set(['drilling', 'between-drills', 'complete', 'saving']);
+
 export default function PostTab({ tab = 'launcher', subtab, mode }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -199,7 +204,20 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     else reportPostFunnelStep('started');
   }
 
-  async function handleStart(options) {
+  const hasRestorableRun = RESTORABLE_RUN_STATES.has(session.state)
+    || (session.state === 'loading' && (session.drillResults?.length ?? 0) > 0);
+  const activeRun = hasRestorableRun ? {
+    state: session.state,
+    completedCount: session.drillResults?.length ?? 0,
+    totalCount: Math.max(session.drillCount ?? session.drills?.length ?? 0, session.drillResults?.length ?? 0),
+    runType: session.benchmark ? 'Benchmark' : (session.isTraining ? 'Training' : 'Scored'),
+  } : null;
+
+  async function handleStart(options, { confirmedOverwrite = false } = {}) {
+    if (hasRestorableRun && !confirmedOverwrite) {
+      if (location.pathname !== '/post/launcher') navigate('/post/launcher');
+      return;
+    }
     const { started } = await startRun(options);
     if (!started) return;
     reportStarted();
@@ -207,7 +225,11 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   }
 
   // Replaces the start link in history, so Back leaves POST instead of starting another drill.
-  async function handleStartOne(drill) {
+  async function handleStartOne(drill, { confirmedOverwrite = false } = {}) {
+    if (hasRestorableRun && !confirmedOverwrite) {
+      if (location.pathname !== '/post/launcher') navigate('/post/launcher', { replace: true });
+      return;
+    }
     const { started, left } = drill ? await startRun({ drills: [drill] }) : {};
     if (left) return;
     if (!started) {
@@ -369,17 +391,22 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               drillCount={session.drillCount}
               completedResults={session.drillResults}
               onContinue={session.nextDrill}
+              onFinishEarly={session.finishEarly}
+              isBenchmark={Boolean(session.benchmark)}
               error={session.drillError}
             />
           );
         }
       }
 
-      if (session.state === 'loading' && (isLlmDrill || isCognitiveDrill)) {
+      if (session.state === 'loading') {
+        const label = (isLlmDrill || isCognitiveDrill)
+          ? `Processing ${currentDrillConfig?.type ? currentDrillConfig.type.replace(/-/g, ' ') : 'drill'}...`
+          : 'Loading next drill...';
         return (
           <div className="flex flex-col items-center justify-center h-64 gap-3">
             <Loader size={32} className="text-port-accent-2 animate-spin" />
-            <div className="text-gray-400">Processing {currentDrillConfig?.type ? currentDrillConfig.type.replace(/-/g, ' ') : 'drill'}...</div>
+            <div className="text-gray-400">{label}</div>
           </div>
         );
       }
@@ -584,6 +611,9 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               recentSessions={recentSessions}
               stats={stats}
               statsWeek={statsWeek}
+              activeRun={activeRun}
+              onResumeRun={() => navigate('/post/session/run')}
+              onDiscardRun={() => session.reset()}
               onStart={handleStart}
               startOne={isOneDrillRun(location.search)}
               onStartOne={handleStartOne}

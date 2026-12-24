@@ -124,8 +124,10 @@ describe('PostTab background save run-generation guard', () => {
     await settle();
     expect(loc()).toBe('/post/launcher');
 
-    // Start session B on the launcher before A's request returns.
+    // Start session B on the launcher before A's request returns (confirming past the pending-save guard).
     fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    expect(screen.getByRole('alert').textContent).toMatch(/currently saving/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
     await settle();
     expect(loc()).toBe('/post/session/run');
     expect(screen.getByText('9 × 8')).toBeInTheDocument();
@@ -173,6 +175,8 @@ describe('PostTab background save run-generation guard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'POST Launcher Nav' }));
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    expect(screen.getByRole('alert').textContent).toMatch(/currently saving/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
     await settle();
     expect(loc()).toBe('/post/session/run');
     expect(screen.getByText('11 × 12')).toBeInTheDocument();

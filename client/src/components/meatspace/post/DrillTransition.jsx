@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ChevronRight, Calculator, BookOpen, GraduationCap, MessageCircle, Mic, Sparkles, Brain, Pause, Play } from '../../icons';
+import { ChevronRight, Calculator, BookOpen, GraduationCap, MessageCircle, Mic, Sparkles, Brain, Pause, Play, Check } from '../../icons';
 import { DOMAINS, DRILL_TO_DOMAIN, DRILL_LABELS } from './constants';
 
 // One entry per DOMAINS key — a domain missing here would make `Icon` resolve
@@ -16,7 +16,16 @@ const DOMAIN_ICONS = {
   cognitive: Brain,
 };
 
-export default function DrillTransition({ nextDrillType, drillIndex, drillCount, completedResults, onContinue, error = null }) {
+export default function DrillTransition({
+  nextDrillType,
+  drillIndex,
+  drillCount,
+  completedResults,
+  onContinue,
+  onFinishEarly = null,
+  isBenchmark = false,
+  error = null,
+}) {
   const [countdown, setCountdown] = useState(3);
   // Explicit user pause (Pause/Resume button) vs. transient hover/focus pause —
   // tracked separately so releasing one doesn't silently un-pause another.
@@ -30,6 +39,9 @@ export default function DrillTransition({ nextDrillType, drillIndex, drillCount,
   const [hoveringFocus, setHoveringFocus] = useState(false);
   // A failed generation never auto-retries: the user reads the error and presses Continue.
   const paused = manuallyPaused || hoveringMouse || hoveringFocus || Boolean(error);
+  // Fixed benchmarks require every protocol task to be submitted, so early-save
+  // is only offered for non-benchmark runs with at least one completed drill.
+  const canFinishEarly = Boolean(onFinishEarly) && !isBenchmark && completedResults.length > 0;
 
   const domainKey = DRILL_TO_DOMAIN[nextDrillType];
   const domain = domainKey ? DOMAINS[domainKey] : null;
@@ -145,6 +157,17 @@ export default function DrillTransition({ nextDrillType, drillIndex, drillCount,
           {error ? 'Retry drill' : 'Continue now'} {!paused && countdown > 0 ? `(${countdown})` : ''}
         </button>
       </div>
+      {canFinishEarly && (
+        <button
+          type="button"
+          onPointerDown={() => setManuallyPaused(true)}
+          onClick={onFinishEarly}
+          className="port-btn port-btn-secondary w-full justify-center px-4 py-2.5 text-sm"
+        >
+          <Check size={16} />
+          Finish &amp; save completed drills
+        </button>
+      )}
       {paused && !error && (
         <p className="text-center text-xs text-gray-500">
           {manuallyPaused ? 'Paused' : 'Paused — hover or focus'} · auto-advance stopped
