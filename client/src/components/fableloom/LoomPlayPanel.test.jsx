@@ -938,6 +938,49 @@ describe('LoomPlayPanel', () => {
     expect(playLoomTurn).not.toHaveBeenCalled();
   });
 
+  // The audience could never answer without the video whose end opened the scene (#26704).
+  describe('answers without the main clip on stage', () => {
+    const clipEpisode = {
+      ...episode,
+      nodes: [{
+        ...episode.nodes[0], playbackMode: 'decision', audienceConnection: 'connected', image: 'gate-still.png',
+        playbackAssets: { entryVideoHistoryId: 'entry-video', holdLoopVideoHistoryIds: ['hold-video'] },
+      }, episode.nodes[1]],
+    };
+    const host = async (user, played) => {
+      render(<LoomPlayPanel loom={{ ...loom, participationMode: 'helper' }} episode={played} />);
+      await user.click(screen.getByRole('button', { name: 'Host (QR)' }));
+      await user.click(screen.getByRole('button', { name: 'Start hosted session' }));
+      const { emit } = io.mock.results[0].value;
+      return () => emit.mock.calls.filter(([event]) => event === 'hosted:playback:update').at(-1)[1].phase;
+    };
+
+    it.each(['text', 'image'])('takes answers when the stage changes to %s', async (stage) => {
+      const user = userEvent.setup();
+      const reportedPhase = await host(user, clipEpisode);
+      expect(reportedPhase()).toBe('entry');
+      await user.selectOptions(screen.getByLabelText('Preview stage'), stage);
+      expect(reportedPhase()).toBe('hold');
+    });
+
+    it('takes answers after the main clip ends on video', async () => {
+      const user = userEvent.setup();
+      const reportedPhase = await host(user, clipEpisode);
+      expect(reportedPhase()).toBe('entry');
+      fireEvent.ended(screen.getByLabelText('The Gate'));
+      expect(reportedPhase()).toBe('hold');
+    });
+
+    it('keeps an automatic cut waiting for "Next cut"', async () => {
+      const user = userEvent.setup();
+      const cut = { ...clipEpisode, nodes: [{ ...clipEpisode.nodes[0], playbackMode: 'cut' }, clipEpisode.nodes[1]] };
+      const reportedPhase = await host(user, cut);
+      await user.selectOptions(screen.getByLabelText('Preview stage'), 'text');
+      expect(reportedPhase()).toBe('entry');
+      expect(screen.getByRole('button', { name: 'Next cut' })).toBeEnabled();
+    });
+  });
+
   it('shows rehearsal details with inspector drawer', async () => {
     const user = userEvent.setup();
     const episodeWithOccupancy = {
