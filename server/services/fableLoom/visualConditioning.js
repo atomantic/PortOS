@@ -372,6 +372,7 @@ export async function compileFableLoomVisualRequest({
   const { prompt: positive, negativePrompt, promptAdditions } = buildFableLoomVisualPrompts({
     node, universe, series, bindings, references: allocation.accepted, temporalSourceNode: temporal.source,
     adapterTriggerWords, kind, capability, authoredPrompt, authoredNegativePrompt, supportsNegativePrompt, clipSeconds,
+    clipRole: tag.role,
   });
   const manifest = {
     version: 1,
