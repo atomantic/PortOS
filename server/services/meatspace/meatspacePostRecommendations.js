@@ -16,6 +16,7 @@ import {
   composePostRecommendations,
   practicedTodayFromActivity,
   memoryPracticeDeepLink,
+  memoryDrillType,
   recentPracticeFromActivity,
 } from './postRecommendations.js';
 import { getPostStats } from './meatspacePostStats.js';
@@ -25,18 +26,20 @@ import { EXECUTIVE_CONTROL_TYPES } from '../../lib/post/postDrillTypes.js';
 import { POST_TOPICS, isMemoryItemEnabled, isTopicEnabled } from '../../lib/post/postTopics.js';
 import { getDueMemoryItems, getMemoryItems, isMemoryItemDue } from './meatspacePostMemory.js';
 import { listLearnDecks } from './meatspacePostLearn.js';
-import { getDueReviews } from './meatspacePostReview.js';
+import { getDueReviews, getReviewSchedule, isReviewDue, REVIEW_INTERVALS_DAYS } from './meatspacePostReview.js';
 import { getMorseProgress, MAX_KOCH_LEVEL } from './meatspacePostMorse.js';
 import { todayInTimezone } from '../../lib/timezone.js';
+import { recordDayKey } from '../../lib/post/postStreak.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { loadPostHistory } from './postSessionHistory.js';
 
 export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, history } = {}) {
   const postHistory = history ?? await loadPostHistory();
   const atDate = new Date();
-  const [dueMemoryItems, dueReviews, stats, mulProgress, powersProgress, cogProgress, morse, sessions, config, training, timezone, learnDecks] = await Promise.all([
+  const [dueMemoryItems, dueReviews, reviewSchedule, stats, mulProgress, powersProgress, cogProgress, morse, sessions, config, training, timezone, learnDecks] = await Promise.all([
     getDueMemoryItems(),
-    getDueReviews(new Date(), Infinity),
+    getDueReviews(atDate, Infinity),
+    getReviewSchedule(),
     getPostStats(MASTERY_DEFAULTS.windowDays, postHistory),
     getMultiplicationProgress(postHistory),
     getPowersProgress(postHistory),
@@ -95,9 +98,11 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     isRecent: (stall) => practicedRecently(stall.drillType),
   });
 
-  // Build the daily set independently of mastery signals. Keep items practiced
-  // today in the pool after their due date advances, so completion cannot swap
-  // another challenge into the day's fixed five slots.
+  // Build the daily set with reserved leading slots for scheduled items
+  // (memory-due, learn-due, skill-review) before filling remaining slots from
+  // the day-shuffled variety pool. Keep scheduled items practiced today inside
+  // the reserved pool so completion demotes them via `practicedToday` sorting
+  // instead of swapping new drills into the day's fixed slots.
   const practicedToday = practicedTodayFromActivity(sessions, training, todayStr, timezone);
   const memoryItems = await getMemoryItems();
   const learnDecksLoaded = Array.isArray(learnDecks);
@@ -112,6 +117,94 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     && cognitiveInSession
     && isTopicEnabled(config, 'cognitive')
     && EXECUTIVE_CONTROL_TYPES.every((type) => config?.cognitive?.drillTypes?.[type]?.enabled === false);
+
+  const reservedMemory = memoryItems
+    .filter(item =>
+      isRecDrillRunnable(config, 'memory', memoryDrillType(item.id), item.id)
+      && (isMemoryItemDue(item, atDate) || practicedToday.memoryItemIds.has(item.id))
+    )
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(item => ({
+      id: `memory-due:${item.id}`,
+      kind: 'memory-due',
+      title: `Review "${item.title}"`,
+      detail: 'Due for spaced-repetition practice',
+      memoryItemId: item.id,
+      drillType: memoryDrillType(item.id),
+      deepLink: memoryPracticeDeepLink(item.id),
+      practicedToday: practicedToday.memoryItemIds.has(item.id),
+    }));
+
+  const reservedLearn = (dueLearnCards > 0 || (learnEnabled && learnDecksLoaded && learnDecks.length > 0 && practicedToday.drillTypes.has('learn-cards')))
+    ? [{
+      id: 'learn-due',
+      kind: 'learn-due',
+      title: 'Practice your Learn cards',
+      detail: dueLearnCards > 0
+        ? `${dueLearnCards} card${dueLearnCards === 1 ? '' : 's'} due for recall`
+        : 'Recall practice on your own cards',
+      drillType: 'learn-cards',
+      deepLink: '/post/learn',
+      practicedToday: practicedToday.drillTypes.has('learn-cards'),
+    }]
+    : [];
+
+  const wasReviewedToday = (review) => (
+    (Boolean(review?.lastReviewedAt) && recordDayKey({ date: review.lastReviewedAt }, timezone) === todayStr)
+    || (Boolean(review?.skillId) && Boolean(practicedToday.reviewedSkillIds?.has(review.skillId)))
+  );
+
+  // Determine whether a skill review entered today as `needs-refresh` so
+  // completing a refresh rep today (which flips `status` to `fresh` and
+  // advances `nextReviewAt`) preserves its start-of-day urgency rank and
+  // slot-cap contribution instead of swapping other reviews or variety drills
+  // into today's fixed slots.
+  const wasNeedsRefreshAtStartOfDay = (review) => {
+    const history = Array.isArray(review?.reviewHistory) ? review.reviewHistory : [];
+    const firstTodayIdx = history.findIndex(
+      h => Boolean(h?.date) && recordDayKey({ date: h.date }, timezone) === todayStr,
+    );
+    if (firstTodayIdx === -1) {
+      return review?.status === 'needs-refresh';
+    }
+    const firstToday = history[firstTodayIdx];
+    if (firstToday?.refresh === true) return true;
+    if (typeof firstToday?.intervalDays === 'number' && Number.isFinite(firstToday.intervalDays)) {
+      return firstToday.intervalDays < REVIEW_INTERVALS_DAYS[0] - 0.5;
+    }
+    if (Number.isInteger(firstToday?.stage) && firstToday.stage >= 0) return false;
+    if (firstTodayIdx > 0) return history[firstTodayIdx - 1]?.passed === false;
+    return false;
+  };
+
+  const eligibleSkillReviews = reviewSchedule
+    .filter(review => (
+      review.kind !== 'memory'
+      && isRecDrillRunnable(config, recModuleForDrillType(review.drillType, 'cognitive'), review.drillType)
+      && (isReviewDue(review, atDate) || wasReviewedToday(review))
+    ))
+    .sort((a, b) => (
+      (wasNeedsRefreshAtStartOfDay(a) ? 0 : 1) - (wasNeedsRefreshAtStartOfDay(b) ? 0 : 1)
+      || String(a.skillId || '').localeCompare(String(b.skillId || ''))
+    ));
+
+  const urgentNeedsRefreshCount = eligibleSkillReviews
+    .filter(wasNeedsRefreshAtStartOfDay)
+    .length;
+
+  const reservedSkillReviews = eligibleSkillReviews.map(review => ({
+    id: `skill-review:${review.skillId}`,
+    kind: 'skill-review',
+    title: `Re-verify ${review.label}`,
+    detail: review.status === 'needs-refresh'
+      ? 'Needs a refresh — last review slipped'
+      : 'Maintenance rep due',
+    deepLink: '/post/launcher',
+    drillType: review.drillType || null,
+    practicedToday: wasReviewedToday(review),
+  }));
+
+  const reservedPool = [...reservedMemory, ...reservedLearn, ...reservedSkillReviews];
   const dailyPool = POST_TOPICS.filter(topic => !['memory', 'learn'].includes(topic.module)).flatMap(topic =>
     topic.drillTypes.filter(type => isRecDrillRunnable(config, topic.module || topic.id, type)).map(type => ({
       id: `daily:${type}`, kind: 'daily-mix',
@@ -120,33 +213,37 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
       deepLink: topic.id === 'morse' ? `/post/morse/${type.replace('morse-', '')}` : '/post/launcher',
       practicedToday: practicedToday.drillTypes.has(type),
     })));
-  dailyPool.push(...memoryItems.filter(item =>
-    isRecDrillRunnable(config, 'memory', item.id === 'elements-song' ? 'memory-element-flash' : 'memory-sequence', item.id)
-    && (isMemoryItemDue(item, atDate) || practicedToday.memoryItemIds.has(item.id))
-  ).map(item => ({
-    id: `daily:memory:${item.id}`, kind: 'daily-mix', title: `Practice "${item.title}"`,
-    detail: 'Spaced-repetition practice', memoryItemId: item.id, drillType: null,
-    deepLink: memoryPracticeDeepLink(item.id),
-    practicedToday: practicedToday.memoryItemIds.has(item.id),
-  })));
-  if (dueLearnCards > 0 || (learnDecksLoaded && learnDecks.length > 0 && practicedToday.drillTypes.has('learn-cards'))) {
-    dailyPool.push({
-      id: 'daily:learn-cards', kind: 'daily-mix', title: 'Learn Cards', detail: 'Recall practice on your own cards',
-      drillType: 'learn-cards', deepLink: '/post/learn', practicedToday: practicedToday.drillTypes.has('learn-cards'),
-    });
-  }
+
   const effectiveLimit = Math.max(1, limit);
+  const windowLimit = effectiveLimit === 1 ? RECOMMENDATION_LIMIT : Math.min(RECOMMENDATION_LIMIT, effectiveLimit);
   // Reserve trailing slots for optional setup prompts behind runnable daily
   // challenges, never displacing the top runnable drill when limit is 1.
   const reserveLearnSetup = showLearnSetup && effectiveLimit > 1;
   const reserveExecutiveControlOptIn = showExecutiveControlOptIn
     && (effectiveLimit > 2 || (effectiveLimit > 1 && !showLearnSetup));
   const reservedSetupSlots = Number(reserveLearnSetup) + Number(reserveExecutiveControlOptIn);
-  const dailyMixLimit = reservedSetupSlots > 0
-    ? Math.min(RECOMMENDATION_LIMIT, effectiveLimit) - reservedSetupSlots
-    : RECOMMENDATION_LIMIT;
-  const dailyMix = shuffleForDay(dailyPool.sort((a, b) => a.id.localeCompare(b.id)), todayStr)
-    .slice(0, dailyMixLimit)
+  const dailyMixLimit = Math.max(1, windowLimit - reservedSetupSlots);
+
+  const reservedDrillTypes = new Set(reservedPool.slice(0, dailyMixLimit).map(rec => rec.drillType).filter(Boolean));
+  const hasRunnableVariety = dailyPool.some(rec => !reservedDrillTypes.has(rec.drillType));
+  const urgentScheduledCount = reservedMemory.length + urgentNeedsRefreshCount;
+  // Guarantee at least 1 variety drill when 3+ slots are requested (or when
+  // limit=1 reads the head of the 5-slot daily routine) and runnable variety
+  // drills exist, unless all slots are needed by due memory or overdue
+  // needs-refresh reviews.
+  const reserveVarietySlot = hasRunnableVariety && dailyMixLimit >= 2 && (effectiveLimit === 1 || effectiveLimit >= 3);
+  const reservedLimit = reserveVarietySlot
+    ? Math.min(dailyMixLimit, Math.max(dailyMixLimit - 1, urgentScheduledCount))
+    : dailyMixLimit;
+
+  const selectedReserved = reservedPool.slice(0, reservedLimit);
+  const selectedReservedDrillTypes = new Set(selectedReserved.map(rec => rec.drillType).filter(Boolean));
+  const varietyPool = dailyPool.filter(rec => !selectedReservedDrillTypes.has(rec.drillType));
+  const remainingSlots = Math.max(0, dailyMixLimit - selectedReserved.length);
+  const selectedVariety = shuffleForDay(varietyPool.sort((a, b) => a.id.localeCompare(b.id)), todayStr)
+    .slice(0, remainingSlots);
+
+  const dailyMix = [...selectedReserved, ...selectedVariety]
     .sort((a, b) => Number(a.practicedToday) - Number(b.practicedToday));
   if (showLearnSetup) {
     dailyMix.push({
