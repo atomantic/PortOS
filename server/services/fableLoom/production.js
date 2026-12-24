@@ -370,9 +370,11 @@ export async function startEpisodeProductionBatch(loomId, episodeId, options = {
   const render = plan.renderOptions;
   const targetAssets = selectAssets(plan, { assetTypes, nodeIds });
   const blockedAssets = targetAssets.filter((asset) => asset.status === 'blocked' && !asset.awaitsApproval);
-  const planningIssues = targetAssets.some((asset) => asset.type.startsWith('video_'))
-    ? [...plan.planningIssues, ...plan.videoIssues]
-    : plan.planningIssues;
+  const planningIssues = [
+    ...plan.planningIssues,
+    ...(targetAssets.some(({ type, status }) => type === 'image' && status === 'ready') ? plan.imageIssues : []),
+    ...(targetAssets.some(({ type }) => type.startsWith('video_')) ? plan.videoIssues : []),
+  ];
   if (blockedAssets.length > 0 || planningIssues.length > 0) {
     throw new ServerError(
       `Production batch is not ready: ${planningIssues.join(' ') || 'resolve the reported asset blockers first.'}`,
