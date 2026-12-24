@@ -46,7 +46,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { staticImportSpecifiersFromSource } from '../../server/lib/staticImportGraph.js';
 import { createGuardCorpus } from '../../lib/guardCorpus.js';
-import { runWorktreeGit } from '../../lib/gitWorktree.js';
+import { readGitObjects, runWorktreeGit } from '../../lib/gitWorktree.js';
 
 /** Proxy counts recorded for the heavy edges this guard is calibrated against. */
 export const HISTORICAL_PROXY_TOTALS = Object.freeze({
@@ -790,48 +790,22 @@ function listTree(repoRoot, sha) {
   return new Set(result.stdout.split('\0').filter(Boolean));
 }
 
-/**
- * Source blobs of `paths` at `sha` (path -> text), read through one `git cat-file --batch`
- * process instead of one spawn per file, so a guard comparing a large diff against its base
- * stays fast. Non-source paths are skipped; a missing blob throws.
- */
+/** Source blobs of `paths` at `sha` (path -> text). Non-source paths are skipped; a missing blob throws. */
 export function readBlobs(repoRoot, sha, paths) {
-  const wanted = paths.filter((rel) => SOURCE_EXT.test(rel) && !rel.includes('\0') && !rel.includes('\n'));
-  const blobs = new Map();
-  if (wanted.length === 0) return blobs;
-  const input = Buffer.from(wanted.map((rel) => `${sha}:${rel}`).join('\n') + '\n');
-  const result = git(repoRoot, ['cat-file', '--batch'], { input, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024 });
-  if (result.error || result.status !== 0) {
-    throw importGrowthBaseError(`git cat-file failed while reading ${String(sha).slice(0, 12)} (exit ${result.status ?? 'spawn'}).`);
+  const wanted = paths.filter((rel) => SOURCE_EXT.test(rel));
+  let objects;
+  try {
+    objects = readGitObjects(repoRoot, wanted.map((rel) => `${sha}:${rel}`));
+  } catch (error) {
+    throw importGrowthBaseError(`git cat-file failed while reading ${String(sha).slice(0, 12)} (exit ${error.status ?? 'spawn'}).`);
   }
-  const stdout = result.stdout;
-  let offset = 0;
-  const decodeLine = () => {
-    const end = stdout.indexOf(0x0a, offset);
-    if (end === -1) return null;
-    const line = stdout.toString('utf8', offset, end);
-    offset = end + 1;
-    return line;
-  };
-  for (let n = 0; n < wanted.length; n += 1) {
-    const header = decodeLine();
-    if (header == null) {
-      throw importGrowthBaseError(`git cat-file ended early while reading ${String(sha).slice(0, 12)}.`);
+  return new Map(wanted.map((rel) => {
+    const text = objects.get(`${sha}:${rel}`);
+    if (text === null) {
+      throw importGrowthBaseError(`Base commit ${String(sha).slice(0, 12)} has no blob for ${rel}. The import-growth guard does not pass when a base file is missing.`);
     }
-    if (header.endsWith(' missing')) {
-      throw importGrowthBaseError(`Base commit ${String(sha).slice(0, 12)} has no blob for ${wanted[n]}. The import-growth guard does not pass when a base file is missing.`);
-    }
-    const match = header.match(/^([0-9a-f]+) blob (\d+)$/);
-    if (!match) {
-      throw importGrowthBaseError(`git cat-file returned an unexpected header while reading ${String(sha).slice(0, 12)}.`);
-    }
-    const size = Number(match[2]);
-    const body = stdout.toString('utf8', offset, offset + size);
-    offset += size;
-    if (stdout[offset] === 0x0a) offset += 1;
-    blobs.set(wanted[n], body);
-  }
-  return blobs;
+    return [rel, text];
+  }));
 }
 
 /**

@@ -133,9 +133,8 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Remove or auto-fix guards that fail agent runs | 2026-12-22: 12 of 87 runs, spread over about a dozen checks, the most frequent failing twice; 11 replayed at the PR head or merge were all real violations | The guards catch real defects | One guard fails runs repeatedly on correct code |
 | Change the import-growth budget | 2026-12-22: 0 of 87 run failures | Not a cost | It starts failing runs |
 | Automate registering tree-wide guards | 2026-12-22: placing a check in a `server/test/guards/<subject>/` directory registers it, and `repo-scan-guards.test.js` fails on an unselected scanner | No hand registry is left | A hand-kept guard list returns |
-| Select tests that quote text a change removed | 2026-12-22: catches 1 of 24 | Too little catch | - |
 | Raise pregate to three import hops everywhere | 2026-12-22: often 100 or more extra suites | Too slow for the catch | - |
-| Require PRs to be up to date with `main` | 2026-12-22: 5 of 87 runs failed solely because of the merge | A rebase-and-rerun per PR costs more | The share passes one in ten |
+| Require PRs to be up to date with `main` | 2026-12-22: 5 of 87 runs failed solely because of the merge. 2026-12-24: 3 of 14 merges on a check older than an hour broke `main`, 8 of 261 others did | A rebase-and-rerun per PR costs more. Only a PR with a check that old is updated first (`portos-ship`) | The share passes one in ten |
 | Fix stale doc paths | 2026-12-22: `npm run audit:docs-paths` reports 0 | Nothing stale | - |
 | Shorten the add-page steps | 2026-12-22: four edits, documented in one skill, with guards; no nav-registration failure in the sample | Already guarded | Nav-registration failures appear |
 | Raise or remove the folder size limits | 2026-12-22: four of the eight limited folders are exactly full (`server/lib`, `components/film` 35, `services/writersRoom` 44, `server/lib/film` 20); 2 of 87 failures | Deliberate: new modules go in subdirectories | Limit failures pass one in ten runs |

@@ -282,9 +282,9 @@ describe('focused local policy: referencing suites within two import hops', () =
     expect(reel.clientBrowser).toEqual({ edited: [], related: ['client/src/pages/Reel.browser.test.js'] });
     const shared = await focusedLocalPlan(plan(), tracked, ['client/src/components/ui/Button.jsx'], read);
     expect(shared.client.files).toEqual([]);
-    // Together the change is too wide to run page suites, but the browser suite keeps its owner.
+    // A shared component beside it changes nothing for the component one page owns.
     const both = await focusedLocalPlan(plan(), tracked, ['client/src/components/reel/Deep.jsx', 'client/src/components/ui/Button.jsx'], read);
-    expect(both.client.files).toEqual([]);
+    expect(both.client.files.sort()).toEqual(['client/src/pages/Reel.shot.test.jsx', 'client/src/pages/Reel.test.jsx']);
     expect(both.clientBrowser.related).toEqual(['client/src/pages/Reel.browser.test.js']);
   });
 
@@ -614,7 +614,7 @@ describe('focused CLI selection', () => {
     expect(focused.stdout).toContain('Planning against origin/development');
     expect(focused.stdout).not.toContain('fixture-planner');
     const gitCommands = focused.stdout.split('\n').filter(line => line.startsWith('fixture-git '));
-    expect(gitCommands).toHaveLength(dirty ? 8 : 5);
+    expect(gitCommands).toHaveLength(dirty ? 9 : 6);
     expect(gitCommands.filter(cmd => cmd === 'fixture-git grep')).toHaveLength(dirty ? 2 : 1);
     expect(gitCommands).not.toContain('fixture-git check-attr');
     expect(gitCommands.filter(cmd => cmd === 'fixture-git write-tree')).toHaveLength(dirty ? 1 : 0);

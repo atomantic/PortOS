@@ -7,7 +7,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { runWorktreeGit } from '../../lib/gitWorktree.js';
+import { readGitObjects, runWorktreeGit } from '../../lib/gitWorktree.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { escapeRegExp } from '../../server/lib/textUtils.js';
@@ -65,6 +65,13 @@ export function collectDependencyChanges(files, { cwd, baseSha }) {
   };
   return Object.fromEntries(files.filter((path) => DEPENDENCY_MANIFEST_RE.test(path))
     .map((path) => [path, classifyDependencyChange(path, readAtBase(path), readInTree(path))]));
+}
+
+/** Each changed module's text at the base commit, null for one the change adds. The nearest tests compare it with today's. */
+export function collectPreviousTexts(files, { cwd, baseSha }) {
+  const modules = files.filter((path) => MODULE_SOURCE_RE.test(path) && !isTestFile(path));
+  const objects = readGitObjects(cwd, modules.map((path) => `${baseSha}:${path}`));
+  return new Map(modules.map((path) => [path, objects.get(`${baseSha}:${path}`)]));
 }
 
 /** Static closure of the linux-containment tests and their Vitest harness. */

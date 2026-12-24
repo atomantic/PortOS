@@ -1,5 +1,6 @@
 /**
- * The tests nearest to a change: edited ones, those named after a changed file, and those within two imports of it.
+ * The tests nearest to a change: edited ones, those named after a changed file, those that state wording it removes,
+ * and those within two imports of it.
  *
  * The pull request check and `npm run pregate -- --tests` run this selection; `main` runs every
  * test. Builtins only: the CI planner runs before `npm ci`.
@@ -15,6 +16,7 @@ import { isGateToolingTest, TOOLING_OWNER_RE, TOOLING_TESTS } from './ciPlanRule
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { isClientBrowserSuite } from './importReach.js';
 import { moduleSpecifiers, resolveModuleCandidates } from './moduleGraph.js';
+import { testsStatingRemovedWording } from './removedWording.js';
 import { CLIENT_HEAVY_SHARD_OWNERS, SERVER_HEAVY_SHARD_OWNERS } from './testMemoSharding.js';
 import { toRepoPath } from './workspaceTests.js';
 
@@ -26,19 +28,21 @@ export const RELATED_SUITE_CAP = 25;
 /** Suites the second hop may add to one run, across every changed source (#16863). */
 export const SECOND_HOP_RUN_CAP = 60;
 
-/** A change reaching more pages than this is shared, so no page's suites are its owners (#25555). */
+/** A source reaching more pages than this is shared, so no page's suites are its owners (#25555). */
 export const PAGE_OWNER_CAP = 6;
 
 /** When the caps would leave this many suites or fewer unrun in total, run them all (#25555). */
 export const OVERFLOW_RUN_LIMIT = 30;
 
-const PAGE_MODULE = /^client\/src\/pages\/[^/]+\.jsx$/;
+// A second dot marks a test or a fixture (`Film.test.jsx`, `Film.testFixtures.jsx`).
+const PAGE_MODULE = /^client\/src\/pages\/[^/.]+\.jsx$/;
 const isClientSource = path => path.startsWith('client/src/') && MODULE_FILE.test(path)
   && !/\.(?:test|fixture)\./.test(path) && !path.startsWith('client/src/test/');
 
 // Suites that cost five seconds to minutes each: the ones pinned to a shard for their measured time, and the
 // ones the Vitest pool runs one at a time (nested runners, real git). Only an edit, or a change to the module
-// they are named after, is worth that wait; a gate-tooling suite also joins for a tool it imports.
+// they are named after, is worth that wait. A page includes the modules that only it uses, and a gate-tooling
+// suite also joins for a tool it imports.
 const HEAVY_SUITES = new Set([
   ...Object.keys(SERVER_HEAVY_SHARD_OWNERS), ...Object.keys(CLIENT_HEAVY_SHARD_OWNERS),
   ...TOOLING_TESTS, ...EXCLUSIVE_TESTS.map(path => toRepoPath('server', path)),
@@ -251,18 +255,20 @@ async function pagesReaching(sources, modules, readText) {
  * section through the builder that imports it). A changed non-module file
  * (JSON, a shell or PowerShell script, a doc) has no import edge, so a third
  * selector adds suites that spell its path, or an unambiguous name, as a quoted
- * string literal (`textReaders`). Deeper reach and broader integration coverage
- * remain with `main`, which runs every test.
+ * string literal (`textReaders`). `previousTexts` (changed file -> its text before the change) adds, at
+ * any distance, the suites that state wording the change removes (`testsStatingRemovedWording`). Deeper
+ * reach and broader integration coverage remain with `main`, which runs every test.
  *
  * Caps keep the run short: each hop adds at most RELATED_SUITE_CAP
- * suites per changed source (the text selector per changed file), and the second hop at most SECOND_HOP_RUN_CAP per
- * run, nearest hop first (hop one is never displaced) and never a HEAVY_SUITES
+ * suites per changed source (the text selector per changed file, removed wording per run), and the second hop at most
+ * SECOND_HOP_RUN_CAP per run, nearest hop first (hop one is never displaced) and never a HEAVY_SUITES
  * member. When a cap bites, suites most likely to break win (`rankByBreakage`): those that
  * factory-mock a module the changed source imports, then its directory neighbours. Whatever a cap leaves out is
  * counted in `relatedOverflow`, unless everything the caps left out is at most
- * OVERFLOW_RUN_LIMIT suites, which then all join. A client change reaching at most
+ * OVERFLOW_RUN_LIMIT suites, which then all join. A client source reaching at most
  * PAGE_OWNER_CAP pages also selects those pages' own `<Page>.*test.*` suites,
- * whatever the import distance. Client real-Chromium suites are listed apart in
+ * whatever the import distance and whatever else changed beside it. One reaching a single page is part of that
+ * page, so the page's HEAVY_SUITES members join too. Client real-Chromium suites are listed apart in
  * `clientBrowser`: `edited` ones, and `related` ones (same stem, or owned by a reached page).
  * `database` adds the Postgres suites. `workingTreeFiles` (dirty and untracked paths) lets `git grep`
  * narrow the files read when no `readText` is given.
@@ -270,7 +276,7 @@ async function pagesReaching(sources, modules, readText) {
  * @returns {Promise<{tests: string[], relatedOverflow: object[], clientBrowser: {edited: string[], related: string[]}}>}
  */
 export async function nearestTests(trackedFiles, changedFiles, readText, {
-  pathContractTests = {}, workingTreeFiles, database = false, cwd = REPO_ROOT,
+  pathContractTests = {}, previousTexts, workingTreeFiles, database = false, cwd = REPO_ROOT,
 } = {}) {
   // Git searches the checkout, so only a caller that reads the checkout too can search before reading.
   const search = !readText && workingTreeFiles ? { cwd, workingTreeFiles } : null;
@@ -325,6 +331,19 @@ export async function nearestTests(trackedFiles, changedFiles, readText, {
   const candidateTests = () => [...pool].filter(path => !focused.has(path) && !HEAVY_SUITES.has(path));
   const prefilter = search && ((targets, files) => grepCandidates(targets, files, search));
   const textPrefilter = search && ((targets, files) => grepTextCandidates(targets, files, search));
+  // Removed wording and page suites go ahead of the import hops: the importers of a wide change fill the run.
+  if (previousTexts && changedSources.length) {
+    const changes = await Promise.all(changedSources.map(async path => ({ before: previousTexts.get(path), after: await readText(path) })));
+    addCapped('removed wording', await testsStatingRemovedWording(changes, visit => scanTexts(candidateTests(), readWithTestMemo, visit)), 'text');
+  }
+  const pageSources = changedSources.filter(isClientSource);
+  const reachedPages = pageSources.length
+    ? await pagesReaching(pageSources, trackedFiles.filter(isClientSource), readText)
+    : [];
+  const suiteOfAny = (pages, path) => pages.some(page => path.startsWith(`${page.replace(MODULE_FILE, '')}.`));
+  const owningPages = reachedPages.filter(pages => pages.length <= PAGE_OWNER_CAP).flat();
+  const onlyPages = reachedPages.filter(pages => pages.length === 1).flat();
+  pool.forEach(test => { if (suiteOfAny(HEAVY_SUITES.has(test) ? onlyPages : owningPages, test)) focused.add(test); });
   if (changedSources.length) {
     // Direct test references and intermediary modules share one read pass.
     const changed = new Set(changedSources);
@@ -368,17 +387,6 @@ export async function nearestTests(trackedFiles, changedFiles, readText, {
     const found = await textReaders(changedData, candidates, readWithTestMemo, textPrefilter);
     for (const [source, tests] of found) addCapped(source, tests, 'text');
   }
-  const pageSources = changedSources.filter(isClientSource);
-  const reachedPages = pageSources.length
-    ? await pagesReaching(pageSources, trackedFiles.filter(isClientSource), readText)
-    : [];
-  const suiteOfAny = (pages, path) => pages.some(page => path.startsWith(`${page.replace(MODULE_FILE, '')}.`));
-  // Unit suites cost a run, so the cap covers the whole change; browser suites are only listed,
-  // so each component keeps its owning page even beside a widely shared one.
-  const allPages = [...new Set(reachedPages.flat())];
-  const runPages = allPages.length <= PAGE_OWNER_CAP ? allPages : [];
-  candidateTests().filter(test => suiteOfAny(runPages, test)).forEach(test => { focused.add(test); });
-  const owningPages = reachedPages.filter(pages => pages.length <= PAGE_OWNER_CAP).flat();
   const unrun = [...capDropped].filter(test => !focused.has(test));
   if (unrun.length <= OVERFLOW_RUN_LIMIT) {
     unrun.forEach(test => { focused.add(test); });
