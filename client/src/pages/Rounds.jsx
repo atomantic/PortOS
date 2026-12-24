@@ -176,7 +176,7 @@ export default function Rounds() {
         <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
           {matchingRounds.map((round) => {
             const shape = shapeLabel(round.rhythmShapeId);
-            const layerCount = round.layers?.length || 0;
+            const layerCount = round.layerCount ?? round.layers?.length ?? 0;
             return (
               <li
                 key={round.id}
