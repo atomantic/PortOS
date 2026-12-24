@@ -69,7 +69,7 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
       const focusedTest = 'server/lib/bufferedSpawn.test.js';
       write(focusedTest, '// Changed test fixture\n');
       // Changing scripts selects full lint. Record each stage independently.
-      for (const name of ['run-ci-lint.js', 'run-actionlint.js', 'run-shellcheck.js', 'run-ci-tests.js', 'ensure-deps.js']) {
+      for (const name of ['run-ci-lint.js', 'run-actionlint.js', 'run-shellcheck.js', 'run-ruff.js', 'run-ci-tests.js', 'ensure-deps.js']) {
         write(`scripts/${name}`, `import { mkdirSync, appendFileSync } from 'fs';
           mkdirSync('.cache', { recursive: true });
           appendFileSync('.cache/stages', '${name}\\n');

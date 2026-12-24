@@ -5,6 +5,7 @@ import { MACOS_NATIVE_TESTS } from './ciPlanRules.js';
 import { needsBrowserFidelity } from './browserFidelity.js';
 import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles } from './actionlint.js';
 import { probeShellcheck, selectShellFiles } from './shellcheck.js';
+import { RUFF_VERSION, probeRuff, selectPythonFiles } from './ruff.js';
 import { resolveTestChrome } from './testChrome.js';
 import { RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './nearestTests.js';
 import { runStage } from './pregateProcessGroup.js';
@@ -39,6 +40,7 @@ export function hygieneAffected(changedFiles, presentFiles) {
 export const UNCOVERED_SUITES = Object.freeze({
   actionlint: `set ACTIONLINT_BIN to a pinned actionlint ${ACTIONLINT_VERSION} binary (the rhysd/actionlint v${ACTIONLINT_VERSION} release, checked against its checksums file) and put shellcheck on PATH; CI runs the same check`,
   shellcheck: 'install shellcheck on PATH (or set SHELLCHECK_BIN); CI runs the same check',
+  ruff: `install pinned ruff ${RUFF_VERSION} on PATH (or set RUFF_BIN, e.g. \`pipx install ruff==${RUFF_VERSION}\`); CI runs the same check`,
   db: 'needs a reachable test Postgres: npm run setup:db:test && npm run test:db (never against the real `portos` database)',
   browser: 'needs Chrome, ffmpeg and the client bundler; run `npm run pregate -- --full` once they are installed',
   build: 'npm run build',
@@ -76,6 +78,11 @@ export function workflowLintSelected(plan) {
 /** Does the plan lint any eligible shell script? A full plan lints them all. */
 export function shellLintSelected(plan) {
   return plan.lint.mode === 'full' || (plan.lint.mode === 'files' && selectShellFiles(plan.lint.files).length > 0);
+}
+
+/** Does the plan lint any eligible Python file? A full plan lints them all. */
+export function pythonLintSelected(plan) {
+  return plan.lint.mode === 'full' || (plan.lint.mode === 'files' && selectPythonFiles(plan.lint.files).length > 0);
 }
 
 /** The command that runs exactly these client suites from the client workspace. */
@@ -120,6 +127,9 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
   }
   if (shellLintSelected(plan) && !options.skipLint && prerequisites.shellcheck?.ok === false) {
     uncovered.push({ suite: 'shellcheck', reason: `prerequisite missing: ${prerequisites.shellcheck.reason}`, remedy: UNCOVERED_SUITES.shellcheck });
+  }
+  if (pythonLintSelected(plan) && !options.skipLint && prerequisites.ruff?.ok === false) {
+    uncovered.push({ suite: 'ruff', reason: `prerequisite missing: ${prerequisites.ruff.reason}`, remedy: UNCOVERED_SUITES.ruff });
   }
   const { edited = [], related = [] } = plan.clientBrowser ?? {};
   const blocked = edited.length > 0 ? clientBrowserBlock(options, prerequisites) : null;
@@ -268,6 +278,16 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
       name: 'shell lint (shellcheck)',
       suite: 'shellcheck',
       script: 'run-shellcheck.js',
+      args: [],
+      env: { CI_LINT_MODE: plan.lint.mode, CI_LINT_FILES: JSON.stringify(plan.lint.files) },
+    });
+  }
+
+  if (!skipLint && !skip.ruff && pythonLintSelected(plan)) {
+    stages.push({
+      name: 'python lint (ruff)',
+      suite: 'ruff',
+      script: 'run-ruff.js',
       args: [],
       env: { CI_LINT_MODE: plan.lint.mode, CI_LINT_FILES: JSON.stringify(plan.lint.files) },
     });
@@ -450,7 +470,7 @@ function stageOutcomeVerdict(name, outcome, duration) {
 
 /** Stages for the suites that stay here, with actions for covered prerequisites. */
 export function planPregateStages(plan, { options, downgraded, baseSha, guardPlan, hygiene = true }, prerequisites = {}, databaseEnv = {}) {
-  // actionlint and shellcheck are local tool probes, not resource suites: they need no Chrome or DB.
+  // actionlint, shellcheck and ruff are local tool probes, not resource suites: they need no Chrome or DB.
   const { actionlint = !options.skipLint && !options.guardsOnly && workflowLintSelected(plan) ? probeActionlint() : null } = prerequisites;
   // probeActionlint() already verified `shellcheck --version` on PATH when it succeeded.
   const reusedShellcheck = actionlint?.ok && !process.env.SHELLCHECK_BIN
@@ -461,11 +481,12 @@ export function planPregateStages(plan, { options, downgraded, baseSha, guardPla
       ? (reusedShellcheck ?? probeShellcheck())
       : null,
   } = prerequisites;
+  const { ruff = !options.skipLint && !options.guardsOnly && pythonLintSelected(plan) ? probeRuff() : null } = prerequisites;
   // A client browser suite skips itself without Chrome, so a missing one must be reported, not passed.
   const { clientBrowser = !options.skipBrowser && plan.clientBrowser?.edited?.length
     ? (resolveTestChrome() ? { ok: true } : { ok: false, reason: 'Chrome not found (set CHROME_PATH)' })
     : null } = prerequisites;
-  const probed = { ...prerequisites, actionlint, shellcheck, clientBrowser };
+  const probed = { ...prerequisites, actionlint, shellcheck, ruff, clientBrowser };
   const uncovered = uncoveredSuites(plan, { options, downgraded, prerequisites: probed });
   const skip = Object.fromEntries(uncovered.map(({ suite }) => [suite, true]));
   const shareGuardSlot = process.platform === 'darwin' && !process.env.CI;
@@ -489,7 +510,11 @@ export function planPregateStages(plan, { options, downgraded, baseSha, guardPla
       stage.env.PORTOS_PREGATE_SHELLCHECK_VERSION = shellcheck.version ?? '';
     }
   }
-  return { uncovered, actionlint, shellcheck, stages: options.guardsOnly
+  if (ruff?.ok) {
+    const stage = stages.find(({ suite }) => suite === 'ruff');
+    if (stage) stage.env.PORTOS_PREGATE_RUFF_BIN = ruff.bin;
+  }
+  return { uncovered, actionlint, shellcheck, ruff, stages: options.guardsOnly
     ? stages.filter(stage => stage.suite === 'server' || stage.suite === 'client')
       .map(stage => ({ ...stage, env: { ...stage.env, PORTOS_TEST_MEMO: 'off' } }))
     : stages };
@@ -529,7 +554,7 @@ export async function runPregateStages(plan, stagePlanOptions, initialStages, ru
 
   const { prerequisites, databaseEnv } = await probeResourceSuites(plan, stagePlanOptions, repoRoot);
   const { uncovered, stages } = planPregateStages(plan, stagePlanOptions, {
-    ...prerequisites, actionlint: initialStages.actionlint, shellcheck: initialStages.shellcheck,
+    ...prerequisites, actionlint: initialStages.actionlint, shellcheck: initialStages.shellcheck, ruff: initialStages.ruff,
   }, databaseEnv);
   announceUncovered(uncovered, downgraded);
   const deferred = stages.slice(firstDeferred).map(stageResult);

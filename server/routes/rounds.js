@@ -168,7 +168,7 @@ router.post('/:id/derive-parts', asyncHandler(async (req, res) => {
   const round = await svc.getRound(req.params.id);
   if (!round) throw new ServerError('Round not found', { status: 404, code: svc.ERR_NOT_FOUND });
   const result = await deriveRoundParts({
-    song: round, partIds: body.partIds, providerId: body.providerId, model: body.model,
+    song: round, partIds: body.partIds, providerId: body.providerId, model: body.model, effort: body.effort,
   });
   res.json(result);
 }));

@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { scaffoldPortOS } from './scaffoldPortOS.js';
 
 // The route test mocks scaffoldPortOS, so this is the only coverage of what a new app actually receives.
@@ -26,15 +25,22 @@ describe('scaffoldPortOS generated app', () => {
 
     // Resolve the generated expression as if evaluated in <app>/server/index.js. A cwd-relative
     // path would resolve somewhere else for `npm run dev` (cwd server/) than for PM2 (cwd app root).
-    const moduleUrl = pathToFileURL(join(appDir, 'server', 'index.js')).href;
-    const resolveDataDir = new Function('join', 'dirname', 'fileURLToPath', 'moduleUrl',
-      `return ${declaration[1].replaceAll('import.meta.url', 'moduleUrl')};`);
-    const dataDir = resolveDataDir(join, dirname, fileURLToPath, moduleUrl);
+    const moduleDir = join(appDir, 'server');
+    const resolveDataDir = new Function('join', 'moduleDir',
+      `return ${declaration[1].replaceAll('import.meta.dirname', 'moduleDir')};`);
+    const dataDir = resolveDataDir(join, moduleDir);
     expect(dataDir).toBe(join(appDir, 'data'));
 
     const seeded = JSON.parse(await readFile(join(dataDir, 'providers.json'), 'utf8'));
     expect(seeded.activeProvider).toBe('claude-code');
     expect(seeded.providers['claude-code'].enabled).toBe(true);
+
+    const rootPkg = JSON.parse(await readFile(join(appDir, 'package.json'), 'utf8'));
+    const serverPkg = JSON.parse(await readFile(join(appDir, 'server', 'package.json'), 'utf8'));
+    expect(rootPkg.engines?.node).toBe('>=20.11.0');
+    expect(serverPkg.engines?.node).toBe('>=20.11.0');
+    const readme = await readFile(join(appDir, 'README.md'), 'utf8');
+    expect(readme).toContain('Node.js 20.11+');
   });
 
   it('lets the generated CI pass before the app has any tests', async () => {

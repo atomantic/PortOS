@@ -69,7 +69,7 @@ describe('EditorShotInspectorPanel', () => {
     const onEditShot = vi.fn();
     const held = { ...SCENE, offsetFrames: -12 };
     render(<EditorShotInspectorPanel project={{ ...PROJECT, scenes: [held] }} scene={held} onEditShot={onEditShot} />);
-    expect(screen.getByLabelText('Start clip at')).toHaveValue(-0.5);
+    expect(screen.getByRole('spinbutton', { name: 'Start clip at' })).toHaveValue(-0.5);
     fireEvent.click(screen.getByRole('button', { name: 'Step clip start forward 1 frame' }));
     expect(onEditShot).toHaveBeenCalledWith('s1', { offsetFrames: -11 });
   });

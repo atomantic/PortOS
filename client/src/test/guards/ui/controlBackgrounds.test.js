@@ -1,12 +1,11 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
 import { readBundledCss } from '../../readBundledCss.js';
 
 it('maps each used control background opacity to the corresponding theme color', () => {
-  const src = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+  const src = join(import.meta.dirname, '../../..');
   const css = readBundledCss(join(src, 'index.css'));
   const usedClasses = new Set([
     'hover:bg-port-border/40',

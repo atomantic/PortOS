@@ -94,4 +94,11 @@ describe('WorkflowTab perpetual runtime bars', () => {
     expect(upcoming).not.toHaveTextContent('draining');
     expect(screen.getByRole('button', { name: /^branch-reconcile/ })).toHaveAccessibleDescription(/Draining since/);
   });
+
+  it('lists a start when agents are done without a clock time, by its name', async () => {
+    const schedule = { type: 'on-demand', perpetual: true, autoStart: false, quietStartMinutes: 15 };
+    api.getCosWorkflow.mockResolvedValue({ ...GRAPH, timeline: { ...GRAPH.timeline, windows: [] }, nodes: [{ ...GRAPH.nodes[0], schedule }] });
+    await act(async () => { render(<MemoryRouter><WorkflowTab apps={[]} /></MemoryRouter>); });
+    expect(screen.getByRole('button', { name: 'branch-reconcile · when agents are done' })).toBeInTheDocument();
+  });
 });

@@ -6,6 +6,7 @@ import { getTimelineProject, getVideoHistoryByIds, getGalleryImages, updateTimel
 import { listMusicLibrary } from '../services/apiTracks.js';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import { useSocketEvent } from '../hooks/useSocketEvent.js';
+import useSingleFlight from '../hooks/useSingleFlight.js';
 import useUndoStack from '../hooks/useUndoStack.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import { arrayMove } from '../lib/dnd/sortable.js';
@@ -539,14 +540,13 @@ export function useTimelineProjectData(projectId) {
     [lanes.segments],
   );
 
-  const renameProject = (name) => {
+  const renameProject = useSingleFlight(async (name) => {
       const trimmed = name.trim();
-      if (!trimmed) { setNameDraft(project.name); return; }
-      if (trimmed === project.name) return;
+      if (!trimmed || trimmed === project.name) { setNameDraft(project.name); return; }
       // Through the same tail as the lane saves — see queueWrite. The
       // expectedUpdatedAt read has to happen INSIDE the queued fn, or
       // it captures a value the preceding write has already replaced.
-      queueWrite(async () => {
+      await queueWrite(async () => {
         const updated = await writeProject({ name: trimmed }).catch((err) => {
           toast.error(`Rename failed: ${err.message}`);
           setNameDraft(project.name);
@@ -557,7 +557,7 @@ export function useTimelineProjectData(projectId) {
           setNameDraft(updated.name);
         }
       });
-  };
+  }, (name) => name.trim());
 
   // The Film cut's look (Writers Room → Prepare cut). `null` removes it from this
   // timeline only; undo writes the removed finishing back. Same tail as every save.

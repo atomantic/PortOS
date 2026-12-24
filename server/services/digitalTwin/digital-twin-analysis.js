@@ -14,7 +14,7 @@ import {
   confidenceOverall,
 } from '../../lib/digitalTwinSchemas.js';
 import { isPlainObject, canonicalStringify } from '../../lib/objects.js';
-import { DIGITAL_TWIN_DIR, callProviderAI, } from './digital-twin-helpers.js';
+import { DIGITAL_TWIN_DIR, callProviderAI, UNREADABLE_REPLY } from './digital-twin-helpers.js';
 import { loadMeta, mutateMeta, digitalTwinEvents } from './digital-twin-meta.js';
 import { getDigitalTwinContextWithDocs, readTwinDoc } from './digital-twin-context.js';
 import {
@@ -136,12 +136,13 @@ export async function validateCompleteness() {
   };
 }
 
+/** A result without an `issues` list means nothing was compared; `message` or `error` says why. */
 export async function detectContradictions(providerId, model) {
   const meta = await loadMeta();
   const enabledDocs = enabledNonBehavioralDocs(meta);
 
   if (enabledDocs.length < 2) {
-    return { issues: [], message: 'Need at least 2 documents to detect contradictions' };
+    return { message: 'Need at least 2 documents to detect contradictions' };
   }
 
   const { text: combinedContent, ...context } = await getTwinContext({
@@ -150,7 +151,7 @@ export async function detectContradictions(providerId, model) {
   });
 
   if (context.documentsUsed.length < 2 && !context.truncated) {
-    return { issues: [], message: 'Need at least 2 documents to detect contradictions' };
+    return { message: 'Need at least 2 documents to detect contradictions' };
   }
 
   const prompt = await buildPrompt('soul-contradiction-detector', {
@@ -158,18 +159,20 @@ export async function detectContradictions(providerId, model) {
   }).catch(() => null);
 
   if (!prompt) {
-    return { issues: [], error: 'Contradiction detector prompt template not found' };
+    return { error: 'Contradiction detector prompt template not found' };
   }
 
   const provider = await getProviderById(providerId);
   if (!provider || !provider.enabled) {
-    return { issues: [], error: 'Provider not found or disabled' };
+    return { error: 'Provider not found or disabled' };
   }
 
   const result = await callProviderAI(provider, model, prompt);
   if (!result.error && result.text) {
+    const findings = parseContradictionResponse(result.text, prompt);
+    if (!findings) return { error: UNREADABLE_REPLY };
     return {
-      ...parseContradictionResponse(result.text, prompt),
+      ...findings,
       context,
       ...(context.documentsOmitted > 0 && {
         message: `${context.documentsOmitted} of ${enabledDocs.length} documents did not fit the ${CONTRADICTION_MAX_CHARS.toLocaleString('en-US')}-character budget and were not compared`
@@ -177,7 +180,16 @@ export async function detectContradictions(providerId, model) {
     };
   }
 
-  return { issues: [], error: result.error || 'Failed to analyze contradictions' };
+  return { error: result.error || 'Failed to analyze contradictions' };
+}
+
+// `null` when any finding is unusable: dropping it could turn a real finding into "no contradictions".
+function readContradictions(list, summary) {
+  if (!Array.isArray(list) || !list.every((issue) => typeof issue?.explanation === 'string')) return null;
+  return {
+    issues: list.map((issue) => ({ ...issue, docs: [issue.docs].flat().filter((doc) => typeof doc === 'string') })),
+    summary: typeof summary === 'string' ? summary : undefined,
+  };
 }
 
 function parseContradictionResponse(response, promptToStrip = '') {
@@ -189,20 +201,15 @@ function parseContradictionResponse(response, promptToStrip = '') {
   // the first item inside the array.
   if (typeof source === 'string' && /^\s*(?:```(?:json)?\s*)?\[/.test(source)) {
     const arrayResult = extractJson(source, { blockType: 'array', skipInnerFence: true });
-    if (Array.isArray(arrayResult.value)) return { issues: arrayResult.value, summary: undefined };
+    if (Array.isArray(arrayResult.value)) return readContradictions(arrayResult.value);
   }
   const { value: parsed } = extractJson(source, {
     skipInnerFence: true,
     shapePredicate: (value) => value && typeof value === 'object'
       && (Array.isArray(value.issues) || typeof value.summary === 'string'),
   });
-  if (parsed && typeof parsed === 'object') {
-    return {
-      issues: parsed.issues || parsed || [],
-      summary: parsed.summary,
-    };
-  }
-  return { issues: [], rawResponse: response };
+  if (!parsed) return null;
+  return readContradictions(Object.hasOwn(parsed, 'issues') ? parsed.issues : [], parsed.summary);
 }
 
 export async function generateDynamicTests(providerId, model) {
@@ -288,7 +295,7 @@ export async function analyzeWritingSamples(samples, providerId, model) {
 
   const result = await callProviderAI(provider, model, prompt);
   if (!result.error && result.text) {
-    return parseWritingAnalysis(result.text, prompt);
+    return parseWritingAnalysis(result.text, prompt) ?? { error: UNREADABLE_REPLY };
   }
 
   return { error: result.error || 'Failed to analyze writing samples' };
@@ -303,21 +310,13 @@ function parseWritingAnalysis(response, promptToStrip = '') {
     shapePredicate: (value) => value && typeof value === 'object' && !Array.isArray(value)
       && ('analysis' in value || 'suggestedContent' in value || 'document' in value),
   });
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    return {
-      analysis: parsed.analysis || parsed,
-      suggestedContent: parsed.suggestedContent || parsed.document || ''
-    };
-  }
-
-  // Extract markdown content for document if present
-  const mdMatch = source.match(/```markdown\s*([\s\S]*?)\s*```/);
-  const suggestedContent = mdMatch ? mdMatch[1] : '';
-
-  return {
-    analysis: { rawResponse: response },
-    suggestedContent
-  };
+  // Some models put the fields beside `suggestedContent` instead of under `analysis`.
+  const { analysis: nested, suggestedContent: suggested, document, ...flat } = parsed ?? {};
+  const analysis = isPlainObject(nested) ? nested : flat;
+  const markdown = source.match(/```markdown\s*([\s\S]*?)\s*```/)?.[1];
+  const suggestedContent = [suggested, document, parsed ? null : markdown]
+    .find((text) => typeof text === 'string' && text.trim()) ?? '';
+  return Object.keys(analysis).length || suggestedContent ? { analysis, suggestedContent } : null;
 }
 
 // =============================================================================
@@ -569,16 +568,20 @@ export async function getConfidence() {
 }
 
 /**
- * Calculate confidence scores for all personality dimensions
+ * Calculate confidence scores for all personality dimensions. Without a
+ * provider this is the local estimate. With one, the scores come from that
+ * model or not at all: a `{ error }` never silently becomes the local estimate.
  */
 export async function calculateConfidence(providerId, model) {
   const meta = await loadMeta();
   const currentTraits = meta.traits || {};
 
   // If no provider specified, do local heuristic calculation on full unbounded content
-  if (!providerId || !model) {
+  if (!providerId) {
     return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
   }
+
+  const failed = (reason) => ({ error: `${reason} For the local estimate, calculate without a provider.` });
 
   const { text: twinContent, ...context } = await getTwinContext({ maxChars: MAX_TWIN_CONTENT_CHARS, meta });
   const prompt = await buildPrompt('twin-confidence-analyzer', {
@@ -586,32 +589,23 @@ export async function calculateConfidence(providerId, model) {
     currentTraits: JSON.stringify(currentTraits, null, 2)
   }).catch(() => null);
 
-  if (!prompt) {
-    // Fall back to local calculation on full unbounded content
-    return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
-  }
+  if (!prompt) return failed('Confidence analyzer prompt template not found.');
 
   const provider = await getProviderById(providerId);
-  if (!provider || !provider.enabled) {
-    return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
-  }
+  if (!provider || !provider.enabled) return failed('Provider not found or disabled.');
 
   const result = await callProviderAI(provider, model, prompt);
-  if (!result.error && result.text) {
-    const parsed = parseConfidenceResponse(result.text, prompt);
+  if (result.error) return failed(`The model call failed: ${result.error}.`);
 
-    if (!parsed.error) {
-      let confidence = null;
-      await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions); });
-      if (confidence) {
-        digitalTwinEvents.emit('confidence:calculated', confidence);
-        return { confidence, context };
-      }
-    }
+  const parsed = parseConfidenceResponse(result.text || '', prompt);
+  let confidence = null;
+  if (!parsed.error) {
+    await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions); });
   }
+  if (!confidence) return failed(UNREADABLE_REPLY);
 
-  // Fall back to local calculation on full unbounded content
-  return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
+  digitalTwinEvents.emit('confidence:calculated', confidence);
+  return { confidence, context };
 }
 
 function parseConfidenceResponse(response, promptToStrip = '') {

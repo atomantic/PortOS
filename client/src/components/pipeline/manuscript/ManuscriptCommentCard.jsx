@@ -231,6 +231,7 @@ export function CommentCardFromProps({ comment, commentCardProps, idScope }) {
       seriesId={commentCardProps.seriesId}
       providerOverride={commentCardProps.providerOverride}
       modelOverride={commentCardProps.modelOverride}
+      effortOverride={commentCardProps.effortOverride}
       onCommentChange={commentCardProps.onCommentChange}
       onAccepted={commentCardProps.onAccepted}
       onBeginMutation={commentCardProps.onBeginMutation}
@@ -242,7 +243,7 @@ export function CommentCardFromProps({ comment, commentCardProps, idScope }) {
 }
 
 export default function ManuscriptCommentCard({
-  comment, seriesId, providerOverride, modelOverride, onCommentChange, onAccepted, onBeginMutation = NO_SNAPSHOT, idScope, draft, onDraftChange, nav,
+  comment, seriesId, providerOverride, modelOverride, effortOverride, onCommentChange, onAccepted, onBeginMutation = NO_SNAPSHOT, idScope, draft, onDraftChange, nav,
 }) {
   // Namespace form ids so two copies of an open comment don't share ids.
   const scope = idScope || comment.id;
@@ -271,7 +272,7 @@ export default function ManuscriptCommentCard({
     onDraftChange({ fixKey, drafts: editDrafts, selected: typeof updater === 'function' ? updater(selectedEdits) : updater });
 
   const [runGenerate, generating] = useAsyncAction(
-    () => generatePipelineManuscriptFix(seriesId, comment.id, { providerOverride, modelOverride }, { silent: true }),
+    () => generatePipelineManuscriptFix(seriesId, comment.id, { providerOverride, modelOverride, effortOverride }, { silent: true }),
     { errorMessage: 'Failed to generate fix' },
   );
   const [runAccept, accepting] = useAsyncAction(

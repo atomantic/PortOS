@@ -69,7 +69,7 @@ export default function GlobalConfigControls({ taskType, config: savedConfig, on
   // The cron editors hold a draft that a failed save keeps, so they follow the stored schedule: a waiting
   // value that goes back after the failure would wipe the draft.
   const scheduleConfig = { ...config, type: savedConfig.type, cronExpression: savedConfig.cronExpression, recheckCron: savedConfig.recheckCron };
-  const edit = useTaskScheduleEdit({ config: scheduleConfig, runUpdate });
+  const edit = useTaskScheduleEdit({ taskType, config: scheduleConfig, runUpdate });
 
   const handleSavePrompt = async () => {
     const prompt = promptValue.trim() === '' ? null : promptValue;

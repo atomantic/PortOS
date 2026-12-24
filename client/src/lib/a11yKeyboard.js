@@ -137,6 +137,27 @@ export function isRepeatedOrComposingKey(event) {
   return event.repeat || native.isComposing || native.keyCode === 229;
 }
 
+function blurOnEnter(event, focusAfter) {
+  if (event.key !== 'Enter' || isRepeatedOrComposingKey(event)) return;
+  event.preventDefault();
+  const field = event.currentTarget;
+  field.blur();
+  focusAfter(field);
+}
+
+/** `onKeyDown` for a one-line field that saves on blur: Enter saves through the field's own `onBlur` and keeps focus in the field. */
+export function commitOnEnter(event) {
+  blurOnEnter(event, (field) => field.focus({ preventScroll: true }));
+}
+
+/**
+ * `commitOnEnter` for a page that plays with Space (the DAW, a timeline). Wrap the field in its own named `role="group"`:
+ * focus goes there after Enter, so Space plays and Tab returns to the field.
+ */
+export function commitOnEnterToGroup(event) {
+  blurOnEnter(event, (field) => focusGroup(field.closest('[role="group"]')));
+}
+
 // Native buttons synthesize clicks from Enter, including repeats.
 export function preventAccidentalEnter(event) {
   if (event.key === 'Enter' && isRepeatedOrComposingKey(event)) event.preventDefault();

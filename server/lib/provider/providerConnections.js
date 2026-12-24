@@ -270,8 +270,12 @@ export function withConnectionOwnedFields(routeRecord, owned) {
  * protocol and env ownership rules as the reader above; the graph service owns
  * only staging, writing and acknowledging this snapshot. Route-owned inline
  * configuration and unknown fields remain outside the projection.
+ *
+ * A connection edit passes `previousCredentials`, so a key it removed or
+ * replaced does not survive on the record. Without it an absent connection key
+ * keeps the record's value: a row can lack one for other reasons.
  */
-export function projectConnectionOwnedFields(provider, connection) {
+export function projectConnectionOwnedFields(provider, connection, { previousCredentials = {} } = {}) {
   const { owned, protocol } = providerConnectionProfile(provider);
   // Read and project through the same protocol classification. Map insertion
   // order must not send an OpenAI endpoint to a connection's Anthropic wire.
@@ -280,13 +284,26 @@ export function projectConnectionOwnedFields(provider, connection) {
     ?? Object.values(connection.transports)[0]?.baseUrl ?? null;
   const fields = { ...owned.fields };
   if (Object.hasOwn(fields, 'endpoint') && baseUrl !== null) fields.endpoint = baseUrl;
-  if (Object.hasOwn(fields, 'apiKey')) fields.apiKey = connection.credentials.apiKey ?? fields.apiKey;
+  // A record may hold the service's key under another name than the row does.
+  const carry = (value) => {
+    const [name] = Object.entries(previousCredentials)
+      .find(([held, old]) => isNonBlankStr(old) && old === value && connection.credentials[held] !== old) ?? [];
+    return name ? connection.credentials[name] ?? '' : value;
+  };
+  if (Object.hasOwn(fields, 'apiKey')) {
+    const removed = Object.hasOwn(previousCredentials, 'apiKey');
+    fields.apiKey = connection.credentials.apiKey ?? (removed ? '' : carry(fields.apiKey));
+  }
   // Same Object.assign rule as withConnectionOwnedFields — avoid a spread of
   // the owned env map beside an envVars key (spawn-site guard false positive).
   const envVars = Object.assign({}, owned.envVars);
   for (const name of Object.keys(envVars)) {
     if (Object.hasOwn(connection.credentials, name)) {
       envVars[name] = connection.credentials[name];
+      continue;
+    }
+    if (CONNECTION_CREDENTIAL_ENV_VARS.includes(name)) {
+      envVars[name] = Object.hasOwn(previousCredentials, name) ? '' : carry(envVars[name]);
       continue;
     }
     // `ANTHROPIC_BASE_URL` names the anthropic transport, not merely "a URL":

@@ -10,7 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   decideBranchRetirement, decideDetachedRetirement, decideHeldCheckoutRetirement, decideInventoriedBranchRetirement, decideMergedCheckoutOwner,
-  decideCleanPushedDetach, decideForceRemoval, decideExternalWorktreeCleanup, decideExternalWorktreeRemoval, decideIdleNextHolderRelease, decideMergedWorktreeReap, decideMergedWorktreeRemoval, decidePendingMergeReceipt, decideWith, gatheredHoldReason,
+  decideBranchHandover, decideCleanPushedDetach, decideForceRemoval, decideExternalWorktreeCleanup, decideExternalWorktreeRemoval, decideIdleNextHolderRelease, decideMergedWorktreeReap, decideMergedWorktreeRemoval, decidePendingMergeReceipt, decideWith, gatheredHoldReason,
   claimIssueOfBranch, MERGED_OWNERSHIP_HOLDS, recoveryWorktreeReason, supersededPolicyHold,
   ANCESTRY_RETIREMENT_IDLE_MS, UNPROBED_CHECKOUT_IDLE_MS, SHIPPED_CLAIM_IDLE_MS, STALE_CLAIM_IDLE_MS,
 } from './branchRetirementDecision.js';
@@ -257,6 +257,36 @@ describe('mergedOwnershipHold', () => {
     const receipt = decide(mergedCase('claim/issue-11', `${MANAGED}/claim-issue-11`, { facts: { receipt: true, lineage: 'new' } }));
     expect(receipt.admit.claimCompletion).toBe('receipt');
     expect(receipt.asked).not.toContain('lineage');
+  });
+});
+
+// The scan and a worker's recheck ask this of the same facts; branchReconcile.inUse.test.js holds the real-git contract.
+describe('decideBranchHandover', () => {
+  const MINUTE = 60 * 1000;
+  const CHECKOUT = '/work/elsewhere';
+  const QUIET = { checkoutPresent: true, checkoutProcess: false, idleMs: 2 * HOUR, tipAgeMs: 2 * HOUR };
+  const handover = ({ checkoutPath = CHECKOUT, endedRunAt = null, facts = {} } = {}) => drive(decideBranchHandover, { checkoutPath, endedRunAt, nowMs: NOW }, { ...QUIET, ...facts });
+
+  it.each([
+    // [case, overrides, hold reason, minutes until it is asked again, facts read]
+    ['a quiet checkout goes on', {}, null, null, ['checkoutPresent', 'checkoutProcess', 'idleMs']],
+    ['a process holds, however idle, and is asked about again', { facts: { checkoutProcess: true, idleMs: 9 * DAY } }, 'checkout-process-active', 60, ['checkoutPresent', 'checkoutProcess']],
+    ['recent activity holds for the rest of the hour', { facts: { idleMs: 10 * MINUTE } }, 'checkout-recently-touched', 50, ['checkoutPresent', 'checkoutProcess', 'idleMs']],
+    ['a probe that cannot tell needs a quiet day', { facts: { checkoutProcess: null } }, 'checkout-process-unverified', 22 * 60, ['checkoutPresent', 'checkoutProcess', 'idleMs']],
+    ['unreadable activity holds', { facts: { idleMs: null } }, 'checkout-idle-unreadable', 60, ['checkoutPresent', 'checkoutProcess', 'idleMs']],
+    ['an unreadable directory holds', { facts: { checkoutPresent: null } }, 'checkout-presence-unreadable', 60, ['checkoutPresent']],
+    ['a branch without a checkout is dated by its tip', { checkoutPath: null, facts: { tipAgeMs: 10 * MINUTE } }, 'branch-recently-committed', 50, ['tipAgeMs']],
+    ['a checkout whose directory is gone is dated by its tip', { facts: { checkoutPresent: false } }, null, null, ['checkoutPresent', 'tipAgeMs']],
+    ['an unreadable tip holds', { checkoutPath: null, facts: { tipAgeMs: null } }, 'branch-tip-age-unreadable', 60, ['tipAgeMs']],
+    ['an ended run does not hold its own branch', { endedRunAt: NOW - 5 * MINUTE, facts: { idleMs: 5 * MINUTE, checkoutProcess: true } }, null, null, ['checkoutPresent', 'idleMs']],
+    ['the teardown after a run is still that run', { endedRunAt: NOW - 5 * MINUTE, facts: { idleMs: MINUTE } }, null, null, ['checkoutPresent', 'idleMs']],
+    ['an ended run does not hold its branch without a checkout', { checkoutPath: null, endedRunAt: NOW - MINUTE, facts: { tipAgeMs: 2 * MINUTE } }, null, null, ['tipAgeMs']],
+    ['activity well after the run ended is somebody else', { endedRunAt: NOW - 3 * HOUR, facts: { idleMs: 10 * MINUTE } }, 'checkout-recently-touched', 50, ['checkoutPresent', 'idleMs', 'checkoutProcess']],
+  ])('%s', (_name, overrides, reason, minutes, asked) => {
+    const step = handover(overrides);
+    expect(step.asked).toEqual(asked);
+    expect(step.hold ?? null).toEqual(reason && { reason, retryAt: new Date(NOW + minutes * MINUTE).toISOString() });
+    if (!reason) expect(step.admit).toBe(true);
   });
 });
 

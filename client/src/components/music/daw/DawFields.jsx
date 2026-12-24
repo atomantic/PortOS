@@ -1,6 +1,7 @@
 /** Small DAW form controls that commit once per edit, so each edit is one undo step. */
 
 import { useEffect, useState } from 'react';
+import { commitOnEnterToGroup } from '../../../lib/a11yKeyboard.js';
 
 const FIELD = 'w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-white';
 
@@ -19,13 +20,13 @@ export function CommitNumber({ id, label, value, min, max, step = 'any', integer
     if (next !== value) onCommit(next);
   };
   return (
-    <div className={className}>
+    <div role="group" aria-label={label} className={className}>
       <label htmlFor={id} className="mb-0.5 block text-[10px] uppercase tracking-wider text-gray-500">{label}</label>
       <input
         id={id} type="number" inputMode="decimal" min={min} max={max} step={step} value={draft} className={FIELD}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
-        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+        onKeyDown={commitOnEnterToGroup}
       />
     </div>
   );
@@ -41,16 +42,17 @@ export function CommitText({ id, label, value, maxLength, allowBlank = false, on
       setDraft(value ?? '');
       return;
     }
+    setDraft(next);
     if (next !== (value ?? '')) onCommit(next);
   };
   return (
-    <div className={className}>
+    <div role="group" aria-label={label} className={className}>
       <label htmlFor={id} className="mb-0.5 block text-[10px] uppercase tracking-wider text-gray-500">{label}</label>
       <input
         id={id} value={draft} maxLength={maxLength} className={FIELD}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
-        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+        onKeyDown={commitOnEnterToGroup}
       />
     </div>
   );

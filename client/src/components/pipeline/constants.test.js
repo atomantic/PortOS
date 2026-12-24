@@ -1,11 +1,10 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { SEVERITY_COLORS, severityColor } from './constants.js';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 
 // Every pipeline surface that renders a severity-tagged finding card. These used
 // to carry three byte-identical inline copies of the palette (#4109); the guard

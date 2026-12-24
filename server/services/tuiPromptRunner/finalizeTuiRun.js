@@ -1,11 +1,12 @@
 /** Persist the one-shot TUI verdict and deliver completion once across every terminal event. */
+import { rm } from 'node:fs/promises';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { tryReadFile } from '../../lib/fileUtils.js';
 import { unregisterActiveRun, finalizeRunRecord } from '../runner.js';
 import { unregisterExternalSession } from '../shell.js';
 
 export function createTuiFinalizer({ options, invocation, session, state, cleanupTimers, resolve }) {
-  const { runId, onComplete, reportFailure = true } = options;
+  const { runId, onComplete, reportFailure = true, persistContent } = options;
   const { runIdentity, responseFilePath, wrappedPrompt } = invocation;
   const { childIdentitySaved, killPty } = session;
   return async ({ success, exitCode = 0, error = null, reason = 'completed', canceled = false, errorAnalysis = null }) => {
@@ -24,6 +25,11 @@ export function createTuiFinalizer({ options, invocation, session, state, cleanu
       const { text: responseText, usedResponseFile } = await resolveTuiResponseText({
         success, responseFilePath, outputBuffer: state.outputBuffer, wrappedPrompt,
       });
+
+      if (persistContent === false) {
+        await rm(responseFilePath, { force: true })
+          .catch((err) => console.error(`❌ TUI run ${runId} could not delete its private answer file: ${err.message}`));
+      }
 
       // Serialize the final metadata write after the child identity, including when the PTY exited during registration.
       await childIdentitySaved;

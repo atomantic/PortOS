@@ -28,6 +28,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
 import { FormField } from '../../ui/FormField';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
+import { modelOrProviderDefault, startingSelection } from '../../../lib/providers/providerModels.js';
 
 import {
   DOCUMENT_CATEGORIES,
@@ -38,6 +39,7 @@ import { timeAgo } from '../../../lib/formatters';
 import SoulWizard from '../SoulWizard';
 import PersonalityMap from '../PersonalityMap';
 import TwinContextChip from '../TwinContextChip';
+import RunAgainAlert from '../RunAgainAlert';
 import ConfidenceGauge from '../ConfidenceGauge';
 import GapRecommendations from '../GapRecommendations';
 import NextActionBanner from '../NextActionBanner';
@@ -66,8 +68,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   const providers = useMemo(() => providerList.items.filter(p => p.enabled), [providerList.items]);
   // Until the user picks one, default to the first enabled provider.
   const [pickedProvider, setSelectedProvider] = useState(null);
-  const selectedProvider = pickedProvider
-    ?? (providers[0] ? { providerId: providers[0].id, model: providers[0].defaultModel } : null);
+  const selectedProvider = pickedProvider ?? startingSelection(providers);
   const [showWizard, setShowWizard] = useState(false);
   // Undefined until read, so nothing below takes "not loaded" for "never measured" or "no gaps".
   const [traits, setTraits] = useState();
@@ -537,9 +538,9 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         </div>
 
         {contradictionsError && (
-          <div role="alert" className="mt-4 text-port-error text-sm">
-            {contradictionsError}{contradictions ? ' — showing the previous findings.' : ''}
-          </div>
+          <RunAgainAlert onRun={checkContradictions}>
+            {contradictionsError}{contradictions?.issues ? ' Below are the previous findings.' : ''}
+          </RunAgainAlert>
         )}
 
         {contradictions && (
@@ -548,15 +549,16 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
               <TwinContextChip context={contradictions.context} />
               {contradictions.message && <div className="text-sm text-port-warning">{contradictions.message}</div>}
             </div>
-            {contradictions.issues?.length === 0 ? (
-              <div className="flex items-center gap-2 text-port-success">
-                <CheckCircle size={18} />
-                No contradictions detected
-              </div>
-            ) : (
+            {contradictions.issues && (
               <div className="space-y-3">
-                <div className="text-sm text-gray-400">{contradictions.summary}</div>
-                {contradictions.issues?.map((issue, i) => {
+                {contradictions.issues.length === 0 && (
+                  <div className="flex items-center gap-2 text-port-success">
+                    <CheckCircle size={18} />
+                    No contradictions detected
+                  </div>
+                )}
+                {contradictions.summary && <div className="text-sm text-gray-400">{contradictions.summary}</div>}
+                {contradictions.issues.map((issue, i) => {
                   // issue.severity is model output: own keys only, so 'constructor' etc. fall back.
                   const severity = Object.hasOwn(CONTRADICTION_SEVERITY, issue.severity)
                     ? CONTRADICTION_SEVERITY[issue.severity]
@@ -677,9 +679,10 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
               <div>
                 <div className="text-white font-medium">
                   {status.lastTestRun.passed}/{status.lastTestRun.total} tests passed
+                  {status.lastTestRun.notScored > 0 && `, ${status.lastTestRun.notScored} not scored`}
                 </div>
                 <div className="text-xs sm:text-sm text-gray-500">
-                  Model: {status.lastTestRun.model} • {timeAgo(status.lastTestRun.timestamp)}
+                  Model: {modelOrProviderDefault(status.lastTestRun.model)} • {timeAgo(status.lastTestRun.timestamp)}
                 </div>
               </div>
             </div>

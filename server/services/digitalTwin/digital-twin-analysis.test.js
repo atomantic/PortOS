@@ -174,6 +174,45 @@ describe('detectContradictions and validateCompleteness (#21401)', () => {
     expect(result.message).toBeUndefined();
   });
 
+  it('returns no issues list when there are not two documents to compare', async () => {
+    await seedDocs([{ filename: 'FIRST.md', title: 'First', content: 'First doc line.' }]);
+
+    expect(await detectContradictions('example-provider', 'example-model'))
+      .toEqual({ message: 'Need at least 2 documents to detect contradictions' });
+    expect(mocks.callProviderAI).not.toHaveBeenCalled();
+  });
+
+  describe('reading the reply', () => {
+    const run = async (reply) => {
+      await seedDocs([
+        { filename: 'FIRST.md', title: 'First', content: 'First doc line.' },
+        { filename: 'SECOND.md', title: 'Second', content: 'Second doc line.' },
+      ]);
+      mocks.callProviderAI.mockResolvedValue({ text: typeof reply === 'string' ? reply : JSON.stringify(reply) });
+      return detectContradictions('example-provider', 'example-model');
+    };
+
+    it.each([
+      ['plain prose', 'The two documents mostly agree, but one says always and the other never.'],
+      ['an object as the list', { issues: { explanation: 'Always against never.' }, summary: 'One conflict.' }],
+      ['a finding with no explanation', { issues: ['Always against never.'], summary: 'One conflict.' }],
+    ])('is an error, not an empty list, for %s', async (_name, reply) => {
+      const result = await run(reply);
+      expect(result.error).toMatch(/could not be read/);
+      expect(result).not.toHaveProperty('issues');
+    });
+
+    it('takes a summary with no list as no findings', async () => {
+      expect(await run({ summary: 'The documents are consistent.' }))
+        .toMatchObject({ issues: [], summary: 'The documents are consistent.' });
+    });
+
+    it('keeps a finding that names one document as text', async () => {
+      const { issues } = await run({ issues: [{ severity: 'low', docs: 'FIRST.md', explanation: 'Always against never.' }] });
+      expect(issues).toEqual([{ severity: 'low', docs: ['FIRST.md'], explanation: 'Always against never.' }]);
+    });
+  });
+
   it('skips missing files in validateCompleteness and uses cached reads', async () => {
     await seedDocs([
       { filename: 'SOUL.md', title: 'Identity Basics', weight: 10, priority: 0, content: 'My name is Example and my role is builder.' },
@@ -187,6 +226,28 @@ describe('detectContradictions and validateCompleteness (#21401)', () => {
     const completeness = await validateCompleteness();
     expect(completeness.found).toBe(1);
     expect(cacheModule.docContentCache.has(join(twinDir, 'SOUL.md'))).toBe(true);
+  });
+});
+
+describe('analyzeWritingSamples reading the reply', () => {
+  const run = (reply) => {
+    mocks.callProviderAI.mockResolvedValue({ text: typeof reply === 'string' ? reply : JSON.stringify(reply) });
+    return analyzeWritingSamples(['An example sample.'], 'example-provider', 'example-model');
+  };
+
+  it.each([
+    ['plain prose', 'You write in a warm and direct way.'],
+    ['empty fields', { analysis: {}, suggestedContent: '' }],
+    ['no usable field', { analysis: 'Warm and direct.' }],
+  ])('is an error for %s', async (_name, reply) => {
+    expect(await run(reply)).toEqual({ error: expect.stringMatching(/could not be read/) });
+  });
+
+  it.each([
+    ['fields beside the document', { formality: 'casual', suggestedContent: '# Writing Style' }, { analysis: { formality: 'casual' }, suggestedContent: '# Writing Style' }],
+    ['only a markdown document', 'Here it is:\n```markdown\n# Writing Style\n```', { analysis: {}, suggestedContent: '# Writing Style' }],
+  ])('reads %s', async (_name, reply, expected) => {
+    expect(await run(reply)).toEqual(expected);
   });
 });
 

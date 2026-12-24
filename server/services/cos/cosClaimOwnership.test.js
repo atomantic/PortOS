@@ -4,7 +4,13 @@ vi.mock('../worktreeManager.js', async original => {
   return { ...actual, listWorktrees: vi.fn(actual.listWorktrees) };
 });
 
-const store = { state: null, stateGate: null, readGate: null, saveGate: null, unreadable: false, stale: false };
+// These checkouts are synthetic. The hold is what the scan's activity rule
+// answers; the rule itself runs on real Git in branchReconcile.inUse.test.js.
+vi.mock('../branchReconcile/checkoutActivity.js', async original => ({
+  ...await original(), readBranchHandoverHold: async input => { store.activityReads.push(input); return store.activity; },
+}));
+
+const store = { activity: null, activityReads: [], state: null, stateGate: null, readGate: null, saveGate: null, unreadable: false, stale: false };
 const deferred = () => {
   let resolve;
   let reject;
@@ -38,6 +44,8 @@ const CHILD = '/repos/app-x/data/cos/worktrees/claim-issue-101';
 beforeEach(() => {
   store.stateGate = store.readGate = store.saveGate = null;
   store.unreadable = store.stale = false;
+  store.activity = null;
+  store.activityReads = [];
   vi.clearAllMocks();
   store.state = {
     agents: {
@@ -297,6 +305,12 @@ describe('checkReconcileOwnership', () => {
     expect(await check([], { listWorktrees: async () => [{ ...holder, locked: true }] })).toEqual({ admitted: false, reason: 'worktree-locked' });
   });
 
+  it('refuses a checkout locked for a possibly live process, and admits one whose process died', async () => {
+    const lockedFor = lockReason => check([], { listWorktrees: async () => [{ ...holder, locked: true, lockReason }] });
+    expect(await lockedFor(`agent run (pid ${process.pid})`)).toEqual({ admitted: false, reason: 'worktree-locked' });
+    expect(await lockedFor('agent run (pid 2147483646)')).toEqual({ admitted: true });
+  });
+
   // The classifier dispatches an unshipped review branch for its PR to be opened;
   // a recheck that kept refusing it stranded the branch on every cycle.
   it('admits an unshipped review branch only while the forge shows no open or closed-unmerged PR', async () => {
@@ -375,6 +389,25 @@ describe('checkReconcileOwnership reservation', () => {
     expect(listWorktrees).not.toHaveBeenCalled();
     expect(store.state.agents['agent-recon'].metadata.reconcileReservations).toEqual([]);
     expect(await bind()).toEqual({ bound: true, branch: 'claim/issue-101' });
+  });
+
+  it('refuses a branch that became active after the scan, but not the run that already reserved it', async () => {
+    const hold = { reason: 'checkout-recently-touched', retryAt: '2026-01-01T01:00:00.000Z' };
+    store.activity = hold;
+    const before = structuredClone(store.state);
+    expect(await admit('agent-recon')).toEqual({ admitted: false, ...hold });
+    expect(await admit(undefined)).toEqual({ admitted: false, ...hold });
+    expect(store.state).toEqual(before);
+    expect(store.activityReads[0]).toMatchObject({ repoPath: SOURCE, branch: 'claim/issue-101', checkoutPath: CHILD });
+
+    store.activity = null;
+    expect(await admit('agent-recon')).toEqual({ admitted: true });
+    // The run's own edits, also from a sub-agent that uses the run's id.
+    store.activity = hold;
+    expect(await admit('agent-recon')).toEqual({ admitted: true });
+    // An assigned run may hold a branch no claim can bind.
+    store.state.agents['agent-recon'].metadata = { sourceWorkspace: SOURCE, reconcileReservations: [{ branch: 'claim/issue-101', workspacePath: CHILD }] };
+    expect(await admit('agent-recon')).toEqual({ admitted: true });
   });
 
   it('stays read-only without an agent id and writes nothing when refused', async () => {

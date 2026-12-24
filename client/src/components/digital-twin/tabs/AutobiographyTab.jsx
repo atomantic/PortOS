@@ -49,6 +49,7 @@ import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { formatCount, formatDateTime, formatDateNumeric } from '../../../lib/formatters';
 import { isValidTimeString } from '../../../lib/timeWindow';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { pickedSelection } from '../../../lib/providers/providerModels';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 
@@ -72,7 +73,7 @@ const predatesEdit = (story, madeAt) => Date.parse(story.updatedAt) > Date.parse
 
 export default function AutobiographyTab({ onRefresh }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const selection = defaultModelSelection(useDefaultModel());
+  const selection = pickedSelection(defaultModelSelection(useDefaultModel()));
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [filterTheme, setFilterTheme] = useState(null);

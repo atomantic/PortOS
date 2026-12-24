@@ -9,7 +9,7 @@ describe('NumberField — bounds are declared once and enforced on commit', () =
   const renderField = (props = {}) => {
     const onCommit = vi.fn();
     render(<NumberField id="f" label="Hold (s)" value={3} min={0.05} max={600} onCommit={onCommit} {...props} />);
-    return { onCommit, input: screen.getByLabelText('Hold (s)') };
+    return { onCommit, input: screen.getByRole('spinbutton', { name: 'Hold (s)' }) };
   };
 
   it('puts the same bounds on the input that it clamps with', () => {
@@ -69,7 +69,7 @@ describe('FadeFields — bounded by the entry AND by the server cap', () => {
   const renderFades = (duration) => {
     const onCommit = vi.fn();
     render(<FadeFields idPrefix="seg" entry={{ fadeInSec: 0, fadeOutSec: 0 }} duration={duration} onCommit={onCommit} />);
-    return { onCommit, fadeIn: screen.getByLabelText('Fade in (s)') };
+    return { onCommit, fadeIn: screen.getByRole('spinbutton', { name: 'Fade in (s)' }) };
   };
 
   it('bounds a short entry by its own duration', () => {

@@ -16,6 +16,8 @@
  *   gates the next attempt once it parks. With `autoStart: false`, on-demand
  *   drains start only on explicit dispatch and never wake on a recheck timer.
  *   Omitted autoStart preserves legacy automatic on-demand drains.
+ * - `quietStartMinutes` (on-demand with `autoStart: false`): "When agents are done".
+ *   `cos/cosQuietStart.js` starts one run once nothing worked for that long.
  *   See server/services/perpetualWork.js for the detector registry and the
  *   perpetual gate in cosTaskGenerator.prepareManagedAppImprovementTask.
  */
@@ -23,6 +25,7 @@
 import { ownRecord, POLLUTING_KEYS } from '../lib/objects.js';
 import { auditDomainFor } from '../lib/auditDomains.js';
 import { findRunAfterLoop } from '../lib/scheduleRunOrder.js';
+import { settleStartChoice } from '../lib/cos/quietStart.js';
 import { usesParallelClaimBatches } from '../lib/cos/scheduledClaimBatches.js';
 import { taskExecutionKey } from '../lib/scheduledTaskTypes.js';
 import { scheduleExecutionFieldsSchema } from '../lib/scheduleExecutionFieldsValidation.js';
@@ -74,6 +77,7 @@ export {
 export {
   createFeatureGate,
   shouldRunTask,
+  shouldStartWhenAgentsDone,
   shouldContinuePerpetualDrain,
   getDueTasks,
   getNextTaskType
@@ -85,6 +89,8 @@ export { getScheduleStatus, getTaskPromptDetail, getUpcomingTasks, loadActiveTyp
 const PRESENTATION_ONLY_SETTINGS = new Set(['labels', 'suggestedAfter']);
 // Settings that decide when a task runs. Changing one drops a held clock slot.
 const TIMING_SETTINGS = ['enabled', 'type', 'cronExpression', 'perpetual', 'weekdaysOnly', 'runAfter'];
+// Unattended origins that pick their own app, unlike a refill, which continues a run.
+const OWN_TARGET_ORIGINS = new Set([ON_DEMAND_ORIGINS.SCHEDULED_STEP, ON_DEMAND_ORIGINS.GITHUB_NOTIFICATION, ON_DEMAND_ORIGINS.AGENTS_DONE]);
 
 export async function getTaskInterval(taskType) {
   taskType = auditDomainFor(taskType);
@@ -133,7 +139,7 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
     }
 
     const previous = schedule.tasks[taskType];
-    schedule.tasks[taskType] = { ...previous, ...settings };
+    schedule.tasks[taskType] = settleStartChoice({ ...previous, ...settings }, settings);
     if (TIMING_SETTINGS.some(key => !isDeepStrictEqual(previous[key] ?? null, schedule.tasks[taskType][key] ?? null))) {
       dropHeldSlots(schedule, taskType);
     }
@@ -367,11 +373,10 @@ export async function triggerOnDemandTask(taskType, appId = null, {
       eligible: origin === ON_DEMAND_ORIGINS.REFILL || getTaskTypeInvocation(taskType).userInvokable !== false,
       // Per-app enablement is a rung for an UNATTENDED origin only. A human
       // pressing Run is deliberately overriding the app's cadence switch — the
-      // drain's applyOnDemandRunResets exists for exactly that — while a step
-      // or a notification hand-off picks its own target and must respect the
-      // switch the user set. Omitted,
-      // the ladder skips the rung.
-      appIds: (origin === ON_DEMAND_ORIGINS.SCHEDULED_STEP || origin === ON_DEMAND_ORIGINS.GITHUB_NOTIFICATION) && !manual
+      // drain's applyOnDemandRunResets exists for exactly that — while a step,
+      // a notification hand-off or a quiet start picks its own target and must
+      // respect the switch the user set. Omitted, the ladder skips the rung.
+      appIds: OWN_TARGET_ORIGINS.has(origin) && !manual
         ? enabledAppIdsByTaskType(await getActiveApps().catch(() => [])).get(taskType) || []
         : undefined,
     } : null;

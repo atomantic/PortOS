@@ -642,6 +642,45 @@ jobs:
           echo "$out"
           grep -F 'SC2086' <<< "$out" || { echo "::error::expected SC2086 diagnostic missing"; exit 1; }
 
+      # Many ML scripts skip runtime tests in CI when optional packages are absent;
+      # ruff enforces Python syntax (E9) and Pyflakes (F) checks without installing
+      # those dependencies. The pinned version and archive checksum live only in
+      # scripts/lib/ruff.js.
+      - name: Cache pinned ruff archive (restore only outside default branch)
+        if: fromJSON(needs.impact.outputs.plan).python_lint && (github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ruff-cache
+          key: ruff-archive-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/ruff.js') }}
+
+      - name: Cache pinned ruff archive
+        if: fromJSON(needs.impact.outputs.plan).python_lint && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ruff-cache
+          key: ruff-archive-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/ruff.js') }}
+
+      - name: Install pinned ruff
+        if: fromJSON(needs.impact.outputs.plan).python_lint
+        run: node scripts/install-ruff.js
+
+      - name: Lint Python scripts with ruff
+        if: fromJSON(needs.impact.outputs.plan).python_lint
+        env:
+          CI_LINT_MODE: ${{ fromJSON(needs.impact.outputs.plan).lint_mode }}
+          CI_LINT_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).lint_files) }}
+        run: node scripts/run-ruff.js
+
+      # Proves ruff still bites: an undefined name must be rejected with F821
+      # so a missing binary or broken launch cannot pass as a silent no-op.
+      - name: Prove ruff rejects the known-bad fixture
+        if: fromJSON(needs.impact.outputs.plan).python_lint
+        run: |
+          fixture=scripts/fixtures/ruff/undefined-name.py
+          out=$(node scripts/run-ruff.js "$fixture" 2>&1) && { echo "$out"; echo "::error::ruff accepted the known-bad fixture"; exit 1; }
+          echo "$out"
+          grep -F 'F821' <<< "$out" || { echo "::error::expected F821 diagnostic missing"; exit 1; }
+
   database:
     # The serial Postgres suite. The browser suites used to run after it on
     # this job; they are now the `browser` job beside it, because together they

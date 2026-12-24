@@ -29,12 +29,13 @@ describe('FrameStepper', () => {
     fireEvent.change(screen.getByLabelText('Frames per step'), { target: { value: '12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Back 12 frames' }));
     expect(frameAt(onSeek.mock.lastCall[0])).toBe(88);
-    const frame = screen.getByLabelText('Frame');
-    fireEvent.focus(frame);
+    const frame = screen.getByRole('spinbutton', { name: 'Frame' });
+    act(() => frame.focus());
     fireEvent.change(frame, { target: { value: '9999' } });
     fireEvent.keyDown(frame, { key: 'Enter' });
     expect(frameAt(onSeek.mock.lastCall[0])).toBe(239);
-    fireEvent.keyDown(window, { key: '.' });
+    expect(frame).toHaveValue(100);
+    fireEvent.keyDown(document.activeElement, { key: '.' });
     expect(frameAt(onSeek.mock.lastCall[0])).toBe(112);
     expect(screen.getByText('0:04:04')).toBeTruthy();
   });

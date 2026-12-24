@@ -25,6 +25,7 @@ import {
 import { dashboardEvents } from './dashboardEvents.js';
 import { getActiveApps, getAppTaskTypeOverrides, updateAppTaskTypeOverrides } from './apps.js';
 import { loadSchedule } from './taskScheduleStore.js';
+import { quietStartMinutes } from '../lib/cos/quietStart.js';
 import { SELF_IMPROVEMENT_TASK_TYPES } from '../lib/scheduledTaskTypes.js';
 import { getUserTimezone } from './userTimezone.js';
 
@@ -77,8 +78,9 @@ function globalCadence(interval = {}) {
   return 'on-demand';
 }
 
-/** An inherited perpetual on-demand row drains on its own, at any hour, unless `autoStart` is off. */
-const startsItself = (task) => task?.type === 'on-demand' && task.perpetual === true && task.autoStart !== false;
+/** An inherited on-demand row starts at any hour when it drains on its own or waits for the agents to be done. */
+const startsItself = (task) => task?.type === 'on-demand'
+  && ((task.perpetual === true && task.autoStart !== false) || quietStartMinutes(task) !== null);
 
 async function readScope() {
   const [store, apps] = await Promise.all([loadStore(), getActiveApps()]);

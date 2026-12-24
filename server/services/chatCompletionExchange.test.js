@@ -55,3 +55,16 @@ it('preserves non-empty content and reports its finish reason', async () => {
 
   expect(await complete()).toMatchObject({ text: 'answer', finishReason: 'length' });
 });
+
+it.each([
+  ['the compatible endpoint', { id: 'ollama', endpoint: 'http://localhost:11434/v1' }, 'gpt-oss:20b', { reasoning_effort: 'high' }],
+  ['native Ollama', { id: 'ollama', endpoint: 'http://localhost:11434/v1', numCtx: 4096 }, 'gpt-oss:20b', { think: 'high' }],
+  ['a provider that takes no level', provider, 'gpt-oss:20b', {}],
+])('sends the effort to %s', async (_label, target, model, fields) => {
+  const fetch = replyWith({ choices: [{ message: { content: 'answer' }, finish_reason: 'stop' }], message: { content: 'answer' }, done: true });
+
+  await complete({ provider: target, model, effort: 'high' });
+
+  const { reasoning_effort, think } = JSON.parse(fetch.mock.calls[0][1].body);
+  expect({ ...(reasoning_effort ? { reasoning_effort } : {}), ...(think ? { think } : {}) }).toEqual(fields);
+});

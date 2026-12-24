@@ -369,13 +369,38 @@ describe('CI test impact planner', () => {
     }
   });
 
-  it('treats owned root client/*.js files as lint surface while excluding vendored vite.reactRefreshRuntime.js', () => {
-    for (const path of ['client/vite.chunkGroups.js', 'client/vite.config.js', 'client/postcss.config.js']) {
+  it('treats owned root client/*.js, client/public/**/*.js, and client/test/**/*.{js,jsx} as lint surface while excluding vendored vite.reactRefreshRuntime.js', () => {
+    for (const path of [
+      'client/vite.chunkGroups.js',
+      'client/vite.config.js',
+      'client/postcss.config.js',
+      'client/public/sw.js',
+      'client/test/fixtures/realtimeServer.js',
+      'client/test/helpers/Harness.jsx',
+    ]) {
       expect(isLintSurface(path), path).toBe(true);
     }
-    for (const path of ['client/vite.reactRefreshRuntime.js', 'client/dist/index.js', 'client/node_modules/pkg/index.js']) {
+    for (const path of [
+      'client/vite.reactRefreshRuntime.js',
+      'client/public/app.jsx',
+      'client/dist/index.js',
+      'client/node_modules/pkg/index.js',
+    ]) {
       expect(isLintSurface(path), path).toBe(false);
     }
+
+    const extra = [
+      'client/public/sw.js',
+      'client/test/fixtures/realtimeServer.js',
+      'client/vite.reactRefreshRuntime.js',
+    ];
+    const trackedFiles = [...TRACKED, ...extra];
+    for (const path of ['client/public/sw.js', 'client/test/fixtures/realtimeServer.js']) {
+      const plan = buildCiTestPlan([path], { trackedFiles, ciTier: 'pr' });
+      expect(plan.lint, path).toEqual({ mode: 'files', files: [path] });
+    }
+    const vendoredPlan = buildCiTestPlan(['client/vite.reactRefreshRuntime.js'], { trackedFiles, ciTier: 'pr' });
+    expect(vendoredPlan.lint.files).not.toContain('client/vite.reactRefreshRuntime.js');
   });
 
   it('runs the full lint job, with actionlint over every workflow, for any workflow change', () => {

@@ -438,6 +438,40 @@ describe('GlobalConfigControls — cadence + perpetual', () => {
     expect([...cadenceSelect().options].map((o) => o.value)).toEqual(['on-demand', 'cron']);
   });
 
+  it('offers a start when agents are done for branch reconcile, with 15 quiet minutes', async () => {
+    const onUpdate = renderControls({ taskType: 'branch-reconcile', config: { type: 'on-demand', perpetual: true, autoStart: false } });
+    expect(screen.queryByLabelText(/Quiet time/)).not.toBeInTheDocument();
+    await act(async () => fireEvent.change(cadenceSelect(), { target: { value: 'when-agents-done' } }));
+    expect(onUpdate).toHaveBeenCalledWith('branch-reconcile', {
+      type: 'on-demand', cronExpression: null, autoStart: false, quietStartMinutes: 15,
+    });
+  });
+
+  it('saves the quiet minutes on blur within the allowed range, and clears them for On Demand', async () => {
+    const onUpdate = renderControls({
+      taskType: 'branch-reconcile', onUpdate: vi.fn().mockResolvedValue(true),
+      config: { type: 'on-demand', perpetual: true, autoStart: false, quietStartMinutes: 20 },
+    });
+    expect(cadenceSelect()).toHaveValue('when-agents-done');
+    const field = screen.getByLabelText(/Quiet time/);
+    expect(field).toHaveValue(20);
+    const enter = value => act(async () => {
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+    });
+    await enter('');
+    expect(onUpdate).not.toHaveBeenCalled();
+    await enter('30');
+    expect(onUpdate).toHaveBeenLastCalledWith('branch-reconcile', { quietStartMinutes: 30 });
+    await enter('99999');
+    expect(onUpdate).toHaveBeenLastCalledWith('branch-reconcile', { quietStartMinutes: 1440 });
+
+    await act(async () => fireEvent.change(cadenceSelect(), { target: { value: 'on-demand' } }));
+    expect(onUpdate).toHaveBeenLastCalledWith('branch-reconcile', {
+      type: 'on-demand', cronExpression: null, autoStart: false, quietStartMinutes: null,
+    });
+  });
+
   it('toggling Perpetual writes only the flag, leaving the cron cadence intact', async () => {
     const onUpdate = renderControls({ config: { perpetual: false } });
     await act(async () => {

@@ -2,6 +2,8 @@
 
 import { SCHEDULED_STEP_ORIGIN } from '../lib/scheduledStepOrigin.js';
 import { INTERVAL_TYPES, decodeIntervalType, isCronExpression } from '../lib/cos/scheduleCadence.js';
+import { quietStartMinutes } from '../lib/cos/quietStart.js';
+import { isQueuedWithoutApp } from '../lib/taskTargetScope.js';
 
 export {
   INTERVAL_TYPES, LEGACY_INTERVAL_TYPES, DEFAULT_DAILY_CRON, DEFAULT_WEEKLY_CRON, WEEK,
@@ -29,9 +31,12 @@ export const FAILURE_PARK_THRESHOLD = 5;
  *                subject to the SAME invocation-eligibility gate a human Run
  *                faces. Stored as `'quota-burn'`, its historical name.
  *
+ *   AGENTS_DONE — the quiet time of a "When agents are done" task passed
+ *                (`cos/cosQuietStart.js`). It clears no brakes.
+ *
  * A request written before `origin` existed carries none, which reads as USER.
  */
-export const ON_DEMAND_ORIGINS = { USER: 'user', REFILL: 'refill', SCHEDULED_STEP: SCHEDULED_STEP_ORIGIN, GITHUB_NOTIFICATION: 'github-notification' };
+export const ON_DEMAND_ORIGINS = { USER: 'user', REFILL: 'refill', SCHEDULED_STEP: SCHEDULED_STEP_ORIGIN, GITHUB_NOTIFICATION: 'github-notification', AGENTS_DONE: 'agents-done' };
 export const isRefillRequest = (request) => request?.origin === ON_DEMAND_ORIGINS.REFILL;
 /**
  * Whether a human asked for this run. Absent origin reads as USER (see above),
@@ -92,4 +97,18 @@ export function resolveAppOverrideCadence(override, interval = {}) {
   return decoded
     ? { type: decoded.type, cronExpression: decoded.cronExpression, inherited: false }
     : { type: interval.type, cronExpression: interval.cronExpression || null, inherited: true };
+}
+
+/** Whether an app that takes the task follows its "When agents are done" choice instead of a cadence of its own. */
+export const startsWhenAgentsDone = (override, interval) =>
+  quietStartMinutes(interval) !== null && resolveAppOverrideCadence(override, interval).inherited;
+
+/** The scopes a "When agents are done" task starts for: `null` for the install, else app ids. Empty when it starts some other way. */
+export function quietStartScopes(taskType, interval, activeApps) {
+  if (!interval?.enabled || quietStartMinutes(interval) === null) return [];
+  const appIds = activeApps.filter(app => {
+    const override = app.taskTypeOverrides?.[taskType];
+    return override?.enabled === true && startsWhenAgentsDone(override, interval);
+  }).map(app => app.id);
+  return isQueuedWithoutApp(taskType) ? [null, ...appIds] : appIds;
 }

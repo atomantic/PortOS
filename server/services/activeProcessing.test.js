@@ -292,6 +292,27 @@ describe('queued agent count', () => {
     expect(snapshot.agents).toEqual({ trusted: true, active: 1, queued: 1 });
   });
 
+  it('counts only agent work, app operations and an update as work a quiet start waits for', async () => {
+    const { getAgentWorkActivity } = await import('./activeProcessing.js');
+    deps.tasks.mockResolvedValue([]);
+    deps.agents.mockResolvedValue([]);
+    deps.jobs.mockReturnValue([{ id: 'render', kind: 'video', status: 'running', params: {} }]);
+    deps.mind.mockResolvedValue({ trusted: true, persistentMind: { activeTurn: { id: 'turn' } } });
+    deps.runCount.mockResolvedValue(1);
+    expect(await getAgentWorkActivity()).toMatchObject({ idle: true, blockers: [] });
+    expect(deps.tasks).toHaveBeenLastCalledWith({ awaitingApproval: false });
+
+    deps.tasks.mockResolvedValue(['task-waiting']);
+    deps.agents.mockResolvedValue([{ id: 'agent-1', status: 'running', startedAt: new Date().toISOString() }]);
+    deps.operations.mockReturnValue([{ appId: 'example-app' }]);
+    deps.updating.mockReturnValue(true);
+    expect((await getAgentWorkActivity()).blockers.map(({ kind }) => kind))
+      .toEqual(['agents-running', 'agents-queued', 'app-operations', 'update-in-progress']);
+
+    deps.agents.mockRejectedValue(new Error('unreadable'));
+    expect((await getAgentWorkActivity()).blockers.map(({ kind }) => kind)).toContain('agents-unreadable');
+  });
+
   it('still counts a pending task whose agent already completed', async () => {
     deps.tasks.mockResolvedValue(['cos-task-1']);
     deps.agents.mockResolvedValue([{ id: 'agent-1', status: 'completed', taskId: 'cos-task-1' }]);

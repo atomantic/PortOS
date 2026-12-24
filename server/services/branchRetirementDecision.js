@@ -44,6 +44,12 @@ export const SHIPPED_CLAIM_IDLE_MS = 60 * 60 * 1000;
 // merged by ancestry retire on a later pass the same day.
 export const ANCESTRY_RETIREMENT_IDLE_MS = 60 * 60 * 1000;
 
+// Why ten minutes: a run is stamped completed before PortOS tears down after it,
+// and that work (a status read, a restored lockfile) still touches its checkout.
+// Counting it as somebody else's activity would hold every branch of a run that
+// just ended for an hour.
+const RUN_TEARDOWN_MS = 10 * 60 * 1000;
+
 // Why a day: where no process probe can see into a checkout (Windows, a host
 // without lsof, a failed listing), only a long quiet period stands in for it.
 // Holding such a checkout forever would strand merged branches on a supported
@@ -163,18 +169,70 @@ function mergedOwnershipHold({ branch, checkoutPath, nowMs = Date.now(), facts }
   // A directory proven gone holds no process and no activity: retiring it
   // prunes a stale registration and its merged branch.
   if (!facts.checkoutPresent) return unusedBranch();
+  const activity = checkoutActivityHold({ nowMs, quietMs: fresh ? UNPROBED_CHECKOUT_IDLE_MS : ANCESTRY_RETIREMENT_IDLE_MS, facts });
+  if (!activity?.hold) return activity;
+  const { reason, retryAt } = activity.hold;
+  return unlessShipped(fresh && retryAt ? 'branch-has-no-own-commits' : reason, retryAt);
+}
+
+/**
+ * Whether somebody still works in a checkout: a process has its working
+ * directory there, or something in it changed within `quietMs`. An unknown probe
+ * answer (null) needs UNPROBED_CHECKOUT_IDLE_MS of quiet instead. A process hold
+ * has no date: nothing here can tell when a process ends.
+ *
+ * Retirement (`mergedOwnershipHold`) and the hand-over to an agent
+ * (`decideBranchHandover`) share this answer (#26389): a checkout too busy to
+ * remove is also too busy to be edited by somebody else.
+ *
+ * @returns {{ need: string } | { hold: { reason: string, retryAt?: string } } | null}
+ */
+function checkoutActivityHold({ nowMs, quietMs = ANCESTRY_RETIREMENT_IDLE_MS, facts }) {
   if (facts.checkoutProcess === undefined) return { need: 'checkoutProcess' };
-  if (facts.checkoutProcess === true) return unlessShipped('checkout-process-active');
-  // An unknown probe answer (null) needs the longer quiet period instead.
+  if (facts.checkoutProcess === true) return holdOn('checkout-process-active');
   const probed = facts.checkoutProcess === false;
-  const window = probed && !fresh ? ANCESTRY_RETIREMENT_IDLE_MS : UNPROBED_CHECKOUT_IDLE_MS;
+  const window = probed ? quietMs : UNPROBED_CHECKOUT_IDLE_MS;
   if (facts.idleMs === undefined) return { need: 'idleMs' };
-  if (!Number.isFinite(facts.idleMs)) return unlessShipped('checkout-idle-unreadable');
-  if (facts.idleMs < window) {
-    const reason = fresh ? 'branch-has-no-own-commits' : probed ? 'checkout-recently-touched' : 'checkout-process-unverified';
-    return unlessShipped(reason, new Date(nowMs + window - facts.idleMs).toISOString());
+  if (!Number.isFinite(facts.idleMs)) return holdOn('checkout-idle-unreadable');
+  if (facts.idleMs >= window) return null;
+  return holdOn(probed ? 'checkout-recently-touched' : 'checkout-process-unverified', new Date(nowMs + window - facts.idleMs).toISOString());
+}
+
+/**
+ * Whether an unfinished branch may go to an agent, or somebody still works on it
+ * (#26389). Workers outside PortOS leave no record, so the evidence is activity,
+ * which expires by itself; a mark would outlive the worker that set it.
+ *
+ * - A checkout answers through `checkoutActivityHold`.
+ * - A branch without one (or whose directory is gone) has nothing to probe. The
+ *   commit time of its tip stands in: a session that pushed, removed its checkout
+ *   and still waits for CI leaves nothing else behind.
+ * - `endedRunAt` is when the PortOS run that owned the branch ended. Activity up
+ *   to then was that run's own, so its branch does not wait. Later activity is
+ *   somebody else's and holds like any other.
+ *
+ * Every hold is dated: a process that never leaves is asked about again.
+ *
+ * @param {{ checkoutPath: string|null, endedRunAt?: number|null, nowMs?: number, facts: object }} input
+ *   facts: `checkoutPresent`, `checkoutProcess`, `idleMs`, `tipAgeMs`
+ * @returns {{ need: string } | { hold: { reason: string, retryAt: string } } | { admit: true }}
+ */
+export function decideBranchHandover({ checkoutPath, endedRunAt = null, nowMs = Date.now(), facts }) {
+  const hold = (reason, retryAt) => holdOn(reason, retryAt ?? new Date(nowMs + ANCESTRY_RETIREMENT_IDLE_MS).toISOString());
+  const leftByEndedRun = ageMs => endedRunAt !== null && Number.isFinite(ageMs) && nowMs - ageMs <= endedRunAt + RUN_TEARDOWN_MS;
+  if (checkoutPath && facts.checkoutPresent === undefined) return { need: 'checkoutPresent' };
+  if (checkoutPath && facts.checkoutPresent === null) return hold('checkout-presence-unreadable');
+  if (!checkoutPath || !facts.checkoutPresent) {
+    if (facts.tipAgeMs === undefined) return { need: 'tipAgeMs' };
+    if (!Number.isFinite(facts.tipAgeMs)) return hold('branch-tip-age-unreadable');
+    return facts.tipAgeMs >= ANCESTRY_RETIREMENT_IDLE_MS || leftByEndedRun(facts.tipAgeMs) ? { admit: true }
+      : hold('branch-recently-committed', new Date(nowMs + ANCESTRY_RETIREMENT_IDLE_MS - facts.tipAgeMs).toISOString());
   }
-  return null;
+  if (endedRunAt !== null && facts.idleMs === undefined) return { need: 'idleMs' };
+  if (leftByEndedRun(facts.idleMs)) return { admit: true };
+  const activity = checkoutActivityHold({ nowMs, facts });
+  if (activity?.need) return activity;
+  return activity ? hold(activity.hold.reason, activity.hold.retryAt) : { admit: true };
 }
 
 /**
@@ -381,7 +439,6 @@ export function recoveryWorktreeReason({ prunable, locked, managed }) {
   return managed ? 'checkout-retained' : 'worktree-unmanaged-location';
 }
 
-/**
 /**
  * Why this branch must be left ALONE this cycle — the dispatch-side counterpart to
  * `worktreeProtectionReason`'s teardown gate. Three cases that gate doesn't cover:

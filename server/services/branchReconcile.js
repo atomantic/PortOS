@@ -36,15 +36,17 @@ import { githubRepoSpec, githubApiHost } from '../lib/workTracker.js';
 import { safeJSONParse, PATHS } from '../lib/fileUtils.js';
 import { PROTECTED_BRANCHES } from '../lib/gitArgs.js';
 import { runningCheckoutRefusal } from '../lib/git/runningCheckoutGuard.js';
+import { createProcessCwdProbe } from '../lib/processCwdProbe.js';
 import { sameCheckoutPath } from '../lib/pathContainment.js';
 import { readVerdictLedger, partitionSuperseded } from './supersededLedger.js';
 import { claimCheckoutOwnerReason } from '../lib/claimContinuation.js';
 import { readClaimOwnershipAgents } from './cos/cosClaimOwnership.js';
 import { dashboardEvents } from './dashboardEvents.js';
 import { gatheredHoldReason, resolveLiveOwnerReason } from './branchRetirementDecision.js';
+import { isWorktreeLockHeld, readBranchHandoverHold } from './branchReconcile/checkoutActivity.js';
 import { isClosedClaimComparisonCurrent, readBranchUnshipped, readClosedClaimReplacement } from './branchReconcile/forgeShipment.js';
 import {
-  classifyBranches, gitLines, isAbandonedAgentWorktree, isAbandonedClaimWorktree, parseRemoteHeads,
+  classifyBranches, gitLines, isAbandonedAgentWorktree, isAbandonedClaimWorktree, mayReachAgent, parseRemoteHeads,
   partitionRemoteOrphans, prioritizeBranches, RECONCILED_REMOTE, upstreamBranchName,
 } from './branchReconcile/classify.js';
 import {
@@ -486,7 +488,7 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
   const worktreeByBranch = new Map();
   for (const wt of worktrees) {
     const name = wt.branch?.replace(/^refs\/heads\//, '');
-    if (name) worktreeByBranch.set(name, { path: wt.path, locked: Boolean(wt.locked) });
+    if (name) worktreeByBranch.set(name, { path: wt.path, locked: Boolean(wt.locked), lockHeld: isWorktreeLockHeld(wt) });
   }
 
   const candidates = branches.filter(
@@ -508,6 +510,9 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
     const wt = worktreeByBranch.get(b.name) || null;
     const worktreePath = wt?.path || null;
     const worktreeLocked = Boolean(wt?.locked);
+    // Ownership asks whether the lock still stands for somebody. Removal asks
+    // whether Git has one, so the row keeps `worktreeLocked` as listed.
+    const lockHeld = Boolean(wt?.lockHeld);
     const worktreeAge = worktreePath ? await worktreeAgeMs(worktreePath) : null;
     const observedPaths = worktreePath ? await worktreeDirtyPaths(worktreePath) : [];
     const worktreeStatusUnavailable = observedPaths === null;
@@ -528,7 +533,7 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
     const completionReviewUnshipped = completionHold.unshipped === true
       && await readBranchUnshipped(repoPath, b.name, { origin, forgeExec, forgeAccount }) === true;
     const liveOwnerReason = gatheredHoldReason({
-      liveOwnerReason: resolveLiveOwnerReason({ branch: b.name, path: worktreePath, locked: worktreeLocked, activeAgentIds }),
+      liveOwnerReason: resolveLiveOwnerReason({ branch: b.name, path: worktreePath, locked: lockHeld, activeAgentIds }),
       claimOwnerReason, pendingMergeBranches, branch: b.name, worktreeStatusUnavailable,
     });
     const closedClaimReplacement = completionPolicyReason === 'pr-completion-review-required'
@@ -592,8 +597,8 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
       behind: divergence.behind,
       ahead: divergence.ahead,
       collisionPaths: divergence.collisionPaths,
-      abandonedAgentWorktree: isAbandonedAgentWorktree({ path: worktreePath, locked: worktreeLocked, activeAgentIds }),
-      abandonedClaimWorktree: isAbandonedClaimWorktree({ path: worktreePath, locked: worktreeLocked, worktreeDirty, activeAgentIds }),
+      abandonedAgentWorktree: isAbandonedAgentWorktree({ path: worktreePath, locked: lockHeld, activeAgentIds }),
+      abandonedClaimWorktree: isAbandonedClaimWorktree({ path: worktreePath, locked: lockHeld, worktreeDirty, activeAgentIds }),
       openPr: prsByHead.get(b.name) || null,
       prStateUnavailable
     });
@@ -734,7 +739,7 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
   // stays in-flight forever — re-analyzed at full cost on every recheck. Drop it
   // out of the actionable set on a cached verdict that still verifies (#3842).
   const { actionable, superseded } = await applySupersededLedger(repoPath, allInFlight, defaultBranch);
-  const { inFlight, held: notPlannedClaims } = checkNotPlannedClaims && !prStateUnavailable
+  const { inFlight: candidates, held: notPlannedClaims } = checkNotPlannedClaims && !prStateUnavailable
     ? await holdNotPlannedClaims(actionable, origin, forgeExec)
     : { inFlight: actionable, held: [] };
   // A cached superseded verdict avoids repeated analysis but does not prove
@@ -743,10 +748,14 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
   const supersededReap = reapSuperseded
     ? await reapSupersededBranches(repoPath, defaultBranch, superseded, { activeAgentIds, claimOwners, appId, forgeAccount })
     : { reaped: [], held: superseded, skipped: superseded.map((b) => ({ branch: b.branch, reason: 'reap-superseded-disabled' })) };
+  // Asked last, and only about rows that would otherwise reach an agent: each
+  // question costs file and process reads.
+  const activity = await holdBranchesInUse(repoPath, [...candidates, ...classified.filter((c) => c.state === 'WIP')], claimOwners.agents);
+  const inFlight = activity.filter((c) => c.state !== 'WIP');
   // Every WIP entry carries its `liveOwnerReason`, so a caller that needs the
   // "held by a live owner" subset (to report "the only branches left belong to
   // running sessions" rather than a bare "nothing actionable") filters `wip` on it.
-  const wip = classified.filter((c) => c.state === 'WIP');
+  const wip = activity.filter((c) => c.state === 'WIP');
 
   const { cleaned: cleanedBranches, skipped, claimMarkersHeld: mergedMarkerHolds = [] } = cleanup
     ? await cleanupMerged(repoPath, defaultBranch, merged, { activeAgentIds, claimOwners, origin, forgeExec, forgeAccount, appId })
@@ -793,6 +802,22 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
     orphanRemotes,
     prStateUnavailable
   };
+}
+
+/**
+ * Move each row somebody still works on out of the set an agent may receive
+ * (#26389). A held row names its reason and the time to ask again.
+ */
+async function holdBranchesInUse(repoPath, rows, agents) {
+  const probeProcess = createProcessCwdProbe();
+  const result = [];
+  for (const row of rows) {
+    const hold = mayReachAgent(row)
+      ? await readBranchHandoverHold({ repoPath, branch: row.branch, checkoutPath: row.worktreePath, agents }, { probeProcess })
+      : null;
+    result.push(hold ? { ...row, state: 'WIP', rule: 'live-owner', liveOwnerReason: hold.reason, retryAt: hold.retryAt, inUse: true } : row);
+  }
+  return result;
 }
 
 /**

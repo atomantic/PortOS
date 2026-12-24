@@ -146,3 +146,34 @@ describe('SuiteModelResponses status text (#22890)', () => {
     expect(heading.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
   });
 });
+
+describe('TwinEvaluationSuitePanel tests that were not scored', () => {
+  const run = async (result) => {
+    renderPanel(makeSuite({
+      getTests: vi.fn().mockResolvedValue([{ testId: 1, testName: 'Trolley' }]),
+      statusMap: { unscored: { label: 'Not scored', color: 'x y' } },
+      runTests: vi.fn().mockResolvedValue(result),
+    }));
+    await userEvent.click(await screen.findByRole('button', { name: /run dilemmas/i }));
+    return screen.findByRole('table');
+  };
+  const unscored = { testId: 1, result: 'unscored', reasoning: 'The scorer call failed: Provider timeout' };
+
+  it('gives a run with no scored test no score, says why, and adds no history row', async () => {
+    const table = await run({ runId: 'r1', score: null, aligned: 0, total: 0, notScored: 1, results: [unscored] });
+
+    expect(table).toHaveTextContent('No score');
+    expect(table).toHaveTextContent('1 not scored. The scorer call failed: Provider timeout');
+    expect(table).not.toHaveTextContent('%');
+    expect(screen.queryByText('Recent Values Runs')).toBeNull();
+  });
+
+  it('counts only the scored tests, and names the rest in the history row', async () => {
+    const table = await run({
+      runId: 'r2', score: 1, aligned: 2, total: 2, notScored: 1, results: [unscored], timestamp: new Date().toISOString(),
+    });
+
+    expect(table).toHaveTextContent('100%(2/2)');
+    expect(screen.getByText(/2\/2 aligned • 1 not scored/)).toBeInTheDocument();
+  });
+});

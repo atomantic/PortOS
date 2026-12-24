@@ -15,6 +15,7 @@ import { dequeueNextTask, scheduleDequeue, tryImmediateSpawn } from './cosDequeu
 import { isActiveTaskStatus } from './cosImprovementQueuePolicy.js';
 import { resetOrphanedTasks } from './cosOrphanReset.js';
 import { agentScheduledType, perpetualRefillPlan, refillPerpetualForCompletedAgent } from './cosPerpetualRefill.js';
+import { initQuietStarts } from './cosQuietStart.js';
 import { start } from './cosDaemonLifecycle.js';
 
 export { dequeueNextTask, perpetualRefillPlan, resetOrphanedTasks, start };
@@ -244,6 +245,8 @@ export async function init() {
       console.error(`❌ Failed to schedule next improvement check: ${err?.message ?? String(err)}`)
     );
   });
+
+  initQuietStarts();
 
   const state = await loadState();
 

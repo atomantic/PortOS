@@ -625,7 +625,7 @@ export async function previewPublishKitCopy(projectId, input = {}, deps = {}) {
  * director agreed to replace it. Fields the draft does not return (YouTube tags
  * with hashtags off) keep what was there.
  */
-export async function draftPublishKitCopy(projectId, { providerId = null, model = null, notes = '', links = {}, include, length, replaceEdited = false } = {}, deps = {}) {
+export async function draftPublishKitCopy(projectId, { providerId = null, model = null, effort, notes = '', links = {}, include, length, replaceEdited = false } = {}, deps = {}) {
   const project = await requireProject(projectId);
   const basis = projectPublishKit(project);
   const editedCopy = () => kitError(409, 'PUBLISH_COPY_EDITED', 'The posts were edited by hand since the last draft; confirm replacing them to draft again');
@@ -634,7 +634,7 @@ export async function draftPublishKitCopy(projectId, { providerId = null, model 
   const { resolveProviderAndModel, runPromptThroughProvider } = deps.runner || await import('../promptRunner.js');
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   if (!provider) throw kitError(503, 'NO_PROVIDER', 'No AI provider is available to draft the copy');
-  const { text } = await runPromptThroughProvider({ provider, model: selectedModel, prompt, source: 'music-video-publish-copy' });
+  const { text } = await runPromptThroughProvider({ provider, model: selectedModel, effort, prompt, source: 'music-video-publish-copy' });
   const copy = parsePublishCopy(text, platforms, { hashtags: options.include.hashtags });
   if (!copy) throw kitError(502, 'PUBLISH_COPY_UNPARSEABLE', 'The copy draft came back without usable JSON — try again or another model');
   return mutateProjectRecord(projectId, (current) => {

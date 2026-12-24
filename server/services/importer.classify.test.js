@@ -25,12 +25,12 @@ describe('classifyImportContent', () => {
       runId: 'run-classify-override',
     });
     await importerSvc.classifyImportContent({
-      source: 'some prose', providerOverride: 'anthropic', modelOverride: 'claude-opus-4-7',
+      source: 'some prose', providerOverride: 'anthropic', modelOverride: 'claude-opus-4-7', effortOverride: 'high',
     });
     expect(mockRunStagedLLM).toHaveBeenCalledWith(
       'importer-classify',
       expect.any(Object),
-      expect.objectContaining({ providerOverride: 'anthropic', modelOverride: 'claude-opus-4-7' }),
+      expect.objectContaining({ providerOverride: 'anthropic', modelOverride: 'claude-opus-4-7', effortOverride: 'high' }),
     );
   });
 

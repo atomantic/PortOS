@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
+import useSingleFlight from '../../hooks/useSingleFlight.js';
+import { commitOnEnter } from '../../lib/a11yKeyboard.js';
 
 /**
  * A text field that saves on blur (and on Enter for a single line), so typing
@@ -17,9 +19,10 @@ export default function CommitField({
     if (!editingRef.current) setDraft(value ?? '');
   }, [value]);
 
+  const save = useSingleFlight(onCommit, (text) => text);
   const commit = () => {
     editingRef.current = false;
-    if (draft !== (value ?? '')) onCommit(draft);
+    if (draft !== (value ?? '')) save(draft);
   };
 
   // Escape, a tab switch or a panel step unmounts the field before onBlur runs;
@@ -37,7 +40,6 @@ export default function CommitField({
     value: draft,
     placeholder,
     maxLength,
-    onFocus: () => { editingRef.current = true; },
     onChange: (event) => { editingRef.current = true; setDraft(event.target.value); },
     onBlur: commit,
     className: `w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-none ${className}`,
@@ -53,7 +55,7 @@ export default function CommitField({
           type="text"
           {...shared}
           aria-label={ariaLabel}
-          onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+          onKeyDown={commitOnEnter}
         />
       )}
       {nearLimit ? <p className="mt-0.5 text-[11px] text-port-warning tabular-nums">{draft.length} / {maxLength}</p> : null}

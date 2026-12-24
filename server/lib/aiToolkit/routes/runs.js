@@ -29,7 +29,7 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
     if (!result.success) {
       throw new ServerError('Invalid run data', { status: 400, code: 'VALIDATION_ERROR', context: { details: result.errors } });
     }
-    const { providerId, model, prompt: requestPrompt, workspacePath, workspaceName, timeout, screenshots, executionOptions, continueFromRunId } = result.data;
+    const { providerId, model, effort, prompt: requestPrompt, workspacePath, workspaceName, timeout, screenshots, executionOptions, continueFromRunId } = result.data;
     console.log(`🚀 POST /runs - provider: ${providerId || 'auto'}, model: ${model || 'default'}, workspace: ${workspaceName}${continueFromRunId ? `, continuing ${continueFromRunId}` : ''}`);
 
     if (!requestPrompt) {
@@ -76,6 +76,7 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
     const runData = await runnerService.createRun({
       providerId,
       model,
+      ...(effort ? { effort } : {}),
       prompt,
       workspacePath,
       workspaceName,
@@ -97,13 +98,13 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
       ? (runData.fallbackModel || provider.defaultModel || null)
       : model;
     // CLI/TUI executors read defaultModel for their argv and run-started hooks.
-    // Pin the requested (or fallback) model without changing the saved provider.
-    const fallbackEffort = runData.usedFallback ? runData.fallbackEffort : null;
-    const executionProvider = (executionOptions !== undefined || fallbackEffort || (runModel && runModel !== provider.defaultModel))
+    // Pin the requested (or fallback) model and effort without changing the saved provider.
+    const runEffort = runData.usedFallback ? runData.fallbackEffort : effort;
+    const executionProvider = (executionOptions !== undefined || runEffort || (runModel && runModel !== provider.defaultModel))
       ? {
           ...provider,
           ...(runModel ? { defaultModel: runModel } : {}),
-          ...(fallbackEffort ? { effort: fallbackEffort } : {}),
+          ...(runEffort ? { effort: runEffort } : {}),
           ...(executionOptions !== undefined ? {
             executionOptions: resolveExecutionOptions(
               { source: 'provider', options: provider.executionOptions },
@@ -146,7 +147,7 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
         runId,
         provider,
         model: runModel,
-        ...(fallbackEffort ? { effort: fallbackEffort } : {}),
+        ...(runEffort ? { effort: runEffort } : {}),
         prompt,
         workspacePath,
         screenshots: safeScreenshots,

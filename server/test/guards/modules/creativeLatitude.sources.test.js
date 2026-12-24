@@ -13,8 +13,8 @@ import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 const SERVER_ROOT = join(REPO_ROOT, 'server');
 // The shared runners are the only paths the runner-side stamp sits behind.
-// runCreativeRefinement and callProviderAISimple are thin wrappers over runPromptThroughProvider, so their sources need classifying too.
-const RUNNER_CALL = /\b(runPromptThroughProvider|runStagedLLM|runInlineLLM|runStageScopedInlineLLM|runCreativeRefinement|callProviderAISimple)\s*\(/g;
+// runCreativeRefinement, runStoryPrompt and callProviderAISimple are thin wrappers over runPromptThroughProvider, so their sources need classifying too.
+const RUNNER_CALL = /\b(runPromptThroughProvider|runStagedLLM|runInlineLLM|runStageScopedInlineLLM|runCreativeRefinement|runStoryPrompt|callProviderAISimple)\s*\(/g;
 // A generous window: the `source:` key is inside the same options object, and
 // these calls run to a couple dozen lines with comments interleaved.
 const CALL_WINDOW = 900;
@@ -24,8 +24,10 @@ const SKIP_DIRS = new Set(['node_modules', 'aiToolkit']);
 // `callProviderAISimple` falls back to an operational tag when a caller names
 // none, so a creative call site that loses its `source` would go out without
 // the clause and with every other test green. Each call site is listed with
-// the tag it passes (`null` when it passes none).
-const SIMPLE_CALL = /\bcallProviderAISimple\s*\(/g;
+// the tag it passes (`null` when it passes none). `runStoryPrompt` forwards its
+// caller's tag, so its call sites are listed in place of the one inside it.
+const SIMPLE_CALL = /\b(?:callProviderAISimple|runStoryPrompt)\s*\(/g;
+const SIMPLE_NAME = /callProviderAISimple|runStoryPrompt/;
 const SIMPLE_CALL_HOME = join(SERVER_ROOT, 'services', 'aiProvider.js');
 
 function collectSimpleCallSites(dir, found = []) {
@@ -41,10 +43,12 @@ function collectSimpleCallSites(dir, found = []) {
     const text = readText(path);
     for (const call of text.matchAll(SIMPLE_CALL)) {
       // Up to the next call, so one site never borrows its neighbour's tag.
-      const next = text.indexOf('callProviderAISimple', call.index + 1);
-      const window = text.slice(call.index, Math.min(call.index + CALL_WINDOW, next === -1 ? text.length : next));
+      const rest = text.slice(call.index, call.index + CALL_WINDOW);
+      const next = rest.slice(1).search(SIMPLE_NAME);
+      const window = next === -1 ? rest : rest.slice(0, next + 1);
       // A mention in a comment or an import is not a call with options.
-      if (!/^\s*callProviderAISimple\s*\(\s*[\w{]/.test(window) || /^callProviderAISimple\s*\(\s*\)/.test(window)) continue;
+      if (!/^\w+\s*\(\s*[\w{]/.test(window)) continue;
+      if (/\bsource,/.test(window)) continue;
       const hit = /source:\s*'([^']+)'/.exec(window);
       found.push({ file: path.slice(SERVER_ROOT.length + 1).replaceAll('\\', '/'), source: hit ? hit[1] : null });
     }

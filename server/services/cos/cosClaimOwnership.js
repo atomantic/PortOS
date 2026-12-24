@@ -156,10 +156,20 @@ async function readReconcileCompletionHold(input, deps = {}) {
   return unshipped === true ? null : reason;
 }
 
+// The first admission of a run records the branch on it. From then on the
+// activity in the checkout is that run's own work.
+const hasReserved = (agents, agentId, branch) => {
+  const own = agentId && agents.find(agent => agent?.id === agentId);
+  return Boolean(own) && (ownsClaimBranch(own, branch)
+    || Boolean(own.metadata?.reconcileReservations?.some?.(target => target?.branch === branch)));
+};
+
 /**
  * Whether a branch-reconcile worker may mutate `branch` right now. Admits only
- * when the checkout it was dispatched at still holds the branch and no live
- * owner (agent, lock, or registered/possible claim run) holds it.
+ * when the checkout it was dispatched at still holds the branch, no live
+ * owner (agent, lock, or registered/possible claim run) holds it, and nobody
+ * works in it (the scan's own activity rule, #26389). A run that already
+ * reserved the branch is not refused for activity: that is its own.
  *
  * With `agentId` the admission is also an acquire: under the same lock `bind`
  * takes, the branch is recorded on that coordinator's run record, so every other
@@ -170,7 +180,7 @@ async function readReconcileCompletionHold(input, deps = {}) {
  *
  * @param {{ appId: string, branch: string, prUrl?: string, worktreePath?: string, agentId?: string }} input
  * @param {object} [deps] - injected for tests
- * @returns {Promise<{ admitted: true }|{ admitted: false, reason: string }>}
+ * @returns {Promise<{ admitted: true }|{ admitted: false, reason: string, retryAt?: string }>}
  */
 export async function checkReconcileOwnership(input, deps = {}) {
   const { appId, branch, prUrl, worktreePath, agentId } = input;
@@ -180,6 +190,8 @@ export async function checkReconcileOwnership(input, deps = {}) {
   const readCompletionHold = deps.readCompletionHold ?? (holdInput => readReconcileCompletionHold(holdInput, deps));
   const getActiveAgentIds = deps.getActiveAgentIds ?? (await import('../agent/agentState.js')).getActiveAgentIds;
   const { buildActiveOwnerIds, resolveLiveOwnerReason } = await import('../branchRetirementDecision.js');
+  const { isWorktreeLockHeld, readBranchHandoverHold } = await import('../branchReconcile/checkoutActivity.js');
+  const readActivityHold = deps.readActivityHold ?? readBranchHandoverHold;
 
   const app = await getAppById(appId).catch(() => null);
   const repoPath = app?.repoPath;
@@ -188,6 +200,10 @@ export async function checkReconcileOwnership(input, deps = {}) {
   // concurrent bind changes — is re-read where the reservation is decided.
   const worktrees = await listWorktrees(repoPath).catch(() => null);
   const holder = Array.isArray(worktrees) ? worktrees.find(wt => branchOf(wt) === branch) || null : null;
+  // Read before the lock too: a process listing can take seconds.
+  const registered = await getAgents().catch(() => null);
+  const activity = Array.isArray(worktrees) && Array.isArray(registered) && !hasReserved(registered, agentId, branch)
+    ? await readActivityHold({ repoPath, branch, checkoutPath: holder?.path || null, agents: registered }) : null;
 
   const admit = async () => {
     const agents = await getAgents().catch(() => null);
@@ -198,10 +214,11 @@ export async function checkReconcileOwnership(input, deps = {}) {
     if (worktreePath && !samePath(holder?.path, worktreePath)) return { admitted: false, reason: 'holder-changed' };
     const others = agentId ? agents.filter((a) => a?.id !== agentId) : agents;
     const reason = resolveLiveOwnerReason({
-      branch, path: holder?.path || null, locked: Boolean(holder?.locked),
+      branch, path: holder?.path || null, locked: isWorktreeLockHeld(holder ?? {}),
       activeAgentIds: buildActiveOwnerIds(new Set(getActiveAgentIds().filter((id) => id !== agentId)), others),
     }) || claimCheckoutOwnerReason({ branchName: branch, holderPath: holder?.path || null, sourceWorkspace: repoPath, agents: others });
-    return reason ? { admitted: false, reason } : { admitted: true };
+    if (reason) return { admitted: false, reason };
+    return activity ? { admitted: false, reason: activity.reason, retryAt: activity.retryAt } : { admitted: true };
   };
   if (!agentId || deps.reserve === false) return withGitMutationLifetime(admit)
     .catch(() => ({ admitted: false, reason: 'ownership-unreadable' }));
@@ -264,6 +281,7 @@ export async function checkSnapshotPublicationOwnership({ appId, branch, prUrl }
   }
   // Publication keeps the strict hold: the reconcile-only unshipped release
   // exists for a coordinator that opens the PR through the review workflow.
+  // Publication edits no branch, so recent activity in its checkout is no refusal.
   const readCompletionHold = deps.readCompletionHold ?? (await import('../branchCompletionPolicy.js')).readBranchCompletionHold;
-  return checkReconcileOwnership({ appId, branch, prUrl }, { ...deps, readCompletionHold, getAgents: async () => agents });
+  return checkReconcileOwnership({ appId, branch, prUrl }, { ...deps, readCompletionHold, readActivityHold: async () => null, getAgents: async () => agents });
 }

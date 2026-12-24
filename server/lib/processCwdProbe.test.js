@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hasProcessCwdInside, probeProcessCwdInside } from './processCwdProbe.js';
+import { createProcessCwdProbe, hasProcessCwdInside, probeProcessCwdInside } from './processCwdProbe.js';
 
 const listing = (...cwds) => async () => ({ stdout: cwds.map((c, i) => `p${i + 1}\nn${c}\n`).join('') });
 
@@ -14,6 +14,16 @@ describe('probeProcessCwdInside', () => {
     expect(await probeProcessCwdInside('/work/wt', opts(listing()))).toBeNull();
     expect(await probeProcessCwdInside('/work/wt', opts(listing('/'), 'win32'))).toBeNull();
     expect(await probeProcessCwdInside('', opts(listing('/')))).toBeNull();
+  });
+});
+
+describe('createProcessCwdProbe', () => {
+  it('answers for many directories from one listing, read at the first question', async () => {
+    let runs = 0;
+    const probe = createProcessCwdProbe({ platform: 'linux', run: async () => { runs += 1; return listing('/', '/work/a/sub')(); } });
+    expect(runs).toBe(0);
+    expect(await Promise.all(['/work/a', '/work/b', '/work/a/sub'].map(probe))).toEqual([true, false, true]);
+    expect(runs).toBe(1);
   });
 });
 

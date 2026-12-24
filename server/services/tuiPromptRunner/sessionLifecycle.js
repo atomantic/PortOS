@@ -130,7 +130,7 @@ function openTuiSession({ runId, label, onReady }, invocation, childEnv, mainten
   };
 }
 
-export function finishTuiExit({ runId, state, finish, detectTerminalRequestTimeout, finishWithFallbackSignal }, { exitCode, signal }) {
+export function finishTuiExit({ runId, state, finish, persistContent, detectTerminalRequestTimeout, finishWithFallbackSignal }, { exitCode, signal }) {
   const killed = !!signal;
   // Shutdown and explicit Stop are intentional interruptions and must never trigger provider fallback.
   const stopRequested = consumeRunStopRequested(runId);
@@ -156,7 +156,8 @@ export function finishTuiExit({ runId, state, finish, detectTerminalRequestTimeo
   } else if (killed) {
     error = `TUI killed (signal ${signal})`;
   } else if (!success) {
-    const tail = state.outputBuffer.slice(-200).trim();
+    // The error is stored in the run record, and the screen can show the prompt or the answer.
+    const tail = persistContent === false ? '' : state.outputBuffer.slice(-200).trim();
     error = tail
       ? `TUI exited with code ${finalExitCode}: ${tail}`
       : `TUI exited with code ${finalExitCode}`;

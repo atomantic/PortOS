@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import path from 'node:path';
 
@@ -11,7 +10,7 @@ import path from 'node:path';
 // then read back the Response(s) it produces. Reusable across any sw.js test —
 // not just navigationHandler's fallback branches.
 
-const SW_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public/sw.js');
+const SW_PATH = path.resolve(import.meta.dirname, '../../public/sw.js');
 const SW_SOURCE = readFileSync(SW_PATH, 'utf-8');
 
 /**

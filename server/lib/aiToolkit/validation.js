@@ -287,6 +287,7 @@ export const runSchema = z.object({
   type: z.enum(['ai', 'command']).optional().default('ai'),
   providerId: providerRefSchema.optional(),
   model: z.string().optional(),
+  effort: z.string().trim().max(64).optional(),
   executionOptions: executionOptionsSchema.optional(),
   workspacePath: z.string().optional(),
   workspaceName: z.string().optional(),

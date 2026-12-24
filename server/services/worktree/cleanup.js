@@ -276,7 +276,8 @@ async function cleanupExternalRepoWorktrees(readActiveIds, alreadyHandled, readO
   for (const entry of entries) {
     if (!entry.isDirectory() || alreadyHandled.has(entry.name)) continue;
     const worktreePath = join(WORKTREES_DIR, entry.name);
-    const readStatus = () => execGit(['status', '--porcelain'], worktreePath).then(r => r.stdout, () => null);
+    // Looking must not refresh the index: that would read as activity here (#26389).
+    const readStatus = () => execGit(['status', '--porcelain'], worktreePath, { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).then(r => r.stdout, () => null);
     let target;
     // One liveness snapshot for the scan: an agent dispatched while it inspects
     // the tree is for the ownership section's fresh read to catch (#11858).

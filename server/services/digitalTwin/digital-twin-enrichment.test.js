@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS } from './digital-twin-constants.js';
-import { generateEnrichmentQuestion, processEnrichmentAnswer } from './digital-twin-enrichment.js';
+import { analyzeEnrichmentList, generateEnrichmentQuestion, processEnrichmentAnswer } from './digital-twin-enrichment.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta } from './digital-twin-meta.js';
 import { buildPrompt } from '../promptService.js';
@@ -18,7 +18,8 @@ vi.mock('./digital-twin-helpers.js', () => ({
   now: () => '2026-01-01T00:00:00.000Z',
   ensureSoulDir: vi.fn(),
   callProviderAI: vi.fn(),
-  ensureDocumentInMeta: vi.fn()
+  ensureDocumentInMeta: vi.fn(),
+  UNREADABLE_REPLY: 'The reply could not be read'
 }));
 vi.mock('./digital-twin-meta.js', () => ({
   loadMeta: vi.fn(),
@@ -77,5 +78,30 @@ describe('Digital Twin enrichment provider admission', () => {
       `/example/digital-twin/${targetDoc}`, `# Existing content\n\n${rawMarkdown}`, { mode: 0o600, dirMode: 0o700 }
     );
     expect(saveMeta).toHaveBeenCalledOnce();
+  });
+});
+
+describe('reading the list analysis reply', () => {
+  const run = (reply) => {
+    getProviderById.mockResolvedValue({ id: providerId, enabled: true });
+    callProviderAI.mockResolvedValue(reply);
+    return analyzeEnrichmentList('favorite_books', [{ title: 'Example Book' }], providerId, 'sample-model');
+  };
+
+  it.each([
+    ['plain prose', { text: 'These books suggest curiosity.' }],
+    ['an empty reply', { text: '' }],
+    ['a reply with every field empty', { text: '{"itemAnalysis":[],"patterns":[],"suggestedDocument":""}' }],
+  ])('is an error, with no document, for %s', async (_name, reply) => {
+    expect(await run(reply)).toEqual({ error: 'The reply could not be read' });
+  });
+
+  it('rejects with the error of a failed call', async () => {
+    await expect(run({ error: 'Provider timeout' })).rejects.toThrow('Provider timeout');
+  });
+
+  it('reads a reply that holds only patterns, and drops fields of the wrong type', async () => {
+    expect(await run({ text: '{"patterns":["Curious"],"itemAnalysis":{},"suggestedDocument":7}' }))
+      .toMatchObject({ patterns: ['Curious'], itemAnalysis: [], suggestedDocument: '' });
   });
 });

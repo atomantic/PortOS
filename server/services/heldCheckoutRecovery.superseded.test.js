@@ -27,7 +27,7 @@ vi.mock('./prProbe.js', async importOriginal => ({ ...await importOriginal(),
     prState: probe.delivered ? 'MERGED' : null, prHead: null, prUrl: probe.delivered ? 'https://github.com/example/repo/pull/7' : null }) }));
 vi.mock('./mergedPrEvidence.js', () => ({ readMergedPrDelivery: async () => probe.delivered ? { scopeProof: 'ancestor-of-delivered-head' } : null }));
 vi.mock('./apps.js', () => ({ getAppById: async (id) => (injected.app?.id === id ? injected.app : null) }));
-vi.mock('../lib/processCwdProbe.js', () => ({ probeProcessCwdInside: async () => false, hasProcessCwdInside: async () => false }));
+vi.mock('../lib/processCwdProbe.js', () => ({ createProcessCwdProbe: () => async () => false, probeProcessCwdInside: async () => false, hasProcessCwdInside: async () => false }));
 
 import { describeHeldCheckoutRecovery, it, repo, external, noOwners } from './_heldCheckoutRecoveryFixture.testFixtures.js';
 const { retireInventoriedCheckout } = await import('./heldCheckoutRecovery.js');

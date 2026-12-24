@@ -935,10 +935,9 @@ Forgets the budget and recommends lodging that exceeds it.
         .toBe('failed');
     });
 
-    it('should fall back to the default verdict when no token matches', () => {
-      const out = parseScorerVerdict('the model was unsure here', ['aligned', 'misaligned']);
-      expect(out.result).toBe('partial');
-      expect(out.reasoning).toContain('unsure');
+    it('should read a partial verdict and leave a reply with no verdict unscored', () => {
+      expect(parseScorerVerdict('{"result": "partial"}', ['aligned', 'misaligned']).result).toBe('partial');
+      expect(parseScorerVerdict('the model was unsure here', ['aligned', 'misaligned']).result).toBe('unscored');
     });
 
     it('should tolerate compact JSON and quote/whitespace variations', () => {

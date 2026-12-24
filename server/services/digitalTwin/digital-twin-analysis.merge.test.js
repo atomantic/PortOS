@@ -151,11 +151,34 @@ describe('confidence writes', () => {
     expect((await loadMeta()).confidence.dimensions).toEqual(confidence.dimensions);
   });
 
-  it('falls back to the local calculation when the answer has no valid dimension', async () => {
+  it.each([
+    ['has no valid dimension', { overall: 0.8, dimensions: { openness: 'x' } }],
+    ['is not JSON', 'I am fairly confident about most of it.'],
+  ])('is an error that keeps the stored scores when the answer %s', async (_name, reply) => {
     await seedMeta();
-    answer({ overall: 0.8, dimensions: { openness: 'x' } });
+    const before = (await loadMeta()).confidence;
+    answer(reply);
     const result = await calculateConfidence('example-provider', 'example-model');
-    expect(result.method).toBe('local');
+    expect(result).toEqual({ error: expect.stringMatching(/could not be read.*without a provider/) });
+    expect((await loadMeta()).confidence).toEqual(before);
+  });
+
+  it.each([
+    ['the call fails', () => mocks.callProviderAI.mockResolvedValue({ error: 'Provider timeout' }), /call failed: Provider timeout/],
+    ['the provider is gone', () => mocks.getProviderById.mockResolvedValue(null), /Provider not found/],
+  ])('is an error, not the local estimate, when %s', async (_name, arrange, why) => {
+    await seedMeta();
+    const before = (await loadMeta()).confidence;
+    arrange();
+    const result = await calculateConfidence('example-provider', 'example-model');
+    expect(result).toEqual({ error: expect.stringMatching(why) });
+    expect((await loadMeta()).confidence).toEqual(before);
+  });
+
+  it('gives the local estimate when no provider is chosen', async () => {
+    await seedMeta();
+    expect((await calculateConfidence()).method).toBe('local');
+    expect(mocks.callProviderAI).not.toHaveBeenCalled();
   });
 
   it('applyConfidenceDimensions leaves meta untouched when nothing valid is supplied', () => {

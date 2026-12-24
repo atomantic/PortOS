@@ -4,6 +4,8 @@ import { Merge, Minus, Plus, Scissors } from '../../icons';
 import { formatDurationSec } from '../../../lib/formatters.js';
 import { CLIP_TIMING_FPS } from '../../../lib/musicVideoLayers.js';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
+import useSingleFlight from '../../../hooks/useSingleFlight.js';
+import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 
 const BUTTON = 'inline-flex items-center gap-1 rounded bg-port-bg border border-port-border hover:bg-port-border/40 disabled:opacity-50 px-2 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0';
 // The shortest piece the server leaves on either side of a split or a moved cut (projectsLogic MIN_SPLIT_PIECE_SEC).
@@ -72,11 +74,13 @@ export function SceneDuration({ id, scene, nextEndSec = null, songDurationSec = 
         <input id={id} type="number" inputMode="decimal" min={MIN_PIECE_SEC} step={0.01} value={draft ?? durationSec} disabled={locked}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={(e) => {
+            // The shown time is rounded, so an untouched field must not move the cut to it.
+            if (draft === null) return;
             const typed = e.target.value.trim();
             if (typed === '' || !Number.isFinite(Number(typed))) { setDraft(null); return; }
             moveTo(hundredth(scene.startSec + Number(typed)));
           }}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+          onKeyDown={commitOnEnter}
           className="w-20 bg-port-bg border border-port-border rounded px-1 py-1 text-base sm:text-xs tabular-nums min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50" />
         <button type="button" onClick={() => stepFrames(1)} disabled={locked || atMax} className={STEP} aria-label="One frame longer"><Plus size={13} /></button>
       </span>
@@ -90,18 +94,20 @@ export function SceneDuration({ id, scene, nextEndSec = null, songDurationSec = 
 /** A shot's start or end, typed: the cut moves when the field is left, so the shot beside it follows. */
 export function SceneCutField({ label, value, onCommit }) {
   const [draft, setDraft] = useState(null);
+  // The draft stays until the move answers, then the shot's real time shows, whether or not it was refused. Text typed meanwhile stays.
+  const move = useSingleFlight((next, typed) => Promise.resolve(onCommit(next))
+    .finally(() => setDraft((current) => (current === typed ? null : current))), (next) => next);
   const commit = (typed) => {
     const next = Number(typed);
     if (typed.trim() === '' || !Number.isFinite(next) || next < 0 || Math.abs(next - value) < 0.001) { setDraft(null); return; }
-    // The draft stays until the move answers, then the shot's real time shows, whether or not it was refused.
-    Promise.resolve(onCommit(next)).finally(() => setDraft(null));
+    move(next, typed);
   };
   return (
     <label className="flex items-center gap-1">{label}
       <input type="number" min="0" step="0.01" value={draft ?? value} className="w-20 bg-port-bg border border-port-border rounded px-1 py-1 min-h-[44px] pointer-fine:sm:min-h-0"
         onChange={(e) => setDraft(e.target.value)}
         onBlur={(e) => commit(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        onKeyDown={commitOnEnter} />
       <span className="tabular-nums text-port-text-muted">fr {frameOf(draft != null && draft !== '' ? Number(draft) : value)}</span>
     </label>
   );

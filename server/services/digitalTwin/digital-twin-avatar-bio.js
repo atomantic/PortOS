@@ -375,7 +375,7 @@ const LENGTH_GUIDANCE = {
  * AI provider. Explicit user action only. Returns { content, tokenEstimate } or
  * { error, rawResponse } so the caller can surface an unparseable/failed run.
  */
-export async function polishAvatarBio({ providerId, model, length = DEFAULT_AVATAR_BIO_LENGTH } = {}) {
+export async function polishAvatarBio({ providerId, model, effort, length = DEFAULT_AVATAR_BIO_LENGTH } = {}) {
   const provider = providerId ? await getProviderById(providerId) : await getActiveProvider();
   if (!provider || !provider.enabled) {
     return { error: 'Provider not found or disabled' };
@@ -398,7 +398,7 @@ export async function polishAvatarBio({ providerId, model, length = DEFAULT_AVAT
     fallback.text,
   ].filter(Boolean).join('\n');
 
-  const { text, error } = await callProviderAI(provider, resolvedModel, prompt);
+  const { text, error } = await callProviderAI(provider, resolvedModel, prompt, { effort });
   if (error) return { error };
 
   const content = (text || '').trim();

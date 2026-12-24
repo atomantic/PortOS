@@ -67,6 +67,7 @@ router.post('/series/:id/manuscript/completeness/stream', asyncHandler(async (re
   const result = await completenessRunner.startCompletenessReview(req.params.id, {
     providerOverride: body.providerOverride,
     modelOverride: body.modelOverride,
+    effortOverride: body.effortOverride,
     mode: body.mode,
   });
   res.json({

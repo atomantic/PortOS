@@ -7,9 +7,10 @@ import { getActiveProvider } from '../provider/providers.js';
 import { requireEnabledProvider } from './digitalTwinProvider.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
+import { isPlainObject } from '../../lib/objects.js';
 import { answeredQuestionIndexes } from '../../lib/digitalTwin/enrichmentQuestions.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, SCALE_WEIGHT, CONFIDENCE_BOOST } from './digital-twin-constants.js';
-import { DIGITAL_TWIN_DIR, generateId, now, ensureSoulDir, callProviderAI, ensureDocumentInMeta } from './digital-twin-helpers.js';
+import { DIGITAL_TWIN_DIR, generateId, now, ensureSoulDir, callProviderAI, ensureDocumentInMeta, UNREADABLE_REPLY } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta, withMetaLock, digitalTwinEvents } from './digital-twin-meta.js';
 import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
 import { applyConfidenceDimensions } from './digital-twin-analysis.js';
@@ -474,25 +475,21 @@ Respond in JSON format:
       && ['itemAnalysis', 'patterns', 'personalityInsights', 'suggestedDocument']
         .some((key) => key in value),
   });
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    return {
-      category,
-      items,
-      itemAnalysis: parsed.itemAnalysis || [],
-      patterns: parsed.patterns || [],
-      personalityInsights: parsed.personalityInsights || {},
-      suggestedDocument: parsed.suggestedDocument || '',
-      targetDoc: config.targetDoc,
-      targetCategory: config.targetCategory
-    };
+  const itemAnalysis = Array.isArray(parsed?.itemAnalysis) ? parsed.itemAnalysis : [];
+  const patterns = Array.isArray(parsed?.patterns) ? parsed.patterns : [];
+  const personalityInsights = isPlainObject(parsed?.personalityInsights) ? parsed.personalityInsights : {};
+  const suggestedDocument = typeof parsed?.suggestedDocument === 'string' ? parsed.suggestedDocument : '';
+  if (!itemAnalysis.length && !patterns.length && !Object.keys(personalityInsights).length && !suggestedDocument.trim()) {
+    return { error: UNREADABLE_REPLY };
   }
 
-  // Fallback if JSON parsing fails
   return {
     category,
     items,
-    rawResponse: responseText,
-    suggestedDocument: responseText,
+    itemAnalysis,
+    patterns,
+    personalityInsights,
+    suggestedDocument,
     targetDoc: config.targetDoc,
     targetCategory: config.targetCategory
   };

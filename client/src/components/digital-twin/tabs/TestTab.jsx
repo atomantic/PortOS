@@ -34,9 +34,13 @@ import useProviderList from '../../../hooks/useProviderList';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { TEST_STATUS } from '../constants';
 import TwinContextChip from '../TwinContextChip';
+import RunScore, { toastRunDone } from '../RunScore';
 import { timeAgo } from '../../../lib/formatters';
+import { modelOrProviderDefault, providerModelOptions } from '../../../lib/providers/providerModels.js';
+import { MAX_MODELS_PER_TEST_RUN } from '../../../../../server/lib/digitalTwin/inputLimits.js';
 
-const pairKey = (providerId, model) => `${providerId}:${model}`;
+// No model named (null here, left out of a progress frame) is one choice: the provider's default.
+const pairKey = (providerId, model) => `${providerId}:${model || ''}`;
 
 // Silent: each read below renders its own <ListLoadError>, so a toast would double up.
 const fetchTests = () => getDigitalTwinTests({ silent: true });
@@ -133,13 +137,10 @@ export default function TestTab({ onRefresh }) {
   }, []);
 
   const toggleProvider = (providerId, model) => {
-    const key = `${providerId}:${model}`;
+    const key = pairKey(providerId, model);
     setSelectedProviders(prev => {
-      const exists = prev.some(p => `${p.providerId}:${p.model}` === key);
-      if (exists) {
-        return prev.filter(p => `${p.providerId}:${p.model}` !== key);
-      }
-      return [...prev, { providerId, model }];
+      const others = prev.filter(p => pairKey(p.providerId, p.model) !== key);
+      return others.length < prev.length ? others : [...prev, { providerId, model }];
     });
   };
 
@@ -177,12 +178,14 @@ export default function TestTab({ onRefresh }) {
     const personaId = selectedPersonaId || null;
 
     try {
+      let runs;
       if (selectedProviders.length === 1) {
         // Single provider test
         const { providerId, model } = selectedProviders[0];
         const result = await runDigitalTwinTests(providerId, model, testIds, personaId);
         setRanTestIds(testIds);
-        setResults([{ providerId, model, ...result }]);
+        runs = [{ providerId, model, ...result }];
+        setResults(runs);
       } else {
         // Multi-provider test. The listener is always mounted, so arming the
         // batch before dispatch is enough to catch the fastest model's frame.
@@ -201,10 +204,11 @@ export default function TestTab({ onRefresh }) {
         activeBatchRef.current = null;
         setRanTestIds(testIds);
         setResults(multiResults);
+        runs = multiResults;
       }
 
       historyResource.retry();
-      toast.success('Tests completed');
+      toastRunDone(runs, 'Tests completed');
       onRefresh();
     } catch (err) {
       // A stale/deleted persona id is rejected with 404 by the route guard —
@@ -233,6 +237,8 @@ export default function TestTab({ onRefresh }) {
         return <XCircle className="w-5 h-5 text-port-error" aria-hidden="true" />;
       case 'partial':
         return <AlertCircle className="w-5 h-5 text-port-warning" aria-hidden="true" />;
+      case 'unscored':
+        return <AlertCircle className="w-5 h-5 text-port-text-muted" aria-hidden="true" />;
       default:
         return <Clock className="w-5 h-5 text-gray-400" aria-hidden="true" />;
     }
@@ -271,6 +277,7 @@ export default function TestTab({ onRefresh }) {
     )));
   }, { errorMessage: 'Could not add to the suite' });
   const unsavedTests = generatedTests.filter(test => !test.suiteTestId);
+  const atModelLimit = selectedProviders.length >= MAX_MODELS_PER_TEST_RUN;
 
   if (loading) {
     return (
@@ -301,28 +308,34 @@ export default function TestTab({ onRefresh }) {
         {/* Provider Selection */}
         <div className="bg-port-card rounded-lg border border-port-border p-4">
           <h2 className="font-semibold text-white mb-4">Select Providers & Models</h2>
+          {atModelLimit && (
+            <p role="status" className="mb-3 text-sm text-port-warning">
+              Up to {MAX_MODELS_PER_TEST_RUN} models per run. Remove one to pick another.
+            </p>
+          )}
           <div className="space-y-3 max-h-64 overflow-y-auto">
             {providers.map((provider, providerIndex) => (
               <div key={provider.id} className="space-y-2">
                 <div id={`${providerGroupIdPrefix}-${providerIndex}`} className="text-sm font-medium text-gray-400">{provider.name}</div>
                 <div role="group" aria-labelledby={`${providerGroupIdPrefix}-${providerIndex}`} className="flex flex-wrap gap-2">
-                  {(provider.models || [provider.defaultModel]).filter(Boolean).map(model => {
+                  {providerModelOptions(provider).map(model => {
                     const isSelected = selectedProviders.some(
                       p => p.providerId === provider.id && p.model === model
                     );
                     return (
                       <button
                         type="button"
-                        key={model}
+                        key={model ?? ''}
                         aria-pressed={isSelected}
+                        disabled={atModelLimit && !isSelected}
                         onClick={() => toggleProvider(provider.id, model)}
-                        className={`px-3 py-2 min-h-[40px] text-sm rounded-lg border transition-colors ${
+                        className={`px-3 py-2 min-h-[40px] text-sm rounded-lg border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                           isSelected
                             ? 'bg-port-accent/20 border-port-accent text-port-accent'
                             : 'border-port-border text-gray-400 hover:text-white hover:border-gray-500'
                         }`}
                       >
-                        {model}
+                        {modelOrProviderDefault(model)}
                       </button>
                     );
                   })}
@@ -554,7 +567,7 @@ export default function TestTab({ onRefresh }) {
                   <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">Test</th>
                   {results.map(r => (
                     <th key={`${r.providerId}-${r.model}`} scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">
-                      {r.model}
+                      {modelOrProviderDefault(r.model)}
                     </th>
                   ))}
                 </tr>
@@ -625,7 +638,7 @@ export default function TestTab({ onRefresh }) {
                             return (
                               <div key={`${r.providerId}-${r.model}-response`}>
                                 <h3 className="text-sm font-medium text-gray-400 mb-1 flex items-center gap-2">
-                                  {r.model} Response {getResultIcon(testResult.result)}
+                                  {modelOrProviderDefault(r.model)} Response {getResultIcon(testResult.result)}
                                   <span>{getResultLabel(testResult.result)}</span>
                                 </h3>
                                 <div className="bg-port-card p-3 rounded">
@@ -657,17 +670,7 @@ export default function TestTab({ onRefresh }) {
                           Failed: {r.error}
                         </span>
                       ) : (
-                        <>
-                          <span className={`text-lg font-bold ${
-                            r.score >= 0.8 ? 'text-port-success' :
-                            r.score >= 0.5 ? 'text-port-warning' : 'text-port-error'
-                          }`}>
-                            {Math.round((r.score || 0) * 100)}%
-                          </span>
-                          <span className="text-sm text-gray-500 ml-2">
-                            ({r.passed || 0}/{r.total || 0})
-                          </span>
-                        </>
+                        <RunScore run={r} countField="passed" />
                       )}
                     </td>
                   ))}
@@ -703,11 +706,11 @@ export default function TestTab({ onRefresh }) {
                   </span>
                   <div>
                     <div className="text-sm text-white flex items-center gap-2">
-                      {run.model}
+                      {modelOrProviderDefault(run.model)}
                       <PersonaBadge name={run.personaName} />
                     </div>
                     <div className="text-xs text-gray-500">
-                      {run.passed}/{run.total} passed • {timeAgo(run.timestamp)}
+                      {run.passed}/{run.total} passed{run.notScored > 0 && ` • ${run.notScored} not scored`} • {timeAgo(run.timestamp)}
                     </div>
                   </div>
                 </div>

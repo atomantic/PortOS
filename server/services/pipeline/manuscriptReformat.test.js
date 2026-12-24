@@ -24,8 +24,9 @@ describe('reformatManuscriptText — integrity guard', () => {
 
   it('preserves a de-hyphenated word (skeleton ignores the hyphen)', async () => {
     runStagedLLM.mockResolvedValue({ content: 'something approximating daylight.', runId: 'r1' });
-    const r = await reformatManuscriptText('something approxi-\nmating daylight.', { stageId: 'prose' });
+    const r = await reformatManuscriptStageText('something approxi-\nmating daylight.', { stageId: 'prose', effortOverride: 'high' });
     expect(r.text).toBe('something approximating daylight.');
+    expect(runStagedLLM.mock.calls[0][2]).toMatchObject({ effortOverride: 'high' });
   });
 
   it('rejects a result that rewrote a word', async () => {

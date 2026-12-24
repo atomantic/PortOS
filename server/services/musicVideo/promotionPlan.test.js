@@ -82,10 +82,10 @@ describe('promotion plan prompt on the rendered video clock', () => {
 describe('planMusicVideoPromotion', () => {
   it('turns one provider reply into a dated human action plan with only real links', async () => {
     const d = deps();
-    await planMusicVideoPromotion(project.id, { goal: 'More followers', audience: 'People into AI consciousness', days: 7 }, d);
+    await planMusicVideoPromotion(project.id, { goal: 'More followers', audience: 'People into AI consciousness', days: 7, effort: 'high' }, d);
 
     const call = d.runner.runPromptThroughProvider.mock.calls[0][0];
-    expect(call.source).toBe('music-video-promotion-plan');
+    expect(call).toMatchObject({ source: 'music-video-promotion-plan', effort: 'high' });
     expect(call.prompt).toContain('People into AI consciousness');
     expect(call.prompt).toContain('- x: https://x.example.com/status/1');
     expect(call.prompt).toContain('0:12 This voice is not a person');

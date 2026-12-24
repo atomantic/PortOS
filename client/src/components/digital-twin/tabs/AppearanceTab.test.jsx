@@ -1,0 +1,58 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+vi.mock('../../../services/apiProviders.js', () => ({ getProviders: vi.fn(), getProviderCatalog: vi.fn(), createProviderPreset: vi.fn() }));
+vi.mock('../../../services/apiLocalLlm', () => ({ getVisionModels: vi.fn(), getToolUseModels: vi.fn() }));
+vi.mock('../../../services/apiDigitalTwin.js', () => ({ analyzeIdentityImage: vi.fn(), saveIdentityImageDocument: vi.fn() }));
+
+import AppearanceTab from './AppearanceTab';
+import { MemoryRouter } from '../../../lib/router/index.js';
+import { getProviders } from '../../../services/apiProviders.js';
+import { getVisionModels } from '../../../services/apiLocalLlm';
+import { analyzeIdentityImage } from '../../../services/apiDigitalTwin.js';
+
+const TERMINAL = { id: 'claude-code-tui', name: 'Terminal', type: 'tui', command: 'claude', enabled: true, defaultModel: 'opus', models: ['opus'] };
+const LOCAL = { id: 'ollama', name: 'Local', type: 'api', enabled: true, endpoint: 'http://127.0.0.1:11434/v1', defaultModel: 'qwen3.6:35b', models: ['qwen3.6:35b', 'example-sees:30b'] };
+const CLOUD = { id: 'cloud', name: 'Cloud', type: 'api', enabled: true, endpoint: 'https://api.example.com/v1', defaultModel: 'omni-1', models: ['omni-1'] };
+
+const show = async (providers, visionModels = []) => {
+  getProviders.mockResolvedValue({ activeProvider: TERMINAL.id, providers });
+  getVisionModels.mockResolvedValue({ models: visionModels.map((id) => ({ id, backend: 'ollama', providerId: 'ollama', vision: true })) });
+  const { container } = render(<MemoryRouter><AppearanceTab /></MemoryRouter>);
+  fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['example'], 'photo.png', { type: 'image/png' })] } });
+  await screen.findByAltText('Selected');
+};
+const analyze = () => screen.getByRole('button', { name: 'Analyze' });
+
+describe('AppearanceTab provider choice with a terminal provider as the default', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('lists API providers and local models that see images, and analyzes with the one shown', async () => {
+    analyzeIdentityImage.mockResolvedValue({ summary: 'An example summary' });
+    await show([TERMINAL, LOCAL, CLOUD], ['example-sees:30b']);
+
+    await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('example-sees:30b'));
+    expect(within(screen.getByLabelText('Model')).queryByRole('option', { name: 'qwen3.6:35b' })).toBeNull();
+    const providerSelect = screen.getByLabelText('Vision provider');
+    expect(within(providerSelect).queryByRole('option', { name: /Terminal/ })).toBeNull();
+
+    fireEvent.change(providerSelect, { target: { value: 'cloud' } });
+    fireEvent.click(analyze());
+    expect(await screen.findByText('An example summary')).toBeInTheDocument();
+    expect(analyzeIdentityImage).toHaveBeenCalledWith(
+      { imageDataUrl: expect.stringMatching(/^data:image\/png;base64,/), providerId: 'cloud', model: 'omni-1' },
+      { silent: true },
+    );
+  });
+
+  it.each([
+    ['no API provider', [TERMINAL], /No API provider with a vision-capable model/, '/ai/presets'],
+    ['no local model that sees images', [TERMINAL, LOCAL], /no vision-capable model installed/, '/models/llms?source=recommended'],
+  ])('with %s, says what is missing, links to the setup and keeps Analyze disabled', async (_name, providers, message, href) => {
+    await show(providers);
+
+    const notice = await screen.findByText(message);
+    expect(within(notice).getByRole('link')).toHaveAttribute('href', href);
+    expect(analyze()).toBeDisabled();
+  });
+});

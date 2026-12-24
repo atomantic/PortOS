@@ -37,17 +37,17 @@ describe('SongScoreParts', () => {
   });
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
-    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
     const onChange = vi.fn();
     const { unmount } = render(
       <SongScoreParts songId="song-1" baseScore={BASE_SCORE} scoreParts={[]} onChange={onChange} />,
     );
 
-    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a · high/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Derive with AI/i }));
     await waitFor(() => expect(deriveRoundParts).toHaveBeenCalledWith(
       'song-1',
-      { providerId: 'llm', model: 'model-a' },
+      { providerId: 'llm', model: 'model-a', effort: 'high' },
       { silent: true },
     ));
     unmount();

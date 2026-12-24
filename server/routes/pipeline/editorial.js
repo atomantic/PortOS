@@ -435,10 +435,11 @@ router.delete('/editorial/custom-checks/:id', asyncHandler(async (req, res) => {
 router.post('/series/:id/editorial/custom-checks/preview', asyncHandler(async (req, res) => {
   const body = validateRequest(editorialCustomCheckPreviewSchema, req.body ?? {});
   await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
-  const { providerId, model, maxFindings, ...def } = body;
+  const { providerId, model, effort, maxFindings, ...def } = body;
   const result = await checkRunner.previewCustomCheck(req.params.id, def, {
     providerOverride: providerId,
     modelOverride: model,
+    effortOverride: effort,
     maxFindings,
   });
   res.json(result);
@@ -461,6 +462,7 @@ router.post('/series/:id/editorial/checks/run', asyncHandler(async (req, res) =>
     checkIds: body.checkIds,
     providerOverride: body.providerId,
     modelOverride: body.model,
+    effortOverride: body.effort,
   });
   res.json({
     ...result,

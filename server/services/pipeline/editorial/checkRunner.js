@@ -105,10 +105,10 @@ const EDITORIAL_OUTPUT_RESERVE_TOKENS = 2_000;
  *
  * @param {string} seriesId
  * @param {Array<{check: object}>} enabled — the enabled (or previewed) checks
- * @param {object} [opts] — providerOverride/Default, modelOverride/Default, effortDefault, signal
+ * @param {object} [opts] — providerOverride/Default, modelOverride/Default, effortOverride/Default, signal
  * @returns {Promise<{ series, baseCtx, resolvedSources }>}
  */
-export async function buildEditorialContext(seriesId, enabled, { providerOverride, providerDefault, modelOverride, modelDefault, effortDefault, onRunCreated, onRunSettled, signal, checkById = null } = {}) {
+export async function buildEditorialContext(seriesId, enabled, { providerOverride, providerDefault, modelOverride, modelDefault, effortOverride, effortDefault, onRunCreated, onRunSettled, signal, checkById = null } = {}) {
   const series = await getSeries(seriesId);
   // Gate each fetch on EFFECTIVE sources — a check's own sources plus its declared
   // dependencies' (#1627) — so a dependency-consuming check pulls (and fingerprints)
@@ -176,7 +176,7 @@ export async function buildEditorialContext(seriesId, enabled, { providerOverrid
     editorial,
     bible,
   });
-  const callOptions = { providerOverride, providerDefault, modelOverride, modelDefault, effortDefault, onRunCreated, onRunSettled };
+  const callOptions = { providerOverride, providerDefault, modelOverride, modelDefault, effortOverride, effortDefault, onRunCreated, onRunSettled };
   const baseCtx = {
     seriesId,
     series,
@@ -194,6 +194,7 @@ export async function buildEditorialContext(seriesId, enabled, { providerOverrid
     providerDefault,
     modelOverride,
     modelDefault,
+    effortOverride,
     effortDefault,
     // The run's AbortSignal, so a multi-chunk LLM check can stop launching
     // further chunk calls mid-run (the runner only checks it before/after each
@@ -310,7 +311,7 @@ export async function buildEditorialContext(seriesId, enabled, { providerOverrid
  * @param {object} [options]
  *   - checkIds: string[] — run only this subset (default: all enabled)
  *   - settings: object — pre-loaded settings (default: read fresh)
- *   - providerOverride / modelOverride — hard provider/model, forwarded to LLM checks
+ *   - providerOverride / modelOverride / effortOverride — hard provider/model/effort, forwarded to LLM checks
  *   - providerDefault / modelDefault / effortDefault — soft run-level default
  *     provider/model/reasoning effort (Series Autopilot), forwarded to LLM checks
  *     (each loses to the matching per-stage pin)
@@ -319,7 +320,7 @@ export async function buildEditorialContext(seriesId, enabled, { providerOverrid
  * @returns {Promise<{ runId, findings, perCheck, canceled }>}
  */
 export async function runEditorialChecks(seriesId, options = {}) {
-  const { checkIds = null, providerOverride, providerDefault, modelOverride, modelDefault, effortDefault, onRunCreated, onRunSettled, signal, onProgress } = options;
+  const { checkIds = null, providerOverride, providerDefault, modelOverride, modelDefault, effortOverride, effortDefault, onRunCreated, onRunSettled, signal, onProgress } = options;
   const settings = options.settings || await getSettings();
   const enabled = getEnabledChecks(settings, checkIds);
 
@@ -336,7 +337,7 @@ export async function runEditorialChecks(seriesId, options = {}) {
   // Build the shared context once — every check reads from this (extracted to
   // buildEditorialContext so the dry-run preview path reuses the exact same
   // provider-sized chunking + source resolution as a real run, #1607).
-  const { series, baseCtx, resolvedSources } = await buildEditorialContext(seriesId, enabled, { providerOverride, providerDefault, modelOverride, modelDefault, effortDefault, onRunCreated, onRunSettled, signal, checkById });
+  const { series, baseCtx, resolvedSources } = await buildEditorialContext(seriesId, enabled, { providerOverride, providerDefault, modelOverride, modelDefault, effortOverride, effortDefault, onRunCreated, onRunSettled, signal, checkById });
   // Overlay this series' per-check config overrides (#1591) onto the global
   // resolved config. The `needs*` gates inside the builder read only `check`
   // (config-independent); only the run loop consumes the merged config here.
@@ -512,18 +513,18 @@ export async function runEditorialChecks(seriesId, options = {}) {
  *
  * @param {string} seriesId
  * @param {object} def — the draft definition (label, prompt, scope, category, severityDefault)
- * @param {object} [opts] — providerOverride / modelOverride / maxFindings
+ * @param {object} [opts] — providerOverride / modelOverride / effortOverride / maxFindings
  * @returns {Promise<{ findings: object[], skipped: boolean, invalid: boolean }>}
  *   - invalid: the draft failed the minimum-viable shape (missing label/prompt/scope/severity)
  *   - skipped: the check's gate declined (e.g. the series has no manuscript yet)
  */
-export async function previewCustomCheck(seriesId, def, { providerOverride, modelOverride, maxFindings } = {}) {
+export async function previewCustomCheck(seriesId, def, { providerOverride, modelOverride, effortOverride, maxFindings } = {}) {
   // Stamp a transient custom id so buildCustomCheck accepts the draft — its
   // validator requires the `custom.` prefix; the id is never persisted or seeded.
   const check = buildCustomCheck({ ...def, id: `${CUSTOM_CHECK_ID_PREFIX}preview` });
   if (!check) return { findings: [], skipped: false, invalid: true };
 
-  const { baseCtx } = await buildEditorialContext(seriesId, [{ check }], { providerOverride, modelOverride });
+  const { baseCtx } = await buildEditorialContext(seriesId, [{ check }], { providerOverride, modelOverride, effortOverride });
   // Validate the (optional) per-run cap through the check's own config schema so
   // an out-of-range value falls back to the default rather than flooding.
   const config = check.configSchema.parse(Number.isInteger(maxFindings) ? { maxFindings } : {});
@@ -692,6 +693,7 @@ export function startEditorialChecksRun(seriesId, options = {}) {
       checkIds: options.checkIds,
       providerOverride: options.providerOverride,
       modelOverride: options.modelOverride,
+      effortOverride: options.effortOverride,
       signal,
       onProgress: (event) => broadcast({ ...event, runId }),
     });
