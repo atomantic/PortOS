@@ -111,6 +111,21 @@ export const sceneUsesAuthoredTiming = (scene) => Boolean(scene?.pacingCut || sc
 /** A shot whose cut the director set plays its saved span: without this mark one with no beat, section or word timing plays its whole clip. */
 export const withOwnSpan = (scene) => (sceneHasAuthoredSpan(scene) && !sceneUsesAuthoredTiming(scene) ? { ...scene, pacingCut: true } : scene);
 
+const spanKey = (scene) => `${scene.startSec}-${scene.endSec}`;
+/** The timed shots' spans, recorded as `previousSongCuts` when a video gets another song. */
+export const timedShotSpans = (scenes) => (scenes || []).filter(sceneHasAuthoredSpan).map(spanKey);
+
+/**
+ * Whether the timeline still shows only cuts made for the song before this one: every timed shot
+ * keeps a span recorded at the change and none was placed on this song's beats or sections since.
+ */
+export function cutsFromPreviousSong(project) {
+  const recorded = new Set(project?.previousSongCuts || []);
+  const timed = (project?.scenes || []).filter(sceneHasAuthoredSpan);
+  return recorded.size > 0 && timed.length > 0
+    && timed.every((scene) => recorded.has(spanKey(scene)) && !scene.beatAligned && scene.sectionIndex == null);
+}
+
 /**
  * The render's view of a board cut on sung words (#14820): the render lays clips
  * end to end, so a word cut lands on its word only when every shot before it

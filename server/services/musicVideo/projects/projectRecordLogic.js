@@ -19,6 +19,7 @@ import {
 import { compareNewerWins } from '../../../lib/lwwTimestamp.js';
 import { stampRestoredRecord } from '../../../lib/peer/restoredRecordStamp.js';
 import { audioRevisionOf } from '../../../lib/musicVideo/musicVideoSongAudio.js';
+import { timedShotSpans, withOwnSpan } from '../../../lib/musicVideo/musicVideoLayers.js';
 import { stripMusicVideoLocalRenderPins } from '../../../lib/syncWire.js';
 import { persistedRenderPinFields } from '../../../lib/renderTargets.js';
 import { sanitizeProjectForSync } from '../../../lib/projectStoreKit.js';
@@ -492,19 +493,18 @@ export function applyProjectPatch(project, patch) {
   // gate on `audioAnalysis` truthiness, and the render's beat-snap step reads
   // its `beats` array; a stale analysis would silently apply the previous
   // song's beat grid to the new audio (#1945 — both the manual "Change
-  // track" picker and the YouTube-import attach PATCH through here). Any
-  // scene already marked `beatAligned` also stops being true — its saved
-  // startSec/endSec were snapped to the OLD song's beat positions, and
-  // `beatSnapClips` honors a beat-aligned scene's saved bounds outright
-  // (skipping re-derivation against the new, absent beat grid), so leaving
-  // the flag set would render the old song's cut points against new audio.
+  // track" picker and the YouTube-import attach PATCH through here). A
+  // scene's `beatAligned` mark also stops being true: its span was snapped to
+  // the OLD song's beats. The span itself stays, as the shot's own.
   const trackChanged = SONG_SOURCE_FIELDS.some((key) => key in patch && (patch[key] ?? null) !== (project[key] ?? null));
   if ('mediaMode' in patch || patch.visualSpec || patch.styleReferences) assertMusicVideoMediaSelections({ ...project, ...mergedPatch });
   if (!trackChanged) return nextLyricCues ? syncWordAnchoredScenes(project, touchProjectRecord(project, mergedPatch)) : touchProjectRecord(project, mergedPatch);
-  // A planned section belongs to the old audio too; clear its provenance so
-  // the renderer does not preserve that plan's timing on the replacement song.
-  const scenes = (project.scenes || []).map((s) => (s.beatAligned || s.sectionIndex != null
+  // A planned section belongs to the old audio too. Without the beat and section
+  // marks a shot would play its whole clip, so each timed shot keeps its length as
+  // its own: the final plays what the timeline shows.
+  const scenes = (project.scenes || []).map((s) => withOwnSpan(s.beatAligned || s.sectionIndex != null
     ? { ...s, beatAligned: false, sectionIndex: null } : s));
+  const hadSong = SONG_SOURCE_FIELDS.some((key) => project[key]);
   // Clearing audioAnalysis means the project must be re-analyzed before it can be
   // planned/arranged/rendered, so a status that implies analysis existed
   // (`analyzed`/`ready`/`rendering`/`complete`) is now stale. Regress it to `draft` —
@@ -537,6 +537,7 @@ export function applyProjectPatch(project, patch) {
     midiTranscription: null,
     ...(project.midiTranscriptionError ? { midiTranscriptionError: null } : {}),
     scenes,
+    ...(hadSong ? { previousSongCuts: timedShotSpans(scenes) } : {}),
     // A render started against the old song must not settle this project as
     // complete (#15154): it compares the revision it started with on settle.
     audioRevision: audioRevisionOf(project) + 1,

@@ -159,7 +159,7 @@ export async function applyAudioTiming(id, { basis, ...input }) {
     const next = applyProjectPatch(current, { trackId: input.targetTrackId, uploadedAudioFilename: null,
       ...(current.trackRenderId ? { trackRenderId: null } : {}) });
     const cut = await saveCutOf(storedProject, { label: 'Before the edited song' }, { client });
-    return { cut, project: { ...next, scenes: preview.scenes.map((scene) => withOwnSpan({ ...scene, beatAligned: false, sectionIndex: null })),
+    return { cut, project: { ...next, scenes: preview.scenes.map((scene) => withOwnSpan({ ...scene, beatAligned: false, sectionIndex: null })), previousSongCuts: null,
       audioAnalysis: preview.analysis, status: 'analyzed', renderHistoryId: null,
       midiTranscription: null, ...CLEARED_VOCAL_STEM, performanceConditioningSource: 'master',
       lyricTimingMasterFilename: preview.analysis.masterFilename || null,
@@ -226,7 +226,7 @@ async function withoutRange(current, plan, edited, input) {
   assertBoardHoldsShotLengths(current, fields.scenes);
   const revision = { version: 1, basis: plan.basis, input, appliedAt: new Date().toISOString(),
     removed: { startSec: plan.cut.startSec, endSec: plan.cut.endSec, fromSha256: plan.fromSha256, toSha256: edited.toSha256 } };
-  const next = { ...applyProjectPatch(current, edited.source), ...fields,
+  const next = { ...applyProjectPatch(current, edited.source), ...fields, previousSongCuts: null,
     status: current.status === 'complete' ? 'ready' : current.status, renderHistoryId: null,
     ...(current.lyricTimingMasterFilename ? { lyricTimingMasterFilename: edited.song } : {}),
     ...(edited.stem ? { vocalStemFilename: edited.stem, vocalStemMasterFilename: edited.song, vocalStemDerived: current.vocalStemDerived ?? null,

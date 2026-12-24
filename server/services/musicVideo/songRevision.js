@@ -334,7 +334,7 @@ async function remapSongRevisionBoard(projectId) {
     const scenes = timed ? [...added.project.scenes].sort((a, b) => a.startSec - b.startSec || a.order - b.order).map((s, order) => ({ ...s, order })) : added.project.scenes;
     const draft = project.productionReview?.draft;
     const storyboard = draft?.storyboard ? remapStoryboardShots(draft.storyboard, { scenes, cues: project.lyricCues, map: remap.map }) : null;
-    return { project: { ...added.project, scenes, lyricCues: remap.cues,
+    return { project: { ...added.project, scenes, lyricCues: remap.cues, previousSongCuts: null,
       ...(storyboard ? { productionReview: { ...project.productionReview, draft: { ...draft, storyboard } } } : {}),
       songRevision: { ...revision, sceneReview, sceneCounts: remap.counts, retime: { status: 'done', at: new Date().toISOString() }, updatedAt: new Date().toISOString() } } };
   });
