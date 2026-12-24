@@ -35,6 +35,7 @@ vi.mock('../services/apiBlenderModels.js', () => ({
   createBlenderModel: (...a) => createBlenderModel(...a),
 }));
 const getWorldModelUses = vi.fn();
+vi.mock('../services/apiCodeAnimation.js', () => ({ getCodeAnimationExecution: vi.fn(async () => ({ tools: { blender: {} } })) }));
 vi.mock('../services/apiWorldBuilder.js', () => ({ getWorldModelUses: (...a) => getWorldModelUses(...a) }));
 const READY = { ready: true, reason: null, executionMode: 'trusted-local', version: '5.3.0' };
 beforeEach(() => {

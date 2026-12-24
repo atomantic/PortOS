@@ -148,7 +148,7 @@ function BlenderModelPage({ id }) {
         {model.error && (
           <ListLoadError what="the latest state. What is shown may be out of date" error={model.error} onRetry={model.refetch} />
         )}
-        {tab !== 'settings' && <BlenderModelReadiness tool={state.tool} quiet />}
+        {tab !== 'settings' && <BlenderModelReadiness tool={state.tool} quiet onReady={model.refetch} />}
         {/* Readiness, a missing script (Model's own empty state) and a running build explain themselves elsewhere. */}
         {buildBlocker && state.tool.ready && state.workspace.hasModel && !building && !pending.build && tab !== buildBlocker.tab && (
           <p role="status" className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-warning">

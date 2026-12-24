@@ -6,7 +6,7 @@ import { buttonCls, inputCls, labelCls, primaryCls } from '../musicVideo/blender
 import BlenderModelReadiness from './BlenderModelReadiness.jsx';
 
 /** Start a Blender model: a name and an optional one-line description. Opens the new model's page. */
-export default function NewBlenderModelForm({ tool, onCancel }) {
+export default function NewBlenderModelForm({ tool, onToolReady, onCancel }) {
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -22,7 +22,7 @@ export default function NewBlenderModelForm({ tool, onCancel }) {
         <h2 className="text-sm font-semibold">New Blender model</h2>
         <p className="text-xs text-port-text-muted">A model with separate, named parts, built from a Blender Python script you or a coding agent writes.</p>
       </div>
-      <BlenderModelReadiness tool={tool} quiet />
+      <BlenderModelReadiness tool={tool} quiet onReady={onToolReady} />
       <div className="grid min-w-0 grid-cols-1 gap-2 @xl:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
         <div className="min-w-0">
           <label htmlFor="bm-new-name" className={labelCls}>Name</label>

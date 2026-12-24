@@ -11,7 +11,7 @@ import { readBlenderTool } from '../blenderWorkspace/toolState.js';
 import { resolveMoodBoardStyleSource, resolveUniverseStyleSource } from '../creativeStyleSources.js';
 import { getWorldProject, insertWorldProject, mutateWorldProject } from './store.js';
 
-const NEEDS_TRUSTED_LOCAL = 'World Builder runs Blender Python on this host, so it needs Blender in Trusted local mode. Switch the execution mode under Blender setup (Code Animation > Production) and run the execution check.';
+const NEEDS_TRUSTED_LOCAL = 'this free 3D program makes every model and scene here. It runs the scripts the AI writes with your access to this computer, which you allow once (Trusted local mode).';
 
 // A read carries this machine's Blender readiness, who does each job now (`agents`) with an AI to offer
 // when one has nobody (`suggestedAgent`), whether the source of the world's views and maps can run (`mapSource`) and what
