@@ -20,6 +20,7 @@ import { LOOM_LIMITS } from './limits.js';
 import { isSafeVideoHistoryId } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { resolveSceneClips, sceneRenderChanged, withMainClip, withPlaybackClip, withSettledMainClip } from '../../lib/fableLoom/fableLoomClips.js';
 import { FABLELOOM_LEGACY_PARTICIPATION_MODE, asFableLoomAudienceConnection, asFableLoomParticipationMode } from '../../lib/fableLoom/fableLoomParticipation.js';
+import { matchingOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { mergeFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { deliveryContentSignature, editorialContentSignature, isSafeImageFilename, nullableRef, sanitizeLoom, sanitizeLoomEpisodes, sanitizeLoomHeader } from './sanitize.js';
@@ -59,7 +60,7 @@ const requireLoomRaw = async (id) => {
 const compareLooms = (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name);
 
 export async function listLooms({ includeDeleted = false } = {}) {
-  const records = (await listRaw()).map(sanitizeLoom).filter(Boolean);
+  const records = (await listRaw()).map((record) => sanitizeLoom(record)).filter(Boolean);
   const visible = includeDeleted ? records : records.filter((loom) => !loom.deleted);
   return visible.sort(compareLooms);
 }
@@ -146,7 +147,8 @@ export async function createLoom({
 /**
  * Serialized read-modify-write. `mutator(current)` returns the changed record
  * (or a falsy value to skip the write). The result is re-sanitized before
- * persisting so a mutation can never store a malformed record.
+ * persisting so a mutation can never store a malformed record. The outline of an
+ * expanded episode follows its scenes in the same write.
  */
 export async function mutateLoom(id, mutator) {
   if (!isValidLoomId(id)) throw notFound();
@@ -158,9 +160,10 @@ export async function mutateLoom(id, mutator) {
     };
     const currentEditorialSignature = editorialContentSignature(current);
     const currentDeliverySignature = deliveryContentSignature(current);
+    const outlinesBefore = matchingOutlines(current);
     const changed = await mutator(current);
     if (!changed) return { loom: current, changed: false };
-    const next = sanitizeLoom({ ...changed, id, updatedAt: new Date().toISOString() });
+    const next = sanitizeLoom({ ...changed, id, updatedAt: new Date().toISOString() }, { outlinesBefore });
     if (!next) throw new ServerError('Invalid loom record', { status: 400, code: 'VALIDATION_ERROR' });
     const editorialChanged = editorialContentSignature(next) !== currentEditorialSignature;
     const deliveryChanged = deliveryContentSignature(next) !== currentDeliverySignature;
@@ -293,10 +296,10 @@ export function updateEpisode(loomId, episodeId, patch = {}) {
       episode.storyOutline = patch.storyOutline
         ? { ...patch.storyOutline, validation: { status: 'draft', issues: [] } }
         : null;
-    } else if (('title' in patch || 'synopsis' in patch) && episode.storyOutline) {
+    } else if (('title' in patch || 'synopsis' in patch) && episode.storyOutline && !episode.nodes.length) {
       // A changed synopsis or title can change the dramatic contract the
       // outline was validated against, so expansion must pass through the
-      // outline validation step again.
+      // outline validation step again. Scenes that exist keep their outline.
       episode.storyOutline.validation = { status: 'draft', issues: [] };
     }
     episode.updatedAt = new Date().toISOString();

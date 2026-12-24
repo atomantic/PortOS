@@ -21,6 +21,11 @@ describe('FableLoom story-first readiness', () => {
       ready: false,
       reason: expect.stringContaining('Episode 2'),
     });
+
+    loom.episodes[1].storyOutline = { validation: { status: 'invalid', issues: [
+      { code: 'DEAD_END', severity: 'error', message: '"The gate" has no path to a later beat.' },
+    ] } };
+    expect(fableLoomStoryReadiness(loom).reason).toContain('"The gate" has no path');
   });
 
   it('requires configured delivery handoffs before media generation', () => {

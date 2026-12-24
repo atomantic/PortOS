@@ -16,7 +16,7 @@ import { asLoomFormat, isLoomFormat } from './formats.js';
 import { asFableLoomPlaybackMode, FABLELOOM_PROTAGONIST_PRESENCE, isSafeVideoHistoryId, sanitizeInteractionWindow, sanitizePlaybackAssets, sanitizeVisualConditioning } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { asFableLoomAudienceConnection, asFableLoomParticipationMode } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { normalizeFableLoomCameraMovement } from '../../lib/fableLoom/fableLoomCameraMovements.js';
-import { analyzeEpisodeOutline, analyzeStoryOutlineTeleplaySync, FABLELOOM_CHALLENGE_PHASES, fableLoomPlotPointKind, sanitizeStoryOutline } from '../../lib/fableLoom/fableLoomOutline.js';
+import { checkEpisodeOutline, FABLELOOM_CHALLENGE_PHASES, fableLoomPlotPointKind, sanitizeOutlineValidation, sanitizeStoryOutline, settleExpandedEpisode } from '../../lib/fableLoom/fableLoomOutline.js';
 import { sanitizeFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 
@@ -284,26 +284,24 @@ export function sanitizeLoomEpisodes(raw, participationMode) {
     .sort((a, b) => a.number - b.number || a.createdAt.localeCompare(b.createdAt));
 }
 
-export function sanitizeLoom(raw) {
+/** `outlinesBefore` (`matchingOutlines` of the record as it was) lets a write update the outlines of the scenes it changed. */
+export function sanitizeLoom(raw, { outlinesBefore = null } = {}) {
   const header = sanitizeLoomHeader(raw);
   if (!header) return null;
   const { deleted, deletedAt } = sanitizeSoftDeleteFields(raw);
   const { participationMode } = header;
-  const episodes = sanitizeLoomEpisodes(raw.episodes, participationMode);
+  const episodes = sanitizeLoomEpisodes(raw.episodes, participationMode)
+    .map((episode) => settleExpandedEpisode(episode, { participationMode, before: outlinesBefore?.get(episode.id) }));
   const seriesPlan = sanitizeSeriesPlan(raw.seriesPlan, episodes);
   for (const episode of episodes) {
-    if (episode.storyOutline?.validation?.status !== 'valid') continue;
-    const outline = analyzeEpisodeOutline({ participationMode, seriesPlan, episodes }, episode);
-    if (outline.stats.errorCount > 0) {
-      episode.storyOutline.validation = { status: 'invalid', issues: outline.issues };
-      continue;
-    }
-    const sync = analyzeStoryOutlineTeleplaySync(episode, episode.storyOutline, {
-      participationMode,
+    // A draft waits for its author. Every other status is the current result of the check, so an edit that
+    // repairs what an earlier one broke also brings the outline back.
+    const validation = episode.storyOutline?.validation;
+    if (!validation || validation.status === 'draft') continue;
+    const { issues, stats } = checkEpisodeOutline({ participationMode, seriesPlan, episodes }, episode);
+    episode.storyOutline.validation = sanitizeOutlineValidation({
+      ...validation, status: stats.errorCount ? 'invalid' : 'valid', issues,
     });
-    if (!sync.stats.matches) {
-      episode.storyOutline.validation = { status: 'draft', issues: sync.issues };
-    }
   }
   const protagonistCharacterId = nullableRef(raw.protagonistCharacterId);
   const protagonistWardrobeId = nullableRef(raw.protagonistWardrobeId);

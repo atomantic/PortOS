@@ -153,7 +153,7 @@ describe('LoomEpisodeOutlinePlanner', () => {
 
   it('only replaces a saved outline after the refresh is confirmed', async () => {
     const user = userEvent.setup();
-    const nextOutline = { ...outline, scenes: [{ ...outline.scenes[0], title: 'New beat' }] };
+    const nextOutline = { ...outline, scenes: [{ ...outline.scenes[0], title: 'New beat' }], validation: { status: 'draft', issues: [] } };
     const nextLoom = { ...loom, episodes: [{ ...episode, storyOutline: nextOutline }] };
     const { promise, resolve } = Promise.withResolvers();
     generateLoomEpisodeOutline.mockReturnValueOnce(promise);
@@ -174,8 +174,11 @@ describe('LoomEpisodeOutlinePlanner', () => {
     expect(playback).toBeDisabled();
     expect(audience).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
-    await act(async () => resolve({ outline: nextOutline, loom: nextLoom }));
+    await act(async () => resolve({
+      outline: nextOutline, loom: nextLoom, validation: { issues: [], stats: { errorCount: 0 } },
+    }));
     expect(screen.getByText('New beat')).toBeInTheDocument();
+    expect(screen.getByText('Outline is a draft')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh with AI' })).toBeEnabled();
     expect(generateLoomEpisodeOutline).toHaveBeenCalledTimes(1);
     expect(onLoomUpdate).toHaveBeenCalledWith(nextLoom);
@@ -239,6 +242,29 @@ describe('LoomEpisodeOutlinePlanner', () => {
     expect(replace).toBeEnabled();
     await user.click(replace);
     expect(onExpand).toHaveBeenCalledTimes(1);
+  });
+
+  it('can bring an outline that differs from its scenes up to date with them', async () => {
+    const user = userEvent.setup();
+    const nodes = outline.scenes.map(({ key, transitions, ...scene }) => ({
+      ...scene, id: key, prose: scene.summary,
+      transitions: transitions.map(({ targetKey, intent }) => ({ targetNodeId: targetKey, intent })),
+    }));
+    nodes[0].title = 'A clear signal';
+    const stale = { ...outline, validation: { status: 'invalid', issues: [
+      { code: 'TELEPLAY_SCENE_CONTRACT_MISMATCH', severity: 'error', message: 'Beat "Signal" differs.' },
+      { code: 'CHALLENGE_PHASE_MISSING', severity: 'error', message: 'A phase is missing.' },
+    ] } };
+    updateLoomEpisode.mockResolvedValue({ episodes: [] });
+    validateLoomEpisodeOutline.mockResolvedValue({ loom, outline, validation: { issues: [], stats: { errorCount: 0 } } });
+    render(<LoomEpisodeOutlinePlanner open loom={loom} episode={{ ...episode, nodes, startNodeId: 's1', storyOutline: stale }} onLoomUpdate={vi.fn()} onExpand={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: 'Keep the scenes and update this outline' }));
+    expect(await screen.findByText('Outline is structurally valid')).toBeInTheDocument();
+    const saved = updateLoomEpisode.mock.calls[0][2].storyOutline;
+    expect(saved.scenes.map((beat) => beat.title)).toEqual(['A clear signal', 'Choice', 'Answer', 'Wait']);
+    expect(saved.scenes[0].summary).toBe('A signal arrives.');
+    expect(screen.queryByRole('button', { name: 'Keep the scenes and update this outline' })).toBeNull();
   });
 
   it('lets a beat drop a plot point that was given to another episode', async () => {
