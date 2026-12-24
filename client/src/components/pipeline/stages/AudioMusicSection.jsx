@@ -13,6 +13,7 @@ import DraftNumber from '../../ui/DraftNumber';
 import FilePickerButton from '../../ui/FilePickerButton';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
+import { CaptionedAudio } from '../../media/CaptionedMedia.jsx';
 import AudioRenderProgress, { isAudioRenderActive } from './AudioRenderProgress';
 import { generatorUnavailableReason } from './audioGeneratorReadiness.js';
 
@@ -315,13 +316,16 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
                 </span>
               </div>
               {music.trackFilename ? (
-                <audio aria-label="Music track audio"
+                <CaptionedAudio
+                  aria-label="Music track audio"
                   controls
                   src={`/data/music/${encodeURIComponent(music.trackFilename)}`}
-                  className="w-full max-w-md"
-                >
-                  <track kind="captions" />
-                </audio>
+                  transcript={music.lyrics || undefined}
+                  transcriptLabel="Lyrics"
+                  showTranscriptToggle
+                  wrapperClassName="max-w-md space-y-1.5"
+                  className={music.lyrics ? 'w-full' : 'w-full max-w-md'}
+                />
               ) : null}
             </div>
             <button

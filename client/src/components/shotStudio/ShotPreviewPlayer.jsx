@@ -5,6 +5,7 @@ import { formatTimecode } from '../../lib/formatters.js';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import { releaseMediaLevel, setMediaLevel } from '../../lib/mediaLevel.js';
+import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import { ChevronLeft, ChevronRight, Film, Pause, Play, Repeat, SkipBack, Video } from '../icons';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -256,10 +257,12 @@ export default function ShotPreviewPlayer({
             onError={() => setFailedSrc(src)}
           />
         ) : (
-          <video
+          <CaptionedVideo
             key={src}
             ref={videoRef}
             src={src}
+            captionSrc={take.captionSrc || undefined}
+            cues={Array.isArray(take.captionCues) ? take.captionCues : undefined}
             controls={mode === 'source'}
             playsInline
             preload="metadata"
@@ -284,9 +287,7 @@ export default function ShotPreviewPlayer({
               reportPlayhead(event.currentTarget.currentTime);
             }}
             onError={() => setFailedSrc(src)}
-          >
-            <track kind="captions" />
-          </video>
+          />
         )}
         {take?.video && reverse && (
           <span className="port-media-overlay-strong pointer-events-none absolute left-2 top-2 rounded px-1.5 py-0.5 text-[10px]">

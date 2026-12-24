@@ -26,6 +26,7 @@ import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import FilmShotInlineRender from './render/FilmShotInlineRender.jsx';
 import { ShotNotes, ShotPrompt, TakeTravel } from './FilmShotPrompt.jsx';
+import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 
 function ComparePicture({ take, thumbnail = false, onDuration = null, playback = null }) {
@@ -48,11 +49,18 @@ function ComparePicture({ take, thumbnail = false, onDuration = null, playback =
   );
   if (playback) return <FilmCompareVideo key={src} {...props} {...playback} aria-label={take.name} onDuration={onDuration} />;
   return (
-    <video {...props} controls={!thumbnail} muted={thumbnail} playsInline preload="metadata"
+    <CaptionedVideo
+      {...props}
+      captionSrc={thumbnail ? undefined : (take.captionSrc || undefined)}
+      cues={thumbnail ? undefined : (Array.isArray(take.captionCues) ? take.captionCues : undefined)}
+      controls={!thumbnail}
+      muted={thumbnail}
+      playsInline
+      preload="metadata"
       onLoadedMetadata={onDuration ? (event) => onDuration(src, event.currentTarget.duration) : undefined}
-      aria-hidden={thumbnail} aria-label={thumbnail ? undefined : take.name}>
-      <track kind="captions" />
-    </video>
+      aria-hidden={thumbnail}
+      aria-label={thumbnail ? undefined : take.name}
+    />
   );
 }
 

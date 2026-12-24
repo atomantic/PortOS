@@ -160,6 +160,17 @@ function TimelineProjectEditor({ projectId }) {
         </div>
       )}
       <div className={ready ? '@container/timeline space-y-3' : 'hidden'} {...passPointerFocusProps}>
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          aria-label="Timeline undo status"
+          className="sr-only"
+        >
+          {undoList.announcement.message ? (
+            <span key={undoList.announcement.id}>{undoList.announcement.message}</span>
+          ) : null}
+        </div>
         {ready && (
           <>
             {(saveError || routeGuard.blocked) && (

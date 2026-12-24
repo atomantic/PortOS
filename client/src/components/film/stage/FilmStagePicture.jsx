@@ -1,5 +1,6 @@
 // Keep the next take mounted across the cut and hold the outgoing picture until its replacement has a frame.
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CaptionedVideo } from '../../media/CaptionedMedia.jsx';
 import { releaseMediaLevel, setMediaLevel } from '../../../lib/mediaLevel.js';
 
 export default function FilmStagePicture({
@@ -76,7 +77,7 @@ export default function FilmStagePicture({
     );
     const decoded = active ? (e) => ready(e.currentTarget) : undefined;
     return (
-      <video key={picture.key} src={picture.src} className={className} style={style}
+      <CaptionedVideo key={picture.key} src={picture.src} className={className} style={style}
         ref={active ? videoRef : null} aria-label={active ? current.name : undefined} aria-hidden={!active || undefined}
         playsInline preload="auto" muted={!active || !(clipVolume > 0)}
         data-ready={active && shown?.key === current.key ? 'true' : undefined}
@@ -84,9 +85,7 @@ export default function FilmStagePicture({
           if (active) start(e.currentTarget);
           else if (picture !== shown && nextStartSec > 0) e.currentTarget.currentTime = nextStartSec;
         }}
-        onLoadedData={decoded} onCanPlay={decoded} onSeeked={decoded} onError={active ? failed : undefined}>
-        <track kind="captions" />
-      </video>
+        onLoadedData={decoded} onCanPlay={decoded} onSeeked={decoded} onError={active ? failed : undefined} />
     );
   });
 }

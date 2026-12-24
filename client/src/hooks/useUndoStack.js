@@ -37,7 +37,7 @@ export default function useUndoStack({ baseline, restore }) {
     const top = stack.current.at(-1);
     if (!top || (id !== undefined && top.id !== id)) return false;
     replace(stack.current.slice(0, -1));
-    latest.current.restore(top.value);
+    latest.current.restore(top.value, top.label);
     return true;
   }, [replace]);
 

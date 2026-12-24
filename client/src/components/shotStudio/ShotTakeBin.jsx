@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { formatCount, formatDurationSec } from '../../lib/formatters.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import { Check, Film, Image as ImageIcon } from '../icons';
+import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import MediaImage from '../MediaImage.jsx';
 
 const GROUPS = [
@@ -34,7 +35,7 @@ function TakeThumbMedia({ item, playing }) {
   }
 
   return (
-    <video
+    <CaptionedVideo
       ref={videoRef}
       src={videoSrc}
       muted
@@ -45,9 +46,7 @@ function TakeThumbMedia({ item, playing }) {
       tabIndex={-1}
       className="h-full w-full object-cover"
       onError={() => setFailed(src)}
-    >
-      <track kind="captions" />
-    </video>
+    />
   );
 }
 
