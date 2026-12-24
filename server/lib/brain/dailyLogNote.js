@@ -99,11 +99,13 @@ export function writeDailyLogNote(note, entry) {
 
 /**
  * The note text once `entry`'s day is deleted: null when only PortOS's own text was there (delete the file), and
- * `note` itself when it holds nothing of PortOS's.
+ * `note` itself when it holds nothing of PortOS's. Without `entry.content` a note from before the region existed is
+ * left as is: the entry's lines cannot be told from the user's.
  */
 export function removeDailyLogFromNote(note, entry) {
   const eol = eolOf(note);
-  const current = findRegion(note, MARKERS) ? note : convertOldNote(note, entry, eol) ?? note;
+  const convertible = entry.content !== undefined && !findRegion(note, MARKERS);
+  const current = (convertible && convertOldNote(note, entry, eol)) || note;
   const region = findRegion(current, MARKERS);
   if (!region) return note;
 

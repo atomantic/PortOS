@@ -39,7 +39,8 @@ vi.mock('../obsidian.js', () => {
     if (next === current) return true;
     if (next === null) {
       vaultNotes.delete(path);
-      return deleteNote(vaultId, path);
+      // Like the real adapter, answer false only for a refused unlink.
+      return (await deleteNote(vaultId, path)) !== false;
     }
     if (await writeNote(vaultId, path, next) === null) return false;
     vaultNotes.set(path, next);
@@ -72,6 +73,10 @@ vi.mock('./brainStorage.js', () => ({
       .filter(([, rec]) => !rec._deleted)
       .map(([id, rec]) => ({ id, ...rec }))),
   listStoredIds: vi.fn(async () => [...journalRecords.keys()]),
+  getByIdStrict: vi.fn(async (_type, id) => {
+    const rec = journalRecords.get(id);
+    return rec && !rec._deleted ? { id, ...rec } : null;
+  }),
   upsertWithId: vi.fn(async (_type, id, record) => {
     const existing = journalRecords.get(id);
     const live = existing && !existing._deleted ? { id, ...existing } : null;
