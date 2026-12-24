@@ -3,7 +3,6 @@ import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import toast from '../components/ui/Toast';
-import { focusGroup } from '../lib/a11yKeyboard';
 import { formatTimecode } from '../lib/formatters';
 import {
   assetUrl, bedAssetId, clampOverlayPlace, cutClip, fadeMultiplier, historySourceDuration, overlayOpacityAt, segmentDuration, segmentStarts, timelineFps,
@@ -76,7 +75,6 @@ export default function VideoTimelineWorkspace({
         // Tab reaches a block without selecting it. The key must not remove another one than the ring shows.
         if (!selection || (focusedKey && focusedKey !== selection.key)) return false;
         if (event.repeat) return true;
-        if (focusedKey) focusGroup(laneRef.current);
         removeFromLane(selection.lane, selection.key);
         return true;
       }

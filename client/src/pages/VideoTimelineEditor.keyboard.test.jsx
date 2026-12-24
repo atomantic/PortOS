@@ -170,6 +170,24 @@ describe('Delete removes the selected entry (#26811)', () => {
   });
 });
 
+it('keeps the keyboard at the lanes after a clip was removed with its button or in the inspector', async () => {
+  const user = userEvent.setup();
+  await renderEditor();
+  await blockFor('first.png');
+  const lanes = screen.getByRole('group', { name: 'Timeline lanes' });
+  act(() => screen.getByRole('button', { name: 'Remove first.png from timeline' }).focus());
+  await user.keyboard('{Enter}');
+  expect(lanes).toHaveFocus();
+
+  const second = await blockFor('second.png');
+  act(() => second.focus());
+  await user.keyboard('{Enter}');
+  act(() => screen.getByRole('button', { name: 'Remove from timeline' }).focus());
+  await user.keyboard('{Enter}');
+  expect(second).not.toBeInTheDocument();
+  expect(lanes).toHaveFocus();
+});
+
 describe('Space plays the cut (#26135)', () => {
   const voiceHotkey = installVoiceHotkeySpy();
   const player = (state) => screen.getByRole('button', { name: state });
