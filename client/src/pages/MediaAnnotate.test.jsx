@@ -502,27 +502,27 @@ describe('MediaAnnotate saved-state safety', () => {
     expect(screen.getByTitle('Save sketch')).toBeDisabled();
   });
 
-  it('asks before leaving with unsaved strokes, and leaves freely once they are saved', async () => {
+  it('asks before leaving with unsaved strokes, and goes to the list of sketches once they are saved', async () => {
     getMediaSketch.mockResolvedValue({ sketch: null });
     render(
       <MemoryRouter initialEntries={['/media/annotate/sketch:11111111-1111-1111-1111-111111111111']}>
         <Routes>
           <Route path="/media/annotate/:mediaKey" element={<MediaAnnotate />} />
-          <Route path="/media/history" element={<div>Media History page</div>} />
+          <Route path="/media/annotate" element={<div>Saved sketches</div>} />
         </Routes>
       </MemoryRouter>,
     );
     await awaitEnabled(() => screen.getByTitle('Save sketch'));
     fireEvent.click(screen.getByText('stub-draw'));
-    fireEvent.click(screen.getByRole('link', { name: 'Media History' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Back' }));
     expect(await screen.findByText('Discard your unsaved sketch?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
     expect(screen.getByTestId('stub-canvas')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTitle('Save sketch'));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Sketch saved'));
-    fireEvent.click(screen.getByRole('link', { name: 'Media History' }));
-    expect(await screen.findByText('Media History page')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Back' }));
+    expect(await screen.findByText('Saved sketches')).toBeInTheDocument();
   });
 
   it('keeps an annotated image saveable after Retry (the image does not re-report its size)', async () => {
@@ -550,7 +550,7 @@ describe('MediaAnnotate saved-state safety', () => {
     getMediaSketch.mockResolvedValue({ sketch: null });
     getRegenAvailability.mockResolvedValue({ available: false });
     render(
-      <MemoryRouter initialEntries={['/media/annotate/image:a.png']}>
+      <MemoryRouter initialEntries={['/media/annotate/image:a.png?returnTo=%2Fmedia%2Fhistory%3Fq%3Dpier']}>
         <Link to="/media/annotate/image:a.png">go-a</Link>
         <Link to="/media/annotate/image:b.png">go-b</Link>
         <Routes>
@@ -560,6 +560,7 @@ describe('MediaAnnotate saved-state safety', () => {
     );
     fireEvent.click(await screen.findByText('stub-image-error'));
     expect(screen.getByText(/Couldn't load this image/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '← Back to Media History' })).toHaveAttribute('href', '/media/history?q=pier');
     fireEvent.click(screen.getByText('go-b'));
     await awaitEnabled(() => screen.getByTitle('Save annotation'));
     fireEvent.click(screen.getByText('go-a'));
