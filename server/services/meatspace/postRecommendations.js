@@ -253,11 +253,12 @@ export function memoryItemIdFromReview(review) {
  * @param {Array} trainingEntries - all training-log entries
  * @param {string|null} todayStr - the user's local `YYYY-MM-DD`
  * @param {string} [timezone] - user timezone for re-keying legacy ISO dates
- * @returns {{ drillTypes: Set<string>, memoryItemIds: Set<string>, completedSession: boolean }}
+ * @returns {{ drillTypes: Set<string>, memoryItemIds: Set<string>, reviewedSkillIds: Set<string>, completedSession: boolean }}
  */
 function activityOnDays(sessions, trainingEntries, dayKeys, timezone) {
   const drillTypes = new Set();
   const memoryItemIds = new Set();
+  const reviewedSkillIds = new Set();
   let completedSession = false;
 
   // Both feeds go through recordDayKey, which re-derives the day from each
@@ -270,6 +271,7 @@ function activityOnDays(sessions, trainingEntries, dayKeys, timezone) {
     for (const task of session.tasks || []) {
       if (task?.type) drillTypes.add(task.type);
       if (task?.memoryItemId) memoryItemIds.add(task.memoryItemId);
+      if (task?.config?.reviewSkillId) reviewedSkillIds.add(task.config.reviewSkillId);
     }
   }
   for (const entry of trainingEntries || []) {
@@ -279,14 +281,14 @@ function activityOnDays(sessions, trainingEntries, dayKeys, timezone) {
     if (entry.drillType) drillTypes.add(entry.drillType);
     if (entry.memoryItemId) memoryItemIds.add(entry.memoryItemId);
   }
-  return { drillTypes, memoryItemIds, completedSession };
+  return { drillTypes, memoryItemIds, reviewedSkillIds, completedSession };
 }
 
 export function practicedTodayFromActivity(sessions = [], trainingEntries = [], todayStr = null, timezone) {
   // No resolvable local day ⇒ report nothing practiced rather than guessing, so
   // the routine degrades to its pre-#3563 ordering instead of silently demoting.
   const today = normalizeYmd(todayStr, timezone);
-  if (!today) return { drillTypes: new Set(), memoryItemIds: new Set(), completedSession: false };
+  if (!today) return { drillTypes: new Set(), memoryItemIds: new Set(), reviewedSkillIds: new Set(), completedSession: false };
   return activityOnDays(sessions, trainingEntries, new Set([today]), timezone);
 }
 
