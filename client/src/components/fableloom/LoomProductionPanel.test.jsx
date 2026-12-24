@@ -363,6 +363,27 @@ describe('LoomProductionPanel', () => {
     expect(screen.getByRole('button', { name: /Door challenge · image: 576×1024 → 16:9/i })).toBeInTheDocument();
   });
 
+  it('plans again when the protagonist or their outfit changes', async () => {
+    const { rerender } = render(
+      <LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />,
+    );
+    await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenCalledTimes(1));
+
+    rerender(
+      <LoomProductionPanel loom={{ ...sampleLoom, protagonistCharacterId: 'character-2' }} episode={sampleEpisode} onSelectNode={vi.fn()} />,
+    );
+    await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenCalledTimes(2));
+
+    rerender(
+      <LoomProductionPanel
+        loom={{ ...sampleLoom, protagonistCharacterId: 'character-2', protagonistWardrobeId: 'wardrobe-2', protagonistWardrobeLocked: true }}
+        episode={sampleEpisode}
+        onSelectNode={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenCalledTimes(3));
+  });
+
   it('ignores a stale plan response after the producer changes episodes', async () => {
     let resolveFirst;
     let resolveSecond;
