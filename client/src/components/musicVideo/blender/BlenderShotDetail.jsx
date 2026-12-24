@@ -110,8 +110,10 @@ function BlenderShotDetail({ blender, shot, audioUrl, blocker, playheadSec = nul
           onClick={() => renderShot('final', final)}>
           <Film size={14} aria-hidden="true" /> {pending[`render:${shot.id}:final`] ? 'Queuing…' : renderLabel('Final', final)}
         </button>
-        <button type="button" className={`${buttonCls} ${activeJobs.length ? '' : 'invisible'}`} disabled={!activeJobs.length || canceling} onClick={cancel}>
-          <Square size={14} aria-hidden="true" /> {canceling ? 'Canceling…' : 'Cancel'}
+        {/* Shrinks to its icon and a cut label before it wraps: while hidden, its reserved place must not add an empty row above the player. */}
+        <button type="button" className={`${buttonCls} min-w-0 max-w-max flex-1 basis-16 ${activeJobs.length ? '' : 'invisible'}`} disabled={!activeJobs.length || canceling} onClick={cancel}
+          title="Cancel this shot's renders">
+          <Square size={14} aria-hidden="true" className="shrink-0" /> <span className="truncate">{canceling ? 'Canceling…' : 'Cancel'}</span>
         </button>
         {renders.blend && (
           <button type="button" className={buttonCls} disabled={!state.tool?.ready || !!pending[`open:${shot.id}`]} onClick={() => blender.openShot(shot.id)}
