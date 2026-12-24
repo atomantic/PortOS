@@ -244,12 +244,12 @@ export const analyzeListInputSchema = z.object({
   model: optionalModelSchema
 });
 
-// Save list document input
+// Save list input. Without `content` only the list is saved, which may then be empty.
 export const saveListDocumentInputSchema = z.object({
   category: enrichmentCategoryEnum,
-  content: z.string().min(1).max(100000),
-  items: z.array(listItemSchema).min(1).max(50)
-});
+  content: z.string().min(1).max(100000).optional(),
+  items: z.array(listItemSchema).max(50)
+}).refine(({ content, items }) => content === undefined || items.length > 0, { path: ['items'], message: 'A document needs at least one item' });
 
 // Get list items input
 export const getListItemsInputSchema = z.object({

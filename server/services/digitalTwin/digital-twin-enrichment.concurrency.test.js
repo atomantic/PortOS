@@ -251,6 +251,20 @@ it('preserves saved list items through a cold metadata load and settings save', 
   expect(await getEnrichmentListItems('favorite_books')).toEqual(items);
 });
 
+it('saves a list on its own: no document is written and the category is not complete', async () => {
+  await saveEnrichmentListDocument('favorite_books', undefined, [{ title: 'First book', note: '' }]);
+  expect(await getEnrichmentListItems('favorite_books')).toEqual([{ title: 'First book', note: '' }]);
+  const { enrichment, documents } = await readMeta();
+  expect(enrichment.completedCategories).not.toContain('favorite_books');
+  expect(documents.some(({ filename }) => filename === ENRICHMENT_CATEGORIES.favorite_books.targetDoc)).toBe(false);
+
+  // Beside a saved document only the list changes.
+  await saveEnrichmentListDocument('favorite_books', '# Favorite books\n', [{ title: 'First book' }]);
+  await saveEnrichmentListDocument('favorite_books', undefined, []);
+  expect(await getEnrichmentListItems('favorite_books')).toEqual([]);
+  expect(await readFile(join(root, ENRICHMENT_CATEGORIES.favorite_books.targetDoc), 'utf-8')).toBe('# Favorite books\n');
+});
+
 describe('a question for a named dimension (#26509)', () => {
   const category = 'personality_assessments';
   const next = (dimension, skipIndices) =>
