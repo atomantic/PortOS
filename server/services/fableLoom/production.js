@@ -15,11 +15,11 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { cancelJob, enqueueJob, mediaJobEvents } from '../mediaJobQueue/index.js';
-import { fableLoomSceneImagesAttached } from '../fableLoomSceneImageHook.js';
-import { fableLoomSceneVideosAttached } from '../fableLoomSceneVideoHook.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 import {
   effectiveParameters,
+  finishedRendersSaved,
+  liveProductionJobs,
   normalizedRenderOptions,
   enrichConditioning,
 } from './productionConditioning.js';
@@ -226,7 +226,15 @@ async function advanceRun(runId) {
 
   for (const asset of stageAssets) asset.status = 'preparing';
   touchRun(run);
-  const prepared = await Promise.all(stageAssets.map(async (asset) => ({
+  // What the queue already makes is waited for, not made twice. Its event finds the asset, so the batch goes on from there.
+  const liveJobs = liveProductionJobs(run);
+  const taken = stageAssets.filter((asset) => liveJobs.has(asset.id));
+  for (const asset of taken) {
+    asset.jobId = liveJobs.get(asset.id);
+    asset.status = 'queued';
+    _jobToAsset.set(asset.jobId, { runId, assetId: asset.id });
+  }
+  const prepared = await Promise.all(stageAssets.filter((asset) => !taken.includes(asset)).map(async (asset) => ({
     asset,
     job: await prepareJob(run, asset),
   })));
@@ -270,7 +278,7 @@ async function advanceRun(runId) {
 
 async function handleJobTerminal(event, job) {
   // Whoever reads the story or its plan after this event must find the render on its scene.
-  if (event === 'completed') await Promise.all([fableLoomSceneImagesAttached(), fableLoomSceneVideosAttached()]);
+  if (event === 'completed') await finishedRendersSaved();
   const mapping = _jobToAsset.get(job?.id);
   if (!mapping) return;
   const run = _batchRuns.get(mapping.runId);
@@ -321,6 +329,20 @@ for (const event of TERMINAL_JOB_EVENTS) {
   });
 }
 
+/** Two starts can plan the same renders before either has queued one, so a second batch for them is refused. */
+function assertNoOtherRun(loomId, episodeId, wantedAssets) {
+  const wanted = new Set(wantedAssets.map(({ id }) => id));
+  const other = [..._batchRuns.values()].find((run) => run.status === 'in_progress'
+    && run.loomId === loomId && run.episodeId === episodeId
+    && run.assets.some(({ id, status }) => wanted.has(id) && (status === 'pending' || ACTIVE_ASSET_STATUSES.has(status))));
+  if (other) {
+    throw new ServerError('A batch is already making these images or clips. Wait for it, or cancel it first.', {
+      status: 409,
+      code: 'PRODUCTION_RUN_ACTIVE',
+    });
+  }
+}
+
 /** Start a user-triggered batch production run. */
 export async function startEpisodeProductionBatch(loomId, episodeId, options = {}) {
   const { assetTypes = null, nodeIds = null } = options;
@@ -355,6 +377,8 @@ export async function startEpisodeProductionBatch(loomId, episodeId, options = {
       },
     );
   }
+
+  assertNoOtherRun(loomId, episodeId, targetAssets.filter(({ status }) => ['ready', 'queued'].includes(status)));
 
   const runId = `batch-${randomUUID()}`;
   const createdAt = nowIso();
@@ -445,12 +469,12 @@ export function resumeEpisodeProductionBatch(runId) {
       code: 'PRODUCTION_JOBS_SETTLING',
     });
   }
-  for (const asset of run.assets) {
-    if (asset.status === 'failed' || asset.status === 'blocked' || asset.status === 'canceled') {
-      asset.status = 'pending';
-      asset.jobId = null;
-      asset.error = null;
-    }
+  const unfinished = run.assets.filter(({ status }) => ['failed', 'blocked', 'canceled'].includes(status));
+  assertNoOtherRun(run.loomId, run.episodeId, unfinished);
+  for (const asset of unfinished) {
+    asset.status = 'pending';
+    asset.jobId = null;
+    asset.error = null;
   }
   run.status = 'in_progress';
   run.attempt = (run.attempt || 1) + 1;

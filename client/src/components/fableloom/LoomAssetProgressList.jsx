@@ -24,6 +24,7 @@ export function LoomAssetProgressList({ assetScope, scopedAssets, onSelectNode }
                   <span className="text-port-text-muted shrink-0">{asset.type.replaceAll('_', ' ')}</span>
                   <span className="text-port-text-muted ml-auto shrink-0">stage {asset.stageIndex + 1}</span>
                 </div>
+                {asset.status === 'queued' && <div className="pl-3.5 text-port-text-muted">Already in the media queue</div>}
                 {asset.clip && (
                   <div className={`pl-3.5 ${asset.clip.seconds < asset.clip.shotSeconds ? 'text-port-warning' : 'text-port-text-muted'}`}>
                     {shotClipLabel(asset.clip)}

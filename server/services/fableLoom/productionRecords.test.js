@@ -167,6 +167,34 @@ describe('fableLoom production batches on real stories', () => {
     expect(queue.jobs.map(slot).at(-1)).toBe('gate entry');
   });
 
+  it('waits for renders that a restart left in the queue instead of queueing them again', async () => {
+    const loomId = await twoScenes();
+    await start(loomId);
+    finish(await queued('gate image'));
+    await queued('gate entry');
+    await queued('road image');
+    production._resetProductionBatchRuns();
+
+    const plan = await production.planEpisodeProduction(loomId, 'ep-1');
+    expect(plan.plannedAssets.map(({ id, status }) => [id, status])).toEqual([
+      ['asset-gate-still', 'already_rendered'], ['asset-gate-video-entry', 'queued'],
+      ['asset-road-still', 'queued'], ['asset-road-video-entry', 'ready'],
+    ]);
+    const run = await start(loomId);
+    await finishBatch(run);
+    expect(run.status).toBe('completed');
+    expect(queue.jobs.map(slot).sort()).toEqual(['gate entry', 'gate image', 'road entry', 'road image']);
+    expect(basename(queue.jobs.at(-1).params.sourceImagePath)).toBe((await sceneOf(loomId, 'road')).image);
+  });
+
+  it('refuses the second of two starts that arrive together', async () => {
+    const loomId = await twoScenes();
+    const results = await Promise.allSettled([start(loomId), start(loomId)]);
+    expect(results.map(({ status, reason }) => reason?.code || status)).toEqual(['fulfilled', 'PRODUCTION_RUN_ACTIVE']);
+    await finishBatch(results[0].value);
+    expect(queue.jobs).toHaveLength(4);
+  });
+
   describe('when the user changes the story while a batch runs', () => {
     it('keeps an image and a clip the user chose for a scene whose own render is under way', async () => {
       const loomId = await twoScenes({ videoHistoryId: 'first-clip', image: frame('first.png') });

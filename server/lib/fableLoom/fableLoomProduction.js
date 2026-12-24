@@ -254,7 +254,12 @@ export function holdClipsForApproval(plannedAssets, nodes) {
   }
 }
 
-const CLIP_ID_SUFFIX = Object.freeze({ entry: 'entry', hold: 'hold-0', exit: 'exit' });
+const ASSET_ID_SUFFIX = Object.freeze({ image: 'still', entry: 'video-entry', hold: 'video-hold-0', exit: 'video-exit' });
+
+/** The plan's id for one image or clip of a scene. A media job that makes it gives the same id from its tag. */
+export const productionAssetId = ({ nodeId, role, transitionId = null }) => (
+  `asset-${nodeId}-${ASSET_ID_SUFFIX[role]}${transitionId ? `-${transitionId}` : ''}`
+);
 
 // Episode-invariant: the Universe lookup table and the canonical protagonist /
 // wardrobe blockers are identical for every node, so resolve them once.
@@ -389,8 +394,8 @@ function buildNodePlannedAssets({
   const existingStill = isNonBlankStr(node.image) ? node.image : null;
 
   // 1. Image still asset
-  const imageAssetId = `asset-${node.id}-still`;
-  const imageDependencies = temporalSourceNodeId ? [`asset-${temporalSourceNodeId}-still`] : [];
+  const imageAssetId = productionAssetId({ nodeId: node.id, role: 'image' });
+  const imageDependencies = temporalSourceNodeId ? [productionAssetId({ nodeId: temporalSourceNodeId, role: 'image' })] : [];
   const imageHasPrompt = Boolean(node.imagePrompt || node.prose);
   const imageReady = imageHasPrompt && nodeBlockers.length === 0;
   const imageBlockers = [...nodeBlockers];
@@ -429,7 +434,7 @@ function buildNodePlannedAssets({
     }
     const clipReady = clipBlockers.length === 0;
     planned.push({
-      id: `asset-${node.id}-video-${CLIP_ID_SUFFIX[role]}${transition ? `-${transition.id}` : ''}`,
+      id: productionAssetId({ nodeId: node.id, role, transitionId: transition?.id }),
       ...nodeBase,
       ...(transition ? { transitionId: transition.id, intent: transition.intent || '' } : { cameraMovement: node.cameraMovement || null }),
       depth,
@@ -500,6 +505,16 @@ function buildExecutionStages(plannedAssets) {
   }));
 }
 
+export function countAssetsByStatus(plannedAssets) {
+  const count = (status) => plannedAssets.filter((asset) => asset.status === status).length;
+  return {
+    readyAssetsCount: count('ready'),
+    alreadyRenderedCount: count('already_rendered'),
+    skippedAssetsCount: count('skipped'),
+    blockedAssetsCount: count('blocked'),
+  };
+}
+
 /**
  * Enumerate and plan all production assets for an episode.
  * Pure deterministic preflight and DAG generation.
@@ -555,9 +570,8 @@ export function buildEpisodeProductionPlan({
 
   const executionStages = buildExecutionStages(plannedAssets);
 
-  const countByStatus = (status) => plannedAssets.filter((asset) => asset.status === status).length;
   const countByType = (...types) => plannedAssets.filter((asset) => types.includes(asset.type)).length;
-  const blockedAssetsCount = countByStatus('blocked');
+  const statusCounts = countAssetsByStatus(plannedAssets);
 
   return {
     totalNodes: (episode?.nodes || []).length,
@@ -570,11 +584,8 @@ export function buildEpisodeProductionPlan({
       video: countByType('video_entry', 'video_hold', 'video_exit'),
       dialogue: countByType('dialogue'),
     },
-    readyAssetsCount: countByStatus('ready'),
-    alreadyRenderedCount: countByStatus('already_rendered'),
-    skippedAssetsCount: countByStatus('skipped'),
-    blockedAssetsCount,
-    isFullyReady: blockedAssetsCount === 0 && planningIssues.length === 0,
+    ...statusCounts,
+    isFullyReady: statusCounts.blockedAssetsCount === 0 && planningIssues.length === 0,
     planningIssues,
     convergenceIssues: convergenceDetails,
     plannedAssets,
