@@ -159,6 +159,19 @@ describe('shared goal document writers', () => {
     expect(reopened.completedAt).toBeNull();
   });
 
+  it('changes and deletes one milestone and leaves the others', async () => {
+    h.document.goals[0].milestones = [
+      { id: 'm1', title: 'Drfat', description: '', targetDate: '2026-02-01', completedAt: null, tasks: [] },
+      { id: 'm2', title: 'Second', completedAt: '2026-01-01T00:00:00.000Z', tasks: [] },
+    ];
+    await goals.updateMilestone('example', 'm1', { title: 'Draft', description: 'Ten pages', targetDate: null });
+    expect(h.document.goals[0].milestones[0]).toMatchObject({ id: 'm1', title: 'Draft', description: 'Ten pages', targetDate: null });
+    await goals.deleteMilestone('example', 'm1');
+    expect(h.document.goals[0].milestones.map(({ id }) => id)).toEqual(['m2']);
+    expect(await goals.updateMilestone('example', 'm1', { title: 'Gone' })).toBeNull();
+    expect(await goals.deleteMilestone('missing', 'm2')).toBeNull();
+  });
+
   it('returns null when updating or deleting a todo under an unknown goal', async () => {
     expect(await todos.updateTodo('missing', 'todo-1', { title: 'No goal' })).toBeNull();
     expect(await todos.deleteTodo('missing', 'todo-1')).toBeNull();

@@ -251,6 +251,9 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             newMilestone={s.newMilestone}
             setNewMilestone={s.setNewMilestone}
             handleAddMilestone={s.handleAddMilestone}
+            handleUpdateMilestone={s.handleUpdateMilestone}
+            handleDeleteMilestone={s.handleDeleteMilestone}
+            pendingActions={s.pendingActions}
             handleCompleteMilestone={s.handleCompleteMilestone}
             handleCompleteMilestoneTask={s.handleCompleteMilestoneTask}
             milestoneSubmitting={s.milestoneSubmitting}

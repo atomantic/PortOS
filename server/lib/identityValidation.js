@@ -113,6 +113,12 @@ export const addMilestoneInputSchema = z.object({
   targetDate: calendarDateSchema.optional()
 });
 
+export const updateMilestoneInputSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  description: z.string().max(GOAL_DESCRIPTION_MAX_CHARS).optional(),
+  targetDate: calendarDateSchema.nullable().optional()
+});
+
 export const aiProviderInputSchema = z.object({
   providerId: z.string().min(1).optional(),
   model: z.string().min(1).optional(),
