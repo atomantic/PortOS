@@ -118,7 +118,7 @@ export default function GapRecommendations({ gaps, maxDisplay = 3 }) {
                     Suggested questions:
                   </div>
                   <ul className="space-y-1">
-                    {gap.suggestedQuestions.slice(0, 2).map((question, qi) => (
+                    {gap.suggestedQuestions.map((question, qi) => (
                       <li
                         key={qi}
                         className="text-sm text-gray-300 pl-4 border-l border-port-border"

@@ -632,7 +632,8 @@ export async function calculateConfidence(providerId, model) {
   const parsed = parseConfidenceResponse(result.text || '', prompt);
   let confidence = null;
   if (!parsed.error) {
-    await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions, 'model', new Date().toISOString()); });
+    const run = { source: 'model', scoredAt: new Date().toISOString(), questions: readGapQuestions(parsed.gaps) };
+    await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions, run); });
   }
   if (!confidence) return failed(UNREADABLE_REPLY);
 
@@ -651,6 +652,25 @@ function parseConfidenceResponse(response, promptToStrip = '') {
   return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
     ? parsed
     : { error: 'Failed to parse confidence response' };
+}
+
+// The model's questions per known dimension; unusable ones are left out and do not fail the run.
+function readGapQuestions(gaps) {
+  return Object.fromEntries((Array.isArray(gaps) ? gaps : []).flatMap((gap) => {
+    if (!confidenceDimensionEnum.safeParse(gap?.dimension).success || !Array.isArray(gap.suggestedQuestions)) return [];
+    const questions = gap.suggestedQuestions
+      .flatMap((question) => (typeof question === 'string' ? [question.trim()] : []))
+      .filter((question) => question.length > 0 && question.length <= 500)
+      .slice(0, 3);
+    return [[gap.dimension, questions]];
+  }));
+}
+
+/** The model run behind the stored scores, or null for the local estimate. Its questions are in the stored gaps. */
+function storedRun(confidence) {
+  if (confidence?.source !== 'model') return null;
+  const { source, scoredAt, gaps } = confidence;
+  return { source, scoredAt, questions: Object.fromEntries((gaps ?? []).map((gap) => [gap.dimension, gap.suggestedQuestions])) };
 }
 
 // The local estimate per dimension from keywords, documents and traits, before the answers count.
@@ -700,11 +720,12 @@ async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
  * Apply dimension scores to `meta.confidence`: invalid dimensions (unknown
  * name, non-number, outside 0-1) are dropped and the stored value for them is
  * kept, values are rounded, then `overall`, gaps and the stamp are derived and
- * the result is checked against `confidenceSchema`. `source` is 'model' or null
- * for the local estimate; without it, the stored mark and `scoredAt`, the time of
- * that model run, stay. Returns the new confidence block, or null (meta untouched) when nothing valid was supplied.
+ * the result is checked against `confidenceSchema`. `run` is the model run that
+ * scored them (`source`, `scoredAt`, and its `questions` per dimension), or null
+ * for the local estimate; without it, the stored run stays. Returns the new
+ * confidence block, or null (meta untouched) when nothing valid was supplied.
  */
-export function applyConfidenceDimensions(meta, dimensions, source = meta.confidence?.source, scoredAt = meta.confidence?.scoredAt) {
+export function applyConfidenceDimensions(meta, dimensions, run = storedRun(meta.confidence)) {
   const accepted = (source) => {
     const out = {};
     if (!isPlainObject(source)) return out;
@@ -722,9 +743,9 @@ export function applyConfidenceDimensions(meta, dimensions, source = meta.confid
   const candidate = {
     overall: confidenceOverall(merged),
     dimensions: merged,
-    gaps: generateGapRecommendations(merged, answerCountsByDimension(meta.enrichment)),
+    gaps: generateGapRecommendations(merged, answerCountsByDimension(meta.enrichment), run?.questions),
     lastCalculated: new Date().toISOString(),
-    ...(source === 'model' && { source, ...(scoredAt && { scoredAt }) })
+    ...(run && { source: run.source, ...(run.scoredAt && { scoredAt: run.scoredAt }) })
   };
   const check = confidenceSchema.safeParse(candidate);
   if (!check.success) {
@@ -751,7 +772,8 @@ function calculateDimensionConfidence(content, keywords, existingScore, hasDocum
   return Math.min(1, Math.round(score * 100) / 100);
 }
 
-export function generateGapRecommendations(dimensions, answerCounts = {}) {
+/** `questions` holds those a model wrote per dimension; a gap without any shows the fixed ones. */
+export function generateGapRecommendations(dimensions, answerCounts = {}, questions = {}) {
   const gaps = [];
   const threshold = 0.6;
 
@@ -846,7 +868,7 @@ export function generateGapRecommendations(dimensions, answerCounts = {}) {
         confidence: score,
         evidenceCount: answerCounts[dimension] ?? 0,
         requiredEvidence: 5, // Not shown: stored gaps and older peers need the field to pass the schema.
-        suggestedQuestions: config?.questions || [],
+        suggestedQuestions: questions[dimension]?.length ? questions[dimension] : config?.questions || [],
         suggestedCategory: config?.suggestedCategory || 'core_memories'
       });
     }
@@ -875,6 +897,6 @@ export async function getGapRecommendations() {
   // Derived from the stored scores, so a saved list never keeps an outdated category.
   const { dimensions, gaps } = meta.confidence;
   return Object.keys(dimensions ?? {}).length
-    ? generateGapRecommendations(dimensions, answerCountsByDimension(meta.enrichment))
+    ? generateGapRecommendations(dimensions, answerCountsByDimension(meta.enrichment), storedRun(meta.confidence)?.questions)
     : gaps || [];
 }
