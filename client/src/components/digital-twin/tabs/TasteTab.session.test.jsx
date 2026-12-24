@@ -14,6 +14,7 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   submitTasteAnswer: vi.fn(),
   getTasteSectionResponses: vi.fn(),
   generateTasteSummary: vi.fn(),
+  resetTasteSection: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: vi.fn() }));
 vi.mock('../../../services/socket', () => ({ default: { connected: false, on: vi.fn(), off: vi.fn() } }));
@@ -29,12 +30,14 @@ import {
   getTasteNextQuestion,
   getTasteProfile,
   getTasteSectionResponses,
+  resetTasteSection,
   skipTasteFollowUp,
   submitTasteAnswer,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import toast from '../../ui/Toast';
 import TasteTab from './TasteTab';
+import { pressControl } from '../../../test/pressControl.js';
 
 const PROVIDER = { id: 'test-api', type: 'api', enabled: true, defaultModel: 'test-model' };
 const MOVIE = { questionId: 'movies-fu-visual', text: 'Favorite film framing?', isFollowUp: true };
@@ -215,5 +218,50 @@ describe('TasteTab session transitions', () => {
     await user.click(screen.getByRole('button', { name: 'Review' }));
     await screen.findByText('Example film');
     expect(screen.queryByText(/This cannot be undone/)).not.toBeInTheDocument();
+  });
+});
+
+describe('TasteTab keyboard focus', () => {
+  const button = (name) => screen.findByRole('button', { name });
+
+  it('goes into a section, to its end after the last Skip, through a review and back to the card', async () => {
+    const user = userEvent.setup();
+    getTasteNextQuestion.mockResolvedValueOnce(MOVIE);
+    skipTasteFollowUp.mockResolvedValueOnce({ nextQuestion: null });
+    render(<TasteTab />);
+    await pressControl(user, await button(/^Movies/));
+    expect(await screen.findByRole('textbox', { name: 'Your answer' })).toHaveFocus();
+    await pressControl(user, await button('Skip'));
+    expect(await screen.findByText(/All questions for this section are complete/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Movies' })).toHaveFocus();
+
+    await pressControl(user, await button('Review Responses'));
+    expect(screen.getByRole('group', { name: /Movies — Responses/ })).toHaveFocus();
+    await pressControl(user, await button('Back to sections'));
+    expect(await button('Review Responses')).toHaveFocus();
+    await pressControl(user, await button('Back to sections'));
+    expect(await button(/^Movies/)).toHaveFocus();
+  });
+
+  it('returns from a review to its Review button, and after a reset to the card', async () => {
+    const user = userEvent.setup();
+    render(<TasteTab />);
+    await pressControl(user, await button(/^Review/));
+    await pressControl(user, await button('Back to sections'));
+    expect(await button(/^Review/)).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    await pressControl(user, await button('Reset Section'));
+    resetTasteSection.mockResolvedValue({});
+    getTasteProfile.mockResolvedValue({ completedCount: 0, totalSections: 1, sections: [{ id: 'movies', label: 'Movies' }] });
+    await pressControl(user, screen.getAllByRole('button', { name: 'Reset Section' }).at(-1));
+    expect(await button(/^Movies/)).toHaveFocus();
+  });
+
+  it('leaves focus alone after a mouse click', async () => {
+    const user = userEvent.setup();
+    render(<TasteTab />);
+    await openMovies(user);
+    expect(await screen.findByRole('group', { name: 'Movies' })).not.toHaveFocus();
   });
 });
