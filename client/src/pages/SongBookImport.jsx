@@ -20,6 +20,8 @@ import { toVoicingInstrument } from '../lib/chordShapes.js';
 import { useNavigate, Link } from '../lib/router/index.js';
 import { ListMusic, ArrowLeft, ClipboardPaste, Eraser, Wand2, Globe, FileText, Save, AlertTriangle, RotateCw } from '../components/icons';
 import toast from '../components/ui/Toast';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import PageHeader from '../components/PageHeader';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import ChordPreview from '../components/songbook/ChordPreview';
@@ -226,6 +228,7 @@ export default function SongBookImport() {
     if (song?.id) navigate(`/songbook/${song.id}`);
     return song;
   }, { errorMessage: 'Failed to save song' });
+  const leaveGuard = useUnsavedChangesGuard(!saving && Boolean(contentText.trim()) && pasted !== SAMPLE_TAB);
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -256,6 +259,7 @@ export default function SongBookImport() {
         )}
       />
 
+      <UnsavedChangesConfirm guard={leaveGuard} question="Discard this song? It is not saved yet." onDiscard={leaveGuard.proceed} />
       <TabPills tabs={TABS} activeTab={tab} onChange={setTab} size="sm" ariaLabel="Import source" controlsIdPrefix="songbook-import-panel" />
 
       <TabPanel prefix="songbook-import-panel" tabId={tab} className="flex-1 overflow-auto p-3 sm:p-4">
@@ -267,7 +271,7 @@ export default function SongBookImport() {
               <ClipboardPaste size={14} />
               Paste
             </button>
-            <button type="button" onClick={() => { setPasted(SAMPLE_TAB); }} className={btnClass}>
+            <button type="button" onClick={() => { setPasted(SAMPLE_TAB); }} disabled={Boolean(pasted.trim())} title={pasted.trim() ? 'Clear the box first' : undefined} className={btnClass}>
               <Wand2 size={14} />
               Sample
             </button>
