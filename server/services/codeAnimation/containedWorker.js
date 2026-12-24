@@ -25,6 +25,9 @@ import {
 } from '../../lib/codeAnimation/containment.js';
 
 const execFileAsync = promisify(execFile);
+// Consecutive failed watchdog readings (about 10 s at the default tick) before
+// a worker whose resource use cannot be read is stopped.
+const WATCHDOG_MAX_FAILED_READINGS = 10;
 const WORKSPACE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SEGMENT = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9_-])?$/i;
 const TAIL_BYTES = 8192;
@@ -308,6 +311,9 @@ async function runOwnedWorker({
     if (signal?.aborted) onAbort();
     const timer = setTimeout(() => kill('time'), limits.wallSeconds * 1000);
     let checking = false;
+    // One failed reading can be a transient spawn or /proc error while the
+    // worker is healthy. Only an unbroken run of failures stops it.
+    let failedReadings = 0;
     const watchdog = setInterval(async () => {
       if (checking || terminated) return;
       checking = true;
@@ -316,9 +322,11 @@ async function runOwnedWorker({
         if (usage.bytes > limits.diskBytes) kill('disk');
         else if (usage.files > limits.maxFiles) kill('files');
         else if (await residentBytes(child.pid, trustedLocal) > limits.memoryBytes) kill('memory');
+        failedReadings = 0;
       } catch (error) {
+        failedReadings += 1;
         console.error(`❌ Code Animation worker watchdog failed: ${error.message}`);
-        kill('watchdog');
+        if (failedReadings >= WATCHDOG_MAX_FAILED_READINGS) kill('watchdog');
       } finally { checking = false; }
     }, tickMs);
     const exit = await new Promise((resolve) => {
