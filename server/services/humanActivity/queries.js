@@ -54,6 +54,22 @@ function conversationFilter(field, source, parameter) {
      WHERE source = 'whatsapp' AND ${WHATSAPP_RAW_ID_SQL} = $${parameter}) = 1`;
 }
 
+/**
+ * Of these Tribe outreach conversation keys, the ones that still have an event. A key is any conversation selector
+ * `listEvents` takes, or `thread:<account>:<thread>` (services/tribeOutreach.js).
+ */
+export async function findConversationKeysWithEvents(keys) {
+  await ensureReady();
+  const { rows } = await query(
+    `SELECT DISTINCT key FROM human_activity_events, LATERAL unnest(ARRAY[
+       metadata->>'chatGuid', metadata->>'conversationId', metadata->>'threadId', metadata->>'handle',
+       'thread:' || account_id || ':' || (metadata->>'threadId'), ${CONVERSATION_ID_SQL}
+     ]) AS key WHERE key = ANY($1::text[])`,
+    [keys],
+  );
+  return rows.map((row) => row.key);
+}
+
 export async function listEvents(filters = {}) {
   const rows = await selectEventRows(filters);
   return rows.map(rowToEvent);

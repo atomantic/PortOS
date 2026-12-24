@@ -125,7 +125,7 @@ router.delete('/events', asyncHandler(async (req, res) => {
   const disconnectSpotify = filters.source === 'spotify' && !filters.kind && !filters.from && !filters.to;
   // clearAuth refreshes the digests and twin evidence itself, and returns no days.
   const { deleted, days } = disconnectSpotify ? await spotifyAuth.clearAuth() : await humanActivity.eraseEvents(filters);
-  // Lazy imports keep activityDigest, twinEnrichment and tribe off timeline's boot closure.
+  // Lazy imports keep activityDigest, twinEnrichment, tribe and messageDrafts off timeline's boot closure.
   // These two first, and the second also when the first fails: a retry of this delete matches no
   // events, so it no longer knows the days or that there were any. The later steps can be repeated.
   try {
@@ -146,6 +146,8 @@ router.delete('/events', asyncHandler(async (req, res) => {
       ...(filters.from ? { from: filters.from } : {}),
       ...(filters.to ? { to: filters.to } : {}),
     });
+    const { deleteErasedOutreachDrafts } = await import('../services/messageDrafts.js');
+    await deleteErasedOutreachDrafts();
   }
   res.json({ deleted });
 }));
