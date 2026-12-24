@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
@@ -74,6 +74,17 @@ describe('CodeAnimationGallery', () => {
     expect(await screen.findByText('Station boot')).toBeInTheDocument();
     expect(listHtmlPageRuns).toHaveBeenCalled();
     expect(screen.queryByRole('heading', { name: 'Benchmark films' })).toBeNull();
+  });
+
+  it('asks the server for only the good or bad generations and keeps the filter in the link', async () => {
+    render(<MemoryRouter initialEntries={['/code-animation/gallery']}><CodeAnimationGallery /></MemoryRouter>);
+    expect(await screen.findByText('Station boot')).toBeInTheDocument();
+    expect(listCodeAnimationJobPage).toHaveBeenLastCalledWith(expect.objectContaining({ rating: null }));
+    listCodeAnimationJobPage.mockResolvedValue({ items: [], nextCursor: null, counts: { running: 0, completed: 0 } });
+    await userEvent.click(within(screen.getByRole('group', { name: 'Filter by rating' })).getByRole('button', { name: /Bad/ }));
+    expect(await screen.findByText('No animations rated bad yet.')).toBeInTheDocument();
+    expect(listCodeAnimationJobPage).toHaveBeenLastCalledWith(expect.objectContaining({ rating: 'bad', cursor: null }));
+    expect(screen.queryByText('Station boot')).toBeNull();
   });
 
   it('shows unknown counts while loading and after failure, then real zeros after Retry', async () => {
