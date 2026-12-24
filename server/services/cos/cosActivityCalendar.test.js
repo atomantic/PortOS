@@ -23,6 +23,7 @@ vi.mock('./cosAgentIndex.js', () => ({
 }));
 
 vi.mock('./cosState.js', () => ({
+  AGENTS_DIR: '/tmp/cos-activity-calendar-test',
   loadState: vi.fn(async () => ({ agents: mock.agents })),
 }));
 
@@ -276,3 +277,53 @@ it('switches weeks at local Sunday midnight and invalidates concurrent reads onc
     dashboardEvents.off('cos:day:changed', changed);
   }
 });
+
+describe('day-bucket pruning in countRunsByDate', () => {
+  it.each([
+    {
+      // UTC+14: local Sunday 2026-12-06 starts at 2026-12-05T10:00:00Z, so bucket 2026-12-05 is included via 1-day buffer
+      timezone: 'Pacific/Kiritimati',
+      now: '2026-12-06T00:30:00Z',
+      inWindowBucket: '2026-12-05',
+      inWindowAt: '2026-12-05T10:00:00.000Z',
+      expectedDay: '2026-12-06',
+    },
+    {
+      // UTC-8: local Sunday 2026-12-06 starts at 2026-12-06T08:00:00Z
+      timezone: 'America/Los_Angeles',
+      now: '2026-12-06T18:00:00Z',
+      inWindowBucket: '2026-12-06',
+      inWindowAt: '2026-12-06T08:00:00.000Z',
+      expectedDay: '2026-12-06',
+    },
+  ])('skips buckets older than sinceStr - 1 day in $timezone without losing boundary runs', async ({
+    timezone, now, inWindowBucket, inWindowAt, expectedDay,
+  }) => {
+    const { createAgentIndexMap } = await vi.importActual('./cosAgentIndex.js');
+    mock.timezone = timezone;
+    vi.setSystemTime(new Date(now));
+
+    const idx = createAgentIndexMap([
+      ['agent-in-window', inWindowBucket],
+      ['agent-two-days-old', '2026-12-04'],
+      ['agent-last-year', '2025-01-15'],
+    ]);
+    mock.index = idx;
+    mock.order.set('agent-in-window', { completedAt: inWindowAt });
+    mock.order.set('agent-two-days-old', { completedAt: '2026-12-04T12:00:00.000Z' });
+    mock.order.set('agent-last-year', { completedAt: '2025-01-15T12:00:00.000Z' });
+
+    const bucketSpy = vi.spyOn(idx, 'getDayBucket');
+    const fullIterSpy = vi.spyOn(idx, Symbol.iterator);
+
+    const { weeks, summary } = await getActivityCalendar(1);
+    expect(weeks[0].find(cell => cell.date === expectedDay)).toMatchObject({ date: expectedDay, tasks: 1 });
+    expect(summary.totalTasks).toBe(1);
+    expect(fullIterSpy).not.toHaveBeenCalled();
+    const touchedDays = bucketSpy.mock.calls.map(([day]) => day);
+    expect(touchedDays).toContain(inWindowBucket);
+    expect(touchedDays).not.toContain('2026-12-04');
+    expect(touchedDays).not.toContain('2025-01-15');
+  });
+});
+

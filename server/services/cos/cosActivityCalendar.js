@@ -46,14 +46,35 @@ async function countRunsByDate(sinceStr, timezone) {
     count(todayInTimezone(timezone, new Date(ms)));
   }
 
-  for (const [agentId, date] of index) {
-    if (liveIds.has(agentId)) continue;
+  const countArchived = (agentId, date) => {
+    if (liveIds.has(agentId)) return;
     const ms = Date.parse(order.get(agentId)?.completedAt);
     if (Number.isFinite(ms)) {
-      if (sinceStartMs !== null && ms < sinceStartMs) continue;
+      if (sinceStartMs !== null && ms < sinceStartMs) return;
       count(todayInTimezone(timezone, new Date(ms)));
     } else {
       count(date);
+    }
+  };
+
+  if (typeof index.getSortedDaysDesc === 'function' && typeof index.getDayBucket === 'function') {
+    // Include a 1-day UTC buffer before sinceStr so runs in UTC-12..UTC+14 that
+    // map to sinceStr locally are never skipped.
+    const minBucketDate = new Date(`${sinceStr}T00:00:00Z`);
+    minBucketDate.setUTCDate(minBucketDate.getUTCDate() - 1);
+    const minBucketStr = gridDayKey(minBucketDate);
+
+    for (const date of index.getSortedDaysDesc()) {
+      if (date < minBucketStr) break;
+      const bucket = index.getDayBucket(date);
+      if (!bucket) continue;
+      for (const agentId of bucket) {
+        countArchived(agentId, date);
+      }
+    }
+  } else {
+    for (const [agentId, date] of index) {
+      countArchived(agentId, date);
     }
   }
 
