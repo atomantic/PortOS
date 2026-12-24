@@ -261,7 +261,10 @@ export function cloneProjectRecord(source, {
     // carries the whole candidate history; a clean clone starts empty.
     takes: includeGeneratedMedia ? ensureSceneTakes(scene, now) : [],
   }));
+  // A shot that plays another shot's clip follows it to its new id.
+  for (const scene of scenes) if (scene.sourceTake) scene.sourceTake = { ...scene.sourceTake, sceneId: sceneIdMap.get(scene.sourceTake.sceneId) ?? scene.sourceTake.sceneId };
   for (const scene of scenes) scene.takes = scene.takes.map((take) => ({ ...take,
+    ...(take.sequence ? { sequence: { ...take.sequence, sceneIds: take.sequence.sceneIds.map((sceneId) => sceneIdMap.get(sceneId) ?? sceneId) } } : {}),
     ...(take.dependencies ? { dependencies: remapMusicVideoDependencies(take.dependencies, sceneIdMap) } : {}),
     ...(take.frameDependencies ? { frameDependencies: remapMusicVideoDependencies(take.frameDependencies, sceneIdMap) } : {}),
   }));
@@ -292,6 +295,12 @@ export function cloneProjectRecord(source, {
         ...section, sceneId: sceneIdMap.get(section.sceneId) ?? section.sceneId,
       })) } } : {}),
     } } : {}),
+    // The rough 3D cuts stay linked to their shots; a repair pin follows its shot with the takes it compares.
+    ...(source.previz?.cuts ? { previz: { ...source.previz, cuts: source.previz.cuts.map((cut) => (cut.sceneId ? { ...cut, sceneId: sceneIdMap.get(cut.sceneId) ?? cut.sceneId } : cut)) } } : {}),
+    ...(source.takeRepairPins ? { takeRepairPins: Object.fromEntries(Object.entries(source.takeRepairPins).flatMap(([shotId, pin]) => {
+      const next = includeGeneratedMedia && sceneIdMap.get(shotId);
+      return next ? [[next, { ...pin, shotId: next }]] : [];
+    })) } : {}),
     // #8980 — the treatment's shot directions follow the scenes to
     // their new ids.
     treatment: source.treatment ? remapTreatmentForClone(source.treatment, sceneIdMap, {
