@@ -151,7 +151,7 @@ function buildAutoMergeSection(review) {
   return [
     '## Use auto-merge',
     `This task uses GitHub native auto-merge to skip the manual merge step after CI. ${moment}: \`gh pr merge <PR_URL> --auto --merge --match-head-commit <${review ? 'reviewed' : 'published'}-head>\` (use \`--squash\` or \`--rebase\` when the repository disallows merge commits).${noReviewLeft} GitHub then merges once required checks pass, even if you are busy or have stopped by then.`,
-    `Auto-merge enabled is pending, not delivered. Keep watching CI on that head until the PR reports MERGED, then finish cleanup and completion as usual. If a check fails, ${failedCheck}. If GitHub refuses auto-merge (disabled for the repository, or no protected checks), merge normally after CI passes. GitLab, leave-open and draft policies ignore this section.`,
+    `Auto-merge enabled is pending, not delivered. Keep watching CI on that head until the PR reports MERGED, then finish cleanup and completion as usual. If a check fails, ${failedCheck}. GitHub starts no CI on a PR that conflicts with its base, so auto-merge would wait forever: when no check has started two minutes after a push, or all passed and the PR is still open, read \`gh pr view <PR_URL> --json mergeable\`. On CONFLICTING, rebase onto the current base, resolve it and continue as after a failed check. If GitHub refuses auto-merge (disabled for the repository, or no protected checks), merge normally after CI passes. GitLab, leave-open and draft policies ignore this section.`,
   ].join('\n');
 }
 
