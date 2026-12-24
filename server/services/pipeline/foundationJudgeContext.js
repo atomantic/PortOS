@@ -5,7 +5,7 @@
  * this module owns the deterministic view of the foundation those paths judge.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { composeStyleNotes } from '../../lib/styleGuide.js';
 import { countWords } from '../../lib/textUtils.js';
 import { renderCharacterArcsForPrompt } from '../../lib/seriesCharacterArc.js';

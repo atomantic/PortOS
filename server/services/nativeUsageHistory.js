@@ -1,9 +1,9 @@
-import { copyFile, mkdtemp, readdir, rm, stat } from 'fs/promises';
+import { copyFile, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { homedir, tmpdir } from 'os';
-import { join } from 'path';
-import { createReadStream } from 'fs';
-import { createInterface } from 'readline';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createReadStream } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { createRevisionCache, revisionFromStat, sqliteStatAndRevision } from '../lib/fileRevisionCache.js';
 import { decodeMessage } from '../lib/protobufWire.js';
 import { PATHS } from '../lib/fileUtils.js';

@@ -2,14 +2,14 @@
  * Installs and updates the Ollama and LM Studio runtimes and resolves their release channels.
  */
 
-import { createHash } from 'crypto'
-import { createWriteStream } from 'fs'
-import { rename, rm, stat } from 'fs/promises'
-import { tmpdir } from 'os'
-import { join } from 'path'
-import { Readable, Transform } from 'stream'
-import { pipeline } from 'stream/promises'
-import { fileURLToPath } from 'url'
+import { createHash } from 'node:crypto'
+import { createWriteStream } from 'node:fs'
+import { rename, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Readable, Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { fileURLToPath } from 'node:url'
 import { commandExists } from '../lib/commandExists.js'
 import { ensureDir, pathExists, sleep } from '../lib/fileUtils.js'
 import { isBackend } from '../lib/localLlmCatalog.js'

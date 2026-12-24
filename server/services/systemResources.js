@@ -8,11 +8,11 @@
  * record names to an AI provider.
  */
 
-import os from 'os';
+import os from 'node:os';
 import { scanModelDuplicates } from './modelDeduplication.js';
-import { statfs } from 'fs/promises';
+import { statfs } from 'node:fs/promises';
 import { parseFilesystemStats } from '../lib/fileCore.js';
-import { dirname, join } from 'path';
+import { dirname, join } from 'node:path';
 import { z } from '../lib/schema/index.js';
 import { query } from '../lib/db.js';
 import { PATHS, dirSize } from '../lib/fileUtils.js';

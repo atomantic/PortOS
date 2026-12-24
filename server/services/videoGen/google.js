@@ -12,7 +12,7 @@
  * settings at dispatch and never rides in persisted queue params.
  */
 
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, buildGoogleVideoRequest, getGoogleVideoModel } from '../../lib/googleVideoModels.js';

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +17,7 @@ vi.mock('../lib/detachedSpawn.js', () => ({
   isDetachedRunning: vi.fn().mockResolvedValue(false)
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(),
   unlink: vi.fn().mockResolvedValue(undefined)
 }));
@@ -28,7 +28,7 @@ vi.mock('./updateChecker.js', () => ({
 }));
 
 import { spawnDetached, isDetachedRunning } from '../lib/detachedSpawn.js';
-import { readFile, unlink } from 'fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import { getCurrentVersion, recordUpdateResult } from './updateChecker.js';
 import { createMaintenanceAdmission, maintenance } from '../lib/maintenanceAdmission.js';
 import { launchUpdate } from './updateExecutor.js';

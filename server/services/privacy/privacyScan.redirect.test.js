@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 
 const lookupMock = vi.fn(async () => ({ address: '93.184.216.34', family: 4 }));
-vi.mock('dns/promises', () => ({
+vi.mock('node:dns/promises', () => ({
   default: { lookup: (...a) => lookupMock(...a) },
   lookup: (...a) => lookupMock(...a),
 }));

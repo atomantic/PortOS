@@ -8,7 +8,7 @@
  * disk (data/image-to-3d/<id>/model.glb) and is referenced by path.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { query } from '../../lib/db.js';
 import { createJsonRowStore, rowToModel } from '../modelStore.js';
 import { failedAttemptPatch, isPublishedOnDisk } from './lastGoodResult.js';

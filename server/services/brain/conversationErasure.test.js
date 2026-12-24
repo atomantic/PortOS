@@ -1,7 +1,7 @@
 // Deleting an imported conversation, here and on another machine, on real stores in a temp data root. All text here is invented.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, readdir, rm, writeFile } from 'fs/promises';
-import { join, sep } from 'path';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeerSync, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {

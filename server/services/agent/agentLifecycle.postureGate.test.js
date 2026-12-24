@@ -30,8 +30,8 @@
  */
 
 import { afterAll, afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
-import { rmSync } from 'fs';
-import { join } from 'path';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // A spawn that reaches the DISPATCH writes `prompt.txt` into `PATHS.cosAgents`
@@ -41,9 +41,9 @@ import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 // time — a plain module-level const would still be in its temporal dead zone
 // when the factory below runs.
 const { TEMP_ROOT } = await vi.hoisted(async () => {
-  const { mkdtempSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join: joinPath } = await import('path');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join: joinPath } = await import('node:path');
   return { TEMP_ROOT: mkdtempSync(joinPath(tmpdir(), 'portos-posture-gate-')) };
 });
 

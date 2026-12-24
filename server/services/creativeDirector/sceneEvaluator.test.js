@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { resolve as resolvePath } from 'path';
+import { resolve as resolvePath } from 'node:path';
 
 /**
  * Tests for the server-side (local-vision) scene evaluator.
@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   styleReferenceImagePaths: vi.fn(),
 }));
 
-vi.mock('fs', () => ({ existsSync: mocks.existsSync }));
+vi.mock('node:fs', () => ({ existsSync: mocks.existsSync }));
 // Spread the real module rather than replacing it: this mock used to supply
 // ONLY videoThumbnails, which left PATHS.data undefined for anything else the
 // graph reached. Override the two fields this suite cares about and point the

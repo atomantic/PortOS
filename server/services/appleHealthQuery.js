@@ -5,7 +5,7 @@
  * at data/health/YYYY-MM-DD.json.
  */
 
-import { readdir } from 'fs/promises';
+import { readdir } from 'node:fs/promises';
 import { PATHS } from '../lib/fileUtils.js';
 import { readDayFile } from './appleHealthIngest.js';
 import { healthPointOrigin } from '../lib/appleHealthPoints.js';

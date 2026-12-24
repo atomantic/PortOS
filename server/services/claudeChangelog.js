@@ -6,7 +6,7 @@
  * Used by the daily briefing to alert the user of new Claude Code features.
  */
 
-import { join } from 'path'
+import { join } from 'node:path'
 import { atomicWrite, readJSONFile, PATHS } from '../lib/fileUtils.js'
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js'
 import { decodeXmlEntities } from '../lib/xmlEntities.js'

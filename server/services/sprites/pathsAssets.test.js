@@ -9,10 +9,10 @@
 import {
   describe, it, expect, afterAll, beforeEach, vi,
 } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { mkdir, writeFile } from 'fs/promises';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
 
 const TEST_ROOT = mkdtempSync(join(tmpdir(), 'sprite-paths-assets-'));

@@ -1,8 +1,8 @@
 // Machine-local FaceTime Audio control plane. The native helper owns all AX UI
 // interaction; this boundary accepts only its strict, one-object JSON protocol.
 
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from '../../lib/schema/index.js';
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { getVoiceConfig, voiceHome } from './config.js';

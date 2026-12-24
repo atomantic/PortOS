@@ -1,8 +1,8 @@
-import { readFile, unlink } from 'fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { canonicalStringify } from '../lib/objects.js';
 import { assertPeerExecutionCapability } from '../lib/maintenanceExclusive.js';
-import { basename, join } from 'path';
+import { basename, join } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { NODE_INTERPRETER_ENV_KEY, resolvePinnedNodeInterpreter, withNodeBinOnPath } from '../lib/nodeInterpreterPin.js';
 import { spawnDetached, isDetachedRunning } from '../lib/detachedSpawn.js';

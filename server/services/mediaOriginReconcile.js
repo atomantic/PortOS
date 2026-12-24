@@ -16,8 +16,8 @@
  * What each peer last reported lives with the holders in `data/media-holders.json`
  * (services/mediaHolders.js): machine-local, never federated.
  */
-import { readdir, stat } from 'fs/promises';
-import { join } from 'path';
+import { readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { GALLERY_IMAGE_EXTENSIONS, isSafeFilename } from '../lib/pathSafety.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { isPlainObject } from '../lib/objects.js';

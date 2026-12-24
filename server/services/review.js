@@ -5,8 +5,8 @@
  * Aggregates items requiring user attention into a single hub.
  */
 
-import { stat } from 'fs/promises';
-import { join } from 'path';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';

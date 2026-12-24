@@ -13,9 +13,9 @@ import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 
 // DB tests exercise real row transactions; artifact fixtures live in privacyPromptScrub.test.js.
 vi.mock('./privacyPromptScrub.js', () => ({ scrubRevokedPrivacyFacts: vi.fn() }));
-import { mkdtempSync, writeFileSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // A valid vault key BEFORE privacyVault is imported so the runScanPass test can
 // create a scan-eligible name without touching the repo's real .env.

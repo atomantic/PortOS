@@ -18,9 +18,9 @@
  * so the board survives link rot.
  */
 
-import { createHash } from 'crypto';
-import { access, unlink } from 'fs/promises';
-import { join, basename } from 'path';
+import { createHash } from 'node:crypto';
+import { access, unlink } from 'node:fs/promises';
+import { join, basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, ensureDir, writeFileGuarded } from '../../lib/fileUtils.js';
 import { detectImageFormat, detectVideoFormat } from '../../lib/mimeTypes.js';

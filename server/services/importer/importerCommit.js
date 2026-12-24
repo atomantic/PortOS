@@ -1,6 +1,6 @@
 /** Commits confirmed imports into canon, series, and issues with resumable issue plans. */
 
-import { createHash, randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { getUniverse, updateUniverse } from '../universeBuilder.js';
 import { getSeries, updateSeries } from '../pipeline/series.js';
 import { deleteIssue, ensureIssueWithId, listIssues } from '../pipeline/issues.js';

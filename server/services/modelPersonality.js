@@ -16,8 +16,8 @@
  * category, no peer-sync record kind — provider ids are per-install anyway.
  */
 
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { PATHS, atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { createSettingsStore } from '../lib/settingsStore.js';

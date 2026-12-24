@@ -1,7 +1,7 @@
 /** Track in-flight shot renders and preview builds for Music Video cleanup. */
 
-import { existsSync } from 'fs';
-import { sep } from 'path';
+import { existsSync } from 'node:fs';
+import { sep } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { shotSegmentDir } from './shotSegmentPaths.js';
 import { musicVideoEvents } from '../events.js';

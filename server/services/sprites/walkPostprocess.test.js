@@ -6,9 +6,9 @@
  */
 
 import { describe, it, expect, afterAll, beforeEach, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import sharp from 'sharp';
 import { FFMPEG_FRAME_TIMEOUT_MS } from '../../lib/ffmpeg.js';
 

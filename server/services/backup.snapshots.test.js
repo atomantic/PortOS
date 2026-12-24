@@ -1,16 +1,16 @@
 /** Backup service suite: excludes, snapshot listing/deletion/streaming, dumpPostgres status, manifest generation, the subdirFilter guard and backup state persistence. Shared mocks and helpers live in backup.test.fixture.js (#16215). */
 import { testDataRoot, machineHost, fakeProc, flush, overridable, nonOverridable, assertPoolToolSpawn, COMPLETE_DUMP } from './backup.test.fixture.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createReadStream, existsSync } from 'fs';
-import { homedir, tmpdir } from 'os';
-import { basename, dirname, join as joinPath, join, resolve } from 'path';
+import { createReadStream, existsSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, join as joinPath, join, resolve } from 'node:path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { Readable } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { spawn } from '../lib/childProcess.js';
 import { checkHealth, getServerMajorVersion } from '../lib/db.js';
 import { getBackendName } from './memory/memoryBackend.js';
-import * as fs from 'fs/promises';
+import * as fs from 'node:fs/promises';
 import { DEFAULT_EXCLUDES, computeEffectiveExcludes, listSnapshots, openSnapshotStream, resolveRsyncBinary, deleteSnapshot } from './backup.js';
 import { checkRestore, restoreSnapshot } from './backup/restore.js';
 import { pruneOldSnapshots, snapshotDeletionPath } from './backup/snapshots.js';
@@ -363,7 +363,7 @@ describe('listSnapshots', () => {
       const path = joinPath(dest, 'snapshots', 'example-source', id, 'manifest.json');
       return { id, generatedAt, path, minute };
     });
-    const realFs = await vi.importActual('fs/promises');
+    const realFs = await vi.importActual('node:fs/promises');
     let active = 0;
     let peak = 0;
     const reads = [];
@@ -552,7 +552,7 @@ describe('snapshot deletion and retention', () => {
       const readonly = join(snapshot, 'data', 'readonly');
       const outside = join(destRoot, 'outside');
       const shared = join(survivor, 'data', 'shared');
-      const original = await vi.importActual('fs/promises');
+      const original = await vi.importActual('node:fs/promises');
       await original.mkdir(readonly);
       await original.mkdir(outside);
       try {
@@ -592,7 +592,7 @@ describe('snapshot deletion and retention', () => {
     const directory = join(snapshot, 'data');
     const payload = join(directory, 'payload');
     const manifest = join(snapshot, 'manifest.json');
-    const original = await vi.importActual('fs/promises');
+    const original = await vi.importActual('node:fs/promises');
     await original.writeFile(payload, 'complete backup bytes');
     const manifestBefore = await original.readFile(manifest, 'utf8');
     fs.access.mockImplementation(async (path, ...args) => {
@@ -619,7 +619,7 @@ describe('snapshot deletion and retention', () => {
     const remnant = snapshotDeletionPath(snapshot);
     const payload = join(remnant, 'data', 'payload');
     await fs.writeFile(join(snapshot, 'data', 'payload'), 'recoverable deletion work');
-    const original = await vi.importActual('fs/promises');
+    const original = await vi.importActual('node:fs/promises');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     // Allow the manifest to disappear before failing a payload unlink.
     fs.unlink.mockImplementation(async (path, ...args) => {
@@ -757,7 +757,7 @@ describe('snapshot deletion and retention', () => {
 
 describe('openSnapshotStream', () => {
   afterEach(async () => {
-    const actual = await vi.importActual('fs/promises');
+    const actual = await vi.importActual('node:fs/promises');
     fs.stat.mockImplementation(actual.stat);
     fs.access.mockImplementation(actual.access);
     spawn.mockReset();
@@ -1403,24 +1403,24 @@ describe('generateManifest', () => {
     // stat/readFile wrappers back at the genuine implementations.
     vi.restoreAllMocks();
     vi.clearAllMocks();
-    const realFs = await vi.importActual('fs/promises');
+    const realFs = await vi.importActual('node:fs/promises');
     fs.stat.mockImplementation(realFs.stat);
     fs.readFile.mockImplementation(realFs.readFile);
     vi.resetModules();
-    const { mkdtemp } = await import('fs/promises');
-    const { tmpdir } = await import('os');
-    const { join } = await import('path');
+    const { mkdtemp } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
     tmpRoot = await mkdtemp(join(tmpdir(), 'portos-manifest-'));
   });
 
   afterEach(async () => {
-    const { rm } = await import('fs/promises');
+    const { rm } = await import('node:fs/promises');
     await rm(tmpRoot, { recursive: true, force: true });
   });
 
   it('writes the manifest file and returns hashes for every data file', async () => {
-    const { mkdir, writeFile, readFile } = await import('fs/promises');
-    const { join } = await import('path');
+    const { mkdir, writeFile, readFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
     const dataDir = join(tmpRoot, 'data');
     await mkdir(join(dataDir, 'sub'), { recursive: true });
     await writeFile(join(dataDir, 'a.txt'), 'hello');
@@ -1440,9 +1440,9 @@ describe('generateManifest', () => {
   });
 
   it('includes the parent-relative pg dump hash when a dump path is given', async () => {
-    const { writeFile } = await import('fs/promises');
-    const { join } = await import('path');
-    const { mkdir } = await import('fs/promises');
+    const { writeFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { mkdir } = await import('node:fs/promises');
     const dataDir = join(tmpRoot, 'data');
     await mkdir(dataDir, { recursive: true });
     const dumpPath = join(tmpRoot, 'portos-db.sql');
@@ -1455,7 +1455,7 @@ describe('generateManifest', () => {
   });
 
   it.skipIf(process.platform === 'win32')('hashes link targets without opening any linked file', async () => {
-    const fsp = await vi.importActual('fs/promises');
+    const fsp = await vi.importActual('node:fs/promises');
     const { sha256Text } = await import('../lib/fileUtils.js');
     const dataDir = joinPath(tmpRoot, 'data');
     const external = joinPath(tmpRoot, 'external.txt');
@@ -1484,7 +1484,7 @@ describe('generateManifest', () => {
   });
 
   it.skipIf(process.platform === 'win32')('records external and cyclic directory links as leaf entries', async () => {
-    const fsp = await vi.importActual('fs/promises');
+    const fsp = await vi.importActual('node:fs/promises');
     const { sha256Text } = await import('../lib/fileUtils.js');
     const dataDir = joinPath(tmpRoot, 'data');
     const external = joinPath(tmpRoot, 'external');
@@ -1508,7 +1508,7 @@ describe('generateManifest', () => {
   });
 
   it('records no OS metadata files in a new manifest', async () => {
-    const fsp = await vi.importActual('fs/promises');
+    const fsp = await vi.importActual('node:fs/promises');
     const dataDir = joinPath(tmpRoot, 'data');
     await fsp.mkdir(joinPath(dataDir, 'images'), { recursive: true });
     await fsp.writeFile(joinPath(dataDir, 'images', 'example.png'), 'png');
@@ -1680,14 +1680,14 @@ describe('getState and saveState', () => {
     // persistent fs spies installed, and these tests hit the real filesystem.
     vi.restoreAllMocks();
     vi.clearAllMocks();
-    const realFs = await vi.importActual('fs/promises');
+    const realFs = await vi.importActual('node:fs/promises');
     fs.stat.mockImplementation(realFs.stat);
     fs.readFile.mockImplementation(realFs.readFile);
     vi.resetModules();
 
-    const { mkdtemp } = await import('fs/promises');
-    const { tmpdir } = await import('os');
-    const { join } = await import('path');
+    const { mkdtemp } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
     tmpRoot = await mkdtemp(join(tmpdir(), 'portos-backup-state-'));
     writeLog = [];
 
@@ -1729,15 +1729,15 @@ describe('getState and saveState', () => {
       return makePathsProxy(actual, { dataRoot: testDataRoot, overrides: { atomicWrite: vi.fn(actual.atomicWrite) } });
     });
     vi.resetModules();
-    const { rm } = await import('fs/promises');
+    const { rm } = await import('node:fs/promises');
     if (tmpRoot) await rm(tmpRoot, { recursive: true, force: true });
   });
 
   // Read the raw persisted state file (no service helpers) so the assertions
   // describe what a *restore* or another process would actually see.
   async function readStateFile() {
-    const { readFile } = await import('fs/promises');
-    const { join } = await import('path');
+    const { readFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
     return JSON.parse(await readFile(join(tmpRoot, 'backup', 'state.json'), 'utf-8'));
   }
 
@@ -1760,8 +1760,8 @@ describe('getState and saveState', () => {
   });
 
   it('rejects unreadable state instead of returning a saveable default', async () => {
-    const { mkdir, writeFile } = await import('fs/promises');
-    const { join } = await import('path');
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
     await mkdir(join(tmpRoot, 'backup'), { recursive: true });
     // Truncated mid-object — the shape a crash during a non-atomic write leaves.
     await writeFile(join(tmpRoot, 'backup', 'state.json'), '{"status":"ok","filesChanged":');
@@ -1811,15 +1811,15 @@ describe('getState and saveState', () => {
   });
 
   it('keeps a rejected write from poisoning the queue for later callers', async () => {
-    const { writeFile } = await import('fs/promises');
-    const { join } = await import('path');
+    const { writeFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
     // A pre-existing FILE where the backup dir must go makes the write throw
     // ENOTDIR, so the first saveState rejects mid-queue.
     await writeFile(join(tmpRoot, 'backup'), 'not a directory');
 
     await expect(backup.saveState({ status: 'running' })).rejects.toThrow();
 
-    const { rm } = await import('fs/promises');
+    const { rm } = await import('node:fs/promises');
     await rm(join(tmpRoot, 'backup'));
     // The queue tail must still accept work after the rejection.
     const after = await backup.saveState({ status: 'ok' });

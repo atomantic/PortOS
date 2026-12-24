@@ -37,10 +37,10 @@ vi.mock('../browserService.js', () => ({
   navigateToUrlPinned: vi.fn(),
   closeCdpPage: vi.fn(),
 }));
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn(),
 }));
-vi.mock('dns/promises', () => ({
+vi.mock('node:dns/promises', () => ({
   lookup: vi.fn(),
 }));
 vi.mock('../../lib/fileUtils.js', () => ({
@@ -62,8 +62,8 @@ const catalogExtraction = await import('./catalogExtraction.js');
 const browserService = await import('../browserService.js');
 const brainStorage = await import('../brain/brainStorage.js');
 const { importedConversationText } = await import('../chatgptImport.js');
-const _fsp = await import('fs/promises');
-const dnsp = await import('dns/promises');
+const _fsp = await import('node:fs/promises');
+const dnsp = await import('node:dns/promises');
 const fileUtils = await import('../../lib/fileUtils.js');
 const {
   fetchUrlMainText,

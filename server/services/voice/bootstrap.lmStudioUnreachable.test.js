@@ -10,11 +10,11 @@
 // LM Studio specifically.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-vi.mock('fs', () => ({ existsSync: vi.fn(() => false) }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn(() => false) }));
 vi.mock('../../lib/processEnv.js', () => ({ whichFirst: vi.fn(async () => null) }));
 vi.mock('../pm2.js', () => ({ execPm2: vi.fn(async () => ({})), getAppStatus: vi.fn(async () => null) }));
 vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn(async () => ({})) }));
-vi.mock('net', () => ({ createServer: vi.fn(() => ({})) }));
+vi.mock('node:net', () => ({ createServer: vi.fn(() => ({})) }));
 vi.mock('./llm.js', () => ({ isToolCapable: vi.fn(() => false), isReasoningModel: vi.fn(() => false) }));
 vi.mock('../provider/providers.js', () => ({ getProviderById: vi.fn() }));
 vi.mock('../../lib/childProcess.js', () => ({ execFile: vi.fn() }));

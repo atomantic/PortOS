@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 const providers = vi.hoisted(() => ({ list: [] }));
 vi.mock('./provider/providers.js', () => ({
@@ -53,7 +53,7 @@ describe('runOpenCodeAgentBenchmark', () => {
     claimHeavyLocalJob.mockResolvedValue({ ok: true, holder: null, release });
     providers.list = [{ id: 'opencode-llama-tui', name: 'Example llama', enabled: true, type: 'tui', command: 'opencode', args: [], llamaBacked: true }];
     executeTuiRun.mockImplementation(async ({ workspacePath, onComplete }) => {
-      const { writeFile } = await import('fs/promises');
+      const { writeFile } = await import('node:fs/promises');
       await writeFile(`${workspacePath}/PORTOS_AGENT_BENCHMARK.txt`, 'PORTOS_AGENT_BENCHMARK_OK');
       onComplete({ success: true, exitCode: 0, text: 'PORTOS_AGENT_BENCHMARK_OK', duration: 25 });
     });

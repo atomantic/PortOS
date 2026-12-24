@@ -25,7 +25,7 @@
  * column label, which keeps a pre-#2986 `scanner` placeholder describable.
  */
 
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { deriveTracks, resolveWalkFrameCount, ATLAS_DEFAULT_ROWS } from './atlasGrid.js';
 import { WALK_TRACK } from './animationTracks.js';
 // #3152: the default table is the EFFECTIVE registry (compiled `walk` + user

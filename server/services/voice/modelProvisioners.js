@@ -19,7 +19,7 @@
 // Callers MUST branch on `null` explicitly and never on `.length` alone — see
 // the "Sentinel + validate" rule in AGENTS.md.
 
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import { execFile } from '../../lib/childProcess.js';
 import { whichFirst } from '../../lib/processEnv.js';
 import { isToolCapable, isReasoningModel } from './llm.js';

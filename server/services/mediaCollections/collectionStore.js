@@ -4,7 +4,7 @@ import { REF_MAX_LENGTH, itemKey, ITEM_KIND, parseKey } from '../../lib/mediaIte
 import { codedErrorFor } from '../../lib/codedError.js';
 import { sanitizeOrigin } from '../../lib/sharingOrigin.js';
 import { parseTsMs } from '../../lib/lwwTimestamp.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createCollectionStore } from '../../lib/collectionStore.js';
 import { emitRecordUpdated, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';

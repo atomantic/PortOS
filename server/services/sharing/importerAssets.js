@@ -1,17 +1,17 @@
 /** Verify and publish asset bytes referenced by shared manifests. */
 
 import { isStr } from '../../lib/textUtils.js';
-import { join, dirname } from 'path';
+import { join, dirname } from 'node:path';
 import { isHexHash, bucketBlobPath, bucketBlobSidecarPath, imageSidecarName, sanitizeAssetFilename } from './buckets.js';
 import { isTransferMediaFilename } from './peerSyncAssetMetadata.js';
 import { PATHS, atomicWrite, unlinkGuarded, ensureDir } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { link } from 'fs/promises';
-import { existsSync } from 'fs';
+import { link } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { readBucketFile } from './bucketRead.js';
 import { ASSET_PULL_MAX_BYTES, SIDECAR_MAX_BYTES } from './assetLimits.js';
 import { detectMediaManifest, detectImageFormat } from '../../lib/mimeTypes.js';
-import { createHash, randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { stripImageSidecarLocalBytes } from '../../lib/assetHash.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';

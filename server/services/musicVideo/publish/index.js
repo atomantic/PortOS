@@ -9,9 +9,9 @@
  * be discarded or replaced.
  */
 import { ACCOUNT_OPTION } from '../../../lib/musicVideo/musicVideoPublishAccount.js';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { join } from 'path';
+import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS, ensureDir } from '../../../lib/fileUtils.js';
 import { findFfmpeg, runFfmpegProcess } from '../../../lib/ffmpeg.js';

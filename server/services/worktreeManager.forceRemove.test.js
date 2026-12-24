@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
-import { mkdtemp, rm, writeFile, lstat, mkdir } from 'fs/promises';
-import { existsSync, realpathSync } from 'fs';
-import { tmpdir } from 'os';
-import { basename, join } from 'path';
+import { mkdtemp, rm, writeFile, lstat, mkdir } from 'node:fs/promises';
+import { existsSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { materializeGitRepo, resetGitWorktreeSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
 
 // Failure injection over REAL git and a REAL filesystem: a test opts one Git

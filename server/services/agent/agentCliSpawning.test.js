@@ -5,8 +5,8 @@ vi.mock('../../lib/windowsAgentProcess.js', () => ({
   spawnPreparedAgent: (launch, spawn, options) => spawn(launch.command, launch.args, options),
 }));
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
-import { EventEmitter } from 'events';
-import { join } from 'path';
+import { EventEmitter } from 'node:events';
+import { join } from 'node:path';
 
 // This suite doubles fs.existsSync for spawn branches; it must not invent a database fence.
 vi.mock('../../lib/databaseMaintenanceJournal.js', () => ({ assertDatabaseAdmission() {} }));
@@ -89,11 +89,11 @@ vi.mock('../../lib/fileUtils.js', () => ({
   PATHS: { root: '/tmp', cosAgents: '/tmp/agents', data: '/tmp/data' },
 }));
 vi.mock('../../lib/codexCliOutput.js', () => ({ createCodexStderrFormatter: vi.fn() }));
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn().mockResolvedValue('{}'),
   writeFile: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock('fs', () => ({ existsSync: vi.fn().mockReturnValue(false) }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn().mockReturnValue(false) }));
 
 // Default passthrough for the Windows resolve+wrap helper (#2243) — POSIX
 // behavior. A specific test overrides it with mockReturnValueOnce to assert the
@@ -150,7 +150,7 @@ import { isOllamaBackedProvider } from '../provider/providers.js';
 // directly exercises the same code path production does.
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
 import { emitLog } from '../cos/cosEvents.js';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { spawn } from '../../lib/childProcess.js';
 import { prepareCliSpawn, killProcessTree } from '../../lib/bufferedSpawn.js';
 import { AGENT_GUARD_BIN } from '../../lib/agentGuard/index.js';

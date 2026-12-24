@@ -7,9 +7,9 @@
  * reset and leave empty tables behind. Historical snapshots carry no checksum
  * to catch that, so completeness is proven from the dump's own envelope.
  */
-import { createReadStream, createWriteStream } from 'fs';
-import { createHash } from 'crypto';
-import { StringDecoder } from 'string_decoder';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { StringDecoder } from 'node:string_decoder';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 

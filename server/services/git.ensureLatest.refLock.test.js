@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { writeFile, utimes, access } from 'fs/promises';
-import { join } from 'path';
+import { writeFile, utimes, access } from 'node:fs/promises';
+import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
 import { ensureLatest } from './git.js';

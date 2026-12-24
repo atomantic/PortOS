@@ -5,7 +5,7 @@
  * Reads/writes daily-log.json entries for alcohol data.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { ymdShift } from '../../lib/post/postStreak.js';
 import { GRAMS_PER_STD_DRINK, GRAM_THRESHOLDS, computeStandardDrinks, drinkThresholds, drinksToGrams } from '../../lib/alcoholUnits.js';

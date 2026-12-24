@@ -12,8 +12,8 @@
  * Stories are stored as part of the digital twin data.
  */
 
-import { EventEmitter } from 'events';
-import { join } from 'path';
+import { EventEmitter } from 'node:events';
+import { join } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { deepMerge } from '../lib/objects.js';

@@ -39,9 +39,9 @@
  */
 
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { join } from 'path';
-import { rename, unlink } from 'fs/promises';
-import { EventEmitter } from 'events';
+import { join } from 'node:path';
+import { rename, unlink } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
 import {
   PATHS,
   atomicWrite,

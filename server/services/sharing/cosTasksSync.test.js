@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 
 // Live CoS task-list + claim-metadata federation (#1712). We exercise
 // peerSync.js's cos-tasks functions with the network (peerFetch), peer registry

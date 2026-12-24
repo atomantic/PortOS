@@ -31,7 +31,7 @@
  */
 
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import net from 'net';
+import net from 'node:net';
 import WebSocket from 'ws';
 import {
   ITERM_NOTIFICATION,

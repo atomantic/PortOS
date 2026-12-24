@@ -11,11 +11,11 @@
  */
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { mkdir, writeFile, readFile, readdir, realpath, symlink, unlink } from 'fs/promises';
-import { createHash } from 'crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdir, writeFile, readFile, readdir, realpath, symlink, unlink } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { trackSpan as fullSpan } from './spriteTestFixtures.js';
 
@@ -23,7 +23,7 @@ const TEST_ROOT = mkdtempSync(join(tmpdir(), 'sprite-publish-test-'));
 const APP_REPO = join(TEST_ROOT, 'game-repo');
 
 const filesystemMocks = vi.hoisted(() => ({ afterMkdir: null }));
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

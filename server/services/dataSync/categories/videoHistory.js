@@ -1,7 +1,7 @@
 /** Projects video history snapshots and applies video rows and authorized tombstones. */
 
 import { peerLogLabel } from '../../instances/peerRecord.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';
 import { isTombstoned } from '../../../lib/tombstones.js';

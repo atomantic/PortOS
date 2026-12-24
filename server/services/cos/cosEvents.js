@@ -5,7 +5,7 @@
  * Separated to avoid circular dependencies between cos.js and other modules.
  */
 
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 // Event emitter for CoS events
 export const cosEvents = new EventEmitter();

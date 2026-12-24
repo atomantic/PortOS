@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { homedir } from 'os';
+import { homedir } from 'node:os';
 import { TELEGRAM_MAX_RAW_CHARS } from '../lib/telegramMessage.js';
-import { join } from 'path';
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
+import { join } from 'node:path';
+import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { PNG } from './sharing/integration.testFixtures.js';
 
 // Deliverable uploads (#17398) run against a real temp artifact tree: the jail

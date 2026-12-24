@@ -10,10 +10,10 @@
  * tool-free and does not fall back to another provider.
  */
 
-import { existsSync } from 'fs';
-import { copyFile, mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { extname, join } from 'path';
+import { existsSync } from 'node:fs';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { parseLLMJSON, resolveAPIProvider } from '../aiProvider.js';
 import { resolvePickedProvider } from '../provider/pickedProvider.js';

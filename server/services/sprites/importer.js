@@ -22,8 +22,8 @@
  * whole tree. Runs on demand only (a user action) — never at boot.
  */
 
-import { join, basename, dirname } from 'path';
-import { readdir, realpath } from 'fs/promises';
+import { join, basename, dirname } from 'node:path';
+import { readdir, realpath } from 'node:fs/promises';
 import { PATHS, ensureDir, sha256File, atomicWrite, pathExists, readJSONFile, readJSONFileStrict, expandHome, copyFileGuarded, rmGuarded } from '../../lib/fileUtils.js';
 import { isWithinRoot } from '../../lib/workspaceRoots.js';
 import { ServerError } from '../../lib/errorHandler.js';

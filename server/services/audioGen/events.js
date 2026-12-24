@@ -1,4 +1,4 @@
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 // Mirrors imageGenEvents/videoGenEvents — the mediaJobQueue
 // emitter contract every gen module rides (`progress`/`activity`/`completed`/

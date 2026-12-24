@@ -1,7 +1,7 @@
 import { beforeEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, readdirSync, unlinkSync, existsSync, statSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, readdirSync, unlinkSync, existsSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mockNoPeerSync, mockNoPeers } from '../lib/mockPathsDataRoot.js';
 
 // Create the tempRoot at top-level so PATHS.data resolves before any

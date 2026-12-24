@@ -28,7 +28,7 @@
  */
 
 import { clampScore } from './scoreClamps.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { contentHash } from './contentHash.js';
 import { assertValidIssueId } from '../../lib/pipeline/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir } from '../../lib/fileUtils.js';

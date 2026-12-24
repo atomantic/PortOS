@@ -31,9 +31,9 @@
  * `docs/decisions/2026-09-01-federated-usage-metrics.md`.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { peerLogLabel } from '../instances/peerRecord.js';
-import { stat } from 'fs/promises';
+import { stat } from 'node:fs/promises';
 import { atomicWrite, readJSONFile, dataPath, PATHS } from '../../lib/fileUtils.js';
 import { isPlainObject, POLLUTING_KEYS } from '../../lib/objects.js';
 import { createMutex } from '../../lib/asyncMutex.js';

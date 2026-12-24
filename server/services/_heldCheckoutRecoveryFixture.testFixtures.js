@@ -9,10 +9,10 @@
  * bindings (`repo`, `external`, ...) are exported live.
  */
 import { describe, it as vitestIt, beforeEach as vitestBeforeEach, afterEach, afterAll } from 'vitest';
-import { cp, mkdtemp, mkdir, rm, writeFile, symlink } from 'fs/promises';
-import { realpathSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { cp, mkdtemp, mkdir, rm, writeFile, symlink } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { materializeGitRepo, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
 import { cleanupTempDataRoots, lazyTempDataRoot } from '../lib/mockPathsDataRoot.js';

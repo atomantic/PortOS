@@ -16,7 +16,7 @@
  * 30 days, on peer removal, or when the row is re-created; an absent file is an
  * empty queue, so no seed or migration.
  */
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';

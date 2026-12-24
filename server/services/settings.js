@@ -1,5 +1,5 @@
 import { hydratePrivateKeys, persistPrivateKeys } from './privateKeyStore.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { stat } from 'node:fs/promises';
 import { settingsEvents } from './socket/settingsEvents.js';
 import { safeJSONParse, PATHS, atomicWrite, tryReadFileStrict } from '../lib/fileUtils.js';

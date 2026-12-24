@@ -1,7 +1,7 @@
 /** Package sprite walk clips and report raw frame and packed cycle provenance. */
 
-import { join } from 'path';
-import { readdir } from 'fs/promises';
+import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
 import { readJSONFile, sha256File } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getRecord } from './records.js';

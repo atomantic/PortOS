@@ -6,7 +6,7 @@ import {
   ERR_NOT_FOUND, ERR_DUPLICATE, stampAfter, sanitizeRemovedItems, listCollections,
   collectionError as codedError,
 } from './collectionStore.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { itemKey, ITEM_KIND, REF_MAX_LENGTH } from '../../lib/mediaItemKey.js';
 import { compareEarlierWins } from '../../lib/lwwTimestamp.js';
 import { emitRecordUpdated, emitRecordDeleted } from '../sharing/recordEvents.js';

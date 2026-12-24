@@ -11,7 +11,7 @@
  * user-triggered reading produced.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, readJSONFile, PATHS } from '../../lib/fileUtils.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { createMutex } from '../../lib/asyncMutex.js';

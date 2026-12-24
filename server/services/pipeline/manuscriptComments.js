@@ -24,8 +24,8 @@
  */
 
 import { DISMISS_REASONS } from '../../lib/pipeline/pipelineSeriesConfig.js';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { seriesStore, listSeries } from './series.js';

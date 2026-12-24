@@ -8,9 +8,9 @@
  * sandbox with no MCP servers and no web search, while a CoS coding task keeps
  * going through `executeCliRun` with the workspace it was given.
  */
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { CODEX_SPEED_SETTINGS, codexAdvertisesSpeed } from '../../lib/codex.js';
 import { resolveExecutionOptions, executionOptionsError } from '../../lib/executionOptions.js';

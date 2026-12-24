@@ -20,9 +20,9 @@ vi.mock('./userTimezone.js', async () => {
     userLocalToday: async (at = new Date()) => todayInTimezone(mockTimezone, at),
   };
 });
-import { mkdtemp, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 
 const tempDirs = [];

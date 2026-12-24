@@ -12,8 +12,8 @@
 // the recovery path stays viable until the user runs it. Once migrated, the
 // next series-side write will rewrite the JSON without the legacy fields.
 
-import { join } from 'path';
-import { readdir, readFile } from 'fs/promises';
+import { join } from 'node:path';
+import { readdir, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { updateSeries } from './series.js';
 import { PATHS, readJSONFile } from '../../lib/fileUtils.js';

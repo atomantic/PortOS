@@ -25,13 +25,13 @@ vi.mock('../settings.js', () => ({
 }));
 
 // mock os — override userInfo so the fallback is deterministic
-vi.mock('os', async (importOriginal) => {
+vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, userInfo: vi.fn(() => ({ username: 'os-user' })) };
 });
 
 import { getSettings } from '../settings.js';
-import * as osModule from 'os';
+import * as osModule from 'node:os';
 import {
   resolveGlobalDisplayName,
   invalidateGlobalDisplayNameCache,

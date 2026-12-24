@@ -15,7 +15,7 @@ const toPosix = (v) => (typeof v === 'string'
   ? v.split('\\').join('/').replace(/^[A-Za-z]:/, '')
   : v);
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(async (rawPath) => {
     const path = toPosix(rawPath);
     if (path === '/gallery/title.png') return state.source;

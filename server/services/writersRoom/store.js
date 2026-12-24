@@ -8,7 +8,7 @@
  * per-record peer sync using shared LWW/tombstone logic (`syncLogic.js`).
  */
 
-import { readFile, readdir } from 'fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { atomicWrite, ensureDir, readJSONFile, safeJSONParse } from '../../lib/fileUtils.js';
 import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
 import { createDualCollectionStore, isTombstoneBefore } from '../../lib/dualCollectionStore.js';

@@ -19,7 +19,7 @@
 
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { mediaJobEvents, listJobs } from '../mediaJobQueue/index.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';

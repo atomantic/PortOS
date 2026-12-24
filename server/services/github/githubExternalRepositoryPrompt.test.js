@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { fileURLToPath } from 'url';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
@@ -9,7 +9,7 @@ vi.mock('../../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-external-prompt-') }));
 afterAll(cleanupTempDataRoots);
 
-vi.mock('os', async (importOriginal) => ({ ...await importOriginal(), homedir: () => '/nonexistent-test-home' }));
+vi.mock('node:os', async (importOriginal) => ({ ...await importOriginal(), homedir: () => '/nonexistent-test-home' }));
 vi.mock('../cos/cosTaskStore.js', () => ({ addTask: vi.fn() }));
 vi.mock('../cos/cos.js', () => ({ forceSpawnTask: vi.fn().mockResolvedValue({}) }));
 vi.mock('../memory/memoryRetriever.js', () => ({ getMemorySection: vi.fn().mockResolvedValue(null) }));

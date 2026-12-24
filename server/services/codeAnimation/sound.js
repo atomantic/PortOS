@@ -1,9 +1,9 @@
 /** Revision-bound offline soundtrack artifacts and measured final mux evidence. */
-import { createReadStream } from 'fs';
-import { stat } from 'fs/promises';
-import { createHash } from 'crypto';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { canonicalStringify } from '../../lib/objects.js';
-import { extname, join } from 'path';
+import { extname, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { findFfmpeg, findFfprobe, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/paths.js';

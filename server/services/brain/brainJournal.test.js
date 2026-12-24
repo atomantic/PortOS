@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdirSync, rmSync, readFileSync, writeFileSync, statSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, rmSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
 // vi.hoisted lets us share this constant with the hoisted vi.mock factory.
 const { TEMP_ROOT } = vi.hoisted(() => {
-  const { mkdtempSync } = require('fs');
-  const { tmpdir } = require('os');
-  const { join } = require('path');
+  const { mkdtempSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const { join } = require('node:path');
   return { TEMP_ROOT: mkdtempSync(join(tmpdir(), 'journal-')) };
 });
 

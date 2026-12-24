@@ -8,9 +8,9 @@
 
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 
-import { readFile, readdir } from 'fs/promises';
-import { join } from 'path';
-import { existsSync } from 'fs';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { ensureDir, expandHome, PATHS, readJSONFile, atomicWrite, rmGuarded } from '../lib/fileUtils.js';

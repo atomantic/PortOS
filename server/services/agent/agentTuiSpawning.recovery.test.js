@@ -779,7 +779,7 @@ describe('spawnTuiAgent runtime', () => {
   });
 
   it('spools the runner exit tail when an immediate exit beat live TUI output', async () => {
-    const { appendFile } = await import('fs/promises');
+    const { appendFile } = await import('node:fs/promises');
     const spawnPromise = runSpawn({ useDurableRunner: true });
     await flushMicrotasks();
 
@@ -875,7 +875,7 @@ describe('spawnTuiAgent runtime', () => {
   // in-memory cap. Disk-side truncation has its own warn / flag covered
   // separately by test 8b.
   it('raw PTY bytes spool to raw.txt without the old in-memory truncation signals', async () => {
-    const { appendFile } = await import('fs/promises');
+    const { appendFile } = await import('node:fs/promises');
     runSpawn();
     await flushMicrotasks();
 
@@ -936,7 +936,7 @@ describe('spawnTuiAgent runtime', () => {
   // This test wires stat to report a >1MB spool and asserts the tail-read
   // pattern: stat → open → read at offset (size - RAW_TAIL_ANALYSIS_BYTES).
   it('failure finalize: reads only the tail of raw.txt for analyzeAgentFailure', async () => {
-    const fsPromises = await import('fs/promises');
+    const fsPromises = await import('node:fs/promises');
     const RAW_TAIL_BYTES = 1024 * 1024;
     const SPOOL_SIZE = 5 * 1024 * 1024;   // 5MB on disk
 
@@ -982,7 +982,7 @@ describe('spawnTuiAgent runtime', () => {
   // under test (Buffer.byteLength count, atomic replacement,
   // once-per-run warn + metadata flag) is identical at any cap.
   it('raw spool: truncates instead of appending once it crosses the cap', async () => {
-    const fsPromises = await import('fs/promises');
+    const fsPromises = await import('node:fs/promises');
     runSpawn();
     await flushMicrotasks();
 

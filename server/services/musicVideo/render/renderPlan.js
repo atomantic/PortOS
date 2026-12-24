@@ -7,8 +7,8 @@
  * (#17578).
  */
 import { shotImageTreatmentAspect } from '../../../lib/musicVideo/musicVideoImageTreatments.js';
-import { stat } from 'fs/promises';
-import { basename } from 'path';
+import { stat } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { pathExists as fileExists } from '../../../lib/fileCore.js';
 import { ServerError } from '../../../lib/errorHandler.js';

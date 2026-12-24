@@ -42,10 +42,10 @@
 
 import { spawn } from '../lib/childProcess.js';
 import { captureCliOutput } from '../lib/runCliBounded.js';
-import { readdir, readFile, rm, stat, unlink } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { readdir, readFile, rm, stat, unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../lib/errorHandler.js';
 import {
   atomicWrite,

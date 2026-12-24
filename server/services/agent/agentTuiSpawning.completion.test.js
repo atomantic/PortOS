@@ -8,8 +8,8 @@ import {
   installTuiRuntimeHooks,
 } from './agentTuiSpawning.test.fixture.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { existsSync } from 'fs';
-import { readFile, rm } from 'fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, rm } from 'node:fs/promises';
 import { runSpawnerCompletionCleanup } from './agentCompletionCleanup.js';
 import { spawnTuiSessionViaRunner, RUNNER_SPAWN_REFUSED, RUNNER_SPAWN_AMBIGUOUS } from '../cos/cosRunnerClient.js';
 import * as shellService from '../shell.js';
@@ -28,7 +28,7 @@ describe('spawnTuiAgent runtime', () => {
   // Successful finalize must not touch raw.txt — that's what makes the
   // disk-spool's bounded-memory guarantee hold for healthy long runs.
   it('success finalize: skips raw.txt tail read entirely', async () => {
-    const fsPromises = await import('fs/promises');
+    const fsPromises = await import('node:fs/promises');
 
     let resolveComplete;
     const completeDone = new Promise((r) => { resolveComplete = r; });
@@ -91,7 +91,7 @@ describe('spawnTuiAgent runtime', () => {
   // guard for the lost-resolution bug where the summary only got ingested by
   // the watcher path.
   it('shell-exit after sentinel write: ingests .agent-done summary into the persisted output (process exit beats the watcher)', async () => {
-    const { appendFile } = await import('fs/promises');
+    const { appendFile } = await import('node:fs/promises');
     const sentinel = '## Summary\nImplemented the fix.\n\n## PR\nhttps://example.com/pr/42';
     vi.mocked(existsSync).mockReturnValue(true);
     // The agent writes the run-scoped sentinel name the prompt gave it.

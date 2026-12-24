@@ -13,8 +13,8 @@
  * have in common are read once per request, not once per registry.
  */
 
-import crypto from 'crypto';
-import path from 'path';
+import crypto from 'node:crypto';
+import path from 'node:path';
 import { atomicWrite, ensureDir, readJSONFile, PATHS, sleep } from '../lib/fileUtils.js';
 import * as jiraService from './jira.js';
 import { listCompletedTaskSummaries } from './cos/cosTaskRepository.js';

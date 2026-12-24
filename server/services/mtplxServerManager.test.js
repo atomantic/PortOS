@@ -1,8 +1,8 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import * as os from 'os';
-vi.mock('os', async (importOriginal) => ({ ...(await importOriginal()), release: vi.fn(() => '23.0.0') }));
-import { join } from 'path';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import * as os from 'node:os';
+vi.mock('node:os', async (importOriginal) => ({ ...(await importOriginal()), release: vi.fn(() => '23.0.0') }));
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { getMtplxServerStatus, startMtplxServer, stopMtplxServer, relaunchMtplxServerWithTuning, runOnMtplxCheckpoint, installMtplx, uninstallMtplx, _resetMtplxServerStateForTests, ensureMtplxRunning, ensureMtplxProviderReady, isMtplxProvider, MTPLX_APP } from './mtplxServerManager.js';
 import { mtplxCachedModelIds } from './localCachedModels.js';
@@ -16,7 +16,7 @@ import * as mtplxRuntime from '../lib/mtplxRuntime.js';
 import { PATHS } from '../lib/paths.js';
 import { LOCK_PROFILES } from '../lib/pythonLockProfiles.js';
 import * as streamingSpawn from '../lib/streamingSpawn.js';
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { localServerKeyForUrl, readLocalServerKey } from '../lib/localServerKeys.js';
 
@@ -1496,9 +1496,9 @@ describe('mtplxServerManager', () => {
   // test's assertions finish. Remove the DEFAULT path once here so a race
   // against that fallback never leaves the fixed-name files behind (#9032).
   afterAll(async () => {
-    const { rm: rmDefaults } = await import('fs/promises');
-    const { tmpdir: realTmpdir } = await import('os');
-    const { join: joinPath } = await import('path');
+    const { rm: rmDefaults } = await import('node:fs/promises');
+    const { tmpdir: realTmpdir } = await import('node:os');
+    const { join: joinPath } = await import('node:path');
     await rmDefaults(joinPath(realTmpdir(), 'portos-mtplx-out.log'), { force: true });
     await rmDefaults(joinPath(realTmpdir(), 'portos-mtplx-error.log'), { force: true });
   });

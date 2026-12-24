@@ -11,7 +11,7 @@
  * overlap rather than requiring the job's text verbatim.
  */
 
-import { basename } from 'path';
+import { basename } from 'node:path';
 
 export const IMAGE_GEN_ITEM_KIND = 'image_gen.generation';
 

@@ -17,7 +17,7 @@
  * press in the same request (AI Provider Usage Policy: no cold bootstrap).
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creative/creativeLatitude.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { trimTo } from '../lib/textUtils.js';
@@ -25,7 +25,7 @@ import { measureWavAudio, wavDurationMs } from '../lib/wavAudioFile.js';
 import { SONG_SYNTH_VERSION } from '../lib/songSynth/songSynthLanguage.js';
 import { SONG_SYNTH_REFERENCE } from '../lib/songSynth/songSynthReference.js';
 import { isLocalOnlyModel, LOCAL_ONLY_RUN } from '../lib/provider/localOnlyModel.js';
-import { open, readFile } from 'fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import * as tracks from './tracks/index.js';
 import { readSuperColliderPreview } from './superColliderRender.js';

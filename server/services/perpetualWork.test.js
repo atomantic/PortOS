@@ -1,6 +1,6 @@
 // test-memo: git-fixture
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 vi.mock('./cos/cosEvents.js', () => ({
   cosEvents: { emit: vi.fn() },

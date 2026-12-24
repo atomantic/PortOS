@@ -32,10 +32,10 @@
  * compensation so the lookahead never shifts the audio against the picture.
  */
 
-import { basename, join } from 'path';
-import { unlink } from 'fs/promises';
-import { existsSync } from 'fs';
-import { randomUUID } from 'crypto';
+import { basename, join } from 'node:path';
+import { unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { PATHS } from '../../lib/fileUtils.js';
 import { findFfmpeg, findFfmpegWithLimiterLatency, runFfmpegProcess, hasAudioStream, safeUnder, installEncodedVideo } from '../../lib/ffmpeg.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';

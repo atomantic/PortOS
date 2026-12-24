@@ -8,7 +8,7 @@
  */
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import {
   VERTICAL_FOOTER_HEIGHT,
   VERTICAL_FOOTER_Y,

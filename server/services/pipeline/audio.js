@@ -15,8 +15,8 @@
  * engine's voice; legacy `qwen3:` ids normalize to `qwen3-tts:` on read.
  */
 
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { PATHS, ensureDir, atomicWrite } from '../../lib/fileUtils.js';
 import {
   synthesize,

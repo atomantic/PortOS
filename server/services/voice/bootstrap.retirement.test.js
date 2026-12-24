@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('fs', () => ({ existsSync: vi.fn(() => false) }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn(() => false) }));
 // These boot-flow tests model "the file is there" through the fs mock; asset
 // completion has its own coverage in voiceModelAssets.test.js.
 vi.mock('../../lib/voice/modelAssets.js', async (importOriginal) => {
-  const { existsSync: exists } = await import('fs');
+  const { existsSync: exists } = await import('node:fs');
   return {
     ...(await importOriginal()),
     inspectVoiceAsset: (_kind, path) => (exists(path) ? { state: 'verified', reason: '' } : { state: 'missing', reason: '' }),
@@ -17,7 +17,7 @@ vi.mock('../pm2.js', () => ({
   getAppStatusStrict: vi.fn(async () => ({ status: 'not_found' })),
 }));
 vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn(async () => ({})) }));
-vi.mock('net', () => ({ createServer: () => {
+vi.mock('node:net', () => ({ createServer: () => {
   const handlers = {};
   const server = {
     once: (event, callback) => { handlers[event] = callback; },
@@ -41,7 +41,7 @@ vi.mock('../../lib/childProcess.js', () => ({ execFile: vi.fn() }));
 vi.mock('./realtimeRuntime.js', () => ({ stopRealtimeSidecar: vi.fn(async () => {}) }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(), updateSettings: vi.fn() }));
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 const { whichFirst } = await import('../../lib/processEnv.js');
 const { clearJlistCache, execPm2, getAppStatusStrict } = await import('../pm2.js');
 const { execFile } = await import('../../lib/childProcess.js');

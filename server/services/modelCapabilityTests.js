@@ -40,9 +40,9 @@
  *    top of an overnight sweep and corrupt its timings.
  */
 
-import { cp, readdir, rm, } from 'fs/promises';
-import { join } from 'path';
-import { fileURLToPath } from 'url';
+import { cp, readdir, rm, } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pathWithin } from '../../lib/pathWithin.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { PATHS, ensureDir, sha256File } from '../lib/fileUtils.js';

@@ -1,5 +1,5 @@
 /** Shared event-log workflow for MeatSpace substance records. */
-import { join } from 'path';
+import { join } from 'node:path';
 import { meatspaceEvents } from './meatspaceEvents.js';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
 import { loadMeatspaceDailyLog, mutateDailyLog, newDailyLogEvent, stampDailyLogEventEdit, tombstoneDailyLogEvent } from './meatspaceDailyLog.js';

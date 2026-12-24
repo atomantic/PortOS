@@ -17,7 +17,7 @@ vi.mock('../../lib/childProcess.js', () => ({
   execFile: vi.fn()
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
   mkdir: vi.fn().mockResolvedValue(undefined),
   readFile: vi.fn().mockResolvedValue(''),
@@ -27,7 +27,7 @@ vi.mock('fs/promises', () => ({
   lstat: vi.fn().mockResolvedValue({ isDirectory: () => true })
 }));
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn(() => false)
 }));
 
@@ -230,8 +230,8 @@ vi.mock('../runner.js', () => ({
   createRun: vi.fn()
 }));
 
-import { join } from 'path';
-import { existsSync as existsSyncMock } from 'fs';
+import { join } from 'node:path';
+import { existsSync as existsSyncMock } from 'node:fs';
 import { cleanupAgentWorktree, resolveWorktreeDisposition, spawnReviewLoopFollowUp, resolveResumePointer, recordTaskResumePointer, releaseRetryHold, resumePointerMetadata } from './agentWorktreeCleanup.js';
 import { getAgent, getAgentRecord, getAgents, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { getAllTasks, getTaskById, addTask, updateTask } from '../cos/cosTaskStore.js';

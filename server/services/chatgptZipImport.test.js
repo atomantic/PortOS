@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, writeFile, readdir, readFile, mkdir, stat } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm, writeFile, readdir, readFile, mkdir, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import express from '../lib/http/index.js';
 import { makePathsProxy, mockTestIdentity } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';

@@ -3,7 +3,7 @@
  * one persistent bell card per manifest, and the card goes away once that
  * manifest imports or the sender withdraws it.
  */
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 vi.mock('../notifications.js', () => ({

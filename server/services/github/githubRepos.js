@@ -1,6 +1,6 @@
 /** Manage the cached GitHub repository list, flags and secret assignments. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, safeJSONParse, createCachedStore } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createMutex } from '../../lib/asyncMutex.js';

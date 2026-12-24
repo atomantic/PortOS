@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, vi } from 'vitest';
-import * as fs from 'fs/promises';
+import * as fs from 'node:fs/promises';
 import { spawn } from '../lib/childProcess.js';
 import { deleteSnapshot, getState, listSnapshots, openSnapshotStream, runBackup } from './backup.js';
 import { restoreSnapshot } from './backup/restore.js';

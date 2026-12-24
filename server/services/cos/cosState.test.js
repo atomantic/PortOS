@@ -1,7 +1,7 @@
 import { RETIRED_CONFIG_KEYS } from '../../lib/cos/cosRetiredConfigKeys.js';
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 import { __createManualClock } from '../../lib/eventLoopLagProbe.js';
 

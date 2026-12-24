@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 let tmpRoot;
@@ -22,7 +22,7 @@ vi.mock('../lib/pinnedHttpRequest.js', () => ({
 }));
 
 const lookupMock = vi.fn();
-vi.mock('dns/promises', () => ({
+vi.mock('node:dns/promises', () => ({
   default: { lookup: (...args) => lookupMock(...args) },
   lookup: (...args) => lookupMock(...args),
 }));

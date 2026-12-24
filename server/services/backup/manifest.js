@@ -1,6 +1,6 @@
 /** Backup manifest paths, entry types, and symlink digests shared by snapshot readers and writers. */
-import { lstat, readlink } from 'fs/promises';
-import { join, relative, sep } from 'path';
+import { lstat, readlink } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
 import { sha256Text } from '../../lib/fileCore.js';
 import { isOsMetadataFile, isRestorePreservedPath } from './excludes.js';
 

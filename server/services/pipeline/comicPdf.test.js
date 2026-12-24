@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdir, writeFile, rm } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdir, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { pdfSnapshot, summarizePdf, textRuns } from '../../test/pdfStructure.js';
 import { standardFont } from '../../lib/pdfStandardFonts.js';
 import { PDF_IMAGE_FIXTURES } from '../../test/pdfImageFixtures.js';

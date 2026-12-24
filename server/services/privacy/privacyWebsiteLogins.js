@@ -17,7 +17,7 @@
  * the generic reveal refuses this type. Logs carry ids and counts only.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { encryptValue, decryptValue, ensureVaultKey, maskValue } from '../../lib/vaultCrypto.js';

@@ -1,5 +1,5 @@
-import os from 'os';
-import { stat, statfs } from 'fs/promises';
+import os from 'node:os';
+import { stat, statfs } from 'node:fs/promises';
 import { listProcessesStrict } from './pm2.js';
 import { getAppStatusSummary, annotateExpectedExit } from './appProcessStatus.js';
 import { getAgents } from './cos/cosAgentLifecycle.js';

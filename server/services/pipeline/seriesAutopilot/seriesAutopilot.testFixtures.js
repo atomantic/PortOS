@@ -28,7 +28,7 @@ export const fileUtilsFactory = async () => ({
 });
 
 export const cryptoFactory = async () => {
-  const actual = await vi.importActual('crypto');
+  const actual = await vi.importActual('node:crypto');
   return { ...actual, randomUUID: () => `uuid-${++state.uuidCounter}` };
 };
 

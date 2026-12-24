@@ -5,7 +5,7 @@
  * Training mode: progressive difficulty, hints, immediate feedback.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone, userLocalToday } from '../userTimezone.js';
 import { recordDayKey, ymdShift } from '../../lib/post/postStreak.js';

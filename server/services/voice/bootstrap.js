@@ -2,11 +2,11 @@
 // provisioning. Piper (TTS) is spawned per-request in services/voice/tts.js.
 
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { execFile } from '../../lib/childProcess.js';
-import { promisify } from 'util';
-import { basename, join } from 'path';
-import { createServer } from 'net';
+import { promisify } from 'node:util';
+import { basename, join } from 'node:path';
+import { createServer } from 'node:net';
 import { PATHS, sleep } from '../../lib/fileUtils.js';
 import { clearJlistCache, execPm2, getAppStatusStrict } from '../pm2.js';
 import { expandPath, piperVoiceTildePath, voiceHome, IS_WIN, PIPER_BIN_NAME } from './config.js';

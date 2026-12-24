@@ -16,7 +16,7 @@
  *     record under the binding lock, so a claim run cannot bind or adopt it
  *     while the worker mutates it; the run's completion releases it.
  */
-import { resolve } from 'path';
+import { resolve } from 'node:path';
 import { bindClaimBranch, ownsClaimBranch, releaseClaimBranch, reserveReconcileBranch, reconcileAssignedTarget, reconcileMergeTarget, claimCheckoutOwnerReason } from '../../lib/claimContinuation.js';
 import { withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 

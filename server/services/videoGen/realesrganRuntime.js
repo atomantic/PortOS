@@ -16,11 +16,11 @@
  *    weights passed, and readiness requires that receipt.
  */
 
-import { existsSync } from 'fs';
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'fs/promises';
-import { randomUUID } from 'crypto';
-import { homedir, tmpdir } from 'os';
-import { dirname, join } from 'path';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { streamResumableDownload } from '../../lib/downloadPreflight.js';
 import { readZipArchive, unsafeZipEntryName } from '../../lib/zipArchive.js';

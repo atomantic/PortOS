@@ -6,8 +6,8 @@
  * State lives in memory: the next health check rebuilds it. Machine-local, never federated.
  */
 
-import { homedir } from 'os';
-import { statfs } from 'fs/promises';
+import { homedir } from 'node:os';
+import { statfs } from 'node:fs/promises';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { getDomainMode } from '../../lib/domainAutonomy.js';
 import { formatBytes, HOUR, parseFilesystemStats } from '../../lib/fileCore.js';

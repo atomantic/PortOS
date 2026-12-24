@@ -9,7 +9,7 @@
  * and Three.js source is derived from the stored spec, never persisted separately.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { query } from '../../lib/db.js';
 import { GENERAL_FAMILY_ID } from '../../lib/threejs/threejsModelFamilies.js';
 import { createJsonRowStore, failedAttemptPatch, rowToModel } from '../modelStore.js';

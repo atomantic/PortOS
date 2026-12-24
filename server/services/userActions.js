@@ -46,7 +46,7 @@
  * `auditedTables` so auditing the audit log does not double every row.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';

@@ -13,10 +13,10 @@
  * LLM call (AI Provider Usage Policy) and every field stays editable afterwards.
  */
 import { assertRenderCleanupIdle } from './render/renderCleanupActivity.js';
-import { randomUUID } from 'crypto';
-import { existsSync } from 'fs';
-import { copyFile, unlink, writeFile } from 'fs/promises';
-import { basename, join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { copyFile, unlink, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { holdsBackupAssetPublication, withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';

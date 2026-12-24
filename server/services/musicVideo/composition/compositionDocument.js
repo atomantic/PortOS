@@ -28,9 +28,9 @@ import { generatedCanvasPlaybackEngine, matchesGeneratedCanvasPlaybackEngine } f
 import { generatedThreePlaybackEngine } from './generatedThreePlayback.js';
 import { createHash } from 'node:crypto';
 
-import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'fs/promises';
-import { dirname, join, relative, resolve, sep } from 'path';
-import { randomUUID } from 'crypto';
+import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { withBackupAssetPublication } from '../../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS } from '../../../lib/fileUtils.js';

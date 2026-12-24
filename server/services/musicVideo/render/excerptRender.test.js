@@ -22,7 +22,7 @@ const h = vi.hoisted(() => {
 
 vi.mock('../../../lib/childProcess.js', () => ({ spawn: h.spawn, execFile: vi.fn(), exec: vi.fn() }));
 vi.mock('../../../lib/processEnv.js', () => ({ safeChildProcessOptions: (options) => ({ ...options, env: {} }) }));
-vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}), rm: vi.fn(async () => {}) }));
+vi.mock('node:fs/promises', () => ({ unlink: vi.fn(async () => {}), rm: vi.fn(async () => {}) }));
 vi.mock('../../../lib/fileUtils.js', () => ({
   ensureDir: vi.fn(async () => {}),
   PATHS: { videos: '/test/videos', videoThumbnails: '/test/thumbnails' },
@@ -83,7 +83,7 @@ vi.mock('../frameHold.js', () => ({
 vi.mock('../titleCardFinish.js', () => ({ applyTitleCardFinish: vi.fn(async () => true) }));
 
 import { startExcerptRender, cancelExcerptRender } from './excerptRender.js';
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { killWithEscalation } from '../../../lib/killWithEscalation.js';
 import { broadcastSse } from '../../../lib/sseUtils.js';
 import { planMusicVideoRender, buildMusicVideoFfmpegArgs, excerptBoundaryTimes } from './render.js';

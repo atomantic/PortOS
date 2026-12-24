@@ -20,9 +20,9 @@
  * see the AI Provider Usage Policy in AGENTS.md.
  */
 
-import { randomUUID } from 'crypto';
-import { existsSync } from 'fs';
-import { posix } from 'path';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { posix } from 'node:path';
 import { addTask } from './cos/cosTaskStore.js';
 import { getAppById, PORTOS_APP_ID } from './apps.js';
 import { prepareScanReportDirectory, reportPathForId } from './malwareScanReports.js';

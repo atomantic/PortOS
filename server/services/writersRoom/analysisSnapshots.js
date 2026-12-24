@@ -1,5 +1,5 @@
-import { join } from 'path';
-import { readFile, readdir } from 'fs/promises';
+import { join } from 'node:path';
+import { readFile, readdir } from 'node:fs/promises';
 import { PATHS, atomicWrite, ensureDir, safeJSONParse, tryReadFile, rmGuarded } from '../../lib/fileUtils.js';
 import { ANALYSIS_KINDS } from '../../lib/writersRoomPresets.js';
 import { createRevisionCache, fileRevision } from '../../lib/fileRevisionCache.js';

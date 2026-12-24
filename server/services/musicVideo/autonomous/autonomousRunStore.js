@@ -7,7 +7,7 @@ import {
   closeProductionFeedback,
   reviseProductionFromFeedback,
 } from '../production/productionReviewService.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import {
   AUTONOMOUS_PROCESS_ID as PROCESS_ID,
   __autonomousProcessId,

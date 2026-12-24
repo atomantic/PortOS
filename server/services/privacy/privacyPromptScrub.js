@@ -2,7 +2,7 @@
  * Scrub revoked vault values from local Digital Twin and CoS run artifacts before forgetting their ciphertext.
  */
 
-import { basename, join } from 'path';
+import { basename, join } from 'node:path';
 import { atomicWrite, PATHS, safeJSONParse } from '../../lib/fileUtils.js';
 import { COS_AGENT_ID_RE, COS_ARCHIVE_DATE_RE } from '../../lib/peer/peerSyncValidation.js';
 import { hasStoredPrivacyFacts, redactActivePrivateOutput, redactStoredPrivacyPrompt, scrubOutsideStoredNotice } from '../../lib/privacyPrompt.js';

@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 
-import { mkdir, rm, writeFile, readFile, mkdtemp, } from 'fs/promises';
+import { mkdir, rm, writeFile, readFile, mkdtemp, } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 
 const mockCosState = await vi.hoisted(async () => ({
@@ -51,7 +51,7 @@ vi.mock('../completedCheckoutEvidence.js', async original => ({ ...await origina
 // precede the move still succeed. Off for every other test in this file.
 const fsFailures = vi.hoisted(() => ({ dateBucketWritesFail: false, rmFailsFor: null }));
 
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   const { relative } = await import('node:path');
   // Accept either separator: the archive path is composed with path.join, so on

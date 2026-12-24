@@ -4,9 +4,9 @@
  * and the cut it is put in front of keeps its own audio after it.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { execFileSync, spawnSync } from 'child_process';
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const ROOT = () => lazyTempDataRoot('mv-cold-open-test-');

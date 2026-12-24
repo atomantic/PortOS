@@ -9,8 +9,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { rmSync, statSync } from 'fs';
-import { join } from 'path';
+import { rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 // socialAccounts.js and digital-twin-sync.js both capture PATHS.digitalTwin at

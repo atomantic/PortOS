@@ -10,11 +10,11 @@
  */
 import { peerLogLabel, peerTasksMayRunHere } from '../instances/peerRecord.js';
 import { isFederatableCosArchive, isMachineLocalCosTask } from '../../lib/cos/cosFederationPolicy.js';
-import { join } from 'path';
-import { mkdtemp, readFile, readdir, stat } from 'fs/promises';
-import { tmpdir } from 'os';
+import { join } from 'node:path';
+import { mkdtemp, readFile, readdir, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { PATHS, atomicWrite, ensureDir, rmGuarded, sha256File } from '../../lib/fileUtils.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';

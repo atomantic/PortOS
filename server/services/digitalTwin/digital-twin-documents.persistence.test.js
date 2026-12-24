@@ -6,8 +6,8 @@ import { sha256Text } from '../../lib/fileCore.js';
  * between still stops a peer that has the file from resurrecting it.
  */
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { existsSync, rmSync, readFileSync, statSync } from 'fs';
-import { basename, join } from 'path';
+import { existsSync, rmSync, readFileSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const tempRoot = createTempDataRoot('portos-dt-doc-persist-');
@@ -32,8 +32,8 @@ vi.mock('../../lib/fileUtils.js', async () => {
   });
 });
 
-vi.mock('fs/promises', async () => {
-  const actual = await vi.importActual('fs/promises');
+vi.mock('node:fs/promises', async () => {
+  const actual = await vi.importActual('node:fs/promises');
   return {
     ...actual,
     unlink: async (path, ...args) => {

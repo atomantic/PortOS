@@ -1,6 +1,6 @@
 /** Plan and resolve file-restore type conflicts inside the selected scope. */
 
-import { access, chmod, constants, lstat, readdir, realpath, rm, stat } from 'fs/promises';
+import { access, chmod, constants, lstat, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isOsMetadataFile, isRestorePreservedPath, RESTORE_CREDENTIAL_FILES } from './excludes.js';

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const root = mkdtempSync(join(tmpdir(), 'catalog-bytes-'));
 const dirs = { images: join(root, 'images'), imageRefs: join(root, 'image-refs'), audio: join(root, 'audio'), videos: join(root, 'videos'), models: join(root, 'models') };
@@ -18,7 +18,7 @@ vi.mock('../peer/peerHostedMedia.js', () => ({
   hostedKey: (kind, filename) => `${kind}:${filename}`,
 }));
 
-import { existsSync as existsSyncReal } from 'fs';
+import { existsSync as existsSyncReal } from 'node:fs';
 import { listLiveMediaFileKeys } from './catalogDB.js';
 import { pullMissingAssetsFromPeer } from '../sharing/peerSyncAssets.js';
 import { releasedHostedKeys, hostedKeysOf, markHosted, peerServesFile } from '../peer/peerHostedMedia.js';

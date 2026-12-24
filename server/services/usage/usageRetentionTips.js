@@ -1,5 +1,5 @@
-import { homedir } from 'os';
-import { join, sep } from 'path';
+import { homedir } from 'node:os';
+import { join, sep } from 'node:path';
 import { readJSONFile } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getSettings, updateSettingsWith } from '../settings.js';

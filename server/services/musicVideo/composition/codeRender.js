@@ -7,8 +7,8 @@
  * and inlined into the page (the preview sandbox cannot fetch).
  */
 
-import { rm, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ensureDir, PATHS } from '../../../lib/fileUtils.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { requireTrustedMusicVideoSource } from '../importedSourceTrust.js';

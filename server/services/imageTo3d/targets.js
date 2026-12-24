@@ -8,7 +8,7 @@
  * boot and tests import the registry for free.
  */
 
-import os from 'os';
+import os from 'node:os';
 import { isAppleSilicon } from '../../lib/platform.js';
 import { getCudaCapability } from '../../lib/cudaCapability.js';
 

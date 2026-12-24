@@ -1,9 +1,9 @@
 /** Discover, inspect, evict and import models from the LM Studio model store. */
 
 import { invalidateModelObservation } from '../modelObservation.js';
-import { homedir } from 'os'
-import { join, basename, resolve, relative, isAbsolute, sep } from 'path'
-import { readdir, stat, copyFile, link, rm, rmdir } from 'fs/promises'
+import { homedir } from 'node:os'
+import { join, basename, resolve, relative, isAbsolute, sep } from 'node:path'
+import { readdir, stat, copyFile, link, rm, rmdir } from 'node:fs/promises'
 import { dirSize, ensureDir } from '../../lib/fileUtils.js'
 import { assertDriveConnected } from '../../lib/mediaModels/driveConnection.js'
 import {

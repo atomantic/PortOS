@@ -70,7 +70,7 @@ const DOCS = {
 };
 const DEFAULT_DOCS = { ...DOCS };
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(async (path) => {
     // Split on BOTH separators: the service joins DIGITAL_TWIN_DIR with
     // path.join, so on Windows this is '\twin\SOUL.md' and a '/'-only split
@@ -82,7 +82,7 @@ vi.mock('fs/promises', () => ({
   }),
 }));
 
-vi.mock('fs', () => ({ existsSync: vi.fn(() => true) }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn(() => true) }));
 
 vi.mock('./digital-twin-helpers.js', () => ({
   DIGITAL_TWIN_DIR: '/twin',
@@ -104,7 +104,7 @@ import { callProviderAI } from './digital-twin-helpers.js';
 beforeEach(async () => {
   vi.clearAllMocks();
   Object.assign(DOCS, DEFAULT_DOCS);
-  const fsp = await import('fs/promises');
+  const fsp = await import('node:fs/promises');
   fsp.readFile.mockImplementation(async (path) => {
     const name = String(path).split(/[\\/]/).pop();
     if (DOCS[name] != null) return DOCS[name];
@@ -191,7 +191,7 @@ describe('buildAvatarBio', () => {
   });
 
   it('falls back gracefully when documents are missing', async () => {
-    const fsp = await import('fs/promises');
+    const fsp = await import('node:fs/promises');
     fsp.readFile.mockRejectedValue(new Error('ENOENT'));
     getGoals.mockResolvedValue({ goals: [] });
     const bio = await buildAvatarBio();

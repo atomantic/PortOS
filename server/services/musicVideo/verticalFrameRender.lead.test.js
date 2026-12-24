@@ -3,10 +3,10 @@
  * with a cold open: the master clock runs `leadSec` ahead of the song's lyrics.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { execFileSync } from 'child_process';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { findFfmpeg, AAC_ENCODE_ARGS } from '../../lib/ffmpeg.js';
 import { SOCIAL_VIDEO_ARGS } from './socialCuts.js';
 

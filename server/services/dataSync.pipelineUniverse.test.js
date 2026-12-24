@@ -8,8 +8,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { writeFileSync, mkdirSync, readFileSync, rmSync, readdirSync, existsSync, statSync } from 'fs';
-import { join } from 'path';
+import { writeFileSync, mkdirSync, readFileSync, rmSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-datasync-piuni-' });

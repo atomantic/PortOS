@@ -1,8 +1,8 @@
 /** Private, source-bound sharing exports run through the existing media queue. */
-import { createHash } from 'crypto';
-import { constants } from 'fs';
-import { lstat, realpath, mkdtemp, rm, stat, link, unlink, open } from 'fs/promises';
-import { join, sep } from 'path';
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import { lstat, realpath, mkdtemp, rm, stat, link, unlink, open } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 import { spawnDetached } from '../../lib/detachedSpawn.js';
 import { PATHS, ensureDir } from '../../lib/fileUtils.js';
 import { safeUnder, findFfmpeg, probeVideoDuration, probeVideoStreamInfo, STRIP_METADATA_ARGS } from '../../lib/ffmpeg.js';

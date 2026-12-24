@@ -9,7 +9,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { posixPath } from '../lib/testHelper.js';
-import { join as joinPath } from 'path';
+import { join as joinPath } from 'node:path';
 
 const files = new Map();
 vi.mock('../lib/fileUtils.js', () => ({

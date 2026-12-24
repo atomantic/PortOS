@@ -7,8 +7,8 @@
  * Persistence owns snapshots and terminal durability, and SSE owns streams.
  */
 
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { PATHS, UUID_RE, ensureDir } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';

@@ -12,11 +12,11 @@
  * raw status text mflux prints to stderr.
  */
 
-import { readFile, readdir, stat, mkdtemp } from 'fs/promises';
-import { existsSync, watch as fsWatch } from 'fs';
-import { join, basename } from 'path';
-import { tmpdir } from 'os';
-import { randomUUID } from 'crypto';
+import { readFile, readdir, stat, mkdtemp } from 'node:fs/promises';
+import { existsSync, watch as fsWatch } from 'node:fs';
+import { join, basename } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { spawn } from '../../lib/childProcess.js';
 import { atomicWrite, ensureDir, PATHS, resolveImageInputPath, rmGuarded, unlinkGuarded } from '../../lib/fileUtils.js';

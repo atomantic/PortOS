@@ -1,7 +1,7 @@
 /** Merges and snapshots the explicitly federated MeatSpace files under their local write queues. */
 
 import { invalidateMeatspace, meatspaceEvents } from '../../meatspace/meatspaceEvents.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { canonicalStringify, isEmptyScalar, isPlainObject } from '../../../lib/objects.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';

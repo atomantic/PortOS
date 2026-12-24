@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 // #7528: the real regression only shows up at the eventScheduler boundary — a
 // pre-fire read failure caught INSIDE the handler (the old `.catch(() => null)`)

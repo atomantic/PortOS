@@ -1,5 +1,5 @@
 /** Register, update and retire local peer records. */
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import { MEDIA_SYNC_MODES, NEW_PEER_MEDIA_SYNC_MODE, peerLogLabel, validHost, validName } from './peerRecord.js';
 import { listPendingDiscoveries, removePendingDiscovery } from './peerDiscoveryQueue.js';
 import { enqueueReciprocalSync } from './peerReciprocalSync.js';

@@ -5,9 +5,9 @@
  */
 
 import { describe, it, expect, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { findFfmpeg, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { normalizeClipSound, clipSoundSummary } from '../../lib/musicVideo/musicVideoClipSound.js';
 import { buildSongAudioMix, clipSoundDuck, clipSoundVoice } from './clipSoundMix.js';

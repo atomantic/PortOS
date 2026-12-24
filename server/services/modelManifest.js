@@ -25,7 +25,7 @@
  * inventory onto another describes weights it does not have.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { createCachedStore, PATHS } from '../lib/fileUtils.js';
 import {
   MODEL_INVENTORY_BACKENDS,

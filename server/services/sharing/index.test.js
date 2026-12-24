@@ -2,8 +2,8 @@ import { recordingOperatorIo } from '../../test/recordingOperatorIo.js';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 
 const { tempData } = vi.hoisted(() => {
-  const { tmpdir } = require('os');
-  const { join } = require('path');
+  const { tmpdir } = require('node:os');
+  const { join } = require('node:path');
   // Not created: sharing state reads fall back when the file is absent, and
   // this must stay off the real data directory.
   return { tempData: join(tmpdir(), 'portos-sharing-index-absent') };
@@ -15,7 +15,7 @@ const { tempData } = vi.hoisted(() => {
 // initSharing actually installs.
 
 const peers = vi.hoisted(() => {
-  const { EventEmitter: EE } = require('events');
+  const { EventEmitter: EE } = require('node:events');
   return {
     peerSyncEvents: new EE(),
     installPeerSyncListener: vi.fn(),

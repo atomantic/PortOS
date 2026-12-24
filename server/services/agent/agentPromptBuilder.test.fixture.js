@@ -5,7 +5,7 @@ import { cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 // Tests of global-instruction loading override this with a fixture home (#3475).
 const homeStub = vi.hoisted(() => ({ dir: '/nonexistent-home-for-tests' }));
 
-vi.mock('os', async (importOriginal) => ({
+vi.mock('node:os', async (importOriginal) => ({
   ...(await importOriginal()),
   homedir: () => homeStub.dir,
 }));
@@ -50,7 +50,7 @@ vi.mock('../../lib/paths.js', async (importOriginal) => {
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
-  const { readFile } = await import('fs/promises');
+  const { readFile } = await import('node:fs/promises');
   return {
     ...actual,
     // getAppWorkspace reads data/apps.json through this — mocked so the tilde

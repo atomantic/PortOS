@@ -15,9 +15,9 @@
  * users asked to select.
  */
 
-import { mkdtemp, readFile, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { isOpencodeCommand, localRuntimeNamespace, parseOpencodeConfigContent } from '../lib/provider/providerModels.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';

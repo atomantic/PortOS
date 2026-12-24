@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import {
   PERSONALITY_TRAIT_KEYS,
@@ -202,7 +202,7 @@ describe('history & settings', () => {
   });
 
   it('falls back to the default historyCap when a hand-edited value is malformed', async () => {
-    const { writeFileSync, mkdirSync } = await import('fs');
+    const { writeFileSync, mkdirSync } = await import('node:fs');
     mkdirSync(join(TEST_DATA_ROOT, 'model-personality'), { recursive: true });
     writeFileSync(
       join(TEST_DATA_ROOT, 'model-personality', 'settings.json'),

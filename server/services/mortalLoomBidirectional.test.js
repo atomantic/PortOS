@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { randomUUID } from 'crypto';
-import { chmod, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { EventEmitter } from 'events';
+import { randomUUID } from 'node:crypto';
+import { chmod, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
 import { _disposeMortalLoomHelperForTest, commitMortalLoomRevision, listMortalLoomSnapshots, readMortalLoomSnapshot } from './mortalLoomCommit.js';
 import { overlayMortalLoomGoals } from './mortalLoomGoals.js';
 import { exportMortalLoomRecoveryCopy, getStatus, mlApplyGoalChanges, mlUpsertHealthMetricByDate, previewMortalLoomRecoveryCopy, restoreMortalLoomSnapshot } from './mortalLoomStore.js';
@@ -14,7 +14,7 @@ import { exportMortalLoomRecoveryCopy, getStatus, mlApplyGoalChanges, mlUpsertHe
 vi.mock('../lib/childProcess.js', async importOriginal => {
   const real = await importOriginal();
   if (process.env.PORTOS_TEST_NATIVE_MORTALLOOM === '1') return real;
-  const { promisify } = await import('util');
+  const { promisify } = await import('node:util');
   const execFile = Object.assign(vi.fn(), { [promisify.custom]: async (file, args) => {
     if (file === '/usr/bin/swiftc') return { stdout: '', stderr: '' };
     const [action, target, _mode, before, after] = args;

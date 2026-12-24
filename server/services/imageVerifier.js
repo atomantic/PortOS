@@ -3,9 +3,9 @@
  * for image quality assurance and defect detection in PortOS.
  */
 
-import { EventEmitter } from 'events';
-import { existsSync } from 'fs';
-import { basename } from 'path';
+import { EventEmitter } from 'node:events';
+import { existsSync } from 'node:fs';
+import { basename } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { resolveGalleryImage } from '../lib/pathSafety.js';
 import { assertGalleryFilename } from './imageGen/local.js';

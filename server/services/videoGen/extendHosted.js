@@ -6,8 +6,8 @@
  * it extends, and the hook files the result as an unselected child take (musicVideoSceneVideoHook.js).
  */
 
-import { existsSync } from 'fs';
-import { createHash } from 'crypto';
+import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { probeVideoGeometry, safeUnder } from '../../lib/ffmpeg.js';

@@ -9,8 +9,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { existsSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { existsSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // `digital-twin-sync.js` and `digital-twin-helpers.js` both capture

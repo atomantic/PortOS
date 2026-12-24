@@ -1,6 +1,6 @@
 /** Generate, validate, expand, and branch FableLoom episode outlines and scene graphs. */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { GRAPH_ISSUE_CODES, analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
 import { fableLoomCameraMovementCatalogForPrompt } from '../../lib/fableLoom/fableLoomCameraMovements.js';

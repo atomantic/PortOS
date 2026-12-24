@@ -3,7 +3,7 @@
 import { isPlainObject } from '../../lib/objects.js';
 import { isStr } from '../../lib/textUtils.js';
 import { bucketRecordsDir, bucketRecordPath } from './buckets.js';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { isSafeRecordId } from '../../lib/zodCompat.js';
 import { readBucketJson } from './bucketRead.js';
 import { importArchivedJobs } from '../mediaJobQueue/index.js';

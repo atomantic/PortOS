@@ -6,9 +6,9 @@
  * Notes stay in their original vault directories — PortOS indexes but doesn't copy.
  */
 
-import { homedir } from 'os';
-import { readdir, stat, realpath } from 'fs/promises';
-import { join, relative, resolve, basename, dirname, extname, isAbsolute, posix, sep } from 'path';
+import { homedir } from 'node:os';
+import { readdir, stat, realpath } from 'node:fs/promises';
+import { join, relative, resolve, basename, dirname, extname, isAbsolute, posix, sep } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, readJSONFile, pathExists, PATHS, writeFileGuarded, unlinkGuarded } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';

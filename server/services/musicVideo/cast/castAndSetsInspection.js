@@ -1,5 +1,5 @@
 /** Vision work belongs only to an explicitly initiated, process-owned check-in. */
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { CAST_SETS_VISION_UNAVAILABLE_PREFIX, castSetsInspectionInputs, currentCastSetsInspection, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { MAX_LOOKALIKE_FACES, lookalikeFaces, buildLookalikePrompt, acceptLookalikePairs, applyLookalikes } from '../../../lib/musicVideo/musicVideoCastLookalike.js';

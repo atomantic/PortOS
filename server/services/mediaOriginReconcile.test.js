@@ -4,15 +4,15 @@
  * holder's file time in the exchanged inventory. Real files under a temp data root.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll, onTestFinished } from 'vitest';
-import { mkdirSync, writeFileSync, rmSync, utimesSync } from 'fs';
-import { readFile, readdir } from 'fs/promises';
-import { join } from 'path';
+import { mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { GALLERY_IMAGE_EXTENSIONS } from '../lib/pathSafety.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-origin-reconcile-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal();
   return { ...fs, readdir: vi.fn(fs.readdir) };
 });

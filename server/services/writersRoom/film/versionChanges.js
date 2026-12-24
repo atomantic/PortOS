@@ -1,6 +1,6 @@
 /** Read side of Film version changes: one version against another, and the one-line summary of every version. */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { filmScript } from '../../../lib/film/filmScript.js';
 import { filmVersionChanges, filmVersionShots, filmWideChanges, shotListChanges } from '../../../lib/film/versions/versionChanges.js';
 import { notFound, wrDraftPath } from '../_shared.js';

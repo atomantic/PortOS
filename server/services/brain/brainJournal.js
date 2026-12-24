@@ -22,7 +22,7 @@
  * — that would bypass the sync log and silently diverge peers again.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../../lib/fileUtils.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { createSettingsStore } from '../../lib/settingsStore.js';

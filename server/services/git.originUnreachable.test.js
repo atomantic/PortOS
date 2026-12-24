@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { rename } from 'fs/promises';
-import { join } from 'path';
+import { rename } from 'node:fs/promises';
+import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
 import { getRemoteBranches, updateBranches, rebaseAndPushDefaultBranch, pushAll, clearFetchCache } from './git.js';

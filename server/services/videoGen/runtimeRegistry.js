@@ -1,7 +1,7 @@
 /** Registry of Video Gen runtime paths, versions, and static capabilities. */
 
-import { join } from 'path';
-import { homedir } from 'os';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
 import { PATHS } from '../../lib/fileUtils.js';
 import { LAST_FRAME_ANCHORED_RUNTIMES } from '../../lib/runners.js';
 

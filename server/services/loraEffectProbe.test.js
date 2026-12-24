@@ -25,8 +25,8 @@ const state = vi.hoisted(() => ({
   responses: [],
 }));
 
-vi.mock('fs', () => ({ existsSync: vi.fn((p) => state.existing.has(p)) }));
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs', () => ({ existsSync: vi.fn((p) => state.existing.has(p)) }));
+vi.mock('node:fs/promises', () => ({
   stat: vi.fn(async () => {
     if (state.statThrows) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
     return state.statResult;

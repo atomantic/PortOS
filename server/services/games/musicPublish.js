@@ -5,7 +5,7 @@
  * integrity preflight verifies, so a track the preflight blocks cannot publish.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { isSafeMusicFilename } from '../pipeline/musicLibrary.js';

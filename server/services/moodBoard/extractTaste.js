@@ -4,7 +4,7 @@
  * that look is made of, for agents that later work in it.
  */
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { parseLLMJSON } from '../aiProvider.js';
 import { ServerError } from '../../lib/errorHandler.js';

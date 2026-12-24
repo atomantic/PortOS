@@ -3,8 +3,8 @@
 // which must stay the first import that can resolve a mocked module.
 import { describe, it, expect, vi } from 'vitest';
 import { tempDataDir, atomicWriteSpy, queueSnapshotJobs, stubs, mediaJobQueue, videoGenEvents, imageGenEvents, importFresh, flush, waitFor } from './index.test.fixture.js';
-import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { GROK_OUTPUT_UNAVAILABLE_CODE } from '../../lib/grok/restrictedVideo.js';
 
 describe('mediaJobQueue', () => {

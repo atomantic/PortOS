@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 const state = vi.hoisted(() => ({ jobs: [], enqueued: [], stitch: null, admission: null }));
 

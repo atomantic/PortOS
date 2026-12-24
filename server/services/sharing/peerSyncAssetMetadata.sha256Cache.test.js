@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { mkdtemp, writeFile, rm, utimes } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { mkdtemp, writeFile, rm, utimes } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();

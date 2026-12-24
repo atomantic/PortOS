@@ -6,7 +6,7 @@
  * single `running` slot is reached through getRunningJob/setRunningJob.
  */
 
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { createVideoHolds } from './videoHolds.js';
 import { jobSwimlane } from './limits.js';

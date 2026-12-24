@@ -14,8 +14,8 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'fs';
-import { dirname, join } from 'path';
+import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, statSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // Allocate the temp dir lazily on first PATHS read — brainStorage's module
@@ -15,12 +15,12 @@ function getTempRoot() {
   return tempRoot;
 }
 
-vi.mock('fs/promises', async () => {
-  const actual = await vi.importActual('fs/promises');
+vi.mock('node:fs/promises', async () => {
+  const actual = await vi.importActual('node:fs/promises');
   return { ...actual, readdir: vi.fn(actual.readdir), lstat: vi.fn(actual.lstat) };
 });
 
-import { readdir, lstat } from 'fs/promises';
+import { readdir, lstat } from 'node:fs/promises';
 
 vi.mock('../../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../../lib/fileUtils.js');

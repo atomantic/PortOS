@@ -12,8 +12,8 @@
 
 import { vi, beforeEach, afterEach, afterAll, onTestFinished } from 'vitest';
 import express from '../../../lib/http/index.js';
-import { mkdirSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { errorMiddleware } from '../../../lib/errorHandler.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../../lib/mockPathsDataRoot.js';

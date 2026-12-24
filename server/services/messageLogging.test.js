@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 
 const doubles = vi.hoisted(() => ({
   files: new Map(),

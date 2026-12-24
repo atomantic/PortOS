@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
-import { homedir, tmpdir } from 'os';
-import { dirname, join } from 'path';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAgentInstructionsContext } from './instructions.js';
 
-vi.mock('os', async (importOriginal) => ({
+vi.mock('node:os', async (importOriginal) => ({
   ...(await importOriginal()),
   homedir: vi.fn(() => '/nonexistent-home-for-instruction-tests'),
 }));

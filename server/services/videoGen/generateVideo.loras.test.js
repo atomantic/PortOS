@@ -4,14 +4,14 @@
  * Split from local.test.js (#16214); shared mocks live in local.testFixtures.js.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { basename, join } from 'path';
+import { basename, join } from 'node:path';
 
 // vi.mock factories are hoisted above imports; the shared fixtures module is
 // loaded the same way so its state objects outlive vi.resetModules().
 const fx = await vi.hoisted(() => import('./local.testFixtures.js'));
 const { MOCK_PATHS, isLtx2Python, mockFindCachedRepoFile, h3LoraState, loraLayoutState, loraSidecarState, loraEffectState } = fx;
 
-vi.mock('os', async (importOriginal) => fx.osFactory(importOriginal));
+vi.mock('node:os', async (importOriginal) => fx.osFactory(importOriginal));
 vi.mock('../../lib/heavyJobClaim.js', () => fx.heavyJobClaimFactory());
 vi.mock('../localMemory.js', async (importOriginal) => fx.localMemoryFactory(importOriginal));
 vi.mock('../../lib/fileUtils.js', () => fx.fileUtilsFactory());
@@ -23,7 +23,7 @@ vi.mock('./extendSplice.js', () => fx.extendSpliceFactory());
 vi.mock('../../lib/lipsyncAlign.js', () => fx.lipsyncAlignFactory());
 vi.mock('../hfToken.js', () => fx.hfTokenFactory());
 vi.mock('../../lib/hfCache.js', async (original) => fx.hfCacheFactory(original));
-vi.mock('fs', () => fx.fsFactory());
+vi.mock('node:fs', () => fx.fsFactory());
 vi.mock('../../lib/frameQuality.js', async (importOriginal) => fx.frameQualityFactory(importOriginal));
 vi.mock('./runtimes.js', async (importOriginal) => fx.runtimesFactory(importOriginal));
 vi.mock('../loras.js', () => fx.lorasFactory());
@@ -31,7 +31,7 @@ vi.mock('../loraEffectProbe.js', () => fx.loraEffectProbeFactory());
 vi.mock('./ensureWeights.js', async (importOriginal) => fx.ensureWeightsFactory(importOriginal));
 vi.mock('../../lib/childProcess.js', () => fx.childProcessFactory());
 vi.mock('../../lib/detachedSpawn.js', () => fx.detachedSpawnFactory());
-vi.mock('fs/promises', () => fx.fsPromisesMock);
+vi.mock('node:fs/promises', () => fx.fsPromisesMock);
 
 // ─── module under test ───────────────────────────────────────────────────────
 let generateVideo;
@@ -563,7 +563,7 @@ describe('generateVideo — IC-LoRA remix arg threading (#3100)', () => {
   });
 
   it('rejects a reference clip that is not on disk', async () => {
-    const { existsSync } = await import('fs');
+    const { existsSync } = await import('node:fs');
     // The reference path is the one existence check that matters here; every
     // other existsSync caller in this flow is satisfied by the default mock.
     vi.mocked(existsSync).mockImplementation((p) => p !== '/mock/data/videos/gone.mp4');
@@ -682,7 +682,7 @@ describe('generateVideo — IC-LoRA remix arg threading (#3100)', () => {
 
     it('waits for every encode before rejecting and cleaning derived files', async () => {
       const { execFile } = await import('../../lib/childProcess.js');
-      const { unlink } = await import('fs/promises');
+      const { unlink } = await import('node:fs/promises');
       const pending = [];
       const originals = [...baseIngredients.icReferencePaths, '/mock/images/source.png'];
       const files = new Set(originals);
@@ -731,7 +731,7 @@ describe('generateVideo — IC-LoRA remix arg threading (#3100)', () => {
       const { findFfmpeg } = await import('../../lib/ffmpeg.js');
       const { execFile } = await import('../../lib/childProcess.js');
       const { spawnDetached } = await import('../../lib/detachedSpawn.js');
-      const { unlink } = await import('fs/promises');
+      const { unlink } = await import('node:fs/promises');
       if (failure === 'missing ffmpeg') vi.mocked(findFfmpeg).mockResolvedValueOnce(null);
       else vi.mocked(execFile).mockImplementationOnce((_bin, _args, _opts, cb) => cb?.(new Error('resize failed')));
       await generateVideo({
@@ -752,7 +752,7 @@ describe('generateVideo — IC-LoRA remix arg threading (#3100)', () => {
       // file would leak into os.tmpdir() even though the clip temp files
       // themselves were already covered by the test above.
       const { execFile } = await import('../../lib/childProcess.js');
-      const { unlink } = await import('fs/promises');
+      const { unlink } = await import('node:fs/promises');
       const execFileMock = vi.mocked(execFile);
       const unlinkMock = vi.mocked(unlink);
       execFileMock.mockClear();
@@ -776,7 +776,7 @@ describe('generateVideo — IC-LoRA remix arg threading (#3100)', () => {
     });
 
     it('cleans up the temp clips after a successful render', async () => {
-      const { unlink } = await import('fs/promises');
+      const { unlink } = await import('node:fs/promises');
       const unlinkMock = vi.mocked(unlink);
       unlinkMock.mockClear();
 

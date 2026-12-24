@@ -8,7 +8,7 @@
  * stable client ids for idempotent retries; not in `auditedTables`.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { isPlainObject } from '../lib/objects.js';
 import { createPgFileFacade, resolvePgBackend, POSTGRES_SETUP_HINT } from '../lib/pgFileFacade.js';

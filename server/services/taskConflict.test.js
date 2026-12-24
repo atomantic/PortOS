@@ -1,10 +1,10 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { detectConflicts } from './taskConflict.js';
 
-vi.mock('fs', () => ({ existsSync: vi.fn() }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn() }));
 vi.mock('../lib/execGit.js', () => ({ execGit: vi.fn() }));
 
 const workspace = '/example/workspace';

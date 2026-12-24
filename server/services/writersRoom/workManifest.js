@@ -1,6 +1,6 @@
 // Writers Room work-manifest access — shared read/save/announce primitives (manifest load, durable save, draft body read) used by the work, draft and exercise modules.
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir } from '../../lib/fileUtils.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';

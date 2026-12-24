@@ -1,8 +1,8 @@
 /** Untrusted reads from cloud-synced share buckets: no symlink escapes, no special files, bounded bytes. */
 
-import { resolve, relative, sep } from 'path';
-import { realpath, lstat, open } from 'fs/promises';
-import { constants } from 'fs';
+import { resolve, relative, sep } from 'node:path';
+import { realpath, lstat, open } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { safeJSONParse } from '../../lib/jsonIo.js';
 
 export const BUCKET_JSON_MAX_BYTES = 16 * 1024 * 1024;

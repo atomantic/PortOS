@@ -3,7 +3,7 @@
  * data/music/. A leaf so analysis, alignment, stems and federation read the
  * master without importing the render pipeline (#17578).
  */
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/ffmpeg.js';

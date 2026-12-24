@@ -1,6 +1,6 @@
 /** Read Kimi agent wire usage across sessions matching a workspace and time window. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { parseKimiSessionIndex, parseKimiWireLog } from '../../../lib/provider/transcriptUsage/kimi.js';
 import { cwdMatches, listSubdirs, parseIndexMemoized, readLines, transcriptStats } from './files.js';
 

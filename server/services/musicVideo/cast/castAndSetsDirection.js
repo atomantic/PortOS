@@ -41,7 +41,7 @@ import { activeMusicVideoSubjects } from '../../../lib/musicVideo/musicVideoCast
 import { midiSongSummary, midiWindowFacts } from '../../../lib/musicVideo/musicVideoMidiDigest.js';
 import { musicVideoAllowsMedia } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { z } from '../../../lib/schema/index.js';
 import { extractJson } from '../../../lib/jsonExtract.js';
 import { musicVideoCreativeContext, musicVideoSongStyleContext, withoutPeople } from '../../../lib/musicVideo/musicVideoCreativeContext.js';

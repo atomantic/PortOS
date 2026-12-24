@@ -1,5 +1,5 @@
 import { noteReadinessChanged } from './readinessSignal.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';

@@ -10,9 +10,9 @@
  * write — so one lagging peer stalled local writes once per sync cycle (#5441).
  */
 
-import { readFile, stat } from 'fs/promises';
-import { existsSync, createReadStream } from 'fs';
-import { join } from 'path';
+import { readFile, stat } from 'node:fs/promises';
+import { existsSync, createReadStream } from 'node:fs';
+import { join } from 'node:path';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { appendFileGuarded, ensureDir, safeJSONParse, PATHS, atomicWrite } from '../../lib/fileUtils.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';

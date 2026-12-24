@@ -19,9 +19,9 @@
  * from the stem resolves identically on the sender and on every peer.
  */
 
-import { open, stat, rename } from 'fs/promises';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { open, stat, rename } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../lib/errorHandler.js';
 import { PATHS, ensureDir, atomicWrite, unlinkGuarded, copyFileGuarded } from '../lib/fileUtils.js';
 import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';

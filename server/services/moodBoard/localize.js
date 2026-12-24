@@ -12,8 +12,8 @@
  * that only touches items still carrying the URL the download was started for.
  */
 
-import { createHash } from 'crypto';
-import { join } from 'path';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, ensureDir, writeFileGuarded } from '../../lib/fileUtils.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';

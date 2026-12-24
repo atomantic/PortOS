@@ -10,9 +10,9 @@
  * otherwise every peer's settings would overwrite each other.
  */
 
-import { randomUUID } from 'crypto';
-import { join, basename } from 'path';
-import { access, constants, stat } from 'fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join, basename } from 'node:path';
+import { access, constants, stat } from 'node:fs/promises';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
 import { SHARING_SCHEMA_VERSION } from './version.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';

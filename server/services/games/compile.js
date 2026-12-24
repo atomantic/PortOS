@@ -11,7 +11,7 @@
  * for the record, rsync snapshot for manifests and referenced media).
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { atomicWrite, pathExists, sha256File, sha256Text } from '../../lib/fileUtils.js';

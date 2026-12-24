@@ -1,7 +1,7 @@
 /** Own the per-message and cumulative Codex usage claims shared by completion and backfill. */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { homedir } from 'os';
+import { homedir } from 'node:os';
 import { mergeCodexBoundary } from '../../lib/usageFields.js';
 import { indexLegacyCodexKeys, resolveCodexBoundary, codexSessionClaimKey } from '../codexUsageSources.js';
 import { cwdMatches } from './readers/files.js';

@@ -1,6 +1,6 @@
 // Writers Room exercises — timed writing sprints: create, finish, discard, promote into a work draft, and conflict-restore.
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { emitRecordUpdated, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
 import { nowIso, badRequest, notFound, queueWorkWrite, queueExerciseWrite, restoreBodylessRecord } from './_shared.js';
 import { writersRoomStore } from './store.js';

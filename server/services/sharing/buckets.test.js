@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { vi } from 'vitest';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
@@ -37,7 +37,7 @@ describe('sharing/buckets', () => {
     expect(b.path).toBe(bucketTargetDir);
     expect(b.mode).toBe('inbox');
 
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     expect(fs.existsSync(join(bucketTargetDir, 'manifests'))).toBe(true);
     expect(fs.existsSync(join(bucketTargetDir, 'records', 'series'))).toBe(true);
     expect(fs.existsSync(join(bucketTargetDir, 'records', 'issues'))).toBe(true);

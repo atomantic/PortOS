@@ -9,10 +9,10 @@
  *   - the status the Settings UI reads never carries the token.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { EventEmitter } from 'events';
-import { mkdtemp, readFile, rm, stat } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { EventEmitter } from 'node:events';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const sessions = new Map(); // token → { id, label, expiresAt }
 let nextId = 0;

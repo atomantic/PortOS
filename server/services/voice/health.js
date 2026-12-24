@@ -2,8 +2,8 @@ import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtime
 import { invalidateModelObservation } from '../modelObservation.js';
 // Voice stack health checks — whisper.cpp + LLM provider + (when active) Piper.
 
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { getVoiceConfig, expandPath, voiceHome, PIPER_BIN_NAME, DEFAULT_VOICE_BACKEND } from './config.js';
 import { which } from './bootstrap.js';
 import { whisperBaseUrl } from './whisperEndpoint.js';

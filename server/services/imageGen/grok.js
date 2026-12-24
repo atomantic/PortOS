@@ -12,10 +12,10 @@
  * coding runner; only a Mind research draft is restricted (see mediaRun.js).
  */
 
-import { mkdir } from 'fs/promises';
-import { basename, join } from 'path';
-import { tmpdir } from 'os';
-import { randomUUID } from 'crypto';
+import { mkdir } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getNavPageForPath } from '../../lib/navManifest.js';

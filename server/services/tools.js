@@ -6,9 +6,9 @@
  * In-memory cache avoids disk I/O on hot paths (agent spawning).
  */
 
-import { readdir } from 'fs/promises';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 

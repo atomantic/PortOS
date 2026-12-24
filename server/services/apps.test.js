@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('fs/promises', async (importActual) => ({
+vi.mock('node:fs/promises', async (importActual) => ({
   ...(await importActual()),
   writeFile: vi.fn().mockResolvedValue(undefined),
 }));

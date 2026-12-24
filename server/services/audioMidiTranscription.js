@@ -22,11 +22,11 @@
  * audio) — a filename pointer, consistent with every other audio field.
  */
 
-import { randomUUID } from 'crypto';
-import { existsSync, statSync } from 'fs';
-import { unlink } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { randomUUID } from 'node:crypto';
+import { existsSync, statSync } from 'node:fs';
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { PATHS, shortId } from '../lib/fileUtils.js';

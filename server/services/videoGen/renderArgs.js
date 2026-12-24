@@ -1,7 +1,7 @@
 /** Dispatch local video renders and preserve the argument helpers used by callers. */
 import { assertVideoDecoderSupported } from './videoDecoderContract.js';
 import { assertA2vLoraStageRequest } from '../../lib/video/videoLoraStageValidation.js';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { ServerError } from '../../lib/errorHandler.js';
 import { videoLoraFamily, isLtx2FamilyRuntime } from '../../lib/runners.js';
 import { isIcLoraMode } from '../../lib/icLoraWeights.js';

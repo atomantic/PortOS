@@ -16,8 +16,8 @@
  * missing required attributes are dropped downstream by `normalizeXmlRecord`).
  */
 
-import { Writable } from 'stream';
-import { StringDecoder } from 'string_decoder';
+import { Writable } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
 import { decodeXmlEntities } from '../lib/xmlEntities.js';
 
 const RECORD_TAG = '<Record';

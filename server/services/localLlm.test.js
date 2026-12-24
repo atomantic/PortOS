@@ -1,9 +1,9 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import os from 'os';
-import path from 'path';
-import fs from 'fs';
-import { EventEmitter } from 'events';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
+import { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { getCatalog } from '../lib/localLlmCatalog.js';
@@ -17,7 +17,7 @@ vi.mock('./nodeRuntime.js', () => ({ assertIdleUnlessAcknowledged: vi.fn(async (
 // Only the stall-guard cases opt in: fake network time must not race a real
 // filesystem sink. The macOS swap workflow below keeps real download writes.
 const downloadSink = vi.hoisted(() => ({ create: null }));
-vi.mock('fs', async original => {
+vi.mock('node:fs', async original => {
   const actual = await original();
   return { ...actual, createWriteStream: (...args) => downloadSink.create
     ? downloadSink.create(...args) : actual.createWriteStream(...args) };
@@ -66,7 +66,7 @@ vi.mock('../lib/downloadPreflight.js', async (importOriginal) => {
 // test rather than a constant false.
 const pathExistsImpl = vi.hoisted(() => ({ fn: async () => false }));
 vi.mock('../lib/fileUtils.js', async () => {
-  const fsMod = await import('fs');
+  const fsMod = await import('node:fs');
   return {
     PATHS: state,
     pathExists: async (p) => pathExistsImpl.fn(p),
@@ -113,7 +113,7 @@ const appFs = vi.hoisted(() => {
     },
   };
 });
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal();
   const patched = {
     rename: async (from, to) => {

@@ -1,7 +1,7 @@
 /** Build federated asset manifests and compare incoming references with local files. */
 
-import { join } from 'path';
-import { existsSync } from 'fs';
+import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { getOrComputeImageSha256, sidecarGenParamsHash, sidecarMatchesGenParamsHash, imageLiveStamp } from '../../lib/assetHash.js';

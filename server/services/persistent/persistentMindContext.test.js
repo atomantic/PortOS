@@ -1,7 +1,7 @@
 import { UNTRUSTED_REFERENCE_NOTICE } from '../../lib/promptFencing.js';
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const mock = vi.hoisted(() => ({
   history: [],
@@ -21,9 +21,9 @@ const mock = vi.hoisted(() => ({
 }));
 
 const { CONTEXT_DIR } = await vi.hoisted(async () => {
-  const { mkdtempSync: mk } = await import('fs');
-  const { tmpdir: tmp } = await import('os');
-  const { join: pathJoin } = await import('path');
+  const { mkdtempSync: mk } = await import('node:fs');
+  const { tmpdir: tmp } = await import('node:os');
+  const { join: pathJoin } = await import('node:path');
   return { CONTEXT_DIR: mk(pathJoin(tmp(), 'portos-mind-context-')) };
 });
 

@@ -9,7 +9,7 @@
  * which are new and which lost every line they carried.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { lyricTokens } from './timedText.js';
 import { DEFAULT_MAX_SHOT_SEC } from './shots/shotPlan.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';

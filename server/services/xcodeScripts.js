@@ -1,9 +1,9 @@
-import { existsSync } from 'fs';
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { exec, execFile } from '../lib/childProcess.js';
 import { XCODE_SCRIPT_NAME } from '../lib/xcodeScriptNames.js';
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import { activateAppLine, osascriptSystemEvents } from './xcodeScriptBuilders.js';
 
 const execAsync = promisify(exec);

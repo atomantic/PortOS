@@ -26,7 +26,7 @@
  * is only ever a fidelity upgrade over it, never a correctness requirement.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { readJSONFile } from '../../lib/fileUtils.js';
 import { spriteDir, resolveSpriteAssetPath, RUN_DIR_MATCH } from './paths.js';
 import { getRecord } from './records.js';

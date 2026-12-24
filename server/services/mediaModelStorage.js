@@ -6,9 +6,9 @@
  * friendly labels, and byte totals cannot drift between the two surfaces.
  */
 
-import { existsSync } from 'fs';
-import { readdir, stat } from 'fs/promises';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS, dirSize, formatBytes } from '../lib/fileUtils.js';
 import {
   getHfCacheRoot, listLinkedSharedBlobs, scanSharedBlobStore,

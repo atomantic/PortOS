@@ -4,9 +4,9 @@
  * the copy never sees bytes the record does not name (or the reverse).
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'portos-archive-backup-boot-'));

@@ -1,6 +1,6 @@
 import { noteReadinessChanged } from './readinessSignal.js';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { atomicWrite, PATHS, ensureDir, pathExists, safeJSONParse, tryReadFile, tryReadFileStrict, unlinkGuarded, unreadableStoreError } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject, ownRecord } from '../lib/objects.js';

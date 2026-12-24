@@ -5,10 +5,10 @@ vi.mock('../lib/windowsAgentProcess.js', () => ({
   spawnPreparedAgent: (launch, spawn, options) => spawn(launch.command, launch.args, options),
 }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { execFileSync } from 'child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { basename, dirname, join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { MAX_TOTAL_SESSIONS } from '../lib/shellLimits.js';
 
 let ptyInstances = [];

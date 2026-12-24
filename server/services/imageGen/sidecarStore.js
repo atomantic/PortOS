@@ -6,8 +6,8 @@
  * edits, without loading the render graph in local.js.
  */
 import { sidecarPathForImage } from '../../lib/assetHash.js';
-import { join } from 'path';
-import { stat } from 'fs/promises';
+import { join } from 'node:path';
+import { stat } from 'node:fs/promises';
 import { atomicWrite, PATHS, safeJSONParse, tryReadFile } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';

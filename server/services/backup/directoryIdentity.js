@@ -1,5 +1,5 @@
 /** Persist the source directory identities that make a snapshot eligible as an incremental basis. */
-import { lstat } from 'fs/promises';
+import { lstat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { atomicWrite } from '../../lib/fileCore.js';
 import { readJSONFile } from '../../lib/jsonIo.js';

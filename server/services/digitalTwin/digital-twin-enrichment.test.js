@@ -7,7 +7,7 @@ import { loadMeta, saveMeta } from './digital-twin-meta.js';
 import { buildPrompt } from '../promptService.js';
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 
-vi.mock('fs/promises', () => ({ readFile: vi.fn(async () => '# Existing content\n') }));
+vi.mock('node:fs/promises', () => ({ readFile: vi.fn(async () => '# Existing content\n') }));
 vi.mock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: run => run() }));
 vi.mock('../../lib/fileUtils.js', () => ({ atomicWrite: vi.fn() }));
 vi.mock('./digital-twin-analysis.js', async (original) => ({ applyConfidenceDimensions: (await original()).applyConfidenceDimensions }));

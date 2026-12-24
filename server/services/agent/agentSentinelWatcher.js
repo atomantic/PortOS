@@ -9,9 +9,9 @@
  * active sibling owns the same prefix.
  */
 
-import * as fs from 'fs';
-import { readFile, rm, writeFile } from 'fs/promises';
-import { basename, join } from 'path';
+import * as fs from 'node:fs';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { watchForFile } from '../../lib/fileUtils.js';
 import { doneSentinelAgentId, doneSentinelCandidateNames, doneSentinelPath } from '../../lib/agent/agentSentinel.js';
 

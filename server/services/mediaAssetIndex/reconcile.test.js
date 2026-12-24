@@ -10,9 +10,9 @@
  */
 
 import { describe, it, expect, afterAll } from 'vitest';
-import { mkdtemp, writeFile, rm, chmod } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, writeFile, rm, chmod } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readVideoHistoryStrict } from './db.js';
 
 const dirs = [];

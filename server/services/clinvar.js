@@ -1,8 +1,8 @@
-import { createReadStream } from 'fs';
-import { stat } from 'fs/promises';
-import { join } from 'path';
-import { createGunzip } from 'zlib';
-import { createInterface } from 'readline';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createGunzip } from 'node:zlib';
+import { createInterface } from 'node:readline';
 import { atomicWrite, PATHS, ensureDir, safeJSONParse, tryReadFile, createWriteStreamGuarded, unlinkGuarded } from '../lib/fileUtils.js';
 
 const GENOME_DIR = PATHS.meatspace;

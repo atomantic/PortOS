@@ -45,8 +45,8 @@ vi.mock('../../lib/portosAuthCore.js', async () => {
 // Reset settings.json between tests so a password-set in one test doesn't bleed
 // into the next. The auth service uses the real settings.js, which writes to
 // PATHS.data → tempRoot.
-import { readFileSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const resetSettings = () => {
   writeFileSync(join(tempRoot, 'settings.json'), '{}\n');
@@ -474,8 +474,8 @@ describe('auth service', () => {
   });
 
   it('stores sessions hashed at rest (plaintext token never lands in the file)', async () => {
-    const { statSync } = await import('fs');
-    const { join } = await import('path');
+    const { statSync } = await import('node:fs');
+    const { join } = await import('node:path');
     const auth = await import('./auth.js');
     await auth.setPassword({ newPassword: 'correct-horse' });
     const { token } = await auth.createSession();
@@ -543,9 +543,9 @@ describe('auth service', () => {
     // overwrite anything we wrote before it.
     const auth = await import('./auth.js');
     await auth.setPassword({ newPassword: 'correct-horse' });
-    const { writeFileSync } = await import('fs');
-    const { join } = await import('path');
-    const { createHash } = await import('crypto');
+    const { writeFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { createHash } = await import('node:crypto');
     const fakeToken = 'a'.repeat(64);
     const fakeHash = createHash('sha256').update(fakeToken).digest('hex');
     writeFileSync(join(tempRoot, 'auth-sessions.json'), JSON.stringify({

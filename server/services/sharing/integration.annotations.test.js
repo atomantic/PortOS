@@ -1,7 +1,7 @@
 import { describe, it as vitestIt, expect, beforeEach, afterEach, afterAll, onTestFinished, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync } from 'fs';
-import { homedir, tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makePathsProxy, mockNoPeerSync, mockNoPeers, mockTestIdentity, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { pngBytes, sha256Hex, simulateRemoteSender, tempBuckets } from './integration.testFixtures.js';
 
@@ -436,7 +436,7 @@ it('leaves no local path in a bucket, also not one that an earlier version wrote
       const bucket = await buckets.createBucket({ name: 'UniverseCollectionDeferBucket', path: tempBucket, mode: 'auto-merge' });
       const mediaCollections = await import('../mediaCollections.js');
       const universeBuilder = await import('../universeBuilder.js');
-      const fs = await import('fs');
+      const fs = await import('node:fs');
       const { hasBeenProcessed, readCursor } = await import('./manifest.js');
 
       const u = await universeBuilder.createUniverse({ name: 'Has A Collection Universe' });

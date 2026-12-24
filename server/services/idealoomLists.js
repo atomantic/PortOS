@@ -10,7 +10,7 @@
  * mean nothing elsewhere. Backed up with `data/brain/`; vault notes are outside it.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS } from '../lib/fileUtils.js';
 import { createCollectionStore } from '../lib/collectionStore.js';

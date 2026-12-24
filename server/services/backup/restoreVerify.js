@@ -3,8 +3,8 @@
  */
 
 import { walkTree } from '../../lib/walkTree.js';
-import { lstat, readdir, realpath, stat } from 'fs/promises';
-import { basename, dirname, join, isAbsolute } from 'path';
+import { lstat, readdir, realpath, stat } from 'node:fs/promises';
+import { basename, dirname, join, isAbsolute } from 'node:path';
 import { awaitWithAbort, withAbortTimeout } from '../../lib/abortTimeout.js';
 import { PATHS, readJSONFileStrict, safeJSONParse, sha256File, sha256Text } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';

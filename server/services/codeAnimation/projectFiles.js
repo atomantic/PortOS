@@ -1,8 +1,8 @@
 /** Bytes live only in server-owned, write-once revision directories. */
-import { constants } from 'fs';
-import { mkdir, lstat, open, rm } from 'fs/promises';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { constants } from 'node:fs';
+import { mkdir, lstat, open, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { PATHS } from '../../lib/paths.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalStringify } from '../../lib/objects.js';

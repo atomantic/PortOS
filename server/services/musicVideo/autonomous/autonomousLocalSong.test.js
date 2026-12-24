@@ -9,7 +9,7 @@ import { describe, it, expect, vi } from 'vitest';
 // The media queue is only reached by the default job waiter (every other test injects its own).
 const queue = vi.hoisted(() => ({ events: null, jobs: {} }));
 vi.mock('../../mediaJobQueue/index.js', async () => {
-  const { EventEmitter: Emitter } = await import('events');
+  const { EventEmitter: Emitter } = await import('node:events');
   queue.events = new Emitter();
   return { mediaJobEvents: queue.events, getJob: (id) => queue.jobs[id] || null };
 });

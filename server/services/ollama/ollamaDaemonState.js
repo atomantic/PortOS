@@ -1,7 +1,7 @@
 /** Track the local Ollama daemon identity and its applied launch environment. */
 
 import { execFile } from '../../lib/childProcess.js'
-import { promisify } from 'util'
+import { promisify } from 'node:util'
 import { softwareInstallerEnv } from '../../lib/processEnv.js'
 import { resolveOllamaContextLength } from '../../lib/ollamaContext.js'
 

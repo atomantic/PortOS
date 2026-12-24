@@ -8,10 +8,10 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 // Mock fs and child_process before importing
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn()
 }));
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(),
   writeFile: vi.fn()
 }));
@@ -20,7 +20,7 @@ vi.mock('../lib/childProcess.js', () => ({
   execFile: hoisted.execFileMock
 }));
 // promisify just returns the (already async) mock we control
-vi.mock('util', () => ({
+vi.mock('node:util', () => ({
   promisify: (fn) => fn
 }));
 
@@ -29,8 +29,8 @@ import {
   checkScripts, installScripts,
   generateDeployScript, generateScreenshotScript, generateMacScreenshotScript
 } from './xcodeScripts.js';
-import { existsSync } from 'fs';
-import { readFile, writeFile } from 'fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 
 describe('xcodeScripts', () => {
   beforeEach(() => {

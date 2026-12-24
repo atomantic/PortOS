@@ -68,9 +68,9 @@ import {
   mergeMeta, mergeSocialAccounts, mergeAutobiographyStories, newerStamp, recordLiveStamp, safeMdName, withoutDocumentAttestation,
 } from '../../lib/digitalTwin/syncMerge.js';
 import { meatspaceEvents } from '../meatspace/meatspaceEvents.js';
-import { basename, join } from 'path';
-import { readdir, readFile, unlink } from 'fs/promises';
-import { existsSync } from 'fs';
+import { basename, join } from 'node:path';
+import { readdir, readFile, unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { atomicWrite, readJSONFile, PATHS, unreadableStoreError } from '../../lib/fileUtils.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { queueAutobiographyStoriesWrite } from '../autobiographyFileQueues.js';

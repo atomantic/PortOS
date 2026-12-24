@@ -33,7 +33,7 @@ import { getCosTasks } from './cos/cosTaskStore.js';
 import { reviewEvents } from './reviewEvents.js';
 import { cosEvents, emitLog } from './cos/cosEvents.js'
 import { readJSONFile } from '../lib/fileUtils.js'
-import { writeFile } from 'fs/promises'
+import { writeFile } from 'node:fs/promises'
 import {
   isTaskTypeEnabledForApp,
   getAppById,

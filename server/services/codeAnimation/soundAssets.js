@@ -1,7 +1,7 @@
 /** Copy validated upload/library bytes into a new portable source candidate. */
-import { constants } from 'fs';
-import { open } from 'fs/promises';
-import { extname } from 'path';
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
+import { extname } from 'node:path';
 import { z } from '../../lib/schema/index.js';
 import { PATHS } from '../../lib/paths.js';
 import { makePathResolver } from '../../lib/pathSafety.js';

@@ -1,5 +1,5 @@
-import { randomUUID } from 'crypto';
-import { dirname } from 'path';
+import { randomUUID } from 'node:crypto';
+import { dirname } from 'node:path';
 import { readJSONFile, atomicWrite, ensureDir } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { makeSyncKind } from '../lib/projectStoreKit.js';

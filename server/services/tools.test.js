@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { basename } from 'path';
+import { basename } from 'node:path';
 
 /**
  * Tests for tools.js
@@ -10,7 +10,7 @@ import { basename } from 'path';
 
 const mockToolFiles = new Map();
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readdir: vi.fn(async () => [...mockToolFiles.keys()]),
 }));
 
@@ -21,7 +21,7 @@ vi.mock('../lib/fileUtils.js', () => ({
   readJSONFile: vi.fn(async (path) => mockToolFiles.get(basename(path)) ?? null),
 }));
 
-import { readdir } from 'fs/promises';
+import { readdir } from 'node:fs/promises';
 import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 import { getTool, getTools, getEnabledTools, registerTool, updateTool, invalidateCache } from './tools.js';
 

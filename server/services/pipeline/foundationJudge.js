@@ -35,7 +35,7 @@
  * truncated JSON, and one stricter retry salvages most of them.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { assertValidSeriesId } from '../../lib/pipeline/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
 import { readSnapshotObject } from './snapshotFile.js';

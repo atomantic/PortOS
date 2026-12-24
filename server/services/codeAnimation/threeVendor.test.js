@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { THREE_ADDON_ALLOWLIST, THREE_IMPORT_MAP, importsThree, injectThreeImportMap, readThreeVendor, threeStagedFiles } from './threeVendor.js';
 
 describe('three.js vendor set', () => {

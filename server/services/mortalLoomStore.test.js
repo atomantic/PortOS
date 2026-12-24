@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import { randomUUID } from 'crypto';
-import { EventEmitter } from 'events';
-import { homedir, tmpdir } from 'os';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pinPlatform } from '../lib/testHelper.js';
 
 const TEST_STORE_PATH = join(tmpdir(), 'portos-mortal-loom-unit', 'MortalLoom.json');
@@ -38,12 +38,12 @@ vi.mock('./mortalLoomCommit.js', async importOriginal => {
   };
 });
 
-vi.mock('fs', async importOriginal => ({
+vi.mock('node:fs', async importOriginal => ({
   ...(await importOriginal()),
   existsSync: vi.fn(() => (existsQueue.length ? existsQueue.shift() : existsResult)),
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: (...args) => readFileMock(...args),
   writeFile: (...args) => writeFileMock(...args),
   stat: (...args) => statMock(...args),
@@ -75,7 +75,7 @@ vi.mock('../lib/fileUtils.js', () => ({
   // writeFileMock.toHaveBeenCalled / JSON.parse(calls[0][1]) asserts keep working.
   atomicWrite: vi.fn(async (filePath, data) => {
     const payload = (typeof data === 'string' || Buffer.isBuffer(data)) ? data : JSON.stringify(data, null, 2);
-    const { writeFile } = await import('fs/promises');
+    const { writeFile } = await import('node:fs/promises');
     return writeFile(filePath, payload);
   }),
 }));
@@ -1222,7 +1222,7 @@ describe('external store test isolation', () => {
     });
 
   it('refuses a scratch-looking path whose directory links outside the temp root', async () => {
-    const { mkdtemp, symlink, rm } = await vi.importActual('fs/promises');
+    const { mkdtemp, symlink, rm } = await vi.importActual('node:fs/promises');
     const scratch = await mkdtemp(join(tmpdir(), 'portos-mortal-loom-escape-'));
     try {
       const outside = join(scratch, 'outside');

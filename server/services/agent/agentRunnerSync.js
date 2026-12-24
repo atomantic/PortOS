@@ -20,7 +20,7 @@ import { isAgentOwnedLocally, runnerAgents, spawningTasks, trackRunnerAgent } fr
 import { AGENT_RECORD_UNREADABLE, isLiveAgentRecord, readAgentRecordOrUnreadable } from '../cos/cosAgentLifecycle.js';
 import { appendRunEvent } from './agentRunEventLog.js';
 import * as shellService from '../shell.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, safeJSONParse, tryReadFile } from '../../lib/fileUtils.js';
 
 // Recovery cannot replay a paste safely: it may already be sitting unsent in

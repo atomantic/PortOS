@@ -8,7 +8,7 @@
  * operates through the sanitized record lifecycle above this facade.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createDualCollectionStore, createMemoizedDualStore } from '../../lib/dualCollectionStore.js';

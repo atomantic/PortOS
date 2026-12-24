@@ -5,10 +5,10 @@
  * file appear or be replaced underneath it.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 let tempRoot = mkdtempSync(join(tmpdir(), 'portos-peer-backup-boot-'));

@@ -8,10 +8,10 @@
  * Browser, and the render counts against that Google account's plan. The prompt
  * reaches Gemini as written, with the source clip or start frame first and references after it.
  */
-import { randomUUID } from 'crypto';
-import { chmod, lstat, mkdtemp, realpath, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { basename, extname, join, resolve } from 'path';
+import { randomUUID } from 'node:crypto';
+import { chmod, lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, extname, join, resolve } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
 import { ensureDir, PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';

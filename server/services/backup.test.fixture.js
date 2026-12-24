@@ -10,9 +10,9 @@
  * exercises (fsync), which is the contract, so it is left real.
  */
 import { it as vitestIt, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { dirname, join as joinPath } from 'path';
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join as joinPath } from 'node:path';
 import { makePathsProxy, ownFixtureWork, ownTestBodies } from '../lib/mockPathsDataRoot.js';
 
 // Fail-fast/timeout settles Vitest's wrapper before its async body. These
@@ -121,9 +121,9 @@ vi.mock('./memory/memoryBackend.js', () => ({
   getBrainMemoryLinks: async legacyMap => legacyMap,
 }));
 
-import { EventEmitter } from 'events';
-import { createHash } from 'crypto';
-import { hostname } from 'os';
+import { EventEmitter } from 'node:events';
+import { createHash } from 'node:crypto';
+import { hostname } from 'node:os';
 import { PassThrough, Readable } from 'node:stream';
 import { spawn } from '../lib/childProcess.js';
 // Partial mock: only override spawn. Preserve execFile et al. because
@@ -146,11 +146,11 @@ vi.mock('./backup/rsync.js', async (importOriginal) => ({
 // used by backup.js + fileUtils.js keeps its real implementation.
 // createReadStream is spyable for the streamed database-dump admission
 // (#8782); every other caller keeps the real implementation.
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, createReadStream: vi.fn(actual.createReadStream) };
 });
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -165,7 +165,7 @@ vi.mock('fs/promises', async (importOriginal) => {
 });
 
 import { PATHS } from '../lib/fileUtils.js';
-import * as fs from 'fs/promises';
+import * as fs from 'node:fs/promises';
 import { DEFAULT_EXCLUDES } from './backup.js';
 import { restoreSnapshot } from './backup/restore.js';
 
@@ -175,7 +175,7 @@ import { restoreSnapshot } from './backup/restore.js';
 // mockResolvedValue would otherwise make every later test see a marker and 409.
 beforeEach(async () => {
   await authorityBodies.drain();
-  const actual = await vi.importActual('fs/promises');
+  const actual = await vi.importActual('node:fs/promises');
   fs.readdir.mockImplementation(actual.readdir);
   fs.rename.mockImplementation(actual.rename);
   fs.access.mockImplementation(actual.access);
@@ -231,7 +231,7 @@ const COMPLETE_DUMP = DUMP_HEADER + DUMP_TABLES + DUMP_TRAILER;
 
 // Serve the dump bytes from the mocked stream. Each entry answers one read of
 // the snapshot dump in order; the last repeats. An Error entry fails that read.
-const realFsSync = await vi.importActual('fs');
+const realFsSync = await vi.importActual('node:fs');
 function mockDumpStream(...reads) {
   const queue = reads.length ? reads : [COMPLETE_DUMP];
   createReadStream.mockImplementation((path, ...rest) => {
@@ -274,7 +274,7 @@ function useManifestVerification(bind) {
   beforeEach(async () => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
-    realFs = await vi.importActual('fs/promises');
+    realFs = await vi.importActual('node:fs/promises');
     fs.stat.mockImplementation(realFs.stat);
     fs.readFile.mockImplementation(realFs.readFile);
     fs.access.mockImplementation(realFs.access);

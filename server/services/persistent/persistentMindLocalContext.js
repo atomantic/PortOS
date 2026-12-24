@@ -6,7 +6,7 @@
  * update path. Ollama daemons are nudged via ensureContextWindow when needed.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { z } from '../../lib/schema/index.js';
 import {
   MIND_LOCAL_CONTEXT_DEFAULT_MODEL_GB,

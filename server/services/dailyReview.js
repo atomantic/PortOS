@@ -6,8 +6,8 @@
  * intent before goal effects run, so a read or retry replays it locally (no AI or
  * calendar call); fields are additive, so no backfill, seed or migration.
  */
-import { join } from 'path';
-import { readdir } from 'fs/promises';
+import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
 import { ServerError } from '../lib/errorHandler.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import * as calendarSync from './calendarSync.js';

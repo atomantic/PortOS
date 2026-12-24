@@ -1,6 +1,6 @@
-import { readFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { requireEnabledProvider } from './digitalTwinProvider.js';
 import { buildPrompt } from '../promptService.js';

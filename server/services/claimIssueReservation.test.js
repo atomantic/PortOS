@@ -6,9 +6,9 @@
  * from a real repository's `origin` URL, GitLab subgroups included.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
-import { mkdtemp, mkdir, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 
 const forge = vi.hoisted(() => ({ gh: null, glab: null, calls: [] }));

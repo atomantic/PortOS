@@ -1,7 +1,7 @@
 /** Streams Ollama pulls, retries transient interruptions and clears owned partial blobs after cancellation. */
 
-import { join } from 'path'
-import { readdir, unlink } from 'fs/promises'
+import { join } from 'node:path'
+import { readdir, unlink } from 'node:fs/promises'
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js'
 import { describeFetchError } from '../../lib/fetchErrorChain.js'
 import { safeJSONParse, sleep } from '../../lib/fileUtils.js'

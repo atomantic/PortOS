@@ -6,7 +6,7 @@ let row = null;
 vi.mock('./history.js', () => ({ getHistoryItem: async () => row }));
 let geometry = { durationSec: 8, width: 1280, height: 720 };
 vi.mock('../../lib/ffmpeg.js', () => ({ probeVideoGeometry: async () => geometry, safeUnder: (root, name) => `${root}/${name}` }));
-vi.mock('fs', async (importOriginal) => ({ ...(await importOriginal()), existsSync: () => true }));
+vi.mock('node:fs', async (importOriginal) => ({ ...(await importOriginal()), existsSync: () => true }));
 vi.mock('./falSourceClip.js', () => ({ verifyFalRefinementSource: async () => ({ ...geometry, identity: 'example-source' }) }));
 const take = { takeId: 'mvt-1', kind: 'video', assetId: 'clip-1', dependencies: { version: 1 } };
 let projectOverrides = {};

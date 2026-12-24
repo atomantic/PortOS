@@ -1,6 +1,6 @@
 /** User-started production plate review. No boot work, tools or provider fallback. */
-import { mkdir, rm } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { clipMirrored } from '../../lib/musicVideo/musicVideoLayers.js';
 import { PATHS } from '../../lib/fileUtils.js';

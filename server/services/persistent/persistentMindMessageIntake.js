@@ -1,5 +1,5 @@
 /** Admit idempotent Persistent Mind messages and claim their attachments in the same state transaction. */
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import {
   PERSISTENT_MIND_LIMITS,
   isPersistentMindAttachmentId,

@@ -1,6 +1,6 @@
-import { readFile, readdir, stat } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join, basename, dirname } from 'path';
+import { readFile, readdir, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, basename, dirname } from 'node:path';
 import { discoverEcosystemConfig, planEcosystemPortEdits } from '../lib/ecosystemPortEdits.js';
 import { listProcessesStrict } from './pm2.js';
 import { safeJSONParse, tryReadFile, atomicWrite } from '../lib/fileUtils.js';

@@ -1,6 +1,6 @@
 /** Worktree paths and filesystem-aware path equality. */
 
-import { realpathSync } from 'fs';
+import { realpathSync } from 'node:fs';
 import { PATHS } from '../../lib/fileUtils.js';
 
 // `git worktree list --porcelain` reports POSIX separators on every platform —

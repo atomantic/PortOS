@@ -1,6 +1,6 @@
 // Moving a filed capture through `fixClassification` against the real record
 // store: what the user changed on the old record must reach the new one (#26258).
-import { writeFile } from 'fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 

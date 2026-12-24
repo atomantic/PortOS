@@ -10,9 +10,9 @@
  * repo run one-after-another rather than racing.
  */
 
-import { createHash } from 'crypto';
-import { readFile, stat } from 'fs/promises';
-import { resolve } from 'path';
+import { createHash } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { atomicWrite, isPathInsideDir } from '../../lib/fileUtils.js';

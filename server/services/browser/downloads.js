@@ -2,8 +2,8 @@
  * Browser downloads directory operations (list / resolve / delete). Re-exported
  * from browserService.js.
  */
-import { readdir, stat, unlink } from 'fs/promises';
-import { join, basename, dirname, resolve, extname } from 'path';
+import { readdir, stat, unlink } from 'node:fs/promises';
+import { join, basename, dirname, resolve, extname } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { resolveContainedRegularFile } from '../../lib/pathSafety.js';
 import { browserEvents, loadConfig } from './cdpClient.js';

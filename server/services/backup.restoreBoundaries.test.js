@@ -2,7 +2,7 @@
 import { machineHost, fakeProc, flush } from './backup.test.fixture.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { spawn } from '../lib/childProcess.js';
-import { resolve } from 'path';
+import { resolve } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { acquireBackupSnapshotCut } from '../lib/backupSnapshotBoundary.js';
 import { restoreSnapshot } from './backup/restore.js';

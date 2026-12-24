@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll, onTestFinished } from 'vitest';
-import { mkdirSync, writeFileSync, rmSync, statSync, readFileSync } from 'fs';
-import { join } from 'path';
-import { Readable } from 'stream';
+import { mkdirSync, writeFileSync, rmSync, statSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';

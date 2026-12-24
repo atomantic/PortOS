@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { EventEmitter } from 'events';
-import { existsSync, mkdirSync, writeFileSync } from 'fs';
-import { basename, join, sep } from 'path';
-import { tmpdir } from 'os';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { basename, join, sep } from 'node:path';
+import { tmpdir } from 'node:os';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 
 // The lifecycle really creates and removes files, so PATHS must point at a temp

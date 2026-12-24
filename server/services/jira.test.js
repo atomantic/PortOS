@@ -1,6 +1,6 @@
-import fs from 'fs/promises';
-import { rmSync } from 'fs';
-import { join } from 'path';
+import fs from 'node:fs/promises';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect, vi, afterEach, afterAll } from 'vitest';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { jiraTicketCreateSchema, jiraTicketUpdateSchema } from '../lib/jiraValidation.js';

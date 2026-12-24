@@ -6,8 +6,8 @@
  * - exportDigitalTwin reuses readTwinDoc / docContentCache
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { UNTRUSTED_REFERENCE_NOTICE } from '../../lib/promptFencing.js';
 
@@ -35,8 +35,8 @@ vi.mock('../../lib/fileCore.js', async () => {
   };
 });
 
-vi.mock('fs/promises', async () => {
-  const actual = await vi.importActual('fs/promises');
+vi.mock('node:fs/promises', async () => {
+  const actual = await vi.importActual('node:fs/promises');
   return {
     ...actual,
     readFile: async (path, ...args) => {

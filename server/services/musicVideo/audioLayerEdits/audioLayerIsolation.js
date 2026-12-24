@@ -1,6 +1,6 @@
 // Isolate the voice in one Music Video audio layer: a tracked Demucs job whose vocals stem replaces the layer's file, keeping the original for "Use original".
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { probeVideoDuration } from '../../../lib/ffmpeg.js';
 import { PATHS } from '../../../lib/fileUtils.js';

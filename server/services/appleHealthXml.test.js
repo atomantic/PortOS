@@ -8,10 +8,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Writable } from 'stream';
-import { mkdtemp, writeFile, rm, access } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { Writable } from 'node:stream';
+import { mkdtemp, writeFile, rm, access } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // Keep the import off the real health day-file store; `writeDayFile` doubles as
 // the injection point for a failing flush.
@@ -30,7 +30,7 @@ vi.mock('./appleHealthIngest.js', async (importOriginal) => {
 // ordering proves the fd was released first (it is what Windows requires).
 const streams = [];
 const trace = vi.hoisted(() => []);
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -42,7 +42,7 @@ vi.mock('fs', async (importOriginal) => {
     },
   };
 });
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

@@ -9,8 +9,8 @@
  * lives here (the overrides themselves are written through `updateAppTaskTypeOverrides`).
  */
 
-import { join } from 'path';
-import { randomBytes } from 'crypto';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { ServerError } from '../lib/errorHandler.js';

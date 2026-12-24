@@ -10,9 +10,9 @@
  */
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 let imagesDir;
@@ -38,10 +38,10 @@ vi.mock('../mediaAssetIndex/index.js', () => ({ unindexImage }));
 let trashError = null;
 let tombstonesAtTrash = null;
 vi.mock('../../lib/nativeTrash.js', () => ({ moveToNativeTrash: async paths => {
-  const { readFile } = await vi.importActual('fs/promises');
+  const { readFile } = await vi.importActual('node:fs/promises');
   tombstonesAtTrash = await readFile(join(imagesDir, 'media-tombstones.json'), 'utf8').then(JSON.parse, () => null);
   if (trashError) throw trashError;
-  const { rename, mkdir } = await vi.importActual('fs/promises');
+  const { rename, mkdir } = await vi.importActual('node:fs/promises');
   const bin = join(tmpRoot, 'trash');
   await mkdir(bin, { recursive: true });
   for (const path of paths) await rename(path, join(bin, path.split(/[\\/]/).pop()));

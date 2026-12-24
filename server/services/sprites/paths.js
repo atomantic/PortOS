@@ -8,8 +8,8 @@
  * previews are served by express.static, which does its own traversal safety.
  */
 
-import { join, resolve } from 'path';
-import { readdir, stat } from 'fs/promises';
+import { join, resolve } from 'node:path';
+import { readdir, stat } from 'node:fs/promises';
 import { PATHS, isPathInsideDir, pathExists } from '../../lib/fileUtils.js';
 import { createBoundedStateMap } from '../../lib/boundedStateMap.js';
 import { ServerError } from '../../lib/errorHandler.js';

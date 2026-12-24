@@ -1,5 +1,5 @@
 import { usageBackfillEvents } from './usageBackfillEvents.js';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
 

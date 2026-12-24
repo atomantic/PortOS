@@ -15,7 +15,7 @@ import { listVideoModels } from './modelCatalog.js';
 import { modelDownloadTargets } from './modelCache.js';
 import { readSafetensorsHeader } from '../../lib/safetensors.js';
 
-vi.mock('fs', async (original) => ({ ...(await original()), existsSync: vi.fn(() => true) }));
+vi.mock('node:fs', async (original) => ({ ...(await original()), existsSync: vi.fn(() => true) }));
 vi.mock('node:fs/promises', async (original) => ({ ...(await original()), stat: vi.fn(async () => ({ size: profile.adapter.sizeBytes, isFile: () => true })) }));
 vi.mock('../../lib/fileUtils.js', async (original) => ({ ...(await original()), sha256File: vi.fn() }));
 vi.mock('../../lib/hfCache.js', async (original) => ({ ...(await original()), findCachedRepoFile: vi.fn() }));

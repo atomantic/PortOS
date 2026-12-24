@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const GB = 1024 ** 3;
 const host = vi.hoisted(() => ({ freeGb: 100, cards: [], cos: { config: {}, paused: false }, running: true }));
 
-vi.mock('fs/promises', async (importOriginal) => ({
+vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal()),
   statfs: vi.fn(async () => {
     if (host.freeGb === null) throw new Error('unreadable');

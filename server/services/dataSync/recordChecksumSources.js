@@ -1,6 +1,6 @@
 /** Identifies the file and database changes shared by record-scoped snapshot caches. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { getPipelineMutationEpoch } from '../pipeline/syncEpoch.js';
 import { getUniverseMutationEpoch } from '../universeBuilder/store.js';

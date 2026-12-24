@@ -7,7 +7,7 @@
  * completion landing mid-edit cannot lose each other's changes.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { sanitizeLlmRoutePin } from '../../lib/llmRoutePin.js';
 import { persistedRenderPinFields } from '../../lib/renderTargets.js';

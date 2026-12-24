@@ -3,7 +3,7 @@
  * Sleeping the display reduces WindowServer contention for Metal command
  * buffers. An attended render only sleeps the display when explicitly enabled.
  */
-import { platform } from 'os';
+import { platform } from 'node:os';
 import { spawn } from '../../lib/childProcess.js';
 
 export function isDisplaySleepEnabled(settings) {

@@ -4,7 +4,7 @@
  * discovery, and provider metadata.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { finishedImageAdmission } from '../../lib/backupPublicationWait.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';

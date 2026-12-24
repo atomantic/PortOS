@@ -1,9 +1,9 @@
 /** Public workflows pin revision/audio binding, restart/cancel and provider consent. */
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../../lib/http/index.js';
-import { mkdir, readFile, rm, writeFile } from 'fs/promises';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { lazyTempDataRoot, makePathsProxy, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 vi.mock('../../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('animation-sound-') }));

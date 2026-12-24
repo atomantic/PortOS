@@ -2,9 +2,9 @@
  * Game record lifecycle and asset bindings.
  */
 
-import { randomUUID } from 'crypto';
-import { rm, rmdir } from 'fs/promises';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { rm, rmdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, pathExists } from '../../lib/fileUtils.js';
 import { getAppById } from '../apps.js';

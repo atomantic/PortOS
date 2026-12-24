@@ -18,8 +18,8 @@ import {
   seed,
   testDeps,
 } from './castAndSetsService.testFixtures.js';
-import { readFileSync, rmSync } from 'fs';
-import { join } from 'path';
+import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { request } from '../../../lib/testHelper.js';
 
 it('bounds submitted diagnostics and records only references served from approved image roots', async () => {

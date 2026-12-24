@@ -2,12 +2,12 @@
 
 import { peerLogLabel } from '../instances/peerRecord.js';
 import { UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
-import { join } from 'path';
-import { unlink } from 'fs/promises';
+import { join } from 'node:path';
+import { unlink } from 'node:fs/promises';
 import { PATHS, ensureDir, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { readManifest, readCursor, forgetProcessed } from './manifest.js';
 import { getBucket } from './buckets.js';
 import {

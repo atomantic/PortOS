@@ -33,9 +33,9 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 
-import { join } from 'path';
-import { readFile } from 'fs/promises';
-import { existsSync } from 'fs';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
 import { updateAgent, getAgent, getAgentRecord } from '../cos/cosAgentLifecycle.js';
 import { getTaskById, updateTask } from '../cos/cosTaskStore.js';

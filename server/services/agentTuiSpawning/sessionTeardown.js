@@ -1,6 +1,6 @@
 /** Decide and finalize TUI run outcomes, including merge-gate retries and host shutdown. */
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { emitLog } from '../cos/cosEvents.js';
 import { HOST_SHUTDOWN_REASON } from '../../lib/hostShutdown.js';
 import { missingSentinelLogMessage } from '../../lib/agent/agentSentinel.js';

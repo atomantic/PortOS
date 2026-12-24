@@ -17,7 +17,7 @@
  */
 import { normalizeMusicVideoGrade } from '../../../lib/musicVideo/musicVideoGrade.js';
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { trimTo } from '../../../lib/textUtils.js';
 import { normalizeTitleCard, titleCardWindows } from '../../../lib/musicVideo/musicVideoTitleCard.js';
 import { composedDrawsLyrics } from '../../../lib/musicVideo/musicVideoLayers.js';

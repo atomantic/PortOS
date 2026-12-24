@@ -1,7 +1,7 @@
 /** Applies, retries and learns Metal command-buffer policy across the children of a single render. */
 
-import { join } from 'path';
-import { totalmem } from 'os';
+import { join } from 'node:path';
+import { totalmem } from 'node:os';
 import { PATHS } from '../../lib/fileUtils.js';
 import { sleep } from '../../lib/fileCore.js';
 import { spawnDetached } from '../../lib/detachedSpawn.js';

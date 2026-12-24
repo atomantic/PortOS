@@ -4,9 +4,9 @@
  * Split from local.test.js (#16214); shared mocks live in local.testFixtures.js.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { basename, join } from 'path';
-import { tmpdir, totalmem } from 'os';
-import { randomUUID } from 'crypto';
+import { basename, join } from 'node:path';
+import { tmpdir, totalmem } from 'node:os';
+import { randomUUID } from 'node:crypto';
 // Pure table, no mocking involved — a static import survives vi.resetModules().
 import { INSPIRE_DEFAULT_IMAGE_STRENGTH } from '../../lib/video/videoReferenceModes.js';
 
@@ -15,7 +15,7 @@ import { INSPIRE_DEFAULT_IMAGE_STRENGTH } from '../../lib/video/videoReferenceMo
 const fx = await vi.hoisted(() => import('./local.testFixtures.js'));
 const { heavyClaimRelease, mockPrepareLocalMemory, MOCK_PATHS, isLtx2Python, isLtx25Python, mockInspectModelCache } = fx;
 
-vi.mock('os', async (importOriginal) => fx.osFactory(importOriginal));
+vi.mock('node:os', async (importOriginal) => fx.osFactory(importOriginal));
 vi.mock('../../lib/heavyJobClaim.js', () => fx.heavyJobClaimFactory());
 vi.mock('../localMemory.js', async (importOriginal) => fx.localMemoryFactory(importOriginal));
 vi.mock('../../lib/fileUtils.js', () => fx.fileUtilsFactory());
@@ -27,7 +27,7 @@ vi.mock('./extendSplice.js', () => fx.extendSpliceFactory());
 vi.mock('../../lib/lipsyncAlign.js', () => fx.lipsyncAlignFactory());
 vi.mock('../hfToken.js', () => fx.hfTokenFactory());
 vi.mock('../../lib/hfCache.js', async (original) => fx.hfCacheFactory(original));
-vi.mock('fs', () => fx.fsFactory());
+vi.mock('node:fs', () => fx.fsFactory());
 vi.mock('../../lib/frameQuality.js', async (importOriginal) => fx.frameQualityFactory(importOriginal));
 vi.mock('./runtimes.js', async (importOriginal) => fx.runtimesFactory(importOriginal));
 vi.mock('../loras.js', () => fx.lorasFactory());
@@ -35,7 +35,7 @@ vi.mock('../loraEffectProbe.js', () => fx.loraEffectProbeFactory());
 vi.mock('./ensureWeights.js', async (importOriginal) => fx.ensureWeightsFactory(importOriginal));
 vi.mock('../../lib/childProcess.js', () => fx.childProcessFactory());
 vi.mock('../../lib/detachedSpawn.js', () => fx.detachedSpawnFactory());
-vi.mock('fs/promises', () => fx.fsPromisesMock);
+vi.mock('node:fs/promises', () => fx.fsPromisesMock);
 
 // ─── module under test ───────────────────────────────────────────────────────
 let generateVideo;
@@ -775,7 +775,7 @@ describe.skipIf(process.platform === 'win32')('generateVideo — startup unwinds
     lastImagePath: '/mock/uploads/end.png',
   });
   const unlinkedPaths = async () => {
-    const { unlink } = await import('fs/promises');
+    const { unlink } = await import('node:fs/promises');
     return vi.mocked(unlink).mock.calls.map(([path]) => String(path));
   };
   const expectDerivedFilesReleased = async (jobId) => {
@@ -787,7 +787,7 @@ describe.skipIf(process.platform === 'win32')('generateVideo — startup unwinds
   };
 
   it('releases derived conditioning files when preview-directory allocation rejects', async () => {
-    const { mkdtemp, unlink } = await import('fs/promises');
+    const { mkdtemp, unlink } = await import('node:fs/promises');
     const { spawnDetached } = await import('../../lib/detachedSpawn.js');
     const { claimHeavyLocalJob } = await import('../../lib/heavyJobClaim.js');
     const { videoJobState } = await import('./jobState.js');
@@ -804,7 +804,7 @@ describe.skipIf(process.platform === 'win32')('generateVideo — startup unwinds
   });
 
   it('releases files, preview directory and the running record when claim acquisition rejects', async () => {
-    const { rm, unlink } = await import('fs/promises');
+    const { rm, unlink } = await import('node:fs/promises');
     const { spawnDetached } = await import('../../lib/detachedSpawn.js');
     const { claimHeavyLocalJob } = await import('../../lib/heavyJobClaim.js');
     const { videoJobState } = await import('./jobState.js');
@@ -825,7 +825,7 @@ describe.skipIf(process.platform === 'win32')('generateVideo — startup unwinds
   });
 
   it('keeps the acquisition error visible and records unsettled ownership when cleanup also fails', async () => {
-    const { unlink } = await import('fs/promises');
+    const { unlink } = await import('node:fs/promises');
     const { claimHeavyLocalJob } = await import('../../lib/heavyJobClaim.js');
     const { maintenance } = await import('../../lib/maintenanceAdmission.js');
     const unsettled = vi.spyOn(maintenance, 'markResourceUnsettled');
@@ -948,7 +948,7 @@ describe('generateVideo — BYOV missing-python-module failure path (#1833 regre
     const { generateVideo: gv } = await import('./local.js');
     const { videoGenEvents: events } = await import('./events.js');
     const { BYOV_RUNTIME_INFO } = await import('./runtimes.js');
-    const { existsSync } = await import('fs');
+    const { existsSync } = await import('node:fs');
     const originalExists = vi.mocked(existsSync).getMockImplementation();
     vi.mocked(existsSync).mockImplementation((path) => path !== BYOV_RUNTIME_INFO.ltx2.venvPython);
     const failed = new Promise((resolve) => events.once('failed', resolve));
@@ -1183,7 +1183,7 @@ describe('generateVideo — signal-death diagnosis (#3101)', () => {
     const { spawnDetached } = await import('../../lib/detachedSpawn.js');
 
     // No output on disk, so isWatchdogSuccess can never treat the kill as success.
-    const { existsSync, statSync } = await import('fs');
+    const { existsSync, statSync } = await import('node:fs');
     vi.mocked(existsSync).mockReturnValue(true);
     vi.mocked(statSync).mockReturnValue({ size: 0 });
 

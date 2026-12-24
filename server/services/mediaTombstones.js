@@ -18,7 +18,7 @@
  * happened would hide the owner's still-present row forever (#14088). A marker
  * left by a crash is settled at boot from file presence (mediaRestoreTombstones.js).
  */
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';

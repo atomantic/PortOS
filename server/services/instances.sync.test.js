@@ -1,6 +1,6 @@
 import './instances.test.fixture.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import dns from 'dns/promises';
+import dns from 'node:dns/promises';
 import { registerInstanceExecutionAuthorityGuard } from './instanceIdentity.js';
 import { readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { getTailscaleStatus } from '../lib/tailscale.js';

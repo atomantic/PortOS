@@ -12,7 +12,7 @@
  * in-flight dests that must not be touched.
  */
 
-import { dirname } from 'path';
+import { dirname } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { isAnyDownloadInFlight, sweepOrphanedPartials, ORPHANED_PARTIAL_MAX_AGE_MS } from '../lib/downloadPreflight.js';
 import { SPEC_DECODE_PRESETS, SPEC_MODEL_ROLES, resolveSpecModelPath } from '../lib/specDecodePresets.js';

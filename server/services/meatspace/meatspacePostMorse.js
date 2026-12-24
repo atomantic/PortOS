@@ -23,8 +23,8 @@
  */
 
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { atomicWrite, PATHS, ensureDir, readJSONFile, unreadableStoreError } from '../../lib/fileUtils.js';
 import { MORSE_MODE_IDS } from '../../lib/morseModes.js';
 import { todayInTimezone } from '../../lib/timezone.js';

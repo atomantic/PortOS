@@ -22,7 +22,7 @@ vi.mock('../lib/execGit.js', () => ({
 
 // Only the sequencer-state probe reads the filesystem here; everything else in
 // git.js reaches git through the mock above.
-vi.mock('fs', async (importOriginal) => ({
+vi.mock('node:fs', async (importOriginal) => ({
   ...(await importOriginal()),
   existsSync: existsSyncMock
 }));

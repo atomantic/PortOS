@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import EventEmitter from 'events'
+import EventEmitter from 'node:events'
 
 // Mock all dependencies. Brain search runs through the REAL brainSearchIndex
 // (issue #3506), so the seam mocked here is brainStorage's disk reader.

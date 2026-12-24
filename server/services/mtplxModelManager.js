@@ -21,7 +21,7 @@
  * so. What changed is that the button now exists.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { bufferedSpawn, spawnFailureDetail } from '../lib/bufferedSpawn.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { assessDownloadPreflight, assertDownloadFits } from '../lib/downloadPreflight.js';

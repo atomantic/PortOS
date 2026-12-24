@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 
 // classifyBP is pure and lives in the client bundle (client/src/components/meatspace/
 // bpClassification.js) — "ported from MortalLoom's CardioFitnessEngine so PortOS and
@@ -17,7 +17,7 @@ import { classifyBP } from '../../../client/src/components/meatspace/bpClassific
 // at the I/O boundary, mirroring meatspaceCustomDrinks.test.js's established
 // pattern for this same service directory.
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined)
 }));
 
@@ -32,7 +32,7 @@ vi.mock('../../lib/fileUtils.js', () => ({
   ensureDir: vi.fn().mockResolvedValue(undefined),
   atomicWrite: vi.fn(async (filePath, data) => {
     const payload = (typeof data === 'string' || Buffer.isBuffer(data)) ? data : JSON.stringify(data, null, 2);
-    const { writeFile } = await import('fs/promises');
+    const { writeFile } = await import('node:fs/promises');
     return writeFile(filePath, payload);
   })
 }));
@@ -57,7 +57,7 @@ vi.mock('../mortalLoomStore.js', () => ({
   mlMergeClinicalBloodTests: vi.fn()
 }));
 
-import { writeFile } from 'fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { readJSONFile } from '../../lib/fileUtils.js';
 import {
   getBodyHistory,

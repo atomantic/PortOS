@@ -1,9 +1,9 @@
 /** Fetch, verify, and publish missing assets from configured federation peers. */
 
 import { peerLogLabel } from '../instances/peerRecord.js';
-import { join } from 'path';
-import { existsSync } from 'fs';
-import { link, stat } from 'fs/promises';
+import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { link, stat } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { PATHS, atomicWrite, ensureDir, sha256File, createWriteStreamGuarded, unlinkGuarded } from '../../lib/fileUtils.js';

@@ -7,10 +7,10 @@
  * in front of the song and the animatic plays before it, so both hear the same thing.
  */
 
-import { createHash, randomUUID } from 'crypto';
-import { existsSync } from 'fs';
-import { access, mkdir, readdir, rename, rm, stat } from 'fs/promises';
-import { join } from 'path';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { access, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { findFfmpeg, hasAudioStream, installEncodedVideo, runFfmpegProcess, safeUnder, probeVideoGeometry } from '../../lib/ffmpeg.js';

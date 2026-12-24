@@ -3,9 +3,9 @@
  * machine as their origin, once, and never take a source image's.
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import sharp from 'sharp';
 import { naturalUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
 import { finishVisualProfileImage } from './finishVisualProfile.js';

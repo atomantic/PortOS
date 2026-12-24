@@ -7,7 +7,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { noteReadinessChanged } from '../readinessSignal.js';
 import { isSmokeBoot } from '../../lib/runtimeEnv.js';
 import { readPortosEnvValue } from '../../lib/portosEnv.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { Router } from '../../lib/http/index.js';
 import { withRuntimeFileTurn } from '../../lib/runtimeFilePublication.js';
 import { redactStoredPrivacyPrompt, trackPrivateRunOutput } from '../../lib/privacyPrompt.js';

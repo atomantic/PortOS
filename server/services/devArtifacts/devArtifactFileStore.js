@@ -18,10 +18,10 @@
  * and SVG reach the browser only through the owner's sandboxing file route.
  */
 
-import { randomUUID } from 'crypto';
-import { constants } from 'fs';
-import { open, stat } from 'fs/promises';
-import { dirname, join, resolve } from 'path';
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { open, stat } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { copyFileGuarded, ensureDir, syncDirectory, unlinkGuarded, writeFileGuarded } from '../../lib/fileCore.js';
 import { moveWithoutReplace } from '../../lib/noReplaceMove.js';

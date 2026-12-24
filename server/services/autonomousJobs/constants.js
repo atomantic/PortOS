@@ -7,7 +7,7 @@
  * store, scheduler, defaults, and execution modules.
  */
 
-import { join } from 'path'
+import { join } from 'node:path'
 import { DAY, HOUR, PATHS } from '../../lib/fileUtils.js'
 import { createMutex } from '../../lib/asyncMutex.js'
 

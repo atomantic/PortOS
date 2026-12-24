@@ -4,7 +4,7 @@
  */
 
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { withStagePinsIgnored } from '../../../lib/stagePinPolicy.js';
 import { getDomainMode } from '../../../lib/domainAutonomy.js';
 import { isRunCanceledError } from '../../../lib/aiToolkit/errorDetection.js';

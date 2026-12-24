@@ -1,5 +1,5 @@
-import { EventEmitter } from 'events';
-import { join } from 'path';
+import { EventEmitter } from 'node:events';
+import { join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 // Host memory is the input under test for the prompt-retry hold; never read the real machine.
-vi.mock('os', async (importOriginal) => ({ ...await importOriginal(), totalmem: () => mocks.totalBytes }));
+vi.mock('node:os', async (importOriginal) => ({ ...await importOriginal(), totalmem: () => mocks.totalBytes }));
 vi.mock('../../lib/memoryStats.js', () => ({ getMemoryStats: mocks.memoryStats }));
 vi.mock('./executionRecorder.js', () => ({ recordVideoExecution: mocks.record, recordVideoExecutionDiagnostics: mocks.diagnostics }));
 vi.mock('../../lib/heavyJobClaim.js', () => ({ claimHeavyLocalJob: mocks.claim }));
@@ -39,14 +39,14 @@ vi.mock('../../lib/childProcess.js', () => ({
   execFile: vi.fn(),
   execFileSync: vi.fn(),
 }));
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, watch: mocks.watch,
     existsSync: path => mocks.outputs.has(path) || actual.existsSync(path),
     statSync: path => mocks.outputs.get(path) || actual.statSync(path),
   };
 });
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, stat: async (path) => mocks.outputs.get(path) || actual.stat(path) };
 });

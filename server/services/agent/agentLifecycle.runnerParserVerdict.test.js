@@ -42,11 +42,11 @@ vi.mock('./agentErrorAnalysis.js', async (importOriginal) => {
 });
 // The transcript the server reads for a runner agent is output.txt; stand in a stderr-only diagnostic for it.
 const TRANSCRIPT = '[stderr] API Error: 401 invalid authentication credentials\n';
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, existsSync: (p) => String(p).endsWith('output.txt') || actual.existsSync(p) };
 });
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, readFile: (p, ...rest) => (String(p).endsWith('output.txt') ? Promise.resolve(TRANSCRIPT) : actual.readFile(p, ...rest)) };
 });

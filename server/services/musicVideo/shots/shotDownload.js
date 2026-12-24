@@ -1,7 +1,7 @@
 // Renders one shot's downloadable video: its clip cut to the shot's song window over the master audio.
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { basename, join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../../lib/ffmpeg.js';
 import { isPreMusicShot } from '../../../lib/musicVideo/musicVideoColdOpen.js';

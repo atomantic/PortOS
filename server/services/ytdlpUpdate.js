@@ -4,7 +4,7 @@
  * player changes can require a newer yt-dlp even when the URL is valid.
  */
 
-import { realpath } from 'fs/promises';
+import { realpath } from 'node:fs/promises';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { createSoftwareJobRunner } from '../lib/softwareJobLog.js';

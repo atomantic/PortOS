@@ -2,14 +2,14 @@
 
 // Storage: regenerable machine-local cache, not app data. `data/cache` is
 // excluded from PortOS backups and these artifacts never federate.
-import { constants } from 'fs';
+import { constants } from 'node:fs';
 import { spawn } from '../lib/childProcess.js';
 import { artifactDownloadEnv } from '../lib/processEnv.js';
 import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
-import { access, mkdir, mkdtemp, readFile, rename, rm } from 'fs/promises';
-import { cpus } from 'os';
-import { join } from 'path';
-import { promisify } from 'util';
+import { access, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
+import { cpus } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { atomicWrite, dirSize } from '../lib/fileCore.js';
 import { PATHS } from '../lib/paths.js';

@@ -22,8 +22,8 @@
  * that case).
  */
 
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { getProject, updateProject, updateScene, updateRun, recordRun } from './local.js';
 import { resolveCreativeDirectorProjectCommand } from './projectCommands.js';
 import { listJobs, mediaJobEvents } from '../mediaJobQueue/index.js';

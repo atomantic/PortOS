@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   promises: {
     access: vi.fn().mockRejectedValue(new Error('ENOENT')),
     readFile: vi.fn(),
@@ -16,7 +16,7 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   // 'fs/promises') so saveIndex resolves cleanly without touching real disk.
   atomicWrite: vi.fn(async (filePath, data) => {
     const payload = (typeof data === 'string' || Buffer.isBuffer(data)) ? data : JSON.stringify(data, null, 2)
-    const { promises } = await import('fs')
+    const { promises } = await import('node:fs')
     return promises.writeFile(filePath, payload)
   }),
   PATHS: { memory: '/mock/data/memory' }

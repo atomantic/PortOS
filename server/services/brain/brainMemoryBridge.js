@@ -17,9 +17,9 @@
  */
 
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { readFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join, dirname } from 'path';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { brainEvents } from './brainStorage.js';
 import * as brainStorage from './brainStorage.js';
 import * as memory from '../memory/memoryBackend.js';

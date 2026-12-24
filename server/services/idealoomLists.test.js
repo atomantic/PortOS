@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join, dirname } from 'path';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 var tempRoot;

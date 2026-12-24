@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mockJsonResponse } from '../lib/testHelper.js';
-import { existsSync, mkdtempSync, rmSync, readFileSync } from 'fs';
-import { createHash } from 'crypto';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { existsSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // Minimal structurally-valid safetensors blob: 8-byte LE header length + JSON
 // header. verifyDownloadedLora (issue #2199) rejects anything that isn't a
@@ -121,7 +121,7 @@ describe('listLoras', () => {
   });
 
   it('lists .safetensors files and merges sidecar metadata', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'lora-realstagram-v7.safetensors'), 'fake-weights');
     await fs.writeFile(join(tmpLoras, 'lora-realstagram-v7.safetensors.metadata.json'), JSON.stringify({
@@ -152,7 +152,7 @@ describe('listLoras', () => {
   });
 
   it('normalizes installed preview URLs without rewriting sidecars', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     const trainedPath = join(tmpLoras, 'trained.safetensors');
     const trainedSidecar = JSON.stringify({
@@ -182,7 +182,7 @@ describe('listLoras', () => {
   });
 
   it('reuses cached metadata while the LoRA file mtime is unchanged', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'cached.safetensors'), 'weights');
     await fs.writeFile(join(tmpLoras, 'cached.safetensors.metadata.json'), JSON.stringify({
@@ -196,7 +196,7 @@ describe('listLoras', () => {
   });
 
   it('invalidates cached metadata after a sidecar patch', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'patched.safetensors'), 'weights');
     await fs.writeFile(join(tmpLoras, 'patched.safetensors.metadata.json'), JSON.stringify({
@@ -212,7 +212,7 @@ describe('listLoras', () => {
   });
 
   it('refreshes cached metadata when a sidecar is replaced outside this service', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     const filePath = join(tmpLoras, 'external.safetensors');
     const sidecarPath = `${filePath}.metadata.json`;
@@ -234,7 +234,7 @@ describe('listLoras', () => {
   });
 
   it('refreshes cached metadata when the LoRA file mtime changes', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     const filePath = join(tmpLoras, 'updated.safetensors');
     await fs.writeFile(filePath, 'weights');
@@ -253,7 +253,7 @@ describe('listLoras', () => {
   });
 
   it('tags a flux2 LoRA size from the Civitai baseModel without reading the header', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     // Garbage file contents — must NOT be read since baseModel carries the size.
     await fs.writeFile(join(tmpLoras, 'lora-f2-9b.safetensors'), 'not-a-real-safetensors');
@@ -270,7 +270,7 @@ describe('listLoras', () => {
   });
 
   it('detects a flux2 LoRA size from the safetensors header when baseModel lacks it', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     // Real header with a 9B-dim transformer tensor (16384 = 4096×4).
     const header = {
@@ -294,7 +294,7 @@ describe('listLoras', () => {
   });
 
   it('leaves loraCompatKey at bare flux2 when the size is indeterminate', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     // Unreadable header + no size in baseModel → can't determine the variant.
     await fs.writeFile(join(tmpLoras, 'lora-f2-unknown.safetensors'), 'garbage');
@@ -310,7 +310,7 @@ describe('listLoras', () => {
   });
 
   it('returns [] when PATHS.loras is a file, not a directory', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     // Write a plain file at the loras path — stat will show isDirectory()=false.
     await fs.mkdir(tmpRoot, { recursive: true });
     await fs.writeFile(tmpLoras, 'not-a-directory');
@@ -318,7 +318,7 @@ describe('listLoras', () => {
   });
 
   it('survives an unparseable sidecar', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'lora-broken.safetensors'), 'w');
     await fs.writeFile(join(tmpLoras, 'lora-broken.safetensors.metadata.json'), '{ this is not json');
@@ -334,7 +334,7 @@ describe('listLoras', () => {
     // time. After the mapping update, listLoras must NOT trust the cached
     // null and must re-derive from the still-correct civitai.baseModel
     // (otherwise this LoRA leaks into every runner's compat filter).
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'lora-stale-v1.safetensors'), 'w');
     await fs.writeFile(join(tmpLoras, 'lora-stale-v1.safetensors.metadata.json'), JSON.stringify({
@@ -354,7 +354,7 @@ describe('listLoras', () => {
     // User-dropped LoRA pre-Civitai integration: no civitai block at all,
     // just whatever runnerFamily someone may have hand-edited in. Read
     // path must respect that rather than coerce to null.
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'lora-handcrafted.safetensors'), 'w');
     await fs.writeFile(join(tmpLoras, 'lora-handcrafted.safetensors.metadata.json'), JSON.stringify({
@@ -382,7 +382,7 @@ describe('listLoras — cached adapter-effect report', () => {
   // written from the file that actually landed on disk — `stamp` overrides let a
   // test deliberately mismatch one of them.
   const writeLora = async (filename, bytes, effectReport, stamp = {}) => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     const path = join(tmpLoras, filename);
     await fs.writeFile(path, Buffer.alloc(bytes, 1));
@@ -442,7 +442,7 @@ describe('listLoras — cached adapter-effect report', () => {
 
 describe('deleteLora', () => {
   it('removes file + sidecar', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'lora-x.safetensors'), 'w');
     await fs.writeFile(join(tmpLoras, 'lora-x.safetensors.metadata.json'), '{}');
@@ -451,7 +451,7 @@ describe('deleteLora', () => {
     expect(existsSync(join(tmpLoras, 'lora-x.safetensors.metadata.json'))).toBe(false);
   });
   it('keeps the model when sidecar removal fails', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     const filePath = join(tmpLoras, 'cleanup-fails.safetensors');
     const sidecar = `${filePath}.metadata.json`;
@@ -464,7 +464,7 @@ describe('deleteLora', () => {
     expect(existsSync(sidecar)).toBe(true);
   });
   it('invalidates cached metadata before the same filename is reused', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     const filePath = join(tmpLoras, 'reused.safetensors');
     await fs.writeFile(filePath, 'old');
@@ -492,7 +492,7 @@ describe('deleteLora', () => {
     await expect(lorasService.deleteLora('lora-missing.safetensors')).rejects.toThrow(/not found/);
   });
   it('400s with INVALID_LORA_FILE when path is a directory, not a regular file', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     // Create a directory whose name ends in .safetensors — exotic but possible.
     await fs.mkdir(join(tmpLoras, 'lora-dir.safetensors'), { recursive: true });
     const err = await lorasService.deleteLora('lora-dir.safetensors').catch((e) => e);
@@ -506,7 +506,7 @@ describe('getLora', () => {
     await expect(lorasService.getLora('lora-missing.safetensors')).rejects.toThrow(/not found/i);
   });
   it('404s when file exists but is not a regular .safetensors file (e.g. directory)', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     // listLoras filters out non-file entries, so getLora must surface a 404
     // rather than returning null.
     await fs.mkdir(join(tmpLoras, 'lora-dir.safetensors'), { recursive: true });
@@ -515,7 +515,7 @@ describe('getLora', () => {
     expect(err.code).toBe('NOT_FOUND');
   });
   it('returns a full lora entry when the file is valid', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'lora-x.safetensors'), 'w');
     const lora = await lorasService.getLora('lora-x.safetensors');
@@ -525,7 +525,7 @@ describe('getLora', () => {
 
 describe('patchLoraSidecar', () => {
   it('creates a sidecar when none exists', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'lora-y.safetensors'), 'w');
     const patched = await lorasService.patchLoraSidecar('lora-y.safetensors', { recommendedScale: 0.5, name: 'Custom' });
@@ -534,7 +534,7 @@ describe('patchLoraSidecar', () => {
     expect(JSON.parse(readFileSync(join(tmpLoras, 'lora-y.safetensors.metadata.json'), 'utf-8')).name).toBe('Custom');
   });
   it('does not recreate a sidecar when deletion wins the write queue', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     const filePath = join(tmpLoras, 'delete-race.safetensors');
     const sidecar = `${filePath}.metadata.json`;
@@ -579,7 +579,7 @@ describe('patchLoraSidecar', () => {
 // interleaved cycles let the last writer silently drop the other's field.
 describe('patchLoraSidecar — concurrent patches', () => {
   it('merges every field when two patches race, rather than last-write-wins', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'shared.safetensors'), 'weights');
     await fs.writeFile(join(tmpLoras, 'shared.safetensors.metadata.json'), JSON.stringify({
@@ -599,7 +599,7 @@ describe('patchLoraSidecar — concurrent patches', () => {
   });
 
   it('does not serialize patches to DIFFERENT LoRAs behind each other', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     for (const name of ['a.safetensors', 'b.safetensors']) {
       await fs.writeFile(join(tmpLoras, name), 'weights');
@@ -806,7 +806,7 @@ describe('installFromCivitai', () => {
   });
 
   it('refuses to clobber an already-installed file', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'lora-realstagram-v7.safetensors'), 'pre-existing');
     const fetchImpl = async (url) => {
@@ -847,7 +847,7 @@ describe('installFromCivitai', () => {
     // installFromCivitai (before mkdir+download), we plant it inside the
     // download body stream start to mimic the timing. The simplest way: make
     // the download fetchImpl write the dest file first before returning.
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     const destFilename = 'lora-realstagram-v7.safetensors';
 
@@ -1310,7 +1310,7 @@ describe('loras.js download-slot registration with the orphaned-partial GC', () 
     );
     const partialPath = join(tmpLoras, 'lora-fal-ltx2.3-audio-reactive-lora-hf.safetensors.partial');
     await vi.waitFor(() => expect(existsSync(partialPath)).toBe(true));
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.utimes(partialPath, ANCIENT, ANCIENT);
 
     expect(await sweepOrphanedDownloadPartials({ dirs: [tmpLoras] })).toMatchObject({ deleted: 0, keptProtected: 1 });
@@ -1323,13 +1323,13 @@ describe('loras.js download-slot registration with the orphaned-partial GC', () 
 
 describe('LoRA key layout', () => {
   const writeLora = async (name, header) => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, name), validSafetensors(header));
   };
 
   it('classifies and backfills keyLayout into the sidecar on list', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await writeLora('lora-comfy.safetensors', {
       'diffusion_model.transformer_blocks.0.attn1.to_k.lora_A.weight': { dtype: 'F16', shape: [32, 2048], data_offsets: [0, 1] },
     });
@@ -1343,7 +1343,7 @@ describe('LoRA key layout', () => {
   });
 
   it('prefers the stored sidecar layout over re-reading the header', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     // Unreadable file — a header read would yield null, so a 'comfyui' result
     // can only have come from the sidecar.
@@ -1357,7 +1357,7 @@ describe('LoRA key layout', () => {
   });
 
   it('reports null (not not_a_lora) when the header is unreadable', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'lora-corrupt.safetensors'), 'garbage');
     const list = await lorasService.listLoras();
@@ -1378,7 +1378,7 @@ describe('LoRA key layout', () => {
 
 describe('LoRA key layout — stored value validation', () => {
   it('re-classifies when the sidecar holds an unrecognized layout string', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'lora-bogus.safetensors'), validSafetensors({
       'diffusion_model.transformer_blocks.0.attn1.to_k.lora_A.weight': { dtype: 'F16', shape: [32, 2048], data_offsets: [0, 1] },
@@ -1394,7 +1394,7 @@ describe('LoRA key layout — stored value validation', () => {
 
 describe('readTriggerWordsByFilename (#4665)', () => {
   const writeSidecar = async (filename, body) => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, filename), 'fake-weights');
     await fs.writeFile(join(tmpLoras, `${filename}.metadata.json`), JSON.stringify(body));
@@ -1425,7 +1425,7 @@ describe('readTriggerWordsByFilename (#4665)', () => {
   });
 
   it('omits a LoRA with no sidecar, and one whose sidecar predates triggerWords', async () => {
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     await fs.mkdir(tmpLoras, { recursive: true });
     await fs.writeFile(join(tmpLoras, 'orphan.safetensors'), 'fake-weights');
     await writeSidecar('legacy.safetensors', { name: 'Legacy' });

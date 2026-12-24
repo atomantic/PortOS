@@ -1,6 +1,6 @@
 /** Where the imported ChatGPT conversation archives are and which names are archives. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 
 // Resolved on each call: suites that mock fileUtils with a partial PATHS (e.g. brain.test.js) would crash at import.

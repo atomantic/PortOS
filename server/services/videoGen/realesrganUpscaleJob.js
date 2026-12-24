@@ -23,10 +23,10 @@
  * the kind is local-only (absent from the federation kind maps).
  */
 
-import { mkdir, readdir, rename, rm, writeFile } from 'fs/promises';
-import { randomUUID } from 'crypto';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   findFfmpeg, runFfmpegProcess, vfrSyncArgs, bt709TagFilter, BT709_CONTAINER_ARGS,

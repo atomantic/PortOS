@@ -1,8 +1,8 @@
 import { SELF_CLEARING_RESUBMIT_INTERVAL_MS, SELF_CLEARING_RESUBMIT_ECHO_MS } from '../test/fixtures/tuiTiming.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join, resolve } from 'path';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 // executeTuiRun validates that a requested workspace actually exists before
 // spawning (#3180 — a bad repoPath used to silently run in the PortOS root), so
@@ -82,7 +82,7 @@ vi.mock('../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../lib/fileUtils.js');
   // Imported here rather than relied on from the module scope: vi.mock
   // factories are hoisted above the import list.
-  const { resolve: resolvePath } = await import('path');
+  const { resolve: resolvePath } = await import('node:path');
   return {
     ...actual,
     ensureDir: vi.fn(async () => {}),

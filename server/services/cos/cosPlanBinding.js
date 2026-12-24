@@ -1,7 +1,7 @@
 /** Resolve actionable PLAN.md items before a managed-app dispatch and bind the selected item when the agent does not claim its own. */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { parsePlanItems, extractAllIds, findInProgressIds, pickFirstAvailable, diagnoseUnpickablePlan } from '../../lib/planIds.js';
 
 // Task types where the scheduler reads PLAN.md to find an in-flight-aware pick.

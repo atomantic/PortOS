@@ -1,6 +1,6 @@
-import { readFile, readdir, realpath } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join, basename, } from 'path';
+import { readFile, readdir, realpath } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, basename, } from 'node:path';
 import { bufferedSpawnOrThrow } from '../lib/bufferedSpawn.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { atomicWrite, tryReadFile } from '../lib/fileUtils.js';
@@ -702,7 +702,7 @@ export async function applyStandardization(
   // Remove old ecosystem.config.js if we're creating .cjs
   const oldEcosystemJs = join(repoPath, 'ecosystem.config.js');
   if (existsSync(oldEcosystemJs) && plan.proposedChanges.createEcosystem) {
-    const { unlink } = await import('fs/promises');
+    const { unlink } = await import('node:fs/promises');
     await unlink(oldEcosystemJs).catch(() => null);
     results.filesModified.push('ecosystem.config.js (removed)');
   }

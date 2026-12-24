@@ -8,7 +8,7 @@
  * read-modify-write of the file.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 

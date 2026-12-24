@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { createGoogleOAuthClient } from '../lib/googleOAuthClient.js';
 
 // Gmail send workflow through the REAL sender, draft store, Gmail adapter and

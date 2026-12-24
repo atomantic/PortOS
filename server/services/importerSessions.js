@@ -21,8 +21,8 @@
  * Rsync backups include it.
  */
 
-import { createHash } from 'crypto';
-import { join } from 'path';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { IMPORT_ID_RE } from '../lib/creative/creativeDirectorValidation.js';

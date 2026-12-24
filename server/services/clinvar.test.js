@@ -34,7 +34,7 @@ vi.mock('../lib/fileUtils.js', () => ({
   }),
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn(async (path, data) => {
     fileStore.set(toPosix(path), data);
   }),

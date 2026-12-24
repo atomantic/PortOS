@@ -20,8 +20,8 @@
  * registered and is the bare `.agent-done`'s only protection.
  */
 
-import { readdir, stat } from 'fs/promises';
-import { join } from 'path';
+import { readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { doneSentinelAgentId } from '../../lib/agent/agentSentinel.js';
 import { auditFindingsCheckpointAgentId } from '../../lib/auditFindings.js';

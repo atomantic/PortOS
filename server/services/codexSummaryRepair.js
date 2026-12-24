@@ -5,8 +5,8 @@
 // display, this module re-extracts the real assistant tail from the
 // matching output.txt and rewrites metadata.json in place.
 
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { atomicWrite, safeJSONParse, tryReadFile } from '../lib/fileUtils.js';
 import { extractCodexAssistantTail } from '../lib/codexAssistantExtract.js';
 

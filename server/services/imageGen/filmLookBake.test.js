@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -11,8 +11,8 @@ import { persistVariant } from './variants.js';
 let root;
 let images;
 let removalError;
-const fs = await vi.importActual('fs/promises');
-vi.mock('fs/promises', async importOriginal => {
+const fs = await vi.importActual('node:fs/promises');
+vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal();
   return {
     ...actual,

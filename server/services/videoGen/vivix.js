@@ -12,8 +12,8 @@
  * is resolved from live settings at dispatch and never rides in persisted queue params.
  */
 
-import { readFile } from 'fs/promises';
-import { basename } from 'path';
+import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';

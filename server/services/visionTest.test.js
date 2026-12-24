@@ -21,7 +21,7 @@ vi.mock('./provider/providerExecutionReadiness.js', () => ({
 }));
 
 // Mock fs/promises for image loading and directory listing
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(),
   readdir: vi.fn(),
   writeFile: vi.fn(() => Promise.resolve()),
@@ -41,7 +41,7 @@ vi.mock('../lib/fileUtils.js', () => ({
 // Import mocked modules
 import { getProviderById } from './provider/providers.js';
 import { runPromptThroughProvider } from './promptRunner.js';
-import { readFile, readdir } from 'fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { resolveScreenshot } from '../lib/fileUtils.js';
 import { ensureManagedRuntimeReady } from './provider/providerExecutionReadiness.js';
 

@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'fs';
-import { join } from 'path';
+import { rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 // Both the ledger and the run records are redirected into throwaway dirs. The
 // service resolves `PATHS` at module load — the same reason a real restart is
 // what re-reads them — so the mock has to be hoisted above the imports.
 const { LEDGER_DIR, RUNS_DIR, hooks } = await vi.hoisted(async () => {
-  const { mkdtempSync: mk } = await import('fs');
-  const { tmpdir: tmp } = await import('os');
-  const { join: j } = await import('path');
+  const { mkdtempSync: mk } = await import('node:fs');
+  const { tmpdir: tmp } = await import('node:os');
+  const { join: j } = await import('node:path');
   return {
     LEDGER_DIR: mk(j(tmp(), 'portos-reconcile-ledger-')),
     RUNS_DIR: mk(j(tmp(), 'portos-reconcile-runs-')),

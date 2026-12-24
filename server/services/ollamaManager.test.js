@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mkdtemp, mkdir, rm, readFile, writeFile, stat } from 'fs/promises'
-import { createHash } from 'crypto'
-import { tmpdir } from 'os'
-import { join, dirname } from 'path'
+import { mkdtemp, mkdir, rm, readFile, writeFile, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
 import { pinPlatform } from '../lib/testHelper.js'
-import { EventEmitter } from 'events'
+import { EventEmitter } from 'node:events'
 
 // startPersistentService / getServiceStatus shell out via promisify(execFile).
 // Route every exec call through a per-test impl so the homebrew service flow can
@@ -329,9 +329,9 @@ describe('ollamaManager.pullModel transient-error retry', () => {
   })
 
   it('stops on cancel without retrying and removes only that pull\'s partial blobs', async () => {
-    const { mkdtemp, mkdir, writeFile, access, rm } = await import('fs/promises')
-    const { tmpdir } = await import('os')
-    const { join } = await import('path')
+    const { mkdtemp, mkdir, writeFile, access, rm } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
     const dir = await mkdtemp(join(tmpdir(), 'ollama-cancel-'))
     const hex = 'a'.repeat(64)
     const other = 'b'.repeat(64)

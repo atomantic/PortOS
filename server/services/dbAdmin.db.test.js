@@ -10,13 +10,13 @@
  * only under `npm run test:db` against the throwaway portos_test database.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { Readable } from 'stream';
-import { createReadStream } from 'fs';
+import { Readable } from 'node:stream';
+import { createReadStream } from 'node:fs';
 import { spawn, spawnSync } from '../lib/childProcess.js';
 import { checkHealth, close, query, POOL_CONFIG } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, createReadStream: vi.fn(actual.createReadStream) };
 });

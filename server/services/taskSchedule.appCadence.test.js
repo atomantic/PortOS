@@ -3,8 +3,8 @@
  * and app stores on a temp data root.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { rm, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-app-cadence-' });

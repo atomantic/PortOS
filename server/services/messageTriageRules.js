@@ -1,4 +1,4 @@
-import { join } from 'path';
+import { join } from 'node:path';
 import { z } from '../lib/schema/index.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';

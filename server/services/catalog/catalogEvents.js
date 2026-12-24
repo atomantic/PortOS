@@ -1,4 +1,4 @@
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 // Progress for a user-triggered catalog extraction plan. Each frame carries
 // the parent scrapId and runId so overlapping runs remain distinguishable;

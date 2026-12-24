@@ -29,7 +29,7 @@
  * on-disk container shape is orthogonal to the wire format (no `schemaVersions.js`
  * gate; brain is intentionally ungated there).
  */
-import { join } from 'path';
+import { join } from 'node:path';
 import { BRAIN_ENTITY_TYPES, BRAIN_STORE_SCHEMA_VERSION, brainEvents } from '../brainEvents.js';
 import { v4 as uuidv4 } from '../../../lib/uuid.js';
 import { PATHS, readJSONFile } from '../../../lib/fileUtils.js';

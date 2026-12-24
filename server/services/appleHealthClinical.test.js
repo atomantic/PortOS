@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
-import { mkdir, readFile, rm, stat, utimes, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const { makeProxy, cleanup, tempRoot } = mockPathsDataRoot({ prefix: 'portos-clinical-import-' });

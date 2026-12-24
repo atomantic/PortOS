@@ -6,7 +6,7 @@
  * scanner may remain. The legacy JSON is imported, or used directly in file-only tests.
  */
 import { copyFile, mkdir } from 'node:fs/promises';
-import { join, resolve } from 'path';
+import { join, resolve } from 'node:path';
 import { clearTimeout as cancelBatchTimer, setTimeout as scheduleBatchTimer } from 'node:timers';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../../lib/fileUtils.js';

@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, afterAll } from 'vitest'
-import { rmSync } from 'fs'
-import { writeFile, readFile } from 'fs/promises'
-import { join } from 'path'
+import { rmSync } from 'node:fs'
+import { writeFile, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 // Create a real tmpdir sandbox hoisted so vi.mock factories can see it
 const { ROOT } = vi.hoisted(() => {
-  const { mkdtempSync, mkdirSync } = require('fs')
-  const { tmpdir } = require('os')
-  const { join } = require('path')
+  const { mkdtempSync, mkdirSync } = require('node:fs')
+  const { tmpdir } = require('node:os')
+  const { join } = require('node:path')
   const root = mkdtempSync(join(tmpdir(), 'portos-sync-skill-'))
   mkdirSync(join(root, 'data.reference', 'prompts', 'skills', 'jobs'), { recursive: true })
   mkdirSync(join(root, 'data', 'prompts', 'skills', 'jobs'), { recursive: true })

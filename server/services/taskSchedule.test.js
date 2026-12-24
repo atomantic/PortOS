@@ -34,7 +34,7 @@ import { NON_COMMITTING_COORDINATOR_TASK_TYPES } from './taskTypeHooks.js'
 import { modeContractFor, defaultFileIssuesFor, auditDoWorkRequiresWorktree, AUDIT_TASK_TYPE_LIST, isAuditTaskType } from '../lib/auditCatalog.js'
 import { NO_CHANGE_SCHEDULED_TYPES } from '../lib/noChangeCompletion.js'
 import { readJSONFile } from '../lib/fileUtils.js'
-import { writeFile } from 'fs/promises'
+import { writeFile } from 'node:fs/promises'
 
 const idle = { hasActiveTask: () => false };
 
@@ -189,7 +189,7 @@ describe('taskSchedule', () => {
 
     it('moves a stored v3 default to the current prompt and keeps a customized one', async () => {
       // The schedule fixture mocks `fs`, so read the prompt fixture through the real module.
-      const { readFileSync } = await vi.importActual('fs');
+      const { readFileSync } = await vi.importActual('node:fs');
       const v3 = readFileSync(new URL('../test/fixtures/user-action-review-v3.txt', import.meta.url), 'utf8');
       const loadStored = async (stored) => {
         mockSchedule({

@@ -6,9 +6,9 @@
  * the job's `scriptHandler` name to its implementation.
  */
 
-import { readdir, stat } from 'fs/promises'
-import { join } from 'path'
-import { existsSync } from 'fs'
+import { readdir, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { DAY, PATHS, rmGuarded } from '../../lib/fileUtils.js'
 import { checkAndPrompt as autobiographyCheckAndPrompt } from '../autobiography.js'
 import { runGoalCheckIn } from '../goalCheckIn.js'

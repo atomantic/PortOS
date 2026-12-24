@@ -5,8 +5,8 @@
  * siblings, so no evaluation-order cycle); split out of the former peerSync.js (#1830).
  */
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { join } from 'path';
-import { EventEmitter } from 'events';
+import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
 import { getPeers, resolveEffectiveCategories } from '../instances.js';
 

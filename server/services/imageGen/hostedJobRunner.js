@@ -6,7 +6,7 @@
  * request building, polling and result mapping (#16098).
  */
 
-import { basename, join } from 'path';
+import { basename, join } from 'node:path';
 import { finishedImageAdmission } from '../../lib/backupPublicationWait.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { atomicWrite, PATHS, unlinkGuarded } from '../../lib/fileUtils.js';

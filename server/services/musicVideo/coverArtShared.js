@@ -3,7 +3,7 @@
  * coverArt.js and youtubeThumbnail.js both sit above this leaf, so neither
  * imports the other.
  */
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/ffmpeg.js';

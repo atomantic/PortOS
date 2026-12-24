@@ -34,7 +34,7 @@
  */
 
 import { musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { isNonBlankStr, trimTo } from '../../../lib/textUtils.js';
 import { addExcerptNote, projectExcerpts } from '../render/excerpt.js';

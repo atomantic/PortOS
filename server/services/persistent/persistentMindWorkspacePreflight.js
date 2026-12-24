@@ -7,9 +7,9 @@
  * diagnostic freshness aid, not a persisted source of truth.
  */
 
-import { opendir, readFile, readdir, stat } from 'fs/promises';
-import { isAbsolute, join, relative, resolve } from 'path';
-import { promisify } from 'util';
+import { opendir, readFile, readdir, stat } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { execFile } from '../../lib/childProcess.js';
 import { commandExists } from '../../lib/commandExists.js';
 import { execGit } from '../../lib/execGit.js';

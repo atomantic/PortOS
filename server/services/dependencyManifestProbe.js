@@ -7,8 +7,8 @@
  * run. An unreadable directory, an unparsable manifest, or an ecosystem this
  * probe doesn't know all resolve to `hasDependencies: true`.
  */
-import { readdir, readFile } from 'fs/promises';
-import { join } from 'path';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const SKIP_DIRS = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', '.git', 'data']);
 const MAX_DEPTH = 3;

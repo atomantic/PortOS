@@ -13,8 +13,8 @@ import {
   seed,
   testDeps,
 } from './castAndSetsService.testFixtures.js';
-import { writeFileSync } from 'fs';
-import { join } from 'path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { request } from '../../../lib/testHelper.js';
 import { musicVideoCatalogReferenceId, musicVideoClipConditioningReferences, musicVideoConditioningReferences, musicVideoLinkedReferenceId } from '../../../lib/musicVideo/musicVideoConditioning.js';
 import { MOOD_BOARD_LOOK_LABEL, musicVideoCreativeContext, musicVideoDirectorLook } from '../../../lib/musicVideo/musicVideoCreativeContext.js';

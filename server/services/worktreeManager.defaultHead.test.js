@@ -3,9 +3,9 @@
 // attempt. `git worktree add main` is refused while the primary checkout holds
 // it, so the follow-up attaches DETACHED at the reviewed commit instead.
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync } from 'fs';
-import { writeFile, mkdir, readFile, } from 'fs/promises';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { writeFile, mkdir, readFile, } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mockPathsDataRoot, mockTestIdentity } from '../lib/mockPathsDataRoot.js';
 import { destroyGitSandbox, makeGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
 import { execGit } from '../lib/execGit.js';

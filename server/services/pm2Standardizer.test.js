@@ -1,12 +1,12 @@
 import { __testing as standardizerInternals } from './pm2Standardizer.js';
-import { mkdtempSync as makeTempDir, writeFileSync as writeFixture, readFileSync as readFixture, rmSync as removeFixture } from 'fs';
-import { join as joinPath, relative as relativePath } from 'path';
-import { symlinkSync } from 'fs';
-import { tmpdir as osTmpDir } from 'os';
+import { mkdtempSync as makeTempDir, writeFileSync as writeFixture, readFileSync as readFixture, rmSync as removeFixture } from 'node:fs';
+import { join as joinPath, relative as relativePath } from 'node:path';
+import { symlinkSync } from 'node:fs';
+import { tmpdir as osTmpDir } from 'node:os';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, statSync, mkdirSync, readdirSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, statSync, mkdirSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   reassignCollidingPorts,
   runStandardizeFlow,

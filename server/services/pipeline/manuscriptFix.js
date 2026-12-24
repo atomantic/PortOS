@@ -12,7 +12,7 @@
  * and arcPlanner.js (which owns the completeness pass that creates the comments).
  */
 
-import { randomUUID, createHash } from 'crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { runStagedLLM, resolveStageContext } from '../stageRunner.js';
 import { planManuscriptPass, estimateTokens } from '../../lib/contextBudget.js';
 import { getSeries, MANUSCRIPT_TYPES } from './series.js';

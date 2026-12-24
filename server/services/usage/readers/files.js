@@ -1,7 +1,7 @@
 /** Shared transcript discovery, streaming and index-cache operations for CLI usage readers. */
 
 import { createReadStream } from 'node:fs';
-import { readdir, stat } from 'fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { tryReadFile } from '../../../lib/fileUtils.js';
 

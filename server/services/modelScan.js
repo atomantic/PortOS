@@ -25,9 +25,9 @@
  * were on another day.
  */
 
-import { basename, join } from 'path';
-import { readFile } from 'fs/promises';
-import { createHash } from 'crypto';
+import { basename, join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { createCachedStore, PATHS } from '../lib/fileUtils.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { createSingleFlight } from '../lib/singleFlight.js';

@@ -1,13 +1,13 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { buildGguf } from '../test/ggufFixture.js';
 
 const { TEMP_ROOT } = await vi.hoisted(async () => {
-  const { mkdtempSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join } = await import('path');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
   return { TEMP_ROOT: mkdtempSync(join(tmpdir(), 'portos-model-scan-')) };
 });
 

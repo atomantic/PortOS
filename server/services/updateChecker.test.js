@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 
 // Mock dependencies before importing the module
@@ -22,7 +22,7 @@ vi.mock('./github/github.js', () => ({
   execGh: vi.fn()
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(),
   unlink: vi.fn().mockResolvedValue(undefined)
 }));
@@ -42,7 +42,7 @@ vi.mock('./installState.js', () => ({
 }));
 
 import { readJSONFile, ensureDir, atomicWrite } from '../lib/fileUtils.js';
-import { readFile, unlink } from 'fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import { execGh } from './github/github.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { getInstallState, getCachedInstallState } from './installState.js';

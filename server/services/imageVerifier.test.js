@@ -8,7 +8,7 @@ vi.mock('./imageGen/local.js', () => ({
   assertGalleryFilename: vi.fn(),
 }));
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn(() => true),
 }));
 

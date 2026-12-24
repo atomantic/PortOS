@@ -4,9 +4,9 @@
  */
 
 import { spawn } from '../../lib/childProcess.js';
-import { mkdtemp, rm, stat } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readJSONFileStrict } from '../../lib/fileUtils.js';
 import { acquireBackupSnapshotCut } from '../../lib/backupSnapshotBoundary.js';
 import {

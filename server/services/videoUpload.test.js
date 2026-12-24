@@ -6,9 +6,9 @@
  * the route surface, not re-run here against real dirs.
  */
 
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, vi, afterAll, afterEach, beforeEach } from 'vitest';
 import {
   detectVideoContainer,
@@ -36,7 +36,7 @@ const traceStage = vi.hoisted(() => async (stage, work) => {
     record.elapsed = Math.round(performance.now() - record.started);
   }
 });
-vi.mock('fs/promises', async (original) => {
+vi.mock('node:fs/promises', async (original) => {
   const actual = await original();
   return {
     ...actual,

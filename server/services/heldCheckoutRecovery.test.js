@@ -11,9 +11,9 @@
 import { describe, expect, it as unitIt, vi } from 'vitest';
 // Load the factories before any import below resolves a mocked module.
 import { mockBranchCompletionPolicy, mockExecGit, mockPaths, mockTaskScheduleStore, injected, retirementFaults, SYMLINKS } from './_heldCheckoutRecoveryMocks.js';
-import { appendFile, lstat, mkdir, readlink, symlink, writeFile, readFile, utimes } from 'fs/promises';
-import { existsSync } from 'fs';
-import { dirname, join } from 'path';
+import { appendFile, lstat, mkdir, readlink, symlink, writeFile, readFile, utimes } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { PATHS } from '../lib/paths.js';
 

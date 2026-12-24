@@ -1,8 +1,8 @@
 /** Track, start and cancel per-shot Music Video render jobs. */
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { basename, join } from 'path';
+import { basename, join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { CLIP_PROBE_UNAVAILABLE } from './renderPlan.js';
 import { nameShots } from '../productionReview.js';

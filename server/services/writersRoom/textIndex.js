@@ -1,6 +1,6 @@
 // Writers Room text index — pure content-hash, segment-outline, evolution-anchor and voice-guide helpers over draft prose (no storage, no I/O).
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { countWords } from '../../lib/textUtils.js';
 import { renderCharacterEvolutionListForPrompt } from '../../lib/characterEvolution.js';
 import { sanitizeVoiceExemplars, renderVoiceExemplars } from '../../lib/styleGuide.js';

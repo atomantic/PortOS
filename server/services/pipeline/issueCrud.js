@@ -9,7 +9,7 @@
  * series serialize against the shared series index.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { pickRenderedFilename } from '../../lib/renderSlot.js';
 import { UNSCOPED_ANCHOR } from '../../lib/pipeline/pipelineIssueOrder.js';
 import { emitRecordUpdated } from '../sharing/recordEvents.js';

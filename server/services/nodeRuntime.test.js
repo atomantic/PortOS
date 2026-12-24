@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { posix } from 'path';
+import { posix } from 'node:path';
 import { __testing } from './nodeRuntime.js';
 
 const { getStartupStatus, globalPm2Status, resolveNvm, rewriteLaunchAgent, summarizeNodeReleases } = __testing;

@@ -3,7 +3,7 @@ import { MAX_SHOT_REFERENCE_DISMISSALS } from '../shots/shotReferenceCheck.js';
 import { createCatalogReads, isCatalogCheckin, resolveCatalogCheckin, withCatalogCheckin, assertLegacyCheckin, remapCatalogShotReferences } from '../catalogCheckin.js';
 import { previewCastSetsImageEdit, requestCastSetsImageEdit, acceptCastSetsImageEdit, discardCastSetsImageEdit } from './castAndSetsImageEdit.js';
 import { castAndSetsApprovalInputs, castAndSetsApprovalValues } from '../productionReview.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { castSetsInspectionInputs, currentCastSetsInspection, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../../lib/pathSafety.js';

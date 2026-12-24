@@ -6,7 +6,7 @@
  * a day is acceptable, so there is no ledger or retry.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, PATHS, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { isPlainObject } from '../../lib/objects.js';

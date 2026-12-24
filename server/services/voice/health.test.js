@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   inspectVoiceAsset: vi.fn(() => ({ state: 'verified', reason: '' })),
 }));
 
-vi.mock('fs', () => ({ existsSync: mocks.existsSync }));
+vi.mock('node:fs', () => ({ existsSync: mocks.existsSync }));
 vi.mock('./config.js', () => ({
   getVoiceConfig: mocks.getVoiceConfig,
   expandPath: mocks.expandPath,

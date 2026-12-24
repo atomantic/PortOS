@@ -1,10 +1,10 @@
 import { spawn } from '../lib/childProcess.js';
-import { existsSync } from 'fs';
-import { writeFile, unlink } from 'fs/promises';
-import { join, dirname, resolve as resolvePath } from 'path';
-import { createRequire } from 'module';
-import { randomUUID } from 'crypto';
-import { homedir } from 'os';
+import { existsSync } from 'node:fs';
+import { writeFile, unlink } from 'node:fs/promises';
+import { join, dirname, resolve as resolvePath } from 'node:path';
+import { createRequire } from 'node:module';
+import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
 import { atomicWrite, safeJSONParse, tryReadFile } from '../lib/fileUtils.js';
 import { parseCommandArgs } from '../lib/commandSecurity.js';
 import { beginLoadSample, formatLoadAttribution, roundMs } from '../lib/eventLoopLagProbe.js';

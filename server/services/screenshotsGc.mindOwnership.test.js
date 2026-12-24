@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, it as vitestIt, vi } from 'vitest';
-import { mkdir, readFile, readdir, rm, utimes, writeFile } from 'fs/promises';
-import { basename, join } from 'path';
+import { mkdir, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { createTempDataRoot, makePathsProxy, ownTestBodies } from '../lib/mockPathsDataRoot.js';
 
 const root = createTempDataRoot('screenshots-mind-ownership-');

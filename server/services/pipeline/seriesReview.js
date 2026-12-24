@@ -38,8 +38,8 @@
  * series" action — never at boot.
  */
 
-import { join } from 'path';
-import { unlink } from 'fs/promises';
+import { join } from 'node:path';
+import { unlink } from 'node:fs/promises';
 import { assertValidSeriesId } from '../../lib/pipeline/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir, tryReadFile, safeJSONParse, sha256Text } from '../../lib/fileUtils.js';
 import { canonicalStringify } from '../../lib/objects.js';

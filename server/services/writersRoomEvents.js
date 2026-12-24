@@ -1,4 +1,4 @@
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 // Event bus for Writers-Room async side effects that need to reach the client
 // after the originating HTTP request has returned:

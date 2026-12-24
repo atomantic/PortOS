@@ -18,7 +18,7 @@
  * restart in between).
  */
 import { execFile } from '../lib/childProcess.js';
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import { PATHS } from '../lib/fileUtils.js';
 import { findTailscale, isSandboxedTailscale } from '../lib/tailscale.js';
 import { getHttpsEnabledAtBoot } from '../lib/httpsState.js';

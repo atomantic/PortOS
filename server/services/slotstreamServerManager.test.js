@@ -1,7 +1,7 @@
-import { createHash } from 'crypto';
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { dirname, join } from 'path';
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 
 // The manager reaches settings through a dynamic `import('./settings.js')` for
@@ -698,9 +698,9 @@ describe('slotstreamServerManager', () => {
   // so that race never leaves the fixed-name files behind (#9032), mirroring
   // mtplxServerManager.test.js.
   afterAll(async () => {
-    const { rm: rmDefaults } = await import('fs/promises');
-    const { tmpdir: realTmpdir } = await import('os');
-    const { join: joinPath } = await import('path');
+    const { rm: rmDefaults } = await import('node:fs/promises');
+    const { tmpdir: realTmpdir } = await import('node:os');
+    const { join: joinPath } = await import('node:path');
     await rmDefaults(joinPath(realTmpdir(), 'portos-slotstream-out.log'), { force: true });
     await rmDefaults(joinPath(realTmpdir(), 'portos-slotstream-error.log'), { force: true });
   });

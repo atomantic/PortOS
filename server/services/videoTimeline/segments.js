@@ -28,8 +28,8 @@
  * the video lane instead of seeing an empty project.
  */
 
-import { existsSync } from 'fs';
-import { join, resolve as resolvePath, sep } from 'path';
+import { existsSync } from 'node:fs';
+import { join, resolve as resolvePath, sep } from 'node:path';
 import { PATHS, isTopLevelEntryName } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { clamp } from '../../lib/vectorMath.js';

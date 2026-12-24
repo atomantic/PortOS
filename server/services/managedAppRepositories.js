@@ -1,4 +1,4 @@
-import { basename, join } from 'path';
+import { basename, join } from 'node:path';
 import { createBoundedStateMap } from '../lib/boundedStateMap.js';
 import { createSingleFlight } from '../lib/singleFlight.js';
 import { ServerError } from '../lib/errorHandler.js';

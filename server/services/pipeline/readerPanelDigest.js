@@ -12,7 +12,7 @@
  * wires the I/O (issues + scenes + series record).
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { pickAnalyzableContent } from './editorialAnalysis.js';
 import { getSceneSegmentation } from './reverseOutline.js';
 import { listIssues } from './issues.js';

@@ -1,8 +1,8 @@
 /** Select and encode bounded listening samples on a downloaded video's timeline. */
 
-import { randomUUID } from 'crypto';
-import { access, rename, unlink } from 'fs/promises';
-import { basename, dirname, join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { access, rename, unlink } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { MAX_ANALYSIS_SEC } from '../../lib/audioBeatDsp.js';
 import { FFMPEG_FRAME_TIMEOUT_MS, runFfmpegProcess } from '../../lib/ffmpeg.js';
 

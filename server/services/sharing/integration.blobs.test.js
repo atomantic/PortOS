@@ -1,7 +1,7 @@
 import { describe, it as vitestIt, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makePathsProxy, mockNoPeerSync, mockNoPeers, mockTestIdentity, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { pngBytes, tempBuckets } from './integration.testFixtures.js';
 
@@ -108,7 +108,7 @@ afterEach(cleanupBuckets);
 
 it('migrates legacy series canon arrays into the linked universe on import (pre-B.4 peer)', async () => {
     const bucket = await buckets.createBucket({ name: 'LegacyCanonBucket', path: tempBucket, mode: 'auto-merge' });
-    const _fs = await import('fs');
+    const _fs = await import('node:fs');
 
     // Local target universe — the migration writes incoming canon here.
     const uni = await universeSvc.createUniverse({ name: 'Pre-B.4 Universe' });

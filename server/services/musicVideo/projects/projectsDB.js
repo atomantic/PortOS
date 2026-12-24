@@ -10,7 +10,7 @@
  * `mergeProjectRecord` restores them over a newer remote.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../../../lib/db.js';
 import { toPgJson } from '../../../lib/pgJson.js';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';

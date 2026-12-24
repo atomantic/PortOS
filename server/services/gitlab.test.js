@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 const spawnMock = vi.fn();
 // `execFile` is unused here, but gitlab.js reaches safeJSONParse through

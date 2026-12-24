@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { mkdirSync, writeFileSync, } from 'fs';
-import { join } from 'path';
+import { mkdirSync, writeFileSync, } from 'node:fs';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 // resolveTimeline is where the lane model meets the filesystem: it verifies

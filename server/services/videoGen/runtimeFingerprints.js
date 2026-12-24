@@ -2,8 +2,8 @@
 
 import { spawn } from '../../lib/childProcess.js';
 import { pathExists } from '../../lib/fileCore.js';
-import { join } from 'path';
-import { cpus, type as osType, release as osRelease } from 'os';
+import { join } from 'node:path';
+import { cpus, type as osType, release as osRelease } from 'node:os';
 import { PATHS } from '../../lib/fileUtils.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { BYOV_RUNTIME_INFO } from './runtimeRegistry.js';

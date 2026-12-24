@@ -7,7 +7,7 @@
  * it cheaply. Fire-and-forget: nothing here throws, and a dropped frame is
  * repaired by the snapshot loop.
  */
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { peerSyncEventSchema, PEER_SYNC_EVENT_VERSION } from '../../lib/peer/peerSyncEventSchema.js';
 import { omitHostedDeletedStamps } from '../../lib/renderTiming.js';
 

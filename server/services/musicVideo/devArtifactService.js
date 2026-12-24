@@ -13,7 +13,7 @@
 import { assertDocumentMediaPolicy } from './composition/documentMediaPolicy.js';
 import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 
-import { extname } from 'path';
+import { extname } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { unlinkGuarded } from '../../lib/fileCore.js';
 import { commitDevArtifactVersion } from '../devArtifacts/commitDevArtifactVersion.js';

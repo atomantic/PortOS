@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdir, rename, rm, stat, utimes, writeFile} from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import { createHash } from 'crypto';
+import { mkdir, rename, rm, stat, utimes, writeFile} from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 
 // Completed-agent CoS history federation (#1650). We exercise peerSync.js's
 // cos-history functions against a tmpdir-redirected PATHS.cos, stubbing the

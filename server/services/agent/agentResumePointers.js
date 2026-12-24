@@ -2,8 +2,8 @@
  * Resolves and records the Git branch or checkout a task can safely resume.
  */
 
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { emitLog } from '../cos/cosEvents.js';
 import { updateTask } from '../cos/cosTaskStore.js';
 import { getAgents } from '../cos/cosAgentLifecycle.js';

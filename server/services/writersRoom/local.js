@@ -15,8 +15,8 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { writersRoomWorksQuerySchema } from '../../lib/pipeline/pipelineValidation.js';
-import { randomUUID } from 'crypto';
-import { mkdir } from 'fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { atomicWrite, ensureDir, rmGuarded } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';

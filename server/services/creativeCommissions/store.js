@@ -53,9 +53,9 @@
 
 import { canRemoveCommissionRun, normalizeSketchSet } from '../../lib/creative/creativeCommissionSpec.js';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
-import { EventEmitter } from 'events';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { PATHS } from '../../lib/fileUtils.js';
 import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
 import {

@@ -1,6 +1,6 @@
 // Stages the animatic's lyric overlay page in a render directory so composed renders match its words.
-import { copyFile, mkdir, writeFile } from 'fs/promises';
-import { dirname, join } from 'path';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { readLyricOverlayDocumentFiles } from '../composition/compositionDocumentRead.js';
 import { lyricOverlayDocumentData } from './lyricPlaythrough.js';
 

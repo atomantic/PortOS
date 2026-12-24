@@ -4,8 +4,8 @@
  * Split from local.test.js (#16214); shared mocks live in local.testFixtures.js.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { EventEmitter } from 'node:events';
 
 // vi.mock factories are hoisted above imports; the shared fixtures module is
@@ -13,7 +13,7 @@ import { EventEmitter } from 'node:events';
 const fx = await vi.hoisted(() => import('./local.testFixtures.js'));
 const { MOCK_PATHS, fsState, anchorPick, spawnState } = fx;
 
-vi.mock('os', async (importOriginal) => fx.osFactory(importOriginal));
+vi.mock('node:os', async (importOriginal) => fx.osFactory(importOriginal));
 vi.mock('../../lib/heavyJobClaim.js', () => fx.heavyJobClaimFactory());
 vi.mock('../localMemory.js', async (importOriginal) => fx.localMemoryFactory(importOriginal));
 vi.mock('../../lib/fileUtils.js', () => fx.fileUtilsFactory());
@@ -25,7 +25,7 @@ vi.mock('./extendSplice.js', () => fx.extendSpliceFactory());
 vi.mock('../../lib/lipsyncAlign.js', () => fx.lipsyncAlignFactory());
 vi.mock('../hfToken.js', () => fx.hfTokenFactory());
 vi.mock('../../lib/hfCache.js', async (original) => fx.hfCacheFactory(original));
-vi.mock('fs', () => fx.fsFactory());
+vi.mock('node:fs', () => fx.fsFactory());
 vi.mock('../../lib/frameQuality.js', async (importOriginal) => fx.frameQualityFactory(importOriginal));
 vi.mock('./runtimes.js', async (importOriginal) => fx.runtimesFactory(importOriginal));
 vi.mock('../loras.js', () => fx.lorasFactory());
@@ -33,7 +33,7 @@ vi.mock('../loraEffectProbe.js', () => fx.loraEffectProbeFactory());
 vi.mock('./ensureWeights.js', async (importOriginal) => fx.ensureWeightsFactory(importOriginal));
 vi.mock('../../lib/childProcess.js', () => fx.childProcessFactory());
 vi.mock('../../lib/detachedSpawn.js', () => fx.detachedSpawnFactory());
-vi.mock('fs/promises', () => fx.fsPromisesMock);
+vi.mock('node:fs/promises', () => fx.fsPromisesMock);
 
 // ─── module under test ───────────────────────────────────────────────────────
 let extractLastFrame;
@@ -87,7 +87,7 @@ describe('extractLastFrame — anchor selection', () => {
       score: 0.82,
       usable: true,
     };
-    const { copyFile, writeFile, rm } = await import('fs/promises');
+    const { copyFile, writeFile, rm } = await import('node:fs/promises');
 
     await expect(extractLastFrame(ID)).resolves.toEqual({
       filename: ANCHOR,
@@ -157,7 +157,7 @@ describe('extractLastFrame — anchor selection', () => {
       score: 0.65,
       usable: true,
     };
-    const { writeFile } = await import('fs/promises');
+    const { writeFile } = await import('node:fs/promises');
 
     await extractLastFrame(ID);
 
@@ -200,7 +200,7 @@ describe('extractLastFrame — anchor selection', () => {
     fsState.missOnce = [ANCHOR];
     fsState.candidateCount = count;
     anchorPick.best = null;
-    const { writeFile } = await import('fs/promises');
+    const { writeFile } = await import('node:fs/promises');
 
     await extractLastFrame(ID);
 
@@ -220,7 +220,7 @@ describe('extractLastFrame — anchor selection', () => {
       path: join(tmpdir(), `anchorcand-${ID}`, 'cand-002.png'),
       index: 1, focus: 0.6, quality: 0.6, score: 0.65, usable: true,
     };
-    const { writeFile } = await import('fs/promises');
+    const { writeFile } = await import('node:fs/promises');
 
     await extractLastFrame(ID);
 
@@ -238,7 +238,7 @@ describe('extractLastFrame — anchor selection', () => {
       path: join(tmpdir(), `anchorcand-${ID}`, 'cand-006.png'),
       index: 5, focus: 0.7, quality: 0.7, score: 0.8, usable: true,
     };
-    const { copyFile, writeFile } = await import('fs/promises');
+    const { copyFile, writeFile } = await import('node:fs/promises');
     vi.mocked(copyFile).mockRejectedValueOnce(new Error('ENOSPC'));
 
     await extractLastFrame(ID);
@@ -259,7 +259,7 @@ describe('extractLastFrame — anchor selection', () => {
     );
     fsState.candidateCount = 12; // this time the scan runs...
     anchorPick.best = null;      // ...and the tail really is degenerate
-    const { unlink, writeFile } = await import('fs/promises');
+    const { unlink, writeFile } = await import('node:fs/promises');
 
     await extractLastFrame(ID);
 
@@ -274,7 +274,7 @@ describe('extractLastFrame — anchor selection', () => {
     fsState.missOnce = [ANCHOR];
     anchorPick.best = null;
     const { spawn } = await import('../../lib/childProcess.js');
-    const { unlink } = await import('fs/promises');
+    const { unlink } = await import('node:fs/promises');
     const child = Object.assign(new EventEmitter(), {
       exitCode: null,
       signalCode: null,
@@ -310,7 +310,7 @@ describe('extractLastFrame — anchor selection', () => {
     await seedHistory();
     fsState.missOnce = [ANCHOR];
     anchorPick.best = null;
-    const { copyFile, writeFile } = await import('fs/promises');
+    const { copyFile, writeFile } = await import('node:fs/promises');
 
     await expect(extractLastFrame(ID)).resolves.toEqual({
       filename: ANCHOR,

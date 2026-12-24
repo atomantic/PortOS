@@ -17,8 +17,8 @@
  * file probe: no settings read, no provider resolution, no embedding call.
  */
 
-import { readdir, unlink } from 'fs/promises';
-import { join } from 'path';
+import { readdir, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { notifyJevChanged } from './jevEvents.js';
 import {
   embeddingHeadAdoptionBlocker, embeddingHeadFileName, embeddingHeadStaleReason, parseEmbeddingHead,

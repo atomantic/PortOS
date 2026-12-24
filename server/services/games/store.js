@@ -7,7 +7,7 @@
  * directory under data/games/<id>/manifests on both backends.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { emitToOperators } from '../socketIo.js';
 import { createDualCollectionStore, createMemoizedDualStore } from '../../lib/dualCollectionStore.js';

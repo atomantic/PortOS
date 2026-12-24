@@ -1,5 +1,5 @@
-import { existsSync } from 'fs';
-import { join, resolve } from 'path';
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { execGit, execGitSafe } from '../../lib/execGit.js';
 import { PROTECTED_BRANCHES } from '../../lib/gitArgs.js';
 import { ServerError } from '../../lib/errorHandler.js';

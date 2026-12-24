@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { BIBLE_LIMITS } from '../../lib/bibleLimits.js';
 import { makePathsProxy, mockNoPeerSync, mockNoPeers, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 
@@ -240,7 +240,7 @@ describe('promoteWorkToPipeline', () => {
 
     // Hand-write a `script` analysis snapshot on disk to mimic a completed run
     // — running the real LLM-driven evaluator would require provider stubs.
-    const fs = await import('fs/promises');
+    const fs = await import('node:fs/promises');
     const analysisDir = join(tempRoot, 'writers-room', 'works', work.id, 'analysis');
     await fs.mkdir(analysisDir, { recursive: true });
     await fs.writeFile(join(analysisDir, 'script.json'), JSON.stringify({

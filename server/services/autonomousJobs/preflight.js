@@ -9,7 +9,7 @@
  * provider and fallback chain resolve at dispatch and may legitimately differ from what is configured now.
  */
 
-import { existsSync } from 'fs'
+import { existsSync } from 'node:fs'
 import { validateCommand } from '../../lib/commandSecurity.js'
 import { expandHome } from '../../lib/fileUtils.js'
 import { providerPrerequisites } from '../../lib/provider/providerPrerequisites.js'

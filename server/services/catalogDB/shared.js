@@ -8,7 +8,7 @@
  * from a sibling seam. See the `catalogDB.js` barrel for the full layout.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { afterTransactionCommit, pgvectorToArray } from '../../lib/db.js';
 import { ingredientIdPrefix } from '../../lib/catalog/catalogTypes.js';
 import { sanitizeCharacter, sanitizePlace, sanitizeObject } from '../../lib/story/storyBible.js';

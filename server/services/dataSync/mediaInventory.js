@@ -1,7 +1,7 @@
 /** Exchanges bounded peer inventories and reconciles media holders and origins. */
 
-import { stat, readdir } from 'fs/promises';
-import { join } from 'path';
+import { stat, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { GALLERY_IMAGE_EXTENSIONS, isSafeFilename } from '../../lib/pathSafety.js';
 import { isPlainObject } from '../../lib/objects.js';

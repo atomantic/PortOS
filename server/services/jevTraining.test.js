@@ -7,7 +7,7 @@ import { jevEvents } from './jevEvents.js';
  * from two overlapping runs, and a run that promotes its own output.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 

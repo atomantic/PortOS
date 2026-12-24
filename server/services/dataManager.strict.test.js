@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'fs';
-import { readdir } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { once } from 'node:events';
 import { dashboardEvents } from '../lib/dashboardEvents.js';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
@@ -10,7 +10,7 @@ import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 const mocks = vi.hoisted(() => ({ execFile: vi.fn(), statErrorPath: null, countErrorPath: null, virtualCount: 0, slowCountPath: null }));
 const testDataRoot = mkdtempSync(join(tmpdir(), 'datamanager-strict-test-'));
 
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

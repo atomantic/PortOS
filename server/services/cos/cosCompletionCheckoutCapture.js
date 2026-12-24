@@ -1,5 +1,5 @@
 /** Capture completed checkout identities and recover interrupted captures for the original agent generation. */
-import { realpath } from 'fs/promises';
+import { realpath } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { hasClaimCheckoutBindings, readCompletedCheckoutIdentity, readMergedClaimEvidence, captureCompletedCheckouts } from '../completedCheckoutEvidence.js';
 import { getAgentRecord } from './cosAgentRecord.js';

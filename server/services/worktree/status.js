@@ -1,6 +1,6 @@
 /** Read and classify worktree status and Git registrations. */
 
-import { lstat } from 'fs/promises';
+import { lstat } from 'node:fs/promises';
 import { AGENT_SCRATCH_PATHS, matchesScratchRoot } from '../../lib/agent/agentScratchPaths.js';
 import { execGit } from '../../lib/execGit.js';
 import { pathsEqual } from './paths.js';

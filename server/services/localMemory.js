@@ -1,8 +1,8 @@
 /** Shared best-effort local-model memory reclamation and headroom reporting. */
 
 import { execFile } from '../lib/childProcess.js';
-import { platform, freemem, totalmem } from 'os';
-import { promisify } from 'util';
+import { platform, freemem, totalmem } from 'node:os';
+import { promisify } from 'node:util';
 import { getLoadedModels as ollamaLoadedModels, unloadModel as ollamaUnload, getBaseUrl as ollamaBaseUrl } from './ollamaManager.js';
 import { getLoadedModels as lmStudioLoadedModels, unloadModel as lmStudioUnload, getBaseUrl as lmStudioBaseUrl } from './lmStudioManager.js';
 import { listProviders } from './provider/providers.js';

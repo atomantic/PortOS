@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
-import { mkdir, readFile, rm, writeFile } from 'fs/promises';
-import { dirname, join } from 'path';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const hooks = vi.hoisted(() => ({ afterRead: null }));
@@ -23,7 +23,7 @@ vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(
   dataRoot: () => lazyTempDataRoot('portos-mortalloom-import-'),
 }));
 vi.mock('../settings.js', async () => {
-  const { EventEmitter } = await import('events');
+  const { EventEmitter } = await import('node:events');
   return { settingsEvents: new EventEmitter(), getSettings: async () => ({
     mortalloom: { enabled: settings.enabled, path: join(lazyTempDataRoot('portos-mortalloom-import-'), 'source.json') },
   }) };

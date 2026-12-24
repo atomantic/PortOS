@@ -2,8 +2,8 @@
  * Read snapshot migration ledgers and adopt legacy ledger and CoS configuration during restore.
  */
 
-import { rename, stat } from 'fs/promises';
-import { basename, dirname, join } from 'path';
+import { rename, stat } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { PATHS, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { APPLIED_LEDGER_RELPATH, LEGACY_APPLIED_LEDGER_RELPATH } from '../../../scripts/lib/migrationLedger.js';
 

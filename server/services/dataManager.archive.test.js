@@ -1,8 +1,8 @@
 import { once } from 'node:events';
 import { dashboardEvents } from '../lib/dashboardEvents.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, readdir, rm, writeFile } from 'fs/promises';
-import { basename, dirname, join, resolve } from 'path';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { execFileSync } from '../lib/childProcess.js';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
@@ -11,7 +11,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
   return makePathsProxy(actual, { dataRoot: () => root });
 });
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -27,7 +27,7 @@ vi.mock('./appleHealthIngest.js', async (importOriginal) => {
     return actual.queueHealthDayMutation(...args);
   } };
 });
-vi.mock('crypto', async (importOriginal) => {
+vi.mock('node:crypto', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, randomUUID: () => controls.id ?? actual.randomUUID() };
 });
@@ -171,7 +171,7 @@ describe('Data Manager recovery archives (#10697)', () => {
 
   it('publishes recoverable health bytes when the filesystem requires writable handles for flushing', async () => {
     await seedHealth();
-    const actual = await vi.importActual('fs/promises');
+    const actual = await vi.importActual('node:fs/promises');
     controls.open = async (path, flags, ...args) => {
       const handle = await actual.open(path, flags, ...args);
       if (path.endsWith('.tar.gz')) {
@@ -201,7 +201,7 @@ describe('Data Manager recovery archives (#10697)', () => {
   });
   it.skipIf(process.platform === 'win32')('keeps health sources if the published directory cannot be synced', async () => {
     await seedHealth();
-    const actual = await vi.importActual('fs/promises');
+    const actual = await vi.importActual('node:fs/promises');
     controls.open = async (path, ...args) => path === backup
       ? { sync: async () => { throw new Error('synthetic directory sync failure'); }, close: async () => {} }
       : actual.open(path, ...args);
@@ -262,7 +262,7 @@ describe('health archive/import coordination (#10698)', () => {
 
     it(`captures a ${kind} writer's acknowledged pre-image before removing the day`, async () => {
       await seedDay();
-      const actual = await vi.importActual('fs/promises');
+      const actual = await vi.importActual('node:fs/promises');
       const reading = deferred();
       const release = deferred();
       const archiveQueued = deferred();
@@ -294,7 +294,7 @@ describe('health archive/import coordination (#10698)', () => {
 
     it(`makes a ${kind} writer queued during deletion read the post-archive day`, async () => {
       await seedDay();
-      const actual = await vi.importActual('fs/promises');
+      const actual = await vi.importActual('node:fs/promises');
       const deleting = deferred();
       const release = deferred();
       controls.rm = async (path, ...args) => {
@@ -325,7 +325,7 @@ describe('health archive/import coordination (#10698)', () => {
   for (const phase of ['capture', 'comparison', 'removal']) {
     it(`propagates ${phase} failure without reporting successful removal`, async () => {
       await seedDay();
-      const actual = await vi.importActual('fs/promises');
+      const actual = await vi.importActual('node:fs/promises');
       let reads = 0;
       controls.readFile = async (path, ...args) => {
         if (path === liveDay()) {

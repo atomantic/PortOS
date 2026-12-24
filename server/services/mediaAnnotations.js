@@ -5,7 +5,7 @@
  * media-jobs.json so annotations survive job pruning.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isValidAnnotationKey as isValidKey } from '../lib/mediaItemKey.js';

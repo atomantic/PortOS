@@ -7,9 +7,9 @@
  * and local.js (the render graph) is imported lazily.
  */
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { existsSync } from 'fs';
-import { stat } from 'fs/promises';
-import { basename, join } from 'path';
+import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { PATHS, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';

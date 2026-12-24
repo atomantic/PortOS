@@ -27,7 +27,7 @@ import { getAgentLaunchPreparer } from '../../lib/windowsAgentProcess.js';
 import { resolveSplashHarnessContext } from '../../lib/splashHarnessLaunch.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 
-import { join } from 'path';
+import { join } from 'node:path';
 import * as shellService from '../shell.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { updateAgent } from '../cos/cosAgentLifecycle.js';

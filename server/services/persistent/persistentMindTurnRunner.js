@@ -3,7 +3,7 @@ import { normalizePersistentMindCapabilities } from '../../lib/persistent/persis
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { normalizePersistentMindMaintainer } from '../../lib/persistent/persistentMindMaintainer.js';
 import { canonicalStringify as maintainerCanonicalStringify } from '../../lib/objects.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { getDomainMode } from '../../lib/domainAutonomy.js';
 import { isPersistentMindCallDenial } from '../../lib/persistent/persistentMindTrajectory.js';
 import {

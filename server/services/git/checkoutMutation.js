@@ -1,8 +1,8 @@
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { realpath } from 'fs/promises';
-import { dirname, join, resolve } from 'path';
+import { realpath } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { pathExists } from '../../lib/fileUtils.js';
 import { execGit } from '../../lib/execGit.js';
 import { withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';

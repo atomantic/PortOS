@@ -28,7 +28,7 @@
  * An import refines a scraped watch in place. Re-imports and later scrapes keep
  * the first exact timestamp. Parsing is deterministic and LLM-free.
  */
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { parseHistoryJsonText, resolveInstantIso } from '../lib/activityImportParsing.js';
 import { collectZipEntries, isZipUpload } from '../lib/zipStream.js';
 import { youtubeVideoIdFromUrl } from '../lib/youtubeUrl.js';

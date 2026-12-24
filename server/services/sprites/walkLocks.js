@@ -1,6 +1,6 @@
 /** Approve and freeze sprite walks, reopen them and invalidate approvals after reference revisions. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import {
   ensureDir, atomicWrite, readJSONFile, pathExists, sha256File, rmGuarded,
 } from '../../lib/fileUtils.js';

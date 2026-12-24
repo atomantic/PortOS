@@ -19,8 +19,8 @@
  */
 
 import { clampNum } from './scoreClamps.js';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { contentHash } from './contentHash.js';
 import { assertValidIssueId } from '../../lib/pipeline/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir, tryReadFile, safeJSONParse } from '../../lib/fileUtils.js';

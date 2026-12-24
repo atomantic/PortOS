@@ -37,8 +37,8 @@
  */
 
 import { notifyJevChanged } from './jevEvents.js';
-import { readdir, unlink } from 'fs/promises';
-import { join } from 'path';
+import { readdir, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, safeJSONParse, tryReadFile } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { JEV_MODEL } from '../lib/jev.js';

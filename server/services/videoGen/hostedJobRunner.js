@@ -6,8 +6,8 @@
  * Adapters keep request building, polling and result mapping (#16098).
  */
 
-import { unlink, writeFile } from 'fs/promises';
-import { isAbsolute, join, relative, resolve } from 'path';
+import { unlink, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';

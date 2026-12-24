@@ -8,7 +8,7 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   PATHS: { data: '/mock/data' }
 }))
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(),
   rename: vi.fn().mockResolvedValue()
 }))

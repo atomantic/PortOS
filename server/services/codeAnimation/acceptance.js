@@ -4,9 +4,9 @@
  * three from disk, so any change makes earlier passing evidence stale while the
  * accepted video stays playable. Newer failed runs never replace it.
  */
-import { createHash } from 'crypto';
-import { createReadStream } from 'fs';
-import { join } from 'path';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { join } from 'node:path';
 import { acceptanceFreshness, acceptanceProblem, freezeAcceptance, summarizeRunForComparison } from '../../lib/codeAnimation/acceptance.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';

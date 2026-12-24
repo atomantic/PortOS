@@ -7,7 +7,7 @@
 import { assertVideoDecoderSupported } from './videoDecoderContract.js';
 import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { discardSourceAudioWindow, prepareSourceAudioWindow, sourceAudioVideoRequest, supportsSourceAudioWindow } from '../federatedMedia/sourceAudio.js';

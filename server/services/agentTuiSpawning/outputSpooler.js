@@ -18,7 +18,7 @@
 
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 
-import { appendFile } from 'fs/promises';
+import { appendFile } from 'node:fs/promises';
 import { appendAgentOutputLines, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { OUTPUT_BUFFER_CAP, OUTPUT_BUFFER_HEADROOM, RAW_SPOOL_MAX_BYTES } from '../../lib/tuiHandshake.js';
 import { withRuntimeFileTurn } from '../../lib/runtimeFilePublication.js';

@@ -5,9 +5,9 @@
  * planned points.
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'mv-take-align-'));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {

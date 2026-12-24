@@ -1,6 +1,6 @@
 /** Reconcile a completed agent’s checkout with its task and delivery disposition. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { emitLog } from '../cos/cosEvents.js';
 import { getTaskById } from '../cos/cosTaskStore.js';
 import { getAgent } from '../cos/cosAgentLifecycle.js';

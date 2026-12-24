@@ -26,7 +26,7 @@ const snapshotFile = vi.hoisted(() => ({ AUDIT_SNAPSHOT_MIN_INTERVAL_MS: 2160000
 vi.mock('../appQualitySnapshotFile.js', () => snapshotFile);
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 
 // Shared finalize-path mocks.
 import {

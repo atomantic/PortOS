@@ -12,8 +12,8 @@
  * marks a stranded run interrupted without calling a provider.
  */
 import { channel } from 'node:diagnostics_channel';
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { createCodeAnimationPackage } from '../../lib/codeAnimation/package.js';
 import { codeAnimationStageRunSchema } from '../../lib/codeAnimation/projects.js';
 import { ServerError } from '../../lib/errorHandler.js';

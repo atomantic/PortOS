@@ -6,7 +6,7 @@ const mock = vi.hoisted(() => ({
   socketPath: '/tmp/example-pm2/rpc.sock',
   socketExists: false,
 }));
-vi.mock('fs', async original => {
+vi.mock('node:fs', async original => {
   const fs = await original();
   return {
     ...fs,

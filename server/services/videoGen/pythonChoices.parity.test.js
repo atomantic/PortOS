@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { VIDEO_STREAMING_MODES } from '../../lib/video/videoStreamingMode.js';
 import { MUSCRIPTOR_MODELS } from '../../lib/muscriptorModels.js';
 import { FASTVIDEO_FAMILIES } from './renderArgs.js';

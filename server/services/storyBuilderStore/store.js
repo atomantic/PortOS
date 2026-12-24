@@ -8,7 +8,7 @@
  * PG-backed edits.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
 import { createDualCollectionStore, createMemoizedDualStore } from '../../lib/dualCollectionStore.js';

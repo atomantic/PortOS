@@ -1,7 +1,7 @@
-import { readFile, unlink } from 'fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/http/serverError.js';
 import { getActiveProvider } from '../provider/providers.js';
 import { requireEnabledProvider } from './digitalTwinProvider.js';

@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // on the machine running them.
 // The Homebrew status probes the vector extension; answer the probe as empty.
 vi.mock('../lib/db.js', async (load) => (await import('../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
-vi.mock('fs/promises', () => ({ realpath: vi.fn(async (p) => p) }));
+vi.mock('node:fs/promises', () => ({ realpath: vi.fn(async (p) => p) }));
 vi.mock('../lib/bufferedSpawn.js', () => ({ bufferedSpawn: vi.fn() }));
 vi.mock('../lib/streamingSpawn.js', () => ({ runStreamingCommand: vi.fn(async () => ({ success: true })) }));
 vi.mock('../lib/processEnv.js', async (importOriginal) => ({

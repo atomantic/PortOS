@@ -1,7 +1,7 @@
 /** Reads file fingerprints and store mutation epochs used to invalidate snapshot caches. */
 
-import { stat, readdir } from 'fs/promises';
-import { join } from 'path';
+import { stat, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 
 // Combine mtime/size/inode of one regular file into a single fingerprint
 // string. Inode is included so an atomic-write replace (which mints a new

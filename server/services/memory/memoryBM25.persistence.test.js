@@ -1,6 +1,6 @@
 import { afterAll, expect, it, vi } from 'vitest'
-import { readFile } from 'fs/promises'
-import { join } from 'path'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js'
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>

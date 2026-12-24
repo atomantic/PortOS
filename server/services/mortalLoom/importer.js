@@ -2,8 +2,8 @@
  * MortalLoom Settings status probe and non-destructive PortOS importer.
  */
 
-import { stat } from 'fs/promises';
-import { existsSync } from 'fs';
+import { stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { invalidateMeatspace } from '../meatspace/meatspaceEvents.js';
 import { atomicWrite, readJSONFile, dataPath } from '../../lib/fileUtils.js';
 import { isEvictedStats, readIfMaterialized, requestMaterialization } from '../../lib/icloudFile.js';

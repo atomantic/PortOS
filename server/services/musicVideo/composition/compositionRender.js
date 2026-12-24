@@ -17,9 +17,9 @@
  * it once the final render finishes, and boot recovery sweeps any a crash left.
  */
 
-import { join } from 'path';
-import { copyFile, mkdir, rm, writeFile } from 'fs/promises';
-import { fileURLToPath } from 'url';
+import { join } from 'node:path';
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { spawn } from '../../../lib/childProcess.js';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { findFfmpeg } from '../../../lib/ffmpeg.js';

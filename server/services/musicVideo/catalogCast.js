@@ -12,7 +12,7 @@
 // Catalog ids are deterministic per (project, subject), like the universe canon
 // promotion, so two machines saving the same synced video converge on one row.
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';

@@ -1,8 +1,8 @@
 import { emitToOperatorsOn } from './socketIo.js';
 import { execFile, spawn } from '../lib/childProcess.js';
-import { userInfo } from 'os';
-import { mkdirSync, createReadStream, chmodSync, rmSync } from 'fs';
-import { basename, dirname, isAbsolute, join } from 'path';
+import { userInfo } from 'node:os';
+import { mkdirSync, createReadStream, chmodSync, rmSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { checkHealth, query, POOL_CONFIG } from '../lib/db.js';
 import { PATHS } from '../lib/fileUtils.js';

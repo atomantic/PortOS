@@ -15,11 +15,11 @@
  * per unique pixel config so atlas/walk/reference suites don't re-encode the
  * same 64×64 (or 40×40) fixture for every candidate and walk frame.
  */
-import { join } from 'path';
+import { join } from 'node:path';
 import sharp from 'sharp';
 import {
   mkdir, writeFile, readFile, copyFile,
-} from 'fs/promises';
+} from 'node:fs/promises';
 import { SPRITE_DIRECTIONS, ANCHOR_DIRECTIONS } from './prompts.js';
 
 /**

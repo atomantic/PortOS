@@ -4,9 +4,9 @@
  * frame (optionally moving the planned still to the end frame).
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync, existsSync, readFileSync, writeFileSync, unlinkSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, mkdirSync, existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'mv-continue-shot-'));
 const mocks = vi.hoisted(() => ({ project: null, started: [] }));

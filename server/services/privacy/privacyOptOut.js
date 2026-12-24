@@ -43,8 +43,8 @@
  * lanes are template + heuristic driven).
  */
 
-import { join } from 'path';
-import { readFile } from 'fs/promises';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { PATHS } from '../../lib/fileUtils.js';
 import {
   listBrokers, getBroker, listBrokerCases, transitionCase,

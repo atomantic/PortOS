@@ -1,8 +1,8 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 
-import { readFile, writeFile, rm } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 
 vi.mock('./calendarAccounts.js', () => ({

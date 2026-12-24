@@ -5,7 +5,7 @@
  * Prevents the CoS from working on the same app in a loop.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 

@@ -7,10 +7,10 @@
  * on the exported `state` object because an ES module binding cannot be
  * reassigned from the importing file.
  */
-import { mkdtempSync, mkdirSync, rmSync } from "fs";
-import { writeFile, mkdir } from "fs/promises";
-import { tmpdir } from "os";
-import { join } from "path";
+import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { writeFile, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { vi } from "vitest";
 import { mockNoPeerSync, mockNoPeers } from "../../lib/mockPathsDataRoot.js";
 
@@ -86,7 +86,7 @@ export const peerSyncFactory = () => mockNoPeerSync();
 // Tests still get a predictable, monotonically increasing id sequence.
 export const mockUuid = (n) => `uuid-${String(n).padStart(8, "0")}`;
 export const cryptoFactory = async () => {
-  const actual = await vi.importActual("crypto");
+  const actual = await vi.importActual("node:crypto");
   return { ...actual, randomUUID: () => mockUuid(++state.uuidCounter) };
 };
 

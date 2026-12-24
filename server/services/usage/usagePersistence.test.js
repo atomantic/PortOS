@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, rename, writeFile, rm } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
-vi.mock('fs/promises', async (original) => {
+vi.mock('node:fs/promises', async (original) => {
   const actual = await original();
   return { ...actual, rename: vi.fn(actual.rename) };
 });
@@ -47,7 +47,7 @@ const writeRollout = async () => {
 };
 
 // The ledger write only: the same pass also stores a Codex projection through this primitive.
-const { rename: actualRename } = await vi.importActual('fs/promises');
+const { rename: actualRename } = await vi.importActual('node:fs/promises');
 const failNextLedgerRename = (fail) => rename.mockImplementation((from, to) => {
   if (to !== USAGE_FILE) return actualRename(from, to);
   rename.mockImplementation(actualRename);

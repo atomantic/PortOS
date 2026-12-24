@@ -1,9 +1,9 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 
 // Mock fs/promises before importing the module
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn(),
   readdir: vi.fn(),
   unlink: vi.fn()
@@ -114,7 +114,7 @@ vi.mock('./userTimezone.js', () => ({
   getUserTimezone: vi.fn(async () => mockTimezone),
 }));
 
-import { readdir, unlink } from 'fs/promises';
+import { readdir, unlink } from 'node:fs/promises';
 import { tryReadFile as readFile, atomicWrite } from '../lib/fileUtils.js';
 import { getMessages, getMessage, removeMessageFromCache, syncAccount, deleteCache, refreshMessage, refreshMessages, updateMessageEvaluations, logMessageTouchpoints, aggregatePagedMessages } from './messageSync.js';
 import { autoLogTouchpoints } from './tribe.js';

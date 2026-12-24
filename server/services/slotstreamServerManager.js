@@ -16,10 +16,10 @@
  */
 
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
-import { randomUUID } from 'crypto';
-import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { dirname, isAbsolute, join, relative, sep } from 'path';
+import { randomUUID } from 'node:crypto';
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { sleep } from '../lib/fileUtils.js';
 import { LOCAL_RUNTIMES, localEndpointPort, localRuntimeForProvider, isLocalInstanceEndpoint } from '../lib/localProviderRuntime.js';

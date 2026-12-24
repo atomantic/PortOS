@@ -1,10 +1,10 @@
-import { readdir, stat, lstat, statfs, mkdtemp, open, link, readFile, chmod } from 'fs/promises';
-import { join, relative, resolve, isAbsolute } from 'path';
-import { existsSync } from 'fs';
-import { randomUUID } from 'crypto';
+import { readdir, stat, lstat, statfs, mkdtemp, open, link, readFile, chmod } from 'node:fs/promises';
+import { join, relative, resolve, isAbsolute } from 'node:path';
+import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { assertNotRealDataWrite } from '../lib/testDataIsolation.js';
 import { execFile } from '../lib/childProcess.js';
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import { parseFilesystemStats, sha256Text } from '../lib/fileCore.js';
 import { PATHS, ensureDir, isTopLevelEntryName, rmGuarded, writeFileGuarded } from '../lib/fileUtils.js';
 import { isPersistentMindScreenshotEntry } from '../lib/persistent/persistentMindAttachmentOwnership.js';

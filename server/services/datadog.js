@@ -5,7 +5,7 @@
 
 import { createHttpClient } from '../lib/httpClient.js';
 import { countConfiguredInstances } from '../lib/instanceFeatureRegistry.js';
-import path from 'path';
+import path from 'node:path';
 import { PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { writeSecureJson } from '../lib/secureAuthStore.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';

@@ -7,8 +7,8 @@
  */
 
 import { emitToOperatorsOn } from './socketIo.js';
-import { createReadStream } from 'fs';
-import { unlink } from 'fs/promises';
+import { createReadStream } from 'node:fs';
+import { unlink } from 'node:fs/promises';
 import { extractDateStr, readDayFile, writeDayFile, upsertPoints, queueHealthDayMutation } from './appleHealthIngest.js';
 import { createAppleHealthRecordStream } from './appleHealthXmlParser.js';
 import { bucketFor } from '../lib/objects.js';

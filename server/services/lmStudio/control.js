@@ -1,9 +1,9 @@
 /** Control the LM Studio app and model lifecycle through the LMS CLI. */
 
 import { invalidateModelObservation } from '../modelObservation.js';
-import { homedir } from 'os'
-import { join } from 'path'
-import { existsSync } from 'fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js'
 import { adoptPathDirs, findCommandOnPath } from '../../lib/processEnv.js'
 import {

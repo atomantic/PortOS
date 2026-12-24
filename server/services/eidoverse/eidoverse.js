@@ -1,7 +1,7 @@
-import { delimiter, dirname, join } from 'path';
-import { homedir, tmpdir } from 'os';
-import { createHash } from 'crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
+import { delimiter, dirname, join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { bufferedSpawnOrThrow } from '../../lib/bufferedSpawn.js';
 import { commandOutput } from '../../lib/commandExists.js';

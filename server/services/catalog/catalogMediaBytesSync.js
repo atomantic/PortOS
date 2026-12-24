@@ -16,8 +16,8 @@
  * not from the envelope.
  */
 import { peerLogLabel } from '../instances/peerRecord.js';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { listLiveMediaFileKeys } from './catalogDB.js';
 import { pullMissingAssetsFromPeer } from '../sharing/peerSyncAssets.js';

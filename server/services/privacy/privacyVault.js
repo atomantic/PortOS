@@ -28,7 +28,7 @@
  * refuse them. No endpoint ever returns a login's decrypted password or seed.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {

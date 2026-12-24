@@ -9,7 +9,7 @@
  * drag in the heavyweight pipeline graph.
  */
 
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { currentWriteOrigin } from '../../lib/writeOrigin.js';
 import { isKnownRecordKind } from './clientRecordChannels.js';
 

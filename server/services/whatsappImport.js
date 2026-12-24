@@ -49,9 +49,9 @@
  * CONSISTENTLY across re-imports (an unlabelled import and a labelled one of the same
  * chat are distinct identities); the label also becomes the display chat title.
  */
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { ServerError } from '../lib/errorHandler.js';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { collectZipEntries, isZipUpload } from '../lib/zipStream.js';
 import { shortSummary, recordEvents, resolveEventInstant } from './humanActivity.js';
 import { getUserTimezone } from './userTimezone.js';

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { tmpdir } from 'os';
+import { tmpdir } from 'node:os';
 
 const execGitMock = vi.hoisted(() => vi.fn());
 vi.mock('../lib/execGit.js', () => ({ execGit: execGitMock, execGitSafe: execGitMock }));

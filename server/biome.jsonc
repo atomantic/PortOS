@@ -9,6 +9,7 @@
         "lib/**",
         "routes/**",
         "scripts/**",
+        "services/**",
         "test/**",
         "cos-runner/**",
         "fixtures/**",

@@ -5,7 +5,7 @@
  * (image_edit, then image_to_video) and a fal.ai reference-to-video model. The
  * prompt contract both share is lib/storyboardGuidance.js.
  */
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { getFalVideoModel } from '../../lib/falVideoModels.js';

@@ -7,7 +7,7 @@
  * PG backend can't drift. Mirrors musicVideo/projectsFile.js.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, readJSONFile, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { buildSpriteRecord, applySpriteRecordPatch, mergeImportedRecord } from './recordsLogic.js';

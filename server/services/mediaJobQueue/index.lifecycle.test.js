@@ -3,8 +3,8 @@
 // which must stay the first import that can resolve a mocked module.
 import { describe, it, expect, vi } from 'vitest';
 import { tempDataDir, atomicWriteSpy, currentAdmission, stubs, mediaJobQueue, videoGenEvents, imageGenEvents, importFresh, flush, remoteImageMediaParams, waitFor } from './index.test.fixture.js';
-import { writeFileSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 describe('mediaJobQueue', () => {
   it('limits a 500-row terminal archive while preserving live FIFO and filtered recents', async () => {

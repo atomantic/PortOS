@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock fs/promises and fs
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(),
   writeFile: vi.fn(),
   mkdir: vi.fn()
 }));
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn(() => true)
 }));
 
@@ -48,8 +48,8 @@ vi.mock('./userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') 
 
 // Mock fileUtils.js
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
-  const fsPromises = await import('fs/promises');
-  const fs = await import('fs');
+  const fsPromises = await import('node:fs/promises');
+  const fs = await import('node:fs');
   return {
     ensureDir: vi.fn(),
     // atomicWrite replaced raw writeFile(JSON.stringify) sites (#1837). Route it
@@ -69,7 +69,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   };
 });
 
-import { readFile, writeFile } from 'fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import {
   getThemes,
   getNextPrompt,

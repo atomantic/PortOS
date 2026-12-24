@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import EventEmitter from 'events';
+import EventEmitter from 'node:events';
 
 // Mock fs/promises
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readdir: vi.fn().mockResolvedValue([]),
   rm: vi.fn().mockResolvedValue(undefined)
 }));
 
 // Mock fs (sync)
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn().mockReturnValue(true)
 }));
 
@@ -80,7 +80,7 @@ vi.mock('./memoryEmbeddings.js', () => ({
   getActiveEmbeddingModel: vi.fn().mockResolvedValue('active-settings-model')
 }));
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { ensureDirs, readJSONFile, atomicWrite, rmGuarded } from '../../lib/fileUtils.js';
 import * as memoryBM25 from './memoryBM25.js';
 import * as notifications from '../notifications.js';

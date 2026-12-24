@@ -15,7 +15,7 @@
  */
 
 import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { isConnectionFailure, isTransientReadStatus, readHostedResult } from '../lib/provider/remoteResultRead.js';

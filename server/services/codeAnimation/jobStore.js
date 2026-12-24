@@ -7,8 +7,8 @@
  * managed files. The DB dump covers records and filesystem backup covers the HTML.
  */
 
-import { readFile, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { query } from '../../lib/db.js';
 import { PATHS } from '../../lib/paths.js';
 import { atomicWrite } from '../../lib/fileCore.js';

@@ -41,7 +41,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { PEER_SUBSCRIBABLE_KINDS } from './peerSyncShared.js';
 import { NON_RECORD_SCHEMA_CATEGORIES, PORTOS_SCHEMA_VERSIONS } from '../../lib/schemaVersions.js';
 

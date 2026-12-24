@@ -10,7 +10,7 @@ vi.mock('../../lib/fileUtils.js', async original => {
   return { ...actual, PATHS: { ...actual.PATHS, digitalTwin: root },
     atomicWrite: async (path, ...args) => { await state.beforeWrite?.(path); return actual.atomicWrite(path, ...args); } };
 });
-vi.mock('fs/promises', async original => {
+vi.mock('node:fs/promises', async original => {
   const actual = await original();
   return { ...actual, unlink: async path => { await state.beforeUnlink?.(path); return actual.unlink(path); } };
 });

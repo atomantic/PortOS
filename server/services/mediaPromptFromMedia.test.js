@@ -1,4 +1,4 @@
-import { join } from 'path';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./provider/providers.js', () => ({
@@ -39,7 +39,7 @@ vi.mock('./videoGen/history.js', () => ({
   loadHistory: vi.fn(),
 }));
 
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

@@ -31,7 +31,7 @@
  * the next successful render.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { CLOUD_IMAGE_GEN_MODES, METERED_IMAGE_GEN_MODES } from '../lib/generationModes.js';
 import { IMAGE_TOOL_NAMES, modeLabel } from './imageGen/modes.js';
 import { imageGenEvents } from './imageGenEvents.js';

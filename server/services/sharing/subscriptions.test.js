@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mockNoPeerSync, mockNoPeers, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
 
 // Universe builder evaluates PATHS.data at module top, so allocate a stable
@@ -78,7 +78,7 @@ describe('sharing/subscriptions', () => {
     expect(sub.bucketId).toBe(bucket.id);
     expect(sub.lastManifestId).toBeTruthy();
 
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const filename = subs.subscriptionFilename({ recordKind: 'universe', recordId: u.id, senderInstanceId: 'inst-test' });
     expect(filename).toBe(`sub-universe-${u.id}-inst-test.json`);
     expect(fs.existsSync(join(tempBucket, 'manifests', filename))).toBe(true);
@@ -107,7 +107,7 @@ describe('sharing/subscriptions', () => {
     const sub = await subs.subscribe({ bucketId: bucket.id, recordKind: 'universe', recordId: u.id });
     const filename = subs.subscriptionFilename({ ...sub, senderInstanceId: 'inst-test' });
     const filePath = join(tempBucket, 'manifests', filename);
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     expect(fs.existsSync(filePath)).toBe(true);
 
     await subs.unsubscribe(sub.id);
@@ -118,7 +118,7 @@ describe('sharing/subscriptions', () => {
   it('unsubscribe also cleans up the pre-sharing-v2 legacy filename when authored by this instance', async () => {
     const bucket = await buckets.createBucket({ name: 'B', path: tempBucket });
     const u = await universeBuilder.createUniverse({ name: 'U-legacy' });
-    const fs = await import('fs');
+    const fs = await import('node:fs');
 
     const sub = await subs.subscribe({ bucketId: bucket.id, recordKind: 'universe', recordId: u.id });
     const legacyPath = join(tempBucket, 'manifests', `sub-universe-${u.id}.json`);
@@ -131,7 +131,7 @@ describe('sharing/subscriptions', () => {
   it('unsubscribe preserves a legacy filename authored by a DIFFERENT peer', async () => {
     const bucket = await buckets.createBucket({ name: 'B', path: tempBucket });
     const u = await universeBuilder.createUniverse({ name: 'U-legacy-other' });
-    const fs = await import('fs');
+    const fs = await import('node:fs');
 
     const sub = await subs.subscribe({ bucketId: bucket.id, recordKind: 'universe', recordId: u.id });
     const legacyPath = join(tempBucket, 'manifests', `sub-universe-${u.id}.json`);
@@ -147,7 +147,7 @@ describe('sharing/subscriptions', () => {
     // peer's share. The strict-equality gate must leave it in place.
     const bucket = await buckets.createBucket({ name: 'B', path: tempBucket });
     const u = await universeBuilder.createUniverse({ name: 'U-legacy-anon' });
-    const fs = await import('fs');
+    const fs = await import('node:fs');
 
     const sub = await subs.subscribe({ bucketId: bucket.id, recordKind: 'universe', recordId: u.id });
     const legacyPath = join(tempBucket, 'manifests', `sub-universe-${u.id}.json`);
@@ -228,7 +228,7 @@ describe('sharing/subscriptions', () => {
     const bucket = await buckets.createBucket({ name: 'B', path: tempBucket });
     const u = await universeBuilder.createUniverse({ name: 'U-orphan-boot' });
     const live = await subs.subscribe({ bucketId: bucket.id, recordKind: 'universe', recordId: u.id });
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const path = join(tempData, 'sharing', 'subscriptions.json');
     const state = JSON.parse(fs.readFileSync(path, 'utf8'));
     state.subscriptions.push({ ...live, id: 'sub-universe-ghost-bkt-gone', bucketId: 'bkt-gone', recordId: 'ghost' });
@@ -241,7 +241,7 @@ describe('sharing/subscriptions', () => {
   });
 
   it('bucket inbox and cursor files are removed, and removing them twice is a no-op', async () => {
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const { removeBucketInbox } = await import('./importerInbox.js');
     const { removeBucketCursor } = await import('./manifest.js');
     fs.mkdirSync(join(tempData, 'sharing', 'inbox'), { recursive: true });
@@ -354,7 +354,7 @@ describe('sharing/subscriptions', () => {
     const bucket = await buckets.createBucket({ name: 'B', path: tempBucket });
     const u = await universeBuilder.createUniverse({ name: 'U-race' });
     const sub = await subs.subscribe({ bucketId: bucket.id, recordKind: 'universe', recordId: u.id });
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const filePath = join(tempBucket, 'manifests', subs.subscriptionFilename({ ...sub, senderInstanceId: 'inst-test' }));
 
     const release = await holdNextExport(u.id);
@@ -374,7 +374,7 @@ describe('sharing/subscriptions', () => {
     const bucket = await buckets.createBucket({ name: 'B', path: tempBucket });
     const u = await universeBuilder.createUniverse({ name: 'U-del-race' });
     const sub = await subs.subscribe({ bucketId: bucket.id, recordKind: 'universe', recordId: u.id });
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const filePath = join(tempBucket, 'manifests', subs.subscriptionFilename({ ...sub, senderInstanceId: 'inst-test' }));
 
     const release = await holdNextExport(u.id);
@@ -406,7 +406,7 @@ describe('sharing/subscriptions', () => {
     release();
     // After both exports finish the stamped manifest id is the one on disk
     // (the second export wrote last).
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const filePath = join(tempBucket, 'manifests', subs.subscriptionFilename({ ...sub, senderInstanceId: 'inst-test' }));
     await until(async () => {
       const [live] = await subs.listSubscriptions({ recordId: u.id });
@@ -420,7 +420,7 @@ describe('sharing/subscriptions', () => {
     // Rewrite persisted lastExportedAt to simulate "exported before the edit"
     // (past) or "exported after the last edit" (future) without sleeping.
     async function setLastExportedAt(subId, iso) {
-      const fs = await import('fs');
+      const fs = await import('node:fs');
       const path = join(tempData, 'sharing', 'subscriptions.json');
       const state = JSON.parse(fs.readFileSync(path, 'utf8'));
       state.subscriptions.find((x) => x.id === subId).lastExportedAt = iso;

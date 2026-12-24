@@ -10,7 +10,7 @@ const tryReadFile = vi.fn(async () => null);
 const computeSourceContentHash = vi.fn(async () => 'hash-current');
 const rm = vi.fn(async () => {});
 
-vi.mock('fs/promises', () => ({ rm: (...a) => rm(...a) }));
+vi.mock('node:fs/promises', () => ({ rm: (...a) => rm(...a) }));
 
 vi.mock('../../lib/fileUtils.js', () => ({
   PATHS: { data: '/tmp/panel-test-data' },

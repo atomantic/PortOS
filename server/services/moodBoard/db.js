@@ -20,7 +20,7 @@
  * without a live DB; this module only does row I/O + locking.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { mirrorTimestamp } from '../../lib/pgTimestamp.js';

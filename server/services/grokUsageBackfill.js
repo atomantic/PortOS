@@ -12,9 +12,9 @@
  * prices tokens when it is built.
  */
 
-import { readFile, stat } from 'fs/promises';
-import { homedir } from 'os';
-import { join, resolve } from 'path';
+import { readFile, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { parseGrokTurns } from '../lib/provider/providerTranscriptUsage.js';
 import { grokUsageProviderIdFromList } from './grokMediaUsage.js';

@@ -1,6 +1,6 @@
 import { maintenance } from '../lib/maintenanceAdmission.js';
-import { join } from 'path';
-import { readFile, unlink } from 'fs/promises';
+import { join } from 'node:path';
+import { readFile, unlink } from 'node:fs/promises';
 import { updateEvents } from './socket/updateEvents.js';
 import { noteSystemActivity } from './systemActivityNotify.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';

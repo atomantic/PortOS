@@ -6,7 +6,7 @@
  * Storage: `db-primary` — machine-local, not federated: a run describes what one local model produced on this hardware, the same stance as capability-test results. Soft-delete columns let federation be added without a record-shape migration.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { toPgJson } from '../../lib/pgJson.js';

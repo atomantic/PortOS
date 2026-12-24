@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../lib/pgFileFacade.js', () => ({ isFileBackend: () => false }));
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 
 import { PROJECTIONS } from './projects/projectFieldProjections.js';
 const { syncCheckinImageToCatalog, saveCheckinCastToCatalog, previewCatalogCastImport, commitCatalogCastImport, saveVideoSubjectToCatalog } = await import('./catalogCast.js');

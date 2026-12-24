@@ -7,9 +7,9 @@
 import { normalizePersistentMindMaintainer } from '../../lib/persistent/persistentMindMaintainer.js';
 import { RETIRED_CONFIG_KEYS } from '../../lib/cos/cosRetiredConfigKeys.js';
 
-import { readFile, readdir, rm, rename } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join, dirname, basename } from 'path';
+import { readFile, readdir, rm, rename } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, dirname, basename } from 'node:path';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createEventLoopLagProbe, formatLoadAttribution, roundMs, systemClock } from '../../lib/eventLoopLagProbe.js';
 import { ensureDirs, safeJSONParse, readJSONFileStrict, PATHS, atomicWrite } from '../../lib/fileUtils.js';

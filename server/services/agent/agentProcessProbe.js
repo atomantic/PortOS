@@ -37,7 +37,7 @@ export async function getAgentProcessStats(agentId) {
       return { active: true, agentId, pid: null, cpu: 0, memoryKb: 0, memoryMb: 0, state: 'unknown' };
     }
 
-    const { promisify } = await import('util');
+    const { promisify } = await import('node:util');
     const execAsync = promisify(exec);
 
     const psCmd = process.platform === 'win32'

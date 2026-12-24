@@ -49,7 +49,7 @@ const fixture = await vi.hoisted(async () => {
   };
 });
 
-vi.mock('fs/promises', async importOriginal => {
+vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal();
   return {
     ...actual,

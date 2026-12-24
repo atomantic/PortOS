@@ -34,7 +34,7 @@
  */
 
 import { ownRecord } from '../lib/objects.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, readJSONFile, ensureDir, PATHS } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { getAppById, getAllApps, PORTOS_APP_ID } from './apps.js';

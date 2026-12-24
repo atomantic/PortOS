@@ -6,8 +6,8 @@
  * the I/O and the single prompt rendering contract for every consumer.
  */
 
-import { readdir } from 'fs/promises';
-import { join, relative } from 'path';
+import { readdir } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import { safeJSONParse, tryReadFile } from '../lib/fileUtils.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
 import { scrubSecretTokens } from '../lib/secretText.js';

@@ -1,4 +1,4 @@
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const harness = vi.hoisted(() => ({ events: [], proc: null }));
@@ -12,13 +12,13 @@ vi.mock('sharp', () => ({
     async toBuffer() { return Buffer.from('frame'); },
   }),
 }));
-vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => { harness.events.push('unlink'); }) }));
+vi.mock('node:fs/promises', () => ({ unlink: vi.fn(async () => { harness.events.push('unlink'); }) }));
 vi.mock('../../lib/childProcess.js', async (importOriginal) => ({
   ...await importOriginal(),
   spawn: vi.fn(() => harness.proc),
 }));
 
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { renderVerticalFramedVideo } from './verticalFrameRender.js';
 
 function makeProc() {

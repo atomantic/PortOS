@@ -1,10 +1,10 @@
 // Piper TTS backend — spawn-per-request CLI: text on stdin, WAV on stdout.
 
 import { spawn } from '../../lib/childProcess.js';
-import { randomUUID } from 'crypto';
-import { existsSync, readFileSync, unlinkSync } from 'fs';
-import { tmpdir } from 'os';
-import { delimiter, join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { expandPath, piperVoiceTildePath, voiceHome, IS_WIN, PIPER_BIN_NAME } from './config.js';
 import { PIPER_VOICES, findPiperVoice } from './piper-voices.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';

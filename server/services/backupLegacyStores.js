@@ -23,8 +23,8 @@
  * split with the real runner. Park a live store only when the snapshot carries
  * its monolith or the input a pending predecessor uses to build it.
  */
-import { rename, stat } from 'fs/promises';
-import { basename, dirname, join } from 'path';
+import { rename, stat } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { PATHS, readJSONFileStrict } from '../lib/fileUtils.js';
 import { DEFAULT_MIGRATIONS_DIR, appliedFilePath, readAppliedList, scanMigrationFiles } from '../../scripts/lib/migrationLedger.js';
 

@@ -1,7 +1,7 @@
 import { TEST_ROOT, extractVideoFrames, it, sha256 } from './walk.testFixtures.js';
 import { describe, expect, beforeEach } from 'vitest';
-import { join } from 'path';
-import { mkdir, writeFile, readFile } from 'fs/promises';
+import { join } from 'node:path';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { lockAllAnchors, writeCandidatePng } from './spriteTestFixtures.js';
 const records = await import('./records.js');
 

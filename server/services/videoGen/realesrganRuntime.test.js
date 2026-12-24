@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const state = vi.hoisted(() => ({ home: null }));
-vi.mock('os', async (importOriginal) => {
+vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, homedir: () => state.home ?? actual.homedir() };
 });

@@ -1,8 +1,8 @@
 // Shared fixtures for the integration.*.test.js suites (test-only helpers).
 
-import { createHash } from 'crypto';
-import { join } from 'path';
-import { readFileSync, writeFileSync } from 'fs';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 

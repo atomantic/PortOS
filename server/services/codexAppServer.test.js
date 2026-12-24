@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 // No real process and no real OAuth: a fake child speaks the protocol back, so
 // this suite asserts the LIFECYCLE (handshake, settle-once, cancellation,

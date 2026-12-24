@@ -15,8 +15,8 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { existsSync, readdirSync } from 'fs';
-import { dirname, resolve } from 'path';
+import { existsSync, readdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { testVision, checkVisionHealth, runVisionTestSuite } from './visionTest.js';
 import { getProviderById } from './provider/providers.js';
 

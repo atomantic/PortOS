@@ -1,5 +1,5 @@
 /** Provision sync secrets on registered peer pairs. */
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import { PROBE_TIMEOUT_MS } from './peerRecord.js';
 import { probePeer } from './peerProbing.js';
 import { emitPeerAuthRevoked, getPeers, updatePeer } from './peerCrud.js';

@@ -1,6 +1,6 @@
-import { EventEmitter, once } from 'events';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { EventEmitter, once } from 'node:events';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { spawn } from '../../lib/childProcess.js';
 import { alignLipsyncLead } from '../../lib/lipsyncAlign.js';
@@ -13,7 +13,7 @@ import { videoJobState } from './jobState.js';
 import { wireSpawnedChild } from './renderTermination.js';
 import { invalidateByovReadyCache } from './runtimes.js';
 
-vi.mock('os', async (importOriginal) => ({ ...await importOriginal(), platform: () => process.platform }));
+vi.mock('node:os', async (importOriginal) => ({ ...await importOriginal(), platform: () => process.platform }));
 vi.mock('../../lib/childProcess.js', async (importOriginal) => ({ ...await importOriginal(), spawn: vi.fn() }));
 vi.mock('../../lib/lipsyncAlign.js', () => ({ alignLipsyncLead: vi.fn() }));
 vi.mock('./executionRecorder.js', () => ({ recordVideoExecutionDiagnostics: vi.fn() }));

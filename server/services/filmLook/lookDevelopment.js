@@ -5,10 +5,10 @@
  * the editors adopt checked fields through their existing versioned saves.
  */
 
-import { existsSync } from 'fs';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveGalleryImage, resolveGalleryVideo } from '../../lib/pathSafety.js';

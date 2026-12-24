@@ -1,6 +1,6 @@
 /** User-triggered and capability-gated cleanup for Persistent Mind-owned state. */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   persistentMindCleanupRequestSchema,

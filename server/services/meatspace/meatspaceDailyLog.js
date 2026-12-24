@@ -13,8 +13,8 @@
  */
 
 import { invalidateMeatspace } from './meatspaceEvents.js';
-import { createHash, randomUUID } from 'crypto';
-import { join } from 'path';
+import { createHash, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { PATHS, readJSONFile, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
 import { readDailyLogIfEnabled } from '../mortalLoomStore.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';

@@ -5,8 +5,8 @@
  * toolkit loaded, which is the untracked leg.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readdir, readFile, rm, stat } from 'fs/promises';
-import { join } from 'path';
+import { readdir, readFile, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { mockJsonResponse, mockTextResponse } from '../lib/testHelper.js';
 

@@ -6,10 +6,10 @@
  * `assetWriteQueue` is what serializes them.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync, mkdirSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { mkdtempSync, rmSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 let tempRoot = mkdtempSync(join(tmpdir(), 'portos-asset-race-boot-'));

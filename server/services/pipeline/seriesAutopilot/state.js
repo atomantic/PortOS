@@ -4,7 +4,7 @@
  * reads through, plus the server-side event tap and its terminal frame types.
  */
 
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 // Safe to import at module evaluation: diagnosisCore is a deliberate LEAF
 // (lib/ helpers only), outside the session.js import cycle this file's header
 // warns about.

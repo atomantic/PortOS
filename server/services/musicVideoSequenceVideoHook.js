@@ -15,8 +15,8 @@
  * The per-scene hooks ignore the job because its tag names no `sceneId`.
  */
 
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
 import { appendTakesAcrossScenes, getProject, recordSceneFailure } from './musicVideo/projects/projects.js';
 import { musicVideoEvents } from './musicVideo/events.js';

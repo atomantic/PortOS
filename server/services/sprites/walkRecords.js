@@ -1,8 +1,8 @@
 /** Read, normalize and persist sprite walk run, selection and set records. */
 
 import { emitSpriteChanged } from './events.js';
-import { join } from 'path';
-import { stat } from 'fs/promises';
+import { join } from 'node:path';
+import { stat } from 'node:fs/promises';
 import { ensureDir, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {

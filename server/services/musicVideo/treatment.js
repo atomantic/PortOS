@@ -37,7 +37,7 @@
  */
 import { shotActionContractProblem } from '../../lib/musicVideo/musicVideoActionContract.js';
 
-import { createHash, randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { MUSIC_VIDEO_MEDIA, normalizeMusicVideoProductionPolicy, summarizeMusicVideoMediumPlan } from '../../lib/musicVideo/musicVideoMediumPlan.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { trimTo, isNonBlankStr } from '../../lib/textUtils.js';

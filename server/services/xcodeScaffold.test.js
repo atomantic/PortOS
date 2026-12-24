@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, readdir, readFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join, relative, sep } from 'path';
+import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, relative, sep } from 'node:path';
 
 // Keep project generation at its external-process boundary.
 vi.mock('../lib/runCliBounded.js', () => ({

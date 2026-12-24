@@ -1,8 +1,8 @@
 /** Group a Codex claim's durable thread without changing its execution worktree. */
-import { createHash } from 'crypto';
-import { realpath } from 'fs/promises';
-import { setTimeout as delay } from 'timers/promises';
-import { basename, isAbsolute, resolve } from 'path';
+import { createHash } from 'node:crypto';
+import { realpath } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { basename, isAbsolute, resolve } from 'node:path';
 
 const MAX_PROJECT_PAGES = 12;
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;

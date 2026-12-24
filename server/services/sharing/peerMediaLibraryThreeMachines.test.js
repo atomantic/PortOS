@@ -28,7 +28,7 @@ vi.mock('../mediaAssetIndex/index.js', () => ({
 }));
 vi.mock('../../lib/pythonSetup.js', () => ({ resolveFlux2Python: () => null, FLUX2_VENV_DEFAULT: '/fake/venv/bin/python3' }));
 vi.mock('../../lib/nativeTrash.js', () => ({ moveToNativeTrash: async paths => {
-  const { rename, mkdir } = await vi.importActual('fs/promises');
+  const { rename, mkdir } = await vi.importActual('node:fs/promises');
   const bin = join(base, 'trash-bin');
   await mkdir(bin, { recursive: true });
   for (const path of paths) await rename(path, join(bin, `${Math.random().toString(36).slice(2)}-${path.split(/[\\/]/).pop()}`));

@@ -12,7 +12,7 @@ vi.mock('../lib/fileUtils.js', () => ({
   unlinkGuarded: vi.fn(async (path) => { fileStore.delete(path); }),
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(async path => {
     if (!fileStore.has(path)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
     const value = fileStore.get(path);

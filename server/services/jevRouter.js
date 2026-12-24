@@ -29,7 +29,7 @@
  */
 
 import { notifyJevChanged } from './jevEvents.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { DECISION_CLASSIFIERS_FEATURE_ID } from '../lib/decisionClassifiers.js';
 import { emptyAgreementBins, readAgreementBins, suggestMinMargin } from '../lib/decisionAgreement.js';
 import { DECISION_ENGINE_ALL_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, LAYA_DECISION_MIN_MARGIN } from '../lib/decisionEngineSettings.js';

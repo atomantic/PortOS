@@ -13,7 +13,7 @@
  * ADDITIVE, so a selected `categories` unions per-key.
  */
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { ABSENT_RESTORE_VALUES, conflictJournalStore, RESTORABLE_FIELDS, RESTORE_COMPANIONS, withCurrentDiff, WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND } from '../lib/conflictJournal.js';
 import { updateUniverse, ERR_NOT_FOUND as UNIVERSE_NOT_FOUND } from './universeBuilder.js';
 import { updateSeries, ERR_NOT_FOUND as SERIES_NOT_FOUND, ERR_VALIDATION as SERIES_INVALID } from './pipeline/series.js';

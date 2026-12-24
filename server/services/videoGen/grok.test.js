@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { pinPlatform } from '../../lib/testHelper.js';
 
-import { mkdir, writeFile, rm, readFile, realpath } from 'fs/promises';
-import { existsSync } from 'fs';
-import { basename, join } from 'path';
-import { tmpdir } from 'os';
-import { EventEmitter } from 'events';
+import { mkdir, writeFile, rm, readFile, realpath } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { EventEmitter } from 'node:events';
 import { ChildProcess } from '../../lib/childProcess.js';
 
 // Spawn mock: capture calls and their staged prompt; drive stdout/stderr.
@@ -26,7 +26,7 @@ const makeFakeChild = () => {
 };
 vi.mock('../../lib/childProcess.js', async (importOriginal) => {
   const actual = await importOriginal();
-  const { readFileSync } = await import('fs');
+  const { readFileSync } = await import('node:fs');
   return {
     ...actual,
     spawn: vi.fn((bin, args, options) => {

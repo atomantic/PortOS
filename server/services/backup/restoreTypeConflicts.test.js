@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const fsOverrides = vi.hoisted(() => ({ access: null, chmod: null }));
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -15,7 +15,7 @@ vi.mock('fs/promises', async (importOriginal) => {
 
 import { planRestoreTypeConflicts, removeRestoreTypeConflicts } from './restoreTypeConflicts.js';
 
-const actualFs = await vi.importActual('fs/promises');
+const actualFs = await vi.importActual('node:fs/promises');
 
 describe('restoreTypeConflicts', () => {
   let root;

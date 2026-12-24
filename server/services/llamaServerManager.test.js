@@ -28,10 +28,10 @@ import * as streamingSpawnModule from '../lib/streamingSpawn.js';
 import { PORTS } from '../lib/ports.js';
 import { startHomebrewJob } from './homebrewUpgrades.js';
 import { acquireSoftwareJob } from './softwareJobLock.js';
-import { EventEmitter } from 'events';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { EventEmitter } from 'node:events';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 function fakeSpawnProcess() {
   const child = new EventEmitter();

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
-import { readFile, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { SUPERCOLLIDER_IMAGE_LABELS, SUPERCOLLIDER_RUNTIME_VERSION } from '../lib/superColliderRuntime.js';
 import { getSuperColliderStatus, setupSuperColliderRuntime } from './superColliderRuntime.js';
 

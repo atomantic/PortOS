@@ -11,7 +11,7 @@
  * (local + the cloud lanes) apply: the completion hook rides the media queue.
  */
 
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 import { promptAddition } from '../../lib/modelInput.js';

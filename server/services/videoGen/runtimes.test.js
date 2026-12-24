@@ -12,7 +12,7 @@ const runtimeMocks = vi.hoisted(() => ({
   stat: vi.fn(),
 }));
 
-vi.mock('fs/promises', async (importOriginal) => ({
+vi.mock('node:fs/promises', async (importOriginal) => ({
   ...await importOriginal(),
   access: async (path) => { if (!runtimeMocks.existsSync(path)) throw new Error('ENOENT'); },
   stat: async (...args) => {

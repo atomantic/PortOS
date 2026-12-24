@@ -49,8 +49,8 @@ vi.mock('../mediaAnnotations.js', () => ({
 
 // Make existsSync return true for any assets dir so the legacy-v1 scan no-ops
 // without touching the disk.
-vi.mock('fs', async () => {
-  const actual = await vi.importActual('fs');
+vi.mock('node:fs', async () => {
+  const actual = await vi.importActual('node:fs');
   return { ...actual, existsSync: vi.fn(() => false) };
 });
 
@@ -60,8 +60,8 @@ vi.mock('fs', async () => {
 // top-level `const`s, so the shared `statMock` binding must come from
 // `vi.hoisted` or the closure can fire before initialization.
 const { statMock } = vi.hoisted(() => ({ statMock: vi.fn(async () => ({ mtimeMs: 1 })) }));
-vi.mock('fs/promises', async () => {
-  const actual = await vi.importActual('fs/promises');
+vi.mock('node:fs/promises', async () => {
+  const actual = await vi.importActual('node:fs/promises');
   return { ...actual, readdir: vi.fn(async () => []), stat: statMock };
 });
 
@@ -300,8 +300,8 @@ describe('sharing/annotationsSync.listBucketAssetKeys cache', () => {
     // and the only key source is the assets/{images,videos} dir scan. That
     // scan must run every call so newly-dropped legacy files are picked up
     // without needing a manifest-dir mtime bump.
-    const fs = await import('fs');
-    const fsp = await import('fs/promises');
+    const fs = await import('node:fs');
+    const fsp = await import('node:fs/promises');
     const { listManifestFilenames } = await import('./manifest.js');
     listManifestFilenames.mockClear();
     listManifestFilenames.mockResolvedValue([]);
@@ -349,8 +349,8 @@ describe('sharing/annotationsSync.listBucketAssetKeys cache', () => {
     // still see the stale v1 key. We probe this by feeding an annotation
     // that ONLY matches the v1 key: it should write on call 1 (legacy
     // present) and skip on call 2 (legacy gone, manifest set untouched).
-    const fs = await import('fs');
-    const fsp = await import('fs/promises');
+    const fs = await import('node:fs');
+    const fsp = await import('node:fs/promises');
     const { listManifestFilenames, readManifest } = await import('./manifest.js');
     listManifestFilenames.mockClear();
     readManifest.mockClear();
@@ -428,7 +428,7 @@ describe('sharing/annotationsSync event flush', () => {
     const { onLocalAnnotationChange, listLocalAuthorAnnotations } = await import('../mediaAnnotations.js');
     const { listBuckets } = await import('./buckets.js');
     const { listManifestFilenames, readManifest } = await import('./manifest.js');
-    const { existsSync } = await import('fs');
+    const { existsSync } = await import('node:fs');
     const source = bucket();
     const recordPath = '/mock/bucket/records/media-annotations/local-instance.json';
     const prior = { annotations: { 'image:kept.png': { note: 'Keep this' } } };
@@ -466,7 +466,7 @@ describe('sharing/annotationsSync event flush', () => {
     const { listLocalAuthorAnnotations } = await import('../mediaAnnotations.js');
     const { listBuckets } = await import('./buckets.js');
     const { listManifestFilenames, readManifest } = await import('./manifest.js');
-    const { existsSync } = await import('fs');
+    const { existsSync } = await import('node:fs');
     const recordPath = '/mock/bucket/records/media-annotations/local-instance.json';
     const local = { 'image:kept.png': { starred: true, note: 'Boot', updatedAt: '2026-01-01T00:00:00.000Z' } };
     fileStore.clear();
@@ -522,7 +522,7 @@ describe('sharing/annotationsSync event flush', () => {
     const { onLocalAnnotationChange, listLocalAuthorAnnotations } = await import('../mediaAnnotations.js');
     const { listBuckets } = await import('./buckets.js');
     const { listManifestFilenames, readManifest } = await import('./manifest.js');
-    const { existsSync } = await import('fs');
+    const { existsSync } = await import('node:fs');
 
     fileStore.clear();
     writeCalls.length = 0;

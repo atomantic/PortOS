@@ -21,7 +21,7 @@
  * (the cached weights are managed by the HF cache, not deleted here).
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { readJSONFile, atomicWrite, ensureDir, PATHS } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { getEngine, findEngine, ENGINES } from './pipeline/musicGen.js';

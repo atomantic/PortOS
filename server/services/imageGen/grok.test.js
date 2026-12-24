@@ -2,11 +2,11 @@ import { acquireBackupSnapshotCut } from '../../lib/backupSnapshotBoundary.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { posixPath } from '../../lib/testHelper.js';
 
-import { mkdir, writeFile, rm, readFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import { EventEmitter } from 'events';
+import { mkdir, writeFile, rm, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { EventEmitter } from 'node:events';
 import { ChildProcess } from '../../lib/childProcess.js';
 
 // Spawn mock — capture every spawn call so tests can assert args, drive
@@ -28,7 +28,7 @@ const makeFakeChild = () => {
 };
 vi.mock('../../lib/childProcess.js', async (importOriginal) => {
   const actual = await importOriginal();
-  const { readFileSync } = await import('fs');
+  const { readFileSync } = await import('node:fs');
   return {
     ...actual,
     spawn: vi.fn((bin, args, options) => {

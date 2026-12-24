@@ -1,7 +1,7 @@
 /** Reconcile captured and uncaptured claim checkouts after agent completion. */
 
 import { realpath, rm } from 'node:fs/promises';
-import { join } from 'path';
+import { join } from 'node:path';
 import { emitLog } from '../cos/cosEvents.js';
 import { getDefaultBranch } from '../git/status.js';
 import { deleteRemoteBranchAtHead, readOriginBranchHead, REMOTE_STATE_UNAVAILABLE } from '../git/remoteBranch.js';

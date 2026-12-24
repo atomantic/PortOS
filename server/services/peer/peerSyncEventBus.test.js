@@ -4,7 +4,7 @@
  * with receives a frame.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createServer } from 'http';
+import { createServer } from 'node:http';
 import { Server } from '../../lib/realtime/server.js';
 import { io as ioClient } from '../../lib/realtime/nodeClient.js';
 

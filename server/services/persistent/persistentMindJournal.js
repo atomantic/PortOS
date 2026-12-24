@@ -23,7 +23,7 @@
 
 import { selectPersistentMindContextEvents } from '../../lib/persistent/persistentMindContextEvents.js';
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { isRuntimeBudgetError } from '../../lib/aiToolkit/errorDetection.js';
 import { PATHS, atomicWrite, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';

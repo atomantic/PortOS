@@ -3,8 +3,8 @@
  * Generates weekly status reports from JIRA for JIRA-enabled projects
  */
 
-import { readdir } from 'fs/promises';
-import { join } from 'path';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { isLoopbackEndpoint } from '../lib/localEndpoint.js';
 import { getInstances, createJiraClient, resolveCustomFieldIds, escapeJql } from './jira.js';

@@ -1,9 +1,9 @@
 /** Probe local Video Gen runtime readiness, source currency and generation capabilities. */
 
 import { spawn } from '../../lib/childProcess.js';
-import { lstat, readFile, readdir, stat } from 'fs/promises';
+import { lstat, readFile, readdir, stat } from 'node:fs/promises';
 import { pathExists } from '../../lib/fileCore.js';
-import { dirname, join, relative } from 'path';
+import { dirname, join, relative } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';

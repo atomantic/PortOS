@@ -18,7 +18,7 @@ const timeline = vi.hoisted(() => ({
   projects: [{ id: 'tl-1', name: 'Cut A', segments: [{ videoId: 'vid-2' }] }],
   listProjects: vi.fn(),
 }));
-vi.mock('fs/promises', async (orig) => {
+vi.mock('node:fs/promises', async (orig) => {
   const actual = await orig();
   return {
     ...actual,

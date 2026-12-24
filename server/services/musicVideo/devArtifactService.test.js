@@ -8,9 +8,9 @@
  */
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, readdirSync, rmSync } from 'fs';
-import { mkdir, readFile, stat, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';

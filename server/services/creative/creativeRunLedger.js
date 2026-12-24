@@ -10,8 +10,8 @@
  * sink or a `dir` override. One capped JSON array per project; writes serialize per project file.
  */
 
-import { createHash } from 'crypto';
-import { join } from 'path';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { PATHS, ensureDir, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { canonicalStringify } from '../../lib/objects.js';

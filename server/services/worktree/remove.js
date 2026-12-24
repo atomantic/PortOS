@@ -1,8 +1,8 @@
 /** Worktree removal and completed branch retirement. */
 
-import { existsSync, realpathSync } from 'fs';
-import { lstat, readdir, readFile, rm, rmdir } from 'fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'path';
+import { existsSync, realpathSync } from 'node:fs';
+import { lstat, readdir, readFile, rm, rmdir } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { claimCheckoutOwnerReason } from '../../lib/claimContinuation.js';
 import { DONE_SENTINEL_NAME, doneSentinelCandidateNames } from '../../lib/agent/agentSentinel.js';
 import { execGit } from '../../lib/execGit.js';

@@ -114,7 +114,7 @@ vi.mock('../lib/peer/peerHttpClient.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, peerFetch: vi.fn(actual.peerFetch) };
 });
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   access: vi.fn().mockRejectedValue(new Error('missing')),
   writeFile: vi.fn().mockResolvedValue(),
   rename: vi.fn().mockResolvedValue()

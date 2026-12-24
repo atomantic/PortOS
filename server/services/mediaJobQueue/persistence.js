@@ -18,8 +18,8 @@
  * this same envelope; job history and lineage are the `db-primary` target.
  */
 
-import { unlink } from 'fs/promises';
-import { join, resolve as pathResolve, sep as PATH_SEP } from 'path';
+import { unlink } from 'node:fs/promises';
+import { join, resolve as pathResolve, sep as PATH_SEP } from 'node:path';
 import { PATHS, readJSONFileStrict, atomicWrite, sleep } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/pathContainment.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';

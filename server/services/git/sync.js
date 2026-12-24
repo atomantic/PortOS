@@ -1,6 +1,6 @@
-import { existsSync } from 'fs';
-import { realpath } from 'fs/promises';
-import { join, resolve } from 'path';
+import { existsSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { execGit, execGitSafe } from '../../lib/execGit.js';
 import { clearStaleGitLock } from '../../lib/gitStaleLock.js';

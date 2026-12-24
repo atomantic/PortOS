@@ -10,8 +10,8 @@
 import { prepareClaimWorkflowAudit } from './claimWorkflowAudit.js';
 import { newAuditMetadata } from '../../lib/auditWorkflow.js';
 
-import { join } from 'path'
-import { rm } from 'fs/promises'
+import { join } from 'node:path'
+import { rm } from 'node:fs/promises'
 import { ensureDir, PATHS, sha256Text, tryReadFile, writeFileGuarded } from '../../lib/fileUtils.js'
 import { JOBS_SKILLS_DIR, LEGACY_JOB_SKILL_OVERRIDES } from './constants.js'
 import { getAppById } from '../apps.js'

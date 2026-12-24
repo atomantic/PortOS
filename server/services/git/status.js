@@ -1,6 +1,6 @@
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { join } from 'path';
+import { join } from 'node:path';
 import { execGit, execGitSafe } from '../../lib/execGit.js';
 import { readRepoBranchSnapshot } from '../repoBranchSnapshot.js';
 import { parseStatus, parseDiffStat } from '../../lib/gitOutputParsers.js';

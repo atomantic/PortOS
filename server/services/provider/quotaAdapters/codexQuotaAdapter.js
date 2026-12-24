@@ -1,8 +1,8 @@
 /**
  * Codex quota adapter: tails local rollout logs and optionally queries the live account through the app-server, serving the fresher reading.
  */
-import { readdir } from 'fs/promises';
-import { join } from 'path';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { WAIT } from '../../../lib/staleWhileRevalidate.js';
 import { compareNewerWins } from '../../../lib/lwwTimestamp.js';
 import { createSingleFlight } from '../../../lib/singleFlight.js';

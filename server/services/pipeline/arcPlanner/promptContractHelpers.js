@@ -5,8 +5,8 @@
  * suites keep in agreement, so the primitives are shared, not copied.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { pathWithin } from '../../../../lib/pathWithin.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..', '..', '..');

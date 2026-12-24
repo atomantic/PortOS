@@ -1,5 +1,5 @@
-import { writeFile, chmod } from 'fs/promises';
-import { join } from 'path';
+import { writeFile, chmod } from 'node:fs/promises';
+import { join } from 'node:path';
 import { runCliBounded } from '../lib/runCliBounded.js';
 import { ensureDir, ensureDirs } from '../lib/fileUtils.js';
 import { writeAgentInstructions } from '../lib/agent/agentInstructionsFile.js';

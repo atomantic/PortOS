@@ -9,11 +9,11 @@
 
 import { describe, it, expect, vi, afterAll } from 'vitest';
 import { posixPath } from '../../lib/testHelper.js';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { mkdir, writeFile } from 'fs/promises';
-import { createHash } from 'crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 
 const TEST_ROOT = mkdtempSync(join(tmpdir(), 'sprite-frames-test-'));
@@ -30,7 +30,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
 // Count every fs/promises readFile so the compile mode's read-once-verify
 // property can be asserted directly. mkdir/writeFile stay real (spread through).
 const { readCalls } = vi.hoisted(() => ({ readCalls: [] }));
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

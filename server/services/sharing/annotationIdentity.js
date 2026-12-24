@@ -20,7 +20,7 @@
  * can call `invalidateGlobalDisplayNameCache()`.
  */
 
-import * as os from 'os';
+import * as os from 'node:os';
 import { getSettings, settingsEvents } from '../settings.js';
 import { isStr } from '../../lib/textUtils.js';
 

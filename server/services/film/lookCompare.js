@@ -9,9 +9,9 @@
  * analysis version, so an edited file or another window is measured again.
  */
 
-import { createHash } from 'crypto';
-import { existsSync } from 'fs';
-import { stat } from 'fs/promises';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { quantizePalette } from '../../lib/image/colorPalette.js';
 import { createConcurrencyGate } from '../../lib/concurrencyGate.js';
 import { FFMPEG_FRAME_TIMEOUT_MS, findFfmpeg, probeVideoDuration, probeVideoGeometry, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';

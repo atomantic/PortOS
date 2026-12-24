@@ -1,11 +1,11 @@
 /** Reactor FastH3 renders one bounded SDK/WebRTC session per job. */
 import { assertHeaderSafeKey } from '../../lib/headerSafeKey.js';
 import { createCancelRegistry, createMediaJobPreparation } from '../../lib/mediaJobPreparation.js';
-import { randomUUID } from 'crypto';
-import { stat, rm, unlink } from 'fs/promises';
+import { randomUUID } from 'node:crypto';
+import { stat, rm, unlink } from 'node:fs/promises';
 import { spawn } from '../../lib/childProcess.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
-import { basename, join } from 'path';
+import { basename, join } from 'node:path';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';

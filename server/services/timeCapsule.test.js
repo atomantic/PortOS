@@ -2,12 +2,12 @@
  * Time capsule snapshot store — corrupt/missing files must not crash ops (#7010).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chmodSync, statSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'fs';
-import * as fsPromises from 'fs/promises';
-import { join } from 'path';
+import { chmodSync, statSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import * as fsPromises from 'node:fs/promises';
+import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, unlink: vi.fn(actual.unlink) };
 });

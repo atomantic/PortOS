@@ -23,8 +23,8 @@
  * when no local vision model can stand in.
  */
 
-import { existsSync } from 'fs';
-import { randomUUID } from 'crypto';
+import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { z } from '../../lib/schema/index.js';
 
 import { PATHS } from '../../lib/fileUtils.js';

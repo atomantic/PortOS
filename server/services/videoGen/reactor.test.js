@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { EventEmitter, once } from 'events';
-import { mkdir, readFile, rm, stat, writeFile } from 'fs/promises';
-import { dirname, join } from 'path';
-import { tmpdir } from 'os';
+import { EventEmitter, once } from 'node:events';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import sharp from 'sharp';
 
 const root = join(tmpdir(), `reactor-test-${process.pid}`);
@@ -24,7 +24,7 @@ vi.mock('../../lib/fileUtils.js', async () => {
 });
 // fs/promises: real by default; mocks.rm allows a test to intercept rm without
 // affecting mkdir/writeFile/stat/readFile which are used directly in tests.
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, rm: (...args) => mocks.rm(...args) };
 });
@@ -36,7 +36,7 @@ let input;
 beforeEach(async () => {
   vi.clearAllMocks();
   // Default rm to the real implementation so existing tests use real FS operations.
-  const { rm: realRm } = await vi.importActual('fs/promises');
+  const { rm: realRm } = await vi.importActual('node:fs/promises');
   mocks.rm.mockImplementation(realRm);
   await mkdir(root, { recursive: true });
   await writeFile(join(root, 'python'), 'placeholder');
@@ -414,7 +414,7 @@ describe('Reactor SDK adapter', () => {
     const sourceImagePath = join(root, 'portrait.png');
     const sharp = (await import('sharp')).default;
     await sharp({ create: { width: 900, height: 1600, channels: 3, background: '#204080' } }).png().toFile(sourceImagePath);
-    const { rm: realRm } = await vi.importActual('fs/promises');
+    const { rm: realRm } = await vi.importActual('node:fs/promises');
     const eperm = Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
     // Intercept only the fitted-frame removal; let all other rm calls through.
     mocks.rm.mockImplementation(async (path, opts) => {
@@ -494,7 +494,7 @@ describe('Reactor SDK adapter', () => {
     mocks.samples.mockResolvedValueOnce([sampleName]);
 
     // Trigger sample frame, failed output, capture dir, and fitted frame cleanup errors.
-    const { rm: realRm } = await vi.importActual('fs/promises');
+    const { rm: realRm } = await vi.importActual('node:fs/promises');
     const eperm = Object.assign(new Error('denied'), { code: 'EPERM' });
     mocks.rm.mockImplementation(async (path, opts) => {
       if (path === dirname(input.outputPath)) return realRm(path, opts);

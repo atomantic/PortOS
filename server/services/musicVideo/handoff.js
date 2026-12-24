@@ -20,7 +20,7 @@ import { isOutsideMusicVideoReference } from '../../lib/musicVideo/musicVideoCon
 import { musicVideoFrameModelInput, musicVideoShotModelInput, visualDirection } from '../../lib/musicVideo/musicVideoShotPrompt.js';
 import { isQuickEditPrompt } from '../../lib/quickEditPrompt.js';
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { pictureWithoutLocation } from '../../lib/sharing/withoutLocation.js';
 import { createZip } from '../../lib/zipWriter.js';

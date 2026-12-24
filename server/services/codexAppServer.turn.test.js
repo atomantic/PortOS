@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 // The inference half of the app-server client (#5590). Like its account-side
 // sibling, a fake child speaks the protocol back — so this suite asserts the

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterAll, beforeEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
-import { join } from 'path';
+import { join } from 'node:path';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
@@ -38,7 +38,7 @@ vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
   bt709TagFilter: vi.fn(async () => null),
 }));
 vi.mock('./generateVideoHelpers.js', () => ({ discardUnpublishedVideo: vi.fn() }));
-vi.mock('fs', async (importOriginal) => ({ ...(await importOriginal()), existsSync: () => true }));
+vi.mock('node:fs', async (importOriginal) => ({ ...(await importOriginal()), existsSync: () => true }));
 vi.mock('./history.js', () => ({
   loadHistory: vi.fn(async () => ['a', 'b'].map((id) => ({ id, filename: `${id}.mp4`, prompt: id, modelId: 'm', width: 1, height: 1, fps: 24 }))),
   mutateVideoHistory: vi.fn(async () => { state.published = true; }),

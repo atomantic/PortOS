@@ -69,7 +69,7 @@ describe('journal list reads', () => {
 
   it('does not read a corrupt record outside the requested page', async () => {
     for (let n = 1; n <= 3; n += 1) await seedDay(day(n));
-    const { writeFile } = await import('fs/promises');
+    const { writeFile } = await import('node:fs/promises');
     await writeFile(storeOf('journals').recordPath(day(1)), '{not json');
     const reads = watchReads('journals');
     const { records } = await journal.listJournals({ limit: 2 });

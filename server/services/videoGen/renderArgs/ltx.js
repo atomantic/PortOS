@@ -1,6 +1,6 @@
 import { isDefaultA2vLoraStages } from '../../../lib/video/videoLoraStageValidation.js';
-import { existsSync } from 'fs';
-import { totalmem } from 'os';
+import { existsSync } from 'node:fs';
+import { totalmem } from 'node:os';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { isDefaultI2vReferenceMode, normalizeI2vReferenceMode } from '../../../lib/video/videoReferenceModes.js';
 import { isDefaultVideoStreamingMode } from '../../../lib/video/videoStreamingMode.js';

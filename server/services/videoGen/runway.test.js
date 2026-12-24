@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { chmod, copyFile, mkdir, rm, readFile, writeFile, stat } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { chmod, copyFile, mkdir, rm, readFile, writeFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import sharp from 'sharp';
 
 const TEST_ROOT = join(tmpdir(), `portos-runway-video-test-${process.pid}-${Date.now()}`);

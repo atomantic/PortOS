@@ -26,11 +26,11 @@
 import { createSoftwareJobRunner } from '../lib/softwareJobLog.js';
 import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { emitToOperatorsOn } from './socketIo.js';
-import { existsSync } from 'fs';
-import { readdir, readFile } from 'fs/promises';
-import { homedir, userInfo } from 'os';
+import { existsSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
+import { homedir, userInfo } from 'node:os';
 // nvm, launchd and systemd paths are POSIX-only; Windows never reaches an update.
-import { posix } from 'path';
+import { posix } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { PATHS, atomicWrite } from '../lib/fileUtils.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';

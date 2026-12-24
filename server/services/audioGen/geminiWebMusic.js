@@ -7,9 +7,9 @@
  * composeMusicMessage in pipeline/musicGen.js) reaches Gemini as written. Gemini delivers the track as an MP4 (cover art over the audio); its audio
  * stream lands in the music library as a WAV, like every local engine's output.
  */
-import { randomUUID } from 'crypto';
-import { unlink } from 'fs/promises';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';

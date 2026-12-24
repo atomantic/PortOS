@@ -1,8 +1,8 @@
 /** Watches a local render’s stepwise preview and releases its directory on teardown. */
 
-import { watch as fsWatch } from 'fs';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { watch as fsWatch } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { rmGuarded } from '../../lib/fileUtils.js';
 import { videoGenEvents } from './events.js';
 import { videoJobState } from './jobState.js';

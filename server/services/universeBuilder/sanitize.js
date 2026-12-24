@@ -12,8 +12,8 @@
 
 import { WORLD_CATEGORIES, WORLD_CATEGORY_DEFAULT_KINDS } from '../../lib/universe/universeWorldCategories.js';
 import { normalizeUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
-import { randomUUID } from 'crypto';
-import { basename } from 'path';
+import { randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
 import { sanitizeBibleList, BIBLE_KIND, BIBLE_FIELD, BIBLE_LIMITS, BIBLE_SOURCE, normalizeBibleName } from '../../lib/story/storyBible.js';
 import { sanitizeOrigin } from '../../lib/sharingOrigin.js';
 import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';

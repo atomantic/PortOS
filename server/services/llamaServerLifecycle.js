@@ -8,7 +8,7 @@
 
 import { isLoopbackHostname } from '../../lib/portosAuthCore.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
-import { stat } from 'fs/promises';
+import { stat } from 'node:fs/promises';
 import { execFile } from '../lib/childProcess.js';
 import { safeChildProcessOptions } from '../lib/processEnv.js';
 import { expandHome, sleep } from '../lib/fileUtils.js';

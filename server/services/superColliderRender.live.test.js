@@ -10,10 +10,10 @@
  * green run is evidence. Record the platform it ran on in epic #9407.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs';
-import { createServer } from 'net';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PATHS } from '../lib/paths.js';
 import { SUPERCOLLIDER_CONTAINER_LABEL } from '../lib/superColliderRuntime.js';
 import { getSuperColliderStatus, resolveDockerCli } from './superColliderRuntime.js';

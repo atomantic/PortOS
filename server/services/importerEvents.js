@@ -1,5 +1,5 @@
-import { randomUUID } from 'crypto';
-import { EventEmitter } from 'events';
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 
 // Stage-progress bus for the importer's analyze phase. `analyzeImport` runs
 // several heavy-tier AI passes (canon + arc in parallel, then issue split)

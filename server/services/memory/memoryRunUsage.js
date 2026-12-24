@@ -5,8 +5,8 @@
  * Records written before #10495 have no `injectedMemories` and never match.
  */
 
-import { join } from 'path';
-import { readdir, stat } from 'fs/promises';
+import { join } from 'node:path';
+import { readdir, stat } from 'node:fs/promises';
 import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
 
 export const DEFAULT_RUN_SCAN_LIMIT = 200;

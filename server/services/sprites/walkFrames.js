@@ -30,7 +30,7 @@
  *     ATLAS_COMPILE_INVALID.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   spriteDir, resolveSpriteAssetPath, toRecordRelativeAssetPath, resolveDriftTolerantRel,

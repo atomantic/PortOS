@@ -11,11 +11,11 @@
  * is excluded from `npm run test:fast` (`VITEST_FAST=1`).
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtemp, rm, writeFile, readFile, readdir, mkdir, chmod, lstat, readlink, utimes, rename } from 'fs/promises';
-import { existsSync, realpathSync } from 'fs';
-import { createHash } from 'crypto';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm, writeFile, readFile, readdir, mkdir, chmod, lstat, readlink, utimes, rename } from 'node:fs/promises';
+import { existsSync, realpathSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import * as gitExecution from '../lib/execGit.js';
 import {

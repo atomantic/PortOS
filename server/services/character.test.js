@@ -24,7 +24,7 @@ vi.mock('../lib/fileUtils.js', () => ({
   // (and read-modify-save round-trip) keeps working unchanged.
   atomicWrite: vi.fn(async (filePath, data) => {
     const payload = (typeof data === 'string' || Buffer.isBuffer(data)) ? data : JSON.stringify(data, null, 2);
-    const { writeFile } = await import('fs/promises');
+    const { writeFile } = await import('node:fs/promises');
     return writeFile(filePath, payload);
   }),
 }));
@@ -75,7 +75,7 @@ vi.mock('./meatspace/meatspace.js', () => ({
   getBirthDateStrict: vi.fn(async () => ({ birthDate: store.birthDate, readable: store.readable ?? true })),
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn(async (_path, contents) => {
     await store.beforeWrite?.();
     store.value = JSON.parse(contents);

@@ -4,8 +4,8 @@
  * provider-id lookup from providers.json.
  */
 
-import { readdir, readFile } from 'fs/promises';
-import { join } from 'path';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { familyForProvider } from '../../lib/provider/providerFamilies.js';
 
 // Node's filesystem errors put the absolute path in `message`. Log `code` for

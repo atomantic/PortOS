@@ -5,12 +5,12 @@
  * Handles daily reports, briefings, activity summaries, and recent tasks.
  */
 
-import { readFile, readdir } from 'fs/promises';
-import { existsSync } from 'fs';
+import { readFile, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { atomicWrite } from '../../lib/fileCore.js';
 import { cosEvents } from './cosEvents.js';
 import { createMutex } from '../../lib/asyncMutex.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { loadState, ensureDirectories, REPORTS_DIR, isDaemonRunning } from './cosState.js';
 import { readArchivedAgentMetadata, selectArchivedCompletions } from './cosAgentIndex.js';
 import { projectArchivedAgent } from '../../lib/cos/cosAgentCompletionOrder.js';

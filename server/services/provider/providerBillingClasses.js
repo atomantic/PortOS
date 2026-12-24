@@ -16,7 +16,7 @@
  * the usage snapshot's `providerClasses` (see `peerUsage.js`).
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, readJSONFile, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createMutex } from '../../lib/asyncMutex.js';

@@ -4,8 +4,8 @@ import { errorMiddleware } from '../../lib/errorHandler.js';
 import recoveryRouter from '../../routes/pipeline/textStageRecovery.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { mockNoPeerSync, mockNoPeers } from '../../lib/mockPathsDataRoot.js';
 // Real (unmocked) engine + clock renderer, for the end-to-end template-render
 // guard at the bottom of this file. promptTemplate.js is pure and storyArc.js
@@ -26,8 +26,8 @@ tryReadFile: vi.fn().mockResolvedValue(null),
 }));
 
 let uuidCounter = 0;
-vi.mock('crypto', async () => {
-  const actual = await vi.importActual('crypto');
+vi.mock('node:crypto', async () => {
+  const actual = await vi.importActual('node:crypto');
   return { ...actual, randomUUID: () => `uuid-${++uuidCounter}` };
 });
 

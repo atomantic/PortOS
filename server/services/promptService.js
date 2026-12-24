@@ -10,7 +10,7 @@
  * `templateEngine === 'mustache'` semantics still hold; we extend them.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { applyTemplate } from '../lib/promptTemplate.js';
 import { expandPartials } from '../lib/promptPartials.js';
 import { isCreativeStage, withCreativeLatitude } from '../lib/creative/creativeLatitude.js';

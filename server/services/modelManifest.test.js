@@ -9,15 +9,15 @@
  * backend the scan could NOT see is never pruned against.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { hfInventoryRow, loraInventoryRow, localModelInventoryRow } from '../lib/modelInventory.js';
 
 const { TEMP_ROOT } = await vi.hoisted(async () => {
-  const { mkdtempSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join: joinPath } = await import('path');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join: joinPath } = await import('node:path');
   return { TEMP_ROOT: mkdtempSync(joinPath(tmpdir(), 'portos-model-manifest-')) };
 });
 
@@ -95,7 +95,7 @@ describe('install and uninstall records', () => {
     // `key` is the second half of `id`; storing it too would be a second source of
     // truth for one string.
     expect(entry).not.toHaveProperty('key');
-    expect(JSON.parse(String(require('fs').readFileSync(MANIFEST_PATH))).models['ollama:qwen3:8b'])
+    expect(JSON.parse(String(require('node:fs').readFileSync(MANIFEST_PATH))).models['ollama:qwen3:8b'])
       .not.toHaveProperty('residencyUnknown');
   });
 

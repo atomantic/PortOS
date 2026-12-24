@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, expect, vi } from 'vitest';
 import { readJSONFile } from '../lib/fileUtils.js'
-import { writeFile } from 'fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { parseCronToNextRun } from './eventScheduler.js'
 import { isInstanceFeatureEnabled } from './instanceFeatures.js'
 
@@ -24,7 +24,7 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   // writeFile.mock.calls.at(-1)[1] still observe the persisted schedule JSON.
   atomicWrite: vi.fn(async (filePath, data) => {
     const payload = (typeof data === 'string' || Buffer.isBuffer(data)) ? data : JSON.stringify(data, null, 2);
-    const { writeFile } = await import('fs/promises');
+    const { writeFile } = await import('node:fs/promises');
     return writeFile(filePath, payload);
   }),
   PATHS: { cos: '/mock/data/cos', root: '/mock', reports: '/mock/reports', scripts: '/mock/scripts' },
@@ -45,14 +45,14 @@ vi.mock('../lib/slashdoLoader.js', () => ({
   loadSlashdoFile: vi.fn().mockResolvedValue(''),
 }))
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(),
   readFile: vi.fn().mockRejectedValue(new Error('readFile not mocked')),
   readdir: vi.fn().mockResolvedValue([]),
   rm: vi.fn().mockResolvedValue()
 }))
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn(() => true)
 }))
 

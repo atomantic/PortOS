@@ -16,8 +16,8 @@
  * count/updated_at fingerprint), so repeat reads cost one small query. A Writers
  * Room draft body write also drops the Film rows: a synced text lands after its row.
  */
-import { join } from 'path';
-import { stat } from 'fs/promises';
+import { join } from 'node:path';
+import { stat } from 'node:fs/promises';
 import { query } from '../lib/db.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { isFileBackend } from '../lib/pgFileFacade.js';

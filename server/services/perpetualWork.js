@@ -25,8 +25,8 @@
 import { claimIssueNumber, collectGithubPrIssueNumbers, issueCreatedBeforeMs, collectGitlabMrIssueNumbers, githubClaimPrArgs, githubPrRowsFromPages } from '../lib/issueClaimEvidence.js';
 import { runCliBounded } from '../lib/runCliBounded.js';
 import { runGitHubCli } from './github/github.js';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { emitLog } from './cos/cosEvents.js';
 import { parsePlanItems, extractAllIds, findInProgressIds, pickFirstAvailable } from '../lib/planIds.js';
 import { getOriginInfo, readOriginRemoteUrl } from '../lib/gitRemote.js';

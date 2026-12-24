@@ -7,9 +7,9 @@
  * `geminiWebDriver.js` works Gemini's "Create image" tool at gemini.google.com
  * using the Google account signed in to the PortOS Browser.
  */
-import { mkdir } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir, PATHS, rmGuarded } from '../../lib/fileUtils.js';
 import {

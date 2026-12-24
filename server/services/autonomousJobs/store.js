@@ -8,9 +8,9 @@
  * scripts-state.json into jobs.
  */
 
-import { rename, readdir } from 'fs/promises'
-import { join } from 'path'
-import { existsSync } from 'fs'
+import { rename, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { ensureDir, PATHS, readJSONFile, atomicWrite, tryReadFile } from '../../lib/fileUtils.js'
 import { validateCommand } from '../../lib/commandSecurity.js'
 import { DATA_DIR, JOBS_FILE, JOBS_SKILLS_DIR, JOB_INTERVAL_VALUES, resolveIntervalMs } from './constants.js'

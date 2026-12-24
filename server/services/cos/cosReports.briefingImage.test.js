@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, afterAll } from 'vitest';
-import { writeFileSync, rmSync } from 'fs';
-import { join } from 'path';
+import { writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 
 // A real reports directory so getBriefing reads an actual briefing file.
 const dirs = vi.hoisted(() => {
-  const { mkdtempSync } = require('fs');
-  const { tmpdir } = require('os');
-  const path = require('path');
+  const { mkdtempSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const path = require('node:path');
   return { reports: mkdtempSync(path.join(tmpdir(), 'cos-briefing-image-')) };
 });
 

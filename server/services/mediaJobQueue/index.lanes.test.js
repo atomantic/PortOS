@@ -3,8 +3,8 @@
 // which must stay the first import that can resolve a mocked module.
 import { describe, it, expect, vi } from 'vitest';
 import { tempDataDir, atomicWriteSpy, stubs, mediaJobQueue, videoGenEvents, imageGenEvents, audioGenEvents, importFresh, flush, remoteMediaParams, remoteImageMediaParams, remoteVideoMediaParams, waitFor, persistedJobs } from './index.test.fixture.js';
-import { writeFileSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 
 describe('Hosted video edit lanes', () => {

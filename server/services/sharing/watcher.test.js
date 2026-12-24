@@ -38,7 +38,7 @@ function deferred() {
 const deliver = (watcher, event, path) => Promise.all(watcher.listeners(event).map(listener => listener(path)));
 
 async function loadWatcher(paths = posix, root = '/example/bucket') {
-  vi.doMock('path', () => ({ join: paths.join, basename: paths.basename, sep: paths.sep }));
+  vi.doMock('node:path', () => ({ join: paths.join, basename: paths.basename, sep: paths.sep }));
   getBucket.mockImplementation(async id => ({ id, name: 'Example bucket', path: root }));
   const module = await import('./watcher.js');
   shutdown = module.shutdownAllWatchers;

@@ -33,8 +33,8 @@
  * catches handler failures and records them in scheduler history.
  */
 
-import { readdir, stat } from 'fs/promises';
-import { join, basename } from 'path';
+import { readdir, stat } from 'node:fs/promises';
+import { join, basename } from 'node:path';
 import { PATHS, unlinkGuarded } from '../lib/fileUtils.js';
 import { readJSONFileStrict, unreadableStoreError } from '../lib/jsonIo.js';
 import { isPlainObject } from '../lib/objects.js';

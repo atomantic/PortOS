@@ -5,8 +5,8 @@
  * manager's wide import reach.
  */
 
-import { dirname, join } from 'path'
-import { readdir, stat, link } from 'fs/promises'
+import { dirname, join } from 'node:path'
+import { readdir, stat, link } from 'node:fs/promises'
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js'
 import { describeFetchError } from '../lib/fetchErrorChain.js'
 import { readJSONFile, sha256File, ensureDir } from '../lib/fileUtils.js'

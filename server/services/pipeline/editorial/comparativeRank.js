@@ -24,8 +24,8 @@
  * compare call, matching pipelineJudge.runJudgeStage.
  */
 
-import { join } from 'path';
-import { rm } from 'fs/promises';
+import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { assertValidSeriesId } from '../../../lib/pipeline/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir, tryReadFile, safeJSONParse } from '../../../lib/fileUtils.js';
 import { runStagedLLM, resolveStageContext } from '../../stageRunner.js';

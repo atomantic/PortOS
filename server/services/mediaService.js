@@ -1,5 +1,5 @@
 import { spawn } from '../lib/childProcess.js';
-import { PassThrough } from 'stream';
+import { PassThrough } from 'node:stream';
 import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { isHostShuttingDown } from '../lib/hostShutdown.js';

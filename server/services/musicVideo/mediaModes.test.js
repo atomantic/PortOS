@@ -46,7 +46,7 @@ const importPhases = vi.hoisted(() => {
     },
   };
 });
-vi.mock('fs/promises', async (original) => {
+vi.mock('node:fs/promises', async (original) => {
   const fs = await original();
   const phases = { readdir: 'scan', lstat: 'scan', realpath: 'scan', readFile: 'read',
     mkdir: 'copy', cp: 'copy', writeFile: 'copy', rename: 'copy', rm: 'cleanup' };

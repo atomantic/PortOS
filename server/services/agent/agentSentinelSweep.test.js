@@ -1,7 +1,7 @@
-import { mkdtemp, readdir, utimes, writeFile } from 'fs/promises';
-import { realpathSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, readdir, utimes, writeFile } from 'node:fs/promises';
+import { realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 

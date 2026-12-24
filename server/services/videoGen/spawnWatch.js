@@ -1,7 +1,7 @@
 /** Coordinates local render admission, spawning and child ownership across retries and terminal events. */
 
 import { maintenance } from '../../lib/maintenanceAdmission.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { spawnDetached } from '../../lib/detachedSpawn.js';
 import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';

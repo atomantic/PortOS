@@ -6,8 +6,8 @@
  * measured tokens. An uncorrelated run retains its captured-output estimate.
  */
 
-import { homedir } from 'os';
-import { join } from 'path';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { atomicWrite, PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { estimateTokens, estimateTokensFromChars } from '../../lib/contextBudget.js';

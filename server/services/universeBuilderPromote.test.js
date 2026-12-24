@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { rmSync, mkdirSync } from 'fs';
-import { join } from 'path';
+import { rmSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { mockNoPeerSync, mockNoPeers, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 // `wrapExports: ['atomicWrite']` exposes a delegating vi.fn at
@@ -20,8 +20,8 @@ vi.mock('../lib/fileUtils.js', async () => {
 
 let uuidCounter = 0;
 const mockUuid = (n) => `uuid-${String(n).padStart(8, '0')}`;
-vi.mock('crypto', async () => {
-  const actual = await vi.importActual('crypto');
+vi.mock('node:crypto', async () => {
+  const actual = await vi.importActual('node:crypto');
   return { ...actual, randomUUID: () => mockUuid(++uuidCounter) };
 });
 

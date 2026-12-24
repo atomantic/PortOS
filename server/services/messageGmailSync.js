@@ -7,7 +7,7 @@ import { emitToOperatorsOn } from './socketIo.js';
 import { messageLogError } from '../lib/messageLogError.js';
 import { matchesReplySubject, REPLY_SUBJECT_MISMATCH_MESSAGE, unfoldEmailHeader } from '../lib/messageReplySubject.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import { getAuthenticatedClient } from './googleAuth.js';
 import { createGmailApi } from './gmailApi.js';
 import { htmlToText as sharedHtmlToText } from '../lib/htmlToText.js';

@@ -62,8 +62,8 @@ vi.mock('../mediaJobQueue/index.js', () => ({
   mediaJobEvents: mockMediaJobEvents,
 }));
 
-vi.mock('fs', async () => {
-  const actual = await vi.importActual('fs');
+vi.mock('node:fs', async () => {
+  const actual = await vi.importActual('node:fs');
   return { ...actual, existsSync: (...args) => mockExistsSync(...args) };
 });
 

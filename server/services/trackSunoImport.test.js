@@ -47,8 +47,8 @@ const songPage = (record) => `<script>self.__next_f.push([1,${JSON.stringify(`5:
 // A browser export that lands a file through the import's importAudio.
 const exportsFile = (page) => async (_fields, deps) => {
   if (page) deps.onSongPage(page);
-  const { mkdtemp, writeFile, rm } = await import('fs/promises');
-  const srcDir = await mkdtemp(`${(await import('os')).tmpdir()}/suno-test-`);
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const srcDir = await mkdtemp(`${(await import('node:os')).tmpdir()}/suno-test-`);
   await writeFile(`${srcDir}/song.wav`, 'wav');
   await deps.importAudio(`${srcDir}/song.wav`, 'song.wav').finally(() => rm(srcDir, { recursive: true, force: true }));
   return { songId: ID };

@@ -8,9 +8,9 @@
  * the first uncovered second. Findings are candidates; nothing here judges, edits or calls a model.
  */
 
-import { access, rename, unlink } from 'fs/promises';
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { access, rename, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { findFfmpeg, FFMPEG_FRAME_TIMEOUT_MS, runFfmpegProcess, vfrSyncArgs } from '../../lib/ffmpeg.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';

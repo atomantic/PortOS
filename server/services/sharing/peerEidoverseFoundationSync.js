@@ -32,7 +32,7 @@
  * published body by content-addressed fingerprint without re-transmitting it.
  */
 import { peerLogLabel } from '../instances/peerRecord.js';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { isPlainObject } from '../../lib/objects.js';
 import { isStr } from '../../lib/textUtils.js';
 import { peerBaseUrl } from '../../lib/peer/peerUrl.js';

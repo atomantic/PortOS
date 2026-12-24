@@ -5,9 +5,9 @@
  * action. Upstream's privileged fan-control helper stays outside PortOS.
  */
 
-import { lstat, readFile, rm, unlink } from 'fs/promises';
-import { release } from 'os';
-import { join } from 'path';
+import { lstat, readFile, rm, unlink } from 'node:fs/promises';
+import { release } from 'node:os';
+import { join } from 'node:path';
 import { sleep } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { launchArgs, normalizeTuning, tuningSpecsFor } from '../lib/localModelTuning.js';

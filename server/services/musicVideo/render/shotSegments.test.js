@@ -5,9 +5,9 @@
  * the segments it reaches, and a film look change keeps every base segment.
  */
 import { describe, it, expect, vi, afterAll, afterEach, beforeAll } from 'vitest';
-import { execFileSync, spawnSync } from 'child_process';
-import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'fs';
-import { join, basename } from 'path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { join, basename } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../../lib/mockPathsDataRoot.js';
 
 const ROOT = () => lazyTempDataRoot('mv-shot-segments-test-');

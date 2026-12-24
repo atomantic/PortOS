@@ -7,9 +7,9 @@
  * window is reported as unavailable, not as a failed check.
  */
 
-import { createHash } from 'crypto';
-import { createReadStream, existsSync } from 'fs';
-import { stat } from 'fs/promises';
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { findFfmpeg, FFMPEG_FRAME_TIMEOUT_MS, probeVideoAudioPresence, probeVideoDuration, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';

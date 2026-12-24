@@ -29,7 +29,7 @@
  * persisted queue job params.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';

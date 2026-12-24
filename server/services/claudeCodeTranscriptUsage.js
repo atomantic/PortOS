@@ -1,9 +1,9 @@
 import { walkTree } from '../lib/walkTree.js';
-import { constants, createReadStream } from 'fs';
-import { lstat, open, opendir, stat } from 'fs/promises';
-import { homedir } from 'os';
-import { join } from 'path';
-import { createInterface } from 'readline';
+import { constants, createReadStream } from 'node:fs';
+import { lstat, open, opendir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { createRevisionCache, revisionFromStat } from '../lib/fileRevisionCache.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';

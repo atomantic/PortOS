@@ -18,7 +18,7 @@ const { historyStore, deleteMediaAnywhere, inspectDownloadedVideo } = vi.hoisted
 }));
 const { assertMediaDeletable } = vi.hoisted(() => ({ assertMediaDeletable: vi.fn(async () => {}) }));
 vi.mock('./mediaUsage.js', () => ({ assertMediaDeletable }));
-vi.mock('fs/promises', async (importOriginal) => ({ ...await importOriginal(), access: vi.fn(async () => {}) }));
+vi.mock('node:fs/promises', async (importOriginal) => ({ ...await importOriginal(), access: vi.fn(async () => {}) }));
 vi.mock('./videoGen/history.js', () => ({
   loadHistory: vi.fn(async () => historyStore.items),
   saveHistory: vi.fn(async (h) => { historyStore.items = h; }),
@@ -43,9 +43,9 @@ vi.mock('./mediaRemoteDelete.js', () => ({ deleteMediaAnywhere }));
 vi.mock('./videoInspection.js', () => ({ inspectDownloadedVideo }));
 vi.mock('./videoGen/events.js', () => ({ videoGenEvents: { emit: vi.fn() } }));
 
-import { access, mkdir, readFile, readdir, writeFile } from 'fs/promises';
+import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { PATHS } from '../lib/fileUtils.js';
-import { join } from 'path';
+import { join } from 'node:path';
 
 import {
   SUPPORTED_VIDEO_URL_RE,

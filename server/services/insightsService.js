@@ -9,7 +9,7 @@
  *   2. Cross-domain narrative (INS-04) — LLM generation with diff support
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, PATHS, readJSONFile, unlinkGuarded } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { getGenomeSummary } from './genome.js';

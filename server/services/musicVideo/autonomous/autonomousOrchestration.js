@@ -16,7 +16,7 @@ import {
   codeFirstProductionAssets,
   normalizeMusicVideoProductionPolicy,
 } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { isMaintenanceHold, maintenance, refusedByHold } from '../../../lib/maintenanceAdmission.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';

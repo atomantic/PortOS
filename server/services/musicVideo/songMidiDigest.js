@@ -9,7 +9,7 @@
  * not stop a plan. Parsed digests are cached per file path, size and mtime.
  */
 
-import { readFile, stat } from 'fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { PATHS } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/ffmpeg.js';
 import { parseMidiFile } from '../../lib/midiFile.js';

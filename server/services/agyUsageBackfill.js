@@ -7,7 +7,7 @@
  * batch that has something to add.
  */
 
-import { resolve } from 'path';
+import { resolve } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { agyUsageProviderIdFromList } from './agyMediaUsage.js';
 import {

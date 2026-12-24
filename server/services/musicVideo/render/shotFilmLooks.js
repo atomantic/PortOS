@@ -1,6 +1,6 @@
 /** List and delete the cached video-wide film looks. */
 
-import { rm, stat } from 'fs/promises';
+import { rm, stat } from 'node:fs/promises';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../../lib/film/filmLook.js';
 import { isProjectRenderActive } from './renderActivityState.js';

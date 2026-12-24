@@ -14,9 +14,9 @@ vi.mock('../musicVideo/catalogCheckin.js', async original => ({ ...await origina
 vi.mock('../musicVideo/projects/projects.js', () => ({ getProject: vi.fn(async () => ({ mediaMode: 'code-images-video' })) }));
 vi.mock('../musicVideo/production/productionReviewService.js', () => ({ assertMusicVideoSceneReview: vi.fn(async () => {}) }));
 import { expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync, readdirSync } from 'fs';
-import { tmpdir } from 'os';
-import { join, sep } from 'path';
+import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
 
 // Read lazily by the catalogCheckin mock factory, so it needs no vi.hoisted
 // (a hoisted binding cannot be exported to the suites).

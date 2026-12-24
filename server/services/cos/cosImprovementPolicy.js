@@ -1,7 +1,7 @@
 /** Task approval, stage preconditions and worktree delivery policy shared by CoS improvement task generators. */
 
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { PIPELINE_STAGE_BEHAVIOR_FLAGS } from '../../lib/cos/cosTaskMetadata.js';
 import { emitLog } from './cosEvents.js';
 import { classifySafetyKind, requiresSafetyApproval, NO_SIGNATURE_BASIS } from '../taskLearning/safetyKind.js';

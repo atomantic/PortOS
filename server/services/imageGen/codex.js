@@ -26,10 +26,10 @@
  * lacks image generation, so diagnostics distinguish observation from capability.
  */
 
-import { access, readFile, readdir, stat, mkdtemp } from 'fs/promises';
-import { constants as fsConstants, existsSync } from 'fs';
-import { basename, isAbsolute, join, relative, resolve } from 'path';
-import { homedir, tmpdir } from 'os';
+import { access, readFile, readdir, stat, mkdtemp } from 'node:fs/promises';
+import { constants as fsConstants, existsSync } from 'node:fs';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
 import { codexHomeDir } from '../../lib/codexUserConfig.js';
 import { withoutServerSecretsEnv } from '../../lib/processEnv.js';
 
@@ -37,7 +37,7 @@ import { withoutServerSecretsEnv } from '../../lib/processEnv.js';
 const CODEX_AUTH_ENV_KEYS = ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_API_BASE'];
 import { noFabricationClause } from './fabricationGuard.js';
 import { IMAGE_GEN_ITEM_KIND, parseSessionImageRecords, selectJobImage } from './codexSessionImages.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ensureDir, PATHS, sleep } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { imageGenEvents } from '../imageGenEvents.js';

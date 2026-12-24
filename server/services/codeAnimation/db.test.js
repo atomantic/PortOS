@@ -1,15 +1,15 @@
 /** HTTP → PostgreSQL → immutable managed bytes; synthetic records only. */
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../../lib/http/index.js';
-import { readFile, readdir, mkdir, symlink, rm, writeFile } from 'fs/promises';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { readFile, readdir, mkdir, symlink, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { lazyTempDataRoot, makePathsProxy, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 vi.mock('../../lib/paths.js', async importOriginal =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('code-animation-production-') }));
 // Narrow filesystem seam: one-shot faults for the staged-write and cleanup steps; everything else is real.
 const fsFaults = vi.hoisted(() => ({ failSecondWrite: false, refuseOwnedRemoval: false, writes: 0 }));
-vi.mock('fs/promises', async importOriginal => {
+vi.mock('node:fs/promises', async importOriginal => {
   const real = await importOriginal();
   return {
     ...real,

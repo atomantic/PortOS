@@ -27,8 +27,8 @@
  * premise and each option's hypothesis.
  */
 
-import { join } from 'path';
-import { readdir } from 'fs/promises';
+import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
 import { notifyJevChanged } from './jevEvents.js';
 import { saveCandidateEmbeddingHead } from './embeddingHeads.js';
 import { embedDecisionText, resolveDecisionEmbeddings } from './decisionEmbeddings.js';

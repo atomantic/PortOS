@@ -1,5 +1,5 @@
 // Event bus for Music Video async side effects, bridged to Socket.IO as `music-video:<name>` events.
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 // Event bus for Music Video async side effects that must reach the client after
 // the originating HTTP request returned. socket.js bridges client-facing events

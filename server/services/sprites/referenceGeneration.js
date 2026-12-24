@@ -1,6 +1,6 @@
 /** Sprites — plan and queue turnaround, main and directional reference renders. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { pathExists, resolveGalleryImage, rmGuarded } from '../../lib/fileUtils.js';
 import { importFileToDir } from '../../lib/uploads.js';
 import { ServerError } from '../../lib/errorHandler.js';

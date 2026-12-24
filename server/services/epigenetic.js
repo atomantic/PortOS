@@ -1,5 +1,5 @@
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { atomicWrite, PATHS, ensureDir, readJSONFile, unreadableStoreError } from '../lib/fileUtils.js';
 
 import { isPlainObject, ownRecord, POLLUTING_KEYS } from '../lib/objects.js';

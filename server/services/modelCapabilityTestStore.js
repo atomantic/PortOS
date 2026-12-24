@@ -29,8 +29,8 @@
  * hostname, no username, no paths.
  */
 
-import { join } from 'path';
-import { rename } from 'fs/promises';
+import { join } from 'node:path';
+import { rename } from 'node:fs/promises';
 import { PATHS, atomicWrite, ensureDir, tryReadFileStrict, safeJSONParse } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { captureDurableEnvironment, unreadableStoreError } from './localModelAssessmentStore.js';

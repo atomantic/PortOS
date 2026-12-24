@@ -1,5 +1,5 @@
 /** Video final-cut contract on the existing Timeline renderer and media history. */
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { safeUnder, verifyVideoPlayable, probeVideoDuration, probeVideoStreamInfo, hasAudioStream } from '../../lib/ffmpeg.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';

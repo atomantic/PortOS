@@ -6,7 +6,7 @@
  * lib/video/handoffFrame.js. The previous shot is the one before it in the active draft; its clip is its default
  * video take, and the frame follows its finishing start, speed and reverse (`filmShotSourceWindow`).
  */
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { probeVideoGeometry, safeUnder } from '../../../lib/ffmpeg.js';

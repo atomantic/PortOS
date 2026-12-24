@@ -16,7 +16,7 @@
  *      reference's `audioFilename`, rather than the music library + a Track.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
 import { shortId } from '../lib/fileUtils.js';
 import { importFileToUploads } from '../lib/uploads.js';

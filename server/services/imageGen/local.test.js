@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
-import { join } from 'path';
-import os, { tmpdir } from 'os';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import os, { tmpdir } from 'node:os';
 import { EventEmitter } from 'node:events';
 
 const admissionFault = vi.hoisted(() => ({ error: null, options: null }));
@@ -15,7 +15,7 @@ vi.mock('../../lib/backupSnapshotBoundary.js', async original => {
 });
 
 // These lifecycle tests drive the child directly; preview watchers are unrelated.
-vi.mock('fs', async original => ({ ...await original(), watch: vi.fn(() => ({ close() {} })) }));
+vi.mock('node:fs', async original => ({ ...await original(), watch: vi.fn(() => ({ close() {} })) }));
 
 const mockSpawn = vi.fn();
 vi.mock('../../lib/childProcess.js', async (original) => ({ ...await original(), spawn: (...args) => mockSpawn(...args) }));
@@ -830,7 +830,7 @@ describe('imageGen local.buildSidecarMeta', () => {
   let join_;
   beforeAll(async () => {
     ({ PATHS: { loras: LORAS_ROOT } } = await import('../../lib/fileUtils.js'));
-    ({ join: join_ } = await import('path'));
+    ({ join: join_ } = await import('node:path'));
   });
 
   // Default injectable deps: resolveInputPath echoes any path it's given (i.e.
@@ -1767,7 +1767,7 @@ describe('local render launch unwind (#11862)', () => {
 
   it('a spawn ENOENT closes the stepwise watcher, which carries an error listener', async () => {
     const child = setup();
-    const fsMod = await import('fs');
+    const fsMod = await import('node:fs');
     const watcher = Object.assign(new EventEmitter(), { close: vi.fn() });
     fsMod.watch.mockReturnValueOnce(watcher);
     mockSpawn.mockReturnValue(child);

@@ -14,8 +14,8 @@
  *     repo owns its own git — we only write files.
  */
 
-import { mkdir, realpath, stat } from 'fs/promises';
-import { join, resolve, isAbsolute } from 'path';
+import { mkdir, realpath, stat } from 'node:fs/promises';
+import { join, resolve, isAbsolute } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { atomicWrite, isPathInsideDir } from '../lib/fileUtils.js';
 import { isSymlinkFreeRepoPath } from '../lib/repoPublishPath.js';

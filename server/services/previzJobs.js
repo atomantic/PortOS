@@ -7,7 +7,7 @@
  * startPrevizJob/finishPrevizJob; a job whose tab died stops showing after
  * RUNNING_STALE_MS. Every change is broadcast as `catalog:previz-jobs` with the whole snapshot.
  */
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { catalogEvents } from './catalog/catalogEvents.js';
 
 const RECENT_MAX = 20;

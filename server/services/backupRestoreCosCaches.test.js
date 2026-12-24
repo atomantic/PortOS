@@ -1,7 +1,7 @@
 /** A live DB restore replaces cos_agents/cos_tasks under the in-memory CoS caches (#23742). */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { mkdirSync, rmSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'cos-db-restore-caches-' });

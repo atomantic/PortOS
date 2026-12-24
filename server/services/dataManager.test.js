@@ -9,10 +9,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { chmod, mkdir, rm, stat, writeFile } from 'fs/promises';
-import { execFile as realExecFile } from 'child_process';
-import { promisify } from 'util';
-import { join } from 'path';
+import { chmod, mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { execFile as realExecFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { join } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const { execFile, rmGuarded } = vi.hoisted(() => ({

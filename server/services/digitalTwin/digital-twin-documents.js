@@ -1,5 +1,5 @@
-import { readFile, unlink, stat } from 'fs/promises';
-import { join, resolve } from 'path';
+import { readFile, unlink, stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { DIGITAL_TWIN_DIR, generateId, ensureSoulDir } from './digital-twin-helpers.js';
 import { docContentCache } from './digital-twin-cache.js';
 import { loadMeta, saveMeta, withMetaLock } from './digital-twin-meta.js';
