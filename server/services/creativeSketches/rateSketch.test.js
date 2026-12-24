@@ -14,7 +14,7 @@ vi.mock('../../lib/db.js', () => ({
 }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'fixture-instance', UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../mediaAnnotations.js', () => ({ setAnnotation: h.annotate }));
-vi.mock('../creativeCommissions/store.js', () => ({ submitCommissionFeedback: h.feedback, clearCommissionFeedback: vi.fn(), ERR_NOT_FOUND: 'NOT_FOUND', ERR_VALIDATION: 'VALIDATION_ERROR' }));
+vi.mock('../creativeCommissions/store.js', () => ({ submitCommissionFeedback: h.feedback, clearCommissionFeedback: vi.fn(), ERR_NOT_FOUND: 'NOT_FOUND' }));
 vi.mock('../persistent/persistentMindContext.js', () => ({ appendPersistentMindAnnotation: h.mind }));
 vi.mock('../socketIo.js', () => ({ emitToOperators: vi.fn() }));
 

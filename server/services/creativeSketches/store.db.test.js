@@ -13,7 +13,7 @@ vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => identity.i
 const spread = vi.hoisted(() => ({ annotate: vi.fn(async () => ({})), feedback: vi.fn(async () => ({})), clear: vi.fn(async () => {}), mind: vi.fn(async () => ({ appended: true })), emit: vi.fn() }));
 vi.mock('../mediaAnnotations.js', () => ({ setAnnotation: spread.annotate }));
 vi.mock('../creativeCommissions/store.js', () => ({
-  submitCommissionFeedback: spread.feedback, clearCommissionFeedback: spread.clear, ERR_NOT_FOUND: 'NOT_FOUND', ERR_VALIDATION: 'VALIDATION_ERROR',
+  submitCommissionFeedback: spread.feedback, clearCommissionFeedback: spread.clear, ERR_NOT_FOUND: 'NOT_FOUND',
 }));
 vi.mock('../persistent/persistentMindContext.js', () => ({ appendPersistentMindAnnotation: spread.mind }));
 vi.mock('../socketIo.js', () => ({ emitToOperators: spread.emit }));

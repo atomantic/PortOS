@@ -1044,6 +1044,12 @@ describe('submitCommissionFeedback', () => {
     expect(directive.goal).not.toContain('first take');
   });
 
+  it('steers by a reaction to an idea whose run has left the history', async () => {
+    const created = await createCommission(validInput());
+    await submitCommissionFeedback(created.id, { runId: 'run-old', sketchId: 'sketch-old', rating: 'down', note: 'less horror' });
+    expect(buildCommissionDirective(await getCommission(created.id)).goal).toContain('Recent dislikes: less horror.');
+  });
+
   it('rejects a reaction referencing a run not on the commission (VALIDATION)', async () => {
     const created = await createCommission(validInput());
     await expect(
