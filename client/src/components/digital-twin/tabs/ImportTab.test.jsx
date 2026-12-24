@@ -21,6 +21,8 @@ vi.mock('../TwinProviderPicker.jsx', () => ({
 import ImportTab from './ImportTab';
 import { analyzeDigitalTwinImport, getDigitalTwinImportSources, importDigitalTwinSpotifyBrowser } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
+import toast from '../../ui/Toast';
+import { MAX_IMPORT_DATA_CHARS } from '../../../../../server/lib/digitalTwin/inputLimits.js';
 
 const SOURCE = { id: 'spotify', name: 'Spotify', format: 'zip', description: 'Listening history', sends: 'your most played artists' };
 const PROVIDER = { id: 'example-provider', enabled: true, defaultModel: 'example-model' };
@@ -100,6 +102,26 @@ describe('ImportTab failed analysis', () => {
     await user.click(screen.getByRole('button', { name: 'Run again' }));
     expect(await screen.findByText('Analysis Complete')).toBeInTheDocument();
     expect(analyzeDigitalTwinImport.mock.calls[1][1]).toBe('[]');
+  });
+
+  it('refuses a file over the limit when it is chosen, and sends nothing (#26623)', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<ImportTab />);
+    await user.click(await screen.findByText('Spotify'));
+    const choose = (size) => {
+      const file = new File(['[]'], 'history.json');
+      Object.defineProperty(file, 'size', { value: size });
+      fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [file] } });
+    };
+
+    choose(MAX_IMPORT_DATA_CHARS + 10_000_000);
+    expect(toast.error).toHaveBeenCalledWith('history.json has 47.7 MB. A file can have at most 38.1 MB.');
+    expect(screen.queryByText(/File loaded \(/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Analyze Data' })).toBeDisabled();
+    expect(analyzeDigitalTwinImport).not.toHaveBeenCalled();
+
+    choose(10_600_000);
+    expect(await screen.findByText(/File loaded \(/)).toBeInTheDocument();
   });
 
   it('offers Replace, not Save, for a document that already exists', async () => {

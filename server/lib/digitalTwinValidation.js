@@ -7,6 +7,7 @@ import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import {
   MAX_ANALYSIS_INPUT_CHARS,
+  MAX_IMPORT_DATA_CHARS,
   MAX_MODELS_PER_TEST_RUN,
   MAX_WRITING_SAMPLE_CHARS,
   joinWritingSamples,
@@ -295,7 +296,7 @@ export const importSourceEnum = z.enum([
 // Import data input (raw data to parse)
 export const importDataInputSchema = z.object({
   source: importSourceEnum,
-  data: z.string().min(1).max(10000000), // Up to 10MB of text data
+  data: z.string().min(1).max(MAX_IMPORT_DATA_CHARS),
   providerId: z.string().min(1),
   model: optionalModelSchema
 });
