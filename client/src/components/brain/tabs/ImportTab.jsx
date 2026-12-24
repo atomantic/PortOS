@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { useNavigate } from '../../../lib/router/index.js';
 import {Upload,
   ArrowLeft,
@@ -61,14 +62,15 @@ const STEPS = [
 export default function ImportTab() {
   const navigate = useNavigate();
   const [source, setSource] = useState(null);
+  const swapRef = useSwapFocus(source);
 
-  if (!source) {
-    return <SourcePicker onPick={setSource} navigate={navigate} />;
-  }
-  if (source === 'chatgpt') {
-    return <ChatGPTWizard onExit={() => setSource(null)} navigate={navigate} />;
-  }
-  return null;
+  return (
+    <div ref={swapRef} role="group" aria-label={source ? 'Import from ChatGPT' : 'Import sources'}>
+      {source === 'chatgpt'
+        ? <ChatGPTWizard onExit={() => setSource(null)} navigate={navigate} />
+        : <SourcePicker onPick={setSource} navigate={navigate} />}
+    </div>
+  );
 }
 
 function SourcePicker({ onPick, navigate }) {
@@ -125,6 +127,7 @@ function SourcePicker({ onPick, navigate }) {
 
 function ChatGPTWizard({ onExit, navigate }) {
   const [stepIdx, setStepIdx] = useState(0);
+  const stepRef = useSwapFocus(stepIdx);
   const [parsedRaw, setParsedRaw] = useState(null);   // legacy JSON path: the parsed conversations.json
   const [zipFile, setZipFile] = useState(null);       // ZIP path: the raw File to stream-upload
   const [preview, setPreview] = useState(null);       // JSON path only — ZIPs are parsed server-side
@@ -219,7 +222,7 @@ function ChatGPTWizard({ onExit, navigate }) {
   };
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div ref={stepRef} role="group" aria-label={`Step ${stepIdx + 1} of ${STEPS.length}: ${step.label}`} className="max-w-4xl mx-auto">
       <Header onExit={onExit} />
       <Stepper steps={STEPS} activeIdx={stepIdx} />
       {error && (
