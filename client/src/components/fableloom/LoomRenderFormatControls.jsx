@@ -2,6 +2,7 @@ import { Cloud, Cpu, Layers, Loader2, Sparkles } from '../icons';
 import BackendChipStrip from '../media/BackendChipStrip';
 import ListLoadError from '../ui/ListLoadError';
 import { modelOptions } from './loomModelOptions';
+import useLoomVideoBackends from './useLoomVideoBackends';
 import { FABLELOOM_RENDER_FORMATS } from '../../../../server/lib/fableLoom/fableLoomProduction.js';
 import { GENERATION_MODE_LABELS } from '../../../../server/lib/generationModes.js';
 
@@ -14,18 +15,13 @@ const IMAGE_BACKENDS = [
   { id: 'runway', label: 'Runway', icon: Cloud },
 ];
 
-const VIDEO_BACKENDS = [
-  { id: 'auto', label: 'Auto', icon: Layers },
-  { id: 'local', label: 'Local', icon: Cpu },
-  { id: 'grok', label: 'Grok', icon: Cloud },
-];
-
 
 export default function LoomRenderFormatControls({
   assetScope, image, video, effort, setEffort, renderFormat, saveRenderFormat, savingRenderFormat,
 }) {
   const { mode: imageMode, setMode: setImageMode, model: imageModel, setModel: setImageModel, modelList: imageModelList } = image;
   const { mode: videoMode, setMode: setVideoMode, model: videoModel, setModel: setVideoModel, modelList: videoModelList } = video;
+  const videoBackends = useLoomVideoBackends(videoMode, assetScope === 'all');
   return (
     <div className="rounded bg-port-card border border-port-border p-2.5 space-y-2">
       <div className="text-[10px] uppercase font-semibold text-port-text-muted">Render settings</div>
@@ -92,7 +88,7 @@ export default function LoomRenderFormatControls({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] text-port-text-muted w-14">Video</span>
             <BackendChipStrip
-              availableBackends={VIDEO_BACKENDS}
+              availableBackends={videoBackends.backends}
               value={videoMode || 'auto'}
               onChange={(value) => {
                 const nextMode = value === 'auto' ? null : value;
@@ -120,6 +116,9 @@ export default function LoomRenderFormatControls({
             )}
             {video.plannedMode && (
               <span className="text-[11px] text-port-text-muted">Clips render on {GENERATION_MODE_LABELS[video.plannedMode] || video.plannedMode}</span>
+            )}
+            {videoBackends.error && (
+              <ListLoadError className="basis-full" what="video providers" error={videoBackends.error} onRetry={videoBackends.retry} />
             )}
             {videoModelList.state === 'error' && (
               <ListLoadError className="basis-full" what="video models" error={videoModelList.error} onRetry={videoModelList.retry} />

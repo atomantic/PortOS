@@ -1,4 +1,4 @@
-import { shotClipLabel } from './useSceneClipLabel';
+import { shotClipLabel } from './useSceneVideo';
 
 export function LoomAssetProgressList({ assetScope, scopedAssets, onSelectNode }) {
   return (
