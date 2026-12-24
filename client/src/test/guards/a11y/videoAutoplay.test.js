@@ -20,7 +20,6 @@ const PREEXISTING_RAW_AUTOPLAY_ALLOWLIST = new Set([
   'src/components/musicVideo/RenderedSoFarPlayer.jsx',
   // Hover/focus-triggered thumbnail previews inside a card button.
   'src/components/musicVideo/scene/SceneTakeCard.jsx',
-  'src/components/shotStudio/ShotTakeBin.jsx',
   // Prop-driven scene preview player.
   'src/components/creative-director/ScenePreview.jsx',
 ]);
