@@ -25,6 +25,9 @@ import { abortHostedSpeech, playHostedSpeech, releaseDroppedHostedSpeech } from 
 // Guest-facing wording for the live-conversation gates; any other code falls
 // back to the server's own message.
 const HOSTED_ERROR_MESSAGES = {
+  AUDIENCE_DISCONNECTED: 'The story takes no typed or spoken answers in this scene — wait for the next decision.',
+  PLAYBACK_NOT_DECISION: 'The story moves on by itself here — wait for the next decision.',
+  STORY_ENDED: 'The story has ended.',
   PLAYBACK_NOT_IN_HOLD_PHASE: 'The scene is still playing — wait for it to pause, then try again.',
   PROTAGONIST_ONSCREEN: 'The protagonist is on screen right now — wait until they finish.',
   HOLD_ASSET_OCCUPIED_BY_DIALOGUE: 'The protagonist is mid-line — wait until they finish.',

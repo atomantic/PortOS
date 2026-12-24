@@ -482,6 +482,14 @@ describe('FableLoomHostedJoin', () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(['AUDIENCE_DISCONNECTED', 'PLAYBACK_NOT_DECISION', 'STORY_ENDED'])('tells the guest in words why the scene takes no answer (%s)', (code) => {
+    renderConnectedJoin();
+    act(() => {
+      socketHandler('hosted:error')({ code, message: `Live voice conversation is not permitted: ${code}` });
+    });
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/not permitted|_/);
+  });
+
   it('shows the replacement reason instead of staying on Connecting when another device joins', () => {
     renderConnectedJoin();
     act(() => { socketHandler('hosted:session:replaced')({ reason: 'Another audience device joined this session.' }); });
