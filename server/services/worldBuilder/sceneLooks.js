@@ -6,7 +6,7 @@
  * and tiles them, a row for each look.
  */
 import { join } from 'node:path';
-import { renderSceneStills, waitForFilmJob } from './sceneAssembler.js';
+import { renderSceneLooks } from './sceneRenders.js';
 import { momentTime, spanMoments, spreadSample, writeSheet } from './sceneReviewLoop.js';
 
 // The most looks a review takes. With two to an image, a provider does not shrink the pictures much.
@@ -56,12 +56,7 @@ const ROW_NAMES = ['upper row', 'lower row'];
 
 /** Render the looks and tile them into images in `dir`, `LOOKS_PER_SHEET` rows each: `[{ label, path }]`. */
 export async function renderLookSheets(filmId, owner, signal, looks, dir) {
-  // The Scene page shows the film's own stills, which the saved action has made out of date.
-  await renderSceneStills(filmId, owner, signal);
-  const { enqueueBlenderLooks } = await import('../film/queue.js');
-  signal.throwIfAborted();
-  const { job, files } = await enqueueBlenderLooks(owner, { looks: looks.map(({ id, watch, start, end, times }) => ({ id, watch, start, end, times })), dir });
-  await waitForFilmJob(filmId, owner, job.id, signal);
+  const files = await renderSceneLooks(filmId, owner, signal, looks, dir);
   const sheets = [];
   for (let at = 0; at < looks.length; at += LOOKS_PER_SHEET) {
     const rows = looks.slice(at, at + LOOKS_PER_SHEET);

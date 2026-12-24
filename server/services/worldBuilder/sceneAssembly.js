@@ -22,6 +22,7 @@ import {
   DEFAULT_CAMERA, DEFAULT_ROOM, WORLD_SCENE_FPS, WORLD_SCENE_SCHEMA, WORLD_SCENE_SECONDS, anchorsSchema, autoPlace, catalogSize, checkAnchors, checkSceneLayout, worldSceneSchema,
 } from '../../lib/worldBuilder/sceneLayout.js';
 import { beatsSchema, hurriedBeats, planBeats } from '../../lib/worldBuilder/sceneBeats.js';
+import { sceneShots } from '../../lib/worldBuilder/sceneCut.js';
 import { checkDirection, directionSchema } from '../../lib/worldBuilder/sceneDirection.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
@@ -359,10 +360,10 @@ export const saveWorldBeats = (projectId, beats, { signal, expectedRevision, anc
 
 /**
  * The newest still of each of the scene film's shots, in shot order:
- * `[{ shotId, label, absolute, path, stale }]` (`path` under renders/, for the film's media route;
+ * `[{ shotId, label, path, stale }]` (`path` under renders/, for the film's media route;
  * `stale` when the scene has changed since).
  */
-export async function sceneStills(owner) {
+async function sceneStills(owner) {
   const [{ readBlenderManifest }, { blenderMediaPath, blenderShotDir }, { blenderStillsFile }, hashing] = await Promise.all([
     import('../film/manifest.js'), import('../film/workspace.js'), import('../film/renderIndex.js'), import('../film/hashing.js'),
   ]);
@@ -380,9 +381,9 @@ export async function sceneStills(owner) {
     // The newest still is first.
     const newest = Array.isArray(listed) ? listed[0] : null;
     if (typeof newest?.file !== 'string' || !/^t(?:m\d{9,}|\d{9,})\.png$/.test(newest.file)) continue;
-    const absolute = join(blenderShotDir(owner, shot.id, 'stills'), newest.file);
+    const path = blenderMediaPath(owner, join(blenderShotDir(owner, shot.id, 'stills'), newest.file));
     const stale = newest.srcHash !== hashing.blenderShotHash(shot, files, { closures }) || hashing.blenderImportsChanged(newest.imports, files);
-    stills.push({ shotId: shot.id, label: shot.label || shot.id, absolute, path: blenderMediaPath(owner, absolute), stale });
+    stills.push({ shotId: shot.id, label: shot.label || shot.id, path, stale });
   }
   return stills;
 }
@@ -402,7 +403,7 @@ async function requirePlayingStarter(owner) {
 
 /**
  * Set how the scene is shot and lit (#25623): world.json's `direction`, or none (null), which gives the
- * scene back its Wide, Plan and Hero shots and its first lights. Nothing else in the file changes, so no
+ * scene back the film's own shots and its first lights. Nothing else in the file changes, so no
  * model is rebuilt. Returns `{ saved, changed, findings, revision }`: nothing is written when the
  * direction is not in its shape or a finding about it is an error, when `signal` (a stopped run) aborted,
  * or when world.json is no longer at `expectedRevision` (`changed`: an edit made meanwhile is never replaced unseen).
@@ -511,10 +512,17 @@ async function sceneOf(project, owner) {
     // The world.json this answer read, for an edit to be saved onto (saveWorldDirection).
     revision,
     findings: checkSceneLayout(data),
-    renders: (await sceneStills(owner)).map(({ shotId, label, path, stale }) => ({ shotId, label, path, stale })),
+    shots: sceneShots(data, await sceneSeconds(project)).map(({ label, framing, subject, start, end }) => ({ label, framing, subject, start, end })),
+    renders: await sceneStills(owner),
     // Starter files someone edited, so the film may not build all of world.json.
     starter: { edited: await editedWorldStarterFiles(owner) },
   };
+}
+
+/** How long the scene's film is. */
+export async function sceneSeconds(project) {
+  const { requireFilmProject } = await film();
+  return (await requireFilmProject(project.scene.filmId)).film?.timeline?.durationSec ?? 0;
 }
 
 /** The scene's film owner, its checked world.json and that file's revision, for the assembler. */

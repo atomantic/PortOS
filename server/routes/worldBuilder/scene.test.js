@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
@@ -470,12 +470,10 @@ describe('World Builder scene', () => {
     expect(prompts[1].prompt).toMatch(/failed these checks[\s\S]*pass through each other|failed these checks[\s\S]*overlap/i);
     expect(prompts[3].prompt).toContain('The desk faces the wall.');
     expect(prompts[3].prompt).toMatch(/writing-desk: .* at \[-1, 1, 0\]/);
-    // The reviewer sees the environment's view, then one still of each shot; so does the Assembler when its layout comes back.
+    // The reviewer sees the environment's view, then the scene from three sides; so does the Assembler when its layout comes back.
     for (const { screenshots } of [prompts[2], prompts[3]]) {
-      expect(screenshots).toEqual([
-        '/example/images/study-front.png',
-        ...SCENE_SHOTS.map((shot) => join(world.root, 'film-1', 'renders', shot.id, 'stills', 't000000001.png')),
-      ]);
+      expect(screenshots[0]).toBe('/example/images/study-front.png');
+      expect(screenshots.slice(1).map((path) => path.split(sep).slice(-3))).toEqual(['wide', 'plan', 'hero'].map((view) => [view, 'stills', 't000000000.png']));
     }
     expect(prompts[3].prompt).toContain('Image 2: your last layout, Wide render');
     const data = await worldJson();
@@ -598,7 +596,7 @@ describe('World Builder scene', () => {
     await runsSettled();
     const run = world.rows.get('world-1').runs.at(-1);
     expect(run.status).toBe('failed');
-    expect(run.error).toMatch(/Every arrangement failed the checks/);
+    expect(run.error).toMatch(/Every try failed the checks/);
     expect(run.attempts).toHaveLength(3);
     expect(await worldJson()).toEqual(before);
     expect(world.renders).toBe(0);
@@ -1106,6 +1104,10 @@ describe('World Builder scene', () => {
       expect(preview.body.prompt).toContain(`The instruction: ${instruction}`);
       expect(preview.body.prompt).toMatch(/timeline is \d+(\.\d+)? s long/);
       expect(preview.body.prompt).toContain('reader walk_to desk_front');
+      // Nobody has directed it yet, so the Director reads the cut the film makes by itself, which the page lists too.
+      const { shots: own } = (await request(app).get(`${BASE}/scene`)).body;
+      expect(own.map((shot) => [shot.framing, shot.subject])).toEqual([['wide', null], ['full', 'reader'], ['dolly', 'reader']]);
+      expect(preview.body.prompt).toContain(`${own[2].start} to ${own[2].end} s: dolly reader`);
       const res = await request(app).post(`${BASE}/runs`).send({ kind: 'direct', brief: instruction });
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       await runsSettled();

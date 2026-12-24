@@ -7,9 +7,9 @@
  * at its `start` and runs to the next one's (the last to the end), framed by
  * a preset around a subject (a placed asset, followed as the beats move it)
  * or an anchor, with an optional lens and a push in or pull out. Without
- * shots the scene keeps its Wide, Plan and Hero shots. `direction.lighting`
- * picks a mood preset and adjusts its key, fill and rim lights, color
- * temperature, the sky's strength and lamps standing on placed assets.
+ * shots the film cuts itself (sceneCut.js). `direction.lighting` picks a mood
+ * preset and adjusts its key, fill and rim lights, color temperature, the
+ * sky's strength and lamps standing on placed assets.
  * The scene kit (py/world/kit/layout.py) turns the same data into cameras
  * and lights.
  */

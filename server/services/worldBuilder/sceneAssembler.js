@@ -3,25 +3,24 @@
  * asset stands, the named anchors later stages aim at, and the wide camera)
  * as data for src/world.json, never as code.
  *
- * Each answer is checked by `checkSceneLayout` before it is saved; a layout
- * that fails goes back to the agent with the findings, up to
- * MAX_ASSEMBLE_ATTEMPTS times. A saved layout is rendered (the scene film's
- * Wide, Plan and Hero shots, one still each) and the reviewer compares the
- * stills with the environment's views; blocker or major findings send the
- * layout back for up to MAX_REVIEW_ROUNDS more rounds. The last layout that
- * passed the checks is what stays. Prompts are built here and nowhere else, so
- * the compose preview and the run send the same text.
+ * It runs the shared scene loop (sceneReviewLoop.js): each answer is checked by
+ * `checkSceneLayout` before it is saved, and the saved layout is rendered from
+ * three sides for the reviewer, who compares it with the environment's views;
+ * blocker or major findings send it back. Prompts are built here and nowhere
+ * else, so the compose preview and the run send the same text.
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import { viewImages } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
-import { MAX_ASSEMBLE_ATTEMPTS, MAX_REVIEW_ROUNDS, findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
+import { findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
 import { readRenders } from './assetBuilder.js';
 import { placeMap } from './placeMap.js';
 import { conceptContext, worldLines } from './reviewLoop.js';
-import { applyWorldLayout, readWorldScene, sceneStills, sceneStillsAt } from './sceneAssembly.js';
+import { applyWorldLayout, readWorldScene } from './sceneAssembly.js';
+import { renderSceneLooks } from './sceneRenders.js';
+import { runSceneReviewLoop } from './sceneReviewLoop.js';
 
 // Assets shown from the front, so the agent sees what each is and which way it faces.
 const MAX_ASSET_IMAGES = 8;
@@ -139,12 +138,12 @@ const ARRANGE_OUTDOORS = [
 ];
 
 /**
- * The assembler prompt. `layoutFindings` are the checks the last answer failed; `reviewFindings` are what the
- * reviewer saw in `stills`, the renders of the last saved layout, which are attached after the context's images.
+ * The assembler prompt. `findings` are the checks the last answer failed; `reviewFindings` are what the
+ * reviewer saw in `sheets`, the renders of the last saved layout, which are attached after the context's images.
  */
-export function buildAssemblerPrompt(context, { layoutFindings = [], reviewFindings = [], stills = [] } = {}) {
+export function buildAssemblerPrompt(context, { findings = [], reviewFindings = [], sheets = [] } = {}) {
   const { room } = context.data;
-  const images = [...context.images, ...stills.map((still) => ({ label: `your last layout, ${still.label}` }))];
+  const images = [...context.images, ...sheets.map(({ label }) => ({ label: `your last layout, ${label}` }))];
   // Decided once, by the first arrangement or the person; after that only a brief changes it.
   const undecided = room.outdoors === undefined;
   const plainWalls = !room.shell && !room.outdoors;
@@ -165,7 +164,7 @@ export function buildAssemblerPrompt(context, { layoutFindings = [], reviewFindi
     ...(plainWalls ? [
       'The room is plain, so you also build its shell as the environment images show: give "openings" for every door and window in the back, left and right walls (wall, kind, offsetM = its center along the wall from the wall\'s center, toward +X on the back wall and toward the back on the side walls, widthM, heightM, sillM = its bottom edge above the floor, 0 for a door), and "ceiling": true when the room has one. Keep the floor in front of each door clear.',
     ] : []),
-    ...(layoutFindings.length ? ['', 'Your last layout failed these checks; fix every one:', ...layoutFindings.map((f) => `- ${f.message}`)] : []),
+    ...(findings.length ? ['', 'Your last layout failed these checks; fix every one:', ...findings.map((f) => `- ${f.message}`)] : []),
     ...(reviewFindings.length ? ['', 'A reviewer looked at renders of the last layout and found:', findingsBrief(reviewFindings)] : []),
     ...(context.brief ? ['', `The brief: ${context.brief}`] : []),
     ...(context.brief && context.data.anchors.length ? ['Keep what neither the brief nor a finding asks to change.'] : []),
@@ -177,14 +176,14 @@ export function buildAssemblerPrompt(context, { layoutFindings = [], reviewFindi
 }
 
 /** The reviewer prompt for renders of a laid-out scene. */
-export function buildSceneReviewPrompt(context, references, stills) {
+export function buildSceneReviewPrompt(context, references, renders) {
   return [
     'You are reviewing the layout of a 3D scene built in Blender.',
     ...sceneLines(context),
     ...(context.brief ? ['', `The brief, which goes before the references: ${context.brief}`] : []),
     '',
     'The attached images, in order:',
-    imageList([...references, ...stills]),
+    imageList([...references, ...renders]),
     '',
     `The first ${references.length} image(s) are references: the environment and the assets as designed. The rest are renders of the scene: Wide from the camera, Plan from above, Hero closer in.`,
     `${context.data.room.outdoors
@@ -195,118 +194,30 @@ export function buildSceneReviewPrompt(context, references, stills) {
   ].join('\n');
 }
 
-const TERMINAL = new Set(['done', 'error', 'canceled']);
+// The whole scene from three sides, before anything in it moves.
+const LAYOUT_VIEWS = [['wide', 'Wide'], ['plan', 'Plan'], ['hero', 'Hero']]
+  .map(([framing, name]) => ({ id: framing, watch: { framing }, start: 0, end: 1, times: [0], label: `${name} render` }));
 
-/** Wait for one of the scene film's Blender jobs to finish; Stop cancels it. Throws unless it ends done. */
-export async function waitForFilmJob(filmId, owner, jobId, signal) {
-  const [{ codeAnimationEvents }, { blenderJobEntry }, { cancelBlenderJob }] = await Promise.all([
-    import('../codeAnimation/events.js'), import('../film/jobs.js'), import('../film/queue.js'),
-  ]);
-  const settled = await new Promise((resolve, reject) => {
-    const finish = (fn) => {
-      codeAnimationEvents.off('film', onEvent);
-      signal.removeEventListener('abort', onAbort);
-      fn();
-    };
-    const check = (job) => { if (job && TERMINAL.has(job.status)) finish(() => resolve(job)); };
-    const onEvent = (event) => { if (event.projectId === filmId && event.kind === 'job' && event.job?.id === jobId) check(event.job); };
-    const onAbort = () => {
-      Promise.resolve().then(() => cancelBlenderJob(owner, jobId)).catch(() => {});
-      finish(() => reject(signal.reason ?? new Error('aborted')));
-    };
-    if (signal.aborted) { onAbort(); return; }
-    codeAnimationEvents.on('film', onEvent);
-    signal.addEventListener('abort', onAbort, { once: true });
-    // A job that finished before the listener was added is read from the registry.
-    const entry = blenderJobEntry(owner, jobId);
-    if (!entry) finish(() => reject(new Error('The scene render job was lost.')));
-    else check(entry.job);
+/** Render those views from cameras of their own, since the film's shots follow the action or a direction. */
+async function renderLayoutViews(filmId, owner, signal, views, dir) {
+  const files = await renderSceneLooks(filmId, owner, signal, views, dir);
+  return views.map(({ label }, i) => ({ label, path: files[i][0] }));
+}
+
+/**
+ * Lay out the scene, check it, render and review it (`runSceneReviewLoop`). `ask(prompt, screenshots)`
+ * returns the assembler's parsed answer and `review(prompt, screenshots)` the reviewer's, who sees the
+ * environment and the assets first; `record(patch)` keeps progress on the run.
+ */
+export function runSceneAssembly({ projectId, context, ask, review, record, signal }) {
+  return runSceneReviewLoop({
+    projectId, context: { ...context, sees: true }, references: context.images, ask, review, record, signal, render: renderLayoutViews,
+    prompt: buildAssemblerPrompt,
+    save: (answer, options) => applyWorldLayout(projectId, answer, options),
+    reviewItems: () => ({ items: LAYOUT_VIEWS, total: LAYOUT_VIEWS.length }),
+    reviewPrompt: (current, _views, renders) => buildSceneReviewPrompt(current, context.images, renders),
+    coverage: () => null,
   });
-  if (settled.status !== 'done') throw new Error(settled.error || `The scene ${settled.kind} was ${settled.status === 'canceled' ? 'canceled' : 'not finished'}.`);
-}
-
-/**
- * Sync the scene film and render one still of each shot; returns `[{ label, path }]`.
- * With `times` (song seconds) it renders those moments instead, in whichever shot holds
- * each, and returns `sceneStillsAt` for them.
- */
-export async function renderSceneStills(filmId, owner, signal, { times = null } = {}) {
-  const [{ startBlenderSync }, { enqueueBlenderRenders }] = await Promise.all([import('../film/sync.js'), import('../film/queue.js')]);
-  signal.throwIfAborted();
-  const sync = await startBlenderSync(owner);
-  await waitForFilmJob(filmId, owner, sync.job.id, signal);
-  signal.throwIfAborted();
-  const { jobs } = await enqueueBlenderRenders(owner, { quality: 'still', ...(times ? { times } : {}) });
-  await Promise.all(jobs.map((job) => waitForFilmJob(filmId, owner, job.id, signal)));
-  if (times) return sceneStillsAt(owner, times);
-  const stills = (await sceneStills(owner)).map(({ label, absolute }) => ({ label: `${label} render`, path: absolute }));
-  if (!stills.length) throw new Error('The scene rendered no stills to review.');
-  return stills;
-}
-
-const blocking = (findings) => findings.filter((f) => f.severity === 'blocker' || f.severity === 'major');
-
-/**
- * Lay out the scene, check it, render and review it. `ask(prompt, screenshots)`
- * returns the assembler's parsed answer and `review(prompt, screenshots)` the
- * reviewer's; `record(patch)` keeps progress on the run. A layout sent back is
- * asked for again with its renders attached. Returns the run's result.
- *
- * Each answer is saved only onto the world.json it was made from: when the file
- * changed meanwhile (a person's edit, or models added), the agent is asked again
- * from the scene as it is now. A review counts only for the layout its stills
- * show: when world.json changes while they render or are reviewed, the run stops.
- */
-export async function runSceneAssembly({ projectId, context, ask, review, record, signal, render = renderSceneStills }) {
-  const references = context.images.map(({ label, path }) => ({ label, path }));
-  const attempts = [];
-  const reviews = [];
-  let reviewFindings = [];
-  let stills = [];
-  let saved = false;
-  let current = context;
-  for (let round = 0; round <= MAX_REVIEW_ROUNDS; round += 1) {
-    let layoutFindings = [];
-    let savedRevision = null;
-    for (let attempt = 1; attempt <= MAX_ASSEMBLE_ATTEMPTS && !savedRevision; attempt += 1) {
-      signal.throwIfAborted();
-      const answer = await ask(buildAssemblerPrompt(current, { layoutFindings, reviewFindings, stills }), [...references, ...stills].map((image) => image.path));
-      signal.throwIfAborted();
-      const result = await applyWorldLayout(projectId, answer, { expectedRevision: current.revision, signal });
-      attempts.push({ round, attempt, saved: result.saved, changed: result.changed, notes: answer.notes || '', findings: result.findings });
-      await record({ attempts });
-      if (result.saved) savedRevision = result.revision;
-      // The scene changed under the answer: work from it as it is now, with nothing to fix in it yet.
-      if (result.changed) layoutFindings = [];
-      else if (!result.saved) layoutFindings = result.findings.filter((f) => f.severity === 'error');
-      if (!result.saved) current = { ...context, ...(await readWorldScene(projectId)) };
-    }
-    if (!savedRevision) {
-      if (saved) break;
-      throw new Error(layoutFindings.length
-        ? `Every arrangement failed the checks: ${layoutFindings.map((f) => f.message).join(' ')}`.slice(0, 1500)
-        : 'The scene kept changing while it was being arranged. Arrange it again when nothing else changes it.');
-    }
-    saved = true;
-    signal.throwIfAborted();
-    stills = await render(context.project.scene.filmId, context.owner, signal);
-    current = { ...context, ...(await readWorldScene(projectId)) };
-    const unchanged = () => {
-      if (current.revision !== savedRevision) {
-        throw new Error('The scene changed while its pictures were made or checked, so the check would not match it. Arrange it again.');
-      }
-    };
-    unchanged();
-    const verdict = await review(buildSceneReviewPrompt(current, references, stills), [...references, ...stills].map((image) => image.path));
-    signal.throwIfAborted();
-    current = { ...context, ...(await readWorldScene(projectId)) };
-    unchanged();
-    reviews.push({ round, verdict: verdict.verdict, findings: verdict.findings });
-    await record({ reviews });
-    reviewFindings = blocking(verdict.findings);
-    if (!reviewFindings.length) break;
-  }
-  return { attempts, reviews, verdict: reviews.at(-1)?.verdict ?? null, findings: reviews.at(-1)?.findings ?? [] };
 }
 
 /** Refuse an assemble run without a scene to lay out. */

@@ -14,6 +14,7 @@ import { execFile } from '../../lib/childProcess.js';
 import { resolveTestPython, PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS } from '../../lib/testHelper.js';
 import { blenderFilmProblems, validateBlenderManifest } from './manifest.js';
 import { WORLD_SCENE_FPS } from '../../lib/worldBuilder/sceneLayout.js';
+import { sceneShots } from '../../lib/worldBuilder/sceneCut.js';
 import { checkDirection } from '../../lib/worldBuilder/sceneDirection.js';
 import { beatScene } from '../../lib/worldBuilder/__fixtures__/beatScene.js';
 
@@ -47,7 +48,7 @@ looks = {framing: cam(look(framing, subject="reader"), 0.0) for framing in ("ful
 looks["wide"] = cam(look("wide"), 0.0)
 print(json.dumps({"described": film.describe(ctx), "entries": entries, "pure": pure, "samples": samples,
                   "lights": layout.lights(data), "plain": layout.lights(bare), "k2700": layout.kelvin_rgb(2700), "k6500": layout.kelvin_rgb(6500),
-                  "undirected": [e["kind"] for e in layout.shots(ctx, bare)], "looks": looks, "film": layout.look(entries[0])}))
+                  "looks": looks, "film": layout.look(entries[0])}))
 `;
 
 const directed = () => ({
@@ -81,7 +82,6 @@ it('shoots the directed shots, following the subject as the beats move it, and l
     expect(out.described.shots.map((s) => [s.id, s.label, s.start, s.end])).toEqual([
       ['open', 'Opening', 0, 2], ['follow', 'Follow', 2, 8], ['over', 'Over her shoulder', 8, 12], ['close', 'Close', 12, 20],
     ]);
-    expect(out.undirected).toEqual(['wide', 'plan', 'hero']);
     expect(out.pure).toBe(true);
 
     const room = data.room;
@@ -144,6 +144,50 @@ it('shoots the directed shots, following the subject as the beats move it, and l
     expect(out.k6500.every((c) => c > 0.95)).toBe(true);
   } finally {
     await rm(src, { recursive: true, force: true });
+  }
+}, PY_TEST_TIMEOUT_MS);
+
+const CUT_SCRIPT = `
+import json, sys
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
+from types import SimpleNamespace
+from kit import layout
+print(json.dumps([layout.shots(SimpleNamespace(fps=24, song={"durationSec": seconds}), data) for data, seconds in json.load(open(sys.argv[3]))]))
+`;
+
+it('cuts a film nobody directed to what happens in it, in Blender as PortOS lists it', async () => {
+  const scene = beatScene();
+  const [reader, ...things] = scene.assets;
+  const two = (beats) => ({
+    ...scene, beats,
+    assets: [{ ...reader, actions: [...reader.actions, 'wave'] }, { ...reader, slug: 'guest', catalogId: 'cast-2', name: 'Guest', actions: ['nod', 'talk'] }, ...things],
+    placements: [...scene.placements, { slug: 'guest', position: [-1, 1, 0], rotationDeg: 0 }],
+  });
+  const act = (actor, action, start, seconds = 1, repeat = 1) => ({ kind: 'act', actor, action, start, seconds, repeat });
+  const walk = { kind: 'walk_to', actor: 'reader', anchor: 'book_spot', start: 1, speedMps: 0.5 };
+  const scenes = [
+    [{ ...scene, beats: [] }, 9], [scene, 20], [scene, 26],
+    // What she plays while she walks is seen beside her. The guest's nod is worth a cut and back; the wave that is over too soon is not.
+    [two([walk, act('reader', 'wave', 1.2, 0.5, 4), act('guest', 'nod', 4), act('reader', 'wave', 9.5, 0.5), act('guest', 'talk', 9, 2, 5)]), 16],
+    // Too short a film for anything but the whole scene.
+    [two([act('guest', 'nod', 0)]), 3],
+  ];
+  const dir = await mkdtemp(join(tmpdir(), 'world-cut-'));
+  try {
+    const file = join(dir, 'scenes.json');
+    await writeFile(file, JSON.stringify(scenes));
+    const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', CUT_SCRIPT, PY, WORLD, file], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+    const cuts = JSON.parse(stdout);
+    const onFrames = (t) => Math.round(t * WORLD_SCENE_FPS);
+    const said = (shot) => [shot.label, shot.framing ?? shot.kind, shot.subject ?? null, onFrames(shot.start), onFrames(shot.end)];
+    expect(cuts.map((cut) => cut.map(said))).toEqual(scenes.map(([data, seconds]) => sceneShots(data, seconds).map(said)));
+    expect(cuts[0].map((shot) => shot.label)).toEqual(['Wide', 'Plan', 'Hero']);
+    expect(cuts[3].map((shot) => [shot.label, shot.start])).toEqual([
+      ['Wide', 0], ['Reader, alongside', 2], ['Guest', 4], ['Reader, alongside', 5.5], ['Guest, close up', 9], ['Wide', 12],
+    ]);
+    expect(cuts[4]).toHaveLength(1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 }, PY_TEST_TIMEOUT_MS);
 

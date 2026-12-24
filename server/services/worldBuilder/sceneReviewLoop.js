@@ -1,5 +1,5 @@
 /**
- * The loop the scene's data agents share (#25622 Animator, #25623 Director):
+ * The loop the scene's data agents share (#25621 Assembler, #25622 Animator, #25623 Director):
  * an agent answers data for world.json, which is saved only when it passes
  * its checks and only onto the revision it was made from; the saved result is
  * rendered as contact sheets (each item's start, middle and end stills, side by
@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MAX_ASSEMBLE_ATTEMPTS, MAX_REVIEW_ROUNDS } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { readWorldScene } from './sceneAssembly.js';
-import { renderSceneStills } from './sceneAssembler.js';
+import { renderSceneStills } from './sceneRenders.js';
 
 // Items reviewed per round, each one sheet of three moments (the film keeps 24 stills per shot).
 export const MAX_REVIEW_SHEETS = 8;
@@ -58,7 +58,7 @@ export async function writeSheet(rows, file) {
  */
 export async function renderMomentSheets(filmId, owner, signal, items, dir) {
   const times = [...new Set(items.flatMap((item) => spanMoments(item.start, item.end)))];
-  const stills = new Map((await renderSceneStills(filmId, owner, signal, { times })).map((still) => [still.time, still]));
+  const stills = new Map((await renderSceneStills(filmId, owner, signal, times)).map((still) => [still.time, still]));
   const sheets = [];
   for (const item of items) {
     const moments = spanMoments(item.start, item.end);
@@ -79,14 +79,14 @@ const blocking = (findings) => findings.filter((f) => f.severity === 'blocker' |
  * its parsed answer: an agent that can see (`context.sees`) is shown the context's images and then `sheets`, the last
  * round's. `save(answer, { signal, expectedRevision })` returns `{ saved, changed, findings, revision }`;
  * `reviewItems(current)` the items to sheet `{ items, total }`; `reviewPrompt(current, items, sheets)` the
- * reviewer's prompt and `review(prompt, screenshots)` its verdict; `coverage(items, total)` what a review
- * records of what it saw.
+ * reviewer's prompt and `review(prompt, screenshots)` its verdict, on the `references` it is given to compare with and
+ * then the sheets; `coverage(items, total)` what a review records of what it saw.
  *
  * A review counts only for what its sheets show: when world.json changes while they render or are
  * reviewed, the run stops.
  */
 export async function runSceneReviewLoop({
-  projectId, context, signal, record, ask, review, prompt, save, reviewItems, reviewPrompt, coverage, render = renderMomentSheets,
+  projectId, context, references = [], signal, record, ask, review, prompt, save, reviewItems, reviewPrompt, coverage, render = renderMomentSheets,
 }) {
   const attempts = [];
   const reviews = [];
@@ -134,7 +134,7 @@ export async function runSceneReviewLoop({
       if (!sheets.length) throw new Error('The scene rendered no pictures to check.');
       current = { ...context, ...(await readWorldScene(projectId)) };
       unchanged();
-      const verdict = await review(reviewPrompt(current, items, sheets), sheets.map((sheet) => sheet.path));
+      const verdict = await review(reviewPrompt(current, items, sheets), [...references, ...sheets].map((image) => image.path));
       signal.throwIfAborted();
       current = { ...context, ...(await readWorldScene(projectId)) };
       unchanged();
