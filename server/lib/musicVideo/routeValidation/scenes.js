@@ -67,7 +67,7 @@ const musicVideoColorMatchCorrectionSchema = z.object({
   balanceR: colorMatchNumber('balanceR'),
   balanceB: colorMatchNumber('balanceB'),
   saturation: colorMatchNumber('saturation'),
-}).strict();
+}).strict().partial().refine((numbers) => Object.keys(numbers).length > 0, { message: 'correction needs at least one number' });
 
 export const musicVideoColorMatchTakePatchSchema = z.object({
   enabled: z.boolean().optional(),

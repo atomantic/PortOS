@@ -183,7 +183,6 @@ export default function TaskConfigDrawer({
               activeProviderId={activeProviderId}
               apps={apps}
               appsStatus={appsStatus}
-              updating={updating}
               setUpdating={setUpdating}
               allTaskTypes={allTaskTypes}
               improvementDisabled={improvementDisabled}

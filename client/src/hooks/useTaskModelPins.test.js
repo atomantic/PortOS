@@ -96,10 +96,9 @@ it('isolates pending pin writes when the active task changes', async () => {
   const onUpdate = vi.fn()
     .mockImplementationOnce(() => new Promise(resolve => { finishPrevious = resolve; }))
     .mockResolvedValue(true);
-  const onBusyChange = vi.fn();
   const config = { providerId: AGY.id, model: 'gemini-3.6-flash' };
   const { result, rerender } = renderHook(({ taskType }) => useTaskModelPins({
-    taskType, config, providers: [AGY], onUpdate, onBusyChange,
+    taskType, config, providers: [AGY], onUpdate,
   }), { initialProps: { taskType: 'code-review' } });
 
   await act(async () => { result.current.changeProvider('codex.cli@openai'); });
@@ -109,7 +108,6 @@ it('isolates pending pin writes when the active task changes', async () => {
 
   rerender({ taskType: 'feature-ideas' });
   expect(result.current).toMatchObject({ providerId: AGY.id, model: 'gemini-3.6-flash', saving: false });
-  expect(onBusyChange).toHaveBeenLastCalledWith(false);
 
   await act(async () => { await result.current.changeEffort('low'); });
   await act(async () => {
