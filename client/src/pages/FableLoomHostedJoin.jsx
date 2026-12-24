@@ -409,7 +409,7 @@ export default function FableLoomHostedJoin() {
             disabled={controlsDisabled}
             className={`port-btn w-24 h-24 rounded-full flex-col gap-1.5 shadow-2xl transition-all select-none touch-none ${
               isRecording
-                ? 'bg-port-error border-port-error text-white scale-105 shadow-port-error/50 ring-4 ring-port-error/30'
+                ? 'bg-port-error border-port-error text-port-on-error scale-105 shadow-port-error/50 ring-4 ring-port-error/30'
                 : controlsDisabled
                   ? 'port-btn-secondary text-port-text-muted opacity-60 cursor-not-allowed'
                   : 'port-btn-primary active:scale-95'
