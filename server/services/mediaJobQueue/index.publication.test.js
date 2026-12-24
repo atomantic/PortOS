@@ -503,7 +503,10 @@ describe('mediaJobQueue per-kind runtime wiring', () => {
       check(running.jobId, ['started', 'canceled']);
       expect(wire(running.jobId).at(-1)[1]).toEqual({ generationId: running.jobId, ...partial });
 
-      const { hold } = currentAdmission.begin({ owner: 'Operator', reason: 'Queued cancellation fixture' });
+      currentAdmission.begin({ owner: 'Operator', reason: 'Queued cancellation fixture' });
+      // The job canceled above can still be releasing its reservation, and status hides a hold until that write ends.
+      await waitFor(() => currentAdmission.status().hold);
+      const { hold } = currentAdmission.status();
       try {
         const queued = await enqueue();
         await mediaJobQueue.cancelJob(queued.jobId);

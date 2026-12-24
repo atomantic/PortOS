@@ -20,9 +20,12 @@ const peerExpected = process.env.PORTOS_PEER_UPDATE_EXPECTED_SHA;
 const localHead = updateId && !peerId ? process.env.PORTOS_UPDATE_LOCAL_HEAD : undefined;
 const releaseTag = updateId && !peerId ? process.env.PORTOS_UPDATE_RELEASE_TAG : undefined;
 const targetCommit = updateId && !peerId ? process.env.PORTOS_UPDATE_TARGET_COMMIT : undefined;
+// A supervisor older than the settle flag asks for every manual update to stop first; keep honoring it.
+const stopFirst = process.env.PORTOS_UPDATE_STOP_FIRST === '1' || process.env.PORTOS_UPDATE_INTERRUPT === '1';
+const settleAfterStop = stopFirst || (!peerId && process.env.PORTOS_UPDATE_SETTLE_STOPPED === '1');
 // PM2 would hand these on to the restarted server, and from there to its next update.
 if (peerId || updateId) {
-  for (const key of ['PORTOS_UPDATE_LOCAL_HEAD', 'PORTOS_UPDATE_RELEASE_TAG', 'PORTOS_UPDATE_TARGET_COMMIT']) delete process.env[key];
+  for (const key of ['PORTOS_UPDATE_LOCAL_HEAD', 'PORTOS_UPDATE_RELEASE_TAG', 'PORTOS_UPDATE_TARGET_COMMIT', 'PORTOS_UPDATE_SETTLE_STOPPED']) delete process.env[key];
 }
 const applyPm2Privacy = !peerId && Boolean(updateId) && process.env.PORTOS_UPDATE_APPLY_PM2_PRIVACY === '1';
 if (peerId || updateId) delete process.env.PORTOS_UPDATE_APPLY_PM2_PRIVACY;
@@ -34,6 +37,7 @@ const dataDir = join(root, 'data');
 const updateLog = join(dataDir, 'update.log');
 const marker = join(dataDir, 'update-complete.json');
 const pendingReconcile = pendingReconcilePath(dataDir);
+const vite = join(root, 'client/node_modules/vite/bin/vite.js');
 const pm2Local = [process.execPath, PM2_BIN];
 const pm2Start = ['start', 'ecosystem.config.cjs', '--only', coreApps.join(',')];
 const PM2_PRIVACY_UNVERIFIED = 2;
@@ -44,11 +48,27 @@ let recovering = false;
 let restartBlockedByRebase = false;
 let logFd;
 let entered = false;
+let clientStage = null;
+// performance.now() readings of the stopped window; null means it has not happened.
+let stoppedAt = null;
+let startedAt = null;
+let answeredAt = null;
 
 process.stdout.on('error', error => { if (error.code !== 'EPIPE') process.exitCode = 1; });
 function log(message = '') { if (!process.stdout.destroyed) process.stdout.write(message + '\n'); }
 function step(name, status, message) { log(`STEP:${name}:${status}:${message}`); }
 function fail(code = 1) { throw Object.assign(new Error('Update command failed'), { updateExitCode: code }); }
+function reportStoppedWindow() {
+  const sinceStop = at => `${((at - stoppedAt) / 1000).toFixed(1)} s`;
+  let line = 'ℹ️  This update did not stop PortOS.';
+  if (stoppedAt !== null && startedAt === null) line = '⏱️  Stopped window: PortOS was stopped and has not been started again';
+  else if (stoppedAt !== null) {
+    const answered = answeredAt === null ? 'but it has not answered' : `${sinceStop(answeredAt)} until it answered`;
+    line = `⏱️  Stopped window: ${sinceStop(startedAt)} until PortOS was started again, ${answered}`;
+  }
+  log(line);
+  appendFileSync(logFd, line + '\n');
+}
 function checkSignal() { if (signalCode && !recovering) fail(signalCode); }
 
 function run(command, args, { cwd = root, output = 'log', checkSignalAfter = true, env = process.env } = {}) {
@@ -96,6 +116,18 @@ function pm2RecoveryCommand() {
 }
 const pm2 = (...args) => run(pm2Local[0], [...pm2Local.slice(1), ...args]);
 
+async function startCoreApps([command, ...prefix] = pm2Local) {
+  const { code } = await run(command, [...prefix, ...pm2Start]);
+  if (!code) startedAt ??= performance.now();
+  return code;
+}
+
+async function serverAnswers() {
+  const healthy = !(await node('scripts/verify-server-health.js')).code;
+  if (healthy) answeredAt ??= performance.now();
+  return healthy;
+}
+
 async function recover(code) {
   if (!stopped) return;
   stopped = false;
@@ -112,7 +144,7 @@ async function recover(code) {
   const [command, ...prefix] = recoveryCommand;
   log(`⚠️  Update is exiting (status ${code}) with PortOS's apps deleted — restarting them so the install isn't left headless.`);
   step('restart', 'running', "Update failed — restarting PortOS so it isn't left down...");
-  if (!(await run(command, [...prefix, ...pm2Start])).code && !(await node('scripts/verify-server-health.js')).code) {
+  if (!(await startCoreApps(recoveryCommand)) && await serverAnswers()) {
     await run(command, [...prefix, 'save']);
     step('restart', 'warning', 'Update failed, but PortOS was restarted');
     log('✅ PortOS is answering /api/system/health again after the failed update.');
@@ -146,9 +178,12 @@ async function stopApps() {
   // Arm before the first delete. Await its settlement before restarting so a
   // late delete cannot remove a process that the recovery just brought back.
   stopped = true;
+  stoppedAt = performance.now();
   await deleteCoreApps();
   step('pm2-stop', 'done', 'Apps stopped');
   log();
+  // Only a manual hold can leave abandoned reservations, and they can be judged only once nothing is running.
+  if (settleAfterStop) await required(supervisor(['--stopped', updateId || '']));
 }
 
 async function syncSubmodules() {
@@ -373,19 +408,20 @@ function pendingReconcileLockfiles() {
   }
 }
 
-async function install(previous) {
-  step('npm-install', 'running', 'Checking workspace dependencies...');
+/**
+ * Decide, without changing anything, which workspaces keep their installed dependencies.
+ * @returns {Promise<Array<{cwd: string, label: string, reuse: boolean, reason?: string}>>} a reason asks for a clean install
+ */
+async function planInstalls(previous) {
   const diff = previous && await capture('git', ['diff', '--name-only', '--no-renames', '-z', previous, 'HEAD']);
   const pending = pendingReconcileLockfiles();
-  const known = diff?.code === 0 && pending !== null;
+  const known = diff?.code === 0;
   const changed = new Set(known ? diff.stdout.split('\0').filter(Boolean) : []);
   // A fast-forward reconcile can leave an empty diff (previous === HEAD).
   for (const lockfile of pending ?? []) changed.add(lockfile.replaceAll('\\', '/'));
   const forced = new Set((process.env.PORTOS_FORCE_CLEAN_WORKSPACES || '').split(',').filter(Boolean));
   const hashes = readDependencyHashes(root);
-  const vite = join(root, 'client/node_modules/vite/bin/vite.js');
-  let installed = 0;
-  for (const workspace of workspaces) {
+  return workspaces.map(workspace => {
     const { dir: cwd, label } = workspace;
     const inputs = ['package.json', 'package-lock.json', '.npmrc']
       .filter(file => changed.has(`${label}/${file}`));
@@ -394,25 +430,32 @@ async function install(previous) {
     const recordedConfig = hashes.npmrc[label];
     const configChanged = recordedConfig !== undefined && recordedConfig !== config;
     const receiptMatches = hash !== null && hashes[label] === hash && (recordedConfig ?? null) === config;
-    const clean = () => rmSync(join(cwd, 'node_modules'), { recursive: true, force: true });
     let reason;
-    if (!known) reason = 'dependency baseline unknown';
+    if (pending === null) reason = 'pending dependency repair could not be read';
     else if (inputs.length) reason = `${inputs.join(' and ')} changed`;
     else if (forced.has(label)) reason = 'clean reinstall forced';
     else if (configChanged || (hashes[label] != null && hashes[label] !== hash)) reason = 'dependency receipt changed';
     else if (receiptMatches) {
       const { issues } = inspectWorkspaceDependencies(workspace);
-      if (!issues.length && (label !== 'client' || existsSync(vite))) {
-        log(`✅ Reusing verified deps (${label})`);
-        continue;
-      }
+      if (!issues.length && (label !== 'client' || existsSync(vite))) return { cwd, label, reuse: true };
       reason = 'installed dependency tree could not be verified';
+    } else if (!known) reason = 'dependency baseline unknown';
+    return { cwd, label, reuse: false, reason };
+  });
+}
+
+async function install(plan) {
+  step('npm-install', 'running', 'Checking workspace dependencies...');
+  for (const { cwd, label, reuse, reason } of plan) {
+    if (reuse) {
+      log(`✅ Reusing verified deps (${label})`);
+      continue;
     }
+    const clean = () => rmSync(join(cwd, 'node_modules'), { recursive: true, force: true });
     if (reason) {
       log(`🧹 ${label} ${reason} in this update — clean reinstall (wiping node_modules)`);
       clean();
     }
-    installed++;
     log(`📦 Installing deps (${label})...`);
     const npmInstall = () => run('npm', ['install', '--no-save'], { cwd });
     if ((await npmInstall()).code) {
@@ -433,12 +476,14 @@ async function install(previous) {
   // Preserve pending repair evidence until the install receipts are in place.
   writeDependencyHashes(root);
   clearDependencyReconcilePending(dataDir);
+  const installed = plan.filter(({ reuse }) => !reuse).length;
   step('npm-install', 'done', installed ? `Dependencies installed in ${installed} of ${workspaces.length} workspaces` : 'Verified existing workspace dependencies');
 }
 
-async function prepareData() {
+// Runs while PortOS is still online, before any install: these scripts must not need node_modules.
+async function prepareHost() {
   step('setup', 'running', 'Running setup...');
-  for (const script of ['setup-data.js', 'setup-db.js', 'setup-browser.js']) await required(node(`scripts/${script}`));
+  await required(node('scripts/setup-browser.js'));
   await node('scripts/setup-ghostty.js');
   step('setup', 'done', 'Setup complete');
   step('network-setup', 'running', 'Checking Tailscale, MagicDNS, and HTTPS...');
@@ -463,15 +508,35 @@ async function prepareData() {
     const refreshed = !pip.code && !(await run(python, ['scripts/ml/transcribe_muscriptor.py', '--check-runtime'])).code;
     step('muscriptor', 'done', refreshed ? 'MuScriptor MIDI runtime refreshed' : 'MuScriptor refresh failed (see update log for the repair command)');
   }
-  step('migrations', 'running', 'Running data migrations...');
-  if (existsSync(join(root, 'scripts/run-migrations.js'))) await required(node('scripts/run-migrations.js'));
-  step('migrations', 'done', 'Migrations complete');
   step('slash-do', 'running', 'Installing/updating slash-do commands...');
   await node('scripts/install-slashdo.js');
   step('slash-do', 'done', 'slash-do commands installed/updated');
+}
+
+async function buildClient() {
   step('build', 'running', 'Building client...');
-  await required(run('npm', ['run', 'build']));
+  clientStage = mkdtempSync(join(root, 'client', '.dist-stage-'));
+  if ((await node('scripts/publish-client-build.js', '--build-only', clientStage)).code) {
+    step('build', 'error', stopped ? 'Client build failed' : 'Client build failed; PortOS keeps running the previous version');
+    fail();
+  }
   step('build', 'done', 'Client built');
+}
+
+// The served client changes only while the server is stopped, so no new page talks to the old server.
+async function publishClient() {
+  step('publish', 'running', 'Publishing client...');
+  await required(node('scripts/publish-client-build.js', '--publish-only', clientStage));
+  step('publish', 'done', 'Client published');
+}
+
+async function migrateData() {
+  step('data-setup', 'running', 'Preparing data and database...');
+  for (const script of ['setup-data.js', 'setup-db.js']) await required(node(`scripts/${script}`));
+  step('data-setup', 'done', 'Data and database ready');
+  step('migrations', 'running', 'Running data migrations...');
+  if (existsSync(join(root, 'scripts/run-migrations.js'))) await required(node('scripts/run-migrations.js'));
+  step('migrations', 'done', 'Migrations complete');
 }
 
 async function repairDaemonPrivacy() {
@@ -501,9 +566,15 @@ async function restart() {
   }
   step('restart', 'running', 'Starting PortOS...');
   try {
-    if (!applyPm2Privacy && !(await node('scripts/pm2-daemon-refresh.js')).code) await pm2('update');
-    await deleteCoreApps();
-    const { code } = await pm2(...pm2Start);
+    // `pm2 update` brings back the apps stopApps() deleted. Without it they are still gone, and
+    // deleting them again only keeps PortOS offline longer.
+    let resurrected = applyPm2Privacy;
+    if (!applyPm2Privacy && !(await node('scripts/pm2-daemon-refresh.js')).code) {
+      await pm2('update');
+      resurrected = true;
+    }
+    if (resurrected) await deleteCoreApps();
+    const code = await startCoreApps();
     if (code) fail(windows ? code : 1);
     await startMissingBrowser();
   } catch (error) {
@@ -515,13 +586,13 @@ async function restart() {
   step('restart', 'done', 'PortOS started');
 
   step('verify', 'running', 'Verifying PortOS came back...');
-  if (!(await node('scripts/verify-server-health.js')).code) {
+  if (await serverAnswers()) {
     step('verify', 'done', 'PortOS is answering /api/system/health');
     return privacyResult(privacyError);
   }
   log('⚠️  PortOS did not answer /api/system/health after the restart — re-running pm2 start');
-  await pm2(...pm2Start);
-  if (!(await node('scripts/verify-server-health.js')).code) {
+  await startCoreApps();
+  if (await serverAnswers()) {
     step('verify', 'done', 'PortOS recovered after a second pm2 start');
     log('✅ PortOS recovered after a second pm2 start');
     return privacyResult(privacyError);
@@ -560,12 +631,11 @@ async function main() {
     log('❌ Refusing update: node_modules is linked to another checkout.');
     fail();
   }
-  if (process.env.PORTOS_UPDATE_STOP_FIRST === '1' || process.env.PORTOS_UPDATE_INTERRUPT === '1') {
+  if (stopFirst) {
     // Reject known rebase state before stopping a healthy install. Keep the
     // pull-time check too: the checkout can change during shutdown.
     if (!peerTarget) await pullRebasePaths();
     await stopApps();
-    await required(supervisor(['--stopped', updateId || '']));
   }
   const previous = await pull();
   step('submodules', 'running', 'Synchronizing and updating submodules...');
@@ -573,10 +643,22 @@ async function main() {
   if (submoduleStatus) fail(submoduleStatus);
   step('submodules', 'done', 'Submodules updated');
   await checkPulledNode(previous);
-  await stopApps();
-  await install(previous);
-  await prepareData();
+  // Do everything that needs neither stopped apps nor new packages first: a failure here leaves the
+  // running server and its client as they are.
   const { stdout: targetCommit } = await capture('git', ['rev-parse', 'HEAD']);
+  const plan = await planInstalls(previous);
+  const buildEarly = plan.every(({ reuse }) => reuse);
+  await prepareHost();
+  if (buildEarly) await buildClient();
+  if ((await capture('git', ['rev-parse', 'HEAD'])).stdout !== targetCommit) {
+    step('pm2-stop', 'error', 'The checkout changed while the update was prepared; start the update again');
+    fail();
+  }
+  await stopApps();
+  await install(plan);
+  await migrateData();
+  if (!buildEarly) await buildClient();
+  await publishClient();
   const outcome = await restart();
   await node('scripts/open-ui-in-browser.js');
   const message = !outcome ? '✅ Update Complete!' : outcome === PM2_PRIVACY_UNVERIFIED
@@ -608,6 +690,11 @@ try {
     const terminal = await supervisor(['--terminal', updateId, String(process.pid), String(result)]).catch(() => ({ code: 1 }));
     if (terminal.code && !result) result = terminal.code;
   }
+  // The outcome is settled: neither a locked stage folder nor a full disk may change the exit status.
+  try {
+    if (clientStage) rmSync(clientStage, { recursive: true, force: true });
+    if (logFd !== undefined) reportStoppedWindow();
+  } catch (error) { log(`⚠️  Update cleanup is incomplete: ${error.message}`); }
   if (logFd !== undefined) closeSync(logFd);
 }
 process.exitCode = result;

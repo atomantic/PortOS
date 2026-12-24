@@ -57,7 +57,7 @@ export const FULL_TRIGGER_RULES = [
 export const WINDOWS_RISK_RULES = [
   /\.(?:ps1|cmd|bat)$/i,
   /^scripts\/(?:fix-windows-console|watch-ci-tests(?:\.windows)?)(?:\.test)?\.js$/,
-  /^(?:update\.sh|scripts\/(?:deferred-update\.mjs|update\.mjs|update-(?:headless-(?:recovery|checkout)|submodules)\.test\.js|lib\/updateHeadlessFixtures\.js))$/,
+  /^(?:update\.sh|scripts\/(?:deferred-update\.mjs|update\.mjs|update-(?:headless-(?:recovery|checkout|revision)|submodules)\.test\.js|lib\/updateHeadlessFixtures\.js))$/,
   /^server\/lib\/(?:bufferedSpawn|detachedSpawn|childProcess|bashResolver|processEnv|platform|spawnCwd|cliProviderRun|grok|execGit|windowsGitProcess|windowsGitSupervisor|windowsAgentProcess|windowsAgentSupervisor|nativeTrash|pathSafety|worktreeOwnership|staticImportGraph)\b/,
   /^server\/lib\/aiToolkit\/internal\/windowsSafeSpawn\.js$/,
   /^server\/lib\/shell(?:Cd|Exit|LivenessProbe|ReadinessProbe)(?:\.test)?\.js$/,
@@ -86,6 +86,7 @@ export const WINDOWS_CONTRACT_TESTS = [
   'scripts/lib/workspaceTests.test.js',
   'scripts/update-headless-recovery.test.js',
   'scripts/update-headless-checkout.test.js',
+  'scripts/update-headless-revision.test.js',
   'scripts/update-submodules.test.js',
   // Launch, prompt transport, executable discovery and environment/cwd safety.
   'server/cos-runner/allowedCommands.test.js',

@@ -8,6 +8,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -224,6 +225,14 @@ describe('staged client build publication', () => {
     await publishClientBuild({ clientDir, distDir, runBuild: stageDir => buildWithIcons(stageDir, true) });
     expect(readFileSync(join(distDir, 'index.html'), 'utf8')).toContain(links);
     expect(readFileSync(join(distDir, 'apple-touch-icon.png'), 'utf8')).toBe('apple-touch-icon.png');
+  });
+
+  it.each(['--build-only', '--publish-only'])('%s refuses a directory that is not a stage of the client workspace', (mode) => {
+    const outside = join(root, '.dist-stage-outside');
+    writeBuild(outside, 'outside');
+    expect(() => execFileSync(process.execPath, [join(import.meta.dirname, 'publish-client-build.js'), mode, outside],
+      { encoding: 'utf8', stdio: 'pipe' })).toThrow('must be a client/.dist-stage-* directory');
+    expect(readFileSync(join(outside, 'index.html'), 'utf8')).toContain('/assets/outside.js');
   });
 
   it('removes abandoned stage directories without touching a recent build', () => {
