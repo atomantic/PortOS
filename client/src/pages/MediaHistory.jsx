@@ -158,9 +158,9 @@ export default function MediaHistory() {
   }, { media: true, preserveLoadedOnRefresh: true, revision: annotationRevision, paused: (favoritesOnly || !!ratingFilter) && annotationSaves > 0 });
   const { loading, counts, refresh } = page;
   const items = useMemo(() => page.items.map(normalizeMediaRow), [page.items]);
+  const dropComparePick = useCallback((item) => setComparePickedItems((picks) => picks.filter((pick) => pick.key !== item.key)), []);
   // This page lists visible items only, so a hidden one leaves the list; a new
   // image copy cannot match a video-size filter.
-  const dropComparePick = useCallback((item) => setComparePickedItems((picks) => picks.filter((pick) => pick.key !== item.key)), []);
   const actions = useMediaLibraryActions({ page, items, listsVisibleOnly: true, prependDerived: !videoSizeOverBytes, onRemoved: dropComparePick });
   const [preview, setPreview, previewMissing] = useHydratedPreviewRoute(items);
   useMediaCompletionRefresh({ onImageCompleted: refresh, onVideoCompleted: refresh, refreshOnHolderChange: localOnly });
