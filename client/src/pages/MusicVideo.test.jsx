@@ -165,7 +165,8 @@ describe('MusicVideo project status filter', () => {
     getMusicVideoProject.mockImplementation(async id => id === scrap.id ? scrap : active);
     renderMV();
     await screen.findByRole('heading', { name: active.name });
-    expect(screen.queryByRole('button', { name: `Delete project ${active.name}` })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: `More actions for ${active.name}` }));
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
     expect(screen.queryByRole('heading', { name: scrap.name })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
@@ -522,19 +523,13 @@ describe('MusicVideo main page project cards', () => {
     expect(within(grid).getByText('Electric Skyline')).toBeInTheDocument();
     expect(within(grid).getByText('No Clips')).toBeInTheDocument();
 
-    // Rich configuration options and status on Electric Skyline card
+    // Status, preview and the one line of facts on the Electric Skyline card
     const card = screen.getByTestId('mv-project-card-mv-render-1');
     expect(within(card).getByText('complete')).toBeInTheDocument();
-    expect(within(card).getByText('124 BPM')).toBeInTheDocument();
-    expect(within(card).getByText('fal')).toBeInTheDocument();
-    expect(within(card).getByText('hunyuan_video')).toBeInTheDocument();
-    expect(within(card).getByText('I2V')).toBeInTheDocument();
-    expect(within(card).getByText('Reactive')).toBeInTheDocument();
-    expect(within(card).getByText('Vocal Stem')).toBeInTheDocument();
-    expect(within(card).getByText('MIDI')).toBeInTheDocument();
-    expect(within(card).getByText('Cyber Tokyo').closest('a')).toHaveAttribute('href', '/universes/cyber-tokyo');
-    expect(within(card).getByText(/hyper-detailed synthwave/i)).toBeInTheDocument();
     expect(within(card).getByText('Final video')).toBeInTheDocument();
+    expect(card).not.toHaveTextContent('hunyuan_video');
+    fireEvent.click(within(card).getByRole('button', { name: `More actions for ${projectWithRender.name}` }));
+    expect(screen.getByRole('menuitem', { name: 'Open universe' })).toHaveAttribute('href', '/universes/cyber-tokyo');
   });
 
   it('navigates to project when clicking Open on its card', async () => {
@@ -575,7 +570,8 @@ describe('MusicVideo main page project cards', () => {
     listMusicVideoProjects.mockResolvedValue([project]);
     render(<MemoryRouter initialEntries={['/music-video']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
     const card = await screen.findByTestId(`mv-project-card-${project.id}`);
-    await act(async () => fireEvent.click(within(card).getByRole('button', { name: `Review video ${project.name}` })));
+    fireEvent.click(within(card).getByRole('button', { name: `More actions for ${project.name}` }));
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Review video' })));
     expect(screen.getByTestId('loc')).toHaveTextContent(`/music-video/${project.id}/review`);
     expect(screen.getByRole('tab', { name: /^Final render/ })).toHaveAttribute('aria-selected', 'true');
   });
@@ -597,6 +593,11 @@ describe('MusicVideo main page project cards', () => {
     expect(cloneMusicVideoProject).toHaveBeenCalledTimes(1);
   });
 
+  const requestDeleteFrom = (card, project) => {
+    fireEvent.click(within(card).getByRole('button', { name: `More actions for ${project.name}` }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+  };
+
   const openArchive = (projects) => {
     listMusicVideoProjectSummaries.mockImplementation(async ({ statusFilter }) => {
       const items = statusFilter === 'archived' ? projects : [];
@@ -612,11 +613,10 @@ describe('MusicVideo main page project cards', () => {
 
     const card = await screen.findByTestId(`mv-project-card-${PROJECT_WITH_CLIP.id}`);
 
-    const deleteBtn = within(card).getByRole('button', { name: `Delete project ${PROJECT_WITH_CLIP.name}` });
-    fireEvent.click(deleteBtn);
-    expect(within(card).getByText('Delete?')).toBeInTheDocument();
+    requestDeleteFrom(card, PROJECT_WITH_CLIP);
+    expect(within(card).getByText(`Delete "${PROJECT_WITH_CLIP.name}"?`)).toBeInTheDocument();
 
-    const confirmBtn = within(card).getByRole('button', { name: `Confirm delete project ${PROJECT_WITH_CLIP.name}` });
+    const confirmBtn = within(card).getByRole('button', { name: 'Delete' });
     await act(async () => {
       fireEvent.click(confirmBtn);
     });
@@ -629,8 +629,8 @@ describe('MusicVideo main page project cards', () => {
     const C = { ...PROJECT_WITH_CLIP, id: 'mv-c', name: 'Charlie Video', libraryArchived: true, createdAt: '2026-10-01T00:00:00.000Z' };
     const confirmDeleteOf = async (project) => {
       const card = await screen.findByTestId(`mv-project-card-${project.id}`);
-      fireEvent.click(within(card).getByRole('button', { name: `Delete project ${project.name}` }));
-      const confirm = within(card).getByRole('button', { name: `Confirm delete project ${project.name}` });
+      requestDeleteFrom(card, project);
+      const confirm = within(card).getByRole('button', { name: 'Delete' });
       confirm.focus();
       await act(async () => { fireEvent.click(confirm); });
     };
@@ -677,7 +677,7 @@ describe('MusicVideo main page project cards', () => {
       await waitFor(() => expect(deleteMusicVideoProject).toHaveBeenCalledTimes(1));
       const card = screen.getByTestId('mv-project-card-mv-a');
       expect(card.closest('[inert]')).toBeNull();
-      expect(within(card).getByRole('button', { name: `Delete project ${A.name}` })).toBeInTheDocument();
+      expect(within(card).getByRole('button', { name: `More actions for ${A.name}` })).toBeInTheDocument();
       expect(screen.getByTestId('mv-project-card-mv-b')).toBeInTheDocument();
     });
   });
