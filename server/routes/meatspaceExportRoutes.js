@@ -168,7 +168,7 @@ router.get('/export/mortalloom', asyncHandler(async (req, res) => {
       notes: goal.description ?? '',
       createdDate,
       targetDate: goal.targetDate?.slice(0, 10) ?? null,
-      completedDate: status === 'completed' ? (goal.updatedAt?.slice(0, 10) ?? null) : null,
+      completedDate: status === 'completed' ? ((goal.completedDate ?? goal.updatedAt)?.slice(0, 10) ?? null) : null,
       checkIns,
       milestones,
       checkInIntervalDays: goal.checkInIntervalDays ?? 7,

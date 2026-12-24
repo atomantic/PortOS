@@ -20,6 +20,7 @@ vi.mock('../../../services/socket', () => ({
 }));
 
 import { getGoals, getLongevity, deriveLongevity, setBirthDate } from '../../../services/apiGoals.js';
+import { formatDateNumeric } from '../../../lib/formatters';
 import GoalsTab from './GoalsTab.jsx';
 import { pressControl } from '../../../test/pressControl.js';
 
@@ -106,6 +107,14 @@ describe('GoalsTab', () => {
 
     fireEvent.click(row);
     expect(currentLocation()).toBe('/goals/list/g1');
+  });
+
+  it('shows the day a completed goal was completed', async () => {
+    const goal = { title: 'Ship it', category: 'health', horizon: '5-year', status: 'completed', milestones: [] };
+    getGoals.mockResolvedValue({ birthDate: null, goals: [{ ...goal, id: 'g1', completedDate: '2026-03-04' }, { ...goal, id: 'g2', title: 'Earlier' }] });
+    renderTab();
+    expect(await screen.findByRole('link', { name: /Ship it/ })).toHaveTextContent(`${formatDateNumeric('2026-03-04')} · 5 Years`);
+    expect(screen.getByRole('link', { name: /Earlier/ })).toHaveTextContent(/^Earlier5 Years$/);
   });
 
   it('reports an unreadable synced birth date instead of asking for one', async () => {

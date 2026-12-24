@@ -181,6 +181,15 @@ describe('shared goal document writers', () => {
     expect(await goals.updateMilestoneTask('example', 'missing', 't1', { title: 'Gone' })).toBeNull();
   });
 
+  it('keeps the day a goal was completed or given up until it is active again', async () => {
+    const day = ({ completedDate, abandonedDate }) => [completedDate ?? null, abandonedDate ?? null];
+    expect(day(await goals.updateGoal('example', { status: 'completed' }))).toEqual(['2026-01-01', null]);
+    h.document.goals[0].completedDate = '2025-12-24';
+    expect(day(await goals.updateGoal('example', { title: 'Renamed', status: 'completed' }))).toEqual(['2025-12-24', null]);
+    expect(day(await goals.updateGoal('example', { status: 'active' }))).toEqual([null, null]);
+    expect(day(await goals.updateGoal('example', { status: 'abandoned' }))).toEqual([null, '2026-01-01']);
+  });
+
   it('returns null when updating or deleting a todo under an unknown goal', async () => {
     expect(await todos.updateTodo('missing', 'todo-1', { title: 'No goal' })).toBeNull();
     expect(await todos.deleteTodo('missing', 'todo-1')).toBeNull();

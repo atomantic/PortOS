@@ -369,6 +369,13 @@ export async function createGoal({ title, description, horizon, category, goalTy
   });
 }
 
+/** Keep the user's day on which a goal was completed or given up; active again clears both. The companion app reads `completedDate`. */
+function stampClosingDay(goal, status, today) {
+  if (status === undefined || status === (goal.status || 'active')) return;
+  goal.completedDate = status === 'completed' ? today : null;
+  goal.abandonedDate = status === 'abandoned' ? today : null;
+}
+
 export async function updateGoal(goalId, updates) {
   return editGoals(async goals => {
     normalizeGoals(goals);
@@ -388,6 +395,8 @@ export async function updateGoal(goalId, updates) {
       }
     }
 
+    const today = await userLocalToday();
+    stampClosingDay(goal, updates.status, today);
     const allowed = ['title', 'description', 'horizon', 'category', 'goalType', 'status', 'parentId', 'tags', 'targetDate', 'timeBlockConfig', 'featureAreas'];
     for (const key of allowed) {
       if (updates[key] !== undefined) goal[key] = updates[key];
@@ -400,7 +409,7 @@ export async function updateGoal(goalId, updates) {
 
     // Recalculate urgency against the refreshed horizons; dropped ones clear it.
     if (goals.timeHorizons || dropped || !isActiveGoal(goal)) {
-      goal.urgency = computeGoalUrgency(goal, goals.timeHorizons, await userLocalToday());
+      goal.urgency = computeGoalUrgency(goal, goals.timeHorizons, today);
     }
 
     goals.updatedAt = new Date().toISOString();

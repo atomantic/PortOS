@@ -53,6 +53,9 @@ const GOAL_STATUS_LABELS = { completed: 'Completed', paused: 'Paused', abandoned
 /** What to call a goal that is not active; null for an active one, or one without a status. */
 export const restingGoalLabel = ({ status }) => (!status || status === 'active' ? null : GOAL_STATUS_LABELS[status] ?? status);
 
+/** The day a completed or abandoned goal was closed; undefined for one closed before PortOS kept it. */
+export const goalClosedOn = ({ status, completedDate, abandonedDate }) => ({ completed: completedDate, abandoned: abandonedDate }[status]) || undefined;
+
 export const MAX_TAGS = 20;
 export const MAX_TAG_LENGTH = 50;
 

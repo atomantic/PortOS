@@ -11,9 +11,10 @@ import {
   setBirthDate,
   deriveLongevity,
 } from '../../../services/apiGoals.js';
+import { formatDateNumeric } from '../../../lib/formatters';
 import toast from '../../ui/Toast';
 import LoadFailedState from '../../ui/LoadFailedState';
-import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOALS_LIST_PATH, GOALS_NEW_PATH, goalDetailPath } from '../../goals/goalConstants';
+import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOALS_LIST_PATH, GOALS_NEW_PATH, goalClosedOn, goalDetailPath } from '../../goals/goalConstants';
 import { urgencyColor } from './urgencyColor';
 
 function urgencyLabel(urgency) {
@@ -345,7 +346,7 @@ export default function GoalsTab({ onRefresh }) {
                   <Link to={goalDetailPath(goal.id)} className="flex items-center gap-2 py-1.5 text-sm hover:text-gray-300">
                     <CatIcon className={`w-4 h-4 ${cat.color} opacity-50`} />
                     <span className="text-gray-500 line-through">{goal.title}</span>
-                    <span className="text-xs text-gray-600 ml-auto">{horizonLabel(goal.horizon)}</span>
+                    <span className="text-xs text-port-text-muted ml-auto">{[formatDateNumeric(goalClosedOn(goal)), horizonLabel(goal.horizon)].filter(Boolean).join(' · ')}</span>
                   </Link>
                 </li>
               );
