@@ -82,6 +82,8 @@ export default function FableLoomHostedJoin() {
 
     const s = io('/fableloom-hosted', {
       auth: { sessionId, token, role: 'audience' },
+      // The app's own socket shares this address and does not connect on a guest route; reusing its connection would never open.
+      forceNew: true,
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: 5,

@@ -46,6 +46,25 @@ describe('FableLoomHostedJoin', () => {
     expect(screen.getByText('Audience Microphone UI')).toBeInTheDocument();
   });
 
+  it('opens its own connection while the app socket on this page stays closed', async () => {
+    const { io: realIo } = await vi.importActual('../../../server/lib/realtime/client.js');
+    const { io } = await import('../../../server/lib/realtime/client.js');
+    const opened = [];
+    vi.stubGlobal('WebSocket', class {
+      constructor(url) { opened.push(url); }
+      close() {}
+    });
+    // services/socket.js runs before this page and does not connect on a guest route.
+    realIo({ path: '/socket.io', autoConnect: false });
+    io.mockImplementationOnce(realIo);
+    window.location.hash = '#session=sess-123&token=tok-abc';
+
+    const { unmount } = render(<FableLoomHostedJoin />);
+    expect(opened).toEqual([expect.stringContaining('/socket.io/')]);
+    unmount();
+    vi.unstubAllGlobals();
+  });
+
   const socketHandler = (event) => mockSocket.on.mock.calls.find(([name]) => name === event)?.[1];
 
   const renderConnectedJoin = () => {
