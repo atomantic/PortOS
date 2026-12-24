@@ -185,8 +185,8 @@ async function exportAsLegacyPortrait(docs) {
   if (chronotype?.type) {
     sections.push('---\n\n## Chronotype\n');
     sections.push(`**Type**: ${chronotype.type}${chronotype.confidence ? ` (${Math.round(chronotype.confidence * 100)}% confidence)` : ''}`);
-    if (chronotype.schedule) {
-      const s = chronotype.schedule;
+    if (chronotype.recommendations) {
+      const s = chronotype.recommendations;
       sections.push(`- Wake: ${s.wakeTime || 'unknown'} | Sleep: ${s.sleepTime || 'unknown'}`);
       if (s.peakFocusStart && s.peakFocusEnd) {
         sections.push(`- Peak focus: ${s.peakFocusStart}–${s.peakFocusEnd}`);
