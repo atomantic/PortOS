@@ -1,7 +1,7 @@
 /**
- * Creative Commission surfacing (#2657): tell the user when a standing commission is blocked. BEST-EFFORT and
- * MUST NOT throw: callers run outside the Express request lifecycle or inside a project write. A finished run
- * needs nothing here; finishedRun.js puts its work in the Ideas feed.
+ * Creative Commission surfacing (#2657): tell the user when a standing commission is blocked, or has made
+ * a series. BEST-EFFORT and MUST NOT throw: callers run outside the Express request lifecycle or inside a project
+ * write. Other finished work needs nothing here; finishedRun.js puts it in the Ideas feed.
  *
  * Notification-only, not the brain inbox: commissions are machine-local (see store.js) and the
  * `notifications` store never federates, whereas the inbox does, so a reminder there would put a
@@ -11,7 +11,7 @@
  * The notifications module is lazy-imported so this stays a light leaf a mocked suite can stub.
  */
 
-async function notify(commissionId, { title, description, metadata }) {
+async function notify(commissionId, { title, description, metadata, link = `/creative-commission/${encodeURIComponent(commissionId)}` }) {
   try {
     const { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } = await import('../notifications.js');
     await addNotification({
@@ -19,7 +19,7 @@ async function notify(commissionId, { title, description, metadata }) {
       title,
       description,
       priority: PRIORITY_LEVELS.MEDIUM,
-      link: `/creative-commission/${encodeURIComponent(commissionId)}`,
+      link,
       metadata: { commissionId, ...metadata },
     });
   } catch (err) {
@@ -50,6 +50,22 @@ export async function surfaceCommissionProjectBlocked(project) {
   await notify(project.commissionId, {
     title: `“${project.name || 'Commission run'}” ${project.status === 'failed' ? 'failed' : 'paused'}`,
     description: project.failureReason || 'Open the commission to see the run.',
+    metadata: { projectId: project.id },
+  });
+}
+
+/**
+ * Surface the series a finished project made. A run that only continued one names it by `seriesId`.
+ * @param {object} project complete Creative Director project carrying `commissionId`
+ */
+export async function surfaceCommissionSeriesFinished(project) {
+  const done = (project.plan?.steps ?? []).filter((step) => step.status === 'done');
+  const created = done.find((step) => step.toolName === 'pipeline_createSeries' && step.result?.id)?.result;
+  const seriesId = created?.id ?? done.findLast((step) => step.result?.seriesId)?.result.seriesId;
+  await notify(project.commissionId, {
+    title: `“${project.name || 'Commission run'}” finished`,
+    description: created?.name ? `It made the series “${created.name}”.` : seriesId ? 'Open its series to read it.' : 'It made no series. Open the commission to see the run.',
+    ...(seriesId ? { link: `/pipeline/series/${encodeURIComponent(seriesId)}` } : {}),
     metadata: { projectId: project.id },
   });
 }

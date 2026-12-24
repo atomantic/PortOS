@@ -1,11 +1,12 @@
 /**
- * Put what a commission's finished Creative Director project made in the Ideas feed: its final video, every
- * image an image commission made, or the tune of a music commission. Each becomes one creative sketch with
- * the id of the run. A series is a project, not something to look at in ten seconds, so it gets no card.
+ * Put what a commission's Creative Director project made in the Ideas feed: its final video, every image of an
+ * image commission as soon as it is done, or the tune of a music commission. Each becomes one creative sketch with
+ * the id of the run. A series is a project, not something to look at in ten seconds, so it gets a notification.
  *
  * BEST-EFFORT and MUST NOT throw: the caller is a project write that has already succeeded.
  */
 import { trimToClause } from '../../lib/textUtils.js';
+import { surfaceCommissionSeriesFinished } from './surface.js';
 
 const IMAGE_RENDER_TOOL = 'media_enqueueImageJob';
 const MUSIC_RENDER_TOOL = 'media_enqueueAudioJob';
@@ -33,15 +34,17 @@ async function tune(project, commission, run) {
   return track.deleted ? [] : [{ kind: 'synth', mediaKey: `track:${track.id}`, title: track.title, about }];
 }
 
+// What this run was asked for. The commission can make something else by now.
+const abilityOf = (project, commission) => project.directive?.constraints?.targetAbility ?? commission.targetAbility;
+
 const madeBy = (project, commission, run) => {
   if (project.finalVideoId) return finalVideo(project);
-  // What this run was asked for. The commission can make something else by now.
-  const ability = project.directive?.constraints?.targetAbility ?? commission.targetAbility;
+  const ability = abilityOf(project, commission);
   if (ability === 'image') return images(project);
   return ability === 'music' ? tune(project, commission, run) : [];
 };
 
-/** @param {object} project a completed Creative Director project carrying `commissionId` */
+/** @param {object} project a Creative Director project carrying `commissionId` that is complete, or has just made something */
 export async function fileFinishedCommissionProject(project) {
   try {
     const [{ getCommission }, { insertFinishedSketches }] = await Promise.all([
@@ -49,6 +52,7 @@ export async function fileFinishedCommissionProject(project) {
     ]);
     const commission = await getCommission(project.commissionId);
     const run = commission.runs.findLast((entry) => entry.projectId === project.id);
+    if (project.status === 'complete' && abilityOf(project, commission) === 'series') await surfaceCommissionSeriesFinished(project);
     const made = await madeBy(project, commission, run);
     if (!made.length) return;
     await insertFinishedSketches(made.map(({ kind, mediaKey, title, about }) => ({
