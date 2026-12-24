@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { captureImageFrameDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { musicVideoSceneCastIds } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
-import { setSceneLastFailure, appendSceneTakes, appendTakesAcrossScenes, attachTrimmedClipTake, rejectUnusedTakes, reviewSceneTake, selectSceneTake, swapSceneFrames } from './takes.js';
+import { setSceneLastFailure, appendSceneTakes, appendTakesAcrossScenes, attachTrimmedClipTake, moveSceneTake, rejectUnusedTakes, reviewSceneTake, selectSceneTake, swapSceneFrames } from './takes.js';
 import { captureClipReferenceDependency, captureMusicVideoEvidence, captureTakeDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 
 it('records the failed job id, mode and model on a scene failure (#24582)', () => {
@@ -353,5 +353,32 @@ describe('delivery shortfall on a filed take', () => {
     expect(appended[0].deliveryShortfall).toEqual(shortfall);
     expect('deliveryShortfall' in appended[1]).toBe(false);
     expect('deliveryShortfall' in appended[2]).toBe(false);
+  });
+});
+
+describe('a shot with the most takes it can hold', () => {
+  const take = (id, status = 'candidate') => ({ takeId: id, kind: 'image', assetId: `${id}.png`, status, source: 'generated' });
+  const full = (rejected = []) => ({ id: 'mv-1', scenes: [
+    { sceneId: 's1', referenceImageId: 't0.png', takes: Array.from({ length: 60 }, (_, i) => take(`t${i}`, rejected.includes(i) ? 'rejected' : 'candidate')) },
+    { sceneId: 's2', takes: [take('moved', 'rejected')] },
+  ] });
+  const ids = (scene) => scene.takes.map(({ takeId }) => takeId);
+  const incoming = { kind: 'image', assetId: 'new.png', source: 'imported' };
+
+  it('drops the oldest rejected take first, then the oldest one not in use', () => {
+    const first = appendSceneTakes(full([30, 40]), 's1', [incoming]);
+    expect(ids(first.scene)).toEqual([...Array.from({ length: 60 }, (_, i) => `t${i}`).filter((id) => id !== 't30'), first.appended[0].takeId]);
+    const { scene } = appendSceneTakes(full(), 's1', [incoming]);
+    expect(scene.referenceImageId).toBe('t0.png');
+    expect(ids(scene).slice(0, 2)).toEqual(['t0', 't2']);
+    expect(scene.takes).toHaveLength(60);
+  });
+
+  it('keeps a rejected take that is moved to it', () => {
+    const { scene, target } = moveSceneTake(full(), 's2', 'moved', { toSceneId: 's1' });
+    expect(ids(scene)).toEqual([]);
+    expect(ids(target)).toContain('moved');
+    expect(ids(target)).not.toContain('t1');
+    expect(target.takes).toHaveLength(60);
   });
 });
