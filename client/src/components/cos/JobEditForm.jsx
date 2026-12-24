@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Plus, Save, X } from '../icons';
-import { providerModelList } from '../../lib/providers/providerModels.js';
-import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import toast from '../ui/Toast';
@@ -75,9 +73,6 @@ export default function JobEditForm({
   useEffect(() => () => onDirtyChange?.(false), []);
   const isAgent = isAgentJobType(editData.type);
   const isScript = job?.type === 'script';
-  const usesProvider = isScript && job.usesProvider === true;
-  const effectiveProviderId = editData.providerId || activeProviderId;
-  const scriptProvider = usesProvider ? providers?.find(provider => provider.id === effectiveProviderId) : undefined;
   const typeLocked = lockedFields.includes('type');
   const appLocked = lockedFields.includes('appId');
 
@@ -89,7 +84,7 @@ export default function JobEditForm({
     }
     const locked = Object.fromEntries(lockedFields.map(key => [key, initial[key]]));
     setSaving(true);
-    const result = await onSubmit(jobFormPayload(editData, locked, { usesProvider }))
+    const result = await onSubmit(jobFormPayload(editData, locked))
       .catch(err => { toast.error(err.message); return null; })
       .finally(() => setSaving(false));
     if (result) onSaved?.(result);
@@ -167,25 +162,6 @@ export default function JobEditForm({
           providers={providers}
           activeProviderId={activeProviderId}
           onChange={patch => setEditData(d => ({ ...d, ...patch }))}
-        />
-      )}
-      {usesProvider && (
-        <ProviderModelSelector
-          providers={providers}
-          selectedProviderId={editData.providerId}
-          effectiveProviderId={effectiveProviderId}
-          selectedModel={editData.model}
-          availableModels={providerModelList(scriptProvider).filter(Boolean)}
-          onProviderChange={providerId => setEditData(d => ({ ...d, providerId, model: '' }))}
-          onModelChange={model => setEditData(d => ({
-            ...d,
-            model,
-            providerId: d.providerId || (model && activeProviderId) || ''
-          }))}
-          emptyProviderOption="Default (active provider)"
-          emptyModelOption="Default model"
-          alwaysShowModel
-          showExecutionOptions={false}
         />
       )}
       {isAgent && (

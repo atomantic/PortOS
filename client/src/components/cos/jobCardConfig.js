@@ -14,7 +14,7 @@ export const isAgentJobType = (type) => type !== 'shell' && type !== 'script';
 export const isOnDemandSchedule = (job) =>
   !job?.cronExpression && !job?.cronSchedule && job?.interval === ON_DEMAND_INTERVAL;
 
-export function normalizeJobPayload(formData, { usesProvider = false } = {}) {
+export function normalizeJobPayload(formData) {
   const payload = { ...formData };
   if (isAgentJobType(payload.type)) {
     payload.command = null;
@@ -25,11 +25,8 @@ export function normalizeJobPayload(formData, { usesProvider = false } = {}) {
     // appId left over from when the job was an agent type — otherwise the saved
     // job shows a misleading app badge while executing in root.
     payload.appId = null;
-    // Some script handlers call a provider directly, without agent execution settings.
-    if (payload.type !== 'script' || !usesProvider) {
-      payload.providerId = null;
-      payload.model = null;
-    }
+    payload.providerId = null;
+    payload.model = null;
     payload.effort = null;
     if (payload.executionOptions !== undefined) payload.executionOptions = {};
     payload.dataInputs = [];
