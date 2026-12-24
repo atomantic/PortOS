@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import VoiceStyleTab from './VoiceStyleTab';
 import useBusyControlFocus from '../../../hooks/useBusyControlFocus.js';
 import { getDigitalTwinTraits, updateDigitalTwinTraits } from '../../../services/apiDigitalTwin.js';
@@ -41,7 +42,7 @@ describe('VoiceStyleTab', () => {
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
     localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
-    const { unmount } = render(<VoiceStyleTab />);
+    const { unmount } = render(<VoiceStyleTab />, { wrapper: MemoryRouter });
     expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a · high/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
     fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
@@ -53,7 +54,7 @@ describe('VoiceStyleTab', () => {
 
     compareSpokenWrittenStyle.mockClear();
     localStorage.removeItem('portos.defaultModel.browserPick');
-    render(<VoiceStyleTab />);
+    render(<VoiceStyleTab />, { wrapper: MemoryRouter });
     expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
     fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
@@ -65,7 +66,7 @@ describe('VoiceStyleTab', () => {
 
   it('says that the reply could not be read', async () => {
     compareSpokenWrittenStyle.mockResolvedValue({ error: 'Failed to parse', rawResponse: 'not JSON' });
-    render(<VoiceStyleTab />);
+    render(<VoiceStyleTab />, { wrapper: MemoryRouter });
     fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
     fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The model response could not be parsed');
@@ -77,7 +78,7 @@ describe('VoiceStyleTab', () => {
     compareSpokenWrittenStyle.mockResolvedValue({ summary: 'Compared', suggestedCommunicationProfile: { formality: 3 } });
     updateDigitalTwinTraits.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<Page />);
+    render(<Page />, { wrapper: MemoryRouter });
     fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
     fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
     await pressControl(user, await screen.findByRole('button', { name: 'Apply to communication profile' }));
@@ -93,7 +94,7 @@ describe('VoiceStyleTab', () => {
     compareSpokenWrittenStyle.mockResolvedValue({ summary: 'Compared', suggestedCommunicationProfile: { formality: 7, verbosity: 6, emojiUsage: 'never', preferredTone: 'direct' } });
     updateDigitalTwinTraits.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<VoiceStyleTab />);
+    render(<VoiceStyleTab />, { wrapper: MemoryRouter });
     fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
     await user.click(screen.getByRole('button', { name: 'Compare' }));
     const suggestion = await screen.findByRole('list', { name: 'Suggested voice profile' });
@@ -104,10 +105,25 @@ describe('VoiceStyleTab', () => {
     expect(within(suggestion).getAllByRole('listitem').map((row) => row.textContent)).toEqual(rows);
   });
 
+  it('asks before a second Compare drops a suggestion that was not applied, and keeps it when that run fails', async () => {
+    compareSpokenWrittenStyle.mockResolvedValueOnce({ summary: 'First result', suggestedCommunicationProfile: { formality: 7 } });
+    const user = userEvent.setup();
+    render(<VoiceStyleTab />, { wrapper: MemoryRouter });
+    fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
+    await user.click(screen.getByRole('button', { name: 'Compare' }));
+    await screen.findByText('First result');
+    compareSpokenWrittenStyle.mockRejectedValueOnce(new Error('offline'));
+    await user.click(screen.getByRole('button', { name: 'Compare' }));
+    expect(compareSpokenWrittenStyle).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(compareSpokenWrittenStyle).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('First result')).toBeInTheDocument();
+  });
+
   it('says so when the saved values could not be read', async () => {
     getDigitalTwinTraits.mockRejectedValue(new Error('offline'));
     compareSpokenWrittenStyle.mockResolvedValue({ summary: 'Compared', suggestedCommunicationProfile: { formality: 7 } });
-    render(<VoiceStyleTab />);
+    render(<VoiceStyleTab />, { wrapper: MemoryRouter });
     fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
     fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
     expect(await screen.findByText(/saved values could not be read/)).toBeInTheDocument();
@@ -116,14 +132,14 @@ describe('VoiceStyleTab', () => {
 
   it('shows the shortened-context chip only when the server reports truncation', async () => {
     compareSpokenWrittenStyle.mockResolvedValue({ summary: 'Compared', differences: [], writtenSource: 'documents', context: { truncated: true, chars: 31_990, limit: 32_000 } });
-    const { unmount } = render(<VoiceStyleTab />);
+    const { unmount } = render(<VoiceStyleTab />, { wrapper: MemoryRouter });
     fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
     fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
     expect(await screen.findByTestId('twin-context-chip')).toHaveTextContent('shortened');
     unmount();
 
     compareSpokenWrittenStyle.mockResolvedValue({ summary: 'Compared', differences: [], writtenSource: 'documents', context: { truncated: false, chars: 500, limit: 32_000 } });
-    render(<VoiceStyleTab />);
+    render(<VoiceStyleTab />, { wrapper: MemoryRouter });
     fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
     fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
     await screen.findByText('Compared');
@@ -131,7 +147,7 @@ describe('VoiceStyleTab', () => {
   });
 
   it('shows the limit in the counter and disables Compare when the transcript or the written sample is over it', async () => {
-    render(<VoiceStyleTab />);
+    render(<VoiceStyleTab />, { wrapper: MemoryRouter });
     const spoken = await screen.findByLabelText('Spoken transcript');
     fireEvent.change(spoken, { target: { value: 'x'.repeat(32_000) } });
     expect(screen.getByText(/32,000 \/ 32,000 characters/)).toBeInTheDocument();
