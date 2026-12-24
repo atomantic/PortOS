@@ -50,6 +50,12 @@ function RuleRow({ rule, confirming, onAskDelete, onCancelDelete, onDelete, onSa
   const id = useId();
   const [save, saving] = useAsyncAction((patch) => onSave(rule.id, patch), { errorMessage: 'Could not save the house rule' });
   const [remove, removing] = useAsyncAction(() => onDelete(rule.id), { errorMessage: 'Could not delete the house rule' });
+  const [emptied, setEmptied] = useState(false);
+  const commit = (typed) => {
+    const text = typed.trim();
+    setEmptied(!text);
+    if (text && text !== rule.text) save({ text });
+  };
   const origin = originOf(rule);
   return (
     <li className="space-y-2 rounded-lg border border-port-border bg-port-card p-3">
@@ -61,7 +67,8 @@ function RuleRow({ rule, confirming, onAskDelete, onCancelDelete, onDelete, onSa
         <div className="min-w-0 flex-1">
           <label htmlFor={`${id}-text`} className="sr-only">Rule text</label>
           <LimitedTextarea id={`${id}-text`} autoSize rows={1} limit={RULE_TEXT_MAX} value={rule.text} className={`${FIELD} w-full ${rule.enabled ? '' : 'text-port-text-muted'}`}
-            onCommit={(text) => { if (text.trim() && text.trim() !== rule.text) save({ text: text.trim() }); }} />
+            onChange={() => setEmptied(false)} onCommit={commit} />
+          {emptied && <p role="alert" className="mt-1 text-xs text-port-error">A rule needs text, so the old text is back. To remove the rule, delete it.</p>}
         </div>
         <button type="button" className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-port-text-muted hover:text-port-error pointer-fine:sm:min-h-[34px] pointer-fine:sm:min-w-[34px]" aria-label={`Delete rule: ${rule.text}`} title="Delete" disabled={removing} onClick={() => onAskDelete(rule.id)}><Trash2 size={16} aria-hidden="true" /></button>
       </div>
