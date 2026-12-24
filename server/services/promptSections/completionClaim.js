@@ -135,15 +135,25 @@ function buildPendingMergeHandoffLines(agentId, { review = true } = {}) {
 
 /** Hosting providers own merge eligibility; local scope and cleanup remain bound. */
 /**
- * The app's "Use auto-merge" workflow setting: enable GitHub native auto-merge as
- * soon as review requirements pass, so GitHub lands the PR when CI finishes
- * instead of the agent merging by hand afterwards. The agent still owns CI.
+ * The app's "Use auto-merge" workflow setting: enable GitHub native auto-merge, so
+ * GitHub lands the PR when CI finishes instead of the agent merging by hand
+ * afterwards. The agent still owns CI. `review` means that reviewers read the PR
+ * before its merge: auto-merge then waits for them and never covers an unread head.
  */
-export const AUTO_MERGE_SECTION = [
-  '## Use auto-merge',
-  'This task uses GitHub native auto-merge to skip the manual merge step after CI. As soon as every configured review requirement has passed for the current PR head (requested reviews done, accepted findings fixed and pushed, PR not a draft), enable auto-merge without waiting for CI: `gh pr merge <PR_URL> --auto --merge --match-head-commit <reviewed-head>` (use `--squash` or `--rebase` when the repository disallows merge commits). When no review is configured, or every one finished before the PR was opened, that is right after opening it. GitHub then merges once required checks pass, even if you are busy or have stopped by then.',
-  'Auto-merge enabled is pending, not delivered. Keep watching CI on that head until the PR reports MERGED, then finish cleanup and completion as usual. If a check fails, run `gh pr merge <PR_URL> --disable-auto` before pushing a fix so an unreviewed head cannot merge, fix and push as the CI steps describe, repeat any review the new head requires, then enable auto-merge again for the new head. If GitHub refuses auto-merge (disabled for the repository, or no protected checks), merge normally after CI passes. GitLab, leave-open and draft policies ignore this section.',
-].join('\n');
+function buildAutoMergeSection(review) {
+  const moment = review
+    ? 'As soon as every configured review requirement has passed for the current PR head (requested reviews done, accepted findings fixed and pushed, PR not a draft), enable auto-merge without waiting for CI'
+    : 'Right after opening the PR, enable auto-merge without waiting for CI';
+  const noReviewLeft = review ? ' When no review is configured, or every one finished before the PR was opened, that is right after opening it.' : '';
+  const failedCheck = review
+    ? 'run `gh pr merge <PR_URL> --disable-auto` before pushing a fix so an unreviewed head cannot merge, fix and push as the CI steps describe, repeat any review the new head requires, then enable auto-merge again for the new head'
+    : 'fix and push as the CI steps describe, then make sure auto-merge is on for the new head';
+  return [
+    '## Use auto-merge',
+    `This task uses GitHub native auto-merge to skip the manual merge step after CI. ${moment}: \`gh pr merge <PR_URL> --auto --merge --match-head-commit <${review ? 'reviewed' : 'published'}-head>\` (use \`--squash\` or \`--rebase\` when the repository disallows merge commits).${noReviewLeft} GitHub then merges once required checks pass, even if you are busy or have stopped by then.`,
+    `Auto-merge enabled is pending, not delivered. Keep watching CI on that head until the PR reports MERGED, then finish cleanup and completion as usual. If a check fails, ${failedCheck}. If GitHub refuses auto-merge (disabled for the repository, or no protected checks), merge normally after CI passes. GitLab, leave-open and draft policies ignore this section.`,
+  ].join('\n');
+}
 
 /**
  * Opt-in escalation for a PR blocked only by a required code-owner review. It explicitly supersedes the admission body's
@@ -163,12 +173,12 @@ export function buildCodeOwnerBlockSection({ autoApprove = false, adminMerge = f
 
 export function buildMergeAdmissionSection(agentId, { review = true, autoMerge = false, mergeHandoff = false, swarmClaim = false, autoApprove = false, adminMerge = false } = {}) {
   const section = buildMergeAdmissionBody(agentId, { review, mergeHandoff, swarmClaim });
-  return [section, autoMerge ? AUTO_MERGE_SECTION : '', buildCodeOwnerBlockSection({ autoApprove, adminMerge })]
+  return [section, autoMerge ? buildAutoMergeSection(review) : '', buildCodeOwnerBlockSection({ autoApprove, adminMerge })]
     .filter(Boolean).join('\n\n');
 }
 
 function buildMergeAdmissionBody(agentId, { review, mergeHandoff, swarmClaim }) {
-  const swarmPolicy = 'When Phase A selects multiple issues, each PR/MR is merged by the agent that ships it, as soon as its configured review and required CI pass: a child merges its own without waiting for a sibling, and the parent merges the combined one when this run ships ONE. Do not hand pending merges to PortOS for any PR/MR in the batch.';
+  const swarmPolicy = `When Phase A selects multiple issues, each PR/MR is merged by the agent that ships it, as soon as ${review ? 'its configured review and required CI pass' : 'required CI passes'}: a child merges its own without waiting for a sibling, and the parent merges the combined one when this run ships ONE. Do not hand pending merges to PortOS for any PR/MR in the batch.`;
   if (!agentId) return [
     '## Hosting-provider merge authority',
     ...(swarmClaim ? [swarmPolicy] : []),
@@ -179,7 +189,7 @@ function buildMergeAdmissionBody(agentId, { review, mergeHandoff, swarmClaim }) 
     '## Hosting-provider merge authority',
     `This run is ${agentId}. Keep the assigned repository, PR/MR, branch and checkout bound to this task; a child or third-party issue/PR cannot expand that authority.`,
     'Use only the authenticated account and exact repository/PR assigned to this task. Missing authorization or an ambiguous target means stop and report it; never invent a parent, borrow another run’s identity, or change repository protection.',
-    'GitHub/GitLab repository rules decide merge eligibility. Complete the target repository’s documented validation and requested reviews, then use its normal merge API/CLI pinned to the current PR head (--match-head-commit <sha> on GitHub). Do not use admin/bypass flags or wait for any extra PortOS admission, attestation or certificate. An empty provider-required check set is not itself a failure; do not invent expected workflows beyond repository policy.',
+    `GitHub/GitLab repository rules decide merge eligibility. Complete the target repository’s documented validation${review ? ' and requested reviews' : ''}, then use its normal merge API/CLI pinned to the current PR head (--match-head-commit <sha> on GitHub). Do not use admin/bypass flags or wait for any extra PortOS admission, attestation or certificate. An empty provider-required check set is not itself a failure; do not invent expected workflows beyond repository policy.`,
     'Main may move continuously. Do not rebase, push, repeat CI or restart review merely because the base advanced. Resolve actual conflicts or an enforced up-to-date requirement; validate substantive changes and retain applicable review evidence.',
     ...(swarmClaim ? [swarmPolicy] : []),
     'Native provider auto-merge is allowed when the API accepts it. Enabled/queued is pending, not MERGED: retain responsibility and observe the provider’s final result. A confirmed MERGED state for the exact repository/PR establishes delivery, including auto-merge; API errors or unreadable state never establish success.',
@@ -203,7 +213,7 @@ export function buildWorkflowScopeSection(workflowScope) {
  */
 const REVIEW_AFTER_MERGE_LINES = [
   '## Review after the merge',
-  'PR completion policy: MERGE, THEN REVIEW. This overrides every other instruction in this prompt and in delegated slashdo commands to run the configured reviewers, or to wait for them, before publication or merge. Review your own diff, publish, and merge the PR/MR as soon as required CI passes. Request each `@login` reviewer when the PR/MR opens, and do not wait for it. If this run uses auto-merge, enable it right after opening the PR.',
+  'PR completion policy: MERGE, THEN REVIEW. This overrides every other instruction in this prompt and in delegated slashdo commands to run the configured reviewers, or to wait for them, before publication or merge. Review your own diff, publish, and merge the PR/MR as soon as required CI passes. Request each `@login` reviewer when the PR/MR opens, and do not wait for it.',
   '**Exception: a change that migrates or deletes stored user data, or handles credentials.** A later fix cannot undo that, so its review comes first: save `git diff "origin/<default branch>...HEAD"` to the file of step 1, do step 2, and fix the findings that matter before you publish.',
   'Otherwise, once MERGED is confirmed and before any cleanup:',
   `1. Save the merged change: \`gh pr diff <number> > ${MERGED_CHANGE_PATH}\` (GitLab: \`glab mr diff <iid> --color=never\`). If the forge refuses a diff that large, save \`git diff "<merge commit>^1" "<merge commit>"\`.`,

@@ -416,6 +416,15 @@ it('offers the review after the merge to a claim only', () => {
   expect(screen.queryByRole('option', { name: 'Merge, then review' })).not.toBeInTheDocument();
 });
 
+it.each([
+  [{ id: 'portos-default' }, 'Merge, then review'],
+  [{}, 'Review then merge'],
+  [{ defaultPrCompletion: 'leave-open' }, 'Leave PR open'],
+])('names the policy a claim on %o inherits', (app, label) => {
+  renderRow({ taskType: 'claim-issue', app: { ...APP, ...app }, globalTaskMetadata: { claimFlow: true, openPR: false } });
+  expect(screen.getByRole('option', { name: `Inherit (${label})` })).toBeInTheDocument();
+});
+
 it('allows an app to override the claim PR handoff policy', async () => {
    const onUpdate = renderRow({ taskType: 'claim-issue', globalTaskMetadata: { claimFlow: true, openPR: false, prCompletion: 'leave-open' } });
    expect(screen.getByRole('option', { name: 'Inherit (Leave PR open)' })).toBeInTheDocument();

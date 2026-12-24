@@ -2,7 +2,7 @@ import { Link } from '../../../lib/router/index.js';
 import { BarChart3, GitBranch, GitMerge, GitPullRequest, ShieldCheck } from '../../icons';
 import { PORTOS_APP_ID } from '../../../services/apiCore';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
-import { TASK_PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption } from '../../cos/constants';
+import { DEFAULT_PR_COMPLETION, TASK_PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption } from '../../cos/constants';
 import AppAuditPrioritiesEditor from '../AppAuditPrioritiesEditor';
 import { WORK_TRACKER_LABELS, WORK_TRACKER_OPTIONS, appUsesJira } from '../constants';
 import { DEPLOYMENT_MODEL_LIMIT } from '../editAppValidation';
@@ -110,6 +110,8 @@ export default function WorkflowTab({
         <p className="mt-1 text-xs text-gray-500">
           {prCompletionOption(formData.defaultPrCompletion)?.description}
           {' Per-run choices override this default.'}
+          {app.id === PORTOS_APP_ID && !app.defaultPrCompletion && formData.defaultPrCompletion === DEFAULT_PR_COMPLETION
+            ? ' Issue claims on PortOS itself merge first and are reviewed after. Change that in Chief of Staff → Schedule → Claim issue.' : ''}
         </p>
       </div>
       <label htmlFor="edit-app-use-auto-merge" className="flex items-center gap-2 cursor-pointer">

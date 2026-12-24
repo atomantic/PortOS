@@ -383,6 +383,14 @@ describe('EditAppDrawer work tracker selector', () => {
     await waitFor(() => expect(updateApp).toHaveBeenCalled());
     expect(updateApp.mock.calls[0][1].defaultPrCompletion).toBe('leave-open');
   });
+  it('says on PortOS itself that claims merge first, until the app has its own choice', async () => {
+    const app = { ...APP, id: PORTOS_APP_ID, defaultUseWorktree: true, defaultOpenPR: true };
+    renderDrawer({ app });
+    await openTab('Workflow');
+    expect(await screen.findByText(/Issue claims on PortOS itself merge first/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Default PR completion'), { target: { value: 'leave-open' } });
+    expect(screen.queryByText(/Issue claims on PortOS itself merge first/)).not.toBeInTheDocument();
+  });
   it('preserves an app draft default when saving another field', async () => {
     renderDrawer({ app: { ...APP, defaultUseWorktree: true, defaultOpenPR: true, defaultPrCompletion: 'draft' } });
     await openTab('Workflow');

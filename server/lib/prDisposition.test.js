@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PR_COMPLETIONS, PR_CREATION, prClaimWasVerified, resolvePrCompletion, resolvePrCreation, prHeldForOperator, resolveAutoApprovePR, resolveAdminMerge } from './prDisposition.js';
+import { PORTOS_APP_ID } from './appIdentity.js';
+import { PR_COMPLETIONS, PR_CREATION, prClaimWasVerified, resolveAppPrCompletion, resolvePrCompletion, resolvePrCreation, prHeldForOperator, resolveAutoApprovePR, resolveAdminMerge } from './prDisposition.js';
 
 describe('resolvePrCompletion', () => {
   it('prefers an explicit valid disposition', () => {
@@ -29,6 +30,19 @@ describe('resolvePrCompletion', () => {
     [{}, PR_COMPLETIONS.REVIEW_THEN_MERGE],
   ])('lands a merge-then-review task with %o as %s', (metadata, expected) => {
     expect(resolvePrCompletion({ ...metadata, prCompletion: PR_COMPLETIONS.MERGE_THEN_REVIEW })).toBe(expected);
+  });
+});
+
+describe('resolveAppPrCompletion', () => {
+  const portos = { id: PORTOS_APP_ID };
+  it.each([
+    ['a claim on PortOS itself', portos, { claimFlow: true }, PR_COMPLETIONS.MERGE_THEN_REVIEW],
+    ['a claim on another app', { id: 'example-app' }, { claimFlow: true }, PR_COMPLETIONS.REVIEW_THEN_MERGE],
+    ['another task on PortOS itself', portos, { analysisType: 'security' }, PR_COMPLETIONS.REVIEW_THEN_MERGE],
+    ["a claim under the app's own choice", { ...portos, defaultPrCompletion: 'review-then-merge' }, { claimFlow: true }, PR_COMPLETIONS.REVIEW_THEN_MERGE],
+    ['a claim with a legacy review toggle', portos, { claimFlow: true, reviewLoop: true }, PR_COMPLETIONS.REVIEW_THEN_MERGE],
+  ])('gives %s its default', (_label, app, metadata, expected) => {
+    expect(resolveAppPrCompletion(app, metadata)).toBe(expected);
   });
 });
 

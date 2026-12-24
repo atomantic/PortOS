@@ -1410,6 +1410,16 @@ describe('resolveAppClaimReviewers', () => {
     expect(result.overridden).toBe(true);
   });
 
+  it('previews the review after the merge for PortOS itself, as its claim runs it', async () => {
+    const portos = { ...APP, id: 'portos-default' };
+    const { taskMetadata } = await buildClaimWorkTask(portos);
+    const result = await resolveAppClaimReviewers(portos);
+
+    expect(taskMetadata.prCompletion).toBe('merge-then-review');
+    expect(result.prCompletion).toBe('merge-then-review');
+    expect(result.reviewers).toEqual(taskMetadata.reviewers);
+  });
+
   it('returns prCompletion and flags overridden when claim-work metadata pins merge-on-green', async () => {
     getTaskInterval.mockResolvedValueOnce({
       prompt: null,

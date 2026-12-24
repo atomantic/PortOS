@@ -118,13 +118,17 @@ it('dispatches a scheduled claim using the resolved app completion policy', asyn
   getAppTaskTypeOverridesMock.mockResolvedValue({});
   getCodeReviewDefaultsMock.mockResolvedValue({ reviewers: ['codex'], usernames: [], optionalReviewers: [] });
   try {
-    for (const policy of ['merge-on-green', 'leave-open']) {
-      const result = await prepareManagedAppImprovementTask('claim-issue', { ...APP, defaultPrCompletion: policy }, STATE, { skipPreconditions: true });
+    for (const [app, policy] of [
+      [{ defaultPrCompletion: 'merge-on-green' }, 'merge-on-green'],
+      [{ defaultPrCompletion: 'leave-open' }, 'leave-open'],
+      [{ id: 'portos-default' }, 'merge-then-review'],
+    ]) {
+      const result = await prepareManagedAppImprovementTask('claim-issue', { ...APP, ...app }, STATE, { skipPreconditions: true });
       expect(result.task.metadata.prCompletion).toBe(policy);
       expect(result.task.description).toContain(`Effective PR completion policy: ${policy}`);
       expect(result.task.description).toContain('gh issue list --state open');
       expect(result.task.description.includes('Run each LOCAL reviewer')).toBe(policy === 'leave-open');
-      expect(result.task.description.includes('gh pr merge')).toBe(policy === 'merge-on-green');
+      expect(result.task.description.includes('gh pr merge')).toBe(policy !== 'leave-open');
     }
   } finally {
     getTaskPrompt.mockImplementation(prior);

@@ -1,6 +1,6 @@
 /**
- * `resolveAppPrCompletion(app, metadata)` supplies the reviewed automatic merge default for new tasks
- * while preserving explicit managed-app choices and legacy review toggles.
+ * `resolveAppPrCompletion(app, metadata)` picks the merge policy of a task that names none: the app's choice, else
+ * reviewed automatic merge, or review after the merge for a claim on PortOS itself.
  */
 
 import { PORTOS_APP_ID } from './appIdentity.js';
@@ -42,6 +42,9 @@ export function resolveAppPrCompletion(app, metadata = {}) {
   if (PR_COMPLETION_SET.has(app?.defaultPrCompletion)) return app.defaultPrCompletion;
   // An explicit legacy review toggle keeps its behavior; only missing settings get the new default.
   if ([true, false, 'true', 'false'].includes(metadata?.reviewLoop)) return resolvePrCompletion(metadata);
+  // PortOS runs every test on its own `main`, and automatic updates install only a commit that passed there,
+  // so a claim on it does not hold its PR for the reviewers.
+  if (app?.id === PORTOS_APP_ID && hasClaimFlowContract({ metadata })) return PR_COMPLETIONS.MERGE_THEN_REVIEW;
   return DEFAULT_PR_COMPLETION;
 }
 

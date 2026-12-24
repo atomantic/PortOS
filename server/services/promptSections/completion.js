@@ -26,7 +26,6 @@ export {
   claimReviewersCsv,
   claimResumeContext,
   buildClaimResumeOverride,
-  AUTO_MERGE_SECTION,
   buildCodeOwnerBlockSection,
   buildMergeAdmissionSection,
   buildWorkflowScopeSection,
