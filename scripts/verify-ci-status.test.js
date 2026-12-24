@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   FULL_CI_GATE_CHECK_NAME,
+  GITHUB_ACTIONS_APP_ID,
+  GITHUB_ACTIONS_APP_SLUG,
+  buildCheckRunsEndpoint,
   findVerifiedSha,
   hasPassingGate,
   parseCheckRuns,
@@ -12,7 +15,12 @@ import {
 } from './verify-ci-status.js';
 
 const repoRoot = join(import.meta.dirname, '..');
-const passingGate = { name: FULL_CI_GATE_CHECK_NAME, status: 'completed', conclusion: 'success' };
+const passingGate = {
+  name: FULL_CI_GATE_CHECK_NAME,
+  status: 'completed',
+  conclusion: 'success',
+  app: { id: GITHUB_ACTIONS_APP_ID, slug: GITHUB_ACTIONS_APP_SLUG },
+};
 
 describe('the full-CI gate name', () => {
   it('matches the job ci.yml actually publishes', () => {
@@ -57,9 +65,29 @@ describe('hasPassingGate', () => {
     expect(hasPassingGate([{ ...passingGate, name: 'CI Gate' }])).toBe(false);
   });
 
+  it('rejects check runs issued by non-GitHub-Actions apps or missing app metadata', () => {
+    expect(hasPassingGate([{ ...passingGate, app: { id: 99999, slug: 'third-party-app' } }])).toBe(false);
+    const { app: _omitted, ...withoutApp } = passingGate;
+    expect(hasPassingGate([withoutApp])).toBe(false);
+    expect(hasPassingGate([{ ...passingGate, app: null }])).toBe(false);
+  });
+
   it('treats an unreachable checks API the same as no gate', () => {
     expect(hasPassingGate(null)).toBe(false);
     expect(hasPassingGate([])).toBe(false);
+  });
+});
+
+describe('buildCheckRunsEndpoint', () => {
+  it('filters by GitHub Actions app_id, Full CI Gate check_name, and latest run', () => {
+    const endpoint = buildCheckRunsEndpoint('atomantic/PortOS', 'abc1234');
+    const [path, query] = endpoint.split('?');
+    const params = new URLSearchParams(query);
+
+    expect(path).toBe('repos/atomantic/PortOS/commits/abc1234/check-runs');
+    expect(params.get('app_id')).toBe('15368');
+    expect(params.get('check_name')).toBe(FULL_CI_GATE_CHECK_NAME);
+    expect(params.get('filter')).toBe('latest');
   });
 });
 
