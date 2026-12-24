@@ -24,7 +24,8 @@ import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { pathExists } from '../../lib/fileCore.js';
 import { PATHS, resolveGalleryImage, ensureDir, rmGuarded, writeFileGuarded } from '../../lib/fileUtils.js';
-import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
+import { claimHeavyLocalJobWhenFree } from '../../lib/heavyJobClaimWait.js';
+import { takeTurn } from './turns.js';
 import { noteSystemActivity } from '../systemActivityNotify.js';
 import { failedAttemptPatch, isPublishedOnDisk } from './lastGoodResult.js';
 
@@ -55,11 +56,15 @@ import { activeOperations } from './operations.js';
 // spawns (executeRender) and drained in its `finally`.
 const activeRenders = new Map();
 
+// operationId → aborts that build's wait for its turn or for the accelerator.
+const waitAborts = new Map();
+
 // operationIds whose render the user stopped or deleted. The runner's rejection after a
 // kill is the ordinary end of that action, not a failure to log or record.
 const stoppedOperations = new Set();
 const stopRender = (operationId) => {
   stoppedOperations.add(operationId);
+  waitAborts.get(operationId)?.abort();
   activeRenders.get(operationId)?.();
 };
 
@@ -136,6 +141,19 @@ function patchRun(id, operationId, patch) {
 }
 
 /**
+ * Record what a queued build waits for (`null` once it has the accelerator).
+ * The record stays `generating`, so Stop, Delete and restart recovery treat a
+ * waiting build like a running one.
+ */
+async function setWaitingFor(id, operationId, waitingFor) {
+  await store.mutateModel(id, (current) => {
+    if (current.deleted || current.generationOperationId !== operationId) return null;
+    if ((current.waitingFor ?? null) === waitingFor) return null;
+    return { ...current, waitingFor };
+  }).catch((err) => console.log(`⚠️ Image-to-3D wait state not saved for ${id}: ${err.message}`));
+}
+
+/**
  * Verify a target can actually run on this host right now — unknown target →
  * 400, hardware-unsupported → 409 (reason surfaced), not-installed → 409 so the
  * UI can open the install flow. Returns the resolved adapter. Pure w.r.t. the DB;
@@ -177,6 +195,7 @@ async function failGeneration(id, operationId, error) {
     return {
       ...current,
       ...failedAttemptPatch(published && Boolean(current.assetPath), { error: message, generationOperationId: null }),
+      waitingFor: null,
       runs: updateRun(current.runs, operationId, {
         status: 'failed',
         error: message,
@@ -205,6 +224,7 @@ async function recordCancellation(id, operationId) {
       status: published && current.assetPath ? 'ready' : 'canceled',
       error: null,
       generationOperationId: null,
+      waitingFor: null,
       runs: updateRun(current.runs, operationId, { status: 'canceled', completedAt: new Date().toISOString() }),
     };
   }, { includeDeleted: true }).catch((persistError) => {
@@ -215,7 +235,7 @@ async function recordCancellation(id, operationId) {
   if (updated && !updated.deleted && updated.status !== 'generating') noteImageTo3d('cancellation');
 }
 
-async function executeRender({ id, operationId, adapter, sourcePath, caps, options }) {
+async function executeRender({ id, operationId, adapter, sourcePath, caps, options, turn, signal }) {
   const outputPath = assetDiskPath(id);
   // keyBackground and subjectScale are consumed here (they preprocess the SOURCE,
   // and no runner takes them); the sampler knobs ride through to the adapter as-is,
@@ -257,11 +277,21 @@ async function executeRender({ id, operationId, adapter, sourcePath, caps, optio
       sourceFramed: Boolean(prepared?.framed),
     });
     assertNotStopped();
-    heavyClaim = await claimHeavyLocalJob({ kind: 'image-to-3D generation', id: operationId });
-    if (!heavyClaim.ok) {
-      throw new ServerError(heavyClaim.message, { status: 409, code: 'HEAVY_LOCAL_JOB_BUSY', context: { holder: heavyClaim.holder } });
-    }
+    let waitReason = null;
+    const announceWait = async (reason) => {
+      if (reason === waitReason) return;
+      waitReason = reason;
+      if (reason) console.log(`⏳ Image-to-3D ${id}: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`);
+      await setWaitingFor(id, operationId, reason);
+    };
+    if (!turn.isFirst()) await announceWait('Waiting for another 3D build to finish');
+    await turn.wait(signal);
     assertNotStopped();
+    heavyClaim = await claimHeavyLocalJobWhenFree({
+      kind: 'image-to-3D generation', id: operationId, signal, onWait: announceWait,
+    });
+    assertNotStopped();
+    await announceWait(null);
     const memoryReport = await prepareLocalMemory();
     // A GPU tenant the unload path cannot evict (today: the vLLM Qwen container)
     // makes this render unwinnable — refuse before the model load rather than
@@ -362,6 +392,9 @@ async function executeRender({ id, operationId, adapter, sourcePath, caps, optio
   } finally {
     stoppedOperations.delete(operationId);
     await heavyClaim?.release().catch((err) => console.error(`❌ Image-to-3D claim release failed: ${err.message}`));
+    // After the release, so the next build finds the accelerator free.
+    turn.leave();
+    waitAborts.delete(operationId);
     activeRenders.delete(operationId);
     activeOperations.delete(operationId);
     // If the record was deleted while the render ran, the completion/failure writes
@@ -394,11 +427,9 @@ export async function deleteModel(id) {
   cancelRiggingForModel(id);
   if (current?.status === 'generating') noteImageTo3d('cancellation');
   if (current?.status === 'generating' && current.generationOperationId) {
-    if (activeRenders.has(current.generationOperationId)) {
-      stopRender(current.generationOperationId);
-    } else {
-      await cleanupRenderDir(id);
-    }
+    const rendering = activeRenders.has(current.generationOperationId);
+    if (activeOperations.has(current.generationOperationId)) stopRender(current.generationOperationId);
+    if (!rendering) await cleanupRenderDir(id);
   }
   return result;
 }
@@ -485,6 +516,8 @@ async function beginAdmittedRender(record, adapter, sourcePath, caps, requestOpt
     { ...normalized, seed: normalized.seed ?? randomRenderSeed() },
     renderOptionSupportFor(record.target),
   );
+  // Taken before the write so builds line up in the order they were started.
+  const turn = takeTurn();
   const next = await store.mutateModel(id, (fresh) => {
     if (fresh.status === 'generating') {
       throw new ServerError('This model is already generating', { status: 409, code: 'MODEL_BUSY' });
@@ -494,13 +527,15 @@ async function beginAdmittedRender(record, adapter, sourcePath, caps, requestOpt
       status: 'generating',
       error: null,
       generationOperationId: operationId,
+      waitingFor: null,
       runs: trimRuns([
         ...(Array.isArray(fresh.runs) ? fresh.runs : []),
         {
           operationId,
           status: 'running',
           target: fresh.target,
-          percent: 0,
+          // Unknown until the runner reports it: a build may wait first.
+          percent: null,
           steps: options.steps,
           seed: options.seed,
           keyBackground: options.keyBackground,
@@ -517,12 +552,14 @@ async function beginAdmittedRender(record, adapter, sourcePath, caps, requestOpt
         },
       ]),
     };
-  });
+  }).catch((err) => { turn.leave(); throw err; });
 
   if (next?.status === 'generating') noteImageTo3d('start');
   activeOperations.add(operationId);
+  const abort = new AbortController();
+  waitAborts.set(operationId, abort);
   setImmediate(() => {
-    void executeRender({ id, operationId, adapter, sourcePath, caps, options }).then(() => permit.finish())
+    void executeRender({ id, operationId, adapter, sourcePath, caps, options, turn, signal: abort.signal }).then(() => permit.finish())
       .catch(err => console.error(`❌ Image-to-3D maintenance settlement pending: ${err.message}`));
   });
   return next;

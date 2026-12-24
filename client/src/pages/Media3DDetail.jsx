@@ -143,7 +143,8 @@ function Media3DDetailContent({ id }) {
 
   const isGenerating = record.status === 'generating';
   const latestRun = Array.isArray(record.runs) && record.runs.length ? record.runs[record.runs.length - 1] : null;
-  const percent = Number.isFinite(latestRun?.percent) ? Math.round(latestRun.percent) : null;
+  const waitingFor = isGenerating ? record.waitingFor || null : null;
+  const percent = !waitingFor && Number.isFinite(latestRun?.percent) ? Math.round(latestRun.percent) : null;
   // Re-renders overwrite the same model.glb path. Key the fetch to the completed
   // generation so the GLTF URL cache loads the new bytes when this record is rendered
   // again, while old records without generatedAt retain their historical URL.
@@ -167,7 +168,7 @@ function Media3DDetailContent({ id }) {
         title={record.name || 'Untitled 3D model'}
         subtitle={
           <>
-            {imageTo3dStatusMeta(record.status).label}
+            {imageTo3dStatusMeta(record.status, waitingFor).label}
             {isGenerating && percent !== null ? ` · ${percent}%` : ''}
             {Number.isInteger(latestRun?.seed) ? ` · seed ${latestRun.seed}` : ''}
             {Number.isInteger(latestRun?.steps) ? ` · ${latestRun.steps} steps` : ''}
@@ -284,7 +285,7 @@ function Media3DDetailContent({ id }) {
             <div className="flex aspect-square items-center justify-center rounded-xl border border-dashed border-port-border bg-port-bg text-center text-sm text-gray-500">
               {isGenerating ? (
                 <span className="inline-flex flex-wrap items-center justify-center gap-2 text-port-accent">
-                  <JobProgress label="Rendering…" percent={percent} barLabel="Mesh render progress" />
+                  <JobProgress label={waitingFor || 'Rendering…'} percent={percent} barLabel="Mesh render progress" />
                   <StopRunButton onStop={() => cancelImageTo3dModel(id, { silent: true })} />
                 </span>
               ) : (

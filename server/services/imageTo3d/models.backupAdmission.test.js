@@ -33,6 +33,7 @@ vi.mock('./trellis2.js', () => ({
 vi.mock('../hfToken.js', () => ({ hfChildEnv: vi.fn(async () => ({})) }));
 vi.mock('./sourceKeying.js', () => ({ prepareSourceImage: vi.fn(async () => null) }));
 vi.mock('../../lib/heavyJobClaim.js', () => ({
+  heavyJobClaimEvents: { on() {}, off() {} },
   claimHeavyLocalJob: vi.fn(async () => ({ ok: true, holder: {}, release: vi.fn(async () => {}) })),
 }));
 vi.mock('../localMemory.js', async (importOriginal) => ({

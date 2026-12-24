@@ -14,5 +14,9 @@ export const IMAGE_TO_3D_STATUS = Object.freeze({
 });
 
 // Resolve a record's status to its display meta, falling back to `draft` for an
-// unknown/absent status so callers never render an empty label.
-export const imageTo3dStatusMeta = (status) => IMAGE_TO_3D_STATUS[status] || IMAGE_TO_3D_STATUS.draft;
+// unknown/absent status so callers never render an empty label. A `generating`
+// record with `waitingFor` is queued behind another job and says for what.
+export const imageTo3dStatusMeta = (status, waitingFor) => {
+  if (status === 'generating' && waitingFor) return { label: waitingFor, className: 'text-port-warning' };
+  return IMAGE_TO_3D_STATUS[status] || IMAGE_TO_3D_STATUS.draft;
+};

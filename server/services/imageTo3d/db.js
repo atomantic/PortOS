@@ -20,13 +20,13 @@ const store = createJsonRowStore({
   changedEvent: 'image-to-3d:changed',
   orderBy: 'updated_at DESC, id ASC',
   // What the library cards and the Blender film picker read; never `runs[]`.
-  summary: { keys: ['target', 'sourceImage', 'assetPath', 'createdAt', 'updatedAt', 'error'], nested: { rig: ['status'], retarget: ['status'] } },
+  summary: { keys: ['target', 'sourceImage', 'assetPath', 'createdAt', 'updatedAt', 'error', 'waitingFor'], nested: { rig: ['status'], retarget: ['status'] } },
 });
 export const { listModels, listModelsPage, getModel, mutateModel, deleteModel } = store;
 
 export async function listGeneratingModelSummaries() {
   const result = await query(
-    "SELECT id, name FROM image_to_3d_models WHERE deleted = FALSE AND status = 'generating' ORDER BY updated_at DESC",
+    `SELECT id, name, data->>'waitingFor' AS "waitingFor" FROM image_to_3d_models WHERE deleted = FALSE AND status = 'generating' ORDER BY updated_at DESC`,
   );
   return result.rows;
 }

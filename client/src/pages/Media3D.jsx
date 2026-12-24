@@ -152,9 +152,12 @@ export default function Media3D() {
     }
   }, [activeModel, modelError, modelLoading, modelId, patchRecord, updateParams]);
 
+  // Set while this page's build is queued behind another job.
+  const genWaitingFor = generating && activeModel?.status === 'generating' ? activeModel.waitingFor || null : null;
+
   const handleGenerate = useCallback(async () => {
     if (!selectedImage || !selectedTarget) return;
-    setGenError(null); setGenPercent(0); setModelId(null); setGenerating(true);
+    setGenError(null); setGenPercent(null); setModelId(null); setGenerating(true);
     updateParams({ glb: '' }); // clear any previously-previewed mesh
     const created = await createImageTo3dModel(
       {
@@ -201,7 +204,7 @@ export default function Media3D() {
   // Every tile of the library, newest first; a Blender model has no picture of its own.
   const library = useMemo(() => [
     ...records.map((record) => ({
-      key: record.id, to: `/3d/${record.id}`, name: record.name, updatedAt: record.updatedAt, status: imageTo3dStatusMeta(record.status),
+      key: record.id, to: `/3d/${record.id}`, name: record.name, updatedAt: record.updatedAt, status: imageTo3dStatusMeta(record.status, record.waitingFor),
       image: record.sourceImage?.path || null, ready: record.status === 'ready', generating: record.status === 'generating',
     })),
     ...(blender.data?.models || []).map((model) => ({
@@ -292,7 +295,7 @@ export default function Media3D() {
                 className="port-btn port-btn-primary gap-2"
               >
                 {generating
-                  ? <><Loader2 className="h-4 w-4 animate-spin" /> Generating{Number.isFinite(genPercent) ? ` ${Math.round(genPercent)}%` : '…'}</>
+                  ? <><Loader2 className="h-4 w-4 animate-spin" /> {genWaitingFor ? 'Waiting…' : `Generating${Number.isFinite(genPercent) ? ` ${Math.round(genPercent)}%` : '…'}`}</>
                   : <><Sparkles className="h-4 w-4" /> Generate 3D</>}
               </button>
               {genError ? (
@@ -300,8 +303,8 @@ export default function Media3D() {
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {genError}
                 </p>
               ) : (
-                <p className="text-xs text-gray-500">
-                  {generating ? 'Rendering on-device — this takes a few minutes.' : (generateGatedReason || 'Ready to render on-device.')}
+                <p role={genWaitingFor ? 'status' : undefined} className="text-xs text-gray-500">
+                  {genWaitingFor || (generating ? 'Rendering on-device — this takes a few minutes.' : (generateGatedReason || 'Ready to render on-device.'))}
                 </p>
               )}
             </div>

@@ -38,6 +38,7 @@ vi.mock('../hfToken.js', () => ({
 // this suite mocks fileUtils.js down to `imageTo3d` alone, and the real
 // heavyJobClaim.js needs PATHS.data at import time.
 vi.mock('../../lib/heavyJobClaim.js', () => ({
+  heavyJobClaimEvents: { on() {}, off() {} },
   claimHeavyLocalJob: vi.fn(async () => ({ ok: true, holder: {}, release: vi.fn(() => Promise.resolve()) })),
 }));
 

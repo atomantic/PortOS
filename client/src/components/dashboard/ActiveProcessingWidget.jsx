@@ -225,7 +225,7 @@ function SystemWorkLanes({ imageTo3d, mind, agents, appOperations, now }) {
   const queuedAgents = agents?.queued ?? 0;
   return (
     <>
-      {imageTo3d.map((item) => <LaneRow key={`3d-${item.id}`} to="/3d" icon={Layers3} label={`Image-to-3D · ${item.name}`} />)}
+      {imageTo3d.map((item) => <LaneRow key={`3d-${item.id}`} to="/3d" icon={Layers3} label={`Image-to-3D · ${item.name}${item.waitingFor ? ` · ${item.waitingFor}` : ''}`} />)}
       {/* Counts and lifecycle only — never what the mind is thinking ABOUT. */}
       {mind?.thinking || mind?.queued ? (
         <LaneRow
