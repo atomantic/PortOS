@@ -74,6 +74,7 @@ describe('Film timeline editing (#24805)', () => {
     const { onReplaceBody } = mount(body);
     const actions = Object.fromEntries(timeline.props.shotActions.map((action) => [action.label, action]));
     expect(actions['Merge with previous'].disabled).toBe(true);
+    expect(actions['Merge with next'].title).toMatch(/^Shot a: /);
     actions['Merge with next'].onSelect();
     expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT a 10s]]\nOne.\n\nTwo.', 'Merge with next shot');
     actions['Remove shot'].onSelect();
