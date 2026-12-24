@@ -27,9 +27,8 @@ export default function NodeInteractionFields({
                 protagonistCharacterId: canonicalProtagonistId
                   ? null
                   : form.interactionWindow?.protagonistCharacterId || null,
-                protagonistPresence: form.interactionWindow?.protagonistPresence
-                  || scenePresence
-                  || 'offscreen',
+                // The conversation never opens with the protagonist in the picture.
+                protagonistPresence: 'offscreen',
               };
               setForm((p) => ({ ...p, interactionWindow: nextInteraction }));
               patchNode({ interactionWindow: nextInteraction });
