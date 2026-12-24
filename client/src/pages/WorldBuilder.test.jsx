@@ -472,9 +472,10 @@ describe('World Project workspace', () => {
       expect(film.getByText('Making the preview failed: Blender ran out of memory.')).toBeInTheDocument();
       expect(film.queryByRole('button', { name: 'Play film' })).toBeNull();
       for (const name of ['Make a preview', 'Make the final video']) expect(film.getByRole('button', { name })).toBeEnabled();
-      // Its own page can render it as well.
-      await now({ renders: old, jobs: [{ id: 'j', kind: 'render', shotId: 's010', quality: 'preview', status: 'running' }] });
+      // The film goes on by itself after a restart, and its own page can render it as well.
+      await now({ renders: old, jobs: [{ id: 'j', kind: 'render', shotId: 's010', quality: 'preview', status: 'running' }] }, { status: 'failed', error: 'PortOS restarted. Try again to continue.' });
       expect(await film.findByText('Making the film now. You can start this when it is done.')).toBeInTheDocument();
+      expect(film.queryByText(/failed/)).toBeNull();
       for (const name of ['Make a preview', 'Make the final video']) expect(film.getByRole('button', { name })).toBeDisabled();
 
       await now({ renders: old }, { status: 'running', final: true });

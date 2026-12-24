@@ -75,7 +75,7 @@ export default function WorldSceneFilm({ project, scene, filmId, arranged, onSav
         </div>
       )}
       {wait && <p className="text-xs text-port-text-muted">{wait}</p>}
-      {last?.status === 'failed' && !(last.final ? video : watchable) && (
+      {last?.status === 'failed' && !elsewhere && !(last.final ? video : watchable) && (
         <p role="status" className="break-words text-xs text-port-error">Making the {last.final ? 'final video' : 'preview'} failed: {last.error}</p>
       )}
       <p className="text-xs text-port-text-muted">
