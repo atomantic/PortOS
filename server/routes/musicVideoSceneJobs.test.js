@@ -184,7 +184,7 @@ describe('what Retry failed costs (#26763)', () => {
   const clip = (id, sceneId, params = {}, over = {}) => seed(id, { kind: 'video', musicVideo: { sceneId }, params: { mode: 'fal', modelId: HAILUO, duration: 6, ...params }, ...over });
   const costs = async () => Object.fromEntries((await request(app).get('/api/music-video/p1/scene-jobs?include=failed')).body.failed.map((row) => [row.jobId, row.retryCostUsd]));
   beforeEach(() => {
-    store.project.scenes = ['s1', 's2', 's3', 's4', 's5', 's6'].map((sceneId) => ({ sceneId, startSec: 0, endSec: 4, takes: [] }));
+    store.project.scenes = ['s1', 's2', 's3', 's4', 's5', 's6', 's7'].map((sceneId) => ({ sceneId, startSec: 0, endSec: 4, takes: [] }));
   });
 
   it('is the list price, null without one, and nothing for a local, subscription or collected render', async () => {
@@ -215,6 +215,7 @@ describe('what Retry failed costs (#26763)', () => {
     clip('references', 's3', { modelId: FAL_MUSIC_VIDEO_DEFAULT_MODEL, referenceImagePaths: ['/example/singer.png'] });
     clip('extension', 's4', { extension: { sourceId: 'clip-1', direction: 'after' } });
     clip('runwayReference', 's5', { mode: 'runway', modelId: 'hailuo3', duration: 10, ...start, referenceImagePaths: ['/example/singer.png'] });
+    clip('runwayEndFrame', 's7', { mode: 'runway', modelId: 'hailuo3', duration: 10, ...start, lastImagePath: '/example/end.png' });
     clip('runwayDefault', 's6', { mode: 'runway', modelId: undefined, duration: 5, ...start });
 
     const prompt = 'a lantern';
@@ -225,6 +226,7 @@ describe('what Retry failed costs (#26763)', () => {
       references: null,
       extension: null,
       runwayReference: buildRunwayVideoRequest({ modelId: 'hailuo3', prompt, seconds: 10, imageUri, referenceImageUris: ['https://example.com/singer.png'] }).estimatedCostUsd,
+      runwayEndFrame: buildRunwayVideoRequest({ modelId: 'hailuo3', prompt, seconds: 10, imageUri, endImageUri: 'https://example.com/end.png' }).estimatedCostUsd,
       runwayDefault: buildRunwayVideoRequest({ prompt, seconds: 5, imageUri }).estimatedCostUsd,
     });
   });
