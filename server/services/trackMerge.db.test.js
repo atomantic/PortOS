@@ -71,8 +71,8 @@ describe.skipIf(!runDb)('mergeTracks on PostgreSQL', () => {
     const session = await daw.createDawSession({ title: 'Example merge mix', trackId: extra.id });
     made.sessions.push(session.id);
     const sketchId = randomUUID();
-    await query(`INSERT INTO creative_sketches (id, instance_id, kind, source, title, status, request, media_key)
-      VALUES ($1, 'fixture-instance', 'synth', 'commission', 'Example tune', 'ready', '{}'::jsonb, $2)`, [sketchId, `track:${extra.id}`]);
+    await query(`INSERT INTO creative_sketches (id, instance_id, version, kind, source, title, status, request, media_key)
+      VALUES ($1, 'fixture-instance', 1, 'synth', 'commission', 'Example tune', 'ready', '{}'::jsonb, $2)`, [sketchId, `track:${extra.id}`]);
     made.sketches.push(sketchId);
     const row = (trackId, audioFilename, fields) => ({ trackId, audioFilename, audioSha256: 'a'.repeat(64), audioAnalysis: null, lyricCues: null, ...fields });
     await intel.save(row(extra.id, 'extra.wav', { lyricCues: { cues: [] } }));
