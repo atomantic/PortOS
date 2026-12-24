@@ -98,7 +98,7 @@ export async function checkHostedSessionReadiness({ loomId, episodeId, loom: cus
   let resolvedVoice = null;
   try {
     const universe = await findLoomUniverse(loom);
-    const protagonistChar = protagonistVoiceCharacter(loom, universe);
+    const protagonistChar = protagonistVoiceCharacter(loom, universe, startNode);
     if (protagonistChar) {
       resolvedVoice = await resolveCharacterVoice({
         universeId: universe.id,

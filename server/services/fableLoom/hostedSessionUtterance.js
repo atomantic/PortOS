@@ -18,11 +18,15 @@ import { publicNode, playTurn } from './weave.js';
 import { activeSessions, takePendingSpeech } from './hostedSessionRegistry.js';
 import { armPendingSpeech, commitHostedMove, releaseHostedStay } from './hostedSessionPlayback.js';
 
-// Explicit casting wins over array order; legacy looms without a selection keep
-// their first-character fallback. A deleted selection never becomes another actor.
-export const protagonistVoiceCharacter = (loom, universe) => loom.protagonistCharacterId
-  ? universe?.characters?.find(character => character.id === loom.protagonistCharacterId) || null
-  : universe?.characters?.[0] || null;
+// The character chosen for the scene's live conversation speaks, then the protagonist of the story. Stories
+// without a choice keep their first-character fallback. A deleted choice never becomes another actor.
+export const protagonistVoiceCharacter = (loom, universe, scene) => {
+  const { enabled, protagonistCharacterId } = scene?.interactionWindow || {};
+  const chosenId = (enabled && protagonistCharacterId) || loom.protagonistCharacterId;
+  return (chosenId
+    ? universe?.characters?.find((character) => character.id === chosenId)
+    : universe?.characters?.[0]) || null;
+};
 
 const HOSTED_TRANSCRIPT_LIMIT = 50;
 const sentenceSegmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
@@ -85,9 +89,9 @@ async function playStoryTurn(session, { loom, node, message, signal, isLive }) {
   }
 }
 
-async function resolveProtagonistVoice(loom) {
+async function resolveProtagonistVoice(loom, scene) {
   const universe = await findLoomUniverse(loom);
-  const char = protagonistVoiceCharacter(loom, universe);
+  const char = protagonistVoiceCharacter(loom, universe, scene);
   return resolveCharacterVoice({
     universeId: universe?.id,
     characterId: char?.id,
@@ -207,7 +211,7 @@ export async function processHostedUtterance(sessionId, {
 
     let ttsAudio = null;
     try {
-      const resolved = await resolveProtagonistVoice(loom);
+      const resolved = await resolveProtagonistVoice(loom, node);
       if (!isLive()) return abandonTurn('voice resolution');
       ttsAudio = await synthesizeNarration(narration, resolved, signal);
     } catch (err) {
