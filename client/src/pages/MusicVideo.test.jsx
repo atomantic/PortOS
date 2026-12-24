@@ -25,6 +25,7 @@ const allButton = locator('Role', 'button', { name: 'All' }, statusFilterGroup);
 const archiveButton = locator('Role', 'button', { name: 'Archive' }, statusFilterGroup);
 const completedButton = locator('Role', 'button', { name: 'Completed' }, statusFilterGroup);
 const inProgressButton = locator('Role', 'button', { name: 'In Progress' }, statusFilterGroup);
+const confirmDeleteButton = locator('Role', 'button', { name: 'Delete' });
 const deleteMenuItem = locator('Role', 'menuitem', { name: 'Delete' });
 
 installMusicVideoPageHooks();
@@ -621,7 +622,7 @@ describe('MusicVideo main page project cards', () => {
     requestDeleteFrom(card, PROJECT_WITH_CLIP);
     expect(within(card).getByText(`Delete "${PROJECT_WITH_CLIP.name}"?`)).toBeInTheDocument();
 
-    const confirmBtn = within(card).getByRole('button', { name: 'Delete' });
+    const confirmBtn = confirmDeleteButton.get(within(card));
     await act(async () => {
       fireEvent.click(confirmBtn);
     });
@@ -635,7 +636,7 @@ describe('MusicVideo main page project cards', () => {
     const confirmDeleteOf = async (project) => {
       const card = await screen.findByTestId(`mv-project-card-${project.id}`);
       requestDeleteFrom(card, project);
-      const confirm = within(card).getByRole('button', { name: 'Delete' });
+      const confirm = confirmDeleteButton.get(within(card));
       confirm.focus();
       await act(async () => { fireEvent.click(confirm); });
     };
