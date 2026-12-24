@@ -2,7 +2,7 @@
  * Time Capsule Service
  *
  * Creates versioned snapshots of digital twin data for historical preservation.
- * Supports creating, listing, viewing, comparing, and deleting snapshots.
+ * Supports creating, listing, viewing, relabeling, comparing, and deleting snapshots.
  */
 
 import { unlink, readdir } from 'node:fs/promises';
@@ -464,6 +464,20 @@ async function readSnapshotFile(filePath) {
 export async function getSnapshot(id) {
   const snapshotFile = join(SNAPSHOTS_DIR, `${id}.json`);
   return readSnapshotFile(snapshotFile);
+}
+
+/** Change the label and notes of a snapshot. Resolves its listing, or null when it is gone. */
+export async function updateSnapshot(id, { label, description }) {
+  return withBackupAssetPublication(() => queueIndexWrite(async () => {
+    const index = await loadIndex();
+    const entry = index.snapshots.find(s => s.id === id);
+    const snapshot = entry && await getSnapshot(id);
+    if (!snapshot) return null;
+    await atomicWrite(join(SNAPSHOTS_DIR, `${id}.json`), { ...snapshot, label, description }, { mode: 0o600, dirMode: 0o700 });
+    Object.assign(entry, { label, description });
+    await saveIndex(index);
+    return entry;
+  }));
 }
 
 /**
