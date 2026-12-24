@@ -572,6 +572,17 @@ describe('audio track names', () => {
     const { tracks } = api.updateTimelineProject.mock.lastCall[1].audio;
     expect(tracks.map((entry) => entry.label)).toEqual(['Dialogue', undefined, undefined, 'Slow tide']);
   });
+
+  it('shows when an unnamed file arrived, not its generated name, and saves neither as its label', async () => {
+    api.music = { tracks: [{ filename: 'music-0.mp3', label: 'music-0', updatedAt: '2026-01-02T03:04:00.000Z' }] };
+    api.project = project({ segments: [stillSegment] });
+    await renderEditor();
+    fireEvent.click(await screen.findByRole('tab', { name: /Audio/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('button', { name: /^Audio from / })).toHaveAttribute('title', 'music-0.mp3');
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+    expect(api.updateTimelineProject.mock.lastCall[1].audio.tracks[0].label).toBeUndefined();
+  });
 });
 
 describe('a clip too short for controls on it', () => {

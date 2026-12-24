@@ -9,6 +9,7 @@ import { useSocketEvent } from '../hooks/useSocketEvent.js';
 import useUndoStack from '../hooks/useUndoStack.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import { arrayMove } from '../lib/dnd/sortable.js';
+import { libraryAudioName } from '../lib/formatters';
 import { historySourceDuration, laneKey, segmentLabel, timelinePatch, withKeys } from '../lib/videoTimelineModel';
 import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 
@@ -218,7 +219,7 @@ export function useTimelineProjectData(projectId) {
   const metaFor = useCallback((clipId) => clipMetadata.get(clipId), [clipMetadata]);
 
   const imageNames = useMemo(() => new Set([...images, ...stills.items].map((i) => i.filename)), [images, stills.items]);
-  const musicTitles = useMemo(() => new Map(musicTracks.map((m) => [m.filename, m.title || m.label])), [musicTracks]);
+  const musicTitles = useMemo(() => new Map(musicTracks.map((m) => [m.filename, libraryAudioName(m)])), [musicTracks]);
 
   // A lane entry is "missing" when its source is gone from the catalogue it
   // came from — the render would 404, so the editor flags it up front.
@@ -513,7 +514,8 @@ export function useTimelineProjectData(projectId) {
   }, [addToLane]);
 
   const addBed = useCallback((track, playhead, total) => {
-    const label = (track.title || track.label || '').trim().slice(0, TRACK_LABEL_MAX);
+    // An unnamed file keeps no label, so the lane shows the library's current name for it.
+    const label = (track.title || '').trim().slice(0, TRACK_LABEL_MAX);
     const startSec = entryStartSec(playhead, total);
     const lengthSec = track.durationSec > 0
       ? Math.min(track.durationSec, total ? total - startSec : Infinity, MAX_STILL_SEC)
