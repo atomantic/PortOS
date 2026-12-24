@@ -9,7 +9,7 @@
 import { analyzeEpisodeShots } from './fableLoomShots.js';
 import { computeGraphLayers, computeIncomingScenes, resolveContinuitySources } from './fableLoomGraph.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
-import { isAssetSafeForLiveVoice } from './fableLoomPlayback.js';
+import { isAssetSafeForLiveVoice, selectLiveVoice } from './fableLoomPlayback.js';
 import { productionAssetId, resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
 import { composeFableLoomPrompt } from './fableLoomPromptAdditions.js';
 import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../generationModes.js';
@@ -360,14 +360,13 @@ function collectLiveInteractionBlockers({
     blockers.push(`Live interaction protagonist "${interactionCharacterId}" differs from the loom's canonical protagonist "${canonicalProtagonistId}".`);
   }
 
-  const approvedProfile = localVoiceProfiles?.find((profile) => (
-    profile.binding?.characterId === interactionCharacterId
-    && (!universe?.id || profile.binding?.universeId === universe.id)
-    && profile.approval?.status === 'approved'
-    && profile.routes?.interactive?.enabled === true
-  ));
-  if (!approvedProfile && !interactionCharacter?.voiceId) {
-    blockers.push(`Live interaction protagonist "${interactionCharacterId || 'unknown'}" has no approved voice binding.`);
+  const voice = selectLiveVoice(localVoiceProfiles, {
+    characterId: interactionCharacterId, universeId: universe?.id, voiceId: interactionCharacter?.voiceId,
+  });
+  if (voice.status !== 'ready') {
+    blockers.push(`Live interaction protagonist "${interactionCharacterId || 'unknown'}" ${voice.status === 'live-use-off'
+      ? 'has an approved voice, but live use is off for it. Qualify its interactive route in Voice Lab.'
+      : 'has no approved voice binding.'}`);
   }
 
   // A missing hold loop is a clip to render, not a blocker. One that exists has to leave room for the voice.

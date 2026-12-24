@@ -11,7 +11,7 @@ import { analyzeSeriesStoryOutlines } from './fableLoomOutline.js';
 import {
   asFableLoomPlaybackMode, FABLELOOM_RUNTIME_VERSION,
   inspectEpisodeProductionReadiness, resolveFableLoomProtagonistPresence,
-  sanitizeInteractionWindow, validateAudioOccupancy,
+  sanitizeInteractionWindow, selectLiveVoice, validateAudioOccupancy,
 } from './fableLoomPlayback.js';
 import { resolveSceneClips, sceneTakesChoice } from './fableLoomClips.js';
 import { trimTo } from '../textUtils.js';
@@ -303,12 +303,7 @@ const referencePosture = (asset, sourcePolicy, kind) => {
  * posture. Unlabeled and unconsented recordings are never packaged.
  */
 export function selectFableLoomExportVoice(profiles, { universeId, characterId, sourcePolicy = null } = {}) {
-  const approved = (Array.isArray(profiles) ? profiles : []).filter(profile => (
-    profile?.approval?.status === 'approved'
-    && profile?.binding?.characterId === characterId
-    && profile?.binding?.universeId === universeId
-    && profile?.routes?.interactive?.enabled === true
-  ));
+  const { profiles: approved } = selectLiveVoice(profiles, { characterId, universeId });
   if (approved.length === 0) {
     return {
       ok: false, gate: 'approval', code: 'EXPORT_VOICE_UNAPPROVED',

@@ -3,6 +3,7 @@ import {
   CONTINUITY_CODES,
   analyzeEpisodeContinuity,
 } from './fableLoomContinuity.js';
+import { buildEpisodeProductionPlan } from './fableLoomProduction.js';
 
 describe('fableLoomContinuity', () => {
   const sampleUniverse = {
@@ -229,11 +230,54 @@ describe('fableLoomContinuity', () => {
       const invalid = build('orphan');
       const ambiguous = invalid.findings.find((f) => f.code === CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE);
       expect(ambiguous.severity).toBe('error');
-      expect(ambiguous.message).toContain('is not one of its 2 incoming paths');
+      expect(ambiguous.message).toContain('does not lead into it');
       expect(invalid.passed).toBe(false);
 
       expect(build('b').findings.map((f) => f.code))
         .not.toContain(CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE);
+    });
+
+    it('blocks the same single-path source as the production plan', () => {
+      const episode = {
+        id: 'ep-1', startNodeId: 'a',
+        nodes: [
+          { id: 'a', title: 'A', transitions: [edge('t1', 'b'), edge('t2', 'c')] },
+          { id: 'b', title: 'B', imagePrompt: 'B', visualCanon: { continuitySourceNodeId: 'c' }, transitions: [] },
+          { id: 'c', title: 'C', transitions: [] },
+        ],
+      };
+      const review = analyzeEpisodeContinuity({ episode, universe: graphUniverse });
+      expect(review.passed).toBe(false);
+      expect(review.findings).toMatchObject([{ code: CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE, severity: 'error', nodeId: 'b' }]);
+      expect(buildEpisodeProductionPlan({ episode, universe: graphUniverse }).convergenceIssues).toMatchObject([{ nodeId: 'b' }]);
+    });
+
+    it.each([
+      ['an approved voice with live use off', { approval: { status: 'approved' } }, null, /has an approved voice, but live use is off/],
+      ['an approved live voice', { approval: { status: 'approved' }, routes: { interactive: { enabled: true } } }, null, null],
+      ['a built-in voice only', null, 'kokoro:example', null],
+      ['no voice', null, null, /has no approved/],
+      ['a live voice of another universe', {
+        approval: { status: 'approved' }, routes: { interactive: { enabled: true } }, binding: { universeId: 'other', characterId: 'char-elena' },
+      }, null, /has no approved/],
+    ])('agrees with the production plan about %s', (_label, profile, voiceId, expected) => {
+      const universe = { ...graphUniverse, id: 'universe-1', characters: [{ ...graphUniverse.characters[0], voiceId }] };
+      const input = {
+        episode: {
+          id: 'ep-1', startNodeId: 'a',
+          nodes: [{ id: 'a', title: 'A', prose: 'A', transitions: [], interactionWindow: { enabled: true, protagonistCharacterId: 'char-elena' } }],
+        },
+        universe,
+        localVoiceProfiles: profile ? [{ binding: { universeId: 'universe-1', characterId: 'char-elena' }, ...profile }] : [],
+      };
+      const texts = [
+        analyzeEpisodeContinuity(input).findings.filter(({ category }) => category === 'voice').map(({ message }) => message),
+        buildEpisodeProductionPlan(input).plannedAssets.find(({ type }) => type === 'image').readiness.reasons,
+      ];
+      for (const text of texts) {
+        if (expected) expect(text).toEqual([expect.stringMatching(expected)]);
+        else expect(text).toEqual([]);
+      }
     });
 
     it('reports canonical protagonist resolution and identity-pack readiness', () => {

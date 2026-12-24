@@ -20,6 +20,7 @@ import { computeTopologicalNodeOrder } from './fableLoomProduction.js';
 import { resolveContinuitySources } from './fableLoomGraph.js';
 import {
   resolveFableLoomProtagonistPresence,
+  selectLiveVoice,
   validateAudioOccupancy,
 } from './fableLoomPlayback.js';
 import { resolveSceneClips } from './fableLoomClips.js';
@@ -40,6 +41,7 @@ export const CONTINUITY_CODES = Object.freeze({
   CANONICAL_WARDROBE_DRIFT: 'CANONICAL_WARDROBE_DRIFT',
   AMBIGUOUS_CONVERGENCE: 'AMBIGUOUS_CONVERGENCE',
   NO_APPROVED_VOICE_PROFILE: 'NO_APPROVED_VOICE_PROFILE',
+  LIVE_VOICE_USE_OFF: 'LIVE_VOICE_USE_OFF',
   MISSING_PRONUNCIATION_ANCHOR: 'MISSING_PRONUNCIATION_ANCHOR',
   HOLD_LOOP_HAS_DIALOGUE: 'HOLD_LOOP_HAS_DIALOGUE',
   HOLD_LOOP_HAS_BLOCKING_EFFECTS: 'HOLD_LOOP_HAS_BLOCKING_EFFECTS',
@@ -126,7 +128,7 @@ function evaluateCanonicalProtagonist({ universe, canonicalProtagonistId, canoni
   }
 }
 
-function evaluateGraphReachabilityAndConvergence({ nodeById, unreachableNodeIds, convergenceNodeIds, continuityByNodeId, push }) {
+function evaluateGraphReachabilityAndConvergence({ nodeById, unreachableNodeIds, continuityByNodeId, push }) {
   for (const nodeId of unreachableNodeIds) {
     const node = nodeById.get(nodeId);
     push({
@@ -139,34 +141,31 @@ function evaluateGraphReachabilityAndConvergence({ nodeById, unreachableNodeIds,
     });
   }
 
-  for (const nodeId of convergenceNodeIds) {
-    const node = nodeById.get(nodeId);
-    const { source, reason, incomingCount } = continuityByNodeId.get(nodeId);
-    if (!source) {
-      const explicitSource = reason !== 'ambiguous-convergence';
-      push({
-        category: 'graph',
-        severity: explicitSource ? 'error' : 'info',
-        code: CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE,
-        message: `Convergence scene "${node?.title || nodeId}" ${{
-          'invalid-explicit-source': `names a predecessor that is not one of its ${incomingCount} incoming paths.`,
-          'circular-source': 'names a continuity source that itself follows from this scene.',
-          'ambiguous-convergence': `has ${incomingCount} incoming paths without an explicit visual continuity source.`,
-        }[reason]}`,
-        remediation: 'Set visualCanon.continuitySourceNodeId to one earlier incoming predecessor to lock deterministic continuity.',
-        nodeId,
-      });
-    }
+  for (const [nodeId, { reason, incomingCount }] of continuityByNodeId) {
+    const problem = {
+      'invalid-explicit-source': 'names a continuity source that does not lead into it.',
+      'circular-source': 'names a continuity source that itself follows from this scene.',
+      'ambiguous-convergence': `has ${incomingCount} incoming paths without an explicit visual continuity source.`,
+    }[reason];
+    if (!problem || unreachableNodeIds.has(nodeId)) continue;
+    push({
+      category: 'graph',
+      severity: reason === 'ambiguous-convergence' ? 'info' : 'error',
+      code: CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE,
+      message: `Scene "${nodeById.get(nodeId).title || nodeId}" ${problem}`,
+      remediation: 'Set its continuity source to an earlier scene that leads into it.',
+      nodeId,
+    });
   }
 }
 
 function evaluateCanonicalAndGraphContinuity({
   universe, canonicalProtagonistId, canonicalWardrobeId, nodeById,
-  unreachableNodeIds, convergenceNodeIds, continuityByNodeId, push,
+  unreachableNodeIds, continuityByNodeId, push,
 }) {
   evaluateCanonicalProtagonist({ universe, canonicalProtagonistId, canonicalWardrobeId, push });
   evaluateGraphReachabilityAndConvergence({
-    nodeById, unreachableNodeIds, convergenceNodeIds, continuityByNodeId, push,
+    nodeById, unreachableNodeIds, continuityByNodeId, push,
   });
 }
 
@@ -309,14 +308,26 @@ function evaluatePredecessorWardrobeContinuity({ node, visualCanon, continuityBy
 
 /** Voice Lab approval for live interaction, and pronunciation anchors in prose. */
 function evaluateNodeVoiceContinuity({
-  node, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
+  node, universe, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
 }) {
   if (interaction.enabled && interaction.protagonistCharacterId) {
     const charId = interaction.protagonistCharacterId;
-    const approvedProfile = localVoiceProfiles?.find(
-      (p) => p.binding?.characterId === charId && p.approval?.status === 'approved',
-    );
-    if (!approvedProfile) {
+    const { status } = selectLiveVoice(localVoiceProfiles, {
+      characterId: charId,
+      universeId: universe?.id,
+      voiceId: asArray(universe?.characters).find(({ id }) => id === charId)?.voiceId,
+    });
+    if (status === 'live-use-off') {
+      push({
+        category: 'voice',
+        severity: 'warning',
+        code: CONTINUITY_CODES.LIVE_VOICE_USE_OFF,
+        message: `Live interaction protagonist "${charId}" has an approved voice, but live use is off for it.`,
+        remediation: 'Qualify its interactive route in Voice Lab on the character sheet.',
+        nodeId: node.id,
+        characterId: charId,
+      });
+    } else if (status === 'missing') {
       push({
         category: 'voice',
         severity: 'warning',
@@ -456,7 +467,6 @@ export function analyzeEpisodeContinuity({
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const {
     orderedNodes,
-    convergenceNodeIds,
     unreachableNodeIds,
   } = computeTopologicalNodeOrder(episode);
   const continuityByNodeId = resolveContinuitySources(episode);
@@ -471,7 +481,7 @@ export function analyzeEpisodeContinuity({
     : null;
   evaluateCanonicalAndGraphContinuity({
     universe, canonicalProtagonistId, canonicalWardrobeId, nodeById,
-    unreachableNodeIds, convergenceNodeIds, continuityByNodeId, push,
+    unreachableNodeIds, continuityByNodeId, push,
   });
 
   for (const node of orderedNodes) {
@@ -494,7 +504,7 @@ export function analyzeEpisodeContinuity({
     }
     evaluatePredecessorWardrobeContinuity({ node, visualCanon, continuityByNodeId, push });
     evaluateNodeVoiceContinuity({
-      node, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
+      node, universe, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
     });
     evaluateNodePlaybackContinuity({ node, loom, interaction, assets, push });
   }

@@ -365,6 +365,22 @@ export function isAssetSafeForLiveVoice(manifest) {
 }
 
 /**
+ * The voice a character speaks with in live conversation. `profiles` are the approved ones enabled for live
+ * use, and `voiceId` is the character's built-in voice, which counts when there is none. `status` is `ready`,
+ * `live-use-off` when a voice is approved but not enabled for live use, or `missing`.
+ */
+export function selectLiveVoice(profiles, { characterId, universeId = null, voiceId = null }) {
+  const approved = (Array.isArray(profiles) ? profiles : []).filter((profile) => (
+    profile?.approval?.status === 'approved'
+    && profile.binding?.characterId === characterId
+    && (universeId === null || profile.binding?.universeId === universeId)
+  ));
+  const live = approved.filter((profile) => profile.routes?.interactive?.enabled === true);
+  const status = live.length || voiceId ? 'ready' : approved.length ? 'live-use-off' : 'missing';
+  return { profiles: live, status };
+}
+
+/**
  * Transport-neutral live-input admission for runtime v1. A missing playback
  * mode retains the persisted legacy decision default; an explicit cut never
  * opens a conversation even if a stale player reports the hold phase.
