@@ -1,6 +1,7 @@
 /**
  * Short-shot grouping, spoken-dialogue timing estimates and 5–10 second render validation.
  */
+import { sceneTakesChoice } from './fableLoomClips.js';
 
 export function sanitizeShot(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -38,7 +39,7 @@ export function analyzeEpisodeShots(episode) {
     const duration = node.shot.durationSeconds;
     if (duration < 5 || duration > 10 || !Number.isFinite(duration)) issues.push({ nodeId: node.id, code: 'SHOT_DURATION', message: `${node.title}: choose a 5–10 second shot duration.` });
     if (estimatedShotSeconds(node.prose) > duration) issues.push({ nodeId: node.id, code: 'SHOT_DIALOGUE_OVERFLOW', message: `${node.title}: dialogue needs about ${estimatedShotSeconds(node.prose)} seconds in a ${duration}-second shot. Split or shorten it.` });
-    if (node.playbackMode === 'decision' && shotDialogueWords(node.prose)) issues.push({ nodeId: node.id, code: 'SHOT_LOOP_DIALOGUE', message: `${node.title}: put scripted dialogue before the silent decision loop; live conversation is separate.` });
+    if (sceneTakesChoice(node) && shotDialogueWords(node.prose)) issues.push({ nodeId: node.id, code: 'SHOT_LOOP_DIALOGUE', message: `${node.title}: put scripted dialogue before the silent decision loop; live conversation is separate.` });
   }
   return { issues, stats: { shotCount: shots.length, dramaticSceneCount: new Set(shots.map((node) => node.shot.dramaticSceneId)).size, totalAssetSeconds: shots.reduce((sum, node) => sum + node.shot.durationSeconds, 0), ready: shots.length > 0 && shots.length === episode.nodes.length && !issues.length } };
 }

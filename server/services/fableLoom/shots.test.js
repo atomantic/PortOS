@@ -104,6 +104,30 @@ describe('timed shot autopilot', () => {
     expect(titled('Meeting 1').visualCanon.continuitySourceNodeId).toBeNull();
     expect(buildEpisodeProductionPlan({ loom: updated, episode, universe: { id: 'example-universe' } }).convergenceIssues).toEqual([]);
   });
+  it('accepts a speaking one-shot ending in the first round and tells the planner it is an ending', async () => {
+    const { loom, ep, groups } = await setup();
+    groups[1].shots[0].dialogue = [{ speaker: 'Courier', text: 'We made it home.' }];
+    mockPlan(groups);
+    await runEpisodeShotAutopilot(loom.id, ep, { maxRounds: 1, apply: true });
+    const endingId = groups[1].sceneId;
+    const source = runStagedLLM.mock.calls.map(([, variables]) => JSON.parse(variables.source))
+      .find((candidate) => candidate.scenes[0].id === endingId);
+    expect(source.scenes[0]).toMatchObject({ isEnding: true, playbackMode: 'cut' });
+    expect(source.sceneDigest.find((scene) => scene.id === endingId)).toMatchObject({ isEnding: true, playbackMode: 'cut' });
+    expect(source.sceneDigest[0]).toMatchObject({ isEnding: false, playbackMode: 'decision' });
+    const ending = (await getLoom(loom.id)).episodes[0].nodes.find((node) => node.id === endingId);
+    expect(ending.prose).toContain('We made it home.');
+  });
+  it('does not mark the earlier shots of a split ending as challenge setup', async () => {
+    const { loom, ep, groups } = await setup();
+    const [, north] = groups;
+    north.shots = [shot('Arrive'), shot('Home', [{ speaker: 'Courier', text: 'We made it home.' }])];
+    mockPlan(groups);
+    await runEpisodeShotAutopilot(loom.id, ep, { apply: true });
+    const nodes = (await getLoom(loom.id)).episodes[0].nodes;
+    expect(nodes.find((node) => node.title === 'Arrive').challengePhase).not.toBe('setup');
+    expect(nodes.find((node) => node.title === 'Ask').challengePhase).toBe('setup');
+  });
   it('counts short and compound speaker cues before accepting a shot plan', async () => {
     const { loom, ep, groups } = await setup();
     groups[0].shots[0].dialogue = [{ speaker: 'Q', text: 'Too many spoken words. '.repeat(8) }, { speaker: 'RADIO/AI', text: '\n\nMore spoken words. '.repeat(8) }];
