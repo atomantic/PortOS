@@ -593,6 +593,30 @@ describe('fableLoom production service', () => {
     expect(getEpisodeProductionBatch(rejected.id).error).toContain('received 801');
   });
 
+  it('renders a live conversation scene that has no clips yet', async () => {
+    const loom = structuredClone(sampleLoom);
+    const [episode] = loom.episodes;
+    Object.assign(episode.nodes[0], {
+      playbackMode: 'decision', interactionWindow: { enabled: true, protagonistCharacterId: 'char-1' },
+    });
+    episode.nodes[0].transitions.push({ id: 'tr-2', targetNodeId: 'node-3', intent: 'Turn back' });
+    episode.nodes.push({ ...episode.nodes[1], id: 'node-3', title: 'Node 3', endingLabel: 'Back' });
+    const [opening, ending] = episode.storyOutline.scenes;
+    opening.playbackMode = 'decision';
+    opening.transitions.push({ targetKey: 'node-3', intent: 'Turn back' });
+    episode.storyOutline.scenes.push({ ...ending, key: 'node-3', title: 'Node 3', endingLabel: 'Back' });
+    loom.defaultVoiceId = 'example-voice';
+    records.getLoom.mockResolvedValue(loom);
+
+    const plan = await planEpisodeProduction('loom-1', 'ep-1');
+    expect(plan.isFullyReady).toBe(true);
+    const scene = plan.plannedAssets.filter(({ nodeId }) => nodeId === 'node-1');
+    expect(Object.fromEntries(scene.map(({ role, status }) => [role, status])))
+      .toEqual({ image: 'ready', entry: 'ready', hold: 'ready', exit: 'ready', dialogue: 'skipped' });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
+    expect(run.status).toBe('in_progress');
+  });
+
   it('refuses a batch when its selected assets are blocked', async () => {
     const blockedLoom = structuredClone(sampleLoom);
     blockedLoom.episodes[0].nodes[0].prose = '';
