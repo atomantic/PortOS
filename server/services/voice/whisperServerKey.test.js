@@ -58,7 +58,8 @@ const { startTemporaryWhisperServer } = await import('../musicVideo/lyrics/lyric
 const { startWhisper, stopWhisper } = await import('./bootstrap.js');
 const { transcribe } = await import('./stt.js');
 const { VOICE_DEFAULTS } = await import('./config.js');
-const { execPm2 } = await import('../pm2.js');
+const { execPm2, getAppStatusStrict } = await import('../pm2.js');
+const { whisperBaseUrl } = await import('./whisperEndpoint.js');
 
 const freePort = () => new Promise((resolve) => {
   const probe = createServer();
@@ -101,6 +102,16 @@ describe('managed whisper-server key', () => {
     // A server still running under the old launch line is reached the same way.
     running.args = ['--host', '127.0.0.1', '--port', String(port), '--model', '/models/ggml-base.en.bin'];
     await expect(hear(endpoint)).resolves.toMatchObject({ text: 'heard' });
+  });
+
+  it('keeps the prefix for its own address when PM2 cannot be read, and for no other', async () => {
+    const endpoint = `http://127.0.0.1:${await freePort()}`;
+    await startWhisper({ ...VOICE_DEFAULTS, stt: { ...VOICE_DEFAULTS.stt, endpoint } });
+    getAppStatusStrict.mockResolvedValueOnce(null);
+    await expect(hear(endpoint)).resolves.toMatchObject({ text: 'heard' });
+    getAppStatusStrict.mockResolvedValueOnce(null);
+    await expect(whisperBaseUrl('http://127.0.0.1:1')).resolves.toBe('http://127.0.0.1:1');
+    await stopWhisper();
   });
 
   it('keys the short-lived lyric alignment server too', async () => {

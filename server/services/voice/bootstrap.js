@@ -217,7 +217,7 @@ const startWhisperProcess = async (cfg) => {
 
   const key = readLocalServerKey('whisper') || newLocalServerKey();
   const requestPath = await whisperRequestPathArgs(whisperBin, key);
-  await (requestPath.length ? publishLocalServerKey('whisper', key) : clearLocalServerKey('whisper'));
+  await (requestPath.length ? publishLocalServerKey('whisper', key, `${host}:${port}`) : clearLocalServerKey('whisper'));
 
   await execPm2([
     'start', whisperBin,
