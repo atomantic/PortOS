@@ -8,9 +8,9 @@ import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Merge, Trash2, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
 import HouseRulesLine from '../media/HouseRulesLine.jsx';
-import OverflowMenu from '../ui/OverflowMenu.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper';
 import FilePickerButton from '../ui/FilePickerButton';
+import OverflowMenu from '../ui/OverflowMenu.jsx';
 import { failedClipShots, failedStillShots } from './filmTakes.js';
 import FilmClipsBatch from './FilmClipsBatch.jsx';
 import FilmShotTests from './shotTest/FilmShotTests.jsx';
@@ -84,19 +84,10 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
     if (filter === 'voice') return item.narration.length || item.dialogue.length;
     return filter === 'all' || filter === status;
   });
-  const removeBlock = shot.estimated ? 'This shot has no [[SHOT]] note. Remove its text in Script.' : scenes.length < 2 ? 'The film keeps at least one shot.' : null;
-  const shotActions = [
-    ...(onMerge ? [['previous', 'Merge with previous', 'Remove the previous shot and start this one where it started. Its takes become alternate takes here.'],
-      ['next', 'Merge with next', 'Remove the next shot and run this one to its end. Its takes become alternate takes here.']].map(([side, label, hint]) => {
-      const blocked = filmShotMergeBlock(scenes, shot.sceneId, side);
-      return { id: `merge-${side}`, label, icon: Merge, disabled: Boolean(blocked), title: blocked || hint, onSelect: () => onMerge(shot.sceneId, side) };
-    }) : []),
-    ...(onRemove ? [{
-      id: 'remove', label: 'Remove shot', icon: Trash2, tone: 'danger', disabled: Boolean(removeBlock),
-      title: removeBlock || 'Delete this shot, its takes and its script text. Later shots move up. Undo brings it back.',
-      onSelect: () => onRemove(shot.sceneId),
-    }] : []),
-  ];
+  const mergeItem = (side, label, hint) => {
+    const blocked = filmShotMergeBlock(scenes, shot.sceneId, side);
+    return { id: side, label, icon: Merge, disabled: Boolean(blocked), title: blocked || hint, onSelect: () => onMerge(shot.sceneId, side) };
+  };
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 border-b border-port-border/60 px-2 py-0.5">
@@ -127,14 +118,20 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         </p>
       )}
 
-      <div className="mx-2 my-0.5 flex flex-wrap items-center gap-1">
+      <div className="mx-2 my-0.5 flex flex-wrap items-center gap-1.5">
         <button type="button" className="port-studio-btn" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
         {onStudy && <button type="button" className="port-studio-btn" onClick={onStudy}>Scene Study</button>}
         {onAdd && (
-          <button type="button" className="port-studio-btn" onClick={() => onAdd(shot.sceneId)} title="Insert a new 5s shot after this one and open it for editing">Add shot</button>
+          <button type="button" className="port-studio-btn" onClick={() => onAdd(shot.sceneId)} aria-label="Add shot" title="Insert a new 5s shot after this one and open it for editing">Add</button>
         )}
-        {/* Behind one control, so the less frequent actions do not push the shot list down. */}
-        <OverflowMenu label="More shot actions" items={shotActions} triggerClassName="port-studio-btn !px-1.5" />
+        <OverflowMenu label="More shot actions" width={200} triggerClassName="port-studio-btn" items={[
+          onMerge && mergeItem('previous', 'Merge with previous', 'Remove the previous shot and start this one where it started. Its takes become alternate takes here.'),
+          onMerge && mergeItem('next', 'Merge with next', 'Remove the next shot and run this one to its end. Its takes become alternate takes here.'),
+          onRemove && {
+            id: 'remove', label: 'Remove shot', icon: Trash2, tone: 'danger', disabled: shot.estimated || scenes.length < 2,
+            title: shot.estimated ? 'This shot has no [[SHOT]] note. Remove its text in Script.' : scenes.length < 2 ? 'The film keeps at least one shot.' : 'Delete this shot, its takes and its script text. Later shots move up. Undo brings it back.', onSelect: () => onRemove(shot.sceneId),
+          },
+        ].filter(Boolean)} />
       </div>
       <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
       {(stills || clips) && (

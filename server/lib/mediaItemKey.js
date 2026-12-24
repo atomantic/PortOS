@@ -38,8 +38,32 @@ export const isValidKey = (key) => parseKey(key) !== null;
 
 // Annotations (star/rating/note) also cover files under /data/image-refs —
 // reference sheets and upload-only references with no gallery record — as
-// `image-ref:<file>`. Collections and mood boards keep the narrower `isValidKey`.
-export const ANNOTATION_KINDS = [...ITEM_KINDS, 'image-ref'];
+// `image-ref:<file>`, and the other creative outputs an agent makes for review
+// (CREATIVE_ANNOTATION_KINDS). Collections and mood boards keep the narrower `isValidKey`.
+export const CREATIVE_ANNOTATION_KINDS = Object.freeze({
+  // A music library track (the song as a whole): `track:<trackId>`.
+  track: 'track',
+  // A DAW project (arrangement session): `daw-project:<sessionId>`.
+  dawProject: 'daw-project',
+  // One generated HTML page: `html-page:<runId>~<pageIndex>~<generation>` (see htmlPageAnnotationRef).
+  htmlPage: 'html-page',
+  // One Code Animation generation: `code-animation:<jobId>`.
+  codeAnimation: 'code-animation',
+});
+// Joins the two ids of a compound ref. Neither id format allows it, and `:` is reserved.
+export const ANNOTATION_REF_SEPARATOR = '~';
+/**
+ * Ref of one generated HTML page. A retry regenerates a failed page in the same
+ * run slot, so the slot alone does not name the output: the generation (its
+ * `finishedAt`, in base-36 ms) keeps a rating on the old page off the new one.
+ * A page with no valid `finishedAt` falls back to the bare slot.
+ */
+export function htmlPageAnnotationRef(runId, index, page) {
+  const at = Date.parse(page?.finishedAt ?? '');
+  const slot = `${runId}${ANNOTATION_REF_SEPARATOR}${index}`;
+  return Number.isFinite(at) ? `${slot}${ANNOTATION_REF_SEPARATOR}${at.toString(36)}` : slot;
+}
+export const ANNOTATION_KINDS = [...ITEM_KINDS, 'image-ref', ...Object.values(CREATIVE_ANNOTATION_KINDS)];
 const ANNOTATION_KIND = new Set(ANNOTATION_KINDS);
 
 const parseAnnotationKey = parseKeyOf(ANNOTATION_KIND);

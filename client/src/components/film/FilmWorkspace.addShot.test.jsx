@@ -84,26 +84,24 @@ describe('Film Add shot and Split reuse no removed shot id (#24981)', () => {
   });
 });
 
-// Merge and Remove sit in the "More shot actions" menu, which closes after a choice.
-const shotAction = (name) => {
-  if (!screen.queryByRole('menu')) fireEvent.click(screen.getByRole('button', { name: 'More shot actions' }));
-  return screen.getByRole('menuitem', { name });
-};
+const openShotMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More shot actions' }));
 
 describe('Film Merge shot', () => {
   beforeEach(() => toastError.mockClear());
 
   it('folds the next shot into the open one, its takes kept as alternates, as one undoable script edit', () => {
     const { onReplaceBody } = mount('INT. LAB\n\n[[SHOT a 4s]]\n[[TAKE a.png]]\nOne.\n\n[[SHOT b 6s]]\n[[TAKE b.mp4]]\nTwo.');
-    expect(shotAction('Merge with previous')).toBeDisabled();
-    fireEvent.click(shotAction('Merge with next'));
+    openShotMenu();
+    expect(screen.getByRole('menuitem', { name: 'Merge with previous' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Merge with next' }));
     expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT a 10s]]\n[[TAKE a.png]]\n[[TAKE b.mp4]]\nOne.\n\nTwo.', 'Merge with next shot');
   });
 
   it('extends the open shot back over the previous one', () => {
     const { onReplaceBody } = mount(body, { shotId: 'b' });
-    expect(shotAction('Merge with next')).toBeDisabled();
-    fireEvent.click(shotAction('Merge with previous'));
+    openShotMenu();
+    expect(screen.getByRole('menuitem', { name: 'Merge with next' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Merge with previous' }));
     expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT b 10s]]\n[[TAKE a.png]]\nOne.\n\nTwo.', 'Merge with previous shot');
   });
 
@@ -116,13 +114,15 @@ describe('Film Merge shot', () => {
 describe('Film Remove shot', () => {
   it('deletes the open shot as one undoable script edit and opens the shot that took its place', () => {
     const { onReplaceBody, onView } = mount(body);
-    fireEvent.click(shotAction('Remove shot'));
+    openShotMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove shot' }));
     expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT b 6s]]\nTwo.', 'Remove shot');
     expect(onView).toHaveBeenCalledWith('b', expect.anything());
   });
 
   it('is disabled for the only shot', () => {
     mount('INT. LAB\n\n[[SHOT a 4s]]\nOne.');
-    expect(shotAction('Remove shot')).toBeDisabled();
+    openShotMenu();
+    expect(screen.getByRole('menuitem', { name: 'Remove shot' })).toBeDisabled();
   });
 });
