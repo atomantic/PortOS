@@ -283,8 +283,8 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
       {selectedBed && (
         <>
           <div className="flex items-center gap-2 text-[11px] text-gray-300">
-            <Music className="w-3 h-3 text-gray-500" aria-hidden="true" />
-            <span className="truncate" title={selectedBed.assetFile}>{bedName(selectedBed)}</span>
+            <Music className="w-3 h-3 shrink-0 text-gray-500" aria-hidden="true" />
+            <span className="min-w-0 break-words" title={selectedBed.assetFile}>{bedName(selectedBed)}</span>
           </div>
           <NumberField id="bed-start" label="Start (s)" value={selectedBed.startSec}
             onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ startSec: n }), 'start change')} />
