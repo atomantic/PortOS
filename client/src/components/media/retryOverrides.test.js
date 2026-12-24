@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_SPEED_PROFILE_ID } from '../../lib/videoGenParams';
-import { buildImageRetryOverrides, buildVideoRetryOverrides, reconcileModelBoundParams, textChanged, numberChanged, codexEffortOf } from './retryOverrides';
+import { buildImageRetryOverrides, imageRetryModelKey, buildVideoRetryOverrides, reconcileModelBoundParams, textChanged, numberChanged, codexEffortOf } from './retryOverrides';
 
 const baseParams = { prompt: 'a cat', negativePrompt: '', modelId: 'm1', width: 512, height: 512, numFrames: 49, fps: 24, chunks: 1, seed: 7, steps: 20 };
 
@@ -34,6 +34,13 @@ describe('change helpers', () => {
   it('codexEffortOf never throws on non-strings', () => {
     expect(codexEffortOf(42)).toBe('');
     expect(codexEffortOf(' high ')).toBe('high');
+  });
+});
+
+describe('imageRetryModelKey', () => {
+  it('names the key each backend reads, and none for a backend without a model choice', () => {
+    expect(Object.fromEntries(['local', 'codex', 'fal', 'grok', 'gemini', 'external'].map((mode) => [mode, imageRetryModelKey(mode)])))
+      .toEqual({ local: 'modelId', codex: 'model', fal: 'model', grok: null, gemini: null, external: null });
   });
 });
 

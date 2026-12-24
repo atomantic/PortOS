@@ -109,6 +109,7 @@ function modelLabel(params, renderer) {
       ? `agy / ${model}`
       : 'agy / configured default';
   }
+  if (params.mode === IMAGE_GEN_MODE.EXTERNAL) return modeLabel(params.mode);
   if (renderer !== 'remote' && isCloudVideoMode(params.mode)) {
     // fal.ai / Reactor renders happen in the provider's cloud on a model id the
     // provider owns, so the row must name the provider rather than fall through
