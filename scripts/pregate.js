@@ -25,6 +25,7 @@ import { checkPregateDependencies, collectPregateInputs, repoState, worktreeStat
 import { installOwnerCancellation, pregateWorkerEnv } from './lib/pregateProcessGroup.js';
 import { createWorkingTreeHasher, finalizePregateVerdict } from './lib/pregateTreeStability.js';
 import { announceUncovered, describeBrowserSelection, hygieneAffected, describeStageCommand, planPregateStages, runPregateStages } from './lib/pregateStages.js';
+import { selectShellFiles } from './lib/shellcheck.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..');
 
@@ -113,6 +114,7 @@ function pregatePlanFromRaw(raw) {
     server: { mode: raw.server_mode, files: raw.server_files, sources: raw.server_sources },
     client: { mode: raw.client_mode, files: raw.client_files, sources: raw.client_sources },
     lint: { mode: raw.lint_mode, files: raw.lint_files },
+    shellLint: Boolean(raw.shell_lint),
     browser: { files: raw.browser_files },
     db: raw.db,
     windows: raw.windows,
@@ -126,20 +128,24 @@ function pregatePlanFromRaw(raw) {
 }
 
 /** The scan always runs; lint covers the changed sources, scripts and workflows that still exist. */
-function quickPlan(changedFiles, presentFiles) {
+function quickPlan(changedFiles, presentFiles, { shellFiles = null } = {}) {
   const present = new Set(presentFiles);
-  const files = changedFiles.filter((path) => present.has(path) && isLintSurface(path));
+  const shellSet = shellFiles ? new Set(shellFiles) : null;
+  const files = changedFiles.filter((path) => present.has(path) && isLintSurface(path, { shellFiles: shellSet }));
+  const shellLint = files.some((path) => (shellSet ? shellSet.has(path) : selectShellFiles([path]).length > 0));
   const idle = { mode: 'skip', files: [], sources: [] };
-  return { server: idle, client: idle, browser: { files: [] }, lint: { mode: files.length > 0 ? 'files' : 'skip', files } };
+  return { server: idle, client: idle, browser: { files: [] }, lint: { mode: files.length > 0 ? 'files' : 'skip', files }, shellLint };
 }
 
 async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, workingTreeFiles }) {
   const changedOnDisk = new Set(workingTreeFiles);
   const trackedFiles = indexFiles.filter(path => !changedOnDisk.has(path) || existsSync(join(REPO_ROOT, path)));
   const presentFiles = [...new Set([...trackedFiles, ...workingTreeFiles.filter(path => existsSync(join(REPO_ROOT, path)))])].sort();
+  const presentSet = new Set(presentFiles);
+  const shellFiles = selectShellFiles(changedFiles.filter((path) => presentSet.has(path)), { repoRoot: REPO_ROOT });
   if (!options.full && !options.guardsOnly && !options.tests) {
     console.log(`📋 ${changedFiles.length} changed file(s) — hidden-content scan and lint. Hosted CI runs the guards and tests; pass --tests to run the nearest ones here.`);
-    return { plan: quickPlan(changedFiles, presentFiles), guardPlan: null, downgraded: false, hygiene: false };
+    return { plan: quickPlan(changedFiles, presentFiles, { shellFiles }), guardPlan: null, downgraded: false, hygiene: false };
   }
   const downgraded = options.tests;
   // The pure planner supplies direct resource risk and suite ownership for the
@@ -158,6 +164,7 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
     });
     const { browserFiles, ...summary } = buildCiTestPlan(changedFiles, {
       trackedFiles: presentFiles,
+      shellFiles,
       dependencyChanges: collectDependencyChanges(changedFiles, { cwd: REPO_ROOT, baseSha }),
       pathContractTests,
       linuxContainmentInputs: [],
@@ -169,7 +176,7 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
   console.log(`📋 ${changedFiles.length} changed file(s) — ${plan.reason}.`);
 
   const guardPlan = downgradeFullPlan(plan, downgraded ? presentFiles : trackedFiles, changedFiles);
-  if (options.guardsOnly) plan = { ...guardPlan, lint: { mode: 'skip', files: [] } };
+  if (options.guardsOnly) plan = { ...guardPlan, lint: { mode: 'skip', files: [] }, shellLint: false };
   if (downgraded) {
     plan = await focusedLocalPlan(plan, presentFiles, changedFiles, undefined, { basePlan: { ...guardPlan }, pathContractTests, workingTreeFiles });
     console.log('ℹ️ Local validation: lint, structural guards and focused tests only. Hosted CI owns broad coverage; pass --full for the complete CI plan locally.');
@@ -249,6 +256,7 @@ async function main() {
     // Only lint needs the installed tools here, and hosted CI lints with the right ones.
     console.log('⏭️ Lint is left to hosted CI: the installed tools do not match this checkout.');
     plan.lint = { mode: 'skip', files: [] };
+    plan.shellLint = false;
   }
   // Initialize the shared stage worker budget from the primary checkout.
   pregateWorkerEnv(process.env, dirname(commonDir));

@@ -1140,6 +1140,52 @@ describe('path-gated single-purpose jobs', () => {
     }
   });
 
+  it('selects a newly tracked extensionless POSIX shell script in the focused PR plan while ignoring non-shell extensionless files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ci-plan-extensionless-sh-'));
+    try {
+      const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+      git('init', '-q');
+      git('config', 'user.email', 'test@example.com');
+      git('config', 'user.name', 'Test');
+      mkdirSync(join(dir, 'scripts'), { recursive: true });
+      writeFileSync(join(dir, 'README.md'), 'init\n');
+      git('add', 'README.md');
+      git('commit', '-qm', 'init');
+      const baseSha = git('rev-parse', 'HEAD');
+
+      writeFileSync(join(dir, 'scripts/my-tool'), '#!/bin/sh\necho "$1"\n');
+      writeFileSync(join(dir, 'scripts/my-notes'), 'plain text notes\n');
+      git('add', 'scripts/my-tool', 'scripts/my-notes');
+      git('commit', '-qm', 'add extensionless files');
+
+      const inputs = collectPlanInputs({ baseSha, ciTier: 'pr', cwd: dir });
+      expect(inputs.shellFiles).toEqual(['scripts/my-tool']);
+
+      const plan = buildCiTestPlan(inputs.changedFiles, { ...inputs, ciTier: 'pr' });
+      expect(plan.full).toBe(false);
+      expect(plan.lint).toEqual({ mode: 'files', files: ['scripts/my-tool'] });
+      expect(plan.shellLint).toBe(true);
+      expect(githubPlanOutput(plan)).toMatchObject({
+        lint_mode: 'files',
+        lint_files: ['scripts/my-tool'],
+        shell_lint: true,
+      });
+
+      // A diff touching only a non-shell extensionless file does not trigger shellcheck.
+      const nonShellInputs = collectPlanInputs({ baseSha, ciTier: 'pr', changedFiles: ['scripts/my-notes'], cwd: dir });
+      expect(nonShellInputs.shellFiles).toEqual([]);
+      const nonShellPlan = buildCiTestPlan(nonShellInputs.changedFiles, { ...nonShellInputs, ciTier: 'pr' });
+      expect(nonShellPlan.lint).toEqual({ mode: 'skip', files: [] });
+      expect(githubPlanOutput(nonShellPlan)).toMatchObject({
+        lint_mode: 'skip',
+        lint_files: [],
+        shell_lint: false,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('selects the Docker containment live job for the profile, executor and engine resolver only', () => {
     for (const file of ['server/lib/dockerContainment.js', 'server/lib/dockerEgressProxy.js', 'server/services/dockerContainment.js', 'server/services/dockerEngine.js', 'server/lib/bufferedSpawn.js']) {
       expect(realPlan([file]).dockerContainmentLive, file).toBe(true);

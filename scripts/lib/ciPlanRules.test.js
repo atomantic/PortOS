@@ -378,6 +378,14 @@ describe('CI test impact planner', () => {
     }
   });
 
+  it('uses a precomputed shellFiles inventory in isLintSurface for newly added extensionless shell scripts', () => {
+    const shellFiles = ['scripts/my-tool'];
+    expect(isLintSurface('scripts/my-tool', { shellFiles })).toBe(true);
+    expect(isLintSurface('scripts/my-tool', { shellFiles: new Set(shellFiles) })).toBe(true);
+    expect(isLintSurface('scripts/my-notes', { shellFiles })).toBe(false);
+    expect(isLintSurface('LICENSE', { shellFiles: [] })).toBe(false);
+  });
+
   it('runs the full lint job, with actionlint over every workflow, for any workflow change', () => {
     // `.github/workflows/` escalates to the full plan, so the lint job lints every workflow file.
     const plan = buildCiTestPlan(['.github/workflows/release.yml'], { trackedFiles: [...TRACKED, '.github/workflows/release.yml'] });
