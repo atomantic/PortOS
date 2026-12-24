@@ -1,7 +1,9 @@
 /**
  * Writers Room — manual AI passes against a draft (evaluate / format / script).
- * Snapshots persist immutably under data/writers-room/works/<id>/analysis/ and
- * pin the source draft's contentHash so the UI can flag stale results.
+ * Each work keeps one snapshot per kind under data/writers-room/works/<id>/analysis/.
+ * It pins the source draft's contentHash so the UI can flag stale results. A
+ * succeeded snapshot stays until a new run succeeds; a re-run that is still
+ * running or that failed is recorded in its `attempt` field.
  */
 
 import { runStagedLLM } from '../stageRunner.js';
@@ -140,6 +142,7 @@ function summarize(a) {
     providerId: a.providerId,
     model: a.model,
     error: a.error || null,
+    attempt: a.attempt || null,
     createdAt: a.createdAt,
     completedAt: a.completedAt,
   };
@@ -238,6 +241,22 @@ export async function runProsePass(kind, variables, { source } = {}) {
 
 // ---------- run ----------
 
+// Record a run that has no result: beside the last good snapshot when there is one, else as the snapshot itself.
+const saveUnfinishedRun = (snapshot) => withAnalysisLock(`${snapshot.workId}:${snapshot.id}`, async () => {
+  const stored = await loadAnalysis(snapshot.workId, snapshot.id);
+  if (stored?.status !== 'succeeded') return saveAnalysis(snapshot.workId, snapshot);
+  const { status, error, createdAt, completedAt, draftVersionId, sourceContentHash } = snapshot;
+  return saveAnalysis(snapshot.workId, {
+    ...stored,
+    attempt: status === 'running'
+      ? { status, createdAt, draftVersionId, sourceContentHash }
+      : { status, error, createdAt, completedAt },
+  });
+});
+
+const saveFinishedRun = (snapshot) =>
+  withAnalysisLock(`${snapshot.workId}:${snapshot.id}`, () => saveAnalysis(snapshot.workId, snapshot));
+
 export async function runAnalysis(workId, { kind } = {}) {
   if (!ANALYSIS_KINDS.includes(kind)) {
     throw badRequest(`Invalid analysis kind: ${kind}. Expected one of ${ANALYSIS_KINDS.join(', ')}`);
@@ -264,11 +283,11 @@ export async function runAnalysis(workId, { kind } = {}) {
     createdAt: nowIso(),
     completedAt: null,
   };
-  await saveAnalysis(workId, baseSnapshot);
+  await saveUnfinishedRun(baseSnapshot);
 
   // Awaited synchronously by the route — the client gets the finished record
-  // back in one round-trip. A failure mid-call is persisted as a `failed`
-  // snapshot so partial work never silently disappears.
+  // back in one round-trip. A failure mid-call is persisted too, so the UI can
+  // say why the run has no result.
   try {
     const workCtx = {
       id: manifest.id,
@@ -298,7 +317,7 @@ export async function runAnalysis(workId, { kind } = {}) {
         runId,
         completedAt: nowIso(),
       };
-      await saveAnalysis(workId, finished);
+      await saveFinishedRun(finished);
       return finished;
     }
 
@@ -322,7 +341,7 @@ export async function runAnalysis(workId, { kind } = {}) {
         runId,
         completedAt: nowIso(),
       };
-      await saveAnalysis(workId, finished);
+      await saveFinishedRun(finished);
       return finished;
     }
 
@@ -367,7 +386,7 @@ export async function runAnalysis(workId, { kind } = {}) {
       rawResponse: content,
       completedAt: nowIso(),
     };
-    await saveAnalysis(workId, finished);
+    await saveFinishedRun(finished);
     return finished;
   } catch (err) {
     const failed = {
@@ -376,7 +395,7 @@ export async function runAnalysis(workId, { kind } = {}) {
       error: err.message || String(err),
       completedAt: nowIso(),
     };
-    await saveAnalysis(workId, failed);
+    await saveUnfinishedRun(failed);
     return failed;
   }
 }
