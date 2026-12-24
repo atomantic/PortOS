@@ -6,6 +6,7 @@ import {Fingerprint, Dna, Clock, Activity, Palette, Target,
   Heart, DollarSign, Lightbulb, Users, Flame, Link2,
   AlertTriangle, CheckCircle, Info} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import { urgencyColor } from './urgencyColor';
 import ChronotypeScheduleEditor from './ChronotypeScheduleEditor';
@@ -142,7 +143,8 @@ export default function IdentityTab({ onRefresh }) {
 
   const handleDeriveChronotype = async () => {
     setDerivingChronotype(true);
-    await deriveChronotype().catch(() => null);
+    const updated = await deriveChronotype().catch(() => null);
+    if (updated) toast.success('Chronotype updated');
     setDerivingChronotype(false);
     await loadData();
     onRefresh?.();
@@ -150,7 +152,8 @@ export default function IdentityTab({ onRefresh }) {
 
   const handleDeriveLongevity = async () => {
     setDerivingLongevity(true);
-    await deriveLongevity().catch(() => null);
+    const updated = await deriveLongevity().catch(() => null);
+    if (updated) toast.success('Longevity updated');
     setDerivingLongevity(false);
     await loadData();
     onRefresh?.();

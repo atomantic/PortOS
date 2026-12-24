@@ -26,7 +26,7 @@ import FormField from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
-import { formatBytes, formatDateTime, timeAgo } from '../../../lib/formatters';
+import { formatBytes, formatDateTime, plural, timeAgo } from '../../../lib/formatters';
 import { traitRows } from '../../../../../server/lib/digitalTwin/identityPortraitMarkdown.js';
 
 // Silent: a failed read renders <ListLoadError>, so a toast would double up.
@@ -111,6 +111,12 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
     setComparing(false);
     if (result) setCompareResult(result);
   };
+
+  let compareStatus = '';
+  if (compareResult && !comparing) {
+    const count = compareResult.changes.length;
+    compareStatus = count === 0 ? 'No differences' : `${plural(count, 'difference')} between the snapshots`;
+  }
 
   const viewingTraits = traitRows(viewingSnapshot?.summary?.traits);
 
@@ -243,6 +249,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
       )}
 
       {/* Compare Result */}
+      <p role="status" className="sr-only">{compareStatus}</p>
       {compareResult && (
         <div className="bg-port-card rounded-lg border border-port-border p-4">
           <div className="flex items-center justify-between mb-3">
