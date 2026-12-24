@@ -380,12 +380,11 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
   }, [playbackPhase, automaticCut, activePreviewMode]);
 
   const handleVideoEnded = () => {
-    if (playbackPhase === 'entry') {
-      if (automaticCut) {
-        advanceCut();
-      } else {
-        enterHold();
-      }
+    if (automaticCut && !arrival) {
+      // Also from a hold: a decision that the audience cannot answer has its only clip there.
+      advanceCut();
+    } else if (playbackPhase === 'entry') {
+      enterHold();
     } else if (playbackPhase === 'hold') {
       if (clips.holds.length > 1) {
         setActiveHoldIndex((prev) => (prev + 1) % clips.holds.length);
