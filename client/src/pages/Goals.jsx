@@ -12,6 +12,8 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import { useValidTab } from '../hooks/useValidTab';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
+import { plural } from '../lib/formatters';
+import { restingGoalLabel } from '../components/goals/goalConstants';
 import { lazyWithReload } from '../lib/lazyWithReload';
 
 const GOALS_EVENTS = ['goals:changed'];
@@ -30,6 +32,12 @@ const TAB_PRESENTATION = {
 };
 
 export const TABS = buildPageNavTabs(getPageNavTabs('goals'), TAB_PRESENTATION, 'Goals');
+
+// A goal without a status counts as active.
+const goalCount = (goals = []) => {
+  const active = goals.filter(goal => !restingGoalLabel(goal)).length;
+  return active === goals.length ? plural(active, 'active goal') : `${active} active of ${plural(goals.length, 'goal')}`;
+};
 
 export default function Goals() {
   const { tab: rawTab, goalId } = useParams();
@@ -59,8 +67,8 @@ export default function Goals() {
         actions={(
           <>
             {data && (
-              <span className="text-xs sm:text-sm text-gray-500">
-                {data.flat?.length || 0}
+              <span className="text-xs sm:text-sm text-port-text-muted">
+                {goalCount(data.flat)}
               </span>
             )}
             <TabPills
