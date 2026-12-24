@@ -257,4 +257,35 @@ describe('EditorialCheckCard', () => {
       expect(screen.queryByText(/10 findings/i)).toBeNull();
     });
   });
+
+  describe('custom check deletion confirmation', () => {
+    const customCheck = { ...check, isCustom: true };
+
+    it('uses ConfirmButtonPair, restores focus to Delete on Escape, and invokes onDelete on confirm', () => {
+      const onDelete = vi.fn();
+      render(
+        <EditorialCheckCard
+          check={customCheck}
+          onToggle={vi.fn()}
+          onConfigSave={vi.fn()}
+          onEdit={vi.fn()}
+          onDelete={onDelete}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+      const group = screen.getByRole('group', { name: `Confirm delete ${customCheck.label}` });
+      expect(group).toBeInTheDocument();
+      expect(screen.getByText('Delete this check?')).toBeInTheDocument();
+
+      group.focus();
+      fireEvent.keyDown(group, { key: 'Escape' });
+      expect(screen.queryByRole('group', { name: `Confirm delete ${customCheck.label}` })).toBeNull();
+      expect(screen.getByRole('button', { name: /delete/i })).toHaveFocus();
+
+      fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(onDelete).toHaveBeenCalledWith(customCheck.id);
+    });
+  });
 });

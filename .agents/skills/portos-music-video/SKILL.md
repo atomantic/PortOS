@@ -7,6 +7,8 @@ description: Drive a footage Music Video (plan, stills, review, Cast & Sets, cli
 
 Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../portos-api/SKILL.md)). `:id` is the project id and `:sceneId` a shot's id. Read `GET /api/music-video/:id` after a step to see the board. A take its shot does not use has `promptOmitted: true` there; read its prompt at `GET /api/music-video/:id/scenes/:sceneId/takes`, or every prompt with `?view=full`. Provider calls spend quota, so run each stage only when asked.
 
+A new control explains itself on the page; edit the guide only when the order of work, what syncs, or a hidden limit changes.
+
 ## House rules
 
 Read the house rules first; add a rule here instead of in your own notes.
@@ -52,6 +54,16 @@ Record a physical fact once and carry it across shots. The ledger is shared with
 - **Review.** `PUT .../shots/:sceneId/settings` opts future clips into a keyframe audit on the operator's request; `GET /api/continuity/assets/:assetId` returns the report and `factsChanged`.
 
 Music Video has no draft versions: a `draftId` is refused.
+
+## Other endpoints and refusals
+
+- **Re-plan.** `POST /api/music-video/:id/plan` with `mode:"replace"` takes optional `sectionIndexes`; without them the whole song is re-planned. Locked shots stay.
+- **Shot timing.** On a video whose shots follow its storyboard, a bare `startSec`/`endSec` in `PATCH /api/music-video/:id/scenes/:sceneId` answers `409 MUSIC_VIDEO_TIMING_VIA_CUT`. Use `POST .../scenes/:sceneId/start` and `/end`.
+- **Final render.** A clip shorter than its shot is refused with `INSUFFICIENT_CLIP_COVERAGE`; draft excerpts hold or skip it.
+- **Suno.** A run parked on `PUBLISH_LOGIN_REQUIRED` needs the operator to sign in to the PortOS Browser, then resume.
+- **Refine refusal.** A clip changed since the preview answers `409 CLIP_REFINEMENT_SOURCE_STALE`.
+- **Screen travel.** `POST /api/video-gen/history/travel` measures takes filed before measuring existed.
+- **Repair pins.** `GET /api/music-video/:id/take-repair-pins`, `PUT .../scenes/:sceneId/take-repair-pin` with `{baseRevision, pin}` (`pin:null` clears), `POST .../take-repair-pin/checks` with `{baseRevision, check}` and `POST .../take-repair-pin/compare` with `{proposed, candidateId?, baselineSec?, candidateSec?}` (read-only). `baseRevision` is the pin's own revision, null for none; a stale write answers `409 TAKE_REPAIR_PIN_CONFLICT`. When `pin.request` has no `prompt`, or says `promptOmitted: true`, the server uses the prompt stored on that take.
 
 ## Known traps
 

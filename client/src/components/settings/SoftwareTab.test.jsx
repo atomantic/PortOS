@@ -6,6 +6,7 @@ import {
   getSoftwareHistory,
   getSoftwareInventory,
   installFfmpeg,
+  installGhCli,
   installManagedBlender,
   repairPm2BootPrivacy,
   updateNodeRuntime,
@@ -35,6 +36,7 @@ vi.mock('../../services/apiSystem.js', () => ({
   repairPm2BootPrivacy: vi.fn(),
   installManagedBlender: vi.fn(),
   installFfmpeg: vi.fn(),
+  installGhCli: vi.fn(),
 }));
 vi.mock('../../services/apiCodeAnimation.js', () => ({ probeCodeAnimationExecution: vi.fn() }));
 vi.mock('../../services/apiHarnesses.js', () => ({ runHarnessAction: vi.fn() }));
@@ -90,6 +92,18 @@ describe('Settings › Software', () => {
     await waitFor(() => expect(installFfmpeg).toHaveBeenCalled());
     await act(async () => fire('software:ffmpeg', { kind: 'ffmpeg-install', jobId: 'job-example', event: 'error', message: 'FFmpeg is still missing' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('still missing')));
+  });
+
+  it('installs a missing GitHub CLI and reports the outcome', async () => {
+    getSoftwareInventory.mockResolvedValue({ groups: ['Runtime'], components: [
+      { id: 'gh', name: 'GitHub CLI', group: 'Runtime', state: 'missing', required: true, action: { kind: 'gh-install', label: 'Install GitHub CLI' } },
+    ] });
+    installGhCli.mockResolvedValue({ started: true, jobId: 'job-gh' });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Install GitHub CLI' }));
+    await waitFor(() => expect(installGhCli).toHaveBeenCalled());
+    await act(async () => fire('software:gh', { kind: 'gh-install', jobId: 'job-gh', event: 'complete', message: 'GitHub CLI installed (2.83.0)' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('GitHub CLI installed')));
   });
 
   it('says why FFmpeg cannot be installed and offers no button', async () => {

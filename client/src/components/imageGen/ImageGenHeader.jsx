@@ -37,34 +37,33 @@ export default function ImageGenHeader({ status, backends, remix, actions }) {
               <RefreshCw className="w-3 h-3 animate-spin shrink-0" /> Checking {status.mode}…
             </span>
           ) : status.value ? (
-            <span role={status.ready ? undefined : 'alert'} className={`inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5 px-2 py-1 rounded-full border ${
-              status.ready
-                ? 'border-port-success/40 bg-port-success/10 text-port-success'
-                : status.unknown
-                  ? 'border-port-warning/40 bg-port-warning/10 text-port-warning'
-                  : 'border-port-error/40 bg-port-error/10 text-port-error'
-            }`}>
-              {status.ready ? (
-                <>
-                  <span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-success shrink-0" /> Ready — {status.value.model || CONNECTED_MODE_LABELS[status.value.mode] || 'external SD API'}
-                  {remedyButton && <> · {status.value.reason} {remedyButton}</>}
-                </>
-              ) : (
-                <>
-                  <AlertTriangle aria-hidden="true" className="w-3 h-3 shrink-0" />
-                  <span>{status.unknown ? 'Could not verify' : 'Unavailable'}: {status.value.reason || 'Not connected'}</span>
-                  {remedyButton || (
-                    <button type="button" onClick={actions.onOpenSettings} className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0">Settings</button>
-                  )}
-                  {status.value.technicalDetail && (
-                    <details className="w-full pt-1 text-left">
-                      <summary className="cursor-pointer text-[11px] underline decoration-dotted opacity-85 hover:opacity-100">Technical details</summary>
-                      <code className="mt-1 block break-all rounded bg-port-bg/80 px-2 py-1 font-mono text-[11px] text-port-text-muted">{status.value.technicalDetail}</code>
-                    </details>
-                  )}
-                </>
-              )}
-            </span>
+            status.ready ? (
+              <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5 px-2 py-1 rounded-full border border-port-success/40 bg-port-success/10 text-port-success">
+                <span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-success shrink-0" /> Ready — {status.value.model || CONNECTED_MODE_LABELS[status.value.mode] || 'external SD API'}
+                {remedyButton && <> · {status.value.reason} {remedyButton}</>}
+              </span>
+            ) : (
+              <div
+                role="alert"
+                className={`flex w-full sm:w-auto max-w-full flex-wrap items-center gap-2 rounded-lg border px-3 py-2.5 leading-snug ${
+                  status.unknown
+                    ? 'border-port-warning/40 bg-port-warning/10 text-port-warning'
+                    : 'border-port-error/40 bg-port-error/10 text-port-error'
+                }`}
+              >
+                <AlertTriangle aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 sm:flex-initial">
+                  {status.unknown ? 'Could not verify' : 'Unavailable'}: {status.value.reason || 'Not connected'}
+                </span>
+                {remedyButton}
+                {status.value.technicalDetail && (
+                  <details className="w-full pt-1 text-left">
+                    <summary className="cursor-pointer text-[11px] underline decoration-dotted opacity-85 hover:opacity-100">Technical details</summary>
+                    <code className="mt-1 block break-all rounded bg-port-bg/80 px-2 py-1 font-mono text-[11px] text-port-text-muted">{status.value.technicalDetail}</code>
+                  </details>
+                )}
+              </div>
+            )
           ) : (
             <span className="text-gray-500">Checking…</span>
           )}

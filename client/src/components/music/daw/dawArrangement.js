@@ -235,6 +235,11 @@ export function undoHistory(history) {
   return { past: history.past.slice(0, -1), present: history.past.at(-1), future: [history.present, ...history.future] };
 }
 
+/** Apply `change` (returns the session itself when there is nothing to do) to every undo step. */
+export const rewriteHistory = ({ past, present, future }, change) => ({
+  past: past.map(change), present: change(present), future: future.map(change),
+});
+
 export function redoHistory(history) {
   if (!history.future.length) return history;
   return { past: [...history.past, history.present], present: history.future[0], future: history.future.slice(1) };

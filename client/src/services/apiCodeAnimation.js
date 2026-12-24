@@ -75,8 +75,9 @@ export const cancelCodeAnimationGeneration = (id, options) => request(`/code-ani
   ...options,
 });
 
-export const listCodeAnimationJobPage = ({ cursor, signal, limit = 50 } = {}) =>
-  request(`/code-animation/jobs?${new URLSearchParams({ limit, ...(cursor ? { cursor } : {}) })}`,
+// `rating` ('good' | 'bad') keeps the page to generations the user rated that way.
+export const listCodeAnimationJobPage = ({ cursor, signal, limit = 50, rating = null } = {}) =>
+  request(`/code-animation/jobs?${new URLSearchParams({ limit, ...(cursor ? { cursor } : {}), ...(rating ? { rating } : {}) })}`,
     { signal, silent: true });
 
 // `version` is the poster's mtime from the jobs page; the server caches each URL forever.

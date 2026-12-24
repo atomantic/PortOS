@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
@@ -20,6 +20,12 @@ import { useSocketSubscription } from '../../hooks/useSocketSubscription';
 import toast from '../ui/Toast';
 import CodeAnimationGallery from './CodeAnimationGallery';
 
+vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  listMediaAnnotations: vi.fn(async () => ({ annotations: {} })),
+  setMediaAnnotation: vi.fn(async (key, patch) => ({ key, entry: { own: { authorName: '', starred: false, note: '', ...patch, updatedAt: '2026-12-24T12:00:00Z' }, others: [] } })),
+}));
+import { listMediaAnnotations, setMediaAnnotation } from '../../services/apiImageVideo.js';
 vi.mock('../ui/Toast');
 
 const changed = (event) => socket.on.mock.calls.find(([name]) => name === 'code-animation:changed')[1](event);
@@ -75,6 +81,48 @@ describe('CodeAnimationGallery', () => {
     expect(screen.queryByRole('heading', { name: 'Benchmark films' })).toBeNull();
   });
 
+  it('asks the server for only the good or bad generations and keeps the filter in the link', async () => {
+    render(<MemoryRouter initialEntries={['/code-animation/gallery']}><CodeAnimationGallery /></MemoryRouter>);
+    expect(await screen.findByText('Station boot')).toBeInTheDocument();
+    expect(listCodeAnimationJobPage).toHaveBeenLastCalledWith(expect.objectContaining({ rating: null }));
+    listCodeAnimationJobPage.mockResolvedValue({ items: [], nextCursor: null, counts: { running: 0, completed: 0 } });
+    await userEvent.click(within(screen.getByRole('group', { name: 'Filter by rating' })).getByRole('button', { name: /Bad/ }));
+    expect(await screen.findByText('No animations rated bad yet.')).toBeInTheDocument();
+    expect(listCodeAnimationJobPage).toHaveBeenLastCalledWith(expect.objectContaining({ rating: 'bad', cursor: null }));
+    expect(screen.queryByText('Station boot')).toBeNull();
+  });
+
+  it('drops an animation from the Good view once it is rated otherwise, and re-reads only after the write lands', async () => {
+    const own = (rating) => ({ own: { authorName: '', starred: false, rating, note: '', updatedAt: '2026-12-24T11:00:00Z' }, others: [] });
+    listMediaAnnotations.mockResolvedValue({ annotations: { 'code-animation:a': own('good'), 'code-animation:c': own('good') } });
+    const both = { items: [item('a', 'Station boot'), item('c', 'Harbor lights')], nextCursor: null, counts: { running: 0, completed: 2 } };
+    listCodeAnimationJobPage.mockResolvedValue(both);
+    render(<MemoryRouter initialEntries={['/code-animation/gallery?rating=good']}><CodeAnimationGallery /></MemoryRouter>);
+    expect(await screen.findByText('Station boot')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Good, Station boot' })).toHaveAttribute('aria-pressed', 'true'));
+
+    // The write is still pending, so the server still lists the card as good.
+    let land;
+    setMediaAnnotation.mockImplementationOnce((key, patch) => new Promise((resolve) => {
+      land = () => resolve({ key, entry: { own: { authorName: '', starred: false, note: '', ...patch, updatedAt: '2026-12-24T12:00:00Z' }, others: [] } });
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Bad, Station boot' }));
+    expect(screen.queryByText('Station boot')).toBeNull();
+    await act(async () => {});
+
+    listCodeAnimationJobPage.mockResolvedValue({ items: [item('c', 'Harbor lights')], nextCursor: null, counts: { running: 0, completed: 1 } });
+    await act(async () => { land(); });
+    await waitFor(() => expect(screen.getByText(/1 completed/)).toBeInTheDocument());
+    expect(screen.queryByText('Station boot')).toBeNull();
+    expect(screen.getByText('Harbor lights')).toBeInTheDocument();
+    expect(listCodeAnimationJobPage).toHaveBeenLastCalledWith(expect.objectContaining({ rating: 'good' }));
+
+    // Clearing a rating takes the card out too.
+    listCodeAnimationJobPage.mockResolvedValue({ items: [], nextCursor: null, counts: { running: 0, completed: 0 } });
+    await userEvent.click(screen.getByRole('button', { name: 'Good, Harbor lights' }));
+    await waitFor(() => expect(screen.getByText('No animations rated good yet.')).toBeInTheDocument());
+  });
+
   it('shows unknown counts while loading and after failure, then real zeros after Retry', async () => {
     listCodeAnimationJobPage.mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ items: [], nextCursor: null, counts: { completed: 0, running: 0 } });
@@ -89,9 +137,11 @@ describe('CodeAnimationGallery', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows loading while the first page is pending', () => {
+  it('shows loading while the first page is pending', async () => {
     listCodeAnimationJobPage.mockReturnValueOnce(new Promise(() => {}));
     render(<MemoryRouter><CodeAnimationGallery /></MemoryRouter>);
+    // Lets the ratings read settle; the page read stays pending.
+    await act(async () => {});
 
     expect(screen.getByText('Loading animations…')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();

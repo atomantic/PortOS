@@ -96,14 +96,14 @@ export async function startForgeScopeRefresh({ appId, host, scopes, expectedAcco
   job.ready = (async () => {
     const active = expectedAccount ? await activeLogin(host) : null;
     if (expectedAccount && !active) {
-      throw new ServerError(`Could not verify gh's active account on ${host}. Check gh auth status -h ${host}, then try again.`, {
+      throw new ServerError(`Could not verify gh's active account on ${host}. Sign in on ${host} from GitHub › Accounts, then try again.`, {
         status: 409, code: 'FORGE_ACCOUNT_UNVERIFIED',
       });
     }
     if (expectedAccount && active.toLowerCase() !== expectedAccount.toLowerCase()) {
       throw new ServerError(
         `PortOS merges as ${expectedAccount} on ${host}, but gh's active account there is ${active}, and gh can only refresh the active one. `
-        + `Run gh auth switch -h ${host} -u ${expectedAccount}, then try again.`,
+        + `Switch to ${expectedAccount} from the account menu on the GitHub page, then try again.`,
         { status: 409, code: 'FORGE_ACCOUNT_NOT_ACTIVE', context: { host, expectedAccount, active } },
       );
     }
