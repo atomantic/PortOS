@@ -136,6 +136,29 @@ describe('fetchRunJobOutcomes', () => {
     });
   });
 
+  it('names the failed steps of a job GitHub recorded as cancelled', async () => {
+    // A mid-step cancel lands before the job's `failure` conclusion is
+    // written, so the step conclusions are the only surviving evidence (7574).
+    await expect(fetchRunJobOutcomes(jobs({
+      jobs: [
+        { name: 'Server tests (1/2)', conclusion: 'cancelled', steps: [{ name: 'Run', conclusion: 'cancelled' }] },
+        {
+          name: 'Windows server unit tests (3/3)',
+          conclusion: 'cancelled',
+          steps: [{ name: 'Checkout', conclusion: 'success' }, { name: 'Run tests', conclusion: 'failure' }],
+        },
+      ],
+    }), TARGET)).resolves.toEqual({
+      failed: [
+        { name: 'Server tests (1/2)', steps: [], reason: 'cancelled after it started (a job timeout or a lost runner)' },
+        { name: 'Windows server unit tests (3/3)', steps: ['Run tests'] },
+      ],
+      neverStarted: [],
+      succeeded: [],
+      unknown: false,
+    });
+  });
+
   it('is null, never an empty verdict, when the jobs cannot be read', async () => {
     await expect(fetchRunJobOutcomes(vi.fn().mockResolvedValue({ ok: false, status: 500 }), TARGET)).resolves.toBeNull();
   });
