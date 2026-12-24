@@ -153,6 +153,25 @@ describe('universeBuilderAutoSort — happy path', () => {
 });
 
 describe('universeBuilderAutoSort — suggested rename surfacing', () => {
+  it('keeps a kind chosen and an entry added while the model was still answering', async () => {
+    const w = await seedUniverseWithBuckets({
+      colonies: { variations: [{ label: 'Example colony', prompt: 'industrial colony' }] },
+      relics: { variations: [{ label: 'Example relic', prompt: 'glass crown' }] },
+    });
+    runPromptThroughProviderMock.mockImplementation(async () => {
+      const { categories } = await svc.getUniverse(w.id);
+      await svc.updateUniverse(w.id, { categories: {
+        colonies: { ...categories.colonies, kind: 'characters' },
+        relics: { ...categories.relics, variations: [...categories.relics.variations, { label: 'Added meanwhile', prompt: 'a second relic' }] },
+      } });
+      return { text: JSON.stringify({ classifications: [{ key: 'colonies', kind: 'places' }, { key: 'relics', kind: 'objects' }] }), runId: 'run-autosort-1' };
+    });
+    const { universe } = await autoSortSvc.autoSortOtherBuckets(w.id);
+    expect(universe.categories.colonies.kind).toBe('characters');
+    expect(universe.categories.relics.kind).toBe('objects');
+    expect(universe.categories.relics.variations.map(({ label }) => label)).toEqual(['Example relic', 'Added meanwhile']);
+  });
+
   it('returns suggestedKey on the result without auto-applying it', async () => {
     const w = await seedUniverseWithBuckets({
       stuff: {
