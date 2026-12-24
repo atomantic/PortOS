@@ -29,7 +29,8 @@ const TASTE_FEEDBACK_OPPOSITES = {
 // what is still unsaved, as leaving a pin's text on a mood board does. A note can't be saved before a rating exists (a
 // rating is required), so the affordance only appears once the run is thumbed.
 //
-// A sketch is freer: its note needs no rating, and the chosen thumb pressed again takes the rating back.
+// The chosen thumb pressed again takes the rating back. On a run it first saves an unsaved note or choice, which cannot
+// stand without a rating. A sketch is freer: its note needs none.
 export function RunFeedback({ runId, name = null, current, onRate, tasteAware = false, sketch = false }) {
   const savedNote = current?.note || '';
   const savedTags = JSON.stringify(current?.tags || []);
@@ -65,6 +66,8 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
   const thumbSize = sketch ? 'min-h-11 min-w-11' : '';
   const iconClass = (on) => (sketch ? `w-5 h-5 ${on ? 'fill-current' : ''}` : 'w-3.5 h-3.5');
 
+  const press = (value, chosen) => submit(chosen && (sketch || !feedbackDirty) ? null : value);
+
   const toggleTag = (tag) => {
     setTags((value) => {
       if (value.includes(tag)) return value.filter((entry) => entry !== tag);
@@ -96,7 +99,7 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
       <button
         type="button"
         disabled={busy && !sketch}
-        onClick={() => submit(sketch && isUp ? null : 'up')}
+        onClick={() => press('up', isUp)}
         aria-label={`Like ${name || 'this result'}`}
         aria-pressed={isUp}
         title={sketch ? 'Like (L)' : 'Like — steer future runs toward this'}
@@ -107,7 +110,7 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
       <button
         type="button"
         disabled={busy && !sketch}
-        onClick={() => submit(sketch && isDown ? null : 'down')}
+        onClick={() => press('down', isDown)}
         aria-label={`Dislike ${name || 'this result'}`}
         aria-pressed={isDown}
         title={sketch ? 'Dislike (D)' : 'Dislike — steer future runs away from this'}

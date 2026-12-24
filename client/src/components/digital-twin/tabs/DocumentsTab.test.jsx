@@ -494,3 +494,21 @@ describe('DocumentsTab keyboard focus', () => {
     });
   });
 });
+
+it('changes the title of a document, in the editor and in the list, and gives the keyboard back', async () => {
+  vi.clearAllMocks();
+  getDigitalTwinDocuments.mockResolvedValue([DOC]);
+  getDigitalTwinDocument.mockResolvedValue(DOC);
+  updateDigitalTwinDocument.mockResolvedValue({ ...DOC, title: 'What I value' });
+  const user = userEvent.setup();
+  renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+  await pressControl(user, await screen.findByRole('button', { name: 'Change title' }));
+  const field = screen.getByLabelText('Document title');
+  expect(field).toHaveFocus();
+  await user.clear(field);
+  await user.type(field, 'What I value{Enter}');
+  expect(updateDigitalTwinDocument).toHaveBeenCalledExactlyOnceWith('doc-1', { title: 'What I value' });
+  expect(await screen.findByRole('heading', { name: 'What I value' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Change title' })).toHaveFocus();
+  expect(screen.queryByText('Core Values')).toBeNull();
+});

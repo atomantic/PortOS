@@ -100,6 +100,7 @@ describe('TasteTab session transitions', () => {
     await openMovies(user);
     await user.type(await screen.findByRole('textbox', { name: 'Your answer' }), 'My draft');
     await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
 
     expect(skipTasteFollowUp).toHaveBeenCalledExactlyOnceWith('movies', MOVIE.questionId, { silent: true });
     expect(getTasteNextQuestion).toHaveBeenCalledTimes(1);
@@ -125,6 +126,7 @@ describe('TasteTab session transitions', () => {
     const draft = await screen.findByRole('textbox', { name: 'Your answer' });
     await user.type(draft, 'My draft');
     await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
 
     expect(toast.error).toHaveBeenCalledWith('Failed to skip question: network unavailable');
     expect(screen.getByRole('heading', { name: MOVIE.text })).toBeInTheDocument();
@@ -265,4 +267,21 @@ describe('TasteTab keyboard focus', () => {
     await openMovies(user);
     expect(await screen.findByRole('group', { name: 'Movies' })).not.toHaveFocus();
   });
+});
+
+it('asks before Back or Skip drops a typed answer', async () => {
+  const user = userEvent.setup();
+  getTasteNextQuestion.mockResolvedValueOnce(MOVIE);
+  render(<TasteTab />);
+  await openMovies(user);
+  await user.type(await screen.findByRole('textbox', { name: 'Your answer' }), 'Wide and still');
+  for (const name of ['Back to sections', 'Skip']) {
+    await user.click(screen.getByRole('button', { name }));
+    await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByRole('textbox', { name: 'Your answer' })).toHaveValue('Wide and still');
+  }
+  expect(skipTasteFollowUp).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Back to sections' }));
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(await screen.findByRole('button', { name: 'Movies' })).toBeInTheDocument();
 });

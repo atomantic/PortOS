@@ -20,7 +20,7 @@ const { default: RendersStrip } = await import('./RendersStrip.jsx');
 const { formatTimeOfDay } = await import('../../../lib/formatters.js');
 
 const project = { id: 'p1', scenes: [{ sceneId: 's1', order: 0, label: 'Intro' }, { sceneId: 's2', order: 1, sectionLabel: 'Chorus' }] };
-const failedJob = (jobId, sceneId, over = {}) => ({ jobId, lane: 'image', sceneId, slot: 'start', status: 'failed', error: 'provider said no', at: '2026-12-01T10:00:00.000Z', ...over });
+const failedJob = (jobId, sceneId, over = {}) => ({ jobId, lane: 'image', sceneId, slot: 'start', status: 'failed', error: 'provider said no', at: '2026-12-01T10:00:00.000Z', retryCostUsd: 0, ...over });
 const renders = { queued: 3, running: 1, failed: [failedJob('f1', 's1'), failedJob('f2', 's2', { slot: 'clip', lane: 'video' }), failedJob('c1', 's2', { status: 'canceled', error: 'Canceled before start' })] };
 
 const setup = (props = {}) => {
@@ -96,6 +96,22 @@ describe('RendersStrip (#24583)', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Retrying 0 renders · 2 could not be queued (This shot changed since the render failed. Render it again from its card.)'));
   });
 
+  it('Retry failed says what the click costs, without the canceled renders (#26763)', () => {
+    const label = (...costs) => {
+      const failed = [...costs.map((retryCostUsd, i) => failedJob(`f${i}`, 's1', { retryCostUsd })), failedJob('c1', 's2', { status: 'canceled', retryCostUsd: 9 })];
+      const { unmount } = render(<RendersStrip project={project} renders={{ failed }} />);
+      const text = screen.getByRole('button', { name: /^Retry failed/ }).textContent;
+      unmount();
+      return text;
+    };
+    expect(label(0, 0)).toBe('Retry failed');
+    expect(label(0.45, 0.75, 0)).toBe('Retry failed · about $1.20');
+    expect(label(1.2, null)).toBe('Retry failed · about $1.20 + unknown');
+    expect(label(0, null)).toBe('Retry failed · price unknown');
+    // A row whose price was not read yet is not free.
+    expect(label(undefined)).toBe('Retry failed · price unknown');
+  });
+
   it('Clear failed asks first, then sends one project-scoped request per kind and drops the cleared rows', async () => {
     deleteFailedCanceledMediaJobs.mockImplementation(async (kind) => (kind === 'image' ? { deletedIds: ['f1'], skipped: 0 } : { deletedIds: [], skipped: 2 }));
     const { onRenders } = setup();
@@ -118,7 +134,15 @@ describe('RendersStrip (#24583)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear failed' }));
     await waitFor(() => expect(onRenders).toHaveBeenCalled());
     expect(onRenders.mock.calls[0][0](renders).failed).toHaveLength(3);
-    expect(toast.error).toHaveBeenCalledWith('3 renders could not be cleared');
+    expect(toast.error).toHaveBeenCalledWith('3 renders could not be cleared (nope)');
+  });
+
+  it('says why a paid clip that can still be fetched stays after Clear failed', async () => {
+    deleteFailedCanceledMediaJobs.mockResolvedValue({ deletedIds: [], skipped: 1 });
+    setup({ renders: { failed: [failedJob('f1', 's1', { lane: 'video', slot: 'clip', collectable: true })] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear failed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear failed' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('1 render could not be cleared (a paid clip can still be fetched)'));
   });
 
   it('says nothing about holds or waits when the queue reports none', () => {

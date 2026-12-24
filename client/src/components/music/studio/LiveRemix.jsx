@@ -8,6 +8,7 @@ import { busValue } from '../../../../../server/lib/songSynth/songSynthEngine.js
 import { readStudio, writeStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import StudioButton from './StudioButton';
+import ToggleSwitch from '../../ToggleSwitch';
 import useStudioSource from './useStudioSource';
 import { playheadBar } from './MotionEditor';
 import { defaultValue } from './SynthControls';
@@ -268,9 +269,8 @@ export default function LiveRemix({ score, controls, source, playing, blocked = 
         const active = key === 'lowwidth' ? current(key) === 0 : current(key) > 0;
         return <button key={key} type="button" role="switch" aria-checked={active} className={`${GHOST_BTN} min-h-[44px]`}
           onClick={() => change(key, active ? off : on)}>
-          <span className={'flex w-9 rounded-full p-1 ' + (active ? 'justify-end bg-port-accent' : 'bg-port-border')}>
-            <span className="size-3 rounded-full bg-port-card" />
-          </span>{label}
+          <ToggleSwitch enabled={active} size="sm" decorative />
+          {label}
         </button>;
       })}</div>
     </fieldset>

@@ -472,6 +472,19 @@ describe('FableLoom visual conditioning compiler', () => {
     });
   });
 
+  it('keeps the protagonist in the picture of a helper story ending, whatever mode the ending was saved with', async () => {
+    const loom = loomWith({ ...lockedBinding });
+    Object.assign(loom, { protagonistCharacterId: 'char-a', participationMode: 'helper' });
+    Object.assign(loom.episodes[0].nodes.at(-1), { isEnding: true, playbackMode: 'decision', audienceConnection: 'connected' });
+    const result = await compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'image',
+      capability: fableLoomImageCapabilities({ mode: 'local', model: { id: 'flux2-klein', runner: 'flux2' }, inputBudget: 6 }),
+      ...deps(loom),
+    });
+    expect(result.prompt).toContain('Character: Aria');
+    expect(result.negativePrompt).not.toContain('visible Aria');
+  });
+
   it('keeps another character visible while the canonical protagonist is off-screen', async () => {
     const loom = loomWith({ mode: 'draft', characterAppearances: [{ characterId: 'char-b', referenceImage: 'bex-neutral.png' }] });
     loom.protagonistCharacterId = 'char-a';

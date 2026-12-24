@@ -252,7 +252,7 @@ describe('Film clips batch', () => {
     ];
     const list = (await request(app).get(url(workId))).body;
     expect(list.jobs.map((job) => job.jobId)).toEqual(['run', 'wait']);
-    expect(list.failed).toEqual([{ jobId: 'fail', shotId: 'A5', draftId: snapshot.draftVersionId, status: 'failed', error: 'x'.repeat(300) }]);
+    expect(list.failed).toEqual([{ jobId: 'fail', shotId: 'A5', draftId: snapshot.draftVersionId, status: 'failed', error: 'x'.repeat(300), retryCostUsd: 0 }]);
 
     const canceled = await request(app).post(url(workId, '/cancel-queued'));
     expect(canceled.body).toEqual({ canceled: 1 });
@@ -329,6 +329,23 @@ describe('Film clips batch', () => {
     // The button of a single shot asks for a new clip.
     const single = (await request(app).post(url(workId, '/preview')).send({ ...input, shotIds: ['A1'] })).body;
     expect(single).toMatchObject({ count: 1, collect: [] });
+  });
+
+  it('says what a retry of each failed clip costs (#26763)', async () => {
+    const { workId, snapshot } = await screenplay();
+    const model = 'fal-ai/minimax/hailuo-02/standard/image-to-video';
+    const failed = (id, shotId, { params, tag, ...over } = {}) => videoJob(id, 'failed', workId, snapshot, shotId, {
+      params: { mode: 'fal', modelId: model, duration: 6, prompt: 'a lantern', filmShot: { workId, draftId: snapshot.draftVersionId, shotId, ...tag }, ...params }, ...over,
+    });
+    state.jobs = [
+      failed('older', 'A1', { completedAt: '2026-12-01T09:10:00.000Z' }), failed('priced', 'A1'),
+      failed('unpriced', 'A2', { params: { modelId: 'fal-ai/provider-model' } }),
+      failed('changed', 'A5', { tag: { expected: { seconds: 9 } } }),
+      failed('collected', 'B1', { remoteRequest: { request: { requestId: 'req-1' }, meta: {} } }),
+      failed('local', 'A4', { params: { mode: 'local', modelId: LOCAL } }),
+    ];
+    const list = (await request(app).get(url(workId))).body.failed;
+    expect(Object.fromEntries(list.map((row) => [row.jobId, row.retryCostUsd]))).toEqual({ priced: 0.27, unpriced: null, changed: 0, collected: 0, local: 0 });
   });
 
   describe('Retry failed after the shot changed (#24979)', () => {

@@ -319,6 +319,16 @@ describe('goalCalendarScheduler write serialization (#8755)', () => {
     expect(written.goals[0].scheduledEvents).toEqual([]);
   });
 
+  it('takes out only the events of one milestone when it is named', async () => {
+    const goal = baseGoal();
+    const block = (id, milestoneId) => ({ id, googleEventId: `evt-${id}`, calendarId: 'primary', milestoneId, date: '2026-06-01' });
+    goal.scheduledEvents = [block('a', 'ms1'), block('b', 'ms2')];
+    writeFileSync(goalsFile(), JSON.stringify({ goals: [goal] }));
+
+    expect(await removeScheduledEvents('g1', { milestoneId: 'ms1' })).toEqual({ deleted: 1 });
+    expect(JSON.parse(readFileSync(goalsFile(), 'utf8')).goals[0].scheduledEvents.map(({ id }) => id)).toEqual(['b']);
+  });
+
   describe('user timezone and milestone boundary scheduling (#12611)', () => {
     it('schedules events in the user timezone with local wall-clock times and correct local weekdays under TZ=UTC', async () => {
       getUserTimezone.mockResolvedValue('America/Los_Angeles');

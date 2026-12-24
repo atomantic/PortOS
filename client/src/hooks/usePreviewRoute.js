@@ -28,8 +28,9 @@ import useGalleryPreviewResolver from './useGalleryPreviewResolver';
 //
 // Push vs replace: the first transition closed→open pushes a history entry so
 // the browser back button closes the modal. Subsequent prev/next navigation
-// and the open→closed transition use replace so the gallery doesn't pollute
-// the history stack.
+// uses replace so the gallery doesn't pollute the history stack, and closing
+// goes back to the entry the modal was opened from, so looking at ten pictures
+// leaves no ten entries to go Back through. Opening keeps the page's scroll position: the page stays behind the viewer.
 // `resolveItem` defaults to a gallery lookup rather than being per-host wiring:
 // the lightbox can navigate to an item the host never listed — picking the other
 // entry in the original-vs-cleaned toggle is exactly that, since a cleaned copy
@@ -93,7 +94,7 @@ export default function usePreviewRoute(items, { paramName = 'preview', resolveI
       // renders immediately instead of round-tripping to fetch what we hold.
       setResolved({ param, item, resolver: resolverRef.current });
     }
-    setSearchParamsRef.current(next, { replace: wasOpen || !isOpen });
+    setSearchParamsRef.current(next, { replace: wasOpen || !isOpen, preserveScroll: true, stepBack: !isOpen });
   }, [paramName]);
 
   return [preview, setPreview, missing];

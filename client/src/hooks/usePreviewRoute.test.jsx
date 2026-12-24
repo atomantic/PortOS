@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
-import { MemoryRouter, useLocation } from '../lib/router/index.js';
+import { render, renderHook, act } from '@testing-library/react';
+import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from '../lib/router/index.js';
 // The stale-route case exercises the empty lookup result, not HTTP transport.
 vi.mock('../services/apiImageVideo.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -96,5 +96,41 @@ describe('usePreviewRoute', () => {
     expect(result.current.location.search).toContain('preview=image%3Abar.png');
     expect(result.current.pair[0]).toBe(BAR);
     expect(result.current.pair[1]).toBe(setPreview);
+  });
+
+  it('opens over the page: Back closes it and the scroll position stays', () => {
+    let setPreview;
+    const Page = () => { [, setPreview] = usePreviewRoute([FOO, BAR]); return null; };
+    const router = createMemoryRouter([{ path: '/x', element: <Page /> }], { initialEntries: ['/x'] });
+    render(<RouterProvider router={router} />);
+    act(() => setPreview(BAR));
+    expect(router.state).toMatchObject({ historyAction: 'PUSH', preserveScroll: true });
+    act(() => { router.navigate(-1); });
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('closing leaves no entry behind: the next Back leaves the page', () => {
+    let setPreview;
+    const Page = () => { [, setPreview] = usePreviewRoute([FOO, BAR]); return null; };
+    const router = createMemoryRouter([{ path: '/before', element: null }, { path: '/x', element: <Page /> }], { initialEntries: ['/before', '/x?tab=cast'] });
+    render(<RouterProvider router={router} />);
+    for (const item of [FOO, BAR]) {
+      act(() => setPreview(item));
+      act(() => setPreview(null));
+      expect(router.state.location).toMatchObject({ pathname: '/x', search: '?tab=cast' });
+    }
+    act(() => { router.navigate(-1); });
+    expect(router.state.location.pathname).toBe('/before');
+  });
+
+  it('keeps the history state of the page while an item is open', () => {
+    let setPreview;
+    const Page = () => { [, setPreview] = usePreviewRoute([FOO, BAR]); return null; };
+    const router = createMemoryRouter([{ path: '/x', element: <Page /> }], { initialEntries: [{ pathname: '/x', state: { mediaPrompt: 'draft' } }] });
+    render(<RouterProvider router={router} />);
+    for (const item of [FOO, BAR, null]) {
+      act(() => setPreview(item));
+      expect(router.state.location.state).toEqual({ mediaPrompt: 'draft' });
+    }
   });
 });

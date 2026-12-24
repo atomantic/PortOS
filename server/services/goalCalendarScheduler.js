@@ -209,7 +209,8 @@ export async function scheduleTimeBlocks(goalId) {
   return { count: scheduledEvents.length, events: scheduledEvents };
 }
 
-export async function removeScheduledEvents(goalId) {
+/** Delete a goal's time blocks from Google Calendar, or only those of `milestoneId`. */
+export async function removeScheduledEvents(goalId, { milestoneId } = {}) {
   const auth = await getAuthenticatedClient();
   if (!auth) throw new ServerError('Google OAuth not configured', { status: 401, code: 'NO_AUTH' });
 
@@ -220,7 +221,7 @@ export async function removeScheduledEvents(goalId) {
   if (!goal) throw new ServerError('Goal not found', { status: 404, code: 'NOT_FOUND' });
 
   const cal = createCalendarApi(auth);
-  const events = goal.scheduledEvents || [];
+  const events = (goal.scheduledEvents || []).filter(evt => !milestoneId || evt.milestoneId === milestoneId);
 
   const survivors = await deleteCalendarEvents(cal, events);
   const removedIds = new Set(events.filter(evt => !survivors.includes(evt)).map(eventKey));

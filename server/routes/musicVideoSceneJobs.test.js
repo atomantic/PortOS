@@ -82,9 +82,9 @@ describe('GET /scene-jobs?include=failed', () => {
     expect(res.status).toBe(200);
     expect(res.body.jobs.map((j) => j.jobId)).toEqual(['live']);
     expect(res.body.failed).toEqual([
-      { jobId: 'fail-end', lane: 'image', sceneId: 's2', slot: 'end', status: 'failed', error: 'provider said no', at: '2026-12-01T10:10:00.000Z' },
-      { jobId: 'fail-start', lane: 'image', sceneId: 's1', slot: 'start', status: 'failed', error: 'provider said no', at: '2026-12-01T10:05:00.000Z' },
-      { jobId: 'gone', lane: 'video', sceneId: 's2', slot: 'clip', status: 'canceled', error: 'Canceled before start', at: '2026-12-01T10:05:00.000Z' },
+      { jobId: 'fail-end', lane: 'image', sceneId: 's2', slot: 'end', status: 'failed', error: 'provider said no', at: '2026-12-01T10:10:00.000Z', retryCostUsd: 0 },
+      { jobId: 'fail-start', lane: 'image', sceneId: 's1', slot: 'start', status: 'failed', error: 'provider said no', at: '2026-12-01T10:05:00.000Z', retryCostUsd: 0 },
+      { jobId: 'gone', lane: 'video', sceneId: 's2', slot: 'clip', status: 'canceled', error: 'Canceled before start', at: '2026-12-01T10:05:00.000Z', retryCostUsd: 0 },
     ]);
   });
 
@@ -165,6 +165,49 @@ describe('a paid clip that never arrived (#26730)', () => {
     expect([retry.status, retry.body.code]).toEqual([409, 'CLIP_NOT_COLLECTABLE']);
     expect(enqueueJob).not.toHaveBeenCalled();
     expect(submitVideoGenJob).not.toHaveBeenCalled();
+  });
+});
+
+describe('what Retry failed costs (#26763)', () => {
+  const HAILUO = 'fal-ai/minimax/hailuo-02/standard/image-to-video';
+  const H3 = 'minimax/h3-max/image-to-video';
+  const clip = (id, sceneId, params = {}, over = {}) => seed(id, { kind: 'video', musicVideo: { sceneId }, params: { mode: 'fal', modelId: HAILUO, duration: 6, ...params }, ...over });
+  const costs = async () => Object.fromEntries((await request(app).get('/api/music-video/p1/scene-jobs?include=failed')).body.failed.map((row) => [row.jobId, row.retryCostUsd]));
+  beforeEach(() => {
+    store.project.scenes = ['s1', 's2', 's3', 's4', 's5', 's6'].map((sceneId) => ({ sceneId, startSec: 0, endSec: 4, takes: [] }));
+  });
+
+  it('is the list price, null without one, and nothing for a local, subscription or collected render', async () => {
+    clip('priced', 's1');
+    clip('runway', 's2', { mode: 'runway', modelId: 'gen4_turbo', duration: 5 });
+    clip('unpriced', 's3', { modelId: 'fal-ai/provider-model' });
+    clip('local', 's4', { mode: 'image', modelId: 'ltx23_unified' });
+    clip('grok', 's5', { mode: 'grok' });
+    clip('accepted', 's6', {}, { remoteRequest: { request: { requestId: 'req-1' }, meta: {} } });
+    seed('still', { params: { mode: 'fal' } });
+    expect(await costs()).toEqual({ priced: 0.27, runway: 0.25, unpriced: null, local: 0, grok: 0, accepted: 0, still: null });
+  });
+
+  it('follows the resolution, and has no price for an edit that also bills the source clip', async () => {
+    clip('low', 's1', { modelId: H3, duration: 5, resolution: '480P' });
+    clip('high', 's2', { modelId: H3, duration: 5, resolution: '1080P' });
+    clip('edit', 's3', { refinement: { sourceId: 'clip-1' } });
+    const { low, high, edit } = await costs();
+    expect(high).toBeGreaterThan(low);
+    expect(edit).toBeNull();
+  });
+
+  it('is counted once for each slot, and not for a slot that the retry leaves alone', async () => {
+    clip('older', 's1', {}, { completedAt: '2026-12-01T10:01:00.000Z' });
+    clip('newest', 's1');
+    clip('waits', 's2');
+    clip('again', 's2', {}, { status: 'queued', error: undefined });
+    clip('retimed', 's3', { shotInstruction: { songInterval: { startSec: 0, endSec: 9 } } });
+    clip('canceled', 's4', {}, { status: 'canceled' });
+    // An accepted render of a slot is collected before its newer failure is paid for.
+    clip('accepted', 's5', {}, { completedAt: '2026-12-01T10:01:00.000Z', remoteRequest: { request: { requestId: 'req-1' }, meta: {} } });
+    clip('refused', 's5');
+    expect(await costs()).toEqual({ newest: 0.27, waits: 0, retimed: 0, canceled: 0, refused: 0 });
   });
 });
 

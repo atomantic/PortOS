@@ -14,7 +14,7 @@ export default function TasteReviewView({
   section, reviewResponses, loadingReview, reviewError, onBack, onRetry,
   providersResource, selectedProvider, onSaveAnswer,
   generatingSummary, onGenerateSummary, resetting, confirmingReset,
-  onRequestReset, onConfirmReset, onCancelReset, ref,
+  onRequestReset, onConfirmReset, onCancelReset, exitConfirm, ref,
 }) {
   const headingId = useId();
   const { Icon, color } = tasteSectionAppearance(section?.id);
@@ -28,6 +28,7 @@ export default function TasteReviewView({
           <ArrowLeft size={18} />
           Back to sections
         </button>
+        {exitConfirm}
         <div className="flex items-center gap-3">
           <div className={`p-2.5 rounded-lg ${iconBadgeClasses(color).bg}`}>
             <Icon className={`w-5 h-5 ${iconBadgeClasses(color).text}`} />

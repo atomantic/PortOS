@@ -914,6 +914,11 @@ export async function submitCommissionFeedback(id, input) {
   // deterministic id per run (or per sketch, since one set's run holds several) so a
   // re-rating LWW-updates in place and the change propagates to every sync peer — the
   // machine-local commission no longer carries feedback inline.
+  if (input?.runId && !input.sketchId && input.rating === null) {
+    await clearCommissionFeedback(id, input.runId);
+    commission.feedback = await listFeedbackForCommission(id).catch(() => []);
+    return commission;
+  }
   const rec = await recordFeedback({
     commissionId: id,
     sketchId: input?.sketchId ?? null,
@@ -928,9 +933,9 @@ export async function submitCommissionFeedback(id, input) {
   return commission;
 }
 
-/** Take back the reaction to one sketch. A tombstone, so peers drop it too. */
-export async function clearCommissionFeedback(id, sketchId) {
-  await deleteCommissionFeedback(deterministicFeedbackId(sketchId));
+/** Take back the reaction to one sketch or run. A tombstone, so peers drop it too. */
+export async function clearCommissionFeedback(id, ratedId) {
+  await deleteCommissionFeedback(deterministicFeedbackId(ratedId));
   emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
 }
 

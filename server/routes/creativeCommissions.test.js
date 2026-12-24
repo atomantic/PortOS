@@ -286,6 +286,13 @@ describe('POST /api/creative-commission/:id/feedback', () => {
     }));
   });
 
+  it('accepts null as taking the reaction back', async () => {
+    svc.submitCommissionFeedback.mockResolvedValue({ id: 'commission-1', feedback: [] });
+    const res = await request(buildApp()).post('/api/creative-commission/commission-1/feedback').send({ runId: 'run-A', rating: null });
+    expect(res.status).toBe(201);
+    expect(svc.submitCommissionFeedback).toHaveBeenCalledWith('commission-1', expect.objectContaining({ runId: 'run-A', rating: null }));
+  });
+
   it('rejects a body missing runId with 400 (service not called)', async () => {
     const res = await request(buildApp())
       .post('/api/creative-commission/commission-1/feedback')

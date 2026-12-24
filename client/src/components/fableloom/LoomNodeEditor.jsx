@@ -53,16 +53,18 @@ export default function LoomNodeEditor({
     (appearance) => appearance.characterId === protagonistId,
   );
   const linkedUniverseId = universe?.id || loom.universeId || null;
-  const recommendedPresence = helperMode && form.playbackMode === 'decision' && form.audienceConnection === 'connected'
-    ? 'offscreen'
-    : canonicalProtagonistId ? 'onscreen' : null;
-  const scenePresence = resolveFableLoomProtagonistPresence({
+  const sceneAsEdited = {
     ...node,
+    isEnding: form.isEnding,
     playbackMode: form.playbackMode,
     audienceConnection: form.audienceConnection,
     protagonistPresence: form.protagonistPresence,
     interactionWindow: form.interactionWindow,
-  }, loom) || recommendedPresence;
+  };
+  const recommendedPresence = resolveFableLoomProtagonistPresence({
+    ...sceneAsEdited, protagonistPresence: null, interactionWindow: null,
+  }, loom);
+  const scenePresence = resolveFableLoomProtagonistPresence(sceneAsEdited, loom);
   const presenceControlVisible = Boolean(
     canonicalProtagonistId || protagonistId || form.visualCanon?.characterAppearances?.length,
   );

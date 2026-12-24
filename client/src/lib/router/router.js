@@ -39,13 +39,19 @@ const assertSupportedRoutes = (routes) => {
  */
 export function createRouter({ history, routes = null, scrollRestoration = false }) {
   if (routes) assertSupportedRoutes(routes);
-  let state = { historyAction: history.action, location: history.location, blockers: new Map() };
+  let state = { historyAction: history.action, location: history.location, preserveScroll: false, blockers: new Map() };
+  // The locations this page load has seen, by history index. A reload starts it empty.
+  const visited = [];
+  visited[history.index] = history.location;
   const subscribers = new Set();
   const blockerFunctions = new Map();
   // Keep the initiating POP parked until the browser returns to this entry.
   let pendingPopRevert;
   // The blockers already answered for the Back/Forward that `proceed()` is replaying.
   let pendingRedo;
+  // Navigations asked for while a `stepBack` is under way: the browser goes back asynchronously, and an entry pushed
+  // before it has landed would be the one it leaves.
+  let afterStepBack = null;
   // Identifies the parked navigation, so a repeated or superseded `proceed()` does nothing.
   let parked;
 
@@ -85,16 +91,22 @@ export function createRouter({ history, routes = null, scrollRestoration = false
     updateState({ blockers });
   };
 
-  const commit = (historyAction, location) => {
+  const commit = (historyAction, location, preserveScroll = false) => {
     if (historyAction === NavigationType.Push) history.push(location);
     else if (historyAction === NavigationType.Replace) history.replace(location);
     pendingRedo = undefined;
+    if (historyAction === NavigationType.Push) visited.length = history.index;
+    visited[history.index] = location;
     const blockers = state.blockers.size > 0 ? idleBlockers() : state.blockers;
-    updateState({ historyAction, location, blockers });
+    updateState({ historyAction, location, preserveScroll, blockers });
   };
 
   // `passed` is set only when `proceed()` re-runs a parked navigation.
   function navigate(to, opts = {}, passed = new Set()) {
+    if (afterStepBack) {
+      afterStepBack.push(() => navigate(to, opts, passed));
+      return Promise.resolve();
+    }
     if (typeof to === 'number') {
       history.go(to);
       return Promise.resolve();
@@ -103,8 +115,18 @@ export function createRouter({ history, routes = null, scrollRestoration = false
     const path = resolveTo(to, getResolveToMatches(matches ?? []), state.location.pathname);
     const currentLocation = state.location;
     let nextLocation = createLocation(currentLocation, path, opts.state);
+    // An overlay is still the same page: without its history state a page would see it vanish, and come back on closing.
+    if (opts.preserveScroll && opts.state === undefined && nextLocation.pathname === currentLocation.pathname) {
+      nextLocation.state = currentLocation.state;
+    }
     nextLocation = { ...nextLocation, ...history.encodeLocation(nextLocation) };
     rejectExternalNavigation(to, nextLocation, history);
+    const previous = visited[history.index - 1];
+    if (opts.stepBack && previous && createPath(previous) === createPath(nextLocation)) {
+      afterStepBack = [];
+      history.go(-1);
+      return Promise.resolve();
+    }
     const replace = opts.replace === undefined
       ? createPath(currentLocation) === createPath(nextLocation)
       : opts.replace === true;
@@ -114,11 +136,18 @@ export function createRouter({ history, routes = null, scrollRestoration = false
       park(key, nextLocation, passed, (answered) => navigate(to, opts, answered));
       return Promise.resolve();
     }
-    commit(historyAction, nextLocation);
+    commit(historyAction, nextLocation, opts.preserveScroll === true);
     return Promise.resolve();
   }
 
-  const handlePop = ({ action, location, delta }) => {
+  const handlePop = (pop) => {
+    const waiting = afterStepBack ?? [];
+    afterStepBack = null;
+    applyPop(pop);
+    for (const run of waiting) run();
+  };
+
+  const applyPop = ({ action, location, delta }) => {
     if (pendingPopRevert) {
       if (location.key === pendingPopRevert.key) {
         const { finish } = pendingPopRevert;
@@ -165,6 +194,11 @@ export function createRouter({ history, routes = null, scrollRestoration = false
       return () => subscribers.delete(fn);
     },
     navigate,
+    /** Steps back to the nearest earlier entry on `pathname` (negative), or 0 when this page load has not seen one. */
+    stepsBackTo(pathname) {
+      const at = visited.findLastIndex((entry, i) => i < history.index && entry?.pathname === pathname);
+      return at < 0 ? 0 : at - history.index;
+    },
     createHref: history.createHref,
     createURL: history.createURL,
     encodeLocation: history.encodeLocation,

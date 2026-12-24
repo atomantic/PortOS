@@ -21,6 +21,8 @@ import {
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
+import useDraftExit from '../../../hooks/useDraftExit.js';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import RunAgainAlert from '../RunAgainAlert';
@@ -319,6 +321,9 @@ export default function EnrichTab({ onRefresh }) {
     await loadQuestion(activeCategory, nextSkipped, dimension);
   };
 
+  const typed = !!activeCategory && !!currentQuestion && !submitting && answer.trim() !== '';
+  const draft = useDraftExit(typed);
+
   const exitCategory = () => {
     sessionRef.current += 1;
     questionRequestRef.current += 1;
@@ -448,7 +453,7 @@ export default function EnrichTab({ onRefresh }) {
         {/* Header */}
         <div className="mb-6 sm:mb-8">
           <button
-            onClick={exitCategory}
+            onClick={() => draft.leave(exitCategory)}
             className="flex items-center gap-2 text-gray-400 hover:text-white mb-4 py-2 min-h-[44px]"
           >
             <ArrowLeft size={18} />
@@ -537,7 +542,7 @@ export default function EnrichTab({ onRefresh }) {
 
             <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3">
               <button
-                onClick={skipQuestion}
+                onClick={() => draft.leave(skipQuestion)}
                 disabled={submitting || loadingQuestion}
                 className="flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-gray-400 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -563,6 +568,7 @@ export default function EnrichTab({ onRefresh }) {
                 )}
               </button>
             </div>
+            <UnsavedChangesConfirm guard={draft.exit} question="Discard the answer you typed?" label="Discard the typed answer" onDiscard={draft.discard} className="mt-4" variant="box" />
           </div>
         )}
 

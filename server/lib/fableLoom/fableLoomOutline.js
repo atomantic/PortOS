@@ -12,9 +12,9 @@
  */
 
 import { asArray } from '../arrayUtils.js';
-import { computeDramaticDepths, isSinglePathCut } from './fableLoomGraph.js';
+import { computeDramaticDepths, isSinglePathCut, pathsOut } from './fableLoomGraph.js';
 import { LOOM_LIMITS } from './fableLoomLimits.js';
-import { FABLELOOM_PROTAGONIST_PRESENCE } from './fableLoomPlayback.js';
+import { resolveFableLoomProtagonistPresence } from './fableLoomPlayback.js';
 import { trimTo, isNonBlankStr } from '../textUtils.js';
 
 const isNonNullObject = (value) => value && typeof value === 'object';
@@ -66,15 +66,10 @@ export const isStoryOutlineTeleplaySyncIssue = (issue) => (
 
 const OUTLINE_STATUSES = new Set(['draft', 'valid', 'invalid']);
 
-/** Where the protagonist is in a scene or beat that does not say so. */
-const presenceOf = (scene, participationMode) => {
-  if (FABLELOOM_PROTAGONIST_PRESENCE.includes(scene?.protagonistPresence)) return scene.protagonistPresence;
-  return participationMode === 'helper'
-    && scene?.audienceConnection === 'connected'
-    && scene?.playbackMode !== 'cut'
-    ? 'offscreen'
-    : 'onscreen';
-};
+/** Where the protagonist is in a scene or beat. A live conversation is not part of an outline, so it does not count. */
+const presenceOf = (scene, participationMode) => (
+  resolveFableLoomProtagonistPresence({ ...scene, interactionWindow: null }, { participationMode }) || 'onscreen'
+);
 
 export const FABLELOOM_PLOT_POINT_KINDS = Object.freeze(['beat', 'challenge']);
 export const FABLELOOM_CHALLENGE_PHASES = Object.freeze([
@@ -195,7 +190,7 @@ function computeBeatDepths(byKey, startKey) {
     cursor += 1;
     if (reachable.has(key)) continue;
     reachable.add(key);
-    for (const transition of asArray(byKey.get(key)?.transitions)) {
+    for (const transition of pathsOut(byKey.get(key))) {
       if (byKey.has(transition.targetKey) && !depthByKey.has(transition.targetKey)) {
         depthByKey.set(transition.targetKey, depthByKey.get(key) + 1);
         queue.push(transition.targetKey);
@@ -214,7 +209,7 @@ function pathExists(byKey, fromScenes, toScenes) {
     if (seen.has(key)) continue;
     seen.add(key);
     if (targets.has(key)) return true;
-    for (const transition of asArray(byKey.get(key)?.transitions)) {
+    for (const transition of pathsOut(byKey.get(key))) {
       if (byKey.has(transition.targetKey) && !seen.has(transition.targetKey)) {
         queue.push(transition.targetKey);
       }
@@ -315,7 +310,7 @@ export function analyzeStoryOutline(outline, {
     } else {
       const dramaticDepthByKey = computeDramaticDepths(
         startKey,
-        (key) => asArray(byKey.get(key).transitions).map(({ targetKey }) => targetKey).filter((target) => byKey.has(target)),
+        (key) => pathsOut(byKey.get(key)).map(({ targetKey }) => targetKey).filter((target) => byKey.has(target)),
         (key) => groupByKey.get(key) || key,
       );
       const firstDepth = Math.min(...connected.map((scene) => dramaticDepthByKey.get(scene.key)));

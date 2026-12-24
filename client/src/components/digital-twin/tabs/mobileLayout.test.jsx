@@ -75,7 +75,7 @@ describe('DocumentsTab editor header at phone width', () => {
 
     await user.click(await screen.findByRole('button', { name: /Core Values/ }));
     const title = await screen.findByRole('heading', { name: 'Core Values' });
-    const titleRow = title.parentElement;
+    const titleRow = title.parentElement.parentElement;
     expect(classes(titleRow)).toContain('min-w-[140px]');
     const header = titleRow.parentElement;
     expect(classes(header)).toContain('flex-wrap');

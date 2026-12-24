@@ -139,12 +139,12 @@ export function useImageGenPageRuntime() {
     const next = new URLSearchParams(previous);
     next.set('settings', '1');
     return next;
-  });
+  }, { preserveScroll: true });
   const closeSettings = () => setSearchParams((previous) => {
     const next = new URLSearchParams(previous);
     next.delete('settings');
     return next;
-  });
+  }, { replace: true, stepBack: true });
   const backend = useImageGenBackendRuntime();
   const form = useImageGenForm({ searchParams, setSearchParams, backend, initialPrompt: location.state?.mediaPrompt, handoffStylePreset: location.state?.imageStylePreset, handoffReferenceFiles: location.state?.mediaReferenceFiles });
   const gallery = useImageGenGallery({ previewParam: searchParams.get('preview') });

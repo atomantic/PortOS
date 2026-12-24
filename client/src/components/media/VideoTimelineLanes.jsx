@@ -13,6 +13,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
 import MediaImage from '../MediaImage';
 import { X, Film, Plus, Pause, Play } from '../icons';
+import usePointerDrag from '../../hooks/usePointerDrag.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { formatDateTime, formatDurationSec, libraryAudioName } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
@@ -144,26 +145,36 @@ export const TimelineBlock = memo(function TimelineBlock({
 const MIN_TARGET_PX = 28;
 
 // A free-floating lane block (overlay or audio bed). Unlike the video lane
-// these are positioned by absolute project time, so they carry no sort order —
-// the inspector's start field is what moves them.
+// these are positioned by absolute project time, so they carry no sort order:
+// a sideways drag changes that time. A finger drags the selected block only, so
+// a swipe over any other still scrolls the lanes. `snap` gives the start to use
+// for a dragged one.
 export const LaneBlock = memo(function LaneBlock({
-  entry, label, tone, isSelected, isMissing, pxPerSec, row = 0, onSelect, onRemove,
+  entry, label, tone, isSelected, isMissing, pxPerSec, row = 0, snap, onSelect, onMove, onRemove,
 }) {
+  const { value: draggedSec, handlers } = usePointerDrag({
+    // The lane: the block's own box moves with the drag.
+    frameOf: (button) => button.parentElement.parentElement,
+    canStart: (event) => event.pointerType !== 'touch' || isSelected,
+    resolve: ({ dx }) => snap((entry.startSec || 0) + dx / pxPerSec, pxPerSec),
+    onDrop: (startSec) => onMove(entry._key, startSec),
+  });
   const barWidth = (entry.durationSec || 0) * pxPerSec;
   const width = Math.max(MIN_TARGET_PX, barWidth);
   const showRemove = width >= CONTROLS_MIN_PX;
   const style = {
-    left: `${(entry.startSec || 0) * pxPerSec}px`,
+    left: `${(draggedSec ?? entry.startSec ?? 0) * pxPerSec}px`,
     width: `${width}px`,
     top: `${row * LANE_ROW_PX + 4}px`,
   };
   return (
-    <div style={style} className={`absolute h-6 group focus-within:z-10 ${isSelected ? 'z-10' : ''}`}>
+    <div style={style} className={`absolute h-6 group focus-within:z-10 ${isSelected || draggedSec !== null ? 'z-10' : ''}`}>
       <button
         type="button"
-        className="absolute inset-0 h-full w-full rounded text-left"
+        className={`absolute inset-0 h-full w-full rounded text-left cursor-grab active:cursor-grabbing select-none ${isSelected ? 'touch-none' : ''}`}
         title={entry.assetKind === 'images' && label !== entry.assetFile ? `${label} · ${entry.assetFile}` : entry.assetFile}
         onClick={() => onSelect(entry._key)}
+        {...handlers}
       >
         <span
           style={{ width: `${Math.max(1, barWidth)}px` }}
@@ -202,7 +213,7 @@ export const LaneTitle = ({ children }) => (
 
 /** One free-floating lane (overlays or audio). Entries that would cover each other get a row each. */
 export const FloatingLane = memo(function FloatingLane({
-  title, entries, emptyHint, tone, labelOf, isMissing, selectedKey, pxPerSec, onSelect, onRemove,
+  title, entries, emptyHint, tone, labelOf, isMissing, selectedKey, pxPerSec, snap, onSelect, onMove, onRemove,
 }) {
   const { rows, count } = useMemo(() => laneRows(entries, MIN_TARGET_PX / pxPerSec), [entries, pxPerSec]);
   return (
@@ -222,7 +233,9 @@ export const FloatingLane = memo(function FloatingLane({
             isMissing={isMissing(entry)}
             pxPerSec={pxPerSec}
             row={rows[index]}
+            snap={snap}
             onSelect={onSelect}
+            onMove={onMove}
             onRemove={onRemove}
           />
         ))}

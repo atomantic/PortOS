@@ -21,14 +21,14 @@ export default function ToggleSwitch({ enabled, onChange, disabled, ariaLabel, i
   const knob = (
     <span
       data-checked={checkedAttr}
-      className={`port-toggle-knob inline-block ${s.knob} transform rounded-full bg-white transition-transform ${
+      className={`port-toggle-knob inline-block ${s.knob} transform rounded-full transition-transform ${
         enabled ? s.on : s.off
       }`}
     />
   );
   const trackClass = `port-toggle-track relative inline-flex ${s.track} items-center pointer-coarse:before:absolute pointer-coarse:before:-inset-2 rounded-full transition-colors shrink-0 ${
     enabled ? activeColor : 'port-toggle-track-off'
-  } border border-port-border/60 shadow-sm ${disabled ? 'opacity-50' : ''} ${className}`;
+  } border shadow-sm ${disabled ? 'opacity-50' : ''} ${className}`;
 
   // Decorative mode renders as a <span> so it can sit inside another <button>
   // without producing invalid nested-button HTML (which breaks tap on iOS Safari).

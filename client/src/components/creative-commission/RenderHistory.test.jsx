@@ -235,3 +235,21 @@ describe('RenderHistory sketch sets', () => {
     expect(screen.queryByRole('button', { name: 'Show all 4 sketches' })).toBeNull();
   });
 });
+
+it('takes the reaction to a run back with a second press, but first saves an unsaved note', async () => {
+  const onRate = vi.fn(async () => {});
+  render(
+    <MemoryRouter>
+      <RenderHistory runs={[{ id: 'run-1', ranAt: new Date().toISOString(), status: 'started', projectId: 'cd-1' }]}
+        feedback={[{ runId: 'run-1', rating: 'up', note: '', tags: [] }]}
+        projectsById={new Map([['cd-1', { id: 'cd-1', status: 'rendering' }]])} projectsLoading={false} onRate={onRate} />
+    </MemoryRouter>,
+  );
+  const like = screen.getByRole('button', { name: 'Like this result' });
+  fireEvent.click(like);
+  await waitFor(() => expect(onRate).toHaveBeenLastCalledWith('run-1', null, '', undefined));
+  await waitFor(() => expect(like).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('Feedback note for run run-1'), { target: { value: 'Too dark' } });
+  fireEvent.click(like);
+  await waitFor(() => expect(onRate).toHaveBeenLastCalledWith('run-1', 'up', 'Too dark', undefined));
+});

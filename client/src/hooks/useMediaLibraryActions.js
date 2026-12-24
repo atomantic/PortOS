@@ -8,8 +8,8 @@
  * Use when: A page renders `MediaLibraryGrid` plus `MediaPreview` over gallery rows.
  */
 
-import { useCallback, useState } from 'react';
-import { useNavigate } from '../lib/router/index.js';
+import { useCallback, useRef, useState } from 'react';
+import { useLocation, useNavigate } from '../lib/router/index.js';
 import toast from '../components/ui/Toast';
 import { makeVideoVertical } from '../services/apiImageVideo.js';
 import { galleryRowKey } from './useGalleryPage';
@@ -81,7 +81,11 @@ export default function useMediaLibraryActions({ page, items, listsVisibleOnly =
       toast.error(err.message || 'Vertical export failed');
     }
   }, []);
-  const annotate = useCallback(item => navigate(`/media/annotate/${encodeURIComponent(item.key)}`), [navigate]);
+  // A ref, so a new search does not re-render every card.
+  const { pathname, search } = useLocation();
+  const pageRef = useRef();
+  pageRef.current = `${pathname}${search}`;
+  const annotate = useCallback(item => navigate(`/media/annotate/${encodeURIComponent(item.key)}?returnTo=${encodeURIComponent(pageRef.current)}`), [navigate]);
   const savePrompt = useCallback((item, prompt) => {
     updateRow(item, data => ({ ...data, prompt: prompt === '(no prompt)' ? '' : prompt }));
     refresh();

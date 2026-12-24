@@ -1321,12 +1321,12 @@ describe('timeline navigation after save failure', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
       await act(async () => { await vi.advanceTimersByTimeAsync(400); });
       expect(screen.getByRole('status', { name: 'Timeline save status' })).toHaveTextContent('Save failed: offline');
-      fireEvent.click(screen.getByRole('button', { name: 'Back to projects' }));
+      fireEvent.click(screen.getByRole('link', { name: 'Back to projects' }));
       expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
       expect(view.router.state.location.pathname).toBe('/media/timeline/p1');
       fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
       fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Back to projects' }));
+      fireEvent.click(screen.getByRole('link', { name: 'Back to projects' }));
       const retry = deferred();
       api.updateTimelineProject.mockReturnValueOnce(retry.promise);
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry save' })); });

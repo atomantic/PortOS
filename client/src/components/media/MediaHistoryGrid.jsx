@@ -4,6 +4,22 @@ const OVERSCAN_ROWS = 2;
 const GAP = 12;
 const CONTROLS = 'button, a, input, select, textarea';
 
+// Measured card heights by layout, kept while the grid is unmounted: browser Back restores a pixel offset, which is the
+// same row only if every row above it has the height it had.
+const MAX_LAYOUTS = 4;
+const MAX_HEIGHTS = 5000;
+const heightsByLayout = new Map();
+const keepNewest = (map, key, value, max) => {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > max) map.delete(map.keys().next().value);
+};
+const heightsFor = (layoutKey) => {
+  const heights = heightsByLayout.get(layoutKey) ?? new Map();
+  keepNewest(heightsByLayout, layoutKey, heights, MAX_LAYOUTS);
+  return heights;
+};
+
 /**
  * A measured row window: loaded records stay in the page, cards stay near the viewport.
  * Each new `reveal` object (`{ key }`) scrolls that card into view and focuses it.
@@ -27,13 +43,19 @@ export default function MediaHistoryGrid({
   const [layout, setLayout] = useState({ columns: 2, width: 0, top: 0, height: 800, revision: 0 });
   const [focusedKey, setFocusedKey] = useState(null);
   const rows = Math.ceil(items.length / layout.columns);
-  const estimate = layout.width ? (layout.width - gap * (layout.columns - 1)) / layout.columns + estimateExtra : 460;
   const rowKeys = useMemo(() => Array.from({ length: rows }, (_, row) => items.slice(row * layout.columns, (row + 1) * layout.columns).map(item => item.key)), [items, rows, layout.columns]);
   const offsets = useMemo(() => {
+    const known = heights.current.size;
+    // A card never drawn is as high as the others on average.
+    const estimate = known ? [...heights.current.values()].reduce((sum, height) => sum + height, 0) / known
+      : layout.width ? (layout.width - gap * (layout.columns - 1)) / layout.columns + estimateExtra : 460;
     const values = [0];
     for (let row = 0; row < rows; row++) values.push(values[row] + Math.max(...rowKeys[row].map(key => heights.current.get(key) ?? estimate)) + gap);
     return values;
-  }, [rows, rowKeys, estimate, gap, layout.revision]);
+  }, [rows, rowKeys, gap, estimateExtra, layout.columns, layout.width, layout.revision]);
+
+  const layoutProps = useRef();
+  layoutProps.current = [gridClassName, gap, estimateExtra];
 
   const observeCard = useCallback(element => {
     if (!element) return;
@@ -54,29 +76,27 @@ export default function MediaHistoryGrid({
     scrollerRef.current = scroller;
     const scrollTarget = scroller || window;
     const mountedCards = cards.current;
-    const measuredHeights = heights.current;
     let frame;
-    let previousWidth;
-    let previousColumns;
-    const measure = (reset = false) => {
+    let previousLayout;
+    const measure = () => {
       const rect = root.getBoundingClientRect();
       const view = scroller?.getBoundingClientRect();
       const columns = getComputedStyle(root).gridTemplateColumns.split(' ').filter(Boolean).length || 2;
       const width = rect.width;
-      const resized = reset || previousWidth !== width || previousColumns !== columns;
-      previousWidth = width;
-      previousColumns = columns;
-      if (resized && measuredHeights.size) {
-        measuredHeights.clear();
+      const layoutKey = JSON.stringify([columns, width, ...layoutProps.current]);
+      const changed = layoutKey !== previousLayout;
+      if (changed) {
+        heights.current = heightsFor(layoutKey);
         // A new layout needs fresh measurements even for cards that keep their size.
-        for (const card of mountedCards.values()) {
+        if (previousLayout) for (const card of mountedCards.values()) {
           observer.unobserve(card);
           observer.observe(card, { box: 'border-box' });
         }
+        previousLayout = layoutKey;
       }
       setLayout(previous => {
         const next = { columns, width, top: (view?.top || 0) - rect.top, height: scroller?.clientHeight || window.innerHeight,
-          revision: previous.revision + (resized ? 1 : 0) };
+          revision: previous.revision + (changed ? 1 : 0) };
         return Object.keys(next).every(key => next[key] === previous[key]) ? previous : next;
       });
     };
@@ -94,8 +114,8 @@ export default function MediaHistoryGrid({
         const key = target.dataset.mediaKey;
         if (mountedCards.get(key) !== target) continue;
         const height = borderBoxSize?.[0]?.blockSize ?? contentRect.height;
-        if (height > 0 && measuredHeights.get(key) !== height) {
-          measuredHeights.set(key, height);
+        if (height > 0 && heights.current.get(key) !== height) {
+          keepNewest(heights.current, key, height, MAX_HEIGHTS);
           changed = true;
         }
       }
@@ -119,13 +139,8 @@ export default function MediaHistoryGrid({
   }, []);
 
   useLayoutEffect(() => {
-    measureRef.current(true);
+    measureRef.current();
   }, [gridClassName, gap, estimateExtra]);
-
-  useLayoutEffect(() => {
-    const keys = new Set(items.map(item => item.key));
-    for (const key of heights.current.keys()) if (!keys.has(key)) heights.current.delete(key);
-  }, [items]);
 
   useLayoutEffect(() => {
     const previous = previousGeometry.current;

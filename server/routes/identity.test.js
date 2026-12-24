@@ -12,6 +12,8 @@ vi.mock('../services/identity.js', async (importOriginal) => ({
   updateGoal: vi.fn(),
   deleteGoal: vi.fn(),
   addMilestone: vi.fn(),
+  updateMilestone: vi.fn(),
+  deleteMilestone: vi.fn(),
   completeMilestone: vi.fn(),
   addProgressEntry: vi.fn(),
   deleteProgressEntry: vi.fn(),
@@ -47,6 +49,7 @@ describe('/api/digital-twin/identity goals', () => {
   const mutationCases = [
     { method: 'updateGoal', request: () => request(app).put(`${BASE}/goals/g1`).send({ title: 'Updated' }), invalid: () => request(app).put(`${BASE}/goals/g1`).send({ title: '' }), status: 200 },
     { method: 'addMilestone', request: () => request(app).post(`${BASE}/goals/g1/milestones`).send({ title: 'Milestone' }), invalid: () => request(app).post(`${BASE}/goals/g1/milestones`).send({}), status: 201 },
+    { method: 'updateMilestone', request: () => request(app).put(`${BASE}/goals/g1/milestones/m1`).send({ title: 'Draft two' }), invalid: () => request(app).put(`${BASE}/goals/g1/milestones/m1`).send({ title: ' ' }), status: 200 },
     { method: 'completeMilestone', request: () => request(app).put(`${BASE}/goals/g1/milestones/m1/complete`), status: 200 },
     { method: 'addProgressEntry', request: () => request(app).post(`${BASE}/goals/g1/progress`).send({ date: '2026-01-01', note: 'Progress' }), invalid: () => request(app).post(`${BASE}/goals/g1/progress`).send({ date: 'bad', note: '' }), status: 201 },
     { method: 'deleteProgressEntry', request: () => request(app).delete(`${BASE}/goals/g1/progress/p1`), status: 204 },
@@ -137,7 +140,7 @@ describe('/api/digital-twin/identity goals', () => {
     it('removes the blocks, then the goal', async () => {
       removeScheduledEvents.mockResolvedValue({ deleted: 2 });
       expect((await request(app).delete(`${BASE}/goals/g1`)).status).toBe(204);
-      expect(removeScheduledEvents).toHaveBeenCalledWith('g1');
+      expect(removeScheduledEvents).toHaveBeenCalledWith('g1', { milestoneId: undefined });
       expect(removeScheduledEvents.mock.invocationCallOrder[0]).toBeLessThan(identityService.deleteGoal.mock.invocationCallOrder[0]);
     });
 
@@ -147,6 +150,21 @@ describe('/api/digital-twin/identity goals', () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ timeBlocksLeft: 2 });
       expect(identityService.deleteGoal).toHaveBeenCalledWith('g1');
+    });
+
+    it('deletes one milestone with only its own blocks, and says how many stay without a Google connection', async () => {
+      identityService.getGoals.mockResolvedValue({ goals: [{ id: 'g1', scheduledEvents: [{ id: 's1', milestoneId: 'm1' }, { id: 's2', milestoneId: 'm2' }] }] });
+      identityService.deleteMilestone.mockResolvedValue({ id: 'g1', milestones: [] });
+      removeScheduledEvents.mockResolvedValueOnce({ deleted: 1 });
+      const removed = await request(app).delete(`${BASE}/goals/g1/milestones/m1`);
+      expect(removed.body).toEqual({ goal: { id: 'g1', milestones: [] }, timeBlocksLeft: 0 });
+      expect(removeScheduledEvents).toHaveBeenCalledExactlyOnceWith('g1', { milestoneId: 'm1' });
+
+      removeScheduledEvents.mockRejectedValueOnce(new ServerError('Google OAuth not configured', { status: 401, code: 'NO_AUTH' }));
+      expect((await request(app).delete(`${BASE}/goals/g1/milestones/m1`)).body.timeBlocksLeft).toBe(1);
+
+      identityService.deleteMilestone.mockResolvedValue(null);
+      expect((await request(app).delete(`${BASE}/goals/g1/milestones/gone`)).status).toBe(404);
     });
 
     it('keeps the goal when the calendar call fails', async () => {

@@ -4,7 +4,10 @@ import {
   analyzeEpisodeGraph,
   computeGraphLayers,
   describeGraphForPrompt,
+  resolveContinuitySources,
 } from './fableLoomGraph.js';
+import { enumerateEpisodePlaythroughs, PLAYTEST_ISSUE_CODES } from './fableLoomPlaytest.js';
+import { buildEpisodeProductionPlan } from './fableLoomProduction.js';
 
 const tr = (id, targetNodeId, intent, triggers = []) => ({ id, targetNodeId, intent, triggers });
 
@@ -243,6 +246,36 @@ describe('analyzeEpisodeGraph', () => {
     const { stats } = analyzeEpisodeGraph(ep);
     expect(stats.errorCount).toBe(0);
     expect(stats.warningCount).toBe(3);
+  });
+});
+
+// "This scene is an ending" ticked on a scene that still has its paths.
+describe('an ending with outgoing paths', () => {
+  const episode = () => ({
+    id: 'ep-1',
+    startNodeId: 'gate',
+    nodes: [
+      { id: 'gate', title: 'Gate', prose: 'A gate.', transitions: [tr('t1', 'home', 'leave'), tr('t2', 'road', 'enter')] },
+      { id: 'home', title: 'Home', prose: 'Home.', isEnding: true, transitions: [tr('t3', 'cellar', 'go down'), tr('t4', 'road', 'go back')] },
+      { id: 'road', title: 'Road', prose: 'A road.', isEnding: true, transitions: [] },
+      { id: 'cellar', title: 'Cellar', prose: 'A cellar.', isEnding: true, transitions: [] },
+    ],
+  });
+
+  it('leads nowhere, as the playthrough test says', () => {
+    const unreachable = analyzeEpisodeGraph(episode()).issues
+      .filter(({ code }) => code === GRAPH_ISSUE_CODES.UNREACHABLE_NODE).map(({ nodeId }) => nodeId);
+    const uncovered = enumerateEpisodePlaythroughs(episode()).issues
+      .filter(({ code }) => code === PLAYTEST_ISSUE_CODES.UNCOVERED_NODE).map(({ nodeId }) => nodeId);
+    expect(unreachable).toEqual(['cellar']);
+    expect(unreachable).toEqual(uncovered);
+  });
+
+  it('gives a scene no other image to follow and plans nothing behind it', () => {
+    expect(resolveContinuitySources(episode()).get('road')).toMatchObject({ reason: 'single-predecessor', source: { id: 'gate' } });
+    const plan = buildEpisodeProductionPlan({ loom: { id: 'loom-1' }, episode: episode() });
+    expect(plan.unreachableNodeIds).toEqual(['cellar']);
+    expect(plan.plannedAssets.some(({ nodeId }) => nodeId === 'cellar')).toBe(false);
   });
 });
 

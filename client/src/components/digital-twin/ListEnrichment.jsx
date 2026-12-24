@@ -15,11 +15,18 @@ import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
 import { FormField } from '../ui/FormField';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useDraftExit from '../../hooks/useDraftExit.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import TwinProviderPicker from './TwinProviderPicker.jsx';
 import RunAgainAlert from './RunAgainAlert';
 
 import { ENRICHMENT_CATEGORIES, iconBadgeClasses } from './constants';
+
+// What a save stores: the entries with a title, without the client-only _key.
+const savable = (items) => items
+  .filter(({ title }) => title.trim().length > 0)
+  .map(({ title, note }) => ({ title, note: note || '' }));
 
 /**
  * List-based enrichment component for books, movies, music
@@ -62,6 +69,14 @@ export default function ListEnrichment({
   const [documentContent, setDocumentContent] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // The list and the document as the server last had them.
+  const [savedList, setSavedList] = useState('[]');
+  const [savedDocument, setSavedDocument] = useState('');
+  const [savingList, setSavingList] = useState(false);
+  const listDirty = JSON.stringify(savable(items)) !== savedList;
+  const documentDirty = documentContent.trim() !== '' && documentContent !== savedDocument;
+  const draft = useDraftExit(listDirty || documentDirty);
+
   // Expanded sections
   const [showItemAnalysis, setShowItemAnalysis] = useState(false);
   const [showPatterns, setShowPatterns] = useState(true);
@@ -76,6 +91,7 @@ export default function ListEnrichment({
       .catch((err) => { setItemsError(err); return null; });
     if (existingItems?.length > 0) {
       setItems(existingItems.map(({ title, note }) => mkItem(title, note)));
+      setSavedList(JSON.stringify(savable(existingItems)));
     } else if (existingItems) {
       setItems([mkItem()]);
     }
@@ -103,10 +119,23 @@ export default function ListEnrichment({
     }
   };
 
-  // Strip the client-only _key before sending items to the API.
-  const getValidItems = () => items
-    .filter(item => item.title.trim().length > 0)
-    .map(({ title, note }) => ({ title, note }));
+  const getValidItems = () => savable(items);
+
+  // The list on its own: no model runs and the document stays as it is.
+  const saveList = async () => {
+    if (!listDirty || savingList) return;
+    const list = getValidItems();
+    setSavingList(true);
+    const result = await saveEnrichmentList(categoryId, undefined, list, { silent: true }).catch(e => ({ error: e.message }));
+    setSavingList(false);
+    if (result.error) {
+      toast.error(result.error);
+      return;
+    }
+    setSavedList(JSON.stringify(list));
+    toast.success('List saved');
+    onRefresh?.();
+  };
 
   const analyzeList = async () => {
     const validItems = getValidItems();
@@ -146,11 +175,12 @@ export default function ListEnrichment({
       return;
     }
 
+    const list = getValidItems();
     setSaving(true);
     const result = await saveEnrichmentList(
       categoryId,
       documentContent,
-      getValidItems(),
+      list,
       { silent: true }
     ).catch(e => ({ error: e.message }));
 
@@ -158,6 +188,8 @@ export default function ListEnrichment({
       toast.error(result.error);
     } else {
       toast.success(`Saved to ${result.targetDoc}`);
+      setSavedList(JSON.stringify(list));
+      setSavedDocument(documentContent);
       setAnalysis((current) => ({ ...current, replaces: true }));
       onRefresh?.();
     }
@@ -194,12 +226,19 @@ export default function ListEnrichment({
       {/* Header */}
       <div className="mb-6 sm:mb-8">
         <button
-          onClick={onBack}
+          onClick={() => draft.leave(onBack)}
           className="flex items-center gap-2 text-gray-400 hover:text-white mb-4 py-2 min-h-[44px]"
         >
           <ArrowLeft size={18} />
           Back to categories
         </button>
+        <UnsavedChangesConfirm
+          guard={draft.exit}
+          question={`Discard ${[listDirty && 'the changes to your list', documentDirty && 'the generated document'].filter(Boolean).join(' and ')}?`}
+          label="Discard unsaved changes"
+          onDiscard={draft.discard}
+          className="mb-4"
+        />
 
         <div className="flex items-center gap-3 sm:gap-4">
           <div className={`p-2.5 sm:p-3 rounded-lg ${iconBadgeClasses(config?.color || 'blue').bg} shrink-0`}>
@@ -268,13 +307,26 @@ export default function ListEnrichment({
           ))}
         </div>
 
-        <button
-          onClick={addItem}
-          className="mt-4 flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-port-accent hover:text-white border border-port-accent/30 rounded-lg hover:border-port-accent transition-colors"
-        >
-          <Plus size={18} />
-          Add {config?.itemLabel}
-        </button>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={addItem}
+            className="flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-port-accent hover:text-port-text border border-port-accent/30 rounded-lg hover:border-port-accent transition-colors"
+          >
+            <Plus size={18} />
+            Add {config?.itemLabel}
+          </button>
+          {/* aria-disabled: the press leaves nothing to save, and `disabled` would drop the keyboard focus. */}
+          <button
+            type="button"
+            onClick={saveList}
+            aria-disabled={!listDirty || savingList || undefined}
+            className="port-btn port-btn-secondary flex gap-2 min-h-[44px]"
+          >
+            <Save size={18} />
+            {savingList ? 'Saving...' : 'Save list'}
+          </button>
+        </div>
       </div>
 
       {/* Provider Selection & Analyze Button */}
