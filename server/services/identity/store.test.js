@@ -237,7 +237,7 @@ it('announces goal persistence only after the readable store has changed', async
   }
 });
 
-// Regression (#8755): goalCheckIn.js and goalCalendarScheduler.js used to read
+// Regression (#8755): goalCalendarScheduler.js used to read
 // goals.json once, await slow work (an LLM call / a Google Calendar
 // round-trip), then write back the stale snapshot — clobbering any concurrent
 // edit. `mutateGoals` serializes every read-modify-write against the shared

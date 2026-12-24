@@ -53,7 +53,8 @@ import { accessSync, existsSync, statSync } from 'fs';
 const { whichFirst } = await import('../../lib/processEnv.js');
 const { execPm2 } = await import('../pm2.js');
 const { execFile } = await import('../../lib/childProcess.js');
-const { VOICE_DEFAULTS, expandPath, piperVoiceTildePath, voiceHome, PIPER_BIN_NAME } = await import('./config.js');
+const { expandHome } = await import('../../lib/paths.js');
+const { VOICE_DEFAULTS, piperVoiceTildePath, voiceHome, PIPER_BIN_NAME } = await import('./config.js');
 const { downloadPiperVoice, reconcile, startWhisper, stopWhisper } = await import('./bootstrap.js');
 
 const VOICE_A = 'en_US-lessac-medium';
@@ -93,8 +94,8 @@ describe('voice provisioning and PM2 process lock separation', () => {
   });
 
   it('lets stopWhisper, startWhisper, and disable reconcile complete while downloadPiperVoice is blocked in setup', async () => {
-    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
-    const modelPath = expandPath(VOICE_DEFAULTS.stt.modelPath);
+    const voiceAPath = expandHome(piperVoiceTildePath(VOICE_A));
+    const modelPath = expandHome(VOICE_DEFAULTS.stt.modelPath);
     let voiceADownloaded = false;
     existsSync.mockImplementation((p) => p === modelPath || (voiceADownloaded && p === voiceAPath));
     whichFirst.mockImplementation(async (bin) => (bin === 'whisper-server' ? '/usr/bin/whisper-server' : null));
@@ -199,8 +200,8 @@ describe('voice provisioning and PM2 process lock separation', () => {
   });
 
   it('allows concurrent downloads of different Piper voices when the Piper binary and companion libs are installed', async () => {
-    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
-    const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
+    const voiceAPath = expandHome(piperVoiceTildePath(VOICE_A));
+    const voiceBPath = expandHome(piperVoiceTildePath(VOICE_B));
     const readyFiles = new Set([PIPER_BIN_PATH, PIPER_LIB_SO_PATH]);
     mockFsFiles(readyFiles);
 
@@ -242,8 +243,8 @@ describe('voice provisioning and PM2 process lock separation', () => {
   });
 
   it('serializes concurrent downloads of different Piper voices when the Piper binary exists but companion libs are missing', async () => {
-    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
-    const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
+    const voiceAPath = expandHome(piperVoiceTildePath(VOICE_A));
+    const voiceBPath = expandHome(piperVoiceTildePath(VOICE_B));
     // Binary is present and executable, but piper/lib/libpiper_phonemize.{1.dylib,so.1} are missing.
     const readyFiles = new Set([PIPER_BIN_PATH]);
     mockFsFiles(readyFiles);
@@ -291,8 +292,8 @@ describe('voice provisioning and PM2 process lock separation', () => {
   });
 
   it('serializes concurrent downloads of different Piper voices when the Piper binary is not executable', async () => {
-    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
-    const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
+    const voiceAPath = expandHome(piperVoiceTildePath(VOICE_A));
+    const voiceBPath = expandHome(piperVoiceTildePath(VOICE_B));
     const readyFiles = new Set([PIPER_BIN_PATH, PIPER_LIB_SO_PATH]);
     const nonExecutable = new Set([PIPER_BIN_PATH]);
     mockFsFiles(readyFiles, { nonExecutable });
@@ -339,8 +340,8 @@ describe('voice provisioning and PM2 process lock separation', () => {
   });
 
   it('serializes reconcile and downloadPiperVoice for distinct voices when Piper binary exists but companion libs are missing', async () => {
-    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
-    const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
+    const voiceAPath = expandHome(piperVoiceTildePath(VOICE_A));
+    const voiceBPath = expandHome(piperVoiceTildePath(VOICE_B));
     const readyFiles = new Set([PIPER_BIN_PATH]);
     mockFsFiles(readyFiles);
 
@@ -387,7 +388,7 @@ describe('voice provisioning and PM2 process lock separation', () => {
   });
 
   it('serializes callers targeting the same managed voice basename from different configured paths', async () => {
-    const managedVoiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
+    const managedVoiceAPath = expandHome(piperVoiceTildePath(VOICE_A));
     const customVoiceAPath = `/custom/alt-voices/${VOICE_A}.onnx`;
     // Piper binary and companion libs are complete, so only the per-voice lock can serialize these two callers.
     const readyFiles = new Set([PIPER_BIN_PATH, PIPER_LIB_SO_PATH]);
@@ -425,8 +426,8 @@ describe('voice provisioning and PM2 process lock separation', () => {
   });
 
   it('rechecks shared Piper readiness under the provisioning lock if companion libs disappear while waiting', async () => {
-    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
-    const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
+    const voiceAPath = expandHome(piperVoiceTildePath(VOICE_A));
+    const voiceBPath = expandHome(piperVoiceTildePath(VOICE_B));
     const readyFiles = new Set([PIPER_BIN_PATH, PIPER_LIB_SO_PATH]);
     mockFsFiles(readyFiles);
 
@@ -491,8 +492,8 @@ describe('voice provisioning and PM2 process lock separation', () => {
   });
 
   it('serializes concurrent downloads of different Piper voices when the shared Piper binary is missing', async () => {
-    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
-    const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
+    const voiceAPath = expandHome(piperVoiceTildePath(VOICE_A));
+    const voiceBPath = expandHome(piperVoiceTildePath(VOICE_B));
     const readyFiles = new Set();
     existsSync.mockImplementation((p) => readyFiles.has(p));
 
@@ -539,7 +540,7 @@ describe('voice provisioning and PM2 process lock separation', () => {
   });
 
   it('serializes binary-installing reconcile and downloadPiperVoice while keeping stopWhisper unblocked', async () => {
-    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
+    const voiceAPath = expandHome(piperVoiceTildePath(VOICE_A));
     const readyFiles = new Set();
     existsSync.mockImplementation((p) => readyFiles.has(p));
 
@@ -553,7 +554,7 @@ describe('voice provisioning and PM2 process lock separation', () => {
         firstStarted.resolve();
         firstFinish.promise.then(() => {
           readyFiles.add(PIPER_BIN_PATH);
-          readyFiles.add(expandPath(VOICE_DEFAULTS.stt.modelPath));
+          readyFiles.add(expandHome(VOICE_DEFAULTS.stt.modelPath));
           whichFirst.mockResolvedValue('/usr/bin/whisper-server');
           done(null, { stdout: '', stderr: '' });
         });

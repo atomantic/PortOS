@@ -10,7 +10,7 @@ describe('system automations on the timeline', () => {
     const nodes = buildAutomationNodes({
       events: [
         { id: 'backup-daily', type: 'cron', cron: '0 2 * * *', active: true, metadata: { source: 'backupScheduler' } },
-        { id: 'job:job-daily-briefing', type: 'once', nextRunAt: NOW + 1000, active: true },
+        { id: 'job:job-wiki-maintenance', type: 'once', nextRunAt: NOW + 1000, active: true },
         { id: 'cos-improvement-check', type: 'once', nextRunAt: NOW + 1000, active: true },
         { id: 'brain-source-watch-check', type: 'interval', intervalMs: 60_000, nextRunAt: NOW + 60_000, active: true },
         { id: 'backup-missed-slot-catchup', type: 'once', nextRunAt: null, active: true },

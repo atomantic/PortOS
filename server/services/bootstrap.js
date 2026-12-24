@@ -174,6 +174,10 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
         void import('./reviewInfrastructureFailure.js')
           .then(({ reconcileReviewInfrastructureIncidents }) => reconcileReviewInfrastructureIncidents())
           .catch(err => logBootstrapFailure('❌ PR review incident reconciliation failed', err));
+        // Goal date notifications claim each date in the database; zero provider calls.
+        void import('./identity/goalDateAlerts.js')
+          .then(({ initGoalDateAlerts }) => initGoalDateAlerts())
+          .catch(err => logBootstrapFailure('❌ Goal date alerts init failed', err));
       }
       // Brain→memory resyncs a previous process queued but never finished. Runs
       // after initSyncLog and the DB phase (the memory index needs both), in the

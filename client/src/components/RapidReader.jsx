@@ -1,4 +1,4 @@
-// Reads text one word at a time with a modal and trigger for text, title, and reader controls.
+// Reads text one word at a time with a modal for text, title, and reader controls.
 
 import ProgressBar from './ui/ProgressBar.jsx';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
@@ -410,48 +410,5 @@ export function RapidReaderModal({ open, text, title, onClose, ...readerProps })
       </div>
       <RapidReader text={text} onClose={onClose} autoPlay inDialog {...readerProps} />
     </Modal>
-  );
-}
-
-// One-line trigger button — drop next to any text-bearing surface to launch
-// the modal. Keeps the open/close state local so callers don't have to.
-export function RapidReaderTrigger({
-  getText,
-  text,
-  title,
-  label = 'Rapid Read',
-  className = '',
-  iconOnly = false,
-  ...readerProps
-}) {
-  const [open, setOpen] = useState(false);
-  const [resolvedText, setResolvedText] = useState('');
-
-  const launch = () => {
-    const t = typeof getText === 'function' ? getText() : (text || '');
-    setResolvedText(t || '');
-    setOpen(true);
-  };
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={launch}
-        className={`inline-flex items-center gap-1.5 min-h-10 px-3 py-1.5 rounded-lg border border-port-border text-sm text-gray-300 hover:text-white hover:border-port-accent/50 hover:bg-port-bg/40 transition-colors ${className}`}
-        title={label}
-        aria-label={label}
-      >
-        <Zap size={14} className="text-port-accent" />
-        {!iconOnly && <span>{label}</span>}
-      </button>
-      <RapidReaderModal
-        open={open}
-        text={resolvedText}
-        title={title}
-        onClose={() => setOpen(false)}
-        {...readerProps}
-      />
-    </>
   );
 }

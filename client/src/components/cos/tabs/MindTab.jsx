@@ -175,7 +175,7 @@ export default function MindTab() {
   );
 
   return (
-    <MindDraftReportContext.Provider value={drafts.report}>
+    <MindDraftReportContext value={drafts.report}>
     <section aria-labelledby="mind-heading" className="mx-auto flex h-full min-h-0 w-full max-w-[100rem] flex-col pb-4 cos-wide:pb-0">
       <div className="grid min-h-0 flex-1 items-stretch gap-3 cos-wide:grid-cols-[minmax(0,1fr)_19rem] cos-wide:grid-rows-[auto_minmax(0,1fr)]">
         <MindHeader
@@ -300,6 +300,6 @@ export default function MindTab() {
       />
       {!activePanel && unsavedConfirm}
     </section>
-    </MindDraftReportContext.Provider>
+    </MindDraftReportContext>
   );
 }

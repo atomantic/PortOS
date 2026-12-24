@@ -44,17 +44,31 @@ it('restores and saves a Reactor pin even when the local model list is unavailab
   await waitFor(() => expect(updateCreativeDirectorProject).toHaveBeenCalledWith('reactor-draft', expect.objectContaining({ renderBackend: project.renderBackend }), { silent: true }));
 });
 
-it('says what Gemini cannot render next to the backend that was picked', async () => {
+it('says that the picked backend does not render the picked shape', async () => {
   const user = userEvent.setup();
   const project = { id: 'gemini-draft', name: 'Example gemini', workspace: 'video', aspectRatio: '1:1', renderBackend: { video: { mode: 'gemini' } } };
   render(<MemoryRouter initialEntries={['/?videoDraftTab=production']}><VideoDraftDrawer open project={project} onClose={vi.fn()} onSaved={vi.fn()} /></MemoryRouter>);
   expect(screen.getByLabelText('Media backend')).toHaveValue('gemini');
-  const hint = screen.getByText(/It renders 16:9 or 9:16 only, takes no negative prompt/);
-  expect(hint).toHaveTextContent('Choose 16:9 or 9:16 above before production.');
+  expect(screen.getByRole('status')).toHaveTextContent('Gemini renders 16:9 or 9:16 video only, not 1:1.');
+  expect(screen.getByText(/takes no negative prompt/)).toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText('Aspect ratio'), '9:16');
-  expect(hint).not.toHaveTextContent('before production');
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText('Media backend'), 'reactor');
-  expect(screen.queryByText(/takes no negative prompt/)).not.toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText('Aspect ratio'), '1:1');
+  expect(screen.queryByText(/takes no negative prompt|video only/)).not.toBeInTheDocument();
+});
+
+it('shows Quality for the local backend only, and keeps it through a hosted one', async () => {
+  const user = userEvent.setup();
+  updateCreativeDirectorProject.mockResolvedValue({ id: 'quality-draft' });
+  render(<MemoryRouter initialEntries={['/?videoDraftTab=production']}><VideoDraftDrawer open project={{ id: 'quality-draft', name: 'Example', workspace: 'video', quality: 'high' }} onClose={vi.fn()} onSaved={vi.fn()} /></MemoryRouter>);
+  expect(screen.getByLabelText('Quality')).toHaveValue('high');
+  await user.selectOptions(screen.getByLabelText('Media backend'), 'grok');
+  expect(screen.queryByLabelText('Quality')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Save draft' }));
+  await waitFor(() => expect(updateCreativeDirectorProject).toHaveBeenLastCalledWith('quality-draft', expect.objectContaining({ quality: 'high' }), { silent: true }));
+  await user.selectOptions(screen.getByLabelText('Media backend'), 'local');
+  expect(screen.getByLabelText('Quality')).toHaveValue('high');
 });
 
 it('defaults a new Video draft to native clip audio', async () => {

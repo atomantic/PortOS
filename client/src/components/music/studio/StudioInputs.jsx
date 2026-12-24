@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { barIndex, barTime } from './scoreLanes';
 import { importSample, sampleAudio } from './sampleBank';
 import { isSynthLibraryFilename } from '../../../../../server/lib/songSynth/songSynthSample.js';
-import { formatDurationSec } from '../../../lib/formatters';
+import { formatDateTime, formatDurationSec, libraryAudioName } from '../../../lib/formatters';
 import { listMusicLibrary } from '../../../services/apiTracks';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
@@ -104,7 +104,7 @@ function LibrarySamplePicker({ onPick }) {
   if (library === null) return <p role="status">Loading music library…</p>;
   if (!library.length) return <p>No audio files in the music library. Upload a track or stem in Tracks.</p>;
   const query = search.trim().toLowerCase();
-  const matches = library.filter((file) => [file.filename, file.label, file.title, file.artist].some((item) => item?.toLowerCase().includes(query)));
+  const matches = library.filter((file) => [libraryAudioName(file), file.filename, file.label, file.title, file.artist].some((item) => item?.toLowerCase().includes(query)));
   const visible = matches.slice(0, 100);
   const selected = visible.find((file) => file.filename === filename);
   return <div className="grid min-w-0 gap-2">
@@ -116,14 +116,15 @@ function LibrarySamplePicker({ onPick }) {
     {!!visible.length && <label>Library audio
       <select className={FIELD_CLASS + ' w-full min-w-0'} value={selected?.filename ?? ''} onChange={(event) => setFilename(event.target.value)}>
         <option value="">Choose a track or stem</option>
-        {visible.map((file) => <option key={file.filename} value={file.filename}>
-          {[file.title || file.label, file.filename, Number.isFinite(file.durationSec) && formatDurationSec(file.durationSec)].filter(Boolean).join(' · ')}
+        {visible.map((file) => <option key={file.filename} value={file.filename} title={file.filename}>
+          {/* An unnamed entry already reads as its date; a named one adds it, so takes sharing a name stay apart. */}
+          {[libraryAudioName(file), Number.isFinite(file.durationSec) && formatDurationSec(file.durationSec), file.title && file.updatedAt && formatDateTime(file.updatedAt)].filter(Boolean).join(' · ')}
         </option>)}
       </select>
     </label>}
     {selected && <div className="flex flex-wrap gap-2">
       <button type="button" className={GHOST_BTN} onClick={() => onPick({
-        origin: 'library', filename: selected.filename, label: (selected.title || selected.label || selected.filename).slice(0, 255),
+        origin: 'library', filename: selected.filename, label: libraryAudioName(selected).slice(0, 255),
       })}>Use library sample</button>
       <LibrarySamplePreview key={selected.filename} filename={selected.filename} />
     </div>}

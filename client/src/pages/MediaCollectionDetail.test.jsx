@@ -228,6 +228,12 @@ describe('MediaCollectionDetail — collection list loading', () => {
 });
 
 describe('MediaCollectionDetail — Unsorted view', () => {
+  it('shows no Search link, since Media History has no Unsorted filter', async () => {
+    renderUnsorted();
+    await screen.findByText('b.png');
+    expect(screen.queryByRole('link', { name: 'Search' })).toBeNull();
+  });
+
   it('keeps Storage closed until the menu opens it', async () => {
     const user = userEvent.setup();
     renderUnsorted();
@@ -448,6 +454,12 @@ describe('MediaCollectionDetail — regular collection view', () => {
     renderReal();
     await waitFor(() => screen.getByText('My Collection'));
     expect(screen.queryByRole('button', { name: /pull missing prompts/i })).toBeNull();
+  });
+
+  it('links Search to Media History filtered to this collection', async () => {
+    renderReal();
+    const link = await screen.findByRole('link', { name: 'Search' });
+    expect(link.getAttribute('href')).toBe('/media/history?collection=col-real');
   });
 });
 

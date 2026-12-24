@@ -3,7 +3,7 @@ import nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { EXCLUSIVE_CAPTURE_TESTS } from '../vitestCiPool.js';
-import { BROWSER_SUITES, browserShardSlice, browserSmokeMemoDonors, FULL_BROWSER_SHARD_COUNT } from './browserSuites.js';
+import { BROWSER_SUITES, browserShardSlice, FULL_BROWSER_SHARD_COUNT } from './browserSuites.js';
 import { browserTestProfileFiles } from './browserTestProfiles.js';
 import { NEVER_MARKER, createDiskFs } from './testMemo.js';
 import { listRepositoryFiles } from './testMemoRunner.js';
@@ -72,22 +72,6 @@ describe('browser shard ownership', () => {
       const captures = files.filter(file => EXCLUSIVE_CAPTURE_TESTS.includes(file.slice('server/'.length)));
       expect(captures.length).toBeLessThanOrEqual(limit);
     }
-  });
-
-  it('restores exactly the distinct full-run donors of selected moved smoke suites', () => {
-    const count = FULL_BROWSER_SHARD_COUNT;
-    const smoke = browserTestProfileFiles('smoke', BROWSER_SUITES);
-    for (let index = 1; index <= count; index++) {
-      const selected = browserShardSlice(smoke, { index, count }, 'smoke');
-      const donors = Array.from({ length: count }, (_, i) => i + 1)
-        .filter(owner => owner !== index && browserShardSlice(selected, { index: owner, count }, 'full').length > 0);
-      expect(browserSmokeMemoDonors(smoke, index)).toEqual(donors);
-      expect(donors.length).toBeLessThanOrEqual(2);
-    }
-    expect(browserSmokeMemoDonors([templates], 4)).toEqual([5]);
-    expect(browserSmokeMemoDonors([templates, timeline], 4)).toEqual([5]);
-    expect(browserSmokeMemoDonors([timeline], 4)).toEqual([]);
-    expect(browserSmokeMemoDonors([templates], 5)).toEqual([]);
   });
 
   it.each([2, 4, FULL_BROWSER_SHARD_COUNT])('gives each split capture a separate runner with %i shards', count => {

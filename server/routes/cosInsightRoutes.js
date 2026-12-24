@@ -57,17 +57,14 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
   // the persisted health snapshot and never triggers PM2 sweeps or restarts
   // (active sweeps live exclusively on `POST /api/cos/health/check`).
   validateRequest(cosCachedHealthQuerySchema, req.query);
-  const [tasksData, healthCheck, notificationsModule, agents] = await Promise.all([
+  const [tasksData, healthCheck, agents] = await Promise.all([
     getAllTasks().catch(err => { console.error(`❌ Failed to load tasks: ${err.message}`); return { user: null, cos: null }; }),
     getHealthStatus().catch(err => { console.error(`❌ Failed to load health status: ${err.message}`); return null; }),
-    import('../services/notifications.js').catch(err => { console.error(`❌ Failed to load notifications: ${err.message}`); return null; }),
     // Settles the pending list against live agents — see lib/cos/cosSpawnWindow.js.
     getAgents().catch(err => { console.error(`❌ Failed to load agents: ${err.message}`); return []; })
   ]);
   const leftoverFindings = peekIdleLeftoverBranches();
   const runningAgents = runningAgentsByTaskId(agents);
-
-  const notificationsData = notificationsModule ? await notificationsModule.getNotifications({ unreadOnly: true, limit: 10 }).catch(() => []) : [];
 
   const insights = [];
 
@@ -176,21 +173,7 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
     });
   }
 
-  // 5. Unread notifications (briefings, reviews, etc.)
-  const briefingNotifs = notificationsData.filter(n => n.type === 'briefing_ready');
-  if (briefingNotifs.length > 0) {
-    insights.push({
-      type: 'briefing',
-      priority: 'low',
-      icon: 'Newspaper',
-      title: 'New briefing available',
-      description: 'Your daily briefing is ready for review',
-      action: { label: 'Read Briefing', route: '/cos/briefing' },
-      count: 1
-    });
-  }
-
-  // 6. Pending user tasks (informational)
+  // 5. Pending user tasks (informational)
   const pendingUserTasks = withoutSpawningTasks(tasksData.user?.grouped?.pending, runningAgents);
   if (pendingUserTasks.length > 0 && insights.length < 4) {
     insights.push({

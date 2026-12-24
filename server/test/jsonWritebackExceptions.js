@@ -18,10 +18,6 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "Rebuildable: a lost session file only signs browsers out (login mints new sessions); it never grants access."
   },
   {
-    "key": "claudeChangelog.js :: STATE_FILE",
-    "reason": "Cache-only: feed polling replaces the feed cache and its polling/seen cursors; there is no user-edit writer."
-  },
-  {
     "key": "clinvar.js :: CLINVAR_INDEX",
     "reason": "Cache-only: syncClinvar rebuilds the index and its metadata wholesale from the NCBI download; reads never feed a write."
   },

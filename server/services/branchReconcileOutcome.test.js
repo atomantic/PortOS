@@ -111,7 +111,7 @@ describe('schedule branch inventory annotations', () => {
   it('compacts outcomes to counts, dropping the checkout and remote arrays', () => {
     const rows = [{ branch: 'a', reason: 'x' }, { branch: 'b', reason: 'remote-branch-held' }, { branch: 'c', branchMissing: true, reason: 'x' }];
     const status = compactBranchReconcileOutcomes(scheduleStatus({
-      one: { status: 'incomplete', reason: 'r', updatedAt: 'u', remaining: rows, remoteInventory: { reported: ['x', 'y'] }, retired: [{}] },
+      one: { status: 'incomplete', reason: 'r', updatedAt: 'u', remaining: rows, remoteInventory: { reported: ['x', 'y'] }, retired: [{}], supersededSourceEvidence: { release: '/example/release' } },
       two: { status: 'incomplete' },
     }));
     expect(getOutcomes(status).one).toEqual({ status: 'incomplete', reason: 'r', updatedAt: 'u', remainingCount: 1, historicalCount: 1, remoteCount: 3, retiredCount: 1 });

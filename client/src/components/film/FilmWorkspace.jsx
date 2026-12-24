@@ -47,6 +47,7 @@ import useFilmTakeShortfalls from './useFilmTakeShortfalls.js';
 import useClipTravelAdvice from '../../hooks/useClipTravelAdvice.js';
 import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
+import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
 import { chooseFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
@@ -853,6 +854,7 @@ export default function FilmWorkspace({
           onEditShot={finishing.available ? finishing.patchShot : null}
           onMoveCut={disabled ? null : moveCut}
           onSplitShot={disabled ? null : splitShot}
+          shotActions={filmShotActions({ scenes: plan.scenes, shot, onMerge: disabled ? null : mergeShot, onRemove: disabled ? null : removeShot })}
           onReorder={disabled ? null : reorderShot}
           onOpenEffects={openEffects}
           libraryEl={effectsVisible ? effectsEl : null}

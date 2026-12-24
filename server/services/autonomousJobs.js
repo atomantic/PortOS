@@ -10,7 +10,6 @@
  *
  * Job types:
  * - github-maintenance: Audit and maintain user's GitHub repositories
- * - brain-processing: Process and act on brain ideas/inbox
  * - Custom user-defined jobs
  *
  * The implementation is split across the `autonomousJobs/` directory; this file

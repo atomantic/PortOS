@@ -282,6 +282,22 @@ describe('obsidian updateNote against an evicted note', () => {
     expect(icloud.isSuspectedDataless).not.toHaveBeenCalled();
   });
 
+  it('checks the opened version after the screen, and with force only when it can read the note', async () => {
+    const icloud = await import('../lib/icloudFile.js');
+    const ifMatch = 'the hash of another text';
+    expect((await updateNote(vaultId, NOTE, 'A', { ifMatch })).error).toBe('NOTE_CHANGED');
+    expect((await updateNote(vaultId, NOTE, 'B', { ifMatch, force: true })).error).toBe('NOTE_CHANGED');
+    expect(readFileSync(join(VAULT_DIR, NOTE), 'utf-8')).toBe(ORIGINAL);
+
+    icloud.isSuspectedDataless.mockResolvedValue(true);
+    expect((await updateNote(vaultId, NOTE, 'C', { ifMatch })).error).toBe('NOTE_EVICTED');
+    expect(readFileSync(join(VAULT_DIR, NOTE), 'utf-8')).toBe(ORIGINAL);
+
+    // `evicted.md` cannot be read here at all, so nothing can be compared.
+    await updateNote(vaultId, 'evicted.md', 'D', { ifMatch, force: true });
+    expect(readFileSync(join(VAULT_DIR, 'evicted.md'), 'utf-8')).toBe('D');
+  });
+
   it('force is opt-in — an absent or false flag still refuses', async () => {
     const icloud = await import('../lib/icloudFile.js');
     icloud.isSuspectedDataless.mockResolvedValue(true);

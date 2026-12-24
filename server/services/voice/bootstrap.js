@@ -8,8 +8,9 @@ import { promisify } from 'util';
 import { basename, join } from 'path';
 import { createServer } from 'net';
 import { PATHS, sleep } from '../../lib/fileUtils.js';
+import { expandHome } from '../../lib/paths.js';
 import { clearJlistCache, execPm2, getAppStatusStrict } from '../pm2.js';
-import { expandPath, piperVoiceTildePath, voiceHome, IS_WIN, PIPER_BIN_NAME } from './config.js';
+import { piperVoiceTildePath, voiceHome, IS_WIN, PIPER_BIN_NAME } from './config.js';
 import { isReasoningModel } from './llm.js';
 import {
   getVoiceProvisioner, DEFAULT_VOICE_BACKEND, sortPreferred, sizeOf, FAST_VOICE_MODEL_MAX_B,
@@ -158,7 +159,7 @@ export const verifyBinaries = async (cfg) => {
 // download. `*State` carries the verdict ('verified' | 'unverified' |
 // 'incomplete' | 'missing') so callers can tell "repair me" from "install me".
 export const verifyModels = (cfg) => {
-  const modelPath = expandPath(cfg.stt.modelPath);
+  const modelPath = expandHome(cfg.stt.modelPath);
   const sttAsset = inspectVoiceAsset('whisper', modelPath);
   const out = {
     sttModel: isVoiceAssetUsable(sttAsset.state) ? modelPath : null,
@@ -166,7 +167,7 @@ export const verifyModels = (cfg) => {
   };
 
   if (cfg.tts.engine === 'piper') {
-    const voicePath = expandPath(cfg.tts.piper.voicePath);
+    const voicePath = expandHome(cfg.tts.piper.voicePath);
     const voiceAsset = inspectVoiceAsset('piper', voicePath);
     out.ttsVoice = isVoiceAssetUsable(voiceAsset.state) ? voicePath : null;
     out.ttsVoiceState = voiceAsset.state;
@@ -187,11 +188,11 @@ const parseVoiceName = (voicePath) => basename(voicePath || '').replace(/\.onnx$
 // Lock key derived from the managed output voice name passed to setup-voice
 // (`VOICE_NAME` -> `${VOICES_DIR}/${VOICE_NAME}.onnx`), so callers with
 // different configured paths targeting the same managed voice file serialize.
-const piperVoiceLockKey = (voicePath) => parseVoiceName(expandPath(voicePath || '')) || DEFAULT_SETUP_VOICE_NAME;
+const piperVoiceLockKey = (voicePath) => parseVoiceName(expandHome(voicePath || '')) || DEFAULT_SETUP_VOICE_NAME;
 
 export const runSetupScript = async (cfg) => {
-  const modelName = basename(expandPath(cfg.stt.modelPath));
-  const voiceName = cfg.tts.engine === 'piper' ? parseVoiceName(expandPath(cfg.tts.piper.voicePath)) : '';
+  const modelName = basename(expandHome(cfg.stt.modelPath));
+  const voiceName = cfg.tts.engine === 'piper' ? parseVoiceName(expandHome(cfg.tts.piper.voicePath)) : '';
   const sttEngine = cfg.stt?.engine || 'whisper';
   const env = {
     ...process.env,
@@ -233,7 +234,7 @@ export const runSetupScript = async (cfg) => {
 export const downloadPiperVoice = async (voiceId, currentCfg) => {
   if (!voiceId || typeof voiceId !== 'string') throw new Error('voiceId required');
   const voicePath = piperVoiceTildePath(voiceId);
-  const absVoicePath = expandPath(voicePath);
+  const absVoicePath = expandHome(voicePath);
   const piperVoiceKey = piperVoiceLockKey(voicePath);
   return withProvisioningLocks({ checkBinary: () => !hasLocalPiperInstall(), piperVoiceKey }, async () => {
     // Only a receipted pair is done. A bare .onnx may be a truncated download
@@ -302,7 +303,7 @@ const startWhisperProcess = async (cfg) => {
   if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   const whisperBin = await which('whisper-server');
   if (!whisperBin) throw new Error('whisper-server not on PATH — run Save & Reconcile in Settings → Voice to install it');
-  const modelPath = expandPath(cfg.stt.modelPath);
+  const modelPath = expandHome(cfg.stt.modelPath);
   const modelAsset = inspectVoiceAsset('whisper', modelPath);
   if (modelAsset.state === 'missing') throw new Error(`whisper model missing: ${modelPath}`);
   if (!isVoiceAssetUsable(modelAsset.state)) {
@@ -637,9 +638,9 @@ const planReconcile = async (cfg, { allowSetup = true, provisionMissing = true }
   // Do that on a user-authorized pass, for files the script manages — a model
   // at a user-chosen path is validated, never touched.
   const sttNeedsReceipt = !webSpeech && models.sttModelState === 'unverified'
-    && isManagedVoiceAsset(expandPath(cfg.stt.modelPath), join(voiceHome(), 'models'));
+    && isManagedVoiceAsset(expandHome(cfg.stt.modelPath), join(voiceHome(), 'models'));
   const ttsNeedsReceipt = bins.piperRequired && models.ttsVoiceState === 'unverified'
-    && isManagedVoiceAsset(expandPath(cfg.tts.piper.voicePath), join(voiceHome(), 'voices'));
+    && isManagedVoiceAsset(expandHome(cfg.tts.piper.voicePath), join(voiceHome(), 'voices'));
   const needsReceiptAdoption = allowSetup && (sttNeedsReceipt || ttsNeedsReceipt);
   const piperVoiceKey = bins.piperRequired ? piperVoiceLockKey(cfg.tts.piper?.voicePath) : null;
   const checkPiperBinary = bins.piperRequired ? () => !hasLocalPiperInstall() : null;

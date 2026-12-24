@@ -17,7 +17,7 @@ vi.mock('../ProviderModelSelector.jsx', () => ({ default: () => null }));
 vi.mock('../media/SentPromptPanel.jsx', () => ({ default: () => null }));
 
 const emit = (event) => act(async () => { mocks.handlers.forEach((handler) => handler(event)); });
-const scoped = (ui) => <ResearchRunsScope.Provider value="mv-1">{ui}</ResearchRunsScope.Provider>;
+const scoped = (ui) => <ResearchRunsScope value="mv-1">{ui}</ResearchRunsScope>;
 const form = () => render(scoped(
   <ResearchSeedForm projectId="mv-1" match={{ sceneId: 's1' }} start={vi.fn()} onSaved={vi.fn()} room={3} intro="they join the shot." />,
 ));

@@ -17,7 +17,8 @@ vi.mock('../userTimezone.js', () => ({
 
 const settingsEvents = new EventEmitter();
 const getSettingsWithStatus = vi.fn(async () => ({ corrupt: false, settings: {} }));
-vi.mock('../settings.js', () => ({ settingsEvents, getSettingsWithStatus, getSettings: async () => ({}) }));
+const settingsMock = vi.fn(async () => ({}));
+vi.mock('../settings.js', () => ({ settingsEvents, getSettingsWithStatus, getSettings: () => settingsMock() }));
 
 const listCommissionsMock = vi.fn();
 const getCommissionMock = vi.fn();
@@ -346,6 +347,27 @@ describe('runScheduledCommission gates', () => {
     expect(createProjectMock).not.toHaveBeenCalled();
     expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: 'The plan provider "retired" is missing.' }));
     expect(surfaceMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['1:1', 'gemini', 'Gemini renders 16:9 or 9:16 video only, not 1:1.'],
+    ['1:1', 'google', 'Google renders 16:9 or 9:16 video only, not 1:1.'],
+    ['1:1', 'runway', 'Runway makes only 16:9 or 9:16 clips from text, not 1:1.'],
+    ['9:16', 'fal', 'fal.ai makes only 16:9 clips from text, not 9:16.'],
+    ['9:16', 'gemini', null],
+    ['9:16', 'google', null],
+    ['1:1', 'vivix', null],
+  ])('plans a %s video on %s only when that backend makes the shape, picked or by default', async (aspectRatio, videoMode, sentence) => {
+    settingsMock.mockResolvedValue({ renderDefaults: { 'creative-agent': { videoMode } }, videoGen: { google: { apiKey: 'k' }, runway: { apiKey: 'k' }, fal: { apiKey: 'k' }, vivix: { apiKey: 'k' } } });
+    for (const [targetAbility, picked] of [['video', videoMode], ['music-video', videoMode], ['video', 'auto']]) {
+      vi.clearAllMocks();
+      getCommissionMock.mockResolvedValue(videoCommission({ targetAbility, generation: { aspectRatio, videoMode: picked } }));
+      const { status, reason } = await runCommissionNow('commission-1');
+      expect(createProjectMock).toHaveBeenCalledTimes(sentence ? 0 : 1);
+      expect(status).toBe(sentence ? 'skipped' : 'started');
+      if (sentence) expect(reason).toBe(`${sentence} Change the aspect ratio or choose another video backend.`);
+    }
+    settingsMock.mockResolvedValue({});
   });
 
   it('hands the configured universe style to both the planner goal and the project styleSpec', async () => {

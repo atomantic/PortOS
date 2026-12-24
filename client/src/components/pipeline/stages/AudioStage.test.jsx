@@ -53,6 +53,7 @@ import {
   renderPipelineAudioCueBatch,
   patchPipelineAudioCuePrompt,
   listPipelineMusicGenerators,
+  attachPipelineMusicTrack,
   listPipelineMusicLibrary,
   patchPipelineAudioLine,
   renderPipelineAudioLine,
@@ -492,5 +493,20 @@ describe('AudioStage music library', () => {
     expect(await screen.findByText('Theme')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(listPipelineMusicLibrary).toHaveBeenCalledTimes(2);
+  });
+
+  it('names library files as the Timeline does and attaches a track under that name', async () => {
+    listPipelineMusicLibrary.mockResolvedValueOnce({ tracks: [
+      { filename: 'music-a.wav', title: 'Harbor', label: 'untitled', sizeBytes: 10, updatedAt: '2026-03-04T10:00:00.000Z' },
+      { filename: 'music-b.wav', label: 'generated', sizeBytes: 10, updatedAt: '2026-03-04T10:00:00.000Z' },
+    ] });
+    attachPipelineMusicTrack.mockResolvedValueOnce({ stage: { audioMode: 'uploaded-track' }, issue: makeIssue() });
+    render(<AudioStage issue={makeIssue()} onStageUpdate={() => {}} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Pick from library' }));
+    const harbor = (await screen.findByText('Harbor')).closest('li');
+    expect(screen.getByText(/^Audio from /)).toBeInTheDocument();
+    await userEvent.click(within(harbor).getByRole('button', { name: 'Attach' }));
+    await waitFor(() => expect(attachPipelineMusicTrack).toHaveBeenCalledWith('iss-1', { trackFilename: 'music-a.wav', label: 'Harbor' }, expect.anything()));
   });
 });

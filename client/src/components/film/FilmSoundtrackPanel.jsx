@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import { Link } from '../../lib/router/index.js';
 import { listMusicLibrary } from '../../services/apiTracks';
+import { libraryAudioName } from '../../lib/formatters';
 import { canFollowShots, resolveSoundtrackCues, soundtrackTrackKey } from '../../lib/filmScript.js';
 import DraftNumber from '../ui/DraftNumber';
 import FilePickerButton from '../ui/FilePickerButton';
@@ -154,11 +155,11 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
             onPointerDown={loadLibrary}
             onChange={(event) => {
               const item = library.find((entry) => entry.filename === event.target.value);
-              if (item) soundtrack.bind(role, item.filename, item.title || item.label || item.filename);
+              if (item) soundtrack.bind(role, item.filename, libraryAudioName(item));
             }}
           >
             <option value="">{library ? 'From audio library…' : 'Audio library…'}</option>
-            {library?.map((item) => <option key={item.filename} value={item.filename}>{item.title || item.label}</option>)}
+            {library?.map((item) => <option key={item.filename} value={item.filename}>{libraryAudioName(item)}</option>)}
           </select>
         </div>
       )}
@@ -248,11 +249,11 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
           onPointerDown={loadLibrary}
           onChange={(event) => {
             const item = library?.find((entry) => entry.filename === event.target.value);
-            if (item) soundtrack.bind(role, item.filename, item.title || item.label || item.filename, anchor);
+            if (item) soundtrack.bind(role, item.filename, libraryAudioName(item), anchor);
           }}
         >
           <option value="">{library ? 'Cue from audio library…' : 'Audio library…'}</option>
-          {library?.map((item) => <option key={item.filename} value={item.filename}>{item.title || item.label}</option>)}
+          {library?.map((item) => <option key={item.filename} value={item.filename}>{libraryAudioName(item)}</option>)}
         </select>
         {!choosing && <button type="button" className="port-studio-btn" disabled={!addable} onClick={() => setChoosing(true)}>New cue from another source</button>}
       </div>
