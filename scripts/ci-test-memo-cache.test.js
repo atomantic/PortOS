@@ -196,7 +196,8 @@ describe('trusted CI test-memo cache reuse', () => {
           `test-memo-\${{ runner.os }}-\${{ runner.arch }}-${suite}-${shard}of\${{ steps.suite.outputs.count }}-`,
         ]);
         const park = step(job, `Park shard ${shard}`);
-        expect(park).toContain(`portos-test-memo-shards/${shard}`);
+        expect(park).toContain(`SHARD: ${shard}`);
+        expect(park).toContain('portos-test-memo-shards/$SHARD');
       }
 
       const merge = step(job, 'Merge and prune shard memos');
