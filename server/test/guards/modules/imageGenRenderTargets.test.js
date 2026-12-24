@@ -35,6 +35,8 @@ const SERVER_ROOT = join(REPO_ROOT, 'server');
 // - services/imageGen/promptPreview.js — the compose preview of routes/imageGen.js's
 //   POST /generate (#11317). It reads the mode prepareGenerateParams already
 //   resolved and resolves the same provider knobs the route dispatches with.
+// - services/imageGen/renderPrice.js — the price of that same request, for the mode
+//   prepareGenerateParams already resolved.
 const ALLOWED = new Set([
   'services/imageGen/cloudProviderConfig.js',
   'services/imageGen/submitJob.js',
@@ -42,6 +44,7 @@ const ALLOWED = new Set([
   'services/imageGen/prepareParams.js',
   'services/imageGen/fableLoomParams.js',
   'services/imageGen/promptPreview.js',
+  'services/imageGen/renderPrice.js',
 ]);
 
 describe('render-target resolver guard (#3231)', () => {
