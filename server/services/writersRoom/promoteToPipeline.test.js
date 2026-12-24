@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vites
 import { mkdtempSync, rmSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { BIBLE_LIMITS } from '../../lib/bibleLimits.js';
 import { makePathsProxy, mockNoPeerSync, mockNoPeers, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 
 let tempRoot;
@@ -282,6 +283,92 @@ describe('promoteWorkToPipeline', () => {
     expect(series.universeId).toBe(existingUniverse.id);
     const allUniverses = await universeSvc.listUniverses();
     expect(allUniverses.map((u) => u.id)).toEqual([existingUniverse.id]);
+  });
+
+  promotionTest('appends new attached-universe bibles without replacing same-name canon or losing relationship targets', async () => {
+    const existingUniverse = await universeSvc.createUniverse({
+      name: 'Shared Realm',
+      characters: [{ name: 'Mara', background: 'Established canon' }],
+      places: [{ name: 'Harbor', slugline: 'EXT. HARBOR', description: 'Existing quay' }],
+      objects: [{ name: 'Key', significance: 'Existing artifact' }],
+    });
+    const work = await wrLocal.createWork({ title: 'New Chapter', kind: 'short-story', universeId: existingUniverse.id });
+    await wrLocal.saveDraftBody(work.id, 'Mara meets Ivo at the relay.');
+    const mara = await createCharacter(work.id, { name: 'mara', background: 'Do not replace canon' });
+    const ivo = await createCharacter(work.id, {
+      name: 'Ivo', relationshipLinks: [{ targetCharacterId: mara.id, type: 'rival', description: 'Shares the relay' }],
+    });
+    await createPlace(work.id, { slugline: 'EXT. HARBOR', description: 'Do not replace quay' });
+    await createPlace(work.id, { slugline: 'INT. RELAY', description: 'New location' });
+    await createObject(work.id, { name: 'KEY', significance: 'Do not replace artifact' });
+    await createObject(work.id, { name: 'Receiver', significance: 'New artifact' });
+
+    const { series } = await promoteWorkToPipeline(work.id);
+    expect(series.universeId).toBe(existingUniverse.id);
+    const saved = await universeSvc.getUniverse(existingUniverse.id);
+    expect(saved.characters).toHaveLength(2);
+    expect(saved.characters[0]).toEqual(existingUniverse.characters[0]);
+    expect(saved.characters[1]).toMatchObject({ id: ivo.id, name: 'Ivo', relationshipLinks: [{
+      targetCharacterId: existingUniverse.characters[0].id, type: 'rival', description: 'Shares the relay',
+    }] });
+    expect(saved.places).toHaveLength(2);
+    expect(saved.places[0]).toEqual(existingUniverse.places[0]);
+    expect(saved.places[1]).toMatchObject({ slugline: 'INT. RELAY', description: 'New location' });
+    expect(saved.objects).toHaveLength(2);
+    expect(saved.objects[0]).toEqual(existingUniverse.objects[0]);
+    expect(saved.objects[1]).toMatchObject({ name: 'Receiver', significance: 'New artifact' });
+
+    await promoteWorkToPipeline(work.id, { force: true });
+    const repeated = await universeSvc.getUniverse(existingUniverse.id);
+    expect(repeated).toEqual(saved);
+  });
+
+  promotionTest('rolls back only unchanged canon added to an attached universe when linking fails', async () => {
+    const existingUniverse = await universeSvc.createUniverse({
+      name: 'Shared Realm', characters: [{ name: 'Existing', background: 'Before promotion' }],
+    });
+    const work = await wrLocal.createWork({ title: 'New Chapter', kind: 'short-story', universeId: existingUniverse.id });
+    await wrLocal.saveDraftBody(work.id, 'A draft with new and existing canon.');
+    await createCharacter(work.id, { name: 'New Cast' });
+    await createPlace(work.id, { name: 'New Place' });
+    await createObject(work.id, { name: 'New Object' });
+    const spy = vi.spyOn(wrLocal, 'linkToPipeline').mockImplementationOnce(async () => {
+      // Simulate a user edit after we appended the bible, before linking fails.
+      await universeSvc.updateUniverse(existingUniverse.id, (current) => ({
+        characters: current.characters.map((entry) => entry.name === 'Existing'
+          ? { ...entry, background: 'Concurrent edit' }
+          : entry),
+        places: current.places.map((entry) => ({ ...entry, description: 'Concurrent edit to new place' })),
+      }));
+      throw new Error('link failed');
+    });
+    try {
+      await expect(promoteWorkToPipeline(work.id)).rejects.toThrow('link failed');
+    } finally {
+      spy.mockRestore();
+    }
+    const saved = await universeSvc.getUniverse(existingUniverse.id);
+    expect(saved.characters).toHaveLength(1);
+    expect(saved.characters[0]).toMatchObject({ name: 'Existing', background: 'Concurrent edit' });
+    expect(saved.places).toHaveLength(1);
+    expect(saved.places[0]).toMatchObject({ name: 'New Place', description: 'Concurrent edit to new place' });
+    expect(saved.objects).toEqual([]);
+    expect(await seriesSvc.listSeries()).toEqual([]);
+    expect(await issuesSvc.listIssues()).toEqual([]);
+  });
+
+  promotionTest('refuses overflow without silently truncating the attached canon or linking a partial promotion', async () => {
+    const universe = await universeSvc.createUniverse({
+      name: 'Full Realm',
+      objects: Array.from({ length: BIBLE_LIMITS.ENTRIES_PER_BIBLE_MAX }, (_, i) => ({ name: `Object ${i}` })),
+    });
+    const work = await wrLocal.createWork({ title: 'Full Chapter', kind: 'short-story', universeId: universe.id });
+    await wrLocal.saveDraftBody(work.id, 'A new object appears.');
+    await createObject(work.id, { name: 'Extra Object' });
+    await expect(promoteWorkToPipeline(work.id)).rejects.toMatchObject({ status: 409, code: 'WR_PROMOTE_CANON_LIMIT' });
+    expect(await universeSvc.getUniverse(universe.id)).toEqual(universe);
+    expect(await seriesSvc.listSeries()).toEqual([]);
+    expect(await issuesSvc.listIssues()).toEqual([]);
   });
 
   promotionTest('rejects when an attached universeId is missing or deleted and creates zero universes, series, or issues', async () => {
