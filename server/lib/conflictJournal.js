@@ -374,7 +374,7 @@ export const RESTORABLE_FIELDS = Object.freeze({
   // One taste reaction: rating + note/tags; `commissionId`/`runId` are structural keys.
   commissionFeedback: ['rating', 'note', 'tags'],
   // Federated BRIEF fields only; machine-local schedule/runs/assignment/enabled are stripped from the wire.
-  creativeCommission: ['name', 'targetAbility', 'brief', 'generation', 'feedbackWindow'],
+  creativeCommission: ['name', 'targetAbility', 'brief', 'generation', 'feedbackWindow', 'sketchSet'],
   // `kind` is structural (roster minted from it, CHECK-constrained); `cards[]`
   // restores with the deck row via `restoreDeck`; capability pins never reach a snapshot.
   deck: ['name', 'description', 'styleNotes', 'influences', 'layoutPrompt', 'cardOrientation', 'cardOrientationPrompt', 'samples', 'cardSize', 'universeId'],
