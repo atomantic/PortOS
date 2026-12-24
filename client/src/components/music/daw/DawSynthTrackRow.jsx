@@ -192,7 +192,7 @@ export default function DawSynthTrackRow({
         </div>
       </div>
       <div
-        className={`relative h-16 shrink-0 bg-port-bg/60 transition-opacity ${asleep ? 'opacity-40' : ''}`}
+        className="relative h-16 shrink-0 bg-port-bg/60"
         style={{ width }}
         onPointerUp={(event) => {
           if (event.target !== event.currentTarget) return;
@@ -202,7 +202,7 @@ export default function DawSynthTrackRow({
         }}
       >
         <div
-          className={`isolate absolute inset-y-1 left-0 overflow-hidden rounded border ${selected ? 'border-port-text' : 'border-black/25'}`}
+          className={`isolate absolute inset-y-1 left-0 overflow-hidden rounded border transition-opacity ${selected ? 'border-port-text' : 'border-black/25'} ${asleep ? 'opacity-40' : ''}`}
           style={{ width: spanPx, backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)` }}
           onPointerUp={(event) => {
             if (event.button > 0 || event.target.closest('[data-synth-regions]')) return;
@@ -222,10 +222,11 @@ export default function DawSynthTrackRow({
               onEdit={canEditWindows ? commitWindows : null}
             />
           )}
-          <span className={`${CLIP_LABEL} pointer-events-none absolute left-1 top-0.5 font-mono font-medium`}>
-            {track.name}
-          </span>
         </div>
+        {/* Beside the faded part, so the name of a silent track stays readable. */}
+        <span className={`${CLIP_LABEL} pointer-events-none absolute left-1.5 top-1.5 font-mono font-medium`} style={{ maxWidth: spanPx }}>
+          {track.name}
+        </span>
       </div>
     </div>
   );
