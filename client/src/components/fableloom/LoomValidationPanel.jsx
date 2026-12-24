@@ -65,18 +65,24 @@ export default function LoomValidationPanel({
   }, { replace: true });
 
 
-  // Re-validate only when the graph STRUCTURE changes — a prose edit or a
-  // node drag bumps episode.updatedAt but can't change reachability, so
-  // keying on updatedAt would re-run the full-loom server analysis on every
-  // blur-save.
+  // Re-validate only when something the check reads changes. A prose edit or a
+  // node drag bumps episode.updatedAt but can't change the result, so keying on
+  // updatedAt would re-run the full-loom server analysis on every blur-save.
   const structureKey = useMemo(
-    () => (loom.episodes || []).map((item) => [
+    () => JSON.stringify([loom.participationMode, (loom.episodes || []).map((item) => [
       item.id,
       item.startNodeId,
-      ...(item.nodes || []).map((node) =>
-        `${node.id}|${node.isEnding ? 1 : 0}|${node.playbackMode || 'decision'}|${(node.transitions || []).map((transition) => `${transition.targetNodeId}:${transition.intent}`).join(',')}`),
-    ].join(';')).join('||'),
-    [loom.episodes],
+      (item.nodes || []).map((node) => {
+        // The render record of a clip holds its prompts, which the check does not read.
+        const { visualConditioningByAsset: _prompts, ...clips } = node.playbackAssets || {};
+        return [
+          node.id, Boolean(node.isEnding), node.playbackMode || 'decision', node.audienceConnection,
+          node.interactionWindow, clips, node.videoHistoryId,
+          (node.transitions || []).map((transition) => [transition.targetNodeId, transition.intent]),
+        ];
+      }),
+    ])]),
+    [loom.participationMode, loom.episodes],
   );
 
   useEffect(() => {
