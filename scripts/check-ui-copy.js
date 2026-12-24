@@ -259,8 +259,7 @@ function main() {
   if (violations.length > 0) {
     console.error(`❌ UI copy check failed with ${violations.length} violation(s) across ${checkedCount} file(s):`);
     for (const v of violations) {
-      console.error(`  ${v.file}:${v.line} [${v.term}] ${v.suggestion}`);
-      console.error(`    "${v.excerpt}"`);
+      console.error(`❌ UI copy: ${v.file}:${v.line} [${v.term}] ${v.suggestion} — "${v.excerpt}"`);
     }
     process.exit(1);
   }
