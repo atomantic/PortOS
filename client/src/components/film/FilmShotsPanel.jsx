@@ -92,22 +92,25 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         <span className="text-[11px] tabular-nums text-port-text-muted">
           {plural(plan.sections.length, 'scene')} · {plural(scenes.length, 'shot')} · {time(plan.duration)}
         </span>
-        <ShotStepper
-          scenes={scenes}
-          time={position.t}
-          keys={keys}
-          onSeek={(t) => {
-            const next = scenes.findLast((scene) => scene.startSec <= t);
-            if (next) select(next);
-          }}
-        />
-        <select aria-label="Filter shots" className="min-h-7 min-w-0 flex-1 basis-24 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
-          <option value="all">All shots ({scenes.length})</option>
-          <option value="picture">With picture ({scenes.length - statusCount('none')})</option>
-          {FILM_SHOT_STATUSES.map(({ id, label }) => <option key={id} value={id}>{label} ({statusCount(id)})</option>)}
-          <option value="voice">Voice</option>
-          <option value="notes">With notes ({notedCount})</option>
-        </select>
+        {/* One group, so the count alone takes the first line of a narrow panel at any font width. */}
+        <div className="flex min-w-0 flex-auto flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <ShotStepper
+            scenes={scenes}
+            time={position.t}
+            keys={keys}
+            onSeek={(t) => {
+              const next = scenes.findLast((scene) => scene.startSec <= t);
+              if (next) select(next);
+            }}
+          />
+          <select aria-label="Filter shots" className="min-h-7 min-w-0 flex-1 basis-24 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
+            <option value="all">All shots ({scenes.length})</option>
+            <option value="picture">With picture ({scenes.length - statusCount('none')})</option>
+            {FILM_SHOT_STATUSES.map(({ id, label }) => <option key={id} value={id}>{label} ({statusCount(id)})</option>)}
+            <option value="voice">Voice</option>
+            <option value="notes">With notes ({notedCount})</option>
+          </select>
+        </div>
       </div>
 
       {scenes.some((scene) => scene.estimated) && (
