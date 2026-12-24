@@ -637,7 +637,7 @@ describe('a clip too short for controls on it', () => {
   it('is stepped to, moved and removed from the inspector', async () => {
     api.project = project({ segments: [{ ...clipSegment, outSec: 0.1 }, stillSegment, { ...stillSegment, assetFile: 'logo.png' }] });
     await renderEditor();
-    fireEvent.click(screen.getByRole('button', { name: /A dramatic sunrise/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^A dramatic sunrise/ }));
     const position = (text) => expect(screen.getByText(/^Clip \d of \d$/)).toHaveTextContent(text);
     position('Clip 1 of 3');
     fireEvent.click(screen.getByRole('button', { name: 'Previous clip' }));
@@ -1463,5 +1463,29 @@ describe('media settings trigger', () => {
     expect(screen.getByRole('dialog', { name: 'Media Generation Settings' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close drawer' }));
     expect(screen.queryByRole('dialog', { name: 'Media Generation Settings' })).toBeNull();
+  });
+});
+
+describe('library and cut playback (#26655)', () => {
+  it('lets only one of them play, and leaves Space to a clip whose controls have the focus', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    api.project = project({ segments: [clipSegment] });
+    await renderEditor();
+    const cut = (name) => screen.queryByRole('button', { name });
+    const clip = () => screen.queryByLabelText('A dramatic sunrise', { selector: 'video' });
+
+    fireEvent.click(cut('Play'));
+    expect(cut('Pause')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Play A dramatic sunrise/ }));
+    expect(cut('Play')).toBeInTheDocument();
+    expect(clip()).toBeInTheDocument();
+
+    fireEvent.keyDown(clip(), { code: 'Space', key: ' ' });
+    expect(cut('Play')).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { code: 'Space', key: ' ' });
+    expect(cut('Pause')).toBeInTheDocument();
+    expect(clip()).toBeNull();
+    vi.restoreAllMocks();
   });
 });

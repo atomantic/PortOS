@@ -71,6 +71,8 @@ function TimelineProjectEditor({ projectId }) {
   // Placement callbacks in the library read the live playhead without
   // subscribing the whole editor to the preview's animation-frame state.
   const playheadRef = useRef(0);
+  // Lets the cut and the library stop each other.
+  const playersRef = useRef({ stopCut: null, stopLibrary: null });
   // Real lengths the browser measured for the beds' audio files, keyed by asset
   // identity (`music/<file>`). The preview resolves each placement against its
   // file's length exactly as the export's probe does; an asset with no entry
@@ -330,6 +332,7 @@ function TimelineProjectEditor({ projectId }) {
             total={total}
             canvasAspect={canvasAspect}
             playheadRef={playheadRef}
+            playersRef={playersRef}
             reportBedDuration={reportBedDuration}
             metaFor={metaFor}
             selection={selection}
@@ -365,7 +368,7 @@ function TimelineProjectEditor({ projectId }) {
           {/* The library follows the settings when stacked and moves into
               the left rail once all three columns fit. */}
           {ready && showLibrary && (
-            <VideoTimelineLibrary library={library} playheadRef={playheadRef} total={total} />
+            <VideoTimelineLibrary library={library} playheadRef={playheadRef} playersRef={playersRef} total={total} />
           )}
         </div>
       </div>

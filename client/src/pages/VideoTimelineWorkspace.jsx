@@ -21,7 +21,7 @@ const CUT_EDITS = [
 ];
 
 export default function VideoTimelineWorkspace({
-  visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, reportBedDuration,
+  visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, playersRef, reportBedDuration,
   metaFor, imageFor, selection, setSelection, removeFromLane, moveSegment, cutSegment,
   isSegmentMissing, isOverlayMissing, isBedMissing, bedName,
 }) {
@@ -38,6 +38,9 @@ export default function VideoTimelineWorkspace({
   } = useTimelinePlayback({
     playSegments, playTracks, clipVolume: audio.clipVolume, total, metaFor, playheadRef, visible,
   });
+
+  useEffect(() => { playersRef.current.stopCut = () => { if (playing) togglePlaying(); }; });
+  useEffect(() => { if (playing) playersRef.current.stopLibrary?.(); }, [playing, playersRef]);
 
   useKeyCapture({
     enabled: visible && segments.length > 0,
