@@ -61,7 +61,7 @@ describe('listGitHubLogins', () => {
 describe('switchGitHubAccount', () => {
   it('switches to a signed-in login and drops the cached auth verdict', async () => {
     const result = await switchGitHubAccount('github.com', 'OCTO-TWO');
-    expect(mocks.bufferedSpawn).toHaveBeenCalledWith('gh', ['auth', 'switch', '--hostname', 'github.com', '--user', 'octo-two'], expect.any(Object));
+    expect(mocks.bufferedSpawn).toHaveBeenCalledWith('gh', ['auth', 'switch', '--hostname', 'github.com', '--user', 'octo-two'], expect.objectContaining({ processGroup: true }));
     expect(mocks.forget).toHaveBeenCalled();
     expect(result).toEqual({ host: 'github.com', login: 'octo-two', logins: [{ login: 'octo-one', active: false }, { login: 'octo-two', active: true }] });
   });

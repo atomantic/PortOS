@@ -55,7 +55,8 @@ async function switchHeld(host, login) {
   }
   if (!target.active) {
     const result = await bufferedSpawn('gh', ['auth', 'switch', '--hostname', host, '--user', target.login], {
-      timeoutMs: SWITCH_TIMEOUT_MS, shell: false, env: ghDeviceFlowEnv(),
+      // A process group settles only once the child has exited, so the reservation never outlives a writer.
+      timeoutMs: SWITCH_TIMEOUT_MS, shell: false, env: ghDeviceFlowEnv(), processGroup: true,
     });
     if (!result.success) {
       const detail = (result.stderr || result.error?.message || '').trim().split('\n').pop();
