@@ -224,6 +224,37 @@ describe('confidence writes', () => {
     expect((await loadMeta()).confidence).not.toHaveProperty('source');
   });
 
+  it('keeps the questions a model wrote for the gaps until Recalculate (#26713)', async () => {
+    await seedMeta({ confidence: undefined });
+    const questionsFor = async (dimension) => (await getGapRecommendations()).find((gap) => gap.dimension === dimension);
+    const fixed = (await questionsFor('openness')).suggestedQuestions;
+    answer({
+      dimensions: { openness: 0.2, values: 0.3, boundaries: 0.1, identity: 0.2 },
+      gaps: [
+        { dimension: 'values', suggestedQuestions: ['What would you give up for it?', 7, '', 'x'.repeat(501), 'Two?', 'Three?', 'Four?'], suggestedCategory: 'music_taste' },
+        { dimension: 'openness', suggestedQuestions: 'not a list' },
+        { dimension: 'boundaries', suggestedQuestions: [null] },
+        { dimension: 'charm', suggestedQuestions: ['Unknown?'] },
+        null,
+      ],
+    });
+    const { confidence } = await calculateConfidence('example-provider', 'example-model');
+    invalidateDigitalTwinCaches();
+
+    const written = ['What would you give up for it?', 'Two?', 'Three?'];
+    expect(await questionsFor('values')).toMatchObject({ suggestedQuestions: written, suggestedCategory: 'values' });
+    expect((await questionsFor('openness')).suggestedQuestions).toEqual(fixed);
+    expect((await questionsFor('boundaries')).suggestedQuestions).toHaveLength(3);
+
+    // An Enrich answer re-derives the stored gaps.
+    const answered = applyConfidenceDimensions({ confidence }, { values: 0.45 });
+    expect(answered.gaps.find((gap) => gap.dimension === 'values')).toMatchObject({ confidence: 0.45, suggestedQuestions: written });
+
+    await calculateConfidence();
+    expect((await questionsFor('openness')).suggestedQuestions).toEqual(fixed);
+    expect((await questionsFor('values'))?.suggestedQuestions).not.toEqual(written);
+  });
+
   it('still renews the local estimate after Analyze Traits', async () => {
     await seedMeta();
     answer({ bigFive: { O: 0.2 } });
