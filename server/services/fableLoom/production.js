@@ -187,18 +187,11 @@ function scheduleRun(runId, operation) {
   return handled;
 }
 
-function dependenciesReady(run, asset) {
-  const byId = new Map(run.assets.map((candidate) => [candidate.id, candidate]));
-  for (const dependencyId of asset.dependencies) {
-    const dependency = byId.get(dependencyId);
-    if (!dependency) return { ready: false, failed: true, reason: `Missing dependency ${dependencyId}.` };
-    if (['failed', 'canceled', 'blocked'].includes(dependency.status)) {
-      return { ready: false, failed: true, reason: `Dependency ${dependencyId} did not complete.` };
-    }
-    if (!['completed', 'skipped'].includes(dependency.status)) return { ready: false, failed: false };
-  }
-  return { ready: true, failed: false };
-}
+// Asked only while nothing is rendering and every earlier stage is over, so a
+// dependency without a result will never get one.
+const unfinishedDependency = (run, asset) => asset.dependencies.find((dependencyId) => (
+  !['completed', 'skipped'].includes(run.assets.find(({ id }) => id === dependencyId)?.status)
+));
 
 async function advanceRun(runId) {
   const run = _batchRuns.get(runId);
@@ -217,19 +210,17 @@ async function advanceRun(runId) {
 
   const nextStage = Math.min(...pending.map((asset) => asset.stageIndex ?? 0));
   const stageAssets = pending.filter((asset) => (asset.stageIndex ?? 0) === nextStage);
-  const dependencyState = stageAssets.map((asset) => ({ asset, state: dependenciesReady(run, asset) }));
-  const blocked = dependencyState.filter(({ state }) => state.failed);
+  const blocked = stageAssets.filter((asset) => unfinishedDependency(run, asset));
   if (blocked.length) {
-    for (const { asset, state } of blocked) {
+    for (const asset of blocked) {
       asset.status = 'blocked';
-      asset.error = state.reason;
+      asset.error = `Dependency ${unfinishedDependency(run, asset)} did not complete.`;
     }
     run.status = 'failed';
     run.error = 'A production dependency failed; resume after repairing the failed asset.';
     touchRun(run);
     return run;
   }
-  if (dependencyState.some(({ state }) => !state.ready)) return run;
 
   for (const asset of stageAssets) asset.status = 'preparing';
   touchRun(run);

@@ -41,7 +41,7 @@ const loomWith = (visualCanon, { convergence = false } = {}) => ({
   episodes: [{
     id: 'episode-1', startNodeId: 'opening',
     nodes: [
-      { id: 'opening', image: 'opening.png', transitions: [{ targetNodeId: 'shot' }] },
+      { id: 'opening', image: 'opening.png', transitions: ['shot', ...(convergence ? ['alternate'] : [])].map((targetNodeId) => ({ targetNodeId })) },
       ...(convergence ? [{ id: 'alternate', image: 'alternate.png', transitions: [{ targetNodeId: 'shot' }] }] : []),
       {
         id: 'shot', title: 'Aria enters the Atrium with the Compass', imagePrompt: 'A cautious arrival',
@@ -522,6 +522,24 @@ describe('FableLoom visual conditioning compiler', () => {
     await expect(compileFableLoomVisualRequest({
       tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'image', capability, ...deps(loom),
     })).rejects.toMatchObject({ code: 'FABLELOOM_CANON_CONDITIONING_UNAVAILABLE' });
+  });
+
+  it('refuses a locked source that itself follows from the scene, and continues a draft without it', async () => {
+    const loom = loomWith({ ...lockedBinding, continuitySourceNodeId: 'alternate' }, { convergence: true });
+    const [opening, , shot] = loom.episodes[0].nodes;
+    opening.transitions = [{ targetNodeId: 'shot' }];
+    shot.transitions = [{ targetNodeId: 'alternate' }];
+    const compile = () => compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'image',
+      capability: fableLoomImageCapabilities({ mode: 'local', model: { id: 'flux2-klein', runner: 'flux2' }, inputBudget: 8 }), ...deps(loom),
+    });
+    await expect(compile()).rejects.toMatchObject({
+      code: 'FABLELOOM_CANON_CONDITIONING_UNAVAILABLE', message: expect.stringContaining('itself follows from this scene'),
+    });
+    shot.visualCanon.mode = 'draft';
+    const { visualConditioning } = await compile();
+    expect(visualConditioning.temporalSourceNodeId).toBeNull();
+    expect(visualConditioning.omitted).toContainEqual({ role: 'temporal-predecessor', bindingId: null, reason: 'circular-source' });
   });
 
   it('records every compatible adapter that exceeds the backend budget and blocks locked output', async () => {

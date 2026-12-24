@@ -16,6 +16,7 @@
  */
 
 import { computeTopologicalNodeOrder } from './fableLoomProduction.js';
+import { resolveContinuitySources } from './fableLoomGraph.js';
 import {
   resolveFableLoomProtagonistPresence,
   validateAudioOccupancy,
@@ -131,7 +132,7 @@ function evaluateCanonicalProtagonist({ universe, canonicalProtagonistId, canoni
   }
 }
 
-function evaluateGraphReachabilityAndConvergence({ nodeById, unreachableNodeIds, convergenceNodeIds, predecessorsByNodeId, push }) {
+function evaluateGraphReachabilityAndConvergence({ nodeById, unreachableNodeIds, convergenceNodeIds, continuityByNodeId, push }) {
   for (const nodeId of unreachableNodeIds) {
     const node = nodeById.get(nodeId);
     push({
@@ -146,18 +147,19 @@ function evaluateGraphReachabilityAndConvergence({ nodeById, unreachableNodeIds,
 
   for (const nodeId of convergenceNodeIds) {
     const node = nodeById.get(nodeId);
-    const preds = predecessorsByNodeId.get(nodeId) || [];
-    const explicitSource = node.visualCanon?.continuitySourceNodeId;
-    const hasValidSource = explicitSource && preds.some((pred) => pred.nodeId === explicitSource);
-    if (!hasValidSource) {
+    const { source, reason, incomingCount } = continuityByNodeId.get(nodeId);
+    if (!source) {
+      const explicitSource = reason !== 'ambiguous-convergence';
       push({
         category: 'graph',
         severity: explicitSource ? 'error' : 'info',
         code: CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE,
-        message: explicitSource
-          ? `Convergence scene "${node?.title || nodeId}" names a predecessor that is not one of its ${preds.length} incoming paths.`
-          : `Convergence scene "${node?.title || nodeId}" has ${preds.length} incoming paths without an explicit visual continuity source.`,
-        remediation: 'Set visualCanon.continuitySourceNodeId to one incoming predecessor to lock deterministic continuity.',
+        message: `Convergence scene "${node?.title || nodeId}" ${{
+          'invalid-explicit-source': `names a predecessor that is not one of its ${incomingCount} incoming paths.`,
+          'circular-source': 'names a continuity source that itself follows from this scene.',
+          'ambiguous-convergence': `has ${incomingCount} incoming paths without an explicit visual continuity source.`,
+        }[reason]}`,
+        remediation: 'Set visualCanon.continuitySourceNodeId to one earlier incoming predecessor to lock deterministic continuity.',
         nodeId,
       });
     }
@@ -166,11 +168,11 @@ function evaluateGraphReachabilityAndConvergence({ nodeById, unreachableNodeIds,
 
 function evaluateCanonicalAndGraphContinuity({
   universe, canonicalProtagonistId, canonicalWardrobeId, nodeById,
-  unreachableNodeIds, convergenceNodeIds, predecessorsByNodeId, push,
+  unreachableNodeIds, convergenceNodeIds, continuityByNodeId, push,
 }) {
   evaluateCanonicalProtagonist({ universe, canonicalProtagonistId, canonicalWardrobeId, push });
   evaluateGraphReachabilityAndConvergence({
-    nodeById, unreachableNodeIds, convergenceNodeIds, predecessorsByNodeId, push,
+    nodeById, unreachableNodeIds, convergenceNodeIds, continuityByNodeId, push,
   });
 }
 
@@ -288,16 +290,9 @@ function evaluateSceneVisualCanonBindings(args) {
   evaluateUniverseEntityBindings(args);
 }
 
-/** Adjacent-scene wardrobe change against the single (or explicitly chosen) predecessor. */
-function evaluatePredecessorWardrobeContinuity({ node, visualCanon, predecessorsByNodeId, nodeById, push }) {
-  const preds = predecessorsByNodeId.get(node.id) || [];
-  const explicitSource = visualCanon.continuitySourceNodeId;
-  const continuityPreds = preds.length === 1
-    ? preds
-    : (explicitSource ? preds.filter((pred) => pred.nodeId === explicitSource) : []);
-  if (continuityPreds.length !== 1) return;
-
-  const predNode = nodeById.get(continuityPreds[0].nodeId);
+/** Adjacent-scene wardrobe change against the scene this one continues from. */
+function evaluatePredecessorWardrobeContinuity({ node, visualCanon, continuityByNodeId, push }) {
+  const predNode = continuityByNodeId.get(node.id).source;
   const predAppearances = asArray(predNode?.visualCanon?.characterAppearances);
   const currentAppearances = asArray(visualCanon.characterAppearances);
   if (!predAppearances.length || !currentAppearances.length) return;
@@ -628,10 +623,10 @@ export function analyzeEpisodeContinuity({
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const {
     orderedNodes,
-    predecessorsByNodeId,
     convergenceNodeIds,
     unreachableNodeIds,
   } = computeTopologicalNodeOrder(episode);
+  const continuityByNodeId = resolveContinuitySources(episode);
 
   // characterId -> Map<label, structured voice revision> seen across the episode
   const characterVoiceRevisions = new Map();
@@ -645,7 +640,7 @@ export function analyzeEpisodeContinuity({
     : null;
   evaluateCanonicalAndGraphContinuity({
     universe, canonicalProtagonistId, canonicalWardrobeId, nodeById,
-    unreachableNodeIds, convergenceNodeIds, predecessorsByNodeId, push,
+    unreachableNodeIds, convergenceNodeIds, continuityByNodeId, push,
   });
 
   for (const node of orderedNodes) {
@@ -666,7 +661,7 @@ export function analyzeEpisodeContinuity({
         interactionProtagonistId, sceneProtagonistIds, protagonistPresence, push,
       });
     }
-    evaluatePredecessorWardrobeContinuity({ node, visualCanon, predecessorsByNodeId, nodeById, push });
+    evaluatePredecessorWardrobeContinuity({ node, visualCanon, continuityByNodeId, push });
     evaluateNodeVoiceContinuity({
       node, universe, localVoiceProfiles, visualCanon, interaction, assets,
       universeTerms, definedPronunciations, characterVoiceRevisions, push,
