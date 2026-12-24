@@ -1193,6 +1193,22 @@ describe('Topaz job boundary', () => {
       expect(await readdir(stagingDir())).toEqual([]);
     });
 
+    it('queues an estimate only once', async () => {
+      const { token } = await quoteTopaz(sourceId);
+      await enqueueTopazUpscale(sourceId, token);
+      // An estimate that stays listed also deletes the queued job's prepared copy when it expires.
+      await expect(enqueueTopazUpscale(sourceId, token)).rejects.toMatchObject({ status: 409, code: 'TOPAZ_QUOTE_EXPIRED' });
+      expect(enqueueJob).toHaveBeenCalledOnce();
+    });
+
+    it('queues nothing for an estimate older than 15 minutes', async () => {
+      const { token } = await quoteTopaz(sourceId);
+      const later = Date.now() + 16 * 60_000;
+      vi.spyOn(Date, 'now').mockReturnValue(later);
+      await expect(enqueueTopazUpscale(sourceId, token)).rejects.toMatchObject({ status: 409, code: 'TOPAZ_QUOTE_EXPIRED' });
+      expect(enqueueJob).not.toHaveBeenCalled();
+    });
+
     it('deletes the prepared copy when the queue refuses the job', async () => {
       const { token } = await quoteTopaz(sourceId);
       vi.mocked(enqueueJob).mockRejectedValueOnce(new Error('synthetic queue refusal'));
