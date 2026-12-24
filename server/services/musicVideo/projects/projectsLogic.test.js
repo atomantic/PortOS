@@ -986,54 +986,30 @@ describe('mergeProjectRecord (#1770 LWW)', () => {
     }
   });
 
-  it('strips render pins sent by a legacy peer before inserting (#3245)', () => {
-    const { next } = mergeProjectRecord(null, {
-      id: 'mv-1',
-      updatedAt: '2026-01-02T00:00:00Z',
-      imageMode: 'grok',
-      imageModelId: 'foreign-image-model',
-      videoSettings: { backend: 'grok', modelId: 'shared-video-model' },
-    });
-
-    expect(next).not.toHaveProperty('imageMode');
-    expect(next).not.toHaveProperty('imageModelId');
-    expect(next.videoSettings).toEqual({ modelId: 'shared-video-model' });
-  });
-
-  it('keeps the production-run checkpoint install-local: never on the wire, never taken from a peer, kept over a newer remote (#9066)', async () => {
+  it('leaves out of the wire, and keeps through a peer edit, everything that describes this machine', async () => {
     const { sanitizeRecordForWire } = await import('../../../lib/syncWire.js');
-    const runs = [{ id: 'mvpr-local', status: 'running', pool: [{ kind: 'image', mode: 'codex', model: null }] }];
-    const local = { id: 'mv-1', updatedAt: '2026-01-01T00:00:00Z', name: 'local', productionRuns: runs };
-    expect(sanitizeRecordForWire('musicVideoProject', local)).not.toHaveProperty('productionRuns');
+    const FIELDS = ['imageMode', 'imageModelId', 'productionRuns', 'devArtifacts', 'castAndSets', 'productionReview', 'autonomousRun',
+      'festivalVariants', 'renderError', 'songRevision', 'songRevisionHistory', 'blender'];
+    const of = (machine) => Object.fromEntries(FIELDS.map((field) => [field, `${machine} ${field}`]));
+    const held = (record) => FIELDS.filter((field) => Object.hasOwn(record, field));
+    const here = { id: 'mv-1', updatedAt: '2026-01-01T00:00:00Z', name: 'here', ...of('here'), videoSettings: { backend: 'local', renderPool: ['here'], modelId: 'old' } };
+    const peer = { id: 'mv-1', updatedAt: '2026-01-05T00:00:00Z', name: 'peer edit', ...of('peer'), videoSettings: { backend: 'grok', renderPool: ['peer'], modelId: 'shared' } };
 
-    const foreign = [{ id: 'mvpr-foreign', status: 'running' }];
-    expect(mergeProjectRecord(null, { id: 'mv-2', updatedAt: '2026-01-02T00:00:00Z', productionRuns: foreign }).next)
-      .not.toHaveProperty('productionRuns');
-    const { next } = mergeProjectRecord(local, { id: 'mv-1', updatedAt: '2026-01-05T00:00:00Z', name: 'remote edit', productionRuns: foreign });
-    expect(next.name).toBe('remote edit');
-    expect(next.productionRuns).toEqual(runs);
+    expect(held(sanitizeRecordForWire('musicVideoProject', here))).toEqual([]);
+    // A peer from before a field became local still sends it.
+    for (const local of [null, { id: 'mv-1', updatedAt: here.updatedAt }]) {
+      const { next } = mergeProjectRecord(local, peer);
+      expect(next.name).toBe('peer edit');
+      expect(held(next)).toEqual([]);
+      expect(next.videoSettings).toEqual({ modelId: 'shared' });
+    }
+    expect(mergeProjectRecord(here, peer).next).toMatchObject({ ...of('here'), name: 'peer edit' });
+    expect(mergeProjectRecord(here, peer).next.videoSettings).toEqual({ backend: 'local', renderPool: ['here'], modelId: 'shared' });
+    const cleared = { ...here, songRevision: null, songRevisionHistory: [], imageMode: null };
+    expect(mergeProjectRecord(cleared, peer).next).toMatchObject({ songRevision: null, songRevisionHistory: [], imageMode: null });
   });
 
-  it('keeps development artifacts and the Cast & Sets checkpoint install-local (their files and jobs live here)', async () => {
-    const { sanitizeRecordForWire } = await import('../../../lib/syncWire.js');
-    const devArtifacts = [{ id: 'mvd-1', kind: 'cast-sets', file: 'music-video/mv-1/dev/mvd-1/v1.html' }];
-    const castAndSets = { status: 'review', processId: 'proc-local' };
-    const local = { id: 'mv-1', updatedAt: '2026-01-01T00:00:00Z', name: 'local', devArtifacts, castAndSets };
-    const wire = sanitizeRecordForWire('musicVideoProject', local);
-    expect(wire).not.toHaveProperty('devArtifacts');
-    expect(wire).not.toHaveProperty('castAndSets');
-
-    const foreign = { devArtifacts: [{ id: 'mvd-foreign' }], castAndSets: { status: 'imaging' } };
-    const inserted = mergeProjectRecord(null, { id: 'mv-2', updatedAt: '2026-01-02T00:00:00Z', ...foreign }).next;
-    expect(inserted).not.toHaveProperty('devArtifacts');
-    expect(inserted).not.toHaveProperty('castAndSets');
-    const { next } = mergeProjectRecord(local, { id: 'mv-1', updatedAt: '2026-01-05T00:00:00Z', name: 'remote edit', ...foreign });
-    expect(next.name).toBe('remote edit');
-    expect(next.devArtifacts).toEqual(devArtifacts);
-    expect(next.castAndSets).toEqual(castAndSets);
-  });
-
-  it('keeps a Blender film install-local: settings, scene map and notes never cross the wire, and a clone starts a fresh workspace', async () => {
+  it('shares only the render style of a Blender film, and starts a clone in a fresh workspace', async () => {
     const { sanitizeRecordForWire } = await import('../../../lib/syncWire.js');
     const blender = {
       settings: { engine: 'CYCLES', width: 1280, height: 720, fps: 30 },
@@ -1042,15 +1018,8 @@ describe('mergeProjectRecord (#1770 LWW)', () => {
     };
     const local = { id: 'mv-1', updatedAt: '2026-01-01T00:00:00Z', name: 'local', composition: { mode: 'blender' }, blender };
     const wire = sanitizeRecordForWire('musicVideoProject', local);
-    expect(wire).not.toHaveProperty('blender');
     // The render style itself is shared: a peer shows the project as a Blender film it has no workspace for.
     expect(wire.composition).toEqual({ mode: 'blender' });
-
-    const foreign = { blender: { settings: { engine: 'BLENDER_EEVEE_NEXT' }, sceneMap: { s999: 'mvs-foreign' } } };
-    expect(mergeProjectRecord(null, { id: 'mv-2', updatedAt: '2026-01-02T00:00:00Z', ...foreign }).next).not.toHaveProperty('blender');
-    const { next } = mergeProjectRecord(local, { id: 'mv-1', updatedAt: '2026-01-05T00:00:00Z', name: 'remote edit', composition: { mode: 'blender' }, ...foreign });
-    expect(next.name).toBe('remote edit');
-    expect(next.blender).toEqual(blender);
 
     const clone = cloneProjectRecord({ ...local, scenes: [] }, { id: 'mv-3', now: '2026-01-06T00:00:00.000Z' });
     expect(clone.blender).toEqual({ settings: blender.settings });
@@ -1064,74 +1033,6 @@ describe('mergeProjectRecord (#1770 LWW)', () => {
     expect(r.remoteWins).toBe(true);
     expect(r.changed).toBe(true);
     expect(r.next.name).toBe('new');
-  });
-
-  it('never imports a peer song revision and preserves explicit local clears (#12429)', async () => {
-    const { sanitizeRecordForWire } = await import('../../../lib/syncWire.js');
-    const foreign = { id: 'mv-peer', updatedAt: '2026-01-05T00:00:00Z', name: 'Peer edit',
-      songRevision: { id: 'mvsr-peer', submitted: true, songIds: ['peer-song'] },
-      songRevisionHistory: [{ id: 'mvsr-peer-history' }] };
-    for (const projected of [sanitizeRecordForWire('musicVideoProject', foreign),
-      mergeProjectRecord(null, foreign).next,
-      mergeProjectRecord({ id: foreign.id, updatedAt: '2026-01-01T00:00:00Z' }, foreign).next]) {
-      expect(projected).not.toHaveProperty('songRevision');
-      expect(projected).not.toHaveProperty('songRevisionHistory');
-    }
-    const cleared = { id: foreign.id, updatedAt: '2026-01-01T00:00:00Z', songRevision: null, songRevisionHistory: [] };
-    expect(mergeProjectRecord(cleared, foreign).next).toMatchObject({ name: 'Peer edit', songRevision: null, songRevisionHistory: [] });
-  });
-
-  it('preserves local render pins when a newer remote edit wins (#3245)', () => {
-    const local = {
-      id: 'mv-1',
-      updatedAt: '2026-01-01T00:00:00Z',
-      name: 'local',
-      renderError: 'Example local document failure',
-      imageMode: 'codex',
-      imageModelId: 'example-image-model',
-      videoSettings: { backend: 'local', modelId: 'local-model', grokDuration: 5 },
-    };
-    const remote = {
-      id: 'mv-1',
-      updatedAt: '2026-01-05T00:00:00Z',
-      name: 'remote edit',
-      renderError: 'Peer failure must stay on peer',
-      videoSettings: { modelId: 'shared-model', grokDuration: 10 },
-    };
-
-    const r = mergeProjectRecord(local, remote);
-
-    expect(r.remoteWins).toBe(true);
-    expect(r.next.name).toBe('remote edit');
-    expect(r.next.renderError).toBe('Example local document failure');
-    expect(r.next.imageMode).toBe('codex');
-    expect(r.next.imageModelId).toBe('example-image-model');
-    expect(r.next.videoSettings).toEqual({
-      modelId: 'shared-model',
-      grokDuration: 10,
-      backend: 'local',
-    });
-  });
-
-  it('keeps absent local image pins absent while preserving a local video backend', () => {
-    const local = {
-      id: 'mv-1',
-      updatedAt: '2026-01-01T00:00:00Z',
-      videoSettings: { backend: 'local' },
-    };
-    const remote = {
-      id: 'mv-1',
-      updatedAt: '2026-01-05T00:00:00Z',
-      imageMode: 'grok',
-      imageModelId: 'foreign-image-model',
-      videoSettings: { backend: 'grok', modelId: 'shared-model' },
-    };
-
-    const { next } = mergeProjectRecord(local, remote);
-
-    expect(next).not.toHaveProperty('imageMode');
-    expect(next).not.toHaveProperty('imageModelId');
-    expect(next.videoSettings).toEqual({ modelId: 'shared-model', backend: 'local' });
   });
 
   it('local with a newer updatedAt wins (no change applied)', () => {
@@ -1179,10 +1080,10 @@ describe('mergeProjectRecord (#1770 LWW)', () => {
   });
 
   // Uniquely catches an older peer's newer body dropping castInputs from a take it still sends, or resurrecting a take it dropped.
-  it('keeps cast inputs an older peer omitted, and a newer peer\'s own snapshot', () => {
+  it('keeps the archive mark and cast inputs an older peer omitted, and a newer peer\'s own snapshot', () => {
     const castInputs = { ingredientId: 'cat-example', guides: ['child.png'], sheets: [{ id: 'mvr-cs-character', imageId: 'sheet.png' }] };
     const local = {
-      id: 'mv-1', updatedAt: '2026-01-01T00:00:00Z',
+      id: 'mv-1', updatedAt: '2026-01-01T00:00:00Z', libraryArchived: true,
       scenes: [{ sceneId: 's1', takes: [
         { takeId: 'mvt-1', kind: 'image', assetId: 'frame.png', castInputs, reasons: ['extra-people'] },
         { takeId: 'mvt-dropped', kind: 'image', assetId: 'gone.png', castInputs },
@@ -1197,7 +1098,7 @@ describe('mergeProjectRecord (#1770 LWW)', () => {
     };
     const { next, remoteWins } = mergeProjectRecord(local, remote);
     expect(remoteWins).toBe(true);
-    expect(next.name).toBe('remote edit');
+    expect(next).toMatchObject({ name: 'remote edit', libraryArchived: true });
     expect(next.scenes[0].prompt).toBe('newer prompt');
     expect(next.scenes[0].takes[0]).toMatchObject({ prompt: 'newer', castInputs, reasons: ['extra-people'] });
     expect(next.scenes[0].takes[1]).not.toHaveProperty('castInputs');
