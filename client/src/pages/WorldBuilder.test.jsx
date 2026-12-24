@@ -376,7 +376,7 @@ describe('World Project workspace', () => {
   it('animates the scene from a brief and reports its tries and reviews on the Activity tab', async () => {
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));
-    api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], beats: [], findings: [], renders: [] });
+    api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [{ slug: 'reader', catalogId: 'reader', name: 'Reader', type: 'character', actions: ['walk', 'sit'] }], anchors: [], beats: [], findings: [], renders: [] });
     const brief = 'She walks to the desk and reads.';
     const run = { id: 'run-b', kind: 'animate', status: 'complete', brief, agent: null, startedAt: null, finishedAt: null, error: null, target: null, verdict: 'needs-work',
       attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'BEAT_NOT_HOLDING', message: 'Beat 2: she holds nothing to read.' }] }, { round: 0, attempt: 2, saved: true, notes: 'Walks, then reads.', findings: [] },
@@ -421,6 +421,9 @@ describe('World Project workspace', () => {
     renderAt(`/world-builder/${ID}/scene`);
     const cast = within(await screen.findByRole('list', { name: 'Cast that cannot move yet' }));
     expect(cast.getAllByRole('listitem')).toHaveLength(1);
+    const happens = () => within(screen.getByRole('region', { name: 'What happens' }));
+    await userEvent.type(happens().getByLabelText('What should happen?'), 'Crab goes to Shell.');
+    expect(happens().getByRole('button', { name: 'Animate' })).toBeDisabled();
     api.startWorldRun.mockResolvedValue(world([rig]));
     await userEvent.click(cast.getByRole('button', { name: 'Make Crab move' }));
     expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'rig', target: { type: 'concept', catalogId: 'crab' } }, { silent: true });
@@ -435,13 +438,14 @@ describe('World Project workspace', () => {
     api.getWorldProject.mockResolvedValue(world([], {}, { agents: everyJob({ ...codex, error: 'Codex CLI cannot do this job.' }) }));
     await changed();
     expect(await screen.findByRole('button', { name: 'Make Crab move' })).toBeDisabled();
-    expect(within(screen.getByRole('region', { name: 'What happens' })).getAllByText(/Codex CLI cannot do this job\./)[0]).toBeInTheDocument();
+    expect(happens().getAllByText(/Codex CLI cannot do this job\./)[0]).toBeInTheDocument();
 
     api.getWorldProject.mockResolvedValue(world([{ ...rig, status: 'complete' }], { rigActions: ['walk', 'wave'] }));
     api.getWorldScene.mockResolvedValue(read(['walk', 'wave']));
     await changed();
     expect(await screen.findByText('Crab can walk and wave.')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Cast that cannot move yet' })).toBeNull();
+    expect(happens().getByRole('button', { name: 'Animate' })).toBeEnabled();
   });
 
   it('directs the scene: lighting by mood with a lamp, and shots framed around a subject, saved onto the revision read', async () => {
@@ -675,7 +679,7 @@ describe('World Project workspace', () => {
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     const world = (status) => project({ concepts: [], conceptItems: [], runs: [{ id: 'run-d', kind: 'direct', status }], scene });
     api.getWorldProject.mockResolvedValue(world('running'));
-    api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] });
+    api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [{ slug: 'reader', catalogId: 'reader', name: 'Reader', type: 'character', actions: ['walk', 'sit'] }], anchors: [], findings: [], renders: [] });
     renderAt(`/world-builder/${ID}/scene`);
     expect(await screen.findAllByText('Setting camera and light now. You can start this when it is done.')).toHaveLength(2);
     await userEvent.type(screen.getByRole('textbox', { name: 'What should happen?' }), 'She sits.');

@@ -58,8 +58,9 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
     .flatMap((a) => items.find((c) => c.catalogId === a.catalogId && c.item?.model && !c.rigActions?.length) || []);
   // The examples in the empty fields speak of this scene's own items.
   const placeable = assets.filter((a) => a.slug !== scene.room?.shell);
-  const walker = placeable.find((a) => a.type === 'character' && a.actions?.includes('walk'));
-  const other = placeable.find((a) => a !== walker);
+  const cast = placeable.filter((a) => a.type === 'character');
+  const star = cast.find((a) => a.actions?.includes('walk')) || cast[0];
+  const other = placeable.find((a) => a !== star);
   const editedFiles = scene?.starter?.edited || [];
   const locked = isSceneBusy(project) || scene?.dataValid !== true;
   const ask = { project, scene, onSaved };
@@ -161,7 +162,8 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
         </p>
         {still.length > 0 && <CastMovement project={project} cast={still} onSaved={onSaved} />}
         <SceneAsk {...ask} {...action} kind="animate" icon={Clapperboard} label={beats.length ? 'What should change?' : 'What should happen?'}
-          example={walker && other ? `${walker.name} waits a moment, then goes to ${other.name}.` : 'She walks to the desk, sits down and opens the book.'} button="Animate" />
+          hold={moving.length ? null : 'Animate works once something in the scene can move.'}
+          example={star && other ? `${star.name} waits a moment, then goes to ${other.name}.` : 'She walks to the desk, sits down and opens the book.'} button="Animate" />
       </SceneSection>
 
       <SceneSection id="world-scene-look" title="Camera and light">
