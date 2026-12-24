@@ -22,6 +22,16 @@ export function getEventDayMinutes(event, day) {
   };
 }
 
+/** Whole minutes of a timed event inside one calendar day; null when it has none there. */
+export function eventMinutesOnDay(event, day) {
+  const dayStart = new Date(day);
+  dayStart.setHours(0, 0, 0, 0);
+  const dayEnd = new Date(dayStart);
+  dayEnd.setDate(dayEnd.getDate() + 1);
+  const ms = Math.min(new Date(event.endTime), dayEnd) - Math.max(new Date(event.startTime), dayStart);
+  return ms > 0 ? Math.round(ms / 60000) : null;
+}
+
 // Google all-day values are `YYYY-MM-DDT00:00:00` and Outlook stamps that same
 // midnight with `Z`. Neither is an absolute instant: `new Date` of the Z form
 // is UTC midnight, so a July 4 all-day event starts on July 3 for anyone west
@@ -85,6 +95,17 @@ const NEUTRAL_EVENT_STYLE = Object.freeze({
 export function eventChipStyle(color, mode) {
   return chipColors(color, mode) || NEUTRAL_EVENT_STYLE;
 }
+
+const RSVP = {
+  accepted: { label: 'Accepted', className: 'bg-port-success/20 text-port-success' },
+  declined: { label: 'Declined', className: 'bg-port-error/20 text-port-error' },
+  tentative: { label: 'Tentative', className: 'bg-port-warning/20 text-port-warning' },
+  organizer: { label: 'Organizer', className: 'bg-port-border text-port-text-muted' },
+};
+const NO_REPLY = { label: 'No reply', className: 'bg-port-border text-port-text-muted' };
+
+/** `{ label, className }` of a reply to an invitation; Google and Outlook name an open one differently. */
+export const rsvpChip = (status) => RSVP[status] || NO_REPLY;
 
 /**
  * Build a Map of subcalendarId → color from the accounts array.

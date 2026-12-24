@@ -36,6 +36,15 @@ describe('GoalPlanSection', () => {
     expect(handleRemoveSchedule).toHaveBeenCalledTimes(1);
   });
 
+  it('can still remove the scheduled blocks after the time block config was cleared', () => {
+    const { handleRemoveSchedule } = renderSection({ goal: { ...GOAL, timeBlockConfig: null } });
+    expect(screen.getByText('1 event scheduled')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Remove$/ }));
+    fireEvent.click(screen.getByTitle('Confirm remove schedule'));
+    expect(handleRemoveSchedule).toHaveBeenCalledTimes(1);
+  });
+
   it('cancelling the confirmation does not remove the schedule', () => {
     const { handleRemoveSchedule } = renderSection();
     fireEvent.click(screen.getByRole('button', { name: /^Remove$/ }));
@@ -59,5 +68,24 @@ describe('GoalPlanSection', () => {
     expect(next.map(p => p.order)).toEqual([0, 1]);
     expect(phases[0].order).toBe(0);
     expect(phases[1].order).toBe(1);
+  });
+
+  const done = { completedAt: '2026-01-01T00:00:00.000Z' };
+  const open = { completedAt: null };
+
+  it.each([
+    [[open, open, open, done, done], 'Replaces 3 open milestones. Your 2 completed ones stay.'],
+    [[open, done], 'Replaces 1 open milestone. Your 1 completed one stays.'],
+    [[open, open], 'Replaces 2 open milestones.'],
+    [[done, done], 'Your 2 completed milestones stay.'],
+    [[done], 'Your 1 completed milestone stays.']
+  ])('says what accepting either proposal does to %j', (milestones, text) => {
+    renderSection({ goal: { ...GOAL, milestones }, proposedPhases: [], proposedDecomposition: [] });
+    expect(screen.getAllByText(text)).toHaveLength(2);
+  });
+
+  it('says nothing about replacement when the goal has no milestones', () => {
+    renderSection({ goal: { ...GOAL, milestones: [] }, proposedPhases: [], proposedDecomposition: [] });
+    expect(screen.queryByText(/Replaces|completed/)).toBeNull();
   });
 });

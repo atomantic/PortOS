@@ -2,8 +2,8 @@ import { join } from 'node:path';
 import { getStories } from '../autobiography.js';
 import { getGenomeSummary } from '../genome.js';
 import { getTasteProfile } from '../taste-questionnaire.js';
-import { getChronotype } from '../identity/chronotype.js';
-import { getLongevity } from '../identity/longevity.js';
+import { getChronotype, isStatedChronotype } from '../identity/chronotype.js';
+import { getLongevity, isStatedLongevity } from '../identity/longevity.js';
 import { getGoals } from '../identity/goals.js';
 import { getAllAccounts as getAllSocialAccounts } from '../socialAccounts.js';
 import { DIGITAL_TWIN_DIR, now } from './digital-twin-helpers.js';
@@ -182,9 +182,9 @@ async function exportAsLegacyPortrait(docs) {
   }
 
   // --- Chronotype ---
-  if (chronotype?.type) {
+  if (isStatedChronotype(chronotype)) {
     sections.push('---\n\n## Chronotype\n');
-    sections.push(`**Type**: ${chronotype.type}${chronotype.confidence ? ` (${Math.round(chronotype.confidence * 100)}% confidence)` : ''}`);
+    sections.push(`**Type**: ${chronotype.type} (${Math.round(chronotype.confidence * 100)}% confidence)`);
     if (chronotype.recommendations) {
       const s = chronotype.recommendations;
       sections.push(`- Wake: ${s.wakeTime || 'unknown'} | Sleep: ${s.sleepTime || 'unknown'}`);
@@ -204,16 +204,18 @@ async function exportAsLegacyPortrait(docs) {
   if (genomeSummary?.uploaded) {
     sections.push('---\n\n## Genome\n');
     const lines = [`- **SNPs analyzed**: ${genomeSummary.snpCount?.toLocaleString() || 'unknown'}`];
-    if (genomeSummary.markerCount) lines.push(`- **Markers tracked**: ${genomeSummary.markerCount}`);
-    if (genomeSummary.statusCounts) {
-      const c = genomeSummary.statusCounts;
-      lines.push(`- Beneficial: ${c.beneficial || 0} | Typical: ${c.typical || 0} | Concern: ${c.concern || 0}`);
+    const c = genomeSummary.statusCounts ?? {};
+    // A scan also saves the curated markers that the file does not contain.
+    const found = (genomeSummary.markerCount ?? 0) - (c.not_found ?? 0);
+    if (found > 0) {
+      lines.push(`- **Markers found**: ${found}`);
+      lines.push(`- Beneficial: ${c.beneficial || 0} | Typical: ${c.typical || 0} | Concern: ${c.concern || 0} | Major concern: ${c.major_concern || 0}`);
     }
     sections.push(lines.join('\n'));
   }
 
   // --- Longevity ---
-  const longevityBlocks = longevityMd(longevity);
+  const longevityBlocks = isStatedLongevity(longevity) ? longevityMd(longevity) : [];
   if (longevityBlocks.length > 0) {
     sections.push('---\n\n## Longevity\n', ...longevityBlocks);
   }

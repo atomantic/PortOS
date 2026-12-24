@@ -1,7 +1,7 @@
 /** Moves a Music Video's shots, lyrics, sound layers, cues, song map and storyboard rows over a range removed from its song (pure). */
 import { audioLayerSpanSec, AUDIO_LAYER_MIN_SPAN_SEC } from '../../lib/musicVideo/musicVideoAudioLayerTrim.js';
 import { isPreMusicShot } from '../../lib/musicVideo/musicVideoColdOpen.js';
-import { CLIP_OFFSET_FRAMES_RANGE, CLIP_TIMING_FPS, clipSpeedRate, sceneUsesAuthoredTiming } from '../../lib/musicVideo/musicVideoLayers.js';
+import { CLIP_OFFSET_FRAMES_RANGE, CLIP_TIMING_FPS, clipSpeedRate, withOwnSpan } from '../../lib/musicVideo/musicVideoLayers.js';
 import { sungLyricTextWithin } from '../../lib/musicVideo/musicVideoLyricAnchors.js';
 import { remapScenesToSections } from '../../lib/musicVideo/musicVideoSections.js';
 import { selectedPerformanceInstruction } from '../../lib/musicVideo/musicVideoShotTiming.js';
@@ -10,10 +10,10 @@ import { remapLyricMarkers } from '../../lib/lyricMarkers.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { normalizeAudioLayers, splitAudioLayer } from './audioLayers.js';
 import { remapStoryboardShots } from './songRemap.js';
-import { ensureSceneTakes } from './takes.js';
+import { adoptReturnedClip } from './takes.js';
 
 const isTime = (value) => typeof value === 'number' && Number.isFinite(value);
-// The render's shortest shot (musicVideoClipTrim.js); what a trim leaves below it joins the shot beside it.
+// The shortest shot a trim leaves; anything less joins the shot beside it.
 const MIN_SHOT_SEC = 0.4;
 const MIN_LINE_SEC = 0.2;
 const MIN_SECTION_SEC = 0.5;
@@ -72,15 +72,15 @@ function moveShot(scene, cut, { oldCues, cues, kept }) {
   const lyricText = sungLyricTextWithin(cues, moved.startSec, moved.endSec);
   const anchor = scene.lyricAnchor && moveAnchor(scene.lyricAnchor, kept);
   const { lyricAnchor: _anchor, ...shot } = moved;
-  return { ...shot,
+  const placed = { ...shot,
     ...(anchor ? { lyricAnchor: anchor } : {}),
     ...(lyricText !== sungLyricTextWithin(oldCues, scene.startSec, scene.endSec) ? { lyricText } : {}),
     ...(frontSec > EPS && !scene.sourceTake ? { offsetFrames: advanceOffset(scene, frontSec) } : {}),
-    // A shot the render would run for its whole clip has to end at the new cut.
-    ...(trimmed && !sceneUsesAuthoredTiming({ ...shot, lyricAnchor: anchor }) ? { pacingCut: true } : {}),
     // Moments inside the shot count from its start.
     ...(scene.glitches?.length ? { glitches: scene.glitches.filter(({ atSec }) => !cut.contains(scene.startSec + atSec))
       .map((glitch) => ({ ...glitch, atSec: round3(cut.map(scene.startSec + glitch.atSec) - moved.startSec) })) } : {}) };
+  // A shot the render would run for its whole clip has to end at the new cut.
+  return trimmed ? withOwnSpan(placed) : placed;
 }
 
 /** A shot returning to another shot's clip keeps the part it played, and takes the clip over when that shot is gone. */
@@ -90,13 +90,7 @@ function moveReturn(scene, before, after, cut, now) {
   if (!played) return scene;
   const frontSec = cut.contains(old.startSec) ? cut.endSec - old.startSec : 0;
   const offsetSec = round3(played.offsetSec + frontSec * clipSpeedRate(old));
-  const { sourceTake: _link, ...own } = scene;
-  if (!after.some(({ sceneId }) => sceneId === played.source.sceneId)) {
-    const shot = { ...own, videoHistoryId: played.videoHistoryId,
-      offsetFrames: Math.min(CLIP_OFFSET_FRAMES_RANGE.max, Math.round((scene.offsetFrames || 0) + offsetSec * CLIP_TIMING_FPS)) };
-    const take = (played.source.takes || []).find(({ kind, assetId }) => kind === 'video' && assetId === shot.videoHistoryId);
-    return { ...shot, takes: ensureSceneTakes({ ...shot, takes: [...(scene.takes || []), ...(take ? [take] : [])] }, now) };
-  }
+  if (!after.some(({ sceneId }) => sceneId === played.source.sceneId)) return adoptReturnedClip(scene, played, offsetSec, now);
   const same = Math.abs((resolveSourceTake(scene, after)?.offsetSec ?? -1) - offsetSec) < EPS;
   return same ? scene : { ...scene, sourceTake: { sceneId: played.source.sceneId, offsetSec } };
 }

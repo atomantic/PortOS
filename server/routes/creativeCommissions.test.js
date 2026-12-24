@@ -30,6 +30,9 @@ vi.mock('../services/creativeCommissions/scheduler.js', () => ({
 const describeLocalWriter = vi.fn();
 vi.mock('../services/creativeSketches/sketchWriter.js', () => ({ describeLocalWriter: () => describeLocalWriter() }));
 
+const resolveStyle = vi.fn();
+vi.mock('../services/creativeCommissions/styleSource.js', () => ({ resolveCommissionStyleSource: (...a) => resolveStyle(...a) }));
+
 const routes = (await import('./creativeCommissions.js')).default;
 
 const buildApp = () => {
@@ -65,6 +68,14 @@ describe('POST /api/creative-commission', () => {
     describeLocalWriter.mockResolvedValue({ provider: 'Example Local', model: 'small' });
     const res = await request(buildApp()).get('/api/creative-commission/sketch-writer');
     expect(res.body).toEqual({ provider: 'Example Local', model: 'small' });
+    expect(svc.getCommission).not.toHaveBeenCalled();
+  });
+
+  it('returns the mood words for an unsaved style source, keeping an empty board choice', async () => {
+    resolveStyle.mockResolvedValue({ mood: 'hushed' });
+    const res = await request(buildApp()).get('/api/creative-commission/music-mood?universeId=u1&moodBoardId=');
+    expect(res.body).toEqual({ mood: 'hushed' });
+    expect(resolveStyle).toHaveBeenCalledWith({ brief: { constraints: { universeId: 'u1', moodBoardId: '' } } }, { lookOnly: true });
     expect(svc.getCommission).not.toHaveBeenCalled();
   });
 
@@ -165,10 +176,10 @@ describe('POST /api/creative-commission', () => {
     expect(svc.createCommission).not.toHaveBeenCalled();
   });
 
-  it('accepts both pins on a music-video commission (#3135)', async () => {
+  it('accepts a video pin on a music-video commission (#3135)', async () => {
     svc.createCommission.mockResolvedValue({ id: 'commission-5' });
     const res = await request(buildApp()).post('/api/creative-commission')
-      .send({ ...validBody(), targetAbility: 'music-video', generation: { videoMode: 'grok', imageMode: 'codex' } });
+      .send({ ...validBody(), targetAbility: 'music-video', generation: { videoMode: 'grok' } });
     expect(res.status).toBe(201);
   });
 
@@ -273,6 +284,13 @@ describe('POST /api/creative-commission/:id/feedback', () => {
     expect(svc.submitCommissionFeedback).toHaveBeenCalledWith('commission-1', expect.objectContaining({
       runId: 'run-A', rating: 'up', note: 'more Magritte',
     }));
+  });
+
+  it('accepts null as taking the reaction back', async () => {
+    svc.submitCommissionFeedback.mockResolvedValue({ id: 'commission-1', feedback: [] });
+    const res = await request(buildApp()).post('/api/creative-commission/commission-1/feedback').send({ runId: 'run-A', rating: null });
+    expect(res.status).toBe(201);
+    expect(svc.submitCommissionFeedback).toHaveBeenCalledWith('commission-1', expect.objectContaining({ runId: 'run-A', rating: null }));
   });
 
   it('rejects a body missing runId with 400 (service not called)', async () => {

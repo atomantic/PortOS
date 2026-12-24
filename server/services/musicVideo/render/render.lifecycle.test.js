@@ -34,7 +34,7 @@ const h = vi.hoisted(() => {
   return { procs, spawn, timeline: [], segments: null, seeked: null };
 });
 
-vi.mock('../../pipeline/projectVoiceOver.js', () => ({ mixProjectVoices: vi.fn() }));
+vi.mock('../../pipeline/projectVoiceOver.js', () => ({ mixProjectVoices: vi.fn(), prepareProjectVoices: vi.fn() }));
 vi.mock('../../../lib/childProcess.js', async (importOriginal) => ({ ...(await importOriginal()), spawn: h.spawn }));
 vi.mock('node:fs', () => ({ existsSync: vi.fn(() => true), statSync: () => ({ isFile: () => true }) }));
 vi.mock('node:fs/promises', () => ({ unlink: vi.fn(async () => {}), readdir: vi.fn(async () => []), rm: vi.fn(async () => {}), stat: vi.fn(async () => ({ isFile: () => true })) }));
@@ -220,11 +220,22 @@ describe.each(PIPELINES)('final render job lifecycle: $name pipeline', (pipeline
   it('mixes placed project dialogue into the encoded file before publication', async () => {
     const { mixProjectVoices } = await import('../../pipeline/projectVoiceOver.js');
     const voiceOverLines = [{ id: 'line', text: 'Example.', voice: 'piper:example', startSec: 1 }];
-    const jobId = await start({ voiceOverLines });
+    const jobId = await start({ voiceOverLines: [...voiceOverLines, { ...voiceOverLines[0], id: 'after-the-end', startSec: 2 }] });
     pipeline.succeed();
     await ended(jobId);
     expect(mixProjectVoices).toHaveBeenCalledWith(outputPath(), voiceOverLines, expect.objectContaining({ durationSec: 2, leadSec: 0 }));
     expect(mixProjectVoices.mock.invocationCallOrder[0]).toBeLessThan(mutateVideoHistory.mock.invocationCallOrder[0]);
+  });
+
+  it('is refused before encoding, with the slot free again, when a voice-over line has no voice', async () => {
+    const { prepareProjectVoices } = await import('../../pipeline/projectVoiceOver.js');
+    prepareProjectVoices.mockRejectedValueOnce(new Error('A voice-over line has no voice.'));
+    const voiceOverLines = [{ id: 'line', text: 'Example.', voice: 'piper:gone', startSec: 1 }];
+    await expect(start({ voiceOverLines })).rejects.toThrow('A voice-over line has no voice.');
+    expect(prepareProjectVoices).toHaveBeenCalledWith(voiceOverLines, { endSec: 2 });
+    expect([h.procs.length, h.segments, h.seeked]).toEqual([0, null, null]);
+    expect(rows.get(pid).status).toBe('ready');
+    expect(getActiveRenderJobId(pid)).toBeNull();
   });
 
   it('publishes, retires older finals, then releases the slot before any listener hears of it', async () => {

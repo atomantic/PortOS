@@ -70,21 +70,22 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   // Browsers cannot play backwards, so a reversed clip stays paused and is stepped by the playhead (as the Film stage does).
   const reversed = activeSegment?.type === 'clip' && activeSegment.reverse === true;
 
+  // A clip whose record is not there has nothing to play.
+  const playable = activeSegment?.type === 'clip' && !!metaFor(activeSegment.clipId);
+
   // Sync the <video> element to project-time whenever the active segment or the
-  // scrub position changes. A still segment has no video source — the effect
-  // parks the element so the <img> below takes over the frame.
+  // scrub position changes. A still or a missing clip has no video source — the
+  // effect parks the element, or the clip before it would play on.
   useEffect(() => {
     const video = videoRef.current;
     if (!visible || !video || !activeSegment) return;
-    if (activeSegment.type === 'still') {
+    if (!playable) {
       lastSrcRef.current = '';
       playSegmentIndexRef.current = activeIndex;
       video.pause();
       return;
     }
-    const meta = metaFor(activeSegment.clipId);
-    if (!meta) return;
-    const src = `/data/videos/${meta.filename}`;
+    const src = `/data/videos/${metaFor(activeSegment.clipId).filename}`;
     // Past the trim, a held clip keeps showing its last frame while the project clock runs on.
     const wantTime = clipSourceTimeAt(activeSegment, activeWithin);
     const rate = clipSpeedRate(activeSegment);
@@ -114,16 +115,15 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
       video.currentTime = wantTime;
     }
     playSegmentIndexRef.current = activeIndex;
-  }, [activeSegment, activeIndex, activeWithin, holding, reversed, metaFor, playing, visible]);
+  }, [activeSegment, activeIndex, activeWithin, playable, holding, reversed, metaFor, playing, visible]);
 
-  // Pause/play the underlying element in lockstep with `playing`. A still
-  // segment holds no video, so there is nothing to start.
+  // Pause/play the underlying element in lockstep with `playing`.
   useEffect(() => {
     const video = videoRef.current;
     if (!visible || !video) return;
-    if (playing && activeSegment?.type !== 'still' && !holding && !reversed) video.play().catch(() => {});
+    if (playing && playable && !holding && !reversed) video.play().catch(() => {});
     else video.pause();
-  }, [playing, activeSegment?.type, holding, reversed, visible]);
+  }, [playing, playable, holding, reversed, visible]);
 
   // The clip lane's own audio level — clipVolume × the segment's volume × its
   // fade ramp, the same product the export builds into each segment's chain.
@@ -179,6 +179,6 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
 
   return {
     t, playing, muted, seek, togglePlaying, toggleMuted,
-    videoRef, bedRegistry: bedRefs.current, activeSegment, activeWithin, activeStart,
+    videoRef, bedRegistry: bedRefs.current, activeSegment, playable, activeWithin, activeStart,
   };
 }

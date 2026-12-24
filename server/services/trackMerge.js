@@ -3,13 +3,14 @@
  * with every take on it.
  *
  * The order keeps both tracks usable if a step fails, and every step can run
- * again: takes and albums first, then DAW sessions and the links from ideas and
- * song sheets, and only then is the emptied track deleted. Deleting a track never deletes its audio files.
+ * again: takes and albums first, then DAW sessions and the links from ideas, the
+ * Ideas feed and song sheets, and only then is the emptied track deleted. Deleting a track never deletes its audio files.
  */
 
 import { repointSessionTrack } from '../lib/daw/dawRepoint.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { isFileBackend } from '../lib/pgFileFacade.js';
 import { RENDERS_MAX } from '../lib/trackLimits.js';
 import * as albums from './albums/index.js';
 import { getSongListRows, updateWith } from './brain/brainStorage.js';
@@ -93,8 +94,13 @@ async function repointDawSessions(fromId, intoId, renderIds) {
   }
 }
 
-// An idea developed into the track, and a song sheet linked to it, follow it to the kept one.
+// An idea developed into the track, a tune in the Ideas feed, and a song sheet linked to it, follow it to the kept one.
 async function repointLinks(fromId, into) {
+  // The Ideas feed has no file backend.
+  if (!isFileBackend()) {
+    const { repointSketchTrack } = await import('./creativeSketches/store.js');
+    await repointSketchTrack(fromId, into.id);
+  }
   await repointThreads({ kind: 'track', id: fromId }, { kind: 'track', id: into.id, label: into.title });
   const names = (link, id) => link?.type === 'track' && link.id === id;
   for (const song of await getSongListRows()) {

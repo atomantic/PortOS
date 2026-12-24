@@ -1,4 +1,9 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
+import { rmSync } from 'node:fs';
+import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+
+const dataRoot = createTempDataRoot('writers-room-evaluator-');
+vi.mock('../../lib/fileUtils.js', async (importActual) => makePathsProxy(await importActual(), { dataRoot }));
 
 // evaluator.js pulls in the whole extraction/LLM graph at module top. Stub the
 // heavy siblings so this unit test can import it cheaply — it only exercises the
@@ -15,33 +20,92 @@ vi.mock('./characters.js', () => ({ listCharacters: vi.fn(), mergeExtractedChara
 vi.mock('./places.js', () => ({ listPlaces: vi.fn(), mergeExtractedPlaces: vi.fn() }));
 vi.mock('./objects.js', () => ({ listObjects: vi.fn(), mergeExtractedObjects: vi.fn() }));
 
-// In-memory analysis store with an async gap between load and save, so an unserialized
-// read-modify-write cycle would lose one of two concurrent attaches.
-const store = new Map();
-vi.mock('./analysisSnapshots.js', async (importActual) => ({
-  ...(await importActual()),
-  loadAnalysis: async (w, id) => {
-    const v = store.get(`${w}:${id}`);
-    await new Promise((r) => setTimeout(r, 5));
-    return v ? structuredClone(v) : null;
-  },
-  saveAnalysis: async (w, snap) => {
-    await new Promise((r) => setTimeout(r, 5));
-    store.set(`${w}:${snap.id}`, structuredClone(snap));
-  },
-}));
+const { KIND_META, SHAPERS, attachSceneImage, getAnalysis, listAnalyses, recoverStuckAnalyses, runAnalysis } = await import('./evaluator.js');
+const { saveAnalysis } = await import('./analysisSnapshots.js');
+const { extractScenes } = await import('../sceneExtractor.js');
+const { runStagedLLM } = await import('../stageRunner.js');
+const { getWorkWithBody } = await import('./local.js');
 
-const { KIND_META, SHAPERS, attachSceneImage } = await import('./evaluator.js');
+const workId = 'wr-work-1';
+
+afterAll(() => rmSync(dataRoot, { recursive: true, force: true }));
+beforeEach(() => {
+  rmSync(`${dataRoot}/writers-room`, { recursive: true, force: true });
+  vi.mocked(getWorkWithBody).mockResolvedValue({
+    manifest: { id: workId, activeDraftVersionId: 'd1', drafts: [{ id: 'd1', contentHash: 'h1' }] },
+    body: 'She works the docks.',
+  });
+});
 
 describe('attachSceneImage', () => {
   it('keeps both links when two scenes attach concurrently', async () => {
-    store.set('wr-work-1:script', { id: 'script', sceneImages: {} });
+    await saveAnalysis(workId, { id: 'script', sceneImages: {} });
     await Promise.all([
-      attachSceneImage('wr-work-1', 'script', { sceneId: 's1', filename: 'a.png' }),
-      attachSceneImage('wr-work-1', 'script', { sceneId: 's2', filename: 'b.png' }),
+      attachSceneImage(workId, 'script', { sceneId: 's1', filename: 'a.png' }),
+      attachSceneImage(workId, 'script', { sceneId: 's2', filename: 'b.png' }),
     ]);
-    const saved = store.get('wr-work-1:script');
-    expect(Object.keys(saved.sceneImages).sort()).toEqual(['s1', 's2']);
+    expect(Object.keys((await getAnalysis(workId, 'script')).sceneImages).sort()).toEqual(['s1', 's2']);
+  });
+});
+
+describe('a re-run without a result', () => {
+  const scenes = [{ id: 's1' }, { id: 's2' }];
+  const adapt = async () => {
+    vi.mocked(extractScenes).mockResolvedValueOnce({ extracted: { scenes }, providerId: 'p', model: 'm' });
+    await runAnalysis(workId, { kind: 'script' });
+    await attachSceneImage(workId, 'script', { sceneId: 's1', filename: 'a.png' });
+  };
+
+  it('keeps the storyboard and its pictures, also one that finishes during the failed run', async () => {
+    await adapt();
+    vi.mocked(extractScenes).mockImplementationOnce(async () => {
+      expect((await getAnalysis(workId, 'script')).attempt.status).toBe('running');
+      await attachSceneImage(workId, 'script', { sceneId: 's2', filename: 'b.png' });
+      throw new Error('out of quota');
+    });
+    expect(await runAnalysis(workId, { kind: 'script' })).toMatchObject({ status: 'failed', error: 'out of quota' });
+
+    expect(await getAnalysis(workId, 'script')).toMatchObject({
+      status: 'succeeded', result: { scenes },
+      sceneImages: { s1: { filename: 'a.png' }, s2: { filename: 'b.png' } },
+      attempt: { status: 'failed', error: 'out of quota' },
+    });
+    expect(await listAnalyses(workId)).toMatchObject([{ status: 'succeeded', attempt: { status: 'failed', error: 'out of quota' } }]);
+
+    vi.mocked(extractScenes).mockResolvedValueOnce({ extracted: { scenes: [{ id: 'new' }] }, providerId: 'p', model: 'm' });
+    await runAnalysis(workId, { kind: 'script' });
+    const replaced = await getAnalysis(workId, 'script');
+    expect(replaced.result.scenes).toEqual([{ id: 'new' }]);
+    expect(replaced).not.toHaveProperty('attempt');
+    expect(replaced).not.toHaveProperty('sceneImages');
+  });
+
+  it('keeps the storyboard when the server restarts during the run', async () => {
+    await adapt();
+    let stop;
+    vi.mocked(extractScenes).mockReturnValueOnce(new Promise((_, reject) => { stop = reject; }));
+    const run = runAnalysis(workId, { kind: 'script' });
+    await vi.waitFor(async () => expect((await getAnalysis(workId, 'script')).attempt?.status).toBe('running'));
+    await recoverStuckAnalyses();
+    expect(await getAnalysis(workId, 'script')).toMatchObject({
+      status: 'succeeded', result: { scenes }, sceneImages: { s1: { filename: 'a.png' } },
+      attempt: { status: 'failed', error: 'Server restarted while this analysis was running' },
+    });
+    stop(new Error('stopped'));
+    await run;
+  });
+
+  it('keeps an earlier Format report, and shows a failed first run as failed', async () => {
+    vi.mocked(runStagedLLM).mockRejectedValueOnce(new Error('timed out'));
+    await runAnalysis(workId, { kind: 'format' });
+    expect(await getAnalysis(workId, 'format')).toMatchObject({ status: 'failed', error: 'timed out', result: null });
+
+    vi.mocked(runStagedLLM).mockResolvedValueOnce({ content: 'Clean prose.' }).mockRejectedValueOnce(new Error('timed out'));
+    await runAnalysis(workId, { kind: 'format' });
+    await runAnalysis(workId, { kind: 'format' });
+    expect(await getAnalysis(workId, 'format')).toMatchObject({
+      status: 'succeeded', result: { formattedBody: 'Clean prose.' }, attempt: { status: 'failed', error: 'timed out' },
+    });
   });
 });
 

@@ -39,6 +39,30 @@ describe.skipIf(!ffmpeg)('Blender cut assembly with real ffmpeg', () => {
     }
   });
 
+  it('dissolves between two lead-in shots of a preview whose handles carry a code layer', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'portos-blender-lead-'));
+    try {
+      const video = join(directory, 'shot.mp4');
+      const source = ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=#808080:s=32x32:r=24:d=1'];
+      await execFileAsync(ffmpeg, [...source, '-pix_fmt', 'yuv420p', '-y', video], { timeout: 15_000 });
+      // A layered shot's composited handles are PNG at every quality; the bare plate of its neighbour is a preview JPEG.
+      for (const name of ['handle_out_m000024.png', 'handle_out_m000023.png', 'handle_in_m000026.jpg', 'handle_in_m000025.jpg']) {
+        await execFileAsync(ffmpeg, [...source, '-frames:v', '1', '-y', join(directory, name)], { timeout: 15_000 });
+      }
+      const result = await assembleBlenderVideo({
+        segments: [{ source: null, frames: 4, transition: {
+          style: 'dissolve', cutFrame: -24, windowStartFrame: -26, windowEndFrame: -22, segStartFrame: -26, segEndFrame: -22,
+          outgoing: { video, videoOffset: 22, videoFrames: 2, handlePattern: join(directory, 'handle_out_%06d.png'), handleStart: -24, handleFrames: 2 },
+          incoming: { handlePattern: join(directory, 'handle_in_%06d.jpg'), handleStart: -26, handleFrames: 2, video, videoOffset: 0, videoFrames: 2 },
+        } }],
+        width: 32, height: 32, fps: 24, quality: 'preview', audio: null, output: join(directory, 'cut.mp4'), scratch: join(directory, 'scratch'),
+      });
+      expect(result.frames).toBe(4);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   // Uniquely catches a dissolve failing to blend handles across the cut, changing duration, or jumping luminosity.
   it('draws a centred dissolve from out and in handles with unchanged length, and fade-black without handles', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'portos-blender-dissolve-'));

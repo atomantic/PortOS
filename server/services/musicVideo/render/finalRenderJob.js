@@ -189,6 +189,7 @@ async function retireOldFinals(projectId, replacementId) {
  * - `label`: names a seeked mode in logs and failure reasons; absent for footage.
  * - `modelId`: the history entry's model (default `music-video`).
  * - `totalDuration`: seconds, for the job record.
+ * - `endSec`: where the film ends on the song's clock, ending included; voice-over lines before it get their voices first.
  * - `summary`: what the start log line says about the plan.
  * - `mark`: extra fields for the `rendering` mark (a resumable render's `renderResume`).
  * - `stage()`: optional; writes what the encode reads from disk and resolves to what
@@ -220,8 +221,15 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
   let pipeline;
   let renderingOn;
   let staged;
+  // The lines this film speaks, fixed before the encode: rounding of its length must not add one that has no voice.
+  let voiceLines = [];
   try {
     pipeline = await prepare({ jobId, outputPath });
+    voiceLines = (project.voiceOverLines || []).filter((line) => line.startSec < pipeline.endSec);
+    if (voiceLines.length) {
+      const { prepareProjectVoices } = await import('../../pipeline/projectVoiceOver.js');
+      await prepareProjectVoices(voiceLines, { endSec: pipeline.endSec });
+    }
     await ensureDir(PATHS.videos);
     await ensureDir(PATHS.videoThumbnails);
     renderingOn = await ensureInstanceId();
@@ -405,9 +413,9 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
         checkApproval: () => assertCurrentRenderApproval(projectId, project, options),
         staged,
       });
-      if (project.voiceOverLines?.length) {
+      if (voiceLines.length) {
         const { mixProjectVoices } = await import('../../pipeline/projectVoiceOver.js');
-        await mixProjectVoices(outputPath, project.voiceOverLines, { durationSec: encoded.durationSec, leadSec: encoded.leadSec, signal });
+        await mixProjectVoices(outputPath, voiceLines, { durationSec: encoded.durationSec, leadSec: encoded.leadSec, signal });
       }
       // A cancel that was accepted while the encode finished still wins: nothing is published after it.
       if (isMusicVideoRenderCancelPending(job)) throw renderCanceled();

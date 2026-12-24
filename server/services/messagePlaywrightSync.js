@@ -2,11 +2,11 @@ import { emitToOperatorsOn } from './socketIo.js';
 import { readOutlookMessageRow, browserSummaryId, browserDetailIdentities, messageIngestionIdentity } from '../lib/messageBrowserIdentity.js';
 import { join } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import { ensureDir, PATHS, readJSONFileStrict, unreadableStoreError, atomicWrite } from '../lib/fileUtils.js';
+import { ensureDir, PATHS, readJSONFileStrict, unreadableStoreError, atomicWrite, sleep } from '../lib/fileUtils.js';
 import { isPlainObject } from '../lib/objects.js';
 import { createMutex } from '../lib/asyncMutex.js';
 import { messageLogError } from '../lib/messageLogError.js';
-import { matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
+import { isCdpTab, matchesHttpsOriginHost, matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
 import { MESSAGE_COMPOSE_PATTERN_DEFAULTS, MESSAGE_SELECTOR_DEFAULTS } from '../lib/messageSelectorDefaults.js';
 import {
   COMPOSE_PROVIDER_LABEL, SUBMIT_EVALUATE_TIMEOUT_MS, SUBMIT_OBSERVE_MS, buildComposePhaseScript, checkAccountIdentity, classifySendOutcome,
@@ -80,12 +80,98 @@ export async function updateSelectors(provider, selectors) {
   });
 }
 
+const PAGE_WAIT_MS = 15_000;
+const PAGE_POLL_MS = 500;
+const PAGE_PROBE_TIMEOUT_MS = 3_000;
+// A valid session passes through the sign-in site on its way to the mailbox.
+// Only a sign-in page that stays means the person is signed out.
+const SIGN_IN_HOLD_MS = 2_000;
+
+// The tab PortOS opened for each provider: { id, url, listSeen }. A signed-out tab
+// leaves the provider's site, and Outlook and Teams share a sign-in site, so only
+// the id can find it again. Memory only: a restart costs one extra tab.
+const openedPages = new Map();
+const pageLocks = { outlook: createMutex(), teams: createMutex(), gmail: createMutex() };
+
+const LIST_SELECTORS = { outlook: outlookRowSelector, teams: teamsMessageSelector };
+
+async function listSelectorFor(type) {
+  const { [type]: selectors } = await getSelectors();
+  return LIST_SELECTORS[type]?.(selectors || {}) ?? null;
+}
+
+/**
+ * Read a tab again by id until it has loaded or stays on a sign-in page, for at most
+ * PAGE_WAIT_MS. With `listSelector`, loaded also means that the list is on the page:
+ * Teams finishes loading before its script decides to redirect to sign-in.
+ * Returns the fresh entry, or null when the tab was closed.
+ */
+async function waitForProviderPage(page, listSelector) {
+  const probe = `(function() {
+    let listed = true;
+    const selector = ${JSON.stringify(listSelector)};
+    // Test reports an invalid saved selector. It must not hold up every sync here.
+    if (selector) try { listed = !!document.querySelector(selector); } catch {}
+    return { url: location.href, ready: listed && document.readyState === 'complete' && /^https?:/.test(location.href) };
+  })()`;
+  const deadline = Date.now() + PAGE_WAIT_MS;
+  let current = page;
+  let signInSince = null;
+  while (true) {
+    const tabs = await listCdpPages({ strict: true }).catch(() => null);
+    const entry = tabs?.find(tab => tab.id === page.id);
+    if (tabs && !entry) return null;
+    current = entry ?? current;
+    const state = await evaluateOnPage(current, probe, { timeout: PAGE_PROBE_TIMEOUT_MS }).catch(() => null);
+    if (state?.url) current = { ...current, url: state.url };
+    const now = Date.now();
+    if (isAuthPage(current)) {
+      signInSince ??= now;
+      if (now - signInSince >= SIGN_IN_HOLD_MS) return current;
+    } else {
+      signInSince = null;
+      if (state?.ready) return current;
+    }
+    if (now >= deadline) return current;
+    await sleep(PAGE_POLL_MS);
+  }
+}
+
+/**
+ * Find or open the provider's tab and return its entry once it has settled, so
+ * `isAuthPage` sees where the tab ended up. Order: a tab on the provider's site,
+ * the tab this function opened earlier, a new tab. Returns null when the browser
+ * could not open one. `waitForList: false` skips the wait for the message list.
+ */
+export async function openProviderPage(type, url, { waitForList = true } = {}) {
+  return pageLocks[type](async () => {
+    const tabs = (await listCdpPages({ strict: true })).filter(isCdpTab);
+    const onSite = tabs.some(tab => matchesTargetOrigin(tab.url, url));
+    const opened = openedPages.get(type);
+    // Leave the tab alone once the person has taken it to an unrelated site.
+    const reusable = !onSite && opened
+      && tabs.find(tab => tab.id === opened.id && (isAuthPage(tab) || matchesTargetOrigin(tab.url, opened.url)));
+    const page = reusable || await findOrOpenPage(url);
+    if (!page?.id) return page;
+
+    const isOpened = page.id === opened?.id;
+    const listSeen = isOpened ? opened.listSeen : onSite;
+    const needsList = waitForList && !listSeen;
+    const settled = await waitForProviderPage(page, needsList ? await listSelectorFor(type) : null);
+    if (settled && (isOpened || !onSite)) {
+      // An empty mailbox never shows the list, so a full wait counts as seen.
+      openedPages.set(type, { id: page.id, url: settled.url, listSeen: listSeen || (needsList && !isAuthPage(settled)) });
+    }
+    return settled;
+  });
+}
+
 /**
  * Open the provider's web app in the CDP browser for login
  */
 export async function launchProvider(accountType) {
   const url = accountType === 'teams' ? TEAMS_URL : OUTLOOK_URL;
-  const page = await findOrOpenPage(url).catch(() => null);
+  const page = await openProviderPage(accountType, url, { waitForList: false }).catch(() => null);
   if (!page) return { success: false, error: 'Failed to open browser tab — is portos-browser running?' };
   console.log(`📧 Launched ${accountType} in CDP browser`);
   return { success: true, url: page.url, pageId: page.id, title: page.title };
@@ -106,7 +192,7 @@ export async function syncPlaywright(account, cache, io, options = {}) {
   console.log(`📧 Playwright sync (${mode}) for account ${account.id} (${account.type})`);
 
   // Find the provider page in CDP browser
-  const page = await findOrOpenPage(targetUrl).catch(() => null);
+  const page = await openProviderPage(account.type, targetUrl).catch(() => null);
   if (!page) {
     emitToOperatorsOn(io, 'messages:sync:progress', { accountId: account.id, current: 0, total: 0 });
     console.log(`📧 No CDP browser available — launch browser first`);
@@ -490,7 +576,7 @@ export async function refreshMessageDetail(account, message) {
 
   // Find existing Outlook tab — don't open a new one (it would need to load/auth)
   const pages = await getPages().catch(() => []);
-  const page = pages.find(p => matchesHttpsOriginHost(p.url, 'outlook.office.com', { pathPrefix: '/mail' }));
+  const page = pages.find(p => isCdpTab(p) && matchesHttpsOriginHost(p.url, 'outlook.office.com', { pathPrefix: '/mail' }));
   if (!page) {
     console.log(`📧 Refresh: no Outlook tab open — launch Outlook first`);
     return { error: 'no-browser', message: 'No Outlook tab open. Open Outlook in the browser first.' };
@@ -530,7 +616,7 @@ async function findExistingProviderPage(provider) {
   const match = SEND_PAGE_MATCH[provider];
   if (!match) return null;
   const pages = await getPages().catch(() => []);
-  return pages.find(page => (!page.type || page.type === 'page') && matchesHttpsOriginHost(page.url, match.host, { pathPrefix: match.pathPrefix })) ?? null;
+  return pages.find(page => isCdpTab(page) && matchesHttpsOriginHost(page.url, match.host, { pathPrefix: match.pathPrefix })) ?? null;
 }
 
 const notSent = (status, code, error) => ({ success: false, status, code, error });
@@ -633,7 +719,7 @@ export async function sendPlaywright(account, draft, options) {
 
 /**
  * Test selectors against the live provider page.
- * Reuses the same page as a real sync (`findOrOpenPage`, so a not-yet-open tab
+ * Reuses the same page as a real sync (`openProviderPage`, so a not-yet-open tab
  * is opened rather than failing outright — a tab already open for this
  * provider is reused, never re-navigated) and the same auth check
  * (`isAuthPage`), so a stale login redirect is reported as `auth-required`
@@ -642,7 +728,7 @@ export async function sendPlaywright(account, draft, options) {
  */
 export async function testSelectors(provider) {
   const targetUrl = provider === 'teams' ? TEAMS_URL : OUTLOOK_URL;
-  const page = await findOrOpenPage(targetUrl).catch(() => null);
+  const page = await openProviderPage(provider, targetUrl).catch(() => null);
   if (!page) {
     return { provider, results: {}, status: 'no-browser', error: 'Failed to open a browser tab — is portos-browser running?' };
   }

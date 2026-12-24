@@ -54,3 +54,9 @@ export function matchesTargetOrigin(rawUrl, targetUrl) {
   if (!candidate) return false;
   return candidate.origin === target.origin;
 }
+
+/**
+ * True when a CDP `/json/list` entry is a browser tab. The list also returns embedded frames, service
+ * workers and browser UI pages. An entry without a type counts as a tab.
+ */
+export const isCdpTab = (entry) => !entry.type || entry.type === 'page';

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 import socket from '../../services/socket';
 import { developIdea } from '../../services/apiBrainThreads.js';
@@ -77,6 +77,15 @@ describe('Ideas feed', () => {
     fireEvent.click(screen.getByRole('button', { name: `Like ${before[0]}` }));
     await waitFor(() => expect(screen.getByRole('button', { name: `Like ${before[0]}` })).toHaveAttribute('aria-pressed', 'true'));
     expect(cards()).toEqual(before);
+  });
+
+  it('saves a note that is still in its field when the user goes to the next idea', async () => {
+    await show('/creative-commission?sketch=i-1');
+    fireEvent.change(await screen.findByLabelText('Feedback note for Paper boat'), { target: { value: 'More fog ' } });
+    expect(api.rateSketch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Next media' })[0]);
+    await waitFor(() => expect(where.search).not.toContain('i-1'));
+    expect(api.rateSketch).toHaveBeenCalledExactlyOnceWith('i-1', { rating: null, note: 'More fog' }, { silent: true });
   });
 
   it('takes a rating back when the server refuses it', async () => {
@@ -238,6 +247,27 @@ describe('Ideas feed', () => {
     await act(async () => { await onUndo(); });
     expect(api.decideSketch).toHaveBeenLastCalledWith('x-1', { action: 'restore' }, { silent: true });
     expect(card('Small weather')).toBeInTheDocument();
+  });
+
+  it('brings a parked picture that failed back to where it can be tried again', async () => {
+    const failed = sketch('f-9', 'image', 'Lost kite', { status: 'failed', failure_reason: 'The renderer was off.' });
+    api.listSketches.mockResolvedValue([failed]);
+    api.getSketch.mockResolvedValue({ ...failed, request: {}, output: null, sent_prompt: null });
+    api.decideSketch.mockImplementation(async (id, { action }) => ({ id, status: action === 'park' ? 'parked' : 'failed' }));
+    await show('/creative-commission?sketch=f-9');
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Park' }));
+    await waitFor(() => expect(where.search).toBe(''));
+    const { onUndo } = toast.mock.calls[0][0]({ id: 'toast' }).props;
+    await act(async () => { await onUndo(); });
+    expect(screen.getByText('Lost kite')).toBeInTheDocument();
+
+    cleanup();
+    const parked = { ...failed, status: 'parked' };
+    api.listSketches.mockResolvedValue([parked]);
+    api.getSketch.mockResolvedValue({ ...parked, request: {}, output: null, sent_prompt: null });
+    await show('/creative-commission?show=parked&sketch=f-9');
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Bring back' }));
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
   it('opens a linked idea that is not on the page, and says when it is gone', async () => {

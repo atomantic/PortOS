@@ -53,7 +53,6 @@ describe('nicotine logs never carry the product name or dose', () => {
 });
 describe('computeRollingAverages (nicotine)', () => {
   const today = '2026-12-01';
-  const now = new Date('2026-12-01T12:00:00Z');
   const daysAgo = (n) => ymdShift(today, -n);
 
   it('averages the 7-day window over exactly 7 calendar days', () => {
@@ -62,7 +61,7 @@ describe('computeRollingAverages (nicotine)', () => {
     for (let i = 0; i < 8; i++) {
       entries.push({ date: daysAgo(i), nicotine: { totalMg: 10 } });
     }
-    const result = computeRollingAverages(entries, today, now);
+    const result = computeRollingAverages(entries, today);
     expect(result.avg7day).toBe(10);
     expect(result.weeklyTotal).toBe(70);
   });
@@ -73,7 +72,7 @@ describe('computeRollingAverages (nicotine)', () => {
     for (let i = 0; i < 31; i++) {
       entries.push({ date: daysAgo(i), nicotine: { totalMg: 3 } });
     }
-    const result = computeRollingAverages(entries, today, now);
+    const result = computeRollingAverages(entries, today);
     expect(result.avg30day).toBe(3);
   });
 });

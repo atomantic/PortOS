@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { onActivateKeyDown, onRadioGroupKeyDown, clickableProps, isButtonActivation, isPressKey, isEditableTarget, shouldIgnoreGlobalKey, isPushToTalkKey, isFocusEscapeKey, noPointerFocusSurfaceProps, onRovingMenuKeyDown, commitOnEnter } from './a11yKeyboard.js';
+import { onActivateKeyDown, onRadioGroupKeyDown, clickableProps, isButtonActivation, isPressKey, isEditableTarget, shouldIgnoreGlobalKey, isPushToTalkKey, isFocusEscapeKey, noPointerFocusSurfaceProps, onRovingMenuKeyDown, commitOnEnter, isSingleCharKey, areSingleCharShortcutsEnabled, SINGLE_CHAR_SHORTCUTS_KEY } from './a11yKeyboard.js';
 
 describe('onActivateKeyDown', () => {
   it('returns undefined when handler is not a function', () => {
@@ -105,6 +105,11 @@ describe('isButtonActivation', () => {
     expect(isButtonActivation({ key: 'Spacebar', target: target(button) })).toBe(true);
   });
 
+  it('is true for Space on a player with native controls, which plays or pauses it', () => {
+    const player = { closest: (sel) => (sel.includes('video[controls]') ? player : null) };
+    expect(isButtonActivation({ code: 'Space', target: player })).toBe(true);
+  });
+
   it('is false for Space away from a button — a global Space hotkey still fires', () => {
     expect(isButtonActivation({ key: ' ', target: target(null) })).toBe(false);
   });
@@ -167,6 +172,7 @@ describe('shouldIgnoreGlobalKey', () => {
 
   afterEach(() => {
     document.querySelectorAll('[aria-modal="true"]').forEach((el) => el.remove());
+    window.localStorage.removeItem(SINGLE_CHAR_SHORTCUTS_KEY);
   });
 
   it('lets an ordinary keystroke through', () => {
@@ -240,6 +246,80 @@ describe('shouldIgnoreGlobalKey', () => {
     openDialog();
     expect(shouldIgnoreGlobalKey({ key: 'a', target: plainTarget })).toBe(true);
     expect(shouldIgnoreGlobalKey({ key: 'a', target: plainTarget }, { enabledInDialog: true })).toBe(false);
+  });
+
+  it('ignores bare single-character keys when single-character shortcuts are disabled, while keeping navigation and modifier chords active', () => {
+    expect(areSingleCharShortcutsEnabled()).toBe(true);
+    window.localStorage.setItem(SINGLE_CHAR_SHORTCUTS_KEY, '0');
+    expect(areSingleCharShortcutsEnabled()).toBe(false);
+
+    for (const key of ['a', 'k', 'j', 'd', 'f', 'g', 'm', 's', 'p', 'l', '0', '+', '=', '-', ',', '.', '[', ']', '?', ' ', 'Spacebar']) {
+      expect(shouldIgnoreGlobalKey({ key, target: plainTarget }), key).toBe(true);
+      expect(shouldIgnoreGlobalKey({ key, target: plainTarget }, { enabledInDialog: true }), `${key} in dialog`).toBe(true);
+    }
+    expect(shouldIgnoreGlobalKey({ key: '?', shiftKey: true, target: plainTarget })).toBe(true);
+
+    for (const key of ['ArrowLeft', 'ArrowRight', 'Escape', 'Enter', 'Tab']) {
+      expect(shouldIgnoreGlobalKey({ key, target: plainTarget }), key).toBe(false);
+    }
+    expect(shouldIgnoreGlobalKey({ key: 'k', metaKey: true, target: plainTarget }, { allowChords: true })).toBe(false);
+    expect(shouldIgnoreGlobalKey({ key: 'z', ctrlKey: true, target: plainTarget }, { allowChords: true })).toBe(false);
+    expect(shouldIgnoreGlobalKey({ key: 'N', altKey: true, shiftKey: true, target: plainTarget }, { allowChords: true })).toBe(false);
+  });
+
+  it('treats AltGraph-composed printable characters as printable when enabled and suppresses them when disabled', () => {
+    const altGrQuestion = {
+      key: '?',
+      ctrlKey: true,
+      altKey: true,
+      metaKey: false,
+      target: plainTarget,
+      getModifierState: (mod) => mod === 'AltGraph',
+    };
+    const ctrlAltQuestion = {
+      key: '?',
+      ctrlKey: true,
+      altKey: true,
+      metaKey: false,
+      target: plainTarget,
+      getModifierState: () => false,
+    };
+
+    expect(shouldIgnoreGlobalKey(altGrQuestion)).toBe(false);
+    expect(shouldIgnoreGlobalKey(ctrlAltQuestion)).toBe(true);
+
+    window.localStorage.setItem(SINGLE_CHAR_SHORTCUTS_KEY, '0');
+    expect(shouldIgnoreGlobalKey(altGrQuestion)).toBe(true);
+    expect(shouldIgnoreGlobalKey(altGrQuestion, { enabledInDialog: true })).toBe(true);
+  });
+});
+
+describe('isSingleCharKey', () => {
+  it('matches printable single characters, Space, and AltGraph-composed characters without command modifiers', () => {
+    for (const key of ['a', 'A', '0', '?', ',', '.', '[', ']', '+', '=', '-', ' ', 'Spacebar']) {
+      expect(isSingleCharKey({ key }), key).toBe(true);
+    }
+    expect(isSingleCharKey({ key: '?', shiftKey: true })).toBe(true);
+    expect(isSingleCharKey({
+      key: '?',
+      ctrlKey: true,
+      altKey: true,
+      metaKey: false,
+      getModifierState: (mod) => mod === 'AltGraph',
+    })).toBe(true);
+  });
+
+  it('rejects non-character keys, modifier chords, and missing events', () => {
+    for (const key of ['ArrowLeft', 'ArrowRight', 'Escape', 'Enter', 'Tab', 'Backspace', 'F1', 'Shift', '']) {
+      expect(isSingleCharKey({ key }), key).toBe(false);
+    }
+    expect(isSingleCharKey({ key: 's', metaKey: true })).toBe(false);
+    expect(isSingleCharKey({ key: 'f', ctrlKey: true })).toBe(false);
+    expect(isSingleCharKey({ key: 'n', altKey: true })).toBe(false);
+    expect(isSingleCharKey({ key: '?', ctrlKey: true, altKey: true, getModifierState: () => false })).toBe(false);
+    expect(isSingleCharKey({ key: '?', metaKey: true, getModifierState: (mod) => mod === 'AltGraph' })).toBe(false);
+    expect(isSingleCharKey(null)).toBe(false);
+    expect(isSingleCharKey({})).toBe(false);
   });
 });
 

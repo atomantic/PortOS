@@ -96,14 +96,14 @@ function StoryboardPanel({
       const next = new URLSearchParams(prev);
       next.set('settings', 'imagegen');
       return next;
-    });
+    }, { preserveScroll: true });
   }, [setSearchParams]);
   const closeImageGenSettings = useCallback(() => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.delete('settings');
       return next;
-    });
+    }, { replace: true, stepBack: true });
   }, [setSearchParams]);
   const [latestScript, setLatestScript] = useState(null);
   const [latestFailure, setLatestFailure] = useState(null);
@@ -174,15 +174,11 @@ function StoryboardPanel({
     };
     const list = await listWritersRoomAnalyses(work.id, { silent: true }).catch(failed);
     if (!list || !mountedRef.current) return;
-    // listAnalyses is sorted createdAt desc, so the first match per status is
-    // also the most-recent one. Track failures only when newer than the latest
-    // success — a stale failure under a newer success is just history.
-    const scripts = list.filter((a) => a.kind === 'script');
-    const latestRun = scripts[0] || null;
-    const latestSucceeded = scripts.find((a) => a.status === 'succeeded') || null;
-    const failureIsNewer = latestRun?.status === 'failed'
-      && (!latestSucceeded || (latestRun.createdAt || '') > (latestSucceeded.createdAt || ''));
-    setLatestFailure(failureIsNewer ? latestRun : null);
+    // One snapshot per kind: a failed re-run is the `attempt` of the storyboard it left in place.
+    const script = list.find((a) => a.kind === 'script') || null;
+    const latestSucceeded = script?.status === 'succeeded' ? script : null;
+    const latestRun = script?.attempt || script;
+    setLatestFailure(latestRun?.status === 'failed' ? latestRun : null);
     if (!latestSucceeded) {
       setLatestScript(null);
       setLoading(false);
@@ -226,6 +222,8 @@ function StoryboardPanel({
   useEffect(() => {
     if (!latestScript || !justFinishedAdaptRef.current) return;
     justFinishedAdaptRef.current = false;
+    // The re-run has no result: this is the earlier storyboard, not new scenes to render.
+    if (latestScript.attempt) return;
     const handle = requestAnimationFrame(() => {
       let queued = 0;
       for (const sceneId in sceneRefs.current) {

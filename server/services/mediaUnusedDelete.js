@@ -6,7 +6,7 @@
  * long after these checks. One file that fails does not stop the rest.
  */
 import { ServerError } from '../lib/errorHandler.js';
-import { filmScript, removeFilmTake } from '../lib/film/filmScript.js';
+import { filmScript, removeFilmTakes } from '../lib/film/filmScript.js';
 import { assertMediaKeysDeletable } from './mediaUsage.js';
 import { isStillUnused, readUnusedMedia } from './mediaUnused.js';
 import { deleteAdmittedAssets, musicVideoUsedKeys } from './musicVideo/mediaPoolDelete.js';
@@ -18,12 +18,9 @@ async function dropFilmTakes(workId, files) {
   const [{ getWork }, { editActiveDraftBody }, { chosenTakes }] = await Promise.all([
     import('./writersRoom/workManifest.js'), import('./writersRoom/drafts.js'), import('./writersRoom/filmTakeUsage.js')]);
   const { activeDraftVersionId } = await getWork(workId);
-  await editActiveDraftBody(workId, activeDraftVersionId, (body) => filmScript(body).scenes
+  await editActiveDraftBody(workId, activeDraftVersionId, (body) => removeFilmTakes(body, filmScript(body).scenes
     // The take a shot uses keeps its note, even one chosen since the delete began.
-    .flatMap((shot) => { const chosen = chosenTakes(shot); return shot.takes.filter((take) => files.has(take.filename) && !chosen.includes(take)); })
-    // From the end, so the notes before each removed one keep their place.
-    .sort((a, b) => b.start - a.start)
-    .reduce((next, take) => removeFilmTake(next, take) ?? next, body));
+    .flatMap((shot) => { const chosen = chosenTakes(shot); return shot.takes.filter((take) => files.has(take.filename) && !chosen.includes(take)); })));
 }
 
 const dropStoryboardTakes = async (id, files) => (await import('./storyboards/index.js')).removeUnusedPanelTakes(id, files);
@@ -53,6 +50,10 @@ export async function deleteUnusedMedia(keys) {
     unused = await readUnusedMedia();
     if (unused?.unreadFilmTitles.length) {
       throw new ServerError(`A saved version of "${unused.unreadFilmTitles[0] || 'Untitled'}" is not on this machine yet, so PortOS cannot tell which files it uses.`,
+        { status: 409, code: 'MEDIA_USE_UNKNOWN' });
+    }
+    if (unused?.unreadableTitles.length) {
+      throw new ServerError(`A saved file of "${unused.unreadableTitles[0] || 'Untitled'}" cannot be read, so PortOS cannot tell which files it uses.`,
         { status: 409, code: 'MEDIA_USE_UNKNOWN' });
     }
     const onShots = await musicVideoUsedKeys();

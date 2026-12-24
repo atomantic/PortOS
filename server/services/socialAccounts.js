@@ -210,6 +210,7 @@ export async function updateAccount(id, updates) {
     account = ownRecord(data.accounts, id);
     if (!account) return data;
 
+    const generatedUrl = buildUrl(account.platform, account.username);
     const allowed = [
       'platform', 'username', 'displayName', 'url', 'bio', 'contentTypes',
       'ingestionEnabled', 'ingestionStatus', 'lastIngested',
@@ -221,7 +222,8 @@ export async function updateAccount(id, updates) {
         account[key] = updates[key];
       }
     }
-    if (updates.url === '') account.url = buildUrl(account.platform, account.username);
+    // The edit form sends the old generated address back with a corrected username. An address the user typed stays.
+    if (updates.url === '' || updates.url === generatedUrl) account.url = buildUrl(account.platform, account.username);
     account.updatedAt = new Date().toISOString();
     return data;
   });

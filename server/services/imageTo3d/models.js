@@ -459,13 +459,17 @@ export async function createModel(input, { caps } = {}) {
   // a dangling draft when the host can't render / the model isn't installed.
   const hostCaps = caps ?? await detectHostCapabilities();
   const adapter = assertTargetReady(targetId, hostCaps);
-  const created = await store.createModel({ ...input, target: targetId });
   // Thread the already-validated adapter + resolved source straight into the
   // render — createModel and startGeneration share `beginRender`, so the create
   // path does NOT re-resolve the gallery image, re-assert readiness, or re-fetch
   // the row it just wrote. `input` carries the optional per-run knobs
   // (steps/seed/keyBackground/subjectScale); beginRender normalizes them.
-  return beginRender(created, adapter, sourcePath, hostCaps, input);
+  // Admitted before the row is written, so a request refused during an update leaves no draft.
+  const id = `image3d-${randomUUID()}`;
+  return admitted(id, async (permit) => {
+    const created = await store.createModel({ ...input, id, target: targetId });
+    return beginRender(created, adapter, sourcePath, hostCaps, input, permit);
+  });
 }
 
 export async function startGeneration(id, { caps, options } = {}) {
@@ -482,7 +486,13 @@ export async function startGeneration(id, { caps, options } = {}) {
   if (!sourcePath) {
     throw new ServerError('The source gallery image is no longer available', { status: 409, code: 'GALLERY_IMAGE_NOT_FOUND' });
   }
-  return beginRender(current, adapter, sourcePath, hostCaps, options);
+  return admitted(id, (permit) => beginRender(current, adapter, sourcePath, hostCaps, options, permit));
+}
+
+async function admitted(id, work) {
+  const permit = maintenance.admit('image-to-3d', id);
+  try { return await permit.run(() => work(permit)); }
+  catch (err) { permit.finish(); throw err; }
 }
 
 /**
@@ -497,13 +507,7 @@ export async function startGeneration(id, { caps, options } = {}) {
  * re-render actually samples a new model. The run entry records the concrete
  * values the subprocess receives — the truthful, reproducible record.
  */
-async function beginRender(record, adapter, sourcePath, caps, requestOptions) {
-  const permit = maintenance.admit('image-to-3d', record.id);
-  try { return await permit.run(() => beginAdmittedRender(record, adapter, sourcePath, caps, requestOptions, permit)); }
-  catch (err) { permit.finish(); throw err; }
-}
-
-async function beginAdmittedRender(record, adapter, sourcePath, caps, requestOptions, permit) {
+async function beginRender(record, adapter, sourcePath, caps, requestOptions, permit) {
   const { id } = record;
   const operationId = randomUUID();
   const startedAt = new Date().toISOString();

@@ -66,7 +66,7 @@ function SignalCard({ signal, saving, onSave }) {
 const PLAY_STATE = {
   'work-waiting': 'Other work waits, so the next wake does that first.',
   'day-used': 'That is all for today.',
-  'awaiting-reaction': 'Paused while three ideas from the Mind have no like or dislike.',
+  'awaiting-reaction': 'Paused while three ideas from the Mind have no like, dislike or note.',
   'gpu-busy': 'The GPU is busy right now.',
 };
 

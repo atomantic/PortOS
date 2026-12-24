@@ -10,6 +10,7 @@ import { composeShotPrompt, scriptShotPrompt, shotMotionText, shotStartImage, su
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
+import FilmTakeDelete from './FilmTakeDelete.jsx';
 import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
@@ -236,7 +237,7 @@ export function FilmTakesPromptPanel({
   onShortenShot = null,
   workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, frameAspect = null,
   onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked,
-  onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake,
+  onReview, onRemove, onDelete = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake,
   moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null, onTrimTake = null,
   onOpenEditor = null,
 }) {
@@ -345,6 +346,7 @@ export function FilmTakesPromptPanel({
               ))}
             </div>
           )}
+          <FilmTakeDelete take={take} workId={workId} shotId={shot.sceneId} inUse={take.src === defaultTake?.src} onDelete={onDelete} className="port-studio-btn text-[11px] text-port-error" />
           {!take.file && take.filename && onUseDefault && take.review !== 'rejected' && !defaultTake && (
             <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
           )}

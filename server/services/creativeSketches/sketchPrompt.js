@@ -76,13 +76,14 @@ function seedLines(kinds, seeds, hasBrief) {
 
 const section = (heading, text) => (text ? `## ${heading}\n${text}` : '');
 
-/** One rated sketch as a line of a prompt. */
-export const reactionLine = ({ title, premise, rating, note }) => `- ${rating === 'good' ? 'Liked' : 'Disliked'} "${title}"${premise ? `: ${premise}` : ''}${note ? ` The owner's note: ${note}` : ''}`;
+const SAID = { good: 'Liked', bad: 'Disliked' };
+/** One sketch the owner rated or wrote a note on, as a line of a prompt. */
+export const reactionLine = ({ title, premise, rating, note }) => `- ${SAID[rating] ?? 'Remarked on'} "${title}"${premise ? `: ${premise}` : ''}${note ? ` The owner's note: ${note}` : ''}`;
 
 function reactionLines(earlier, window) {
-  const rated = earlier.filter(({ rating }) => rating).sort((a, b) => b.rated_at - a.rated_at).slice(0, window);
-  if (!rated.length) return '';
-  return `Find what made the liked ones work and use that on new subjects. Stay away from what the disliked ones did.\n${rated.map(reactionLine).join('\n')}`;
+  const judged = earlier.filter(({ rating, note }) => rating || note).sort((a, b) => b.rated_at - a.rated_at).slice(0, window);
+  if (!judged.length) return '';
+  return `Find what made the liked ones work and use that on new subjects. Stay away from what the disliked ones did.\n${judged.map(reactionLine).join('\n')}`;
 }
 
 /** The kind of each item, in the order the prompt asks for them. */

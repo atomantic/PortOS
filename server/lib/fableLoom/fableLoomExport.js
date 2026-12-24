@@ -10,10 +10,10 @@ import { analyzeEpisodeGraph, computeGraphLayers } from './fableLoomGraph.js';
 import { analyzeSeriesStoryOutlines } from './fableLoomOutline.js';
 import {
   asFableLoomPlaybackMode, FABLELOOM_RUNTIME_VERSION,
-  inspectEpisodeProductionReadiness, resolveFableLoomProtagonistPresence,
-  sanitizeInteractionWindow, validateAudioOccupancy,
+  inspectEpisodeProductionReadiness, liveCharacterId, resolveFableLoomProtagonistPresence,
+  sanitizeInteractionWindow, selectLiveVoice, validateAudioOccupancy,
 } from './fableLoomPlayback.js';
-import { resolveSceneClips, sceneTakesChoice } from './fableLoomClips.js';
+import { initialPlaybackPhase, resolveSceneClips, sceneTakesChoice } from './fableLoomClips.js';
 import { trimTo } from '../textUtils.js';
 
 export const FABLELOOM_EXPORT_SCHEMA_VERSION = '1.0.0';
@@ -59,10 +59,7 @@ export function inspectFableLoomExport(loom, episodes, universe) {
       }
       ids.add(node.id);
     }
-    const reachable = computeGraphLayers(episode).depthById;
-    const ready = inspectEpisodeProductionReadiness({
-      ...episode, nodes: episode.nodes.filter(n => reachable.has(n.id)),
-    }, { loom, universe });
+    const ready = inspectEpisodeProductionReadiness(episode, { loom, universe });
     for (const [nodeId, result] of Object.entries(ready.nodeResults)) {
       findings.push(...result.findings.map(issue => ({ ...issue, gate: 'production', episodeId: episode.id, nodeId })));
     }
@@ -103,7 +100,8 @@ export function projectFableLoomExportNode(node, loom, assets) {
     },
     playbackAssets: {
       still: assets.find(a => a.role === 'still')?.playback ?? null,
-      entry: assets.find(a => a.role === 'entry')?.playback ?? null,
+      // A scene that repeats its main clip from the start has it as its hold only, or the player would wait for its end.
+      entry: initialPlaybackPhase(node) === 'hold' ? null : assets.find(a => a.role === 'entry')?.playback ?? null,
       holds: assets.filter(a => a.role === 'hold').map(a => a.playback),
       exits: Object.fromEntries(assets.filter(a => a.role === 'exit').map(a => [a.transitionId, a.playback])),
     },
@@ -160,7 +158,7 @@ function fableLoomExportCastIds(loom, episodes) {
       for (const appearance of node.visualCanon?.characterAppearances || []) {
         if (typeof appearance?.characterId === 'string' && appearance.characterId) ids.add(appearance.characterId);
       }
-      const speaker = node.interactionWindow?.protagonistCharacterId;
+      const speaker = liveCharacterId(node, loom);
       if (typeof speaker === 'string' && speaker) ids.add(speaker);
     }
   }
@@ -303,12 +301,7 @@ const referencePosture = (asset, sourcePolicy, kind) => {
  * posture. Unlabeled and unconsented recordings are never packaged.
  */
 export function selectFableLoomExportVoice(profiles, { universeId, characterId, sourcePolicy = null } = {}) {
-  const approved = (Array.isArray(profiles) ? profiles : []).filter(profile => (
-    profile?.approval?.status === 'approved'
-    && profile?.binding?.characterId === characterId
-    && profile?.binding?.universeId === universeId
-    && profile?.routes?.interactive?.enabled === true
-  ));
+  const { profiles: approved } = selectLiveVoice(profiles, { characterId, universeId });
   if (approved.length === 0) {
     return {
       ok: false, gate: 'approval', code: 'EXPORT_VOICE_UNAPPROVED',

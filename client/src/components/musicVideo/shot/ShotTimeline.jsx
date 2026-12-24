@@ -29,15 +29,57 @@ const CUE_TONES = {
   cut: 'border-port-accent/50 bg-port-accent/15',
   warning: 'border-port-error/60 bg-port-error/15',
 };
+// Minimum fine-pointer hit width for selectable cues so adjacent short cues pack into non-overlapping lanes.
+const CUE_MIN_TARGET_PX = 24;
 // A row of selectable cues grows to a touch height on a coarse pointer; a plain text row stays compact.
 const selectableRow = (row) => row.cues.some((cue) => cue.onSelect);
-const textRowHeight = (row) => (selectableRow(row) ? 'h-5 pointer-coarse:h-12' : 'h-5');
+const selectableRowHeight = (laneCount) => (laneCount > 1
+  ? {
+    className: 'h-[calc(var(--cue-lanes)*1.75rem)] pointer-coarse:h-[calc(var(--cue-lanes)*3rem)]',
+    style: { '--cue-lanes': laneCount },
+  }
+  : { className: 'h-7 pointer-coarse:h-12', style: undefined });
 // A cut's handle shows only where the shots on both sides stay tappable around it.
 const CUT_MIN_CLIP_PX = 56;
 // Every row is labeled in a column at the left; an effects row is tall enough to tap on a touch screen.
 const ROW_CLS = 'relative border-b border-port-border';
 const FX_ROW_H = 'h-7 pointer-coarse:h-12';
 const RULER_ROW_H = 'h-7 pointer-coarse:h-12';
+// When range handles are present, two 24px vertical lanes keep In and Out independently hittable even when coincident.
+const RULER_RANGE_ROW_H = 'h-12';
+
+function layoutCueRow(row, pxPerSec, widthPx) {
+  if (!selectableRow(row)) {
+    return {
+      laneCount: 1,
+      items: row.cues.map((cue) => ({
+        cue,
+        left: cue.startSec * pxPerSec,
+        width: Math.max(2, (cue.endSec - cue.startSec) * pxPerSec),
+        lane: 0,
+      })),
+    };
+  }
+  const items = row.cues.map((cue, order) => {
+    const width = Math.max(2, (cue.endSec - cue.startSec) * pxPerSec);
+    const hitWidth = cue.onSelect ? Math.max(CUE_MIN_TARGET_PX, width) : width;
+    const rawLeft = cue.startSec * pxPerSec;
+    const left = cue.onSelect && widthPx > 0 ? Math.max(0, Math.min(rawLeft, widthPx - hitWidth)) : rawLeft;
+    return { cue, order, left, width, hitWidth, lane: 0 };
+  });
+  const ordered = [...items].sort((a, b) => a.left - b.left || a.order - b.order);
+  const laneEnds = [];
+  for (const item of ordered) {
+    let lane = laneEnds.findIndex((end) => end <= item.left + 1e-3);
+    if (lane === -1) {
+      lane = laneEnds.length;
+      laneEnds.push(0);
+    }
+    item.lane = lane;
+    laneEnds[lane] = item.left + item.hitWidth;
+  }
+  return { laneCount: Math.max(1, laneEnds.length), items };
+}
 // The excerpt route accepts song times through 36,000s.
 const MAX_EXCERPT_SEC = 36000;
 // A ruler label: minutes and seconds, with tenths only when the labels are closer than a second apart.
@@ -391,7 +433,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
               onPointerDown={(event) => onCutDown(event, cut)} onPointerMove={onCutMove}
               onPointerUp={onCutUp} onPointerCancel={(event) => onCutUp(event, true)}
               onKeyDown={(event) => nudgeCut(event, cut)}
-              className="group absolute inset-y-0 z-20 flex w-5 -translate-x-1/2 cursor-ew-resize touch-none select-none justify-center focus:outline-none pointer-coarse:w-8"
+              className="group absolute inset-y-0 z-20 flex w-6 -translate-x-1/2 cursor-ew-resize touch-none select-none justify-center focus:outline-none pointer-coarse:w-8"
               style={{ left: t * pxPerSec }}>
               <span className={`my-1 w-1 rounded-full ${dragging ? (cutDrag.snapped ? 'bg-port-success' : 'bg-port-accent') : 'bg-port-text/50 group-hover:bg-port-accent group-focus-visible:bg-port-accent'}`} />
             </div>
@@ -407,24 +449,30 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
       const name = row.id || row.label;
       const occurrence = cueNameCounts.get(name) || 0;
       cueNameCounts.set(name, occurrence + 1);
-      return { id: `cue:${name}:${occurrence}`, label: row.label, height: textRowHeight(row), content: (
+      const isSelectable = selectableRow(row);
+      const { laneCount, items } = layoutCueRow(row, pxPerSec, widthPx);
+      const rowHeight = isSelectable ? selectableRowHeight(laneCount) : { className: 'h-5', style: undefined };
+      const laneItemCls = laneCount > 1
+        ? 'top-[calc(var(--cue-lane)*1.75rem+0.125rem)] h-6 pointer-coarse:top-[calc(var(--cue-lane)*3rem+0.125rem)] pointer-coarse:h-11'
+        : 'inset-y-0.5';
+      return { id: `cue:${name}:${occurrence}`, label: row.label, height: rowHeight.className, heightStyle: rowHeight.style, content: (
         // A row whose cues can be selected is a labelled group of buttons; a plain text row stays hidden from assistive tech.
-        <div key={row.label} className={`${ROW_CLS} ${textRowHeight(row)}`} {...(selectableRow(row) ? { role: 'group', 'aria-label': row.label } : { 'aria-hidden': true })}>
-          {row.cues.map((cue) => {
-            const width = Math.max(2, (cue.endSec - cue.startSec) * pxPerSec);
+        <div key={row.label} className={`${ROW_CLS} ${rowHeight.className}`} style={rowHeight.style} {...(isSelectable ? { role: 'group', 'aria-label': row.label } : { 'aria-hidden': true })}>
+          {items.map(({ cue, left, width, lane }) => {
+            const itemStyle = laneCount > 1 ? { left, width, '--cue-lane': lane } : { left, width };
             if (cue.onSelect) {
               return (
                 <button key={cue.id} type="button" title={cue.label ?? cue.text} aria-label={cue.label ?? cue.text} onClick={cue.onSelect}
-                  className={`absolute inset-y-0.5 min-w-3 pointer-coarse:min-h-11 overflow-hidden truncate rounded-sm border px-1 text-left text-[10px] leading-4 text-port-text focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${CUE_TONES[cue.tone] ?? CUE_TONES.default}`}
-                  style={{ left: cue.startSec * pxPerSec, width }}>
+                  className={`absolute ${laneItemCls} min-h-6 min-w-6 pointer-coarse:min-h-11 overflow-hidden truncate rounded-sm border px-1 text-left text-[10px] leading-4 text-port-text focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${CUE_TONES[cue.tone] ?? CUE_TONES.default}`}
+                  style={itemStyle}>
                   {width >= CUE_TEXT_MIN_PX ? cue.text : null}
                 </button>
               );
             }
             return (
               <span key={cue.id} title={cue.text}
-                className="absolute inset-y-0.5 overflow-hidden truncate rounded-sm border border-port-warning/40 bg-port-warning/15 px-1 text-[10px] leading-4 text-port-text"
-                style={{ left: cue.startSec * pxPerSec, width }}>
+                className={`absolute ${laneItemCls} overflow-hidden truncate rounded-sm border border-port-warning/40 bg-port-warning/15 px-1 text-[10px] leading-4 text-port-text`}
+                style={itemStyle}>
                 {width >= CUE_TEXT_MIN_PX ? cue.text : null}
               </span>
             );
@@ -465,15 +513,16 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
     })),
   ];
   const stack = useShotTimelineTrackOrder(soundtrack ? 'film' : 'music-video', project.id, defaultRows);
-  const rowLabels = [{ id: 'time', label: 'Time', height: RULER_ROW_H }, ...stack.rows];
+  const rulerRowH = onRangeChange ? RULER_RANGE_ROW_H : RULER_ROW_H;
+  const rowLabels = [{ id: 'time', label: 'Time', height: rulerRowH }, ...stack.rows];
 
   const tracks = (
     <div role="group" aria-label="Timeline tracks" inert={recording || undefined} className="min-h-[min(4rem,50%)] flex-1 overflow-y-auto border-t border-port-border">
       <div className="flex min-w-0 bg-port-bg">
       {/* Each row's name, beside the row; it stays put while the rows scroll. */}
       <div className={'shrink-0 border-r border-port-border bg-port-card ' + (editor && rowLabels.some(row => row.monitorKey) ? 'w-36 sm:w-48 pointer-coarse:w-52' : 'w-[4.5rem] sm:w-24')}>
-        {rowLabels.map(({ id, label, height, monitorKey, layer }) => (
-          <div aria-hidden={!(monitorKey && editor)} data-timeline-track-label={id} key={id} className={`${ROW_CLS} ${height} flex items-center px-1.5 text-[10px] font-medium leading-3 text-port-text-muted`}>
+        {rowLabels.map(({ id, label, height, heightStyle, monitorKey, layer }) => (
+          <div aria-hidden={!(monitorKey && editor)} data-timeline-track-label={id} key={id} className={`${ROW_CLS} ${height} flex items-center px-1.5 text-[10px] font-medium leading-3 text-port-text-muted`} style={heightStyle}>
             {monitorKey && editor ? <TrackHeader name={label} trackKey={monitorKey} layer={layer}
               onMute={layer && onEditAudioLayers ? () => editLayer(layer.id, { muted: !layer.muted }) : null}
               onRemove={layer && onEditAudioLayers ? () => removeLayer(layer.id) : null}
@@ -489,7 +538,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
           {/* The ruler scrubs (touch-none); the tracks under it pan the view. */}
           <div className="relative">
             <div ref={rulerRef} role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(durationSec)} aria-valuenow={0}
-              className={`${ROW_CLS} ${RULER_ROW_H} cursor-pointer touch-none select-none`}
+              className={`${ROW_CLS} ${rulerRowH} cursor-pointer touch-none select-none`}
               onPointerDown={onRulerDown} onPointerMove={onRulerMove} onPointerUp={onRulerUp} onPointerCancel={onRulerUp}
               onKeyDown={(event) => {
                 const dir = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;

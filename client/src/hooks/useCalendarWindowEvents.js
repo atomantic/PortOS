@@ -2,11 +2,13 @@
  * `useCalendarWindowEvents(startDate, endDate)` — sequential 200-event offset pages for a complete
  * calendar window, account/event deduplication, retry and date/sync supersession.
  *
+ * An update keeps the last complete rows of the same window until the new ones are all there.
+ *
  * Use when: Day/Week/Month grids; pair with CalendarWindowStatus to disclose incomplete availability.
  */
 
 import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { getCalendarEvents } from '../services/apiCalendar.js';
 import { usePagedCollection } from './usePagedCollection';
 
@@ -26,10 +28,11 @@ export function useCalendarWindowEvents(startDate, endDate) {
     return {
       items: data.events.map(event => ({ id: JSON.stringify([event.accountId, event.id]), event })),
       total: data.total,
+      meta: startDate,
       nextCursor: nextOffset < data.total ? nextOffset : null,
     };
   }, [startDate, endDate]);
-  const { items, loaded, loading, error, hasMore, loadMore, reload } = usePagedCollection(fetchPage);
+  const { items, meta, loaded, loading, error, hasMore, loadMore, reload } = usePagedCollection(fetchPage);
 
   // A grid needs its whole date window before empty cells imply availability.
   // Stop on failure; loadMore retries the same cursor without losing prior rows.
@@ -44,11 +47,15 @@ export function useCalendarWindowEvents(startDate, endDate) {
     return () => { unsubscribe.forEach(stop => stop()); };
   }, [reload]);
 
-  return {
-    events: items.map(item => item.event),
-    loading: loading || (!loaded && !error),
-    error,
-    complete: loaded && !hasMore && !error,
-    retry: loadMore,
-  };
+  const complete = loaded && !hasMore && !error;
+  const events = items.map(item => item.event);
+  const lastComplete = useRef(null);
+  useEffect(() => {
+    if (complete) lastComplete.current = { startDate: meta, events };
+  });
+  if (!complete && lastComplete.current?.startDate === startDate) {
+    return { events: lastComplete.current.events, loading: false, error, complete: !error, retry: loadMore };
+  }
+
+  return { events, loading: loading || (!loaded && !error), error, complete, retry: loadMore };
 }

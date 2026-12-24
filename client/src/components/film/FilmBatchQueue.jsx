@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import useRunMediaJobNext from '../../hooks/useRunMediaJobNext.js';
 import { formatCount, plural } from '../../lib/formatters.js';
+import { retryFailedLabel } from '../../lib/retryFailedLabel.js';
 import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import toast from '../ui/Toast';
@@ -30,7 +31,7 @@ export function useBatchQueueActions({ noun, done, cancel, retry, onQueued }) {
     const { retried, skipped, failed, reason, jobs, changed = [] } = await retry();
     onQueued(jobs);
     const parts = [`Retrying ${plural(retried, noun)}`];
-    if (skipped > 0) parts.push(`${formatCount(skipped)} skipped (already has ${done}, left the script or changed)`);
+    if (skipped > 0) parts.push(`${formatCount(skipped)} skipped (already has ${done}, left the script, changed, or another ${noun} of the shot is retried)`);
     if (failed > 0) parts.push(`${formatCount(failed)} could not be queued${reason ? ` (${reason})` : ''}`);
     (failed > 0 ? toast.error : toast.success)(parts.join(' · '));
     if (changed.length > 0) toast.info(`${plural(changed.length, 'shot')} changed since they failed. Queue them again from the batch.`);
@@ -39,10 +40,11 @@ export function useBatchQueueActions({ noun, done, cancel, retry, onQueued }) {
 }
 
 /**
- * `rendering` is the set of shots with a queued or running job, `failedCount` how many shots a retry would re-queue.
+ * `rendering` is the set of shots with a queued or running job, `waitingCount` how many of the jobs Cancel queued drops, `failed` the failed job of each shot a retry would re-queue, by shot id.
  * `practiceOffer` puts the one-minute drill link beside the strip, outside its live region.
  */
-export function BatchQueueStrip({ noun, rendering, failedCount, queue, practiceOffer = false }) {
+export function BatchQueueStrip({ noun, rendering, waitingCount, failed, queue, practiceOffer = false }) {
+  const failedCount = failed.size;
   if (rendering.size === 0 && failedCount === 0) return null;
   const { busy, confirmCancel, setConfirmCancel, cancelQueued, retryFailed } = queue;
   return (
@@ -53,13 +55,13 @@ export function BatchQueueStrip({ noun, rendering, failedCount, queue, practiceO
         </span>
         {failedCount > 0 && (
           <button type="button" className="port-studio-btn" disabled={busy !== null} onClick={retryFailed}>
-            {busy === 'retry' ? 'Retrying…' : 'Retry failed'}
+            {busy === 'retry' ? 'Retrying…' : retryFailedLabel([...failed.values()])}
           </button>
         )}
-        {confirmCancel ? (
-          <ConfirmButtonPair prompt={`Cancel the queued ${noun}s (${formatCount(rendering.size)} rendering or waiting)?`} confirmText="Cancel queued" cancelText="Keep" tone="warning" largeTouchTargets
+        {confirmCancel && waitingCount > 0 ? (
+          <ConfirmButtonPair prompt={`Cancel ${plural(waitingCount, `queued ${noun}`)}?`} confirmText="Cancel queued" cancelText="Keep" tone="warning" largeTouchTargets
             onConfirm={cancelQueued} onCancel={() => setConfirmCancel(false)} />
-        ) : rendering.size > 0 && (
+        ) : waitingCount > 0 && (
           <button type="button" className="port-studio-btn text-port-warning" disabled={busy !== null} onClick={() => setConfirmCancel(true)}>Cancel queued</button>
         )}
       </div>

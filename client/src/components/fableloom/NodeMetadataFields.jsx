@@ -3,6 +3,7 @@ import { FormField } from '../ui/FormField.jsx';
 import { fieldClass, labelClass, sceneFieldClass } from './fieldStyles';
 import { isTeleplayFormat } from './loomFormats';
 import { FABLELOOM_PLAYBACK_MODES, FABLELOOM_PROTAGONIST_PRESENCE } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
+import { sceneTakesChoice } from '../../../../server/lib/fableLoom/fableLoomClips.js';
 import { FABLELOOM_AUDIENCE_CONNECTION_STATES } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
 
 export default function NodeMetadataFields({
@@ -86,6 +87,28 @@ export default function NodeMetadataFields({
             {form.audienceConnection === 'connected'
               ? `The protagonist can hear the audience through ${loom.audienceCommunicationMedium || 'the configured medium'}.`
               : 'The audience watches but cannot choose until the communication medium is activated or restored.'}
+          </p>
+        </FormField>
+      )}
+
+      {!helperMode && sceneTakesChoice(form) && (
+        <FormField label="Typed and spoken answers" labelClassName={labelClass}>
+          <select
+            className={fieldClass}
+            aria-label="Typed and spoken answers"
+            value={form.audienceConnection}
+            onChange={(event) => {
+              setForm((current) => ({ ...current, audienceConnection: event.target.value }));
+              patchNode({ audienceConnection: event.target.value });
+            }}
+          >
+            <option value="connected">On</option>
+            <option value="disconnected">Off</option>
+          </select>
+          <p className="text-xs text-port-text-muted mt-1">
+            {form.audienceConnection === 'connected'
+              ? 'Hosted play and the exported player accept answers in the viewer\'s own words here.'
+              : 'Hosted play and the exported player accept only the choice buttons here.'}
           </p>
         </FormField>
       )}

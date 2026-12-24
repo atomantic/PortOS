@@ -288,7 +288,8 @@ export const updateWorldSceneModel = (projectId, slug) => queueSceneWrite(projec
  * Save the scene's beats (#25622; the Animator writes them) when they parse and play: every actor and
  * prop placed and rigged with the actions its beats need, anchors present,
  * no beat starting before the same actor's last one ends. The film's timeline
- * grows to hold them (one second after the last beat ends), never shrinks.
+ * grows to hold them (one second after the last beat ends), never shrinks; with a soundtrack
+ * its length is fixed, and beats that end after it are refused.
  * Returns `{ saved, changed, findings, end, revision }`; nothing is written when any finding
  * is an error, or when `signal` (a stopped run) aborted while the write waited its turn. With
  * `expectedRevision` (the world.json an agent's answer was made from) nothing is written when the
@@ -312,12 +313,17 @@ export const saveWorldBeats = (projectId, beats, { signal, expectedRevision } = 
   const next = { ...data, beats: parsed.data };
   const plan = planBeats(next);
   if (plan.findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings: plan.findings, end: plan.end, revision: null };
+  const { requireFilmProject, patchFilmProject } = await film();
+  const { timeline, audio } = (await requireFilmProject(project.scene.filmId)).film ?? {};
+  // A soundtrack sets the timeline's length, so the beats have to fit it.
+  if (audio?.filename && plan.end > timeline.durationSec) {
+    return { saved: false, changed: false, end: plan.end, revision: null, findings: [{ severity: 'error', code: 'BEATS_PAST_SOUNDTRACK', target: 'beats',
+      message: `The beats end at ${Number(plan.end.toFixed(2))} s, after the scene's soundtrack ends (${Number(timeline.durationSec.toFixed(2))} s).` }] };
+  }
   signal?.throwIfAborted();
   const revision = await writeWorldData(owner, next);
-  const { requireFilmProject, patchFilmProject } = await film();
-  const timeline = (await requireFilmProject(project.scene.filmId)).film?.timeline;
   const needed = Math.ceil(plan.end + 1);
-  if (timeline && needed > timeline.durationSec) {
+  if (timeline && !audio?.filename && needed > timeline.durationSec) {
     await patchFilmProject(project.scene.filmId, { timeline: { ...timeline, durationSec: needed } });
   }
   return { saved: true, changed: false, findings: plan.findings, end: plan.end, revision };
@@ -413,31 +419,25 @@ export async function saveWorldDirection(projectId, direction, { expectedRevisio
 /**
  * The scene film's stills at song times `times` (seconds), as rendered by a still job asking
  * for those times: `[{ time, shotId, label, absolute }]` in the order asked, a time with no
- * still left out. Each time is in exactly one shot, so its still is found by its file name.
+ * still left out. Each is read from the shot that holds that time now: a shot also keeps the
+ * stills of moments it held before a cut moved.
  */
 export async function sceneStillsAt(owner, times) {
-  const [{ readBlenderManifest }, { blenderShotDir }, { blenderStillsFile }, { blenderStillName }] = await Promise.all([
+  const [{ readBlenderManifest }, { blenderShotDir }, { blenderStillsFile }, { blenderStillFrames, blenderStillName }] = await Promise.all([
     import('../film/manifest.js'), import('../film/workspace.js'), import('../film/renderIndex.js'), import('../film/renderJob.js'),
   ]);
   const manifest = await readBlenderManifest(owner).catch(() => null);
   if (!manifest) return [];
-  const found = new Map();
+  const listed = new Map();
   for (const shot of manifest.shots) {
-    let listed;
-    try {
-      listed = JSON.parse(await readFile(blenderStillsFile(owner, shot.id), 'utf8'));
-    } catch {
-      continue;
-    }
-    for (const still of Array.isArray(listed) ? listed : []) {
-      if (typeof still?.file === 'string' && !found.has(still.file)) {
-        found.set(still.file, { shotId: shot.id, label: shot.label || shot.id, absolute: join(blenderShotDir(owner, shot.id, 'stills'), still.file) });
-      }
-    }
+    const stills = await readFile(blenderStillsFile(owner, shot.id), 'utf8').then(JSON.parse).catch(() => null);
+    listed.set(shot.id, new Set((Array.isArray(stills) ? stills : []).map((still) => still?.file)));
   }
   return times.flatMap((time) => {
-    const still = found.get(blenderStillName(Math.round(time * manifest.fps), manifest.fps));
-    return still ? [{ time, ...still }] : [];
+    const shot = manifest.shots.find((candidate) => blenderStillFrames(candidate, manifest.fps, [time]).length);
+    const file = blenderStillName(Math.round(time * manifest.fps), manifest.fps);
+    if (!shot || !listed.get(shot.id).has(file)) return [];
+    return [{ time, shotId: shot.id, label: shot.label || shot.id, absolute: join(blenderShotDir(owner, shot.id, 'stills'), file) }];
   });
 }
 

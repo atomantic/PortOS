@@ -254,6 +254,23 @@ describe('LoomSettingsDrawer character continuity', () => {
   });
 });
 
+describe('LoomSettingsDrawer identity pack', () => {
+  const asset = (role, imageRef) => ({ role, imageRef, approved: true });
+  const complete = ['neutral', 'profile', 'full-body'].map((role) => asset(role, `${role}.png`));
+
+  it.each([
+    ['a complete pack', complete, 'Identity pack ready'],
+    ['two approved neutral images', [...complete, asset('neutral', 'old.png')], 'More than one approved image for neutral. Keep one.'],
+    ['two neutral images and no profile', [asset('neutral', 'old.png'), complete[0], complete[2]],
+      'Identity pack missing profile. More than one approved image for neutral. Keep one.'],
+  ])('names what the renderer would say about %s', async (_label, assets, text) => {
+    await renderDrawer({ ...makeLoom([]), universeId: 'universe-1', protagonistCharacterId: 'char-1' }, {
+      universe: { id: 'universe-1', characters: [{ id: 'char-1', name: 'Aria', identityPack: { assets } }] },
+    });
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+});
+
 describe('LoomSettingsDrawer model catalogs', () => {
   it('shows a load error with Retry when the video model read fails, instead of an empty model picker', async () => {
     listVideoModels.mockRejectedValueOnce(new Error('Models unavailable'));
@@ -301,6 +318,12 @@ describe('LoomSettingsDrawer rendering defaults', () => {
     await renderDrawer(makeLoom([]));
     const picker = screen.getByRole('group', { name: 'Story image renderer' });
     expect(within(picker).getAllByRole('button').map((chip) => chip.textContent)).toEqual(['Auto', 'Local', 'fal.ai']);
+  });
+
+  it('names the image provider that Auto stands for, which is not External', async () => {
+    getSettings.mockResolvedValueOnce({ imageGen: { mode: 'external', external: { sdapiUrl: 'http://127.0.0.1:7860' }, codex: { enabled: true } } });
+    await renderDrawer(makeLoom([]));
+    expect(screen.getByText('Auto renders on Codex, as set up in Media Gen Settings.')).toBeInTheDocument();
   });
 
   it('shows an error with Retry when the image provider read fails', async () => {

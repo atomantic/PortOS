@@ -31,8 +31,8 @@ const expectTouchTarget = (el) => {
 describe('BucketCard', () => {
   it('gives the header edit and delete actions 44px touch targets', () => {
     renderCard();
-    expectTouchTarget(screen.getByLabelText('Edit bucket'));
-    expectTouchTarget(screen.getByLabelText('Delete bucket'));
+    expectTouchTarget(screen.getByLabelText(/^Edit bucket/));
+    expectTouchTarget(screen.getByLabelText(/^Delete bucket/));
   });
 
   it('gives the add-link submit a 44px touch target', () => {
@@ -42,14 +42,14 @@ describe('BucketCard', () => {
 
   it('opens the inline edit form from the edit action', () => {
     renderCard();
-    fireEvent.click(screen.getByLabelText('Edit bucket'));
+    fireEvent.click(screen.getByLabelText(/^Edit bucket/));
     expect(screen.getByLabelText('Bucket name').value).toBe('Bookmarks');
   });
 
   it('asks for confirmation before deleting instead of deleting on the first tap', () => {
     const onDelete = vi.fn();
     renderCard({ onDelete });
-    fireEvent.click(screen.getByLabelText('Delete bucket'));
+    fireEvent.click(screen.getByLabelText(/^Delete bucket/));
     expect(onDelete).not.toHaveBeenCalled();
     expect(screen.getByText(/Delete bucket\?/)).toBeTruthy();
   });

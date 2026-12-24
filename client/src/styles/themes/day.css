@@ -43,6 +43,10 @@ html[data-port-theme-mode="day"] .port-toggle-track-off {
   background-color: rgb(var(--port-text-muted) / 0.7) !important;
 }
 
+html[data-port-theme-mode="day"] .port-toggle-track-off .port-toggle-knob {
+  background-color: rgb(var(--port-card));
+}
+
 /* Keep shared disabled switches visible on paper without making them look interactive. */
 html[data-port-theme-mode="day"] .port-toggle-disabled:disabled {
   opacity: 1;

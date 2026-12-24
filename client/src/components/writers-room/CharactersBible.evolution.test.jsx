@@ -139,7 +139,7 @@ describe('CharactersBible — five-stage evolution lens (#6445)', () => {
     expect(stageOut.characterChoice).toBe('She lets the boat go.');
   });
 
-  it('never gates on the lens: an unset one is not listed as missing and clears to null', async () => {
+  it('never gates on the lens: an unset one is not listed as missing and stays out of a save', async () => {
     listWritersRoomCharacters.mockResolvedValue([CHARACTER]);
     updateWritersRoomCharacter.mockImplementation(async (_w, _id, patch) => ({ ...CHARACTER, ...patch }));
 
@@ -152,9 +152,8 @@ describe('CharactersBible — five-stage evolution lens (#6445)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(updateWritersRoomCharacter).toHaveBeenCalled());
-    // Present-but-null is how the server tells a deliberate clear from an
-    // untouched key; an unauthored lens sends null, not an empty husk.
-    expect(updateWritersRoomCharacter.mock.calls[0][2].evolution).toBeNull();
+    // An untouched key is absent, so opening and saving never stores an empty husk.
+    expect(updateWritersRoomCharacter.mock.calls[0][2]).toEqual({});
   });
 
   it('still edits the prose half when the work has no segment index to anchor to', async () => {

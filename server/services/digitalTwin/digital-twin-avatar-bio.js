@@ -283,7 +283,7 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
   const goals = Array.isArray(goalsData?.goals) ? goalsData.goals : [];
   const activeGoals = goals
     .filter(g => g.status && g.status !== 'abandoned' && g.status !== 'completed')
-    .sort((a, b) => (b.priority === 'high' ? 1 : 0) - (a.priority === 'high' ? 1 : 0));
+    .sort((a, b) => (b.urgency ?? -1) - (a.urgency ?? -1));
   const topGoalTitles = activeGoals.slice(0, useLength === 'blurb' ? 3 : 6).map(g => g.title).filter(Boolean);
 
   // ---- WHO I AM ----
@@ -310,7 +310,8 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
 
   // ---- HOW I SPEAK ----
   const howLines = [];
-  const toneTarget = soul?.match(/Tone target:\s*\n>\s*(.+)/i)?.[1]?.trim() ?? pullLabeledLine(soul, 'Preferred Tone');
+  const toneTarget = soul?.match(/Tone target:\s*\n>\s*(.+)/i)?.[1]?.trim() ?? pullLabeledLine(soul, 'Preferred Tone')
+    ?? comm?.preferredTone;
   if (toneTarget) howLines.push(`Tone: ${stripTrailingPunct(toneTarget)}.`);
   const commPrefs = bulletsToPhrase(extractSection(soul, 'Communication Preferences'));
   if (commPrefs) howLines.push(`Style: ${commPrefs}.`);

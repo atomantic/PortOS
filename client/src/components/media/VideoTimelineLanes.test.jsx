@@ -23,6 +23,7 @@ vi.mock('../../lib/dnd/index.js', async () => {
 
 import { TimelineBlock, LaneBlock, FloatingLane, BedAudio, AudioRow } from './VideoTimelineLanes';
 import { formatDateTime } from '../../lib/formatters';
+import { snapStart } from '../../lib/videoTimelineModel';
 
 const clip = { _key: 'clip-key', clipId: 'clip-1', inSec: 0, outSec: 2 };
 const clipMeta = { prompt: 'A dramatic sunrise' };
@@ -64,6 +65,15 @@ describe('TimelineBlock — held last frame', () => {
     renderBlock();
     expect(screen.queryByTestId('hold-tail')).not.toBeInTheDocument();
     expect(screen.getByText('2.00s')).toBeInTheDocument();
+  });
+
+  it('exposes aria-pressed state on the selection button', () => {
+    const { unmount } = renderBlock({ isSelected: false });
+    expect(screen.getByRole('button', { name: /A dramatic sunrise 2.00s/ })).toHaveAttribute('aria-pressed', 'false');
+    unmount();
+
+    renderBlock({ isSelected: true });
+    expect(screen.getByRole('button', { name: /A dramatic sunrise 2.00s/ })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
@@ -120,12 +130,26 @@ describe('TimelineBlock — remove control', () => {
 });
 
 describe('TimelineBlock — heterogeneous segments', () => {
-  it('renders a still by its asset filename, thumbnailed from the gallery', () => {
-    renderBlock({ clip: { _key: 'still-key', type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 3 }, clipMeta: null });
+  it('names a still by its prompt, never by its file id, and keeps the file in the tooltip', () => {
+    const prompt = 'A lighthouse on a cliff in a storm, painted in heavy oil';
+    renderBlock({
+      clip: { _key: 'still-key', type: 'still', assetKind: 'images', assetFile: '4fb97a92-plate.png', durationSec: 3 },
+      clipMeta: null,
+      image: { filename: '4fb97a92-plate.png', prompt },
+    });
 
     expect(screen.getByText('still · 3.00s')).toBeInTheDocument();
+    expect(screen.getByText(prompt)).toBeInTheDocument();
+    expect(screen.queryByText('4fb97a92-plate.png')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove A lighthouse on a cliff in a storm,… from timeline' })).toBeInTheDocument();
+    expect(screen.getByTitle(`${prompt} · still · 3.00s · 4fb97a92-plate.png`)).toBeInTheDocument();
+    expect(document.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/4fb97a92-plate.webp');
+  });
+
+  it('falls back to the file name when the picture record is not loaded', () => {
+    renderBlock({ clip: { _key: 'still-key', type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 3 }, clipMeta: null });
+
     expect(screen.getByText('plate.png')).toBeInTheDocument();
-    expect(document.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/plate.webp');
     expect(screen.getByRole('button', { name: 'Remove plate.png from timeline' })).toBeInTheDocument();
   });
 
@@ -223,6 +247,75 @@ describe('LaneBlock — free-floating overlay/bed placement', () => {
   });
 });
 
+describe('LaneBlock — dragging', () => {
+  const setup = (props = {}) => {
+    const onMove = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <LaneBlock
+        entry={{ _key: 'ov-1', startSec: 2, durationSec: 3 }} label="logo.png" tone="" isSelected={false} isMissing={false} pxPerSec={100}
+        snap={(sec, scale) => snapStart(sec, [0, 4], 6 / scale, 24)} onSelect={onSelect} onMove={onMove} onRemove={vi.fn()} {...props}
+      />,
+    );
+    const button = screen.getByRole('button', { name: 'logo.png' });
+    const drag = (dx, init = {}) => {
+      fireEvent.pointerDown(button, { pointerId: 1, button: 0, clientX: 300, clientY: 10, ...init });
+      fireEvent.pointerMove(button, { pointerId: 1, clientX: 300 + dx, clientY: 10, ...init });
+    };
+    const release = () => {
+      fireEvent.pointerUp(button, { pointerId: 1 });
+      fireEvent.click(button, { detail: 1 });
+    };
+    return { onMove, onSelect, button, drag, release };
+  };
+
+  it('moves the start by the dragged distance, to a frame, with one call on release and no click', () => {
+    const { onMove, onSelect, button, drag, release } = setup();
+    drag(52);
+    expect(button.parentElement.style.left).toBe('250px');
+    expect(onMove).not.toHaveBeenCalled();
+    release();
+    expect(onMove).toHaveBeenCalledExactlyOnceWith('ov-1', 2.5);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('snaps within 6 px and never starts before 0', () => {
+    const { onMove, drag, release } = setup();
+    drag(195);
+    release();
+    expect(onMove).toHaveBeenLastCalledWith('ov-1', 4);
+    drag(-900);
+    release();
+    expect(onMove).toHaveBeenLastCalledWith('ov-1', 0);
+  });
+
+  it('selects on a click that moved less than 4 px', () => {
+    const { onMove, onSelect, drag, release } = setup();
+    drag(3);
+    release();
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('ov-1');
+  });
+
+  it('puts the block back on Escape', () => {
+    const { onMove, onSelect, button, drag, release } = setup();
+    drag(52);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(button.parentElement.style.left).toBe('200px');
+    release();
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('leaves a swipe over a block that is not selected to the lanes', () => {
+    const { onMove, drag, release, button } = setup();
+    drag(52, { pointerType: 'touch' });
+    release();
+    expect(onMove).not.toHaveBeenCalled();
+    expect(button).not.toHaveClass('touch-none');
+  });
+});
+
 describe('FloatingLane', () => {
   const overlay = (over = {}) => ({ _key: 'ov-1', assetFile: 'logo.png', startSec: 1, durationSec: 2, ...over });
 
@@ -277,9 +370,12 @@ describe('FloatingLane', () => {
     renderLane({ entries: [overlay(), overlay({ _key: 'ov-2', assetFile: 'badge.png' })], selectedKey: 'ov-2' });
     // Match the selected-only fill, not `border-port-accent` — every block
     // carries that as a `hover:` variant.
-    const fill = (name) => screen.getByRole('button', { name }).firstElementChild.className;
-    expect(fill('badge.png')).toContain('bg-port-accent/20');
-    expect(fill('logo.png')).not.toContain('bg-port-accent/20');
+    const selectedBtn = screen.getByRole('button', { name: 'badge.png' });
+    const unselectedBtn = screen.getByRole('button', { name: 'logo.png' });
+    expect(selectedBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(unselectedBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(selectedBtn.firstElementChild.className).toContain('bg-port-accent/20');
+    expect(unselectedBtn.firstElementChild.className).not.toContain('bg-port-accent/20');
   });
 });
 

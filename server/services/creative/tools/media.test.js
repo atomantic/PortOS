@@ -34,9 +34,18 @@ const musicgen = musicEngine('musicgen', 30);
 const acestep = musicEngine('acestep', 240);
 let musicEngines = [musicgen, acestep];
 vi.mock('../../musicEngineCapabilities.js', () => ({ listMusicEngineCapabilities: async () => ({ defaultEngine: 'musicgen', engines: musicEngines }) }));
+// Every host can run these, except the one that says it cannot.
+const imageModels = [
+  { id: 'saved-model' }, { id: 'planner-model' }, { id: 'target-model' },
+  { id: 'edit-model', editOnly: true },
+  { id: 'absent-model', hardwareCompatibility: { state: 'unavailable' } },
+  { id: 'no-reference-model' }, { id: 'one-reference-model', maxReferenceImages: 1 },
+];
 // The real catalog differs per platform. One model lists its frame counts, one has a frame grid, one takes any length.
 vi.mock('../../../lib/mediaModels.js', () => ({
   getDefaultVideoModelId: () => 'example-open',
+  getImageModels: () => imageModels,
+  isEditOnly: (model) => model?.editOnly === true,
   getVideoModels: () => [
     { id: 'example-listed', frameOptions: [124, 243, 362], fpsOptions: [24] },
     { id: 'example-grid', frameStride: 4, fpsOptions: [16, 24] },
@@ -396,6 +405,72 @@ describe('render-backend pin — image (#3135)', () => {
   });
 });
 
+// #26735: a commission left on Auto follows the saved Media Gen defaults.
+describe('saved image defaults when nothing is pinned', () => {
+  const codex = { enabled: true, codexPath: '/bin/codex', model: 'example-model', effort: 'low' };
+  const local = (modelId) => ({ pythonPath: '/py', modelId });
+  const image = async (imageGen, params = {}, project = null, extra = {}) => {
+    getSettings.mockResolvedValue({ imageGen, ...extra });
+    getProject.mockResolvedValue(project);
+    await run('media_enqueueImageJob', { prompt: 'p', ...params }, { projectId: 'cd-1' });
+    return enqueued().params;
+  };
+
+  it('runs on the saved default backend with its saved settings', async () => {
+    expect(await image({ mode: 'codex', codex })).toMatchObject({ mode: 'codex', codexPath: '/bin/codex', model: 'example-model', effort: 'low' });
+  });
+
+  it('falls back the usual way when the saved backend is switched off', async () => {
+    expect(await image({ mode: 'codex', local: local('saved-model') })).toMatchObject({ mode: 'local', modelId: 'saved-model' });
+  });
+
+  it('keeps the backend a plan step names', async () => {
+    expect(await image({ mode: 'codex', codex }, { mode: 'local' })).toEqual({ prompt: 'p', mode: 'local' });
+  });
+
+  it('renders on the saved local backend and model, when saved as the default or not', async () => {
+    expect(await image({ mode: 'local', local: local('saved-model') })).toEqual({ prompt: 'p', mode: 'local', pythonPath: '/py', modelId: 'saved-model' });
+    expect(await image({ local: local('saved-model') })).toEqual({ prompt: 'p', modelId: 'saved-model' });
+  });
+
+  it('adds nothing when no default is saved, even with a hosted backend switched on', async () => {
+    expect(await image({ codex })).toEqual({ prompt: 'p' });
+  });
+
+  it('sends a text-only render to a saved External backend, and never one with style references', async () => {
+    const imageGen = { mode: 'external', external: { sdapiUrl: 'http://sd.example.test:7860' } };
+    expect(await image(imageGen)).toMatchObject({ mode: 'external' });
+    const styled = { id: 'cd-1', styleReferenceImages: [{ kind: 'image', filename: 'gone.png' }] };
+    expect((await image(imageGen, {}, styled)).mode).toBe('local');
+  });
+
+  it.each([
+    ['a model the plan step names', 'planner-model', 'planner-model'],
+    ['the saved model for an unknown one', 'invented-model', 'saved-model'],
+    ['the saved model for one this machine cannot run', 'absent-model', 'saved-model'],
+    ['the saved model for an edit model with no source image', 'edit-model', 'saved-model'],
+  ])('renders %s', async (_case, modelId, rendered) => {
+    for (const mode of [undefined, 'local']) {
+      expect((await image({ mode, local: local('saved-model') }, { modelId })).modelId).toBe(rendered);
+    }
+  });
+
+  it('lets the project pin and the creative-agent render default win', async () => {
+    const imageGen = { mode: 'codex', codex, local: local('saved-model') };
+    expect(await image(imageGen, {}, projectWithPin({ image: { mode: 'local', modelId: 'pinned-model' } })))
+      .toMatchObject({ mode: 'local', modelId: 'pinned-model' });
+    const renderDefaults = { 'creative-agent': { imageMode: 'local', imageModel: 'target-model' } };
+    expect(await image(imageGen, { modelId: 'planner-model' }, null, { renderDefaults }))
+      .toMatchObject({ mode: 'local', modelId: 'target-model' });
+  });
+
+  it('leaves a video step alone', async () => {
+    getSettings.mockResolvedValue({ imageGen: { mode: 'codex', codex, local: local('saved-model') } });
+    await run('media_enqueueVideoJob', { prompt: 'p' });
+    expect(enqueued().params).toEqual({ prompt: 'p' });
+  });
+});
+
 // #18681: the planner writes these params freehand, and a hosted worker sends the files they
 // name to its provider. Model output must not be able to name a host file for upload.
 describe('planner-authored attachments on a hosted video pin', () => {
@@ -497,6 +572,13 @@ describe('commission style reference images (#8724)', () => {
     ]);
   });
 
+  it.each([['one-reference-model', 1], ['no-reference-model', 0]])('attaches only what the saved %s takes: %s', async (modelId, count) => {
+    getSettings.mockResolvedValue({ imageGen: { local: { modelId } } });
+    getProject.mockResolvedValue(styledProject());
+    await run('media_enqueueImageJob', { prompt: 'p' }, { projectId: 'cd-1' });
+    expect(enqueued().params.referenceImagePaths?.length ?? 0).toBe(count);
+  });
+
   it('keeps the references the planner chose itself', async () => {
     getProject.mockResolvedValue(styledProject());
     await run('media_enqueueImageJob', { prompt: 'p', referenceImagePaths: ['/planner/pick.png'] }, { projectId: 'cd-1' });
@@ -515,6 +597,25 @@ describe('commission style reference images (#8724)', () => {
     getProject.mockResolvedValue({ id: 'cd-1' });
     await run('media_enqueueImageJob', { prompt: 'p' }, { projectId: 'cd-1' });
     expect(enqueued().params).toEqual({ prompt: 'p' });
+  });
+});
+
+describe('the look the planner writes for a video', () => {
+  it.each([
+    ['local', {}, null],
+    ['hosted', { videoGen: { fal: { apiKey: 'example-test-key' } } }, { video: { mode: 'fal' } }],
+  ])('reaches a %s backend at the end of the prompt', async (_name, settings, pin) => {
+    getSettings.mockResolvedValue(settings);
+    getProject.mockResolvedValue({ ...projectWithPin(pin), aspectRatio: '9:16', quality: 'standard', targetDurationSeconds: 8 });
+    await run('media_enqueueVideoJob', { prompt: 'A fox crosses a field', style: 'Ink wash on rice paper.' }, { projectId: 'cd-1' });
+    expect(enqueued().params.prompt).toBe('A fox crosses a field. Ink wash on rice paper.');
+    expect(enqueued().params).not.toHaveProperty('style');
+  });
+
+  it.each([['  '], [['ink']], [null], ['ink wash']])('leaves the prompt as it is for the style %j', async (style) => {
+    getProject.mockResolvedValue(projectWithPin(null));
+    await run('media_enqueueVideoJob', { prompt: 'A fox in ink wash', style }, { projectId: 'cd-1' });
+    expect(enqueued().params).toEqual({ prompt: 'A fox in ink wash' });
   });
 });
 
@@ -911,6 +1012,13 @@ describe('cloud video pins reach the queue without local model reconciliation', 
     }, { projectId: 'cd-1' })).rejects.toMatchObject({
       code: 'VIDEO_BACKEND_INPUT_UNSUPPORTED', message: expect.stringMatching(/reactor.*a negative prompt/),
     });
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('refuses a prompt that is too long for Reactor with its look, so the planner can shorten it', async () => {
+    getSettings.mockResolvedValue({ videoGen: { reactor: { apiKey: 'example-test-key' } } });
+    getProject.mockResolvedValue(cloudProject({ mode: 'reactor' }));
+    await expect(run('media_enqueueVideoJob', { prompt: 'x'.repeat(790), style: 'Ink wash on rice paper.' }, { projectId: 'cd-1' })).rejects.toThrow(/815 characters.*at most 800/);
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 

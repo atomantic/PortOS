@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   safeReadStorage, safeReadJsonStorage, safeWriteStorage, safeWriteJsonStorage, safeRemoveStorage,
+  safeReadBoolStorage, safeWriteBoolStorage, clearBoolStorageFallback,
   safeReadJsonSession, safeWriteJsonSession, safeRemoveSession,
   safeReadSession, safeWriteSession,
 } from './safeStorage.js';
@@ -14,6 +15,7 @@ const throwingStorage = () => {
 };
 
 afterEach(() => {
+  clearBoolStorageFallback();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   window.localStorage.clear();
@@ -106,5 +108,26 @@ describe('safeStorage', () => {
     expect(() => safeRemoveSession('k')).not.toThrow();
     expect(() => safeWriteSession('k', 'v')).not.toThrow();
     expect(safeReadSession('k')).toBeNull();
+  });
+
+  it('persists booleans and falls back to shared in-memory state when localStorage writes fail', () => {
+    expect(safeReadBoolStorage('pref', true)).toBe(true);
+    expect(safeWriteBoolStorage('pref', false)).toBe(true);
+    expect(window.localStorage.getItem('pref')).toBe('0');
+    expect(safeReadBoolStorage('pref', true)).toBe(false);
+
+    // Block all storage access: writes fall back to memory and reads return the effective value.
+    vi.stubGlobal('localStorage', throwingStorage());
+    expect(safeWriteBoolStorage('pref', true)).toBe(false);
+    expect(safeReadBoolStorage('pref', false)).toBe(true);
+    expect(safeWriteBoolStorage('pref', false)).toBe(false);
+    expect(safeReadBoolStorage('pref', true)).toBe(false);
+
+    // When storage recovers, a successful write clears the in-memory fallback.
+    vi.unstubAllGlobals();
+    expect(safeWriteBoolStorage('pref', true, { format: 'true' })).toBe(true);
+    expect(window.localStorage.getItem('pref')).toBe('true');
+    window.localStorage.removeItem('pref');
+    expect(safeReadBoolStorage('pref', false)).toBe(false);
   });
 });

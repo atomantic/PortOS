@@ -1,5 +1,5 @@
 /**
- * Time capsule snapshots — list, create, fetch, delete, and compare snapshots
+ * Time capsule snapshots — list, create, fetch, relabel, delete, and compare snapshots
  * of the digital twin over time.
  */
 
@@ -44,6 +44,23 @@ router.get('/snapshots/:id', asyncHandler(async (req, res) => {
     throw new ServerError('Invalid snapshot ID', { status: 400 });
   }
   const snapshot = await timeCapsuleService.getSnapshot(id);
+  if (!snapshot) {
+    throw new ServerError('Snapshot not found', { status: 404, code: 'NOT_FOUND' });
+  }
+  res.json(snapshot);
+}));
+
+/**
+ * PUT /api/digital-twin/snapshots/:id
+ * Change the label and notes of a snapshot
+ */
+router.put('/snapshots/:id', asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  if (!UUID_RE.test(id)) {
+    throw new ServerError('Invalid snapshot ID', { status: 400 });
+  }
+  const data = validateRequest(createSnapshotInputSchema, req.body);
+  const snapshot = await timeCapsuleService.updateSnapshot(id, data);
   if (!snapshot) {
     throw new ServerError('Snapshot not found', { status: 404, code: 'NOT_FOUND' });
   }

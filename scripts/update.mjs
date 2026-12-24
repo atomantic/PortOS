@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { accessSync, appendFileSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dependencyHash, npmConfigHash, readDependencyHashes, writeDependencyHashes } from './lib/dependencyReceipts.js';
 import { dependencyWorkspaces, hasLinkedDependencies, inspectWorkspaceDependencies } from './lib/workspaceDependencies.js';
@@ -160,20 +160,38 @@ async function deleteCoreApps() {
   for (const app of [...coreApps, ...retiredApps]) await pm2('delete', app, '--silent');
 }
 
+/** The apps PM2 knows, or null when it cannot say. */
+async function registeredApps() {
+  const { code, stdout } = await capture(pm2Local[0], [...pm2Local.slice(1), 'jlist']);
+  if (code) return null;
+  try {
+    const apps = JSON.parse(stdout);
+    return Array.isArray(apps) ? apps : null;
+  } catch { return null; }
+}
+
+// PM2 starts the apps with this process's PATH. An update that cron, launchd or another program
+// starts can have a short one, and PortOS could then no longer find the AI CLIs its agents need.
+async function keepServerPath() {
+  const server = (await registeredApps())?.find(app => app?.name === 'portos-server');
+  const running = server?.pm2_env?.PATH ?? server?.pm2_env?.env?.PATH;
+  if (typeof running !== 'string') return;
+  const kept = running.split(delimiter).filter(dir => isAbsolute(dir) && existsSync(dir));
+  process.env.PATH = [...new Set([...(process.env.PATH || '').split(delimiter), ...kept])].join(delimiter);
+}
+
 async function startMissingBrowser() {
-  const result = await capture(pm2Local[0], [...pm2Local.slice(1), 'jlist']);
-  if (result.code) return;
-  let apps;
-  try { apps = JSON.parse(result.stdout); } catch { return; }
   // Preserve even a deliberately stopped browser. Bootstrap only if PM2
   // positively confirms that it has no browser registration.
-  if (Array.isArray(apps) && !apps.some(app => app?.name === browserApp)) {
+  const apps = await registeredApps();
+  if (apps && !apps.some(app => app?.name === browserApp)) {
     await pm2('start', 'ecosystem.config.cjs', '--only', browserApp);
   }
 }
 
 async function stopApps() {
   if (stopped) return;
+  await keepServerPath();
   step('pm2-stop', 'running', 'Stopping PortOS apps...');
   // Arm before the first delete. Await its settlement before restarting so a
   // late delete cannot remove a process that the recovery just brought back.

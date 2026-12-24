@@ -172,8 +172,7 @@ export function vitestDependenciesPath(repoRoot, scope) {
  * non-literal imports and therefore no floor key, never got an entry
  * (#16545). The memo does not share Vitest's concern: the filter is in the
  * key (`caseFilter`), so an entry only ever vouches for a run that skips the
- * same cases, and `recordTestMemo` stores a filtered record without digests,
- * so it never narrows related selection for another profile.
+ * same cases.
  *
  * A seed the run does not fill in stays empty, and `readVitestDependencies`
  * drops it. If Vitest moves or reshapes the file the seed is ignored and the

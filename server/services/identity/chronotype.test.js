@@ -14,7 +14,7 @@ vi.mock('../genome.js', () => ({
   getGenomeSummary: vi.fn(async () => ({ savedMarkers: {} }))
 }));
 
-const { deriveChronotype, getEnergySchedule, updateChronotypeBehavioral } = await import('./chronotype.js');
+const { deriveChronotype, getChronotype, getEnergySchedule, updateChronotypeBehavioral } = await import('./chronotype.js');
 const { saveJSON } = await import('./store.js');
 
 describe('deriveChronotype log line', () => {
@@ -104,4 +104,71 @@ it('clears a behavioral time sent as null and keeps one left out', async () => {
   const cleared = await updateChronotypeBehavioral({ preferredSleepTime: null });
   expect(cleared.behavioralData).toEqual({});
   expect(cleared).toMatchObject({ type: 'intermediate', confidence: 0 });
+});
+
+describe('the CRY1 marker (#26793)', () => {
+  const others = {
+    clockGene: { rsid: 'rs1801260', status: 'beneficial', signal: -1 },
+    per2: { rsid: 'rs35333999', status: 'beneficial', signal: -1 },
+    dec2: { rsid: 'rs57875989', status: 'beneficial', signal: -1 },
+    mtnr1b: { rsid: 'rs4753426', status: 'beneficial', signal: 0 },
+  };
+  const derivedAt = '2026-01-01T00:00:00.000Z';
+  const stored = (geneticMarkers) => ({ type: 'morning', confidence: 0.5, scores: { genetic: -0.85 }, behavioralData: {}, derivedAt, recommendations: { wakeTime: '06:00' }, geneticMarkers });
+
+  it.each([
+    ['concern', -1, 1, -0.25, 'intermediate'],
+    ['beneficial', 1, -1, -0.85, 'morning'],
+  ])('corrects a %s stored with the signal %i on the next read, without a genome here', async (status, old, signal, genetic, type) => {
+    h.chronotypeData = stored({ ...others, cry1: { rsid: 'rs2287161', status, signal: old } });
+    const corrected = await getChronotype();
+    expect(corrected).toMatchObject({ type, scores: { genetic }, derivedAt, geneticMarkers: { ...others, cry1: { signal } } });
+    expect(h.chronotypeData).toMatchObject({ type, geneticMarkers: { cry1: { signal } } });
+  });
+
+  it('leaves a record without it as it is', async () => {
+    h.chronotypeData = stored(others);
+    saveJSON.mockClear();
+    expect(await getChronotype()).toEqual(stored(others));
+    expect(saveJSON).not.toHaveBeenCalled();
+  });
+});
+
+describe('saved wake and sleep times (#26608)', () => {
+  const bands = async () => Object.fromEntries((await getEnergySchedule()).zones.map(({ id, startMin, endMin }) => [id, [startMin, endMin]]));
+
+  it.each([
+    // [saved times, wake band, wind-down band]
+    [{ preferredWakeTime: '10:00', preferredSleepTime: '02:00' }, [600, 630], [30, 120]],
+    [{ preferredWakeTime: '05:15', preferredSleepTime: '21:15' }, [315, 345], [1185, 1275]],
+    [{ preferredSleepTime: '00:00' }, [510, 540], [1350, 1440]],
+    [{ preferredWakeTime: '10:00' }, [600, 630], [1380, 1440]],
+    [{}, [420, 450], [1290, 1380]],
+  ])('%j give the wake and wind-down bands', async (saved, wake, windDown) => {
+    h.chronotypeData = { behavioralData: {} };
+    await updateChronotypeBehavioral(saved);
+    expect(await bands()).toMatchObject({ wake, 'wind-down': windDown });
+  });
+
+  it('keeps the other times of the type', async () => {
+    h.chronotypeData = { behavioralData: {} };
+    const { recommendations } = await updateChronotypeBehavioral({ preferredWakeTime: '10:00', preferredSleepTime: '02:00' });
+    expect(recommendations).toMatchObject({
+      wakeTime: '10:00', sleepTime: '02:00', windDownStart: '00:30',
+      peakFocusStart: '11:00', peakFocusEnd: '15:00', exerciseWindow: '10:00-12:00', caffeineCutoff: '14:00', lastMealCutoff: '20:30',
+    });
+  });
+
+  it('shows the saved times of a record that was stored with those of the type, without a write', async () => {
+    h.chronotypeData = {
+      type: 'evening', confidence: 0.3, derivedAt: '2026-01-01T00:00:00.000Z',
+      behavioralData: { preferredWakeTime: '10:00', preferredSleepTime: '02:00' },
+      recommendations: { wakeTime: '08:30', sleepTime: '00:30', windDownStart: '23:00', caffeineCutoff: '12:00' },
+    };
+    saveJSON.mockClear();
+    expect((await getChronotype()).recommendations).toEqual({
+      wakeTime: '10:00', sleepTime: '02:00', windDownStart: '00:30', caffeineCutoff: '12:00',
+    });
+    expect(saveJSON).not.toHaveBeenCalled();
+  });
 });

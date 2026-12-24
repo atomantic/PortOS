@@ -30,8 +30,8 @@ import { codeFirstProductionAssets } from '../../../lib/musicVideo/musicVideoMed
 import { withAutopilotCutting } from '../composition/composition.js';
 import { PRODUCTION_PROCESS_ID as PROCESS_ID } from '../processPins.js';
 import { acceptProductionPilot, assertProductionPilotAcceptable, reserveProductionReview, quoteProductionSpend, assertProductionActive, cancelProductionOnProject, findProductionRun, normalizeProductionPool, remainingProductionGenerations, resumeProductionOnProject, startProductionOnProject, stopProductionOnProject } from './productionRun.js';
-import { assertProductionStepOpen } from './productionPlan.js';
-import { reconcileProductionSteps } from './productionSteps.js';
+import { assertProductionStepOpen, collectableClipStep, liveSlotJob, productionTargets } from './productionPlan.js';
+import { reconcileProductionSteps, recheckProductionStep } from './productionSteps.js';
 import { assertPoolEligible, poolPricing } from './productionPool.js';
 import { advanceProduction, advanceProductionSafely, AUTO_REVIEW_MAX_GENERATIONS } from './productionAdvance.js';
 import {
@@ -126,11 +126,31 @@ export async function startProduction(projectId, { directive, pool: requested, l
   return response(out.project, out.run);
 }
 
+/** Check the accepted clips of failed steps again instead of paying for new ones. A shot that changed since then gets a new clip. */
+async function collectAcceptedClips(projectId, runId, jobs) {
+  const queue = await deps.queue();
+  const project = await requireProject(projectId);
+  const run = findProductionRun(project, runId);
+  for (const { sceneId, videoHistoryId } of productionTargets(project).clip) {
+    const step = !videoHistoryId && !liveSlotJob(jobs, projectId, sceneId, 'clip') && collectableClipStep(project, run, sceneId, jobs, queue.canCheckAgain);
+    if (!step) continue;
+    const { assertMusicVideoRetryCurrent } = await import('../submissionGuards.js');
+    const current = await assertMusicVideoRetryCurrent(jobs.find((job) => job.id === step.jobId)).then(() => true, (err) => {
+      if (err.status !== 409) throw err;
+      return false;
+    });
+    if (!current) continue;
+    // The step waits first: a check can fail at once, and a step that is still failed would not hear of it.
+    await mutateProjectRecord(projectId, (latest) => recheckProductionStep(latest, runId, step.key));
+    await queue.checkRemoteRequestAgain(step.jobId);
+  }
+}
+
 /**
  * Resume a run: settle its steps against the queue, re-pin it to this process
  * (optionally raising limits / accepting a changed creative setup / replacing
- * its pool, e.g. a refused video model, #10473), resume its paused review, and
- * continue. A replacement pool is validated exactly like Start's.
+ * its pool, e.g. a refused video model, #10473), check accepted clips that never
+ * arrived again, resume its paused review, and continue. A replacement pool is validated exactly like Start's.
  * Returns `{ project, run }`.
  */
 export async function resumeProduction(projectId, runId, { limits, acceptBasis = false, pool: requested, stopBefore, directive, reviewer } = {}) {
@@ -145,6 +165,8 @@ export async function resumeProduction(projectId, runId, { limits, acceptBasis =
   const out = await mutateProjectRecord(projectId, (current) => resumeProductionOnProject(current, runId, {
     limits, acceptBasis, processId: PROCESS_ID, stopBefore, directive, reviewer, ...(pool ? { pool, pricing: poolPricing(pool, current) } : {}),
   }));
+  armJobListeners();
+  await collectAcceptedClips(projectId, runId, jobs);
   publish(projectId, out.project, out.run, { type: 'idle' });
   if (pool) console.log(`🎬 Music Video production ${short(runId)} resumed with a replaced pool: ${pool.length} allowed route(s)`);
   if (priorReviewId && !out.run.reviewRunId) {

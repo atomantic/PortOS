@@ -33,3 +33,6 @@ export const isSafeMusicFilename = (filename) =>
 /** Names the files built for Film's Follow shots: derived audio, so never a library track, never federated, and safe to delete and build again. */
 export const FOLLOW_SHOTS_FILE_PREFIX = 'film-follow-';
 export const isFollowShotsFile = (filename) => typeof filename === 'string' && filename.startsWith(FOLLOW_SHOTS_FILE_PREFIX);
+
+/** Names the voice line stems Film renders. They stay ordinary library files. */
+export const FILM_DIALOGUE_FILE_PREFIX = 'film-dialogue-';

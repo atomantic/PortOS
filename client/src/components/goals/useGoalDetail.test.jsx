@@ -112,6 +112,23 @@ describe('useGoalDetail saveEdit', () => {
     expect(updateGoal.mock.calls[0][1]).not.toHaveProperty('featureAreas');
   });
 
+  it('sends only the edited fields, so a change made elsewhere meanwhile survives', async () => {
+    const { result } = renderGoalDetail();
+    act(() => { result.current.startEdit(); });
+    act(() => { result.current.setForm(form => ({ ...form, targetDate: '2027-03-01' })); });
+    await act(async () => { await result.current.saveEdit(); });
+
+    expect(updateGoal).toHaveBeenCalledWith('goal-1', { targetDate: '2027-03-01' });
+  });
+
+  it('saves a tag that was typed and not added', async () => {
+    const { result } = renderGoalDetail();
+    act(() => { result.current.startEdit(); });
+    act(() => { result.current.setTagInput(' outdoors '); });
+    await act(async () => { await result.current.saveEdit(); });
+    expect(updateGoal).toHaveBeenLastCalledWith('goal-1', { tags: ['outdoors'] });
+  });
+
   it('keeps edit mode and form data when saving fails', async () => {
     updateGoal.mockRejectedValue(new Error('server exploded'));
     const { result, onRefresh } = renderGoalDetail();
@@ -628,7 +645,8 @@ describe('useGoalDetail guarded mutations', () => {
   const PHASES = [{ title: 'P1', description: '', targetDate: '2030-01-01', order: 0 }];
   // Each row: [name, call, api mock]
   const CASES = [
-    ['handleComplete', r => r.handleComplete(), () => updateGoal],
+    ['handleSetStatus', r => r.handleSetStatus('completed'), () => updateGoal],
+    ['handleUpdateTodo', r => r.handleUpdateTodo('todo-1', { title: 'Example' }), () => updateGoalTodo],
     ['handleDelete', r => r.handleDelete(), () => deleteGoal],
     ['handleDeleteProgress', r => r.handleDeleteProgress('p1'), () => deleteGoalProgress],
     ['handleUnlinkActivity', r => r.handleUnlinkActivity('Run'), () => unlinkGoalActivity],

@@ -112,7 +112,7 @@ async function scoreTestResponse(test, response, provider, model) {
     prompt: test.prompt,
     expectedBehavior: test.expectedBehavior,
     failureSignals: test.failureSignals,
-    response: response.substring(0, 2000) // Truncate for scoring
+    response
   }).catch(() => null);
 
   if (!prompt) {

@@ -86,3 +86,28 @@ it('promotes any tier to Primary in one click and keeps the rest in order', () =
   expect(onGroupsChange).toHaveBeenCalledWith([groups[2], groups[0], groups[1]]);
   expect(screen.getByText('Fallback 2 is now Primary.')).toBeInTheDocument();
 });
+
+it('keeps one-step tier reorder buttons visible at all viewport widths and swaps fallback tiers without promoting to Primary', () => {
+  const onGroupsChange = vi.fn();
+  const groups = [
+    { id: 'a', reviewers: ['codex'] },
+    { id: 'b', reviewers: ['ollama'] },
+    { id: 'c', reviewers: ['claude'] },
+  ];
+  render(<ReviewerGroupsEditor groups={groups} onGroupsChange={onGroupsChange} onChange={vi.fn()} />);
+
+  const fallback1 = screen.getByRole('region', { name: 'Fallback 1' });
+  const fallback2 = screen.getByRole('region', { name: 'Fallback 2' });
+  const moveLaterBtn = within(fallback1).getByRole('button', { name: 'Move Fallback 1 later' });
+  const moveEarlierBtn = within(fallback2).getByRole('button', { name: 'Move Fallback 2 earlier' });
+
+  // Always flex (never hidden below sm) with 44px touch targets for narrow/coarse viewports.
+  expect(moveLaterBtn).toHaveClass('flex', 'min-h-11', 'min-w-11');
+  expect(moveLaterBtn).not.toHaveClass('hidden');
+  expect(moveEarlierBtn).toHaveClass('flex', 'min-h-11', 'min-w-11');
+  expect(moveEarlierBtn).not.toHaveClass('hidden');
+
+  fireEvent.click(moveEarlierBtn);
+  expect(onGroupsChange).toHaveBeenCalledWith([groups[0], groups[2], groups[1]]);
+  expect(screen.getByText('Fallback 2 moved to Fallback 1.')).toHaveAttribute('role', 'status');
+});

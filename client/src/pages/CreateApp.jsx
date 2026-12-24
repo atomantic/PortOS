@@ -10,6 +10,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import IconPicker from '../components/IconPicker';
 import FolderPicker from '../components/FolderPicker';
 import Banner from '../components/ui/Banner';
+import FormAlert from '../components/ui/FormAlert';
 import PageHeader from '../components/PageHeader';
 import { NON_PM2_TYPES, isStandardizable, getAppTypeLabel } from '../components/apps/constants';
 import { pluralize } from '../lib/textUtils';
@@ -346,7 +347,11 @@ export default function CreateApp() {
         <ListLoadError what="app setup defaults" error={setupErrors.directory || setupErrors.provider}
           onRetry={() => setSetupAttempt(attempt => attempt + 1)} />
       )}
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form
+        onSubmit={handleSubmit}
+        aria-describedby={[standardizeError && 'create-app-standardize-error', error && 'create-app-form-error'].filter(Boolean).join(' ') || undefined}
+        className="space-y-6"
+      >
         <div className="grid grid-cols-1 @5xl/page:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
           {/* Left column — path input + configuration form */}
           <div className="space-y-6 min-w-0">
@@ -623,7 +628,7 @@ export default function CreateApp() {
                   </Banner>
                 )}
                 {standardizeError && (
-                  <Banner tone="error" icon={AlertCircle}>{standardizeError}</Banner>
+                  <Banner id="create-app-standardize-error" tone="error" icon={AlertCircle}>{standardizeError}</Banner>
                 )}
               </div>
             )}
@@ -702,11 +707,9 @@ export default function CreateApp() {
         </div>
 
         {/* Error Display */}
-        {error && (
-          <div role="alert" className="p-4 bg-port-error/20 border border-port-error rounded-lg text-port-error">
-            {error}
-          </div>
-        )}
+        <FormAlert id="create-app-form-error" className="p-4 bg-port-error/20 border border-port-error rounded-lg text-port-error">
+          {error}
+        </FormAlert>
 
         {/* Submit */}
         {detected && (

@@ -1,5 +1,5 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import {Sparkles,
   ChevronRight,
@@ -11,7 +11,7 @@ import {Sparkles,
   PenTool,
   Eye} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
-import SuggestedDocuments from '../SuggestedDocuments';
+import SuggestedDocuments, { SuggestedDocumentsExit } from '../SuggestedDocuments';
 import {
   getDigitalTwinEnrichProgress,
   analyzeWritingSamples,
@@ -21,17 +21,82 @@ import {
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
+import useDraftExit from '../../../hooks/useDraftExit.js';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import RunAgainAlert from '../RunAgainAlert';
 import { startingSelection } from '../../../lib/providers/providerModels.js';
 
-import { ENRICHMENT_CATEGORIES, iconBadgeClasses } from '../constants';
+import { DIMENSION_LABELS, ENRICHMENT_CATEGORIES, iconBadgeClasses } from '../constants';
 import ListEnrichment from '../ListEnrichment';
 import ScaleInput from '../ScaleInput';
 import TwinContextChip from '../TwinContextChip';
 import { formatCount, formatDateNumeric } from '../../../lib/formatters';
 
+// Writing-analysis values are raw model output, and React throws on an object child:
+// keep non-empty texts and finite numbers, alone or in a list, and drop the rest.
+const printableItems = (value) => (Array.isArray(value) ? value : [value]).filter((item) => (
+  typeof item === 'string' ? item.trim() !== '' : Number.isFinite(item)
+));
+const printableText = (value) => printableItems(value).join(', ');
+
+// A number takes the unit, also when the model wrote it as text; other text is shown as written.
+const withUnit = (value, unit) => {
+  const text = printableText(value);
+  return text && Number.isFinite(Number(text)) ? `${text}${unit}` : text;
+};
+
+function WritingAnalysisFields({ analysis }) {
+  const stats = [
+    { label: 'Formality', text: printableText(analysis.formality), className: 'capitalize' },
+    { label: 'Directness', text: withUnit(analysis.directness, '/10') },
+    { label: 'Warmth', text: withUnit(analysis.warmth, '/10') },
+    { label: 'Humor', text: printableText(analysis.humor), className: 'capitalize' },
+    { label: 'Avg sentence', text: withUnit(analysis.avgSentenceLength, ' words') },
+  ].filter(({ text }) => text);
+  const passages = [
+    { label: 'Vocabulary', text: printableText(analysis.vocabulary) },
+    { label: 'Structure', text: printableText(analysis.structure) },
+    { label: 'Punctuation habits', text: printableText(analysis.punctuationHabits) },
+    { label: 'Overall Voice', text: printableText(analysis.overallVoice) },
+  ].filter(({ text }) => text);
+  const markers = printableItems(analysis.distinctiveMarkers);
+
+  return (
+    <>
+      {stats.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+          {stats.map(({ label, text, className = '' }) => (
+            <div key={label} className="p-3 bg-port-bg rounded-lg">
+              <div className="text-xs text-gray-500">{label}</div>
+              <div className={`text-white ${className}`}>{text}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {passages.map(({ label, text }) => (
+        <div key={label} className="p-3 bg-port-bg rounded-lg">
+          <div className="text-xs text-gray-500 mb-1">{label}</div>
+          <div className="text-white text-sm">{text}</div>
+        </div>
+      ))}
+      {markers.length > 0 && (
+        <div className="p-3 bg-port-bg rounded-lg">
+          <div className="text-xs text-gray-500 mb-1">Distinctive markers</div>
+          <div className="flex flex-wrap gap-1.5">
+            {markers.map((marker, i) => (
+              <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-port-border/60 text-gray-300">{marker}</span>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function EnrichTab({ onRefresh }) {
+  const questionId = useId();
   const [searchParams, setSearchParams] = useSearchParams();
   const [progress, setProgress] = useState(null);
   // A failed progress read must not render as "0/10 categories complete".
@@ -45,6 +110,9 @@ export default function EnrichTab({ onRefresh }) {
 
   // Active session state
   const [activeCategory, setActiveCategory] = useState(null);
+  const [lastCategory, setLastCategory] = useState(null);
+  // The trait of the gap this session was opened for: its questions come first and its text answers raise it.
+  const [dimension, setDimension] = useState();
   const [currentQuestion, setCurrentQuestion] = useState(null);
   const [answer, setAnswer] = useState('');
   const [scaleValue, setScaleValue] = useState(null);
@@ -57,6 +125,10 @@ export default function EnrichTab({ onRefresh }) {
   const questionRequestRef = useRef(0);
   // Questions skipped since the category was opened. They come back when it is opened again.
   const [skippedIndices, setSkippedIndices] = useState([]);
+  // The texts of the skipped follow-up questions, which have no index.
+  const skippedTextsRef = useRef();
+  // A skipped follow-up question ends the list until the user asks for another one: each is a model call.
+  const [followUpSkipped, setFollowUpSkipped] = useState(false);
 
   // Writing sample analysis.
   // Each entry is { value: string, _key: number } so we have a stable key
@@ -66,9 +138,15 @@ export default function EnrichTab({ onRefresh }) {
   const mkSample = (value = '') => ({ value, _key: writingSampleKey.current++ });
   const [showWritingAnalysis, setShowWritingAnalysis] = useState(false);
   const [writingSamples, setWritingSamples] = useState(() => [mkSample()]);
+  const [removedSample, setRemovedSample] = useState(0);
+  const sampleRef = useSwapFocus(writingSamples.length);
   const [analyzingWriting, setAnalyzingWriting] = useState(false);
   const [writingAnalysis, setWritingAnalysis] = useState(null);
+  // Asked in every view: an open category hides the document, and leaving there loses it too.
+  const writingDraft = useDraftExit(writingAnalysis?.documents.length > 0);
+  const writingExit = <SuggestedDocumentsExit draft={writingDraft} />;
   const [writingError, setWritingError] = useState(null);
+  const analyzeRef = useSwapFocus(Boolean(writingError));
   const providerList = useProviderList();
   const providers = useMemo(() => providerList.items.filter(p => p.enabled), [providerList.items]);
   // Until the user picks one, default to the first enabled provider.
@@ -103,6 +181,7 @@ export default function EnrichTab({ onRefresh }) {
 
   const removeWritingSample = (index) => {
     if (writingSamples.length > 1) {
+      setRemovedSample(index);
       setWritingSamples(writingSamples.filter((_, i) => i !== index));
     }
   };
@@ -146,16 +225,17 @@ export default function EnrichTab({ onRefresh }) {
     onRefresh?.();
   };
 
-  const loadQuestion = useCallback(async (categoryId, skipList = []) => {
+  const loadQuestion = useCallback(async (categoryId, skipList = [], gapDimension) => {
     const requestId = ++questionRequestRef.current;
     setLoadingQuestion(true);
     setQuestionError(null);
-    const result = await getDigitalTwinEnrichQuestion(categoryId, undefined, undefined, skipList.length ? skipList : undefined, { silent: true })
+    setFollowUpSkipped(false);
+    const result = await getDigitalTwinEnrichQuestion(categoryId, undefined, undefined, skipList.length ? skipList : undefined, { silent: true, dimension: gapDimension, skippedQuestions: skippedTextsRef.current })
       .then((question) => ({ question, error: null }), (error) => ({ question: null, error }));
     if (requestId !== questionRequestRef.current) return;
     setCurrentQuestion(result.question);
     if (result.error) {
-      setQuestionError({ error: result.error instanceof Error ? result.error : new Error('Request failed'), categoryId, skipList });
+      setQuestionError({ error: result.error instanceof Error ? result.error : new Error('Request failed'), categoryId, skipList, gapDimension });
     } else {
       setAnswer('');
       setScaleValue(null);
@@ -163,14 +243,17 @@ export default function EnrichTab({ onRefresh }) {
     setLoadingQuestion(false);
   }, []);
 
-  const startCategory = useCallback(async (categoryId) => {
+  const startCategory = useCallback(async (categoryId, gapDimension) => {
     const config = ENRICHMENT_CATEGORIES[categoryId];
     sessionRef.current += 1;
     setSkippedIndices([]);
+    skippedTextsRef.current = undefined;
     setActiveCategory(categoryId);
+    setLastCategory(categoryId);
+    setDimension(gapDimension);
     // Only load question for non-list-based categories
     if (!config?.listBased) {
-      await loadQuestion(categoryId);
+      await loadQuestion(categoryId, [], gapDimension);
     }
   }, [loadQuestion]);
 
@@ -178,7 +261,8 @@ export default function EnrichTab({ onRefresh }) {
   useEffect(() => {
     const categoryParam = searchParams.get('category');
     if (categoryParam && ENRICHMENT_CATEGORIES[categoryParam] && !loading) {
-      startCategory(categoryParam);
+      const dimensionParam = searchParams.get('dimension');
+      startCategory(categoryParam, Object.hasOwn(DIMENSION_LABELS, dimensionParam) ? dimensionParam : undefined);
       // Clear the param so back navigation works cleanly
       setSearchParams({}, { replace: true });
     }
@@ -212,6 +296,7 @@ export default function EnrichTab({ onRefresh }) {
     } else {
       payload.questionType = 'text';
       payload.answer = answer.trim();
+      if (dimension) payload.dimension = dimension;
     }
 
     const result = await submitDigitalTwinEnrichAnswer(payload).catch(() => null);
@@ -224,33 +309,49 @@ export default function EnrichTab({ onRefresh }) {
     await loadData({ background: true });
 
     // Load next question, unless the user left this session meanwhile
-    if (session === sessionRef.current) await loadQuestion(activeCategory, skippedIndices);
+    if (session === sessionRef.current) await loadQuestion(activeCategory, skippedIndices, dimension);
     setSubmitting(false);
     onRefresh?.();
   };
 
   const skipQuestion = async () => {
     const idx = currentQuestion?.questionType === 'scale' ? -(currentQuestion.scaleIndex + 1) : currentQuestion?.questionIndex;
-    // Fallback/generated questions have no index — treat skip as category-complete
+    // Generated questions have no index.
     if (idx == null) {
+      skippedTextsRef.current = [...(skippedTextsRef.current ?? []), currentQuestion.question];
       setCurrentQuestion(null);
+      setFollowUpSkipped(true);
       return;
     }
     const nextSkipped = [...skippedIndices, idx];
     setSkippedIndices(nextSkipped);
-    await loadQuestion(activeCategory, nextSkipped);
+    await loadQuestion(activeCategory, nextSkipped, dimension);
   };
+
+  const typed = !!activeCategory && !!currentQuestion && !submitting && answer.trim() !== '';
+  const draft = useDraftExit(typed);
 
   const exitCategory = () => {
     sessionRef.current += 1;
     questionRequestRef.current += 1;
     setLoadingQuestion(false);
     setActiveCategory(null);
+    setDimension(undefined);
     setCurrentQuestion(null);
     setQuestionError(null);
     setAnswer('');
     setScaleValue(null);
   };
+
+  const showQuestionSpinner = loadingQuestion && !(currentQuestion && submitting);
+  let view = 'categories';
+  if (activeCategory) {
+    if (ENRICHMENT_CATEGORIES[activeCategory].listBased) view = 'list';
+    else if (showQuestionSpinner) view = 'loading';
+    else view = currentQuestion?.questionId ?? 'end';
+  }
+  // The keys below keep React from reusing one view's focused group for the next view.
+  const viewRef = useSwapFocus(view);
 
   if (loading) {
     return (
@@ -264,19 +365,22 @@ export default function EnrichTab({ onRefresh }) {
   const activeCategoryConfig = activeCategory ? ENRICHMENT_CATEGORIES[activeCategory] : null;
   if (activeCategory && activeCategoryConfig?.listBased) {
     return (
-      <ListEnrichment
-        categoryId={activeCategory}
-        onBack={exitCategory}
-        onRefresh={() => {
-          loadData({ background: true });
-          onRefresh?.();
-        }}
-        providers={providers}
-        providersError={providerList.state === 'error' ? providerList.error : null}
-        onRetryProviders={providerList.retry}
-        selectedProvider={selectedProvider}
-        setSelectedProvider={setSelectedProvider}
-      />
+      <div key="list" ref={viewRef} role="group" aria-label={activeCategoryConfig.label}>
+        {writingExit}
+        <ListEnrichment
+          categoryId={activeCategory}
+          onBack={exitCategory}
+          onRefresh={() => {
+            loadData({ background: true });
+            onRefresh?.();
+          }}
+          providers={providers}
+          providersError={providerList.state === 'error' ? providerList.error : null}
+          onRetryProviders={providerList.retry}
+          selectedProvider={selectedProvider}
+          setSelectedProvider={setSelectedProvider}
+        />
+      </div>
     );
   }
 
@@ -284,7 +388,8 @@ export default function EnrichTab({ onRefresh }) {
   // falling back to the category grid, where another click would race this one.
   if (activeCategory && !currentQuestion && loadingQuestion) {
     return (
-      <div className="flex items-center justify-center h-64">
+      <div key="loading" ref={viewRef} role="group" aria-label="Next question" className="flex items-center justify-center h-64">
+        {writingExit}
         <BrailleSpinner text="Loading question" />
       </div>
     );
@@ -296,6 +401,7 @@ export default function EnrichTab({ onRefresh }) {
     const Icon = categoryConfig?.icon || Sparkles;
     return (
       <div className="max-w-2xl mx-auto px-1">
+        {writingExit}
         <div className="mb-6">
           <button
             onClick={exitCategory}
@@ -312,13 +418,26 @@ export default function EnrichTab({ onRefresh }) {
           </div>
         </div>
         {questionError ? (
-          <ListLoadError
-            what="the next question"
-            error={questionError.error}
-            onRetry={() => loadQuestion(questionError.categoryId, questionError.skipList)}
-          />
+          <div key="error" ref={viewRef} role="group" aria-label="Next question">
+            <ListLoadError
+              what="the next question"
+              error={questionError.error}
+              onRetry={() => loadQuestion(questionError.categoryId, questionError.skipList, questionError.gapDimension)}
+            />
+          </div>
+        ) : followUpSkipped ? (
+          <div key="skipped" ref={viewRef} role="group" aria-label="Question skipped" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-port-border bg-port-card p-4">
+            <p className="text-port-text">You skipped this question.</p>
+            <button
+              type="button"
+              onClick={() => loadQuestion(activeCategory, skippedIndices, dimension)}
+              className="port-btn port-btn-secondary min-h-[44px]"
+            >
+              Ask another question
+            </button>
+          </div>
         ) : (
-          <div className="p-4 bg-port-success/10 border border-port-success/30 rounded-lg">
+          <div key="end" ref={viewRef} role="group" aria-label="No more questions" className="p-4 bg-port-success/10 border border-port-success/30 rounded-lg">
             <div className="flex items-center gap-3">
               <Check className="w-5 h-5 shrink-0 text-port-success" />
               <span className="text-port-success">
@@ -341,10 +460,11 @@ export default function EnrichTab({ onRefresh }) {
 
     return (
       <div className="max-w-2xl mx-auto px-1">
+        {writingExit}
         {/* Header */}
         <div className="mb-6 sm:mb-8">
           <button
-            onClick={exitCategory}
+            onClick={() => draft.leave(exitCategory)}
             className="flex items-center gap-2 text-gray-400 hover:text-white mb-4 py-2 min-h-[44px]"
           >
             <ArrowLeft size={18} />
@@ -386,23 +506,25 @@ export default function EnrichTab({ onRefresh }) {
 
         {/* Question */}
         {/* After a submit the form stays mounted while the next question loads. */}
-        {loadingQuestion && !submitting ? (
-          <div className="flex items-center justify-center h-48">
+        {showQuestionSpinner ? (
+          <div key="loading" ref={viewRef} role="group" aria-label="Next question" className="flex items-center justify-center h-48">
             <BrailleSpinner text="Loading" />
           </div>
         ) : (
-          <div className="bg-port-card rounded-lg border border-port-border p-6">
+          // Remount per question: focus moves on with it (autoFocus in the answer box, else the rating).
+          <div key={currentQuestion.questionId} className="bg-port-card rounded-lg border border-port-border p-6">
             <div className="mb-6">
               <span className="text-xs text-gray-500 uppercase tracking-wider">
                 {currentQuestion.questionType === 'scale' ? 'Rate This Statement' : currentQuestion.isGenerated ? 'AI Generated Follow-up' : 'Core Question'}
               </span>
-              <h3 className="text-xl text-white mt-2">{currentQuestion.question}</h3>
+              <h3 id={questionId} className="text-xl text-white mt-2">{currentQuestion.question}</h3>
               <div className="mt-2"><TwinContextChip context={currentQuestion.context} /></div>
             </div>
 
             <div className="mb-6">
               {currentQuestion.questionType === 'scale' ? (
                 <ScaleInput
+                  ref={viewRef}
                   groupLabel={currentQuestion.question}
                   labels={currentQuestion.labels}
                   value={scaleValue}
@@ -412,9 +534,8 @@ export default function EnrichTab({ onRefresh }) {
               ) : (
                 <>
                   <textarea
-                    // Remount per question so autoFocus returns to the answer box.
-                    key={currentQuestion.questionId}
                     aria-label="Your answer"
+                    aria-describedby={questionId}
                     readOnly={submitting}
                     value={answer}
                     onChange={(e) => setAnswer(e.target.value)}
@@ -432,7 +553,7 @@ export default function EnrichTab({ onRefresh }) {
 
             <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3">
               <button
-                onClick={skipQuestion}
+                onClick={() => draft.leave(skipQuestion)}
                 disabled={submitting || loadingQuestion}
                 className="flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-gray-400 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -458,6 +579,7 @@ export default function EnrichTab({ onRefresh }) {
                 )}
               </button>
             </div>
+            <UnsavedChangesConfirm guard={draft.exit} question="Discard the answer you typed?" label="Discard the typed answer" onDiscard={draft.discard} className="mt-4" variant="box" />
           </div>
         )}
 
@@ -479,6 +601,7 @@ export default function EnrichTab({ onRefresh }) {
   // Category selection view
   return (
     <div className="space-y-6">
+      {writingExit}
       {progressError && (
         <ListLoadError what="enrichment progress" error={progressError} onRetry={loadData} />
       )}
@@ -542,6 +665,7 @@ export default function EnrichTab({ onRefresh }) {
 
               <h3 className="font-semibold text-white mb-1">
                 <button
+                  ref={key === lastCategory ? viewRef : undefined}
                   type="button"
                   onClick={() => startCategory(key)}
                   className="text-left focus-visible:outline-hidden after:absolute after:inset-0 after:rounded-lg"
@@ -640,6 +764,7 @@ export default function EnrichTab({ onRefresh }) {
               {writingSamples.map((sample, index) => (
                 <div key={sample._key} className="relative">
                   <textarea
+                    ref={index === Math.min(removedSample, writingSamples.length - 1) ? sampleRef : undefined}
                     aria-label={`Writing sample ${index + 1}`}
                     value={sample.value}
                     onChange={(e) => updateWritingSample(index, e.target.value)}
@@ -673,6 +798,7 @@ export default function EnrichTab({ onRefresh }) {
               </button>
 
               <button
+                ref={analyzeRef}
                 onClick={analyzeWriting}
                 disabled={analyzingWriting}
                 className="port-btn port-btn-primary min-h-[44px] flex gap-2 py-3"
@@ -705,41 +831,7 @@ export default function EnrichTab({ onRefresh }) {
                   Analysis Results
                 </h4>
 
-                {writingAnalysis.analysis && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-                    {writingAnalysis.analysis.formality && (
-                      <div className="p-3 bg-port-bg rounded-lg">
-                        <div className="text-xs text-gray-500">Formality</div>
-                        <div className="text-white capitalize">{writingAnalysis.analysis.formality}</div>
-                      </div>
-                    )}
-                    {writingAnalysis.analysis.directness && (
-                      <div className="p-3 bg-port-bg rounded-lg">
-                        <div className="text-xs text-gray-500">Directness</div>
-                        <div className="text-white">{writingAnalysis.analysis.directness}/10</div>
-                      </div>
-                    )}
-                    {writingAnalysis.analysis.warmth && (
-                      <div className="p-3 bg-port-bg rounded-lg">
-                        <div className="text-xs text-gray-500">Warmth</div>
-                        <div className="text-white">{writingAnalysis.analysis.warmth}/10</div>
-                      </div>
-                    )}
-                    {writingAnalysis.analysis.humor && (
-                      <div className="p-3 bg-port-bg rounded-lg">
-                        <div className="text-xs text-gray-500">Humor</div>
-                        <div className="text-white capitalize">{writingAnalysis.analysis.humor}</div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {writingAnalysis.analysis?.overallVoice && (
-                  <div className="p-3 bg-port-bg rounded-lg">
-                    <div className="text-xs text-gray-500 mb-1">Overall Voice</div>
-                    <div className="text-white text-sm">{writingAnalysis.analysis.overallVoice}</div>
-                  </div>
-                )}
+                {writingAnalysis.analysis && <WritingAnalysisFields analysis={writingAnalysis.analysis} />}
 
                 <SuggestedDocuments
                   source="writing"

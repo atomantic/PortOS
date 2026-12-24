@@ -76,47 +76,51 @@ export default function StartStory() {
         <div className="max-w-4xl mx-auto space-y-6">
           {/* Universe choice, asked up front for all three modes. */}
           <section className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
-            <h2 className="text-sm font-semibold text-gray-200">Which universe?</h2>
-            {error && <ListLoadError what="universes" error={error} onRetry={retry} />}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
-                <input
-                  type="radio"
-                  name="universe-choice"
-                  checked={!useExisting}
-                  onChange={() => { setUseExisting(false); setUniverseId(''); }}
-                  className="accent-port-accent"
-                />
-                Start fresh
-              </label>
-              <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
-                <input
-                  type="radio"
-                  name="universe-choice"
-                  checked={useExisting}
-                  onChange={() => setUseExisting(true)}
-                  className="accent-port-accent"
-                  disabled={namedUniverses.length === 0}
-                />
-                Use an existing universe
-              </label>
-              {useExisting && (
-                <select
-                  id="start-story-universe"
-                  aria-label="Existing universe"
-                  value={universeId}
-                  onChange={(e) => setUniverseId(e.target.value)}
-                  className="bg-port-bg border border-port-border rounded px-3 py-1.5 text-sm text-gray-200 sm:ml-auto"
-                >
-                  <option value="">Select a universe…</option>
-                  {namedUniverses.map((u) => (
-                    <option key={u.id} value={u.id}>{u.name}</option>
-                  ))}
-                </select>
-              )}
-            </div>
+            <fieldset className="border-0 p-0 m-0 min-w-0 space-y-3">
+              <legend className="p-0">
+                <h2 className="text-sm font-semibold text-gray-200">Which universe?</h2>
+              </legend>
+              {error && <ListLoadError what="universes" error={error} onRetry={retry} />}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="universe-choice"
+                    checked={!useExisting}
+                    onChange={() => { setUseExisting(false); setUniverseId(''); }}
+                    className="accent-port-accent"
+                  />
+                  Start fresh
+                </label>
+                <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="universe-choice"
+                    checked={useExisting}
+                    onChange={() => setUseExisting(true)}
+                    className="accent-port-accent"
+                    disabled={namedUniverses.length === 0}
+                  />
+                  Use an existing universe
+                </label>
+                {useExisting && (
+                  <select
+                    id="start-story-universe"
+                    aria-label="Existing universe"
+                    value={universeId}
+                    onChange={(e) => setUniverseId(e.target.value)}
+                    className="bg-port-bg border border-port-border rounded px-3 py-1.5 text-sm text-gray-200 sm:ml-auto"
+                  >
+                    <option value="">Select a universe…</option>
+                    {namedUniverses.map((u) => (
+                      <option key={u.id} value={u.id}>{u.name}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </fieldset>
             {needsUniversePick && (
-              <p className="text-xs text-port-warning">Pick a universe above to continue, or switch to “Start fresh.”</p>
+              <p role="status" className="text-xs text-port-warning">Pick a universe above to continue, or switch to “Start fresh.”</p>
             )}
           </section>
 

@@ -249,7 +249,7 @@ describe('subcalendar color', () => {
   });
 
   it.each([
-    ['Disable Work', { enabled: false }],
+    ['Sync Work', { enabled: false }],
     ['Dormant', { dormant: true }],
   ])('preserves the color when blur is followed by %s', async (name, fields) => {
     let finishColor;
@@ -261,7 +261,7 @@ describe('subcalendar color', () => {
       'focus-within:ring-2', 'focus-within:ring-port-accent', 'pointer-coarse:min-h-11', 'pointer-coarse:min-w-11',
     );
     const action = screen.getByRole('button', { name });
-    expect(screen.getByRole('button', { name: 'Disable Work', pressed: true })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Sync Work', pressed: true })).toBeEnabled();
 
     fireEvent.input(picker, { target: { value: '#ff1000' } });
     await act(async () => fireEvent.blur(picker));
@@ -287,14 +287,14 @@ describe('subcalendar color', () => {
     const picker = await openColorPicker();
     fireEvent.input(picker, { target: { value: '#ff1000' } });
     await act(async () => fireEvent.blur(picker));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Disable Work' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Sync Work' })));
     await act(async () => failColor(new Error('Synthetic save failure')));
 
     expect(api.updateSubcalendars).toHaveBeenNthCalledWith(
       2, account.id, { subcalendars: [{ ...subcalendar, enabled: false }] }, { silent: true },
     );
     expect(picker).toHaveValue(subcalendar.color);
-    expect(screen.getByRole('button', { name: 'Enable Work', pressed: false })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Sync Work', pressed: false })).toBeEnabled();
     expect(toast.error).toHaveBeenCalledExactlyOnceWith('Failed to update subcalendars');
   });
 
@@ -303,8 +303,8 @@ describe('subcalendar color', () => {
     await openColorPicker();
 
     for (const [index, name, fields] of [
-      [1, 'Disable Work', { enabled: false }],
-      [2, 'Enable Work', { enabled: true }],
+      [1, 'Sync Work', { enabled: false }],
+      [2, 'Sync Work', { enabled: true }],
       [3, 'Dormant', { dormant: true }],
       [4, 'Activate', { dormant: false }],
     ]) {

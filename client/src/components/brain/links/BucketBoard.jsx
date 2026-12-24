@@ -17,6 +17,7 @@ import useSwapFocus from '../../../hooks/useSwapFocus.js';
 export default function BucketBoard({ links, buckets, setBuckets, onAssignLink, onAddLinkToBucket, onBucketDeleted, watches, onOpenWatch, renderBucketReorder, renderChipReorder }) {
   const [creating, setCreating] = useState(false);
   const createRef = useSwapFocus(creating);
+  const boardRef = useSwapFocus(buckets.length);
   const [newName, setNewName] = useState('');
 
   const handleCreate = useSingleFlight(async (e) => {
@@ -71,7 +72,7 @@ export default function BucketBoard({ links, buckets, setBuckets, onAssignLink, 
   }, [links]);
 
   return (
-    <div className="@container">
+    <div ref={boardRef} role="group" aria-label="Buckets" className="@container">
       <div className="grid grid-cols-1 @md:grid-cols-2 @4xl:grid-cols-3 gap-4">
         {buckets.map((bucket, bucketIndex) => (
           <BucketCard

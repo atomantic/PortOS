@@ -335,6 +335,16 @@ describe('mediaJobQueue', () => {
     expect(settleVideoAttempt).toHaveBeenCalledWith('example-project', 'example-attempt', { jobId: job.jobId, status: 'uncertain' });
   });
 
+  it('settles a Creative Director clip that may be billed as uncertain, so it is not paid for again without a click', async () => {
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'grok', prompt: 'lost answer', videoProduction: { projectId: 'example-project', attemptId: 'example-attempt' } } });
+    await waitFor(() => stubs.generateVideoGrok.mock.calls.length === 1);
+    const { settleVideoAttempt } = await import('../creativeDirector/videoExecution.js');
+    settleVideoAttempt.mockClear();
+    videoGenEvents.emit('failed', { generationId: jobId, error: 'No answer. This render may be billed' });
+    await waitFor(() => settleVideoAttempt.mock.calls.length === 1);
+    expect(settleVideoAttempt).toHaveBeenCalledWith('example-project', 'example-attempt', { jobId, status: 'uncertain' });
+  });
+
   it('refuses cancellation when completion starts during provider resolution', async () => {
     const job = await mediaJobQueue.enqueueJob({ kind: 'video', params: { prompt: 'import race' } });
     await waitFor(() => stubs.generateVideo.mock.calls.length === 1);
@@ -458,6 +468,23 @@ describe('mediaJobQueue', () => {
     ]);
   });
 
+  it('gives a page that connects after the restart the result of a finished job, and closes its stream', async () => {
+    stubs.generateVideo.mockImplementation(async ({ jobId }) => ({ jobId }));
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { prompt: 'a harbour' } });
+    await waitFor(() => stubs.generateVideo.mock.calls.length === 1);
+    videoGenEvents.emit('completed', { generationId: jobId, filename: `${jobId}.mp4` });
+    const snapshot = () => readFileSync(join(tempDataDir, 'media-jobs.json'));
+    await waitFor(() => JSON.parse(snapshot()).jobs.find((job) => job.id === jobId)?.status === 'completed');
+    await importFresh();
+    await mediaJobQueue.initMediaJobQueue();
+
+    const response = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), on: vi.fn() };
+    expect(mediaJobQueue.attachSseClient(jobId, response)).toBe(true);
+    expect(response.write.mock.calls.map(([frame]) => JSON.parse(frame.slice('data: '.length))))
+      .toEqual([{ type: 'complete', result: expect.objectContaining({ filename: `${jobId}.mp4` }) }]);
+    expect(response.end).toHaveBeenCalledOnce();
+  });
+
   it('announces a restart failure even when one of its listeners cannot load', async () => {
     const id = '00000000-0000-4000-8000-0000000000a2';
     writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({ jobs: [{
@@ -570,12 +597,15 @@ describe('mediaJobQueue', () => {
     expect(JSON.parse(readFileSync(path, 'utf8')).jobs).toEqual([completed]);
   });
 
-  it('boot recovery: a running job under a maintenance hold is archived with its inputs, never failed or replayed', async () => {
+  it('boot recovery: a running job under a maintenance hold is archived with its inputs, never stopped, failed or replayed', async () => {
     const id = '00000000-0000-4000-8000-000000000103';
     const uploads = join(tempDataDir, 'uploads');
     mkdirSync(uploads, { recursive: true });
     const staged = join(uploads, 'held-frame.png');
     writeFileSync(staged, 'staged');
+    // The start stops the render of each directory here and deletes the directory.
+    const detached = join(tempDataDir, 'videos', '.detached', id);
+    mkdirSync(detached, { recursive: true });
     writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({ jobs: [{
       id, kind: 'video', status: 'running',
       queuedAt: '2026-04-30T10:00:00.000Z', startedAt: '2026-04-30T10:00:01.000Z',
@@ -594,6 +624,7 @@ describe('mediaJobQueue', () => {
       expect(saved).toMatchObject({ id, status: 'running' });
       expect(saved).not.toHaveProperty('completedAt');
       expect(existsSync(staged)).toBe(true);
+      expect(existsSync(detached)).toBe(true);
       expect(stubs.generateVideo).not.toHaveBeenCalled();
     } finally { maintenance.resume({ id: hold.id, revision: hold.revision }); }
   });

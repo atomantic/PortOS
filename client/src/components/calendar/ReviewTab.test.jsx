@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from '../../lib/router/index.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -136,6 +137,30 @@ describe('ReviewTab', () => {
     expect(screen.queryByText('Sync your calendar to see events here')).toBeNull();
   });
 
+  it('logs only the part of an overnight event that falls on the reviewed day, and keeps the form when saving fails', async () => {
+    const overnight = {
+      id: 'overnight', title: 'Night shift', startTime: '2026-01-01T22:00:00', endTime: '2026-01-02T01:00:00',
+      matchingGoals: [{ goalId: 'goal-a', goalTitle: 'Goal A' }],
+    };
+    getDailyReview.mockResolvedValue(reviewPage([overnight]));
+    confirmDailyReviewEvent.mockRejectedValueOnce(new Error('offline'));
+    const minutesOn = async (date) => {
+      const view = render(<MemoryRouter initialEntries={[`/calendar/review?reviewDate=${date}`]}><ReviewTab /></MemoryRouter>);
+      fireEvent.click(await screen.findByRole('button', { name: /^Confirm .* happened$/ }));
+      return [view, screen.getByLabelText('Duration in minutes').value];
+    };
+    const [firstDay, before] = await minutesOn('2026-01-01');
+    firstDay.unmount();
+    const [, after] = await minutesOn('2026-01-02');
+    expect([before, after]).toEqual(['120', '60']);
+
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Typed note' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm', exact: true })); });
+    expect(screen.getByLabelText('Note').value).toBe('Typed note');
+    confirmDailyReviewEvent.mockReset();
+    getDailyReview.mockReset().mockImplementation(() => Promise.resolve(reviewPage([])));
+  });
+
   it('keeps goal progress attached to the selected event and review date', async () => {
     const [first, second, unlinked] = dayEvents(0, 3);
     first.matchingGoals = [{ goalId: 'goal-a', goalTitle: 'Goal A' }];
@@ -163,7 +188,7 @@ describe('ReviewTab', () => {
       </MemoryRouter>
     );
 
-    const confirmButtons = await screen.findAllByRole('button', { name: 'Confirm - it happened' });
+    const confirmButtons = await screen.findAllByRole('button', { name: /^Confirm .* happened$/ });
     fireEvent.click(confirmButtons[0]);
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'First draft' } });
     await act(async () => { fireEvent.click(confirmButtons[1]); });
@@ -178,7 +203,7 @@ describe('ReviewTab', () => {
     expect(confirmDailyReviewEvent).toHaveBeenNthCalledWith(1, '2026-01-01', {
       eventId: unlinked.id, happened: true,
     });
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Confirm - it happened' })).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Confirm .* happened$/ })).toHaveLength(1));
     expect(screen.getByLabelText('Note').value).toBe('Second draft');
     expect(screen.getByLabelText('Duration in minutes').value).toBe('35');
 
@@ -188,15 +213,31 @@ describe('ReviewTab', () => {
     });
     await waitFor(() => expect(screen.queryByLabelText('Note')).toBeNull());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm - it happened' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Confirm .* happened$/ }));
     expect(screen.getByLabelText('Note').value).toBe(first.title);
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText(first.title)).toBeTruthy();
     expect(screen.queryByLabelText('Note')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm - it happened' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Confirm .* happened$/ }));
     expect(screen.getByLabelText('Goal').value).toBe('goal-a');
     expect(confirmDailyReviewEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves the keyboard to the next event without an answer, then to the finished day', async () => {
+    const page = reviewPage(dayEvents(0, 2));
+    const answered = (...ids) => ({ ...page, confirmations: Object.fromEntries(ids.map(id => [id, { happened: true }])), summary: { ...page.summary, unreviewed: 2 - ids.length } });
+    getDailyReview.mockResolvedValueOnce(page).mockResolvedValueOnce(answered('event-0')).mockResolvedValueOnce(answered('event-0', 'event-1'));
+    confirmDailyReviewEvent.mockResolvedValue({ ok: true });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/calendar/review?reviewDate=2026-01-01']}><ReviewTab /></MemoryRouter>);
+
+    (await screen.findByRole('button', { name: 'Confirm Event 0 happened' })).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm Event 1 happened' })).toHaveFocus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Events of the day' })).toHaveFocus());
+    expect(screen.getAllByText('Happened')).toHaveLength(2);
   });
 
   describe('paged days', () => {
@@ -212,7 +253,7 @@ describe('ReviewTab', () => {
       expect(getDailyReview).toHaveBeenLastCalledWith('2026-01-01', { limit: 200, offset: 200 }, expect.anything());
       expect(screen.getByText('201 events')).toBeTruthy();
       expect(screen.getByText('201 to review')).toBeTruthy();
-      expect(screen.getAllByLabelText('Confirm - it happened')).toHaveLength(201);
+      expect(screen.getAllByLabelText(/^Confirm .* happened$/)).toHaveLength(201);
       expect(screen.queryByRole('alert')).toBeNull();
     });
 
@@ -227,7 +268,7 @@ describe('ReviewTab', () => {
 
       const alert = await screen.findByRole('alert');
       expect(alert.textContent).toContain('Showing 200 of 201 events');
-      expect(screen.getAllByLabelText('Confirm - it happened')).toHaveLength(200);
+      expect(screen.getAllByLabelText(/^Confirm .* happened$/)).toHaveLength(200);
       expect(screen.getByText('201 to review')).toBeTruthy();
 
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -286,7 +327,7 @@ describe('ReviewTab', () => {
       const subcalMeta = screen.getByText(/Personal Calendar With Long Name/);
       expect(subcalMeta.parentElement.className).toContain('flex-wrap');
 
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm - it happened' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Confirm .* happened$/ }));
       const goalSelect = screen.getByLabelText('Goal');
       expect(goalSelect.className).toContain('min-w-0');
       expect(goalSelect.parentElement.className).toContain('flex-wrap');

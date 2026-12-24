@@ -246,6 +246,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
     if (activeJob.height) setHeight(activeJob.height);
     if (activeJob.steps != null) setSteps(activeJob.steps);
     if (activeJob.guidance != null) setGuidance(activeJob.guidance);
+    if (activeJob.cfgScale != null) setCfgScale(activeJob.cfgScale);
     if (activeJob.seed != null) setSeed(activeJob.seed);
     if (activeJob.quantize != null) setQuantize(String(activeJob.quantize));
   }, []);
@@ -282,6 +283,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
     if (image.seed != null) setSeed(String(image.seed));
     if (image.steps) setSteps(String(image.steps));
     if (image.guidance != null) setGuidance(String(image.guidance));
+    if (image.cfgScale != null) setCfgScale(image.cfgScale);
     if (image.quantize) setQuantize(String(image.quantize));
     if (image.width) setWidth(image.width);
     if (image.height) setHeight(image.height);
@@ -588,6 +590,8 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
       i2iCapable,
       referenceSlotCount,
       showReferenceStrength: supportsReferenceStrength(effectiveMode) && isFlux2Model,
+      // A cloud render shows and sends no seed, so its batch has none to step.
+      batchSeed: isCloudMode && !remoteTargetActive ? '' : seed,
       composedPrompt,
       styledPrompt: composedPrompt.prompt,
       activeStylePresets,

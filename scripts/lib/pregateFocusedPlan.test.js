@@ -24,12 +24,12 @@ describe('downgradeFullPlan', () => {
     ];
     const downgraded = downgradeFullPlan(planWith({ full: true }), tracked);
     expect(downgraded.full).toBe(false);
-    expect(downgraded.server).toEqual({ mode: 'files', files: serverGuards, sources: [] });
-    expect(downgraded.client).toEqual({ mode: 'files', files: clientGuards, sources: [] });
+    expect(downgraded.server).toEqual({ mode: 'files', files: serverGuards });
+    expect(downgraded.client).toEqual({ mode: 'files', files: clientGuards });
     const stages = resolvePlanStages(downgraded);
     expect(stages.map((stage) => stage.name)).toContain('client tests');
     expect(stages.find((stage) => stage.name === 'client tests').env).toMatchObject({
-      CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(clientGuards), CI_TEST_SOURCES: '[]',
+      CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(clientGuards),
     });
   });
 
@@ -62,7 +62,7 @@ describe('downgradeFullPlan scoped plans', () => {
     const lint = { mode: 'files', files: ['server/lib/foo.js'] };
     const downgraded = downgradeFullPlan(scoped(lint), tracked, ['server/lib/foo.js']);
     expect(downgraded.lint).toEqual(lint);
-    expect(downgraded.client).toEqual({ mode: 'skip', files: [], sources: [] });
+    expect(downgraded.client).toEqual({ mode: 'skip', files: [] });
     expect(workflowLintSelected(downgraded)).toBe(false);
   });
 
@@ -103,15 +103,15 @@ describe('focused local policy', () => {
   it('runs direct behavior owners and edited unit tests without transitive or resource suites', async () => {
     const tracked = ['server/lib/a.js', 'server/lib/a.test.js', 'server/lib/unrelated.test.js', 'server/lib/a.db.test.js', 'server/lib/a.browser.test.js', 'client/src/Card.jsx', 'client/src/Card.test.jsx', 'scripts/tool.test.js', 'server/services/htmlComposition/index.test.js'];
     const changed = ['server/lib/a.js', 'client/src/Card.jsx', 'scripts/tool.test.js', 'server/lib/a.db.test.js', 'server/lib/a.browser.test.js', 'docs/README.md', 'server/services/htmlComposition/index.test.js'];
-    const local = await focusedLocalPlan(planWith({ browser: { files: ['server/services/htmlComposition/index.test.js'] }, server: { mode: 'related', files: ['server/lib/unrelated.test.js'], sources: ['server/lib/a.js'] } }), tracked, changed);
-    expect(local.server).toEqual({ mode: 'files', files: ['server/lib/a.test.js', 'scripts/tool.test.js'], sources: [] });
+    const local = await focusedLocalPlan(planWith({ browser: { files: ['server/services/htmlComposition/index.test.js'] }, server: { mode: 'files', files: ['server/lib/unrelated.test.js'] } }), tracked, changed);
+    expect(local.server).toEqual({ mode: 'files', files: ['server/lib/a.test.js', 'scripts/tool.test.js'] });
     expect(local.client.files).toContain('client/src/Card.test.jsx');
     expect(resolvePlanStages(local, { skip: { db: true, browser: true, build: true, smoke: true } }).every(stage => !['db', 'browser', 'build', 'smoke'].includes(stage.suite))).toBe(true);
   });
 });
 
 describe('focused local policy: referencing suites within two import hops', () => {
-  const plan = () => planWith({ browser: { files: [] }, server: { mode: 'related', files: [], sources: [] } });
+  const plan = () => planWith({ server: { mode: 'files', files: [] } });
   const reader = files => path => files[path] ?? null;
   const plant = (files, extraTracked = []) => ({ tracked: [...new Set([...Object.keys(files), ...extraTracked])], read: reader(files) });
 

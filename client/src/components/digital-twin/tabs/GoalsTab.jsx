@@ -4,14 +4,17 @@ import { Link } from '../../../lib/router/index.js';
 import { Target, Plus, Check, Clock, AlertTriangle, Activity, ChevronRight } from '../../icons';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import {
   getGoals,
   getLongevity,
   setBirthDate,
   deriveLongevity,
 } from '../../../services/apiGoals.js';
+import { formatDateNumeric } from '../../../lib/formatters';
+import toast from '../../ui/Toast';
 import LoadFailedState from '../../ui/LoadFailedState';
-import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOALS_NEW_PATH, goalDetailPath } from '../../goals/goalConstants';
+import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOALS_LIST_PATH, GOALS_NEW_PATH, goalClosedOn, goalDetailPath } from '../../goals/goalConstants';
 import { urgencyColor } from './urgencyColor';
 
 function urgencyLabel(urgency) {
@@ -77,6 +80,7 @@ export default function GoalsTab({ onRefresh }) {
     setSavingBirthDate(true);
     try {
       await setBirthDate(birthDateInput);
+      toast.success('Birth date saved');
       setShowBirthDate(false);
       await loadData();
       onRefresh?.();
@@ -91,6 +95,7 @@ export default function GoalsTab({ onRefresh }) {
     setDerivingLongevity(true);
     try {
       await deriveLongevity();
+      toast.success('Life expectancy updated');
       await loadData();
     } catch {
       // The request helper already shows the failure toast.
@@ -98,6 +103,10 @@ export default function GoalsTab({ onRefresh }) {
       setDerivingLongevity(false);
     }
   };
+
+  const hasBirthDate = !!goalsData?.birthDate;
+  const showBirthDateForm = !goalsData?.birthDateUnreadable && (showBirthDate || !hasBirthDate);
+  const birthDateButtonRef = useSwapFocus(showBirthDateForm);
 
   if (loading) {
     return <StackedCardsSkeleton label="Loading goals" cards={2} />;
@@ -109,7 +118,6 @@ export default function GoalsTab({ onRefresh }) {
 
   const activeGoals = goalsData?.goals?.filter(g => g.status === 'active') || [];
   const completedGoals = goalsData?.goals?.filter(g => g.status === 'completed') || [];
-  const hasBirthDate = !!goalsData?.birthDate;
   const hasLongevity = !!longevity?.derivedAt;
   const timeHorizons = longevity?.timeHorizons;
 
@@ -134,6 +142,7 @@ export default function GoalsTab({ onRefresh }) {
             )}
             {hasBirthDate && (
               <button
+                ref={birthDateButtonRef}
                 type="button"
                 onClick={() => setShowBirthDate(!showBirthDate)}
                 aria-expanded={showBirthDate}
@@ -146,7 +155,7 @@ export default function GoalsTab({ onRefresh }) {
           </div>
         </div>
 
-        {!goalsData?.birthDateUnreadable && (showBirthDate || !hasBirthDate) && (
+        {showBirthDateForm && (
           <div id="goals-birth-date-form" className="flex flex-wrap gap-2 mb-3">
             <input
               type="date"
@@ -261,7 +270,11 @@ export default function GoalsTab({ onRefresh }) {
           </Link>
         </div>
 
-        {activeGoals.length === 0 ? (
+        {activeGoals.length === 0 && goalsData?.goals?.length > 0 ? (
+          <p className="text-sm text-port-text-muted py-4 text-center">
+            No goal is active right now. <Link to={GOALS_LIST_PATH} className="text-port-accent hover:underline">All goals</Link>
+          </p>
+        ) : activeGoals.length === 0 ? (
           <p className="text-sm text-gray-500 py-4 text-center">
             No goals yet. Add your first goal to start tracking with mortality-aware urgency scoring.
           </p>
@@ -333,7 +346,7 @@ export default function GoalsTab({ onRefresh }) {
                   <Link to={goalDetailPath(goal.id)} className="flex items-center gap-2 py-1.5 text-sm hover:text-gray-300">
                     <CatIcon className={`w-4 h-4 ${cat.color} opacity-50`} />
                     <span className="text-gray-500 line-through">{goal.title}</span>
-                    <span className="text-xs text-gray-600 ml-auto">{horizonLabel(goal.horizon)}</span>
+                    <span className="text-xs text-port-text-muted ml-auto">{[formatDateNumeric(goalClosedOn(goal)), horizonLabel(goal.horizon)].filter(Boolean).join(' · ')}</span>
                   </Link>
                 </li>
               );

@@ -23,7 +23,12 @@ vi.mock('./installState.js', () => ({
   getInstallState: vi.fn(async () => null),
 }));
 
+vi.mock('./cos/cosState.js', () => ({
+  readAgentsStateForSafetyCheck: vi.fn(async () => ({ trusted: true, agents: {} })),
+}));
+
 const installState = await import('./installState.js');
+const { readAgentsStateForSafetyCheck } = await import('./cos/cosState.js');
 
 const { addTask, getAllTasks } = await import('./cos/cosTaskStore.js');
 const { isRunning } = await import('./cos/cos.js');
@@ -48,7 +53,7 @@ function filedTasks() {
   return addTask.mock.calls.map(([task]) => task);
 }
 
-function emitProviderFailure({ provider = 'Primary CLI', model = 'm-1', runId = 'run-1' } = {}) {
+function emitProviderFailure({ provider = 'Primary CLI', model = 'm-1', runId = 'run-1', errorDetails } = {}) {
   errorEvents.emit('error', {
     code: 'AI_PROVIDER_EXECUTION_FAILED',
     message: `AI provider ${provider} execution failed: boom`,
@@ -61,6 +66,7 @@ function emitProviderFailure({ provider = 'Primary CLI', model = 'm-1', runId = 
       providerId: provider.toLowerCase().replace(/\s+/g, '-'),
       model,
       exitCode: 1,
+      errorDetails,
     },
   });
 }
@@ -957,5 +963,71 @@ describe('autoFixer — stale deployed build in the investigation body', () => {
 
     expect(installState.getInstallState).not.toHaveBeenCalled();
     expect(filedTasks()[0].context).not.toContain('Deployed Build');
+  });
+});
+
+// A 15-minute limit was raised in a merged PR, but the server that had started
+// before the merge timed out again and got a second investigation.
+describe('autoFixer — a merged fix that waits for a restart', () => {
+  const FAILURE = { provider: 'Example CLI', model: 'm-1', errorDetails: 'CLI run timed out after 900000ms' };
+  const UPTIME_SECONDS = 2 * 60 * 60;
+  const afterStart = () => new Date(Date.now() - 60_000).toISOString();
+  const beforeStart = () => new Date(Date.now() - UPTIME_SECONDS * 1000 - 60_000).toISOString();
+
+  function priorInvestigation({ mergedAt, reason = FAILURE.errorDetails, taskOutcome = 'completed', trusted = true }) {
+    getAllTasks.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [{
+      id: 'sys-prior',
+      status: 'completed',
+      metadata: {
+        isInvestigation: true,
+        investigationFingerprint: 'unknown:provider-failure:Example CLI',
+        diagnostics: { target: 'Example CLI (m-1)', failureReason: reason },
+        updatedAt: new Date().toISOString(),
+      },
+    }] } });
+    readAgentsStateForSafetyCheck.mockResolvedValue({ trusted, agents: { 'agent-1': {
+      taskId: 'sys-prior',
+      status: 'completed',
+      result: { success: true, taskOutcome: { status: taskOutcome } },
+      metadata: { mergedPullRequests: mergedAt ? [{ url: 'https://example.com/pull/1', mergedAt }] : [] },
+    } } });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(process, 'uptime').mockReturnValue(UPTIME_SECONDS);
+    addTask.mockClear();
+    _resetAutoFixerForTests();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    process.uptime.mockRestore();
+    getAllTasks.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [] } });
+    readAgentsStateForSafetyCheck.mockResolvedValue({ trusted: true, agents: {} });
+    _resetAutoFixerForTests();
+  });
+
+  it('files nothing when the fix for this failure merged after the process started', async () => {
+    priorInvestigation({ mergedAt: afterStart() });
+    emitProviderFailure(FAILURE);
+    await vi.advanceTimersByTimeAsync(5500);
+    await vi.dynamicImportSettled();
+    expect(readAgentsStateForSafetyCheck).toHaveBeenCalled();
+    expect(addTask).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the fix was already running', () => ({ mergedAt: beforeStart() })],
+    ['the failure text differs', () => ({ mergedAt: afterStart(), reason: 'HTTP 500' })],
+    ['the investigation merged nothing', () => ({})],
+    ['the investigation reported no fix', () => ({ mergedAt: afterStart(), taskOutcome: 'no-action-needed' })],
+    ['the agent records are unreadable', () => ({ mergedAt: afterStart(), trusted: false })],
+  ])('still files when %s', async (_label, prior) => {
+    priorInvestigation(prior());
+    emitProviderFailure(FAILURE);
+    await vi.advanceTimersByTimeAsync(5500);
+    await vi.dynamicImportSettled();
+    await vi.waitFor(() => expect(addTask).toHaveBeenCalledTimes(1));
   });
 });

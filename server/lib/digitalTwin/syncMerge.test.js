@@ -116,6 +116,82 @@ describe('mergeMeta enrichment (mergeEnrichment remoteNewer on lastSession)', ()
   });
 });
 
+describe('mergeMeta saved enrichment lists (#26798)', () => {
+  const day = (n) => `2026-01-0${n}T00:00:00.000Z`;
+  const titles = (...names) => names.map((title) => ({ title }));
+  // `lists` is { category: [items, savedAt] }; no `savedAt` is a list from an older version.
+  const twin = (lastSession, lists) => ({
+    enrichment: {
+      completedCategories: [], lastSession,
+      questionsAnswered: Object.fromEntries(Object.entries(lists).map(([key, [items]]) => [key, items.length])),
+      listItems: Object.fromEntries(Object.entries(lists).map(([key, [items]]) => [key, items])),
+      ...(Object.values(lists).some(([, savedAt]) => savedAt) && {
+        listItemsUpdatedAt: Object.fromEntries(Object.entries(lists).filter(([, [, savedAt]]) => savedAt).map(([key, [, savedAt]]) => [key, savedAt])),
+      }),
+    },
+  });
+  const expectMerged = (a, b, lists, counts) => {
+    const { merged } = mergeMeta(a, b);
+    expect(merged.enrichment.listItems).toEqual(lists);
+    expect(merged.enrichment.questionsAnswered).toEqual(counts);
+    expect(mergeMeta(b, a).merged).toEqual(merged);
+    expect(mergeMeta(merged, a).changed).toBe(false);
+    expect(mergeMeta(merged, b).changed).toBe(false);
+  };
+  const long = titles('One', 'Two', 'Three');
+  const short = titles('One');
+
+  it('keeps the list saved last when another answer moved the session of the other machine', () => {
+    expectMerged(twin(day(3), { favorite_books: [long, day(3)] }), twin(day(4), { favorite_books: [short, day(1)] }),
+      { favorite_books: long }, { favorite_books: 3 });
+  });
+
+  it('keeps two different lists changed on two machines', () => {
+    expectMerged(
+      twin(day(3), { favorite_books: [long, day(3)], favorite_movies: [short, day(1)] }),
+      twin(day(4), { favorite_books: [short, day(1)], favorite_movies: [long, day(4)] }),
+      { favorite_books: long, favorite_movies: long }, { favorite_books: 3, favorite_movies: 3 },
+    );
+  });
+
+  it.each([['a stamped', day(1)], ['an older', undefined]])('keeps a shortened list and its count against %s copy', (_name, savedAt) => {
+    expectMerged(twin(day(3), { favorite_books: [short, day(3)] }), twin(day(2), { favorite_books: [long, savedAt] }),
+      { favorite_books: short }, { favorite_books: 1 });
+  });
+
+  it('merges two copies without stamps by session, with the higher count', () => {
+    expectMerged(twin(day(3), { favorite_books: [short] }), twin(day(2), { favorite_books: [long] }),
+      { favorite_books: short }, { favorite_books: 3 });
+  });
+});
+
+describe('mergeMeta answers of a deleted Enrich document (#26712)', () => {
+  const answered = {
+    completedCategories: ['communication', 'values'], lastSession: null,
+    questionsAnswered: { values: 4, communication: 3 }, answeredQuestions: { values: [0, 1, 2], communication: [0, 1, 2] },
+    redirectedAnswers: { values: { boundaries: 1 } }, scaleQuestionsAnswered: { 'val-1': 4 },
+  };
+  const doc = { id: 'd', filename: 'VALUES.md', createdAt: '2026-01-01T00:00:00.000Z' };
+  const deleted = {
+    documents: [], deletedDocuments: [{ filename: 'VALUES.md', deletedAt: '2026-02-01T00:00:00.000Z' }],
+    enrichment: {
+      completedCategories: ['communication'], lastSession: null, questionsAnswered: { values: 1, communication: 3 },
+      answeredQuestions: { communication: [0, 1, 2] }, redirectedAnswers: {}, scaleQuestionsAnswered: { 'val-1': 4 },
+    },
+  };
+
+  it('does not take them back from a peer, and drops them there', () => {
+    const peer = { documents: [doc], enrichment: answered };
+    expect(mergeMeta(deleted, peer)).toMatchObject({ changed: false, merged: { enrichment: deleted.enrichment } });
+    expect(mergeMeta(peer, deleted).merged.enrichment).toEqual(deleted.enrichment);
+  });
+
+  it('keeps them once the document exists again', () => {
+    const again = { documents: [{ ...doc, createdAt: '2026-03-01T00:00:00.000Z' }], enrichment: answered };
+    expect(mergeMeta(deleted, again).merged.enrichment.questionsAnswered.values).toBe(4);
+  });
+});
+
 describe('mergeMeta answered enrichment questions (#26299)', () => {
   const twin = (count, answered) => ({
     enrichment: {
@@ -138,6 +214,15 @@ describe('mergeMeta answered enrichment questions (#26299)', () => {
 
   it('adds no list when neither side has one', () => {
     expect(mergeMeta(twin(1), twin(2)).merged.enrichment).not.toHaveProperty('answeredQuestions');
+  });
+});
+
+describe('mergeMeta redirected answer counts', () => {
+  it('keeps the higher count per dimension', () => {
+    const twin = (redirected) => ({ enrichment: { redirectedAnswers: { personality_assessments: redirected } } });
+    const { merged } = mergeMeta(twin({ extraversion: 2, neuroticism: 1 }), twin({ extraversion: 1, agreeableness: 3 }));
+    expect(merged.enrichment.redirectedAnswers.personality_assessments)
+      .toEqual({ extraversion: 2, neuroticism: 1, agreeableness: 3 });
   });
 });
 
@@ -209,5 +294,33 @@ describe('mergeTaste section reset', () => {
       expect(merged.sections.s.responses.map((r) => r.questionId)).toEqual(['new']);
       expect(merged.sections.s).toMatchObject({ status: 'in_progress', summary: null, resetAt: RESET });
     }
+  });
+});
+
+describe('mergeTaste summary time', () => {
+  const profile = (section) => ({ updatedAt: '2026-01-01', sections: { s: { status: 'completed', responses: [], ...section } } });
+
+  it('takes the time with a summary filled from the peer, and none from another summary', () => {
+    const theirs = profile({ summary: 'theirs', summaryAt: '2026-01-02' });
+    expect(mergeTaste(profile({ summary: null }), theirs).merged.sections.s).toMatchObject({ summary: 'theirs', summaryAt: '2026-01-02' });
+    expect(mergeTaste(profile({ summary: 'ours' }), theirs).changed).toBe(false);
+    expect(mergeTaste(profile({ summary: 'theirs' }), theirs).merged.sections.s.summaryAt).toBe('2026-01-02');
+  });
+
+  // Machine B kept its old text and went on asking for a new one (#26708).
+  it('takes the newer of two summaries with its time, in both directions', () => {
+    const answer = { questionId: 'q', answer: 'new', answeredAt: '2026-02-01' };
+    const old = profile({ summary: 'old', summaryAt: '2026-01-02', responses: [answer] });
+    const fresh = profile({ summary: 'fresh', summaryAt: '2026-02-02', responses: [answer] });
+
+    expect(mergeTaste(old, fresh).merged.sections.s).toMatchObject({ summary: 'fresh', summaryAt: '2026-02-02' });
+    expect(mergeTaste(fresh, old).changed).toBe(false);
+    expect(mergeTaste(mergeTaste(old, fresh).merged, fresh).changed).toBe(false);
+  });
+
+  it('keeps the local summary when only one has a time', () => {
+    const timed = profile({ summary: 'timed', summaryAt: '2026-02-02' });
+    expect(mergeTaste(timed, profile({ summary: 'untimed' })).changed).toBe(false);
+    expect(mergeTaste(profile({ summary: 'untimed' }), timed).changed).toBe(false);
   });
 });

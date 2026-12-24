@@ -96,6 +96,20 @@ const TONAL_TEXT_PAIRS = [
 
 const TONAL_ALPHA_STEPS = [0.05, 0.08, 0.1, 0.15, 0.2, 0.25, 0.3];
 
+const INTERACTIVE_SURFACE_TOKENS = [
+  '--port-control-bg',
+  '--port-control-bg-hover',
+  '--port-active-bg',
+  '--port-hover-bg',
+];
+
+const INTERACTIVE_TEXT_TOKENS = [
+  '--port-text',
+  '--port-text-muted',
+  '--port-text-subtle',
+  '--port-accent-text',
+];
+
 // Linear alpha blend of a foreground color over a background color, both
 // as [r, g, b] arrays — the shared math behind every "what does this
 // translucent layer actually render as" surface below.
@@ -106,6 +120,34 @@ const minimumCardSurface = (theme) => {
   const card = parseRgb(theme.colors['--port-card']);
   const floor = Number(theme.tokens['--port-card-min-alpha']);
   return blendOver(card, floor, bg);
+};
+
+// Expand `var(--port-*)` references against a theme's colors and tokens, then
+// extract every `rgb(r g b [/ alpha])` color stop (covering both solid fills
+// and multi-stop `linear-gradient(...)` interactive surfaces).
+const resolveCssColorStops = (theme, tokenName) => {
+  const raw = theme.tokens[tokenName];
+  expect(raw, `${tokenName} missing in ${theme.id}`).toBeTruthy();
+  let expanded = raw;
+  for (let pass = 0; pass < 4 && expanded.includes('var('); pass += 1) {
+    expanded = expanded.replace(
+      /var\((--port-[a-z0-9-]+)\)/g,
+      (_match, ref) => theme.colors[ref] ?? theme.tokens[ref] ?? '',
+    );
+  }
+  const stops = [
+    ...expanded.matchAll(/rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*(?:\/\s*([\d.]+)(%?))?\s*\)/g),
+  ].map((match) => {
+    const [, r, g, b, alphaText, pct] = match;
+    const alpha = alphaText === undefined
+      ? 1
+      : pct === '%'
+        ? Number(alphaText) / 100
+        : Number(alphaText);
+    return { rgb: [Number(r), Number(g), Number(b)], alpha };
+  });
+  expect(stops.length, `${tokenName} not parseable in ${theme.id}: ${raw}`).toBeGreaterThan(0);
+  return stops;
 };
 
 // `--port-input-bg` is a raw CSS color (not a bare "R G B" token like the
@@ -214,6 +256,49 @@ describe('shared twelve-theme color contract', () => {
               .toBeGreaterThanOrEqual(AA_SMALL_TEXT);
             expect(ratio, `${textToken} on ${fillToken}/${alpha} over ${surface.join(' ')}`)
               .toBeLessThanOrEqual(MAX_COMFORTABLE_TEXT_CONTRAST);
+          }
+        }
+      }
+    },
+  );
+
+  it.each(entries.map((theme) => [theme.id, theme]))(
+    '%s: preserves text luminance hierarchy (--port-text, --port-text-muted, --port-text-subtle)',
+    (_id, theme) => {
+      const textLum = relativeLuminance(parseRgb(theme.colors['--port-text']));
+      const mutedLum = relativeLuminance(parseRgb(theme.colors['--port-text-muted']));
+      const subtleLum = relativeLuminance(parseRgb(theme.colors['--port-text-subtle']));
+      if (theme.mode === 'night') {
+        expect(textLum).toBeGreaterThan(mutedLum);
+        expect(mutedLum).toBeGreaterThan(subtleLum);
+      } else {
+        expect(textLum).toBeLessThan(mutedLum);
+        expect(mutedLum).toBeLessThan(subtleLum);
+      }
+    },
+  );
+
+  it.each(entries.map((theme) => [theme.id, theme]))(
+    '%s: keeps text readable on every stop of interactive surfaces (control, active, hover)',
+    (_id, theme) => {
+      const baseSurfaces = [
+        ['page', parseRgb(theme.colors['--port-bg'])],
+        ['card', parseRgb(theme.colors['--port-card'])],
+        ['minCard', minimumCardSurface(theme)],
+      ];
+      for (const surfaceToken of INTERACTIVE_SURFACE_TOKENS) {
+        const stops = resolveCssColorStops(theme, surfaceToken);
+        for (const textToken of INTERACTIVE_TEXT_TOKENS) {
+          const ink = parseRgb(theme.colors[textToken]);
+          for (const [baseLabel, baseSurface] of baseSurfaces) {
+            for (const [stopIndex, stop] of stops.entries()) {
+              const composited = blendOver(stop.rgb, stop.alpha, baseSurface);
+              const ratio = contrastRatio(ink, composited);
+              expect(
+                ratio,
+                `${textToken} on ${surfaceToken}[${stopIndex}] over ${baseLabel} in ${theme.id}`,
+              ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+            }
           }
         }
       }
@@ -478,6 +563,7 @@ describe('button vocabulary (.port-btn*) contrast across all themes', () => {
     expect(css).toMatch(/\.port-btn,\s*\.port-studio-btn\s*\{/);
     expect(css).toMatch(/\.port-btn-primary,\s*\.port-studio-btn-primary\s*\{[^}]*color:\s*rgb\(var\(--port-on-accent\)\)/);
     expect(css).toMatch(/\.port-btn-secondary\s*\{[^}]*color:\s*rgb\(var\(--port-text\)\)/);
+    expect(css).toMatch(/\.port-btn-secondary:hover[^{]*\{[^}]*background-color:\s*var\(--port-hover-bg\)/);
     expect(css).toMatch(/\.port-btn-tint\s*\{[^}]*color:\s*rgb\(var\(--port-accent-text\)\)/);
     expect(css).toMatch(/\.port-btn-danger\s*\{[^}]*color:\s*rgb\(var\(--port-error-text\)\)/);
     expect(css).toMatch(/@media\s*\(pointer:\s*coarse\)\s*\{\s*\.port-btn,\s*\.port-studio-btn\s*\{[^}]*min-height:\s*2\.75rem/);
@@ -512,11 +598,17 @@ describe('button vocabulary (.port-btn*) contrast across all themes', () => {
       ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
       for (const [label, surface] of surfaces) {
 
-        // Secondary: --port-text on rgb(--port-bg / 0.55) over any surface
+        // Secondary: --port-text on rgb(--port-bg / 0.55) at rest and --port-hover-bg on hover
         expect(
           contrastRatio(text, blendOver(page, 0.55, surface)),
           `secondary on ${label}`,
         ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+        for (const [stopIndex, stop] of resolveCssColorStops(theme, '--port-hover-bg').entries()) {
+          expect(
+            contrastRatio(text, blendOver(stop.rgb, stop.alpha, surface)),
+            `secondary hover (--port-hover-bg[${stopIndex}]) on ${label}`,
+          ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+        }
 
         // Tint: --port-accent-text on rgb(--port-accent / 0.15) and hover (0.24)
         for (const alpha of [0.15, 0.24]) {
@@ -686,10 +778,11 @@ describe('form control border contrast and cascade', () => {
   });
 
   it.each(entries.map((theme) => [theme.id, theme]))(
-    '%s: --port-control-border clears 3:1 non-text contrast against card, minimum card, and input surfaces',
+    '%s: --port-control-border clears 3:1 non-text contrast against page, card, minimum card, and input surfaces',
     (_id, theme) => {
       const { rgb, alpha } = parseControlBorder(theme);
       const surfaces = {
+        page: parseRgb(theme.colors['--port-bg']),
         card: parseRgb(theme.colors['--port-card']),
         minCard: minimumCardSurface(theme),
         input: inputSurface(theme),
@@ -734,5 +827,150 @@ describe('black-ice-terminal heading color rule', () => {
     for (const cls of ['.text-lg', '.text-xl', '.text-2xl', '.text-3xl']) {
       expect(rule[1]).not.toContain(cls);
     }
+  });
+});
+
+describe('dock splitter contrast and forced-colors coverage', () => {
+  const dockCss = readFileSync(
+    join(THEMES_DIR, '..', 'styles', 'dock.css'),
+    'utf8',
+  ).replace(/\/\*[\s\S]*?\*\//g, '');
+
+  const extractForcedColorsBlocks = (source) => {
+    const clean = source.replace(/\/\*[\s\S]*?\*\//g, '');
+    const blocks = [];
+    const mediaRe = /@media\s*\(\s*forced-colors\s*:\s*active\s*\)\s*\{/g;
+    for (const match of clean.matchAll(mediaRe)) {
+      let depth = 1;
+      let cursor = match.index + match[0].length;
+      const start = cursor;
+      while (cursor < clean.length && depth > 0) {
+        if (clean[cursor] === '{') depth += 1;
+        else if (clean[cursor] === '}') depth -= 1;
+        cursor += 1;
+      }
+      blocks.push(clean.slice(start, cursor - 1));
+    }
+    return blocks.join('\n');
+  };
+
+  it('styles .port-dock-splitter-grip with --port-control-border and no sub-1 opacity', () => {
+    const gripMatch = dockCss.match(/\.port-dock-splitter-grip\s*\{([^}]+)\}/);
+    expect(gripMatch, '.port-dock-splitter-grip rule not found in dock.css').toBeTruthy();
+    const body = gripMatch[1];
+    expect(body).toContain('background-color: var(--port-control-border)');
+    const opacityMatch = body.match(/opacity\s*:\s*([\d.]+)/);
+    if (opacityMatch) {
+      expect(Number(opacityMatch[1])).toBeGreaterThanOrEqual(1);
+    }
+    expect(body).not.toMatch(/opacity\s*:\s*0?\.\d+/);
+  });
+
+  it('covers dock splitters, active tabs, tab indicators, and toggle switches in @media (forced-colors: active)', () => {
+    const forcedColorsCss = extractForcedColorsBlocks(INDEX_CSS);
+    expect(forcedColorsCss).toBeTruthy();
+
+    // Dock splitter grip at rest and on hover/focus/drag
+    expect(forcedColorsCss).toMatch(/\.port-dock-splitter-grip\s*\{[^}]*background-color:\s*ButtonText/s);
+    expect(forcedColorsCss).toMatch(/\.port-dock-splitter-grip\s*\{[^}]*border:\s*1px\s+solid\s+ButtonText/s);
+    expect(forcedColorsCss).toMatch(
+      /\.port-dock-splitter:hover\s+\.port-dock-splitter-grip,\s*\.port-dock-splitter:focus-visible\s+\.port-dock-splitter-grip,\s*\.port-dock-splitter\[data-dragging="true"\]\s+\.port-dock-splitter-grip\s*\{[^}]*background-color:\s*Highlight[^}]*border-color:\s*Highlight/s,
+    );
+
+    // Active dock tab bar and drag insertion indicator
+    expect(forcedColorsCss).toMatch(/\.port-dock-tab\[aria-selected="true"\]::after\s*\{[^}]*border-bottom:\s*2px\s+solid\s+Highlight/s);
+    expect(forcedColorsCss).toMatch(/\.port-dock-tab-indicator\s*\{[^}]*border-left:\s*2px\s+solid\s+Highlight/s);
+
+    // ToggleSwitch track and knob off/on states
+    expect(forcedColorsCss).toMatch(/\.port-toggle-track\s*\{[^}]*border:\s*2px\s+solid\s+ButtonText/s);
+    expect(forcedColorsCss).toMatch(/\.port-toggle-track\[data-checked="true"\]\s*\{[^}]*border-color:\s*Highlight[^}]*background-color:\s*Highlight/s);
+    expect(forcedColorsCss).toMatch(/\.port-toggle-knob\s*\{[^}]*border:\s*2px\s+solid\s+ButtonText[^}]*background-color:\s*ButtonText/s);
+    expect(forcedColorsCss).toMatch(/\.port-toggle-knob\[data-checked="true"\]\s*\{[^}]*border-color:\s*HighlightText[^}]*background-color:\s*HighlightText/s);
+  });
+});
+
+describe('toggle switch non-text contrast and forced-colors contract', () => {
+  const entries = Object.values(THEMES);
+  const rawIndexCss = readFileSync(join(THEMES_DIR, '..', 'index.css'), 'utf8');
+  const toggleSwitchSource = readFileSync(join(THEMES_DIR, '..', 'components', 'ToggleSwitch.jsx'), 'utf8');
+  const NIGHT_OFF_TRACK = [75, 85, 99];
+  const WHITE = [255, 255, 255];
+
+  const parseControlBorder = (theme) => {
+    const raw = theme.tokens['--port-control-border'];
+    const resolved = raw.replace(
+      /var\((--port-[a-z0-9-]+)\)/g,
+      (_match, token) => theme.colors[token] ?? theme.tokens[token] ?? '',
+    );
+    const match = resolved.match(/rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*(?:\/\s*([\d.]+))?\s*\)/);
+    expect(match, `--port-control-border not parseable in ${theme.id}: ${raw}`).toBeTruthy();
+    const [, r, g, b, alphaText] = match;
+    return {
+      rgb: [r, g, b].map(Number),
+      alpha: alphaText === undefined ? 1 : Number(alphaText),
+    };
+  };
+
+  it.each(entries.map((theme) => [theme.id, theme]))(
+    '%s: toggle on-state knob, off-state knob, and off-track border clear 3:1 non-text contrast',
+    (_id, theme) => {
+      const page = parseRgb(theme.colors['--port-bg']);
+      const card = parseRgb(theme.colors['--port-card']);
+      const minCard = minimumCardSurface(theme);
+
+      // 1. On-state knob (--port-on-*) vs filled semantic track
+      for (const [fillToken, inkToken] of FILLED_CONTROL_PAIRS) {
+        const ratio = contrastRatio(parseRgb(theme.colors[inkToken]), parseRgb(theme.colors[fillToken]));
+        expect(ratio, `on knob ${inkToken} vs ${fillToken} in ${theme.id}`).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST);
+      }
+
+      // 2. Off-state knob vs off-state track over card, minCard, and page surfaces
+      const offKnob = theme.mode === 'day' ? card : WHITE;
+      const muted = parseRgb(theme.colors['--port-text-muted']);
+      const offTracks = theme.mode === 'day'
+        ? {
+            card: blendOver(muted, 0.7, card),
+            minCard: blendOver(muted, 0.7, minCard),
+            page: blendOver(muted, 0.7, page),
+          }
+        : { night: NIGHT_OFF_TRACK };
+      for (const [surfaceLabel, track] of Object.entries(offTracks)) {
+        const ratio = contrastRatio(offKnob, track);
+        expect(ratio, `off knob vs off track (${surfaceLabel}) in ${theme.id}`).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST);
+      }
+
+      // 3. Off-state track border (--port-control-border) vs card, minCard, and page surfaces
+      const { rgb, alpha } = parseControlBorder(theme);
+      for (const [label, surface] of Object.entries({ card, minCard, page })) {
+        const composited = blendOver(rgb, alpha, surface);
+        const ratio = contrastRatio(composited, surface);
+        expect(ratio, `off track border vs ${label} in ${theme.id}`).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST);
+      }
+    },
+  );
+
+  it('wires ToggleSwitch to .port-toggle-track and .port-toggle-knob with forced-colors outlines', () => {
+    const dayCss = readFileSync(join(THEMES_DIR, '..', 'styles', 'themes', 'day.css'), 'utf8');
+    expect(toggleSwitchSource).toContain('port-toggle-track');
+    expect(toggleSwitchSource).toContain('port-toggle-knob');
+    expect(toggleSwitchSource).not.toContain('bg-white');
+    expect(toggleSwitchSource).not.toContain('border-port-border/60');
+
+    expect(rawIndexCss).toMatch(/\.port-toggle-track\s*\{[^}]*border-color:\s*var\(--port-control-border\)/);
+    expect(rawIndexCss).toMatch(/\.port-toggle-knob\s*\{[^}]*border:\s*1px solid transparent/);
+    expect(dayCss).toMatch(
+      /html\[data-port-theme-mode="day"\]\s+\.port-toggle-track-off\s+\.port-toggle-knob\s*\{[^}]*background-color:\s*rgb\(var\(--port-card\)\)/,
+    );
+    for (const suffix of ['accent', 'accent-2', 'success', 'warning', 'error']) {
+      expect(rawIndexCss).toMatch(
+        new RegExp(`\\.bg-port-${suffix}\\s*>\\s*\\.port-toggle-knob\\s*\\{[^}]*background-color:\\s*rgb\\(var\\(--port-on-${suffix}\\)\\)`),
+      );
+    }
+    expect(rawIndexCss).toMatch(
+      /@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*?\.port-toggle-track\s*\{[^}]*border:\s*2px\s+solid\s+ButtonText/,
+    );
+    expect(rawIndexCss).toMatch(
+      /@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*?\.port-toggle-knob\s*\{[^}]*border:\s*2px\s+solid\s+ButtonText/,
+    );
   });
 });

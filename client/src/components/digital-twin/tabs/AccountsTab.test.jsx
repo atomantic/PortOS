@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render as renderView, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -22,6 +22,7 @@ vi.mock('../../../services/socket', async () => {
 });
 import socket from '../../../services/socket';
 
+import toast from '../../ui/Toast';
 import AccountsTab from './AccountsTab';
 import {
   getSocialAccounts,
@@ -29,8 +30,14 @@ import {
   getSocialAccountStats,
   createSocialAccount,
   updateSocialAccount,
+  deleteSocialAccount,
 } from '../../../services/apiDigitalTwin.js';
-import { getSocialAccountOrgLinks } from '../../../services/apiPrivacy.js';
+import { createPrivacyOrg, getSocialAccountOrgLinks } from '../../../services/apiPrivacy.js';
+import useBusyControlFocus from '../../../hooks/useBusyControlFocus.js';
+import { pressControl } from '../../../test/pressControl.js';
+import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
+
+const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
 const MOCK_PLATFORMS = {
   platforms: [
@@ -82,6 +89,40 @@ beforeEach(() => {
 });
 
 describe('AccountsTab', () => {
+  it('keeps the accounts and the keyboard in place while Refresh loads, also when the platforms fail', async () => {
+    const user = userEvent.setup();
+    render(<AccountsTab />);
+    await screen.findByText('The Octocat');
+    let fail;
+    getSocialAccountPlatforms.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    await pressControl(user, screen.getByRole('button', { name: 'Refresh' }));
+    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveFocus();
+    expect(screen.getByText('The Octocat')).toBeInTheDocument();
+    await act(async () => fail(new Error('offline')));
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load social platforms — offline');
+    expect(screen.getByRole('button', { name: 'Edit GitHub @octocat' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveFocus();
+  });
+
+  it('says that Refresh is done, once all lists are read, and only for the button', async () => {
+    const user = userEvent.setup();
+    render(<AccountsTab />);
+    await screen.findByText('The Octocat');
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+    expect(toast.success).not.toHaveBeenCalled();
+    let answer;
+    getSocialAccounts.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(toast.success).not.toHaveBeenCalled();
+    await act(async () => answer(MOCK_ACCOUNTS));
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Social accounts refreshed');
+
+    getSocialAccounts.mockRejectedValueOnce(new Error('offline'));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledTimes(1);
+  });
+
   it('renders directory/profile reference text and hides ingestion metric and badge', async () => {
     render(<AccountsTab />);
 
@@ -152,7 +193,7 @@ describe('AccountsTab', () => {
     await screen.findByText('Social Accounts');
 
     // Click edit on the first account (which has legacy ingestionEnabled: true)
-    const editButtons = screen.getAllByRole('button', { name: 'Edit' });
+    const editButtons = screen.getAllByRole('button', { name: /^Edit/ });
     await user.click(editButtons[0]);
 
     // Verify edit form header and absence of ingestion switch
@@ -266,4 +307,107 @@ describe('AccountsTab', () => {
     await waitFor(() => expect(getSocialAccounts).toHaveBeenCalledTimes(2));
     expect(screen.getByText('@octocat')).toBeInTheDocument();
   });
+});
+
+describe('AccountsTab keyboard focus', () => {
+  const button = (name, index = 0) => screen.getAllByRole('button', { name })[index];
+  const platform = () => screen.getByRole('group', { name: 'Platform' });
+
+  it('opens the form on its first field and returns to the button that opened it', async () => {
+    const user = userEvent.setup();
+    render(<AccountsTab />);
+    await screen.findByText('The Octocat');
+    await pressControl(user, button('Add Account'));
+    expect(platform()).toHaveFocus();
+    await pressControl(user, button('Cancel'));
+    expect(button('Add Account')).toHaveFocus();
+
+    await pressControl(user, button(/^Edit/, 1));
+    expect(platform()).toHaveFocus();
+    expect(button('X (Twitter)')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('GitHub')).toHaveAttribute('aria-pressed', 'false');
+    updateSocialAccount.mockRejectedValueOnce(new Error('offline'));
+    await pressControl(user, button('Update'));
+    expect(button('Update')).toHaveFocus();
+    updateSocialAccount.mockResolvedValueOnce(MOCK_ACCOUNTS.accounts[1]);
+    await user.keyboard('{Enter}');
+    expect(button(/^Edit/, 1)).toHaveFocus();
+  });
+
+  it('goes to the label after Add to org registry and to the list after Disconnect', async () => {
+    createPrivacyOrg.mockResolvedValue({ id: 'org-1', name: 'The Octocat' });
+    deleteSocialAccount.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<AccountsTab />);
+    await screen.findByText('The Octocat');
+    await pressControl(user, button(/^Add to org registry/));
+    expect(screen.getByText('In org registry')).toHaveFocus();
+    await pressControl(user, button(/^Remove/));
+    await pressControl(user, button('Disconnect'));
+    expect(screen.queryByText('The Octocat')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Social accounts' })).toHaveFocus();
+  });
+
+  it('keeps every Add to org registry in place, disabled, and the keyboard on it while the links are read again', async () => {
+    // `App` mounts `useBusyControlFocus` for every page.
+    const Page = () => { useBusyControlFocus(); return <AccountsTab />; };
+    render(<Page />);
+    await screen.findByText('The Octocat');
+    const add = () => screen.getAllByRole('button', { name: /^Add to org registry/ });
+    await waitFor(() => expect(add()).toHaveLength(2));
+    const pressed = add()[1];
+    act(() => pressed.focus());
+
+    let finish;
+    getSocialAccountOrgLinks.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+    expect(add()).toHaveLength(2);
+    for (const control of add()) expect(control).toBeDisabled();
+
+    await act(async () => finish([]));
+    await waitFor(() => expect(pressed).toBeEnabled());
+    expect(pressed).toHaveFocus();
+  });
+
+  it('leaves focus on the pressed button after a mouse click', async () => {
+    const user = userEvent.setup();
+    render(<AccountsTab />);
+    await screen.findByText('The Octocat');
+    await user.click(button('Add Account'));
+    expect(button('Add Account')).toHaveFocus();
+  });
+});
+
+it('asks before another account or another page drops the typed form, also after a failed re-read', async () => {
+  getSocialAccounts.mockResolvedValue({ accounts: [] });
+  const user = userEvent.setup();
+  renderView(
+    <MemoryRouter initialEntries={['/digital-twin/accounts']}>
+      <Link to="/other">Leave</Link>
+      <Routes>
+        <Route path="/digital-twin/accounts" element={<AccountsTab />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const add = () => screen.getAllByRole('button', { name: 'Add Account' })[0];
+  await screen.findByText('No social accounts yet');
+  await user.click(add());
+  await user.type(screen.getByLabelText('Notes'), 'A long note');
+
+  getSocialAccounts.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { socket.emit('digital-twin:changed', {}); });
+  expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+
+  for (const control of [add, () => screen.getByRole('link', { name: 'Leave' })]) {
+    await user.click(control());
+    await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Notes')).toHaveValue('A long note');
+  }
+  await user.click(add());
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(screen.getByLabelText('Notes')).toHaveValue('');
+  // Nothing typed, so nothing is asked.
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
 });

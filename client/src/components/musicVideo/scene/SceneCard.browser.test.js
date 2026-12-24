@@ -388,11 +388,11 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
         [await start.elementHandle(), wideWidth], { timeout: 5000 });
       const middleHeight = await fit(start);
       const middleWidth = await start.evaluate(el => el.clientWidth);
-      await page.locator('main').evaluate(el => { el.style.width = '120px'; });
+      await page.locator('main').evaluate(el => { el.style.width = '100px'; });
       await page.waitForFunction(([el, oldHeight]) => el.clientHeight > oldHeight && el.scrollHeight <= el.clientHeight + 1,
         [await start.elementHandle(), middleHeight], { timeout: 5000 });
       expect(await start.evaluate(el => el.clientWidth)).toBeLessThan(middleWidth);
-      // The tabs no longer fit in this width on a phone, so the switch is a select.
+      // Too narrow for both tab labels in any usual font (Arial's need 104px, 84px are left), so the switch is a select.
       const show = page.getByRole('combobox', { name: 'Show', exact: true });
       await show.selectOption({ label: 'Clip' });
       await start.waitFor({ state: 'hidden' });

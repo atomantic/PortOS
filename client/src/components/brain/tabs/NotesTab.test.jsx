@@ -164,7 +164,7 @@ describe('NotesTab header touch targets', () => {
     // The Create button needs the width floor too: mid-create its label
     // collapses to '...', which `px-3` alone does not pad out to 44px.
     expectTouchTarget(screen.getByRole('button', { name: 'Create' }));
-    expectTouchTarget(screen.getByRole('button', { name: 'Close' }));
+    expectTouchTarget(screen.getByRole('button', { name: 'Cancel new note' }));
   });
 
   it('pads the search input past the clear button so the query is not obscured', async () => {
@@ -741,7 +741,7 @@ describe('NotesTab URL state and unavailable reads', () => {
     expect(mockToast.error).toHaveBeenCalledWith('vault unavailable');
 
     api.createNote.mockRejectedValueOnce(new Error('note unavailable'));
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close vault manager' }));
     fireEvent.click(screen.getByRole('button', { name: 'New note' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'New note path' }), { target: { value: 'new.md' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create' })); });
@@ -749,7 +749,7 @@ describe('NotesTab URL state and unavailable reads', () => {
 
     api.getNote.mockResolvedValueOnce(rootNote);
     api.deleteNote.mockRejectedValueOnce(new Error('delete unavailable'));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel new note' })); });
     await act(async () => { fireEvent.click(screen.getByText('first')); });
     await screen.findByRole('heading', { name: 'first' });
     fireEvent.click(screen.getByRole('button', { name: 'Delete note' }));

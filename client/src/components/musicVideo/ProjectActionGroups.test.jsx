@@ -100,6 +100,18 @@ it('re-plans only the picked sections, counting the shots it replaces and leavin
   expect(onPlan).toHaveBeenCalledWith('replace', [1]);
 });
 
+it('says the cuts were made for the previous song and plans them again, until a cut changes', () => {
+  const project = { audioAnalysis: { sections: [{ label: 'Intro', startSec: 0, endSec: 8 }] }, previousSongCuts: ['0-4', '4-9'],
+    scenes: [{ sceneId: 'a', startSec: 0, endSec: 4 }, { sceneId: 'b', startSec: 4, endSec: 9 }] };
+  const { unmount } = renderPlan(project);
+  expect(screen.getByRole('note').textContent).toContain('These cuts were made for the previous song.');
+  fireEvent.click(screen.getByRole('button', { name: 'Plan the shots again' }));
+  expect(screen.getByRole('group', { name: 'Sections to re-plan' })).toBeTruthy();
+  unmount();
+  renderPlan({ ...project, scenes: [project.scenes[0], { ...project.scenes[1], startSec: 5 }] });
+  expect(screen.queryByRole('note')).toBeNull();
+});
+
 it('disables Replace when no section is picked', () => {
   renderPlan({ audioAnalysis: { sections: [{ label: 'Intro', startSec: 0, endSec: 8 }] }, scenes: [{ sceneId: 'a', startSec: 0, endSec: 4 }] });
   fireEvent.click(screen.getByRole('button', { name: /AI Plan/ }));

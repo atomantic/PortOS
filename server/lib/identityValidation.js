@@ -78,9 +78,12 @@ const timeBlockConfigSchema = z.object({
   subcalendarId: z.string().min(1).optional()
 });
 
+export const GOAL_TITLE_MAX_CHARS = 200;
+export const GOAL_DESCRIPTION_MAX_CHARS = 2000;
+
 export const createGoalInputSchema = z.object({
-  title: z.string().min(1).max(200),
-  description: z.string().max(2000).optional(),
+  title: z.string().min(1).max(GOAL_TITLE_MAX_CHARS),
+  description: z.string().max(GOAL_DESCRIPTION_MAX_CHARS).optional(),
   horizon: goalHorizonEnum.optional().default('5-year'),
   category: goalCategoryEnum.optional().default('mastery'),
   goalType: goalTypeEnum.optional().default('standard'),
@@ -92,8 +95,8 @@ export const createGoalInputSchema = z.object({
 });
 
 export const updateGoalInputSchema = z.object({
-  title: z.string().min(1).max(200).optional(),
-  description: z.string().max(2000).optional(),
+  title: z.string().min(1).max(GOAL_TITLE_MAX_CHARS).optional(),
+  description: z.string().max(GOAL_DESCRIPTION_MAX_CHARS).optional(),
   horizon: goalHorizonEnum.optional(),
   category: goalCategoryEnum.optional(),
   goalType: goalTypeEnum.optional(),
@@ -108,6 +111,12 @@ export const updateGoalInputSchema = z.object({
 export const addMilestoneInputSchema = z.object({
   title: z.string().min(1).max(200),
   targetDate: calendarDateSchema.optional()
+});
+
+export const updateMilestoneInputSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  description: z.string().max(GOAL_DESCRIPTION_MAX_CHARS).optional(),
+  targetDate: calendarDateSchema.nullable().optional()
 });
 
 export const aiProviderInputSchema = z.object({
@@ -210,6 +219,9 @@ export const updateTodoInputSchema = z.object({
   priority: todoPriorityEnum.optional(),
   estimateMinutes: z.number().int().min(1).max(14400).nullable().optional()
 });
+
+/** The state of a milestone task has its own route. */
+export const updateMilestoneTaskInputSchema = updateTodoInputSchema.omit({ status: true });
 
 // --- Goal Progress Percentage Schema ---
 

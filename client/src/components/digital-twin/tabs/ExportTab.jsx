@@ -14,7 +14,7 @@ import toast from '../../ui/Toast';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import useCopied from '../../../hooks/useCopied';
-import { formatCount } from '../../../lib/formatters';
+import { formatCount, plural } from '../../../lib/formatters';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 
@@ -42,6 +42,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
 
   // Export result
   const [exportResult, setExportResult] = useState(null);
+  const [exportStatus, setExportStatus] = useState('');
   const [copied, copy] = useCopied();
   // 'individual' returns { files } with no single `content`.
   const isIndividual = exportResult?.format === 'individual';
@@ -73,6 +74,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
 
   const handleExport = async () => {
     setExporting(true);
+    setExportStatus('');
     try {
       const result = await exportDigitalTwin(
         selectedFormat,
@@ -80,6 +82,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
         includeDisabled
       );
       setExportResult(result);
+      setExportStatus(`Export ready: ${plural(result.documentCount, 'document')}`);
     } catch {
       // The request helper already shows the failure toast.
     } finally {
@@ -258,6 +261,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
         </div>
 
         {/* Export Button */}
+        <p role="status" className="sr-only">{exportStatus}</p>
         <button
           onClick={handleExport}
           disabled={exporting || selectedDocs.length === 0}

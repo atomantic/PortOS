@@ -12,6 +12,7 @@ import {
   setActiveDigitalTwinPersona,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
+import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import {
@@ -23,6 +24,8 @@ import {
   BIG_FIVE_DELTA_MAX,
   EMOJI_USAGE_VALUES
 } from '../../../lib/personaTraitBlend.js';
+import useDraftExit from '../../../hooks/useDraftExit.js';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const PERSONA_INSTRUCTIONS_LIMIT = 5000;
@@ -81,18 +84,15 @@ export default function PersonasTab({ onRefresh }) {
   const personasResource = useListResource(fetchPersonas, { retainOnRetry: true });
   const activeResource = useListResource(fetchActivePersona, { retainOnRetry: true });
   const { items: personas, setItems: setPersonas } = personasResource;
-  // `undefined` = follow the server's pointer; a local activate/deactivate/delete overrides it.
-  const [activeOverride, setActiveId] = useState(undefined);
-  const activeId = activeOverride !== undefined ? activeOverride : (activeResource.items[0]?.id ?? null);
-  // Only the first read blanks the tab; a change-event re-read keeps the list (and any open editor) in place.
-  const settled = useRef(false);
-  if (personasResource.state !== 'loading' && activeResource.state !== 'loading') settled.current = true;
-  const loading = !settled.current && (personasResource.state === 'loading' || activeResource.state === 'loading');
+  const activeId = activeResource.items[0]?.id ?? null;
+  const setActiveId = (id) => activeResource.setItems(id ? [{ id }] : []);
+  // Only the first read blanks the tab; a later one, also a failed one, keeps the list and any open editor in place.
+  const loaded = useRef(false);
+  if (personasResource.state === 'ready' && activeResource.state === 'ready') loaded.current = true;
+  const loading = !loaded.current;
 
-  // A sync or another device changed the personas or the active pointer: re-read both
-  // and follow the server's pointer again instead of a stale local override.
+  // A sync or another device changed the personas or the active pointer.
   const handleChanged = () => {
-    setActiveId(undefined);
     personasResource.retry();
     activeResource.retry();
   };
@@ -104,7 +104,16 @@ export default function PersonasTab({ onRefresh }) {
   const [createForm, setCreateForm] = useState(makeEmptyForm());
 
   const [editingId, setEditingId] = useState(null);
+  const [lastEditedId, setLastEditedId] = useState(null);
+  const editRef = useSwapFocus(editingId);
+  const listRef = useSwapFocus(personas.length);
   const [editForm, setEditForm] = useState(makeEmptyForm());
+
+  // The form as startEdit filled it in.
+  const [editOriginal, setEditOriginal] = useState('');
+  const editDirty = editingId !== null && JSON.stringify(editForm) !== editOriginal;
+  const createDirty = showCreate && JSON.stringify(createForm) !== JSON.stringify(makeEmptyForm());
+  const draft = useDraftExit(editDirty || createDirty);
 
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
@@ -132,12 +141,15 @@ export default function PersonasTab({ onRefresh }) {
 
   const startEdit = (persona) => {
     setEditingId(persona.id);
-    setEditForm({
+    setLastEditedId(persona.id);
+    const form = {
       name: persona.name,
       description: persona.description || '',
       instructions: persona.instructions,
       adjustments: adjustmentsToForm(persona.traitAdjustments)
-    });
+    };
+    setEditForm(form);
+    setEditOriginal(JSON.stringify(form));
   };
 
   const saveEdit = async (id) => {
@@ -166,8 +178,8 @@ export default function PersonasTab({ onRefresh }) {
     setBusy(true);
     const ok = await deleteDigitalTwinPersona(id).then(() => true).catch(() => false);
     setBusy(false);
-    setConfirmDeleteId(null);
     if (!ok) return;
+    setConfirmDeleteId(null);
     setPersonas(prev => prev.filter(p => p.id !== id));
     if (activeId === id) setActiveId(null); // server clears the active pointer too
     toast.success('Persona deleted');
@@ -185,21 +197,16 @@ export default function PersonasTab({ onRefresh }) {
     onRefresh?.();
   };
 
-  // Both reads gate the tab: an empty default for either would show "No personas
+  // Both first reads gate the tab: an empty default for either would show "No personas
   // yet" for a failed list, or let a toggle activate an already-active persona.
   const failed = [
     { what: 'personas', resource: personasResource },
     { what: 'the active persona', resource: activeResource },
   ].filter(({ resource }) => resource.state === 'error');
-  if (failed.length > 0) {
-    return (
-      <div className="space-y-3">
-        {failed.map(({ what, resource }) => (
-          <ListLoadError key={what} what={what} error={resource.error} onRetry={resource.retry} />
-        ))}
-      </div>
-    );
-  }
+  const loadErrors = failed.map(({ what, resource }) => (
+    <ListLoadError key={what} what={what} error={resource.error} onRetry={resource.retry} />
+  ));
+  if (loading && failed.length > 0) return <div className="space-y-3">{loadErrors}</div>;
 
   if (loading) {
     return (
@@ -211,6 +218,8 @@ export default function PersonasTab({ onRefresh }) {
 
   return (
     <div className="space-y-6">
+      {loadErrors}
+      <UnsavedChangesConfirm guard={draft.exit} when={!busy} question="Discard your unsaved persona changes?" label="Discard unsaved persona changes" onDiscard={draft.discard} />
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-white flex items-center gap-2">
@@ -259,12 +268,12 @@ export default function PersonasTab({ onRefresh }) {
 
       {/* Persona list */}
       {personas.length === 0 && !showCreate ? (
-        <div className="flex flex-col items-center justify-center h-48 text-center text-gray-400">
+        <div ref={listRef} role="group" aria-label="Personas" className="flex flex-col items-center justify-center h-48 text-center text-gray-400">
           <Drama className="w-10 h-10 mb-3 text-gray-600" />
           <p className="max-w-md">No personas yet. Create one to give your twin a context — like a focused "Professional" voice or a relaxed "Family" tone — and activate it to shape how your agents speak and decide.</p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div ref={listRef} role="group" aria-label="Personas" className="space-y-3">
           {personas.map(persona => {
             const isActive = activeId === persona.id;
             const isEditing = editingId === persona.id;
@@ -275,8 +284,9 @@ export default function PersonasTab({ onRefresh }) {
                 className={`bg-port-card rounded-lg border p-4 ${isActive ? 'border-port-accent' : 'border-port-border'}`}
               >
                 {isEditing ? (
-                  <div className="space-y-3">
-                    <PersonaForm form={editForm} setForm={setEditForm} idPrefix={`persona-edit-${persona.id}`} />
+                  // Keyed, or React turns the pressed Edit button into Cancel.
+                  <div key="edit" className="space-y-3">
+                    <PersonaForm ref={editRef} form={editForm} setForm={setEditForm} idPrefix={`persona-edit-${persona.id}`} />
                     <div className="flex gap-2">
                       <button
                         onClick={() => saveEdit(persona.id)}
@@ -312,6 +322,7 @@ export default function PersonasTab({ onRefresh }) {
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           onClick={() => toggleActive(persona.id)}
+                          aria-label={`${isActive ? 'Deactivate' : 'Set active'}: ${persona.name}`}
                           disabled={busy}
                           className={`px-3 py-1.5 min-h-[36px] text-xs rounded-lg border transition-colors disabled:opacity-50 ${
                             isActive
@@ -322,15 +333,16 @@ export default function PersonasTab({ onRefresh }) {
                           {isActive ? 'Deactivate' : 'Set active'}
                         </button>
                         <button
-                          onClick={() => startEdit(persona)}
-                          aria-label="Edit persona"
+                          ref={persona.id === lastEditedId ? editRef : undefined}
+                          onClick={() => (editDirty ? draft.leave(() => startEdit(persona)) : startEdit(persona))}
+                          aria-label={`Edit persona ${persona.name}`}
                           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[36px] text-gray-400 hover:text-white rounded-lg"
                         >
                           <Pencil className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => setConfirmDeleteId(persona.id)}
-                          aria-label="Delete persona"
+                          aria-label={`Delete persona ${persona.name}`}
                           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[36px] text-gray-400 hover:text-port-error rounded-lg"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -351,24 +363,13 @@ export default function PersonasTab({ onRefresh }) {
                     )}
 
                     {confirmDeleteId === persona.id && (
-                      <div className="flex items-center justify-between gap-3 mt-3 p-3 rounded bg-port-error/10 border border-port-error/30">
-                        <span className="text-sm text-port-error">Delete "{persona.name}"?</span>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => removePersona(persona.id)}
-                            disabled={busy}
-                            className="px-3 py-1.5 min-h-[36px] text-xs bg-port-error/20 text-port-error rounded-lg hover:bg-port-error/30 disabled:opacity-50"
-                          >
-                            Delete
-                          </button>
-                          <button
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="px-3 py-1.5 min-h-[36px] text-xs border border-port-border text-gray-400 rounded-lg hover:text-white"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
+                      <InlineConfirmRow
+                        className="mt-3"
+                        question={`Delete "${persona.name}"?`}
+                        confirmDisabled={busy}
+                        onConfirm={() => removePersona(persona.id)}
+                        onCancel={() => setConfirmDeleteId(null)}
+                      />
                     )}
                   </>
                 )}
@@ -441,6 +442,7 @@ function PersonaForm({ form, setForm, idPrefix, ref }) {
 function TraitAdjustmentsEditor({ idPrefix, adjustments, setAdjustments }) {
   const preview = describeTraitAdjustments(buildAdjustmentsPayload(adjustments) || {});
   const [open, setOpen] = useState(preview.length > 0);
+  const toggleRef = useSwapFocus(preview.length > 0);
 
   const setField = (key, value) => setAdjustments(a => ({ ...a, [key]: value }));
   const setBigFive = (key, value) => setAdjustments(a => ({ ...a, bigFive: { ...a.bigFive, [key]: value } }));
@@ -449,6 +451,7 @@ function TraitAdjustmentsEditor({ idPrefix, adjustments, setAdjustments }) {
   return (
     <div className="border border-port-border rounded-lg">
       <button
+        ref={toggleRef}
         type="button"
         onClick={() => setOpen(o => !o)}
         className="w-full flex items-center justify-between gap-2 px-3 py-2.5 min-h-[44px] text-left text-sm text-gray-300 hover:text-white"

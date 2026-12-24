@@ -22,6 +22,7 @@ vi.mock('../services/fableLoom/index.js', () => ({
   cancelFalVideoAutomation: vi.fn(),
   getFalVideoAutomation: vi.fn(),
   listActiveFalVideoAutomations: vi.fn(),
+  listEpisodeMediaJobs: vi.fn(),
   getFableLoomEditorialAutopilot: vi.fn(),
   getLatestFableLoomEditorialAutopilot: vi.fn(),
   getLoom: vi.fn(),
@@ -330,6 +331,15 @@ describe('FableLoom routes', () => {
     expect(fableLoom.cancelFalVideoAutomation).toHaveBeenCalledWith('loom-1', 'ep-1', 'node-1', 'fal-job-1');
   });
 
+  it('lists the media queue jobs of an episode', async () => {
+    const jobs = [{ jobId: 'job-1', nodeId: 'node-1', kind: 'image', role: null, status: 'queued' }];
+    fableLoom.listEpisodeMediaJobs.mockReturnValueOnce(jobs);
+    const listed = await request(makeApp()).get('/api/fableloom/loom-1/episodes/ep-1/media-jobs');
+    expect(listed.status).toBe(200);
+    expect(listed.body).toEqual(jobs);
+    expect(fableLoom.listEpisodeMediaJobs).toHaveBeenCalledWith('loom-1', 'ep-1');
+  });
+
   it('rejects an empty fal.ai scene prompt before browser automation starts', async () => {
     const response = await request(makeApp())
       .post('/api/fableloom/loom-1/episodes/ep-1/nodes/node-1/fal-video')
@@ -607,6 +617,16 @@ describe('FableLoom routes', () => {
         .send({ videoMode: 'grok' });
       expect(res.status).toBe(200);
       expect(fableLoom.planEpisodeProduction).toHaveBeenCalledWith('loom-1', 'ep-1', { videoMode: 'grok' });
+    });
+
+    it.each([
+      ['plan', 'planEpisodeProduction'], ['batch', 'startEpisodeProductionBatch'],
+    ])('passes "no choice" on the %s route on as null, not as a missing field', async (route, service) => {
+      const noChoice = { imageMode: null, imageModel: null, videoMode: null, videoModel: null, effort: null };
+      fableLoom[service].mockResolvedValueOnce({});
+      const res = await request(makeApp()).post(`/api/fableloom/loom-1/episodes/ep-1/production/${route}`).send(noChoice);
+      expect(res.status).toBeLessThan(300);
+      expect(fableLoom[service]).toHaveBeenLastCalledWith('loom-1', 'ep-1', noChoice);
     });
 
     it.each(['plan', 'batch'])('accepts an older client\'s current_canon on the %s route and refuses the removed mode by name', async (route) => {

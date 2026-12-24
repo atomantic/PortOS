@@ -84,7 +84,8 @@ export default function useWorkExternalSync({ work, onChange, persistence }) {
   }, [busy, flush]);
 
   useSocketEvent(EVENT, (payload) => {
-    if (payload?.workId === latest.current.work.id && payload.part !== 'take-skipped') request();
+    // Neither changes the work itself.
+    if (payload?.workId === latest.current.work.id && payload.part !== 'take-skipped' && payload.part !== 'analysis') request();
   }, { reconcile: request });
 
   const reload = useCallback(async () => {

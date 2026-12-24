@@ -464,7 +464,9 @@ export async function admitAutoApprovedSystemTasks(ctx, adapter) {
       continue;
     }
     const appId = task.metadata?.app;
-    const sysTask = { ...task, taskType: 'internal' };
+    // The setting that admits a held investigation is its approval: the `task:ready`
+    // listener refuses every task that still asks for one.
+    const sysTask = { ...task, taskType: 'internal', approvalRequired: false };
     if (!canSpawn(sysTask, autonomousSlotCeiling)) {
       await onDefer({ type: 'capacity', task, project: appId || '_self' });
       continue;

@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../models/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => null }));
 vi.mock('../../hooks/useDefaultModel', () => ({ default: () => ({ source: 'system' }), defaultModelSelection: () => ({ providerId: '', model: '', effort: '' }) }));
-import { act, render, screen, fireEvent, within } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { pressControl } from '../../test/pressControl.js';
 
 // The panel fires getActivities()/getCalendarAccounts() on mount; stub them so the
 // read view renders without network. The badge assertions below only care about
@@ -10,6 +12,7 @@ import { act, render, screen, fireEvent, within } from '@testing-library/react';
 const { getInstanceFeatures } = vi.hoisted(() => ({
   getInstanceFeatures: vi.fn(() => Promise.resolve({ features: [{ id: 'post', enabled: true }] })),
 }));
+vi.mock('../ui/Toast');
 vi.mock('../../services/apiMeatspace.js', () => ({
   getActivities: vi.fn(() => Promise.resolve([])),
 }));
@@ -18,6 +21,19 @@ vi.mock('../../services/apiCalendar.js', () => ({
 }));
 vi.mock('../../services/apiGoals.js', () => ({
   updateGoal: vi.fn(() => Promise.resolve({})),
+  completeGoalMilestone: vi.fn(),
+  updateGoalTodo: vi.fn(),
+  updateMilestoneTask: vi.fn(),
+  acceptGoalPhases: vi.fn(),
+  linkGoalActivity: vi.fn(),
+  updateGoalMilestone: vi.fn(),
+  deleteGoalMilestone: vi.fn(),
+  deleteGoal: vi.fn(),
+  addGoalMilestone: vi.fn(),
+  checkInGoal: vi.fn(),
+  scheduleGoalTimeBlocks: vi.fn(),
+  removeGoalSchedule: vi.fn(),
+  rescheduleGoalTimeBlocks: vi.fn(),
   generateGoalPhases: vi.fn(),
   decomposeGoal: vi.fn(),
 }));
@@ -28,13 +44,14 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   getSettings: vi.fn(() => Promise.resolve({ timezone: 'UTC' })),
 }));
 
-import { updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
+import toast from '../ui/Toast';
+import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, updateMilestoneTask, acceptGoalPhases, linkGoalActivity, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
 import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 
 import { formatDateNumeric } from '../../lib/formatters';
-import { MemoryRouter, Routes, Route, Link } from '../../lib/router/index.js';
+import { MemoryRouter, Routes, Route, Link, useNavigate } from '../../lib/router/index.js';
 import GoalDetailPanel from './GoalDetailPanel';
 
 const baseGoal = {
@@ -91,6 +108,21 @@ beforeEach(() => {
 });
 
 describe('GoalDetailPanel accessibility', () => {
+  it('shows what a check-in from the phone app holds, and claims no status for it', async () => {
+    const phone = { blockers: [], commitments: [], note: '' };
+    await renderPanel({ ...baseGoal, checkIns: [
+      { ...phone, id: 'p-1', date: '2026-05-02', progressPct: 35, note: 'Practised twice', blockers: ['Travel'], commitments: ['Book a teacher'] },
+      { ...phone, id: 'p-2', date: '2026-06-02', progressPct: 0, alignmentRating: 7, promptAnswered: 'Is this still the right goal?', note: 'Yes' },
+    ] });
+    const toggle = screen.getByRole('button', { name: 'Check-ins (2)' });
+    fireEvent.click(toggle);
+    for (const text of ['Progress: 35%', 'Practised twice', 'Travel', 'Book a teacher', 'Alignment: 7/10', 'Is this still the right goal?', 'Yes']) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+    expect(screen.queryByText('Behind')).toBeNull();
+    expect(screen.queryByText(/undefined/)).toBeNull();
+  });
+
   it('exposes disclosure states and the latest check-in status while collapsed', async () => {
     await renderPanel({
       ...baseGoal,
@@ -127,7 +159,7 @@ describe('GoalDetailPanel accessibility', () => {
 
     for (const todo of todos) {
       const toggle = screen.getByRole('button', { name: `Mark ${todo.title} as done`, pressed: todo.status === 'done' });
-      expect(toggle).toHaveAccessibleDescription(todo.status === 'in-progress' ? 'Currently in progress' : '');
+      expect(toggle).toHaveAccessibleDescription('');
       expect(screen.getByRole('button', { name: `Delete todo ${todo.title}` })).toBeInTheDocument();
     }
     for (const name of [
@@ -209,6 +241,221 @@ describe('GoalDetailPanel accessibility', () => {
   });
 });
 
+describe('GoalDetailPanel completion', () => {
+  const press = async (name) => {
+    fireEvent.click(screen.getByRole('button', { name }));
+    await act(async () => { await Promise.resolve(); });
+  };
+
+  it('opens a completed goal again in place, and a completed or abandoned one from its panel', async () => {
+    updateGoal.mockImplementation(async (_id, patch) => ({ ...baseGoal, ...patch, updatedAt: new Date().toISOString() }));
+    const { unmount } = await renderPanel();
+    await press('Complete');
+    expect(updateGoal).toHaveBeenLastCalledWith('g-1', { status: 'completed' });
+    await press('Reopen');
+    expect(updateGoal).toHaveBeenLastCalledWith('g-1', { status: 'active' });
+    unmount();
+
+    await renderPanel({ ...baseGoal, status: 'abandoned' });
+    await press('Reopen');
+    expect(updateGoal).toHaveBeenLastCalledWith('g-1', { status: 'active' });
+  });
+
+  it('gives a goal up without deleting it, and the keyboard goes to Reopen', async () => {
+    const user = userEvent.setup();
+    updateGoal.mockImplementation(async (_id, patch) => ({ ...baseGoal, ...patch, updatedAt: new Date().toISOString() }));
+    await renderPanel();
+    await pressControl(user, screen.getByRole('button', { name: 'Abandon' }));
+    expect(updateGoal).toHaveBeenLastCalledWith('g-1', { status: 'abandoned' });
+    expect(await screen.findByRole('button', { name: 'Reopen' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Abandon' })).toBeNull();
+  });
+
+  it('unchecks a completed milestone', async () => {
+    completeGoalMilestone.mockResolvedValue({});
+    await renderPanel({ ...baseGoal, milestones: [{ id: 'ms-1', title: 'Draft', completedAt: '2026-05-01T00:00:00.000Z' }] });
+    await press('Mark Draft incomplete');
+    expect(completeGoalMilestone).toHaveBeenCalledWith('g-1', 'ms-1');
+  });
+});
+
+describe('a milestone of a goal', () => {
+  const milestone = { id: 'ms-1', title: 'Drfat', description: 'Ten pages', targetDate: '2026-09-01', completedAt: null, tasks: [{ id: 't1', title: 'Outline' }] };
+  const goal = { ...baseGoal, updatedAt: '2026-05-01T00:00:00.000Z', milestones: [milestone], scheduledEvents: [{ id: 's1', milestoneId: 'ms-1' }, { id: 's2', milestoneId: 'ms-2' }] };
+
+  it('shows its description and can be corrected, with the keyboard going to the form and back', async () => {
+    const user = userEvent.setup();
+    const saved = { ...milestone, title: 'Draft', targetDate: null };
+    updateGoalMilestone.mockResolvedValue({ ...goal, updatedAt: '2026-05-02T00:00:00.000Z', milestones: [saved] });
+    await renderPanel(goal);
+    expect(screen.getByText('Ten pages')).toBeInTheDocument();
+    await pressControl(user, screen.getByRole('button', { name: 'Edit milestone Drfat' }));
+    expect(screen.getByLabelText('Title')).toHaveFocus();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Draft' } });
+    fireEvent.change(screen.getByLabelText('Target date'), { target: { value: '' } });
+    await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+    expect(updateGoalMilestone).toHaveBeenCalledWith('g-1', 'ms-1', { title: 'Draft', description: 'Ten pages', targetDate: null });
+    expect(await screen.findByRole('button', { name: 'Edit milestone Draft' })).toHaveFocus();
+  });
+
+  it('is deleted after a question that names what goes with it', async () => {
+    const user = userEvent.setup();
+    deleteGoalMilestone.mockResolvedValue({ goal: { ...goal, updatedAt: '2026-05-02T00:00:00.000Z', milestones: [] }, timeBlocksLeft: 1 });
+    await renderPanel(goal);
+    await pressControl(user, screen.getByRole('button', { name: 'Delete milestone Drfat' }));
+    expect(screen.getByText('Delete this milestone and its 1 task? Its 1 time block is removed from Google Calendar. This cannot be undone.')).toBeInTheDocument();
+    await pressControl(user, screen.getByTitle('Confirm delete milestone'));
+    expect(deleteGoalMilestone).toHaveBeenCalledWith('g-1', 'ms-1');
+    await waitFor(() => expect(screen.queryByText('Drfat')).toBeNull());
+    expect(screen.getByText('Milestone deleted')).toBeInTheDocument();
+    expect(toast.warning).toHaveBeenLastCalledWith('Milestone deleted. 1 time block stays in Google Calendar because it is not connected.');
+  });
+});
+
+it('corrects a todo in place, with the keyboard going to the form and back (#26789)', async () => {
+  const user = userEvent.setup();
+  updateGoalTodo.mockResolvedValue({});
+  await renderPanel({ ...baseGoal, todos: [{ id: 't1', title: 'Mesure', status: 'pending', priority: 'low', estimateMinutes: 30 }] });
+  await pressControl(user, screen.getByRole('button', { name: 'Edit todo Mesure' }));
+  expect(screen.getByLabelText('Title')).toHaveFocus();
+  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Measure ' } });
+  fireEvent.change(screen.getByLabelText('Priority'), { target: { value: 'high' } });
+  fireEvent.change(screen.getByLabelText('Estimate (minutes)'), { target: { value: '' } });
+  await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+  expect(updateGoalTodo).toHaveBeenCalledWith('g-1', 't1', { title: 'Measure', priority: 'high', estimateMinutes: null });
+  expect(await screen.findByRole('button', { name: 'Edit todo Mesure' })).toHaveFocus();
+});
+
+it('links an activity with its own number of times and a note, and shows both (#26789)', async () => {
+  const user = userEvent.setup();
+  getActivities.mockResolvedValueOnce([{ name: 'Walk', cadence: 'week', frequency: 1 }, { name: 'Read', cadence: 'day', frequency: 2 }]);
+  linkGoalActivity.mockResolvedValue({});
+  await renderPanel({ ...baseGoal, linkedActivities: [{ activityName: 'Read', requiredFrequency: 3, note: 'Before bed' }] });
+  expect(screen.getByRole('group', { name: 'Linked activities' })).toHaveTextContent('Read · 3/dayBefore bed');
+  const group = within(screen.getByRole('group', { name: 'Linked activities' }));
+  await user.selectOptions(group.getByLabelText('Activity'), 'Walk');
+  await user.type(group.getByLabelText('Times per week for this goal (optional)'), '4');
+  await user.type(group.getByLabelText('Activity note (optional)'), 'By the river');
+  await user.click(group.getByRole('button', { name: 'Link' }));
+  expect(linkGoalActivity).toHaveBeenLastCalledWith('g-1', { activityName: 'Walk', requiredFrequency: 4, note: 'By the river' });
+
+  await user.selectOptions(group.getByLabelText('Activity'), 'Walk');
+  await user.click(group.getByRole('button', { name: 'Link' }));
+  expect(linkGoalActivity).toHaveBeenLastCalledWith('g-1', { activityName: 'Walk' });
+});
+
+it('adds a milestone with its target date', async () => {
+  addGoalMilestone.mockResolvedValue({});
+  await renderPanel();
+  fireEvent.change(screen.getByLabelText('New milestone title'), { target: { value: 'Draft' } });
+  fireEvent.change(screen.getByLabelText('New milestone target date'), { target: { value: '2026-09-01' } });
+  fireEvent.keyDown(screen.getByLabelText('New milestone title'), { key: 'Enter' });
+  await act(async () => { await Promise.resolve(); });
+  expect(addGoalMilestone).toHaveBeenCalledWith('g-1', { title: 'Draft', targetDate: '2026-09-01' });
+  expect(screen.getByLabelText('New milestone target date')).toHaveValue('');
+});
+
+describe('GoalDetailPanel keyboard focus', () => {
+  const button = (name) => screen.getByRole('button', { name });
+
+  it('goes into the edit form and back to Edit after Cancel and Save', async () => {
+    const user = userEvent.setup();
+    await renderPanel();
+    await pressControl(user, button('Edit'));
+    expect(screen.getByLabelText('Title')).toHaveFocus();
+    await pressControl(user, button('Cancel'));
+    expect(button('Edit')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await pressControl(user, button('Save'));
+    await waitFor(() => expect(button('Edit')).toHaveFocus());
+  });
+
+  it('returns to the control that opened a progress form or asked for a proposal', async () => {
+    const user = userEvent.setup();
+    generateGoalPhases.mockResolvedValue([{ title: 'P', description: '', targetDate: '2030-01-01', order: 0 }]);
+    decomposeGoal.mockResolvedValue([{ title: 'M', description: '', tasks: [], order: 0 }]);
+    await renderPanel({ ...baseGoal, targetDate: '2030-01-01' });
+    await pressControl(user, button('Log progress'));
+    await pressControl(user, button('Cancel'));
+    expect(button('Log progress')).toHaveFocus();
+
+    await pressControl(user, button('Plan'));
+    for (const name of ['Generate Plan', 'Decompose into Tasks']) {
+      await pressControl(user, button(name));
+      await pressControl(user, await screen.findByRole('button', { name: 'Discard' }));
+      expect(button(name)).toHaveFocus();
+    }
+  });
+
+  it('stays in the list that a deleted or unlinked row was in', async () => {
+    const user = userEvent.setup();
+    const goal = {
+      ...baseGoal, todos: [{ id: 't1', title: 'Todo', status: 'pending' }],
+      progressLog: [{ id: 'p1', date: '2026-01-01', note: 'Work' }],
+      linkedActivities: [{ activityName: 'Run' }], linkedCalendars: [{ subcalendarId: 'c1', subcalendarName: 'Home' }],
+    };
+    const panel = (over) => <MemoryRouter><GoalDetailPanel goal={{ ...goal, ...over }} allGoals={[goal]} onClose={() => {}} onRefresh={() => {}} /></MemoryRouter>;
+    const { rerender } = render(panel());
+    await act(async () => {});
+    const removeRow = async (name, over, target) => {
+      act(() => button(name).focus());
+      await user.keyboard('{Shift}');
+      rerender(panel(over));
+      expect(target()).toHaveFocus();
+    };
+    await removeRow('Delete todo Todo', { todos: [] }, () => screen.getByLabelText('New todo title'));
+    await removeRow(/Delete progress entry 1/, { progressLog: [] }, () => button('Log progress'));
+    await removeRow('Unlink Run', { linkedActivities: [] }, () => screen.getByRole('group', { name: 'Linked activities' }));
+    await removeRow('Unlink Home', { linkedCalendars: [] }, () => screen.getByRole('group', { name: 'Linked calendars' }));
+  });
+});
+
+describe('GoalDetailPanel results', () => {
+  const run = async (goal, name) => {
+    await renderPanel({ ...baseGoal, targetDate: '2030-01-01', timeBlockConfig: { preferredDays: ['mon'] }, milestones: [{ id: 'm1', title: 'M' }], ...goal });
+    const region = document.querySelector('p[role="status"]');
+    expect(region).toBeEmptyDOMElement();
+    if (name !== 'Run Check-In') fireEvent.click(screen.getByRole('button', { name: 'Plan' }));
+    fireEvent.click(screen.getByRole('button', { name }));
+    await act(async () => {});
+    return region;
+  };
+
+  it('announces the end of a check-in, a plan, a breakdown and a schedule change', async () => {
+    checkInGoal.mockResolvedValue({ status: 'at-risk' });
+    generateGoalPhases.mockResolvedValue([{ title: 'P', description: '', targetDate: '2030-01-01', order: 0 }]);
+    decomposeGoal.mockResolvedValue([{ title: 'A', tasks: [] }, { title: 'B', tasks: [] }]);
+    scheduleGoalTimeBlocks.mockResolvedValue({ count: 3 });
+    for (const [name, text] of [
+      ['Run Check-In', 'Check-in saved: At Risk'],
+      ['Generate Plan', '1 phase proposed'],
+      ['Decompose into Tasks', '2 milestones proposed'],
+      ['Schedule Time Blocks', '3 time blocks scheduled'],
+    ]) {
+      expect(await run({}, name)).toHaveTextContent(text);
+      cleanup();
+    }
+  });
+
+  it('says why a schedule run added no time block', async () => {
+    scheduleGoalTimeBlocks.mockResolvedValue({ count: 0 });
+    await run({}, 'Schedule Time Blocks');
+    expect(toast.warning).toHaveBeenLastCalledWith('No time blocks were added. No open milestone has a preferred day left before its date.');
+  });
+});
+
+describe('GoalDetailPanel deletion', () => {
+  it('names the calendar time blocks in the question and says when they stay', async () => {
+    deleteGoal.mockResolvedValue({ timeBlocksLeft: 2 });
+    await renderPanel({ ...baseGoal, scheduledEvents: [{ id: 's1' }, { id: 's2' }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByText(/Its 2 time blocks are removed from Google Calendar\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /delete goal/i }));
+    await act(async () => { await Promise.resolve(); });
+    expect(toast.warning).toHaveBeenCalledWith('Goal deleted. 2 time blocks stay in Google Calendar because it is not connected.');
+  });
+});
+
 describe('GoalDetailPanel badge migration to <Pill>', () => {
   it('renders the category/horizon/status badges with the shared Pill structural shape', async () => {
     await renderPanel();
@@ -227,9 +474,9 @@ describe('GoalDetailPanel badge migration to <Pill>', () => {
     expect(horizon.className).toContain('inline-flex');
     expect(horizon.className).toContain('bg-gray-700');
 
-    const status = screen.getByText('active');
+    const status = screen.getByText('Active');
     expect(status.className).toContain('inline-flex');
-    expect(status.className).toContain('text-gray-400');
+    expect(status.className).toContain('text-port-text-muted');
   });
 
   it('renders the urgency badge as a Pill with its computed color and warning icon', async () => {
@@ -456,6 +703,29 @@ describe('GoalDetailPanel link picker load states', () => {
   });
 });
 
+it('puts time blocks at a set time in a chosen calendar, and shows the saved ones (#26789)', async () => {
+  const user = userEvent.setup();
+  getCalendarAccounts.mockResolvedValue([{ name: 'Example', subcalendars: [{ calendarId: 'c-focus', name: 'Focus', enabled: true }] }]);
+  const saved = { preferredDays: ['mon'], timeSlot: 'evening', sessionDurationMinutes: 90 };
+  const { unmount } = await renderPanel({ ...baseGoal, timeBlockConfig: saved });
+  await openEdit();
+  expect(screen.getByLabelText('Time slot')).toHaveDisplayValue('Evening (18:00)');
+  expect(screen.getByLabelText('Google calendar')).toHaveDisplayValue('Main calendar');
+  await user.selectOptions(screen.getByLabelText('Time slot'), 'At a set time');
+  fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '07:30' } });
+  await user.selectOptions(screen.getByLabelText('Google calendar'), 'Focus');
+  await user.click(screen.getByText('Save'));
+  const timeBlockConfig = { ...saved, timeSlot: '07:30', subcalendarId: 'c-focus' };
+  expect(updateGoal).toHaveBeenLastCalledWith('g-1', { timeBlockConfig });
+  unmount();
+
+  await renderPanel({ ...baseGoal, timeBlockConfig });
+  await openEdit();
+  expect(screen.getByLabelText('Start time')).toHaveValue('07:30');
+  expect(screen.getByLabelText('Google calendar')).toHaveDisplayValue('Focus');
+  getCalendarAccounts.mockResolvedValue([]);
+});
+
 it('can clear and save a time block config after removing its last preferred day', async () => {
   await renderPanel({
     ...baseGoal,
@@ -513,5 +783,119 @@ describe('GoalDetailPanel unsaved edits guard (#24350)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+});
+
+it('corrects a task of a milestone in place, with the keyboard going to the form and back', async () => {
+  const task = { id: 't1', title: 'Mesure', status: 'pending', priority: 'low', estimateMinutes: 30 };
+  const milestone = { id: 'm1', title: 'Prepare', tasks: [task] };
+  const goal = { ...baseGoal, updatedAt: '2026-01-01T00:00:00.000Z', milestones: [milestone] };
+  updateMilestoneTask.mockImplementation(async (_goal, _milestone, _task, data) => ({
+    ...goal, updatedAt: '2026-01-02T00:00:00.000Z', milestones: [{ ...milestone, tasks: [{ ...task, ...data }] }],
+  }));
+  const user = userEvent.setup();
+  await renderPanel(goal);
+  await pressControl(user, screen.getByRole('button', { name: 'Edit task Mesure' }));
+  const title = screen.getByLabelText('Title');
+  expect(title).toHaveFocus();
+  await user.clear(title);
+  await user.type(title, 'Measure');
+  await user.selectOptions(screen.getByLabelText('Priority'), 'high');
+  await user.clear(screen.getByLabelText('Estimate (minutes)'));
+  await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+  expect(updateMilestoneTask).toHaveBeenCalledExactlyOnceWith('g-1', 'm1', 't1', { title: 'Measure', priority: 'high', estimateMinutes: null });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit task Measure' })).toHaveFocus());
+});
+
+describe('GoalDetailPanel Save with a missing field', () => {
+  it('names the preferred days or the title, goes to the field, and sends nothing', async () => {
+    await renderPanel({ ...baseGoal, timeBlockConfig: { preferredDays: ['mon'], timeSlot: 'morning', sessionDurationMinutes: 60 } });
+    await openEdit();
+    const save = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    fireEvent.click(screen.getByRole('button', { name: 'Monday' }));
+    await save();
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose at least one preferred day, or clear the config.');
+    expect(screen.getByRole('button', { name: 'Monday' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Tuesday' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: ' ' } });
+    await save();
+    expect(screen.getByRole('alert')).toHaveTextContent('A goal needs a title.');
+    expect(screen.getByLabelText('Title')).toHaveFocus();
+    expect(updateGoal).not.toHaveBeenCalled();
+  });
+});
+
+it('says that a linked activity is gone, only after the activities are read', async () => {
+  const goal = {
+    ...baseGoal, linkedActivities: [{ activityName: 'Running' }, { activityName: 'Sailing' }],
+    feasibility: { totalPerWeek: 0, weeksAvailable: 10, links: [] },
+  };
+  getActivities.mockRejectedValueOnce(new Error('offline'));
+  await renderPanel(goal);
+  expect(screen.queryByText(/no longer exists/)).toBeNull();
+  cleanup();
+
+  getActivities.mockResolvedValueOnce([{ name: 'Running', cadence: 'week', frequency: 3 }]);
+  await renderPanel(goal);
+  expect(screen.getAllByText(/no longer exists/)).toHaveLength(1);
+  expect(screen.getByText('Sailing').parentElement).toHaveTextContent('This activity no longer exists, so it does not count. Unlink it, or link another one.');
+  expect(screen.queryByText('Activity Budget')).toBeNull();
+});
+
+it('shows the day a goal was completed or given up, and nothing for one closed earlier', async () => {
+  await renderPanel({ ...baseGoal, status: 'completed', completedDate: '2026-03-04' });
+  expect(screen.getByText(`Completed ${formatDateNumeric('2026-03-04')}`)).toBeInTheDocument();
+  cleanup();
+  await renderPanel({ ...baseGoal, status: 'abandoned', abandonedDate: '2026-03-05' });
+  expect(screen.getByText(`Abandoned ${formatDateNumeric('2026-03-05')}`)).toBeInTheDocument();
+  cleanup();
+  await renderPanel({ ...baseGoal, status: 'completed' });
+  expect(screen.getByText('Completed')).toBeInTheDocument();
+});
+
+describe('GoalDetailPanel work that is not saved yet', () => {
+  const leave = () => act(async () => { fireEvent.click(screen.getByText('Leave goals')); });
+  const propose = async () => {
+    generateGoalPhases.mockResolvedValue([{ title: 'Phase one', targetDate: '2026-02-01', order: 0 }]);
+    const view = await renderPanel({ ...baseGoal, targetDate: '2026-12-31' });
+    fireEvent.click(screen.getByRole('button', { name: 'Plan' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate Plan' })); });
+    return view;
+  };
+
+  it('asks before a page change drops a proposed plan, and not after it is accepted', async () => {
+    await propose();
+    await leave();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+    expect(screen.getByLabelText('Phase 1 title')).toHaveValue('Phase one');
+    acceptGoalPhases.mockResolvedValue({ ...baseGoal, updatedAt: '2026-01-02T00:00:00.000Z' });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Accept Plan' })); });
+    await leave();
+    expect(screen.getByText('Other page')).toBeInTheDocument();
+  });
+
+  it('asks before a page change drops a progress note', async () => {
+    await renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Log progress' }));
+    fireEvent.change(screen.getByLabelText('Progress note'), { target: { value: 'Practised' } });
+    await leave();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    expect(screen.getByText('Other page')).toBeInTheDocument();
+  });
+
+  it('does not ask when the goal itself is deleted', async () => {
+    deleteGoal.mockResolvedValue({});
+    const Panel = () => {
+      const navigate = useNavigate();
+      return <GoalDetailPanel goal={baseGoal} allGoals={[baseGoal]} onClose={() => navigate('/other')} onRefresh={() => {}} />;
+    };
+    render(<MemoryRouter initialEntries={['/goals/g-1']}><Routes><Route path="/goals/:goalId" element={<Panel />} /><Route path="/other" element={<p>Other page</p>} /></Routes></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Log progress' }));
+    fireEvent.change(screen.getByLabelText('Progress note'), { target: { value: 'Practised' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete goal' })); });
+    expect(await screen.findByText('Other page')).toBeInTheDocument();
   });
 });

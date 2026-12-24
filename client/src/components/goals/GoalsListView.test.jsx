@@ -252,6 +252,15 @@ describe('goal row accessibility', () => {
     expect(within(indicator).getByText(label)).toHaveClass('sr-only');
     expect(indicator.querySelector(`svg.lucide-${icon}`)).toHaveAttribute('aria-hidden', 'true');
   });
+
+  it('says in the row and its name that a goal is finished or resting', async () => {
+    const goals = [['done', 'completed'], ['given-up', 'abandoned'], ['open', 'active']]
+      .map(([id, status]) => ({ ...GOALS[1], id, title: `Example ${id}`, status }));
+    await renderList(vi.fn(), { data: { roots: goals, flat: goals } });
+    expect(screen.getByRole('button', { name: /^Example done\s*Completed/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Example given-up\s*Abandoned/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Example open/ })).not.toHaveTextContent(/active|completed/i);
+  });
 });
 
 describe('work PortOS recorded for a goal', () => {
@@ -551,4 +560,13 @@ describe('URL-backed search (#24350)', () => {
     expect(screen.queryByText('No matching goals found.')).not.toBeInTheDocument();
     expect(screen.getByTestId('search').textContent).not.toContain('q=');
   });
+});
+
+it('keeps the keyboard in the list when the goal it was on is deleted', async () => {
+  const list = (goals) => <MemoryRouter><GoalsListView data={{ roots: goals, flat: goals }} onRefresh={vi.fn()} /></MemoryRouter>;
+  const { rerender } = render(list(GOALS));
+  await act(async () => {});
+  act(() => screen.getByRole('button', { name: /^Restore the boat/ }).focus());
+  rerender(list([GOALS[0]]));
+  expect(screen.getByRole('group', { name: 'Goals' })).toHaveFocus();
 });

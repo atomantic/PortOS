@@ -239,6 +239,12 @@ describe('daily_log_read', () => {
   });
 });
 
+it('logs a spoken weight in the field the body chart reads', async () => {
+  health.addBodyEntry.mockClear();
+  await dispatchTool('meatspace_log_weight', { weight: 180 }, authorizedOperator);
+  expect(health.addBodyEntry).toHaveBeenCalledWith({ date: undefined, weightLbs: 180 });
+});
+
 describe('mutating tool host authority', () => {
   const cases = [
     ['daily_log_start_dictation', {}, journal.resolveDate],

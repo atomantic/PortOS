@@ -2,6 +2,7 @@
 
 import { Link } from '../../../lib/router/index.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { formatCount } from '../../../lib/formatters';
 import { getBrainQuestion } from '../../../services/apiBrain.js';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -16,6 +17,7 @@ const readQuestion = ({ signal }) => getBrainQuestion({ signal, silent: true });
 
 export default function QuestionTab() {
   const { data, loading, error, refetch, updateData } = useSocketResource(readQuestion, { events: EVENTS, matchesEvent });
+  const pageRef = useSwapFocus(`${data?.question?.id} ${data?.staleProjects.length}`);
   if (loading && !data) return <BrailleSpinner text="Loading today’s question" />;
   if (!data) return <ListLoadError what="today’s question" error={error} onRetry={refetch} />;
 
@@ -27,7 +29,7 @@ export default function QuestionTab() {
   }));
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div ref={pageRef} role="group" aria-label="Brain questions" className="max-w-3xl space-y-6">
       <section aria-labelledby="brain-question-today">
         <h2 id="brain-question-today" className="mb-2 text-lg font-semibold text-port-text">Today’s question</h2>
         {question

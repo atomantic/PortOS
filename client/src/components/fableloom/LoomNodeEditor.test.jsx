@@ -130,8 +130,9 @@ const renderHelperEditor = () => {
   );
 };
 
-const renderCanonicalEditor = (presence = 'onscreen') => {
+const renderCanonicalEditor = (presence = 'onscreen', character = {}, { loomFields = {}, nodeFields = {} } = {}) => {
   const nodes = makeNodes([]);
+  Object.assign(nodes[0], nodeFields);
   nodes[0].protagonistPresence = presence;
   nodes[0].visualCanon = {
     mode: 'locked',
@@ -147,6 +148,7 @@ const renderCanonicalEditor = (presence = 'onscreen') => {
     protagonistCharacterId: 'char-1',
     protagonistWardrobeId: 'coat',
     protagonistWardrobeLocked: true,
+    ...loomFields,
   };
   render(
     <MemoryRouter>
@@ -156,7 +158,7 @@ const renderCanonicalEditor = (presence = 'onscreen') => {
         node={nodes[0]}
         universe={{
           id: 'universe-1',
-          characters: [{ id: 'char-1', name: 'Aria', wardrobes: [{ id: 'coat', name: 'Travel coat' }] }],
+          characters: [{ id: 'char-1', name: 'Aria', wardrobes: [{ id: 'coat', name: 'Travel coat' }], ...character }],
           places: [],
           objects: [],
         }}
@@ -285,6 +287,27 @@ describe('LoomNodeEditor scene media', () => {
     );
   });
 
+  it('does not call a pack ready in the canon or live section while a role has two approved images', async () => {
+    const user = userEvent.setup();
+    updateLoomNode.mockResolvedValue({ id: 'loom-1' });
+    const assets = ['neutral', 'neutral', 'profile', 'full-body']
+      .map((role, index) => ({ role, imageRef: `image-${index}.png`, approved: true }));
+    renderCanonicalEditor('onscreen', { identityPack: { assets } });
+    await user.click(screen.getByLabelText('Live conversation window (off-screen voice)'));
+
+    expect(screen.getAllByText('More than one approved image for neutral. Keep one.')).toHaveLength(2);
+    expect(screen.queryByText('Identity pack ready')).not.toBeInTheDocument();
+  });
+
+  it.each([[false, 'off-screen'], [true, 'on-screen']])('names the presence that a render uses by default (ending: %s)', (isEnding, presence) => {
+    renderCanonicalEditor(null, {}, {
+      loomFields: { participationMode: 'helper', audienceCommunicationMedium: 'radio' },
+      nodeFields: { isEnding, playbackMode: 'decision', audienceConnection: 'connected' },
+    });
+    expect(screen.getByRole('option', { name: `Inherit story default (${presence})` })).toBeInTheDocument();
+    expect(Boolean(screen.queryByText(/^Side-device conversation/))).toBe(!isEnding);
+  });
+
   it('persists structured canon bindings and explicit storyboard approval', async () => {
     const user = userEvent.setup();
     updateLoomNode.mockResolvedValue({ id: 'loom-1' });
@@ -387,6 +410,22 @@ describe('LoomNodeEditor scene media', () => {
       }, { silent: true },
     ));
     expect(screen.getByText(/Side-device conversation/)).toBeInTheDocument();
+  });
+
+  it('keeps the character of a live conversation that is off in the scene when it becomes off-screen', async () => {
+    const user = userEvent.setup();
+    updateLoomNode.mockResolvedValue({ id: 'loom-1' });
+    renderCanonicalEditor('offscreen', {}, {
+      loomFields: { protagonistCharacterId: 'char-2' },
+      nodeFields: { interactionWindow: { enabled: false, protagonistCharacterId: 'char-1', protagonistPresence: 'offscreen' } },
+    });
+
+    await user.selectOptions(screen.getByLabelText('Visual protagonist presence'), 'offscreen');
+
+    await waitFor(() => expect(updateLoomNode).toHaveBeenCalledWith('loom-1', 'ep-1', 'n1', {
+      protagonistPresence: 'offscreen',
+      visualCanon: expect.objectContaining({ characterAppearances: [{ characterId: 'char-1', wardrobeId: 'coat' }] }),
+    }, { silent: true }));
   });
 
   it('queues a local video from the teleplay scene and rendered still', async () => {
@@ -515,6 +554,24 @@ describe('LoomNodeEditor scene media', () => {
     ));
   });
 
+  it('switches live answers of a protagonist decision scene without changing its playback', async () => {
+    const user = userEvent.setup();
+    updateLoomNode.mockResolvedValue({ id: 'loom-1' });
+    renderEditor();
+
+    const answers = screen.getByLabelText('Typed and spoken answers');
+    expect(answers).toHaveDisplayValue('Off');
+    await user.selectOptions(answers, 'On');
+    await waitFor(() => expect(updateLoomNode).toHaveBeenCalledWith(
+      'loom-1', 'ep-1', 'n1', { audienceConnection: 'connected' }, { silent: true },
+    ));
+    await user.selectOptions(answers, 'Off');
+    expect(screen.getByLabelText('Playback behavior')).toHaveValue('decision');
+
+    await user.selectOptions(screen.getByLabelText('Playback behavior'), 'cut');
+    expect(screen.queryByLabelText('Typed and spoken answers')).not.toBeInTheDocument();
+  });
+
   it('reflects the decision mode applied when AI adds branches', async () => {
     const user = userEvent.setup();
     const nodes = makeNodes([existingPath]);
@@ -551,18 +608,18 @@ describe('LoomNodeEditor scene media', () => {
     expect(screen.getByLabelText('Protagonist presence')).toBeInTheDocument();
   });
 
-  // Nothing in Play or in an export used the ducking level (#26267).
-  it('offers no ducking control and keeps the stored level when another setting is saved', async () => {
+  // Nothing in Play or in an export used the ducking level (#26267) or the hold rotation (#26705).
+  it('offers no ducking or rotation control and keeps the stored values when another setting is saved', async () => {
     const user = userEvent.setup();
     updateLoomNode.mockResolvedValue({ id: 'loom-1' });
     const nodes = makeNodes([existingPath]);
-    nodes[0].interactionWindow = { enabled: true, protagonistCharacterId: 'char-1', ambientDuckDb: -20 };
+    nodes[0].interactionWindow = { enabled: true, protagonistCharacterId: 'char-1', ambientDuckDb: -20, holdLoopRotation: 'shuffle' };
     render(<LoomNodeEditor loom={loom} episode={{ id: 'ep-1', nodes }} node={nodes[0]} onLoomUpdate={vi.fn()} onClearSelection={() => {}} />);
-    expect(screen.queryByLabelText(/duck/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/duck|rotation/i)).not.toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Hold rotation'), 'shuffle');
+    await user.selectOptions(screen.getByLabelText('Protagonist character'), '');
     expect(updateLoomNode).toHaveBeenCalledWith('loom-1', 'ep-1', 'n1', {
-      interactionWindow: { ...nodes[0].interactionWindow, holdLoopRotation: 'shuffle' },
+      interactionWindow: { ...nodes[0].interactionWindow, protagonistCharacterId: null },
     }, { silent: true });
   });
 

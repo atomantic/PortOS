@@ -1,11 +1,14 @@
 
 
+import AccessibleVideo from '../AccessibleVideo.jsx';
+
 export default function LoomSceneVideoSlot({ videoHistoryId, compact, title, previewItemClass, onInteract }) {
   return (
-    <video
+    <AccessibleVideo
       src={`/data/videos/${encodeURIComponent(videoHistoryId)}.mp4`}
       aria-label={`${title} video preview`}
-      className={`${previewItemClass} block h-full w-full object-cover`}
+      wrapperClassName={`${previewItemClass} h-full w-full`.trim()}
+      className={`${compact ? '' : previewItemClass} block h-full w-full object-cover`.trim()}
       controls={!compact}
       autoPlay={compact}
       muted={compact}

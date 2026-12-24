@@ -345,7 +345,8 @@ export default function MusicDesigner() {
     if (!isCurrent()) return;
     setDescribing(false);
     if (!res?.description) return;
-    saveDraft({ concept, prompt: res.description });
+    // Only the answer: the concept was saved before the run and may have been edited since.
+    saveDraft({ prompt: res.description });
     setDescription(res.description);
     setDescribeSent(typeof res.sentPrompt === 'string' ? { sentPrompt: res.sentPrompt, additions: res.promptAdditions || [] } : null);
     if (advance) goTo('description');
@@ -385,6 +386,7 @@ export default function MusicDesigner() {
   // A finished take opens straight in the DAW.
   const openTrack = (track) => navigate(dawTrackProjectPath(track.id));
 
+  // An answer replaces the description or the lyrics, so that field is closed until it is here.
   const busy = describing || writing;
   const draftReady = !draftLoading && !loadError;
 
@@ -553,7 +555,7 @@ export default function MusicDesigner() {
               value={description}
               onChange={(event) => editDraft(setDescription, 'prompt', event.target.value)}
               onBlur={() => saveDraft({ prompt: description })}
-              disabled={draftLoading}
+              disabled={draftLoading || describing}
               rows={8}
               placeholder={'Global Metadata\nBasic Attributes: 92 BPM, 6/8 meter, warm instrumental soul…\n\nVocal Details\nInstrumental only; the Rhodes carries the lead melody…\n\nArrangement\nIntro: sparse keys enter first…'}
               className={FIELD_CLASS}
@@ -636,7 +638,7 @@ export default function MusicDesigner() {
               value={lyrics}
               onChange={(event) => editDraft(setLyrics, 'lyrics', event.target.value)}
               onBlur={() => saveDraft({ lyrics })}
-              disabled={draftLoading}
+              disabled={draftLoading || writing}
               rows={10}
               placeholder={'[verse]\n…\n[chorus]\n…'}
               className={`${FIELD_CLASS} font-mono`}
@@ -693,7 +695,7 @@ export default function MusicDesigner() {
               value={description}
               onChange={(event) => editDraft(setDescription, 'prompt', event.target.value)}
               onBlur={() => saveDraft({ prompt: description })}
-              disabled={draftLoading}
+              disabled={draftLoading || describing}
               rows={6}
               placeholder={'Describe the sound, arrangement, vocals, instruments, mood, and production direction…'}
               aria-describedby="music-designer-render-prompt-hint"

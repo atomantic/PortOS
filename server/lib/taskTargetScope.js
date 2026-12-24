@@ -1,7 +1,7 @@
 /**
  * Target-scope vocabulary for scheduled task types: does a type act on ONE managed app, the whole install, or either?
  *
- * (`INSTALL_WIDE_TASK_TYPES`, `MANAGED_APP_TARGET_TASK_TYPES`, `PROGRAMMATIC_SCHEDULED_TASK_TYPES`, `isProgrammaticScheduledTaskType`, `requiresManagedAppTarget`, `requiresInstallWideTarget`.)
+ * (`INSTALL_WIDE_TASK_TYPES`, `MANAGED_APP_TARGET_TASK_TYPES`, `PROGRAMMATIC_SCHEDULED_TASK_TYPES`, `isProgrammaticScheduledTaskType`, `requiresManagedAppTarget`, `requiresInstallWideTarget`, `requiresModelChoice`.)
  *
  * Pure data + two predicates in `lib/` because two tiers need one answer and only one is a service: `services/taskScheduleRegistry.js` re-exports it (the on-demand request gate and global generator keep one contract), and `lib/onDemandEligibility.js` resolves a step's reference against it;
  * `server/lib` can't import upward into `server/services` (`server/test/guards/modules/libLayering.test.js`).
@@ -54,3 +54,9 @@ const INSTALL_WIDE_ONLY_TASK_TYPES = new Set([
 export function requiresInstallWideTarget(taskType) {
   return INSTALL_WIDE_ONLY_TASK_TYPES.has(taskType);
 }
+
+// A batch starts many agent runs, so these have no default provider or model: the
+// handler refuses without both, and the schedule UI asks for them.
+const MODEL_CHOICE_REQUIRED_TASK_TYPES = new Set(['quality-audit-batch']);
+
+export const requiresModelChoice = (taskType) => MODEL_CHOICE_REQUIRED_TASK_TYPES.has(taskType);

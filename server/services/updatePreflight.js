@@ -34,9 +34,9 @@ export async function checkManualUpdateActivity({ automatic = false, acknowledge
 // an advisory notice — an occasional +1 mid-launch is preferable to dropping
 // the spawning tasks entirely.
 //
-// This still can't close the window where a NEW spawn begins AFTER a caller
-// reads this but before update.sh's pm2 restart; fully closing it needs every CoS spawn engine to consult
-// updateInProgress (tracked in #4124) — the orphan reaper bounds the residual.
+// A NEW spawn that begins AFTER a caller reads this but before the update sets
+// `updateInProgress` is still missed; the orphan reaper bounds that residual. Once
+// the flag is set, every spawn is held (`withUpdateInProgressGuard`).
 //
 // The map ids are filtered through PortOS's own durable records first
 // (`filterLiveAgentIds`). Neither map is self-cleaning, and `syncRunnerAgents`

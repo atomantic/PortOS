@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { musicVideoGreyboxReference } from '../../../../../server/lib/musicVideo/musicVideoGreybox.js';
 import MediaImage from '../../MediaImage';
+import FormAlert from '../../ui/FormAlert';
 
 /** An explicit set/camera choice. Loading and missing captures remain visible. */
 export default function SceneGreyboxReference({ project, scene, places = {}, onChange, onSaving, disabled = false }) {
@@ -28,8 +29,14 @@ export default function SceneGreyboxReference({ project, scene, places = {}, onC
       setSaveError(err?.message || 'Selection was not saved. Try again.');
     } finally { setSaving(false); onSaving?.(false); }
   };
+  const hasMissingCapture = Boolean(missingCapture && [context?.reference?.imageId, context?.blocking?.imageId].includes(missingCapture));
+  const errorIds = [
+    saveError && `${id}-save-error`,
+    context?.error && `${id}-context-error`,
+    hasMissingCapture && `${id}-capture-error`,
+  ].filter(Boolean).join(' ') || undefined;
   return (
-    <fieldset disabled={disabled || saving} className="space-y-1 rounded border border-port-border p-2">
+    <fieldset disabled={disabled || saving} aria-describedby={errorIds} className="space-y-1 rounded border border-port-border p-2">
       <legend className="text-xs font-medium">Greybox layout reference</legend>
       <div className="flex flex-wrap gap-2">
         <label htmlFor={`${id}-set`} className="text-xs">Set</label>
@@ -49,9 +56,9 @@ export default function SceneGreyboxReference({ project, scene, places = {}, onC
       </div>
       {subject && <Link className="inline-flex min-h-11 items-center text-xs text-port-accent underline" to={`/environments/${encodeURIComponent(subject.ingredientId)}/greybox${selected.greyboxShotId ? `?shot=${encodeURIComponent(selected.greyboxShotId)}` : ''}`}>Scout this environment</Link>}
       {subject && !entry && <p className="text-xs text-port-warning">{places[subject.ingredientId] === undefined ? 'Loading set cameras…' : 'Unable to load this set.'}</p>}
-      {saveError && <p role="alert" className="text-xs text-port-error">{saveError}</p>}
-      {context?.error && <p role="alert" className="text-xs text-port-error">{context.error}</p>}
-      {missingCapture && [context?.reference?.imageId, context?.blocking?.imageId].includes(missingCapture) && <p role="alert" className="text-xs text-port-error">The greybox capture file could not be loaded. Capture this camera again before rendering.</p>}
+      <FormAlert as="p" id={`${id}-save-error`} className="text-xs text-port-error">{saveError}</FormAlert>
+      <FormAlert as="p" id={`${id}-context-error`} className="text-xs text-port-error">{context?.error}</FormAlert>
+      {hasMissingCapture && <FormAlert as="p" id={`${id}-capture-error`} className="text-xs text-port-error">The greybox capture file could not be loaded. Capture this camera again before rendering.</FormAlert>}
       {context?.reference && <figure className="flex items-center gap-2 text-xs">
         <MediaImage thumbnail src={`/data/images/${encodeURIComponent(context.reference.imageId)}`} alt={context.reference.label} onError={() => setMissingCapture(context.reference.imageId)} onLoad={() => setMissingCapture((missing) => missing === context.reference.imageId ? null : missing)} className="h-20 w-32 rounded object-contain" />
         <figcaption>{context.reference.label} · sent as a set reference</figcaption>

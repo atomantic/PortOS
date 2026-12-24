@@ -7,6 +7,7 @@ import useClickOutside from '../../hooks/useClickOutside';
 import { updateApp } from '../../services/apiApps.js';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
+import FormAlert from '../ui/FormAlert';
 import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useListResource from '../../hooks/useListResource';
@@ -358,13 +359,11 @@ export default function JiraConfigPanel({ app, onSaved }) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3 max-w-3xl">
+    <form onSubmit={handleSubmit} aria-describedby={error ? 'app-jira-form-error' : undefined} className="space-y-3 max-w-3xl">
       <UnsavedChangesConfirm guard={guard} question="Discard your unsaved JIRA settings?" label="Discard unsaved JIRA settings" onDiscard={guard.proceed} />
-      {error && (
-        <div role="alert" className="p-3 bg-port-error/20 border border-port-error rounded-lg text-port-error text-sm">
-          {error}
-        </div>
-      )}
+      <FormAlert id="app-jira-form-error" className="p-3 bg-port-error/20 border border-port-error rounded-lg text-port-error text-sm">
+        {error}
+      </FormAlert>
 
       {undecided && (
         <Banner tone="warning" size="md">

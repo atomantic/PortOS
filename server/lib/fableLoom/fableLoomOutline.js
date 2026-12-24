@@ -12,8 +12,9 @@
  */
 
 import { asArray } from '../arrayUtils.js';
+import { computeDramaticDepths, isSinglePathCut, pathsOut } from './fableLoomGraph.js';
 import { LOOM_LIMITS } from './fableLoomLimits.js';
-import { FABLELOOM_PROTAGONIST_PRESENCE } from './fableLoomPlayback.js';
+import { resolveFableLoomProtagonistPresence } from './fableLoomPlayback.js';
 import { trimTo, isNonBlankStr } from '../textUtils.js';
 
 const isNonNullObject = (value) => value && typeof value === 'object';
@@ -65,15 +66,10 @@ export const isStoryOutlineTeleplaySyncIssue = (issue) => (
 
 const OUTLINE_STATUSES = new Set(['draft', 'valid', 'invalid']);
 
-/** Where the protagonist is in a scene or beat that does not say so. */
-const presenceOf = (scene, participationMode) => {
-  if (FABLELOOM_PROTAGONIST_PRESENCE.includes(scene?.protagonistPresence)) return scene.protagonistPresence;
-  return participationMode === 'helper'
-    && scene?.audienceConnection === 'connected'
-    && scene?.playbackMode !== 'cut'
-    ? 'offscreen'
-    : 'onscreen';
-};
+/** Where the protagonist is in a scene or beat. A live conversation is not part of an outline, so it does not count. */
+const presenceOf = (scene, participationMode) => (
+  resolveFableLoomProtagonistPresence({ ...scene, interactionWindow: null }, { participationMode }) || 'onscreen'
+);
 
 export const FABLELOOM_PLOT_POINT_KINDS = Object.freeze(['beat', 'challenge']);
 export const FABLELOOM_CHALLENGE_PHASES = Object.freeze([
@@ -194,7 +190,7 @@ function computeBeatDepths(byKey, startKey) {
     cursor += 1;
     if (reachable.has(key)) continue;
     reachable.add(key);
-    for (const transition of asArray(byKey.get(key)?.transitions)) {
+    for (const transition of pathsOut(byKey.get(key))) {
       if (byKey.has(transition.targetKey) && !depthByKey.has(transition.targetKey)) {
         depthByKey.set(transition.targetKey, depthByKey.get(key) + 1);
         queue.push(transition.targetKey);
@@ -202,33 +198,6 @@ function computeBeatDepths(byKey, startKey) {
     }
   }
   return { reachable, depthByKey };
-}
-
-/**
- * Depth measured in dramatic scenes: a 0-1 BFS where extra camera cuts inside
- * one dramatic scene cost nothing. Previously discovered beats are relaxed so a
- * later same-scene shortcut can lower their dramatic depth.
- */
-function computeDramaticDepths(byKey, startKey, groupByKey) {
-  const dramaticDepthByKey = new Map();
-  if (!byKey.has(startKey)) return dramaticDepthByKey;
-  dramaticDepthByKey.set(startKey, 0);
-  const deque = [startKey];
-  while (deque.length) {
-    const key = deque.shift();
-    const base = dramaticDepthByKey.get(key);
-    for (const transition of asArray(byKey.get(key)?.transitions)) {
-      const target = transition.targetKey;
-      if (!byKey.has(target)) continue;
-      const sameScene = groupByKey.has(key) && groupByKey.get(key) === groupByKey.get(target);
-      const cost = sameScene ? 0 : 1;
-      if (!dramaticDepthByKey.has(target) || base + cost < dramaticDepthByKey.get(target)) {
-        dramaticDepthByKey.set(target, base + cost);
-        if (cost === 0) deque.unshift(target); else deque.push(target);
-      }
-    }
-  }
-  return dramaticDepthByKey;
 }
 
 function pathExists(byKey, fromScenes, toScenes) {
@@ -240,7 +209,7 @@ function pathExists(byKey, fromScenes, toScenes) {
     if (seen.has(key)) continue;
     seen.add(key);
     if (targets.has(key)) return true;
-    for (const transition of asArray(byKey.get(key)?.transitions)) {
+    for (const transition of pathsOut(byKey.get(key))) {
       if (byKey.has(transition.targetKey) && !seen.has(transition.targetKey)) {
         queue.push(transition.targetKey);
       }
@@ -320,7 +289,6 @@ export function analyzeStoryOutline(outline, {
 
   const { reachable, depthByKey } = computeBeatDepths(byKey, startKey);
   const groupByKey = new Map(asArray(nodes).map((node) => [node.id, node.shot?.dramaticSceneId || node.id]));
-  const dramaticDepthByKey = computeDramaticDepths(byKey, startKey, groupByKey);
 
   const endings = scenes.filter((scene) => scene.isEnding);
   if (scenes.length && !endings.length) {
@@ -340,6 +308,11 @@ export function analyzeStoryOutline(outline, {
         'The outline never activates the audience communication channel.',
       );
     } else {
+      const dramaticDepthByKey = computeDramaticDepths(
+        startKey,
+        (key) => pathsOut(byKey.get(key)).map(({ targetKey }) => targetKey).filter((target) => byKey.has(target)),
+        (key) => groupByKey.get(key) || key,
+      );
       const firstDepth = Math.min(...connected.map((scene) => dramaticDepthByKey.get(scene.key)));
       if (firstDepth > 3) {
         push(
@@ -402,12 +375,14 @@ export function analyzeStoryOutline(outline, {
     transitions.forEach((transition, transitionIndex) => {
       const intent = isNonBlankStr(transition.intent) ? transition.intent.trim().toLowerCase() : '';
       if (!intent) {
-        push(
-          OUTLINE_ISSUE_CODES.EMPTY_INTENT,
-          'error',
-          `A path out of "${label}" has no choice label.`,
-          { sceneKey: scene.key, transitionIndex },
-        );
+        if (!isSinglePathCut(scene)) {
+          push(
+            OUTLINE_ISSUE_CODES.EMPTY_INTENT,
+            'error',
+            `A path out of "${label}" has no choice label.`,
+            { sceneKey: scene.key, transitionIndex },
+          );
+        }
       } else if (seenIntents.has(intent)) {
         push(
           OUTLINE_ISSUE_CODES.DUPLICATE_INTENT,

@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ServerError } from '../../lib/errorHandler.js';
-import { hostedVideoConditioningModel } from '../../lib/generationModes.js';
+import { CLOUD_VIDEO_GEN_MODES, hostedVideoConditioningModel } from '../../lib/generationModes.js';
+import { analyzeEpisodeContinuity } from '../../lib/fableLoom/fableLoomContinuity.js';
+import { buildEpisodeProductionPlan } from '../../lib/fableLoom/fableLoomProduction.js';
+import { DEFAULT_REGISTRY } from '../../lib/mediaModels/catalogDefaults.js';
+import { fableLoomImageBackend } from '../imageGen/fableLoomParams.js';
 import {
   compileFableLoomVisualRequest,
   fableLoomImageCapabilities,
   fableLoomVideoCapabilities,
 } from './visualConditioning.js';
+
+const localImageToVideoModel = Object.values(DEFAULT_REGISTRY.video).flat().find((model) => model?.supportedModes?.includes('image'));
 
 const identityPack = (prefix) => ({
   assets: [
@@ -75,7 +81,7 @@ describe('FableLoom visual conditioning compiler', () => {
   // Catches rejecting two cloud-bound characters or over-admitting their reference budget.
   it('admits locked Runway scenes with both approved identity anchors inside three slots', async () => {
     const loom = loomWith({ mode: 'locked', characterAppearances: [{ characterId: 'char-a' }, { characterId: 'char-b' }] });
-    const capability = fableLoomImageCapabilities({ mode: 'runway', model: { id: 'gen4_image' }, inputBudget: 8 });
+    const { capability } = fableLoomImageBackend({ mode: 'runway', cloudModel: 'gen4_image' });
     expect(capability).toMatchObject({ referenceBudget: 3, multiCharacterPreservation: true });
     const result = await compileFableLoomVisualRequest({
       tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'image', capability,
@@ -88,7 +94,7 @@ describe('FableLoom visual conditioning compiler', () => {
 
   // Catches Runway's per-model reference cap being ignored, which would starve Seedream of anchors.
   it('admits Seedream with its own wider reference budget', () => {
-    expect(fableLoomImageCapabilities({ mode: 'runway', model: { id: 'seedream5_pro' }, inputBudget: 12 })).toMatchObject({ referenceBudget: 10, multiCharacterPreservation: true });
+    expect(fableLoomImageBackend({ mode: 'runway', cloudModel: 'seedream5_pro' }).capability).toMatchObject({ referenceBudget: 10, multiCharacterPreservation: true });
   });
 
   it('compiles stable bindings, approved identity assets, adapters, graph continuity and provenance', async () => {
@@ -248,11 +254,49 @@ describe('FableLoom visual conditioning compiler', () => {
     await expect(compile()).rejects.toMatchObject({ code: 'FABLELOOM_REACTOR_PROMPT_TOO_LONG' });
   });
 
+  // Catches a hold loop or exit clip being told to play the entry clip's script again.
+  it.each([
+    ['google', (script) => `Shot duration: 6 seconds. Play only this shot's current script, preserving each named speaker's voice: ${script}`],
+    ['reactor', (script) => `Script: ${script}`],
+  ])('gives the script to the entry clip only on %s', async (backend, scriptLine) => {
+    const loom = loomWith(lockedBinding);
+    const current = loom.episodes[0].nodes[1];
+    current.prose = 'Aria grips the bars.\n\nARIA\nLeft or right? Tell me now.';
+    current.shot = { durationSeconds: 6 };
+    const compile = (role, authoredPrompt) => compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot', ...(role ? { role } : {}) },
+      kind: 'video', authoredPrompt, sourceImagePath: '/approved/storyboard.png',
+      capability: fableLoomVideoCapabilities({ backend, model: { supportedModes: ['image'] } }), ...deps(loom),
+    });
+
+    const entry = await compile('entry', 'Rain falls at the gate');
+    expect(entry.prompt).toContain(scriptLine(current.prose));
+    expect((await compile(null, 'Rain falls at the gate')).prompt).toBe(entry.prompt);
+
+    const exit = await compile('exit', 'Aria climbs through the torn hull');
+    expect(exit.prompt).toContain('Aria climbs through the torn hull');
+    expect(exit.prompt).toContain('Shot duration: 6 seconds.');
+    expect(exit.prompt).not.toMatch(/Script:|Play only|Left or right|Nobody speaks/);
+
+    const hold = await compile('hold', 'Rain falls while Aria shifts her weight');
+    expect(hold.prompt).toContain('Shot duration: 6 seconds.');
+    expect(hold.prompt).not.toMatch(/Script:|Play only|Left or right/);
+    expect(hold.promptAdditions.find(({ id }) => id === 'hold-loop')).toMatchObject({ label: 'Hold loop', text: expect.stringContaining('Nobody speaks') });
+    expect(hold.prompt).toContain(hold.promptAdditions.find(({ id }) => id === 'hold-loop').text);
+    expect(hold.visualConditioning.compiledPrompt).toBe(hold.prompt);
+
+    // Without any text of its own, a clip still gets none of the script.
+    for (const role of ['hold', 'exit']) {
+      const bare = await compile(role, '');
+      expect(bare.prompt).not.toContain('Left or right');
+      expect(bare.prompt.includes('Nobody speaks')).toBe(role === 'hold');
+    }
+  });
+
   it('reports the Reactor reference error before accumulated locked-canon failures', async () => {
     const loom = loomWith({
       ...lockedBinding,
       storyboardImageApproved: false,
-      characterAppearances: [{ characterId: 'missing-character' }],
     });
     await expect(compileFableLoomVisualRequest({
       tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video',
@@ -428,6 +472,19 @@ describe('FableLoom visual conditioning compiler', () => {
     });
   });
 
+  it('keeps the protagonist in the picture of a helper story ending, whatever mode the ending was saved with', async () => {
+    const loom = loomWith({ ...lockedBinding });
+    Object.assign(loom, { protagonistCharacterId: 'char-a', participationMode: 'helper' });
+    Object.assign(loom.episodes[0].nodes.at(-1), { isEnding: true, playbackMode: 'decision', audienceConnection: 'connected' });
+    const result = await compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'image',
+      capability: fableLoomImageCapabilities({ mode: 'local', model: { id: 'flux2-klein', runner: 'flux2' }, inputBudget: 6 }),
+      ...deps(loom),
+    });
+    expect(result.prompt).toContain('Character: Aria');
+    expect(result.negativePrompt).not.toContain('visible Aria');
+  });
+
   it('keeps another character visible while the canonical protagonist is off-screen', async () => {
     const loom = loomWith({ mode: 'draft', characterAppearances: [{ characterId: 'char-b', referenceImage: 'bex-neutral.png' }] });
     loom.protagonistCharacterId = 'char-a';
@@ -456,7 +513,10 @@ describe('FableLoom visual conditioning compiler', () => {
       capability: fableLoomImageCapabilities({ mode: 'codex', inputBudget: 4 }),
       ...deps(loom),
     });
-    await expect(run).rejects.toMatchObject({ code: 'FABLELOOM_CANON_CONDITIONING_UNAVAILABLE' });
+    await expect(run).rejects.toMatchObject({
+      code: 'FABLELOOM_CANON_CONDITIONING_UNAVAILABLE',
+      message: expect.stringContaining('does not declare multi-character preservation for 2 characters'),
+    });
   });
 
   it('requires an approved storyboard first frame for locked video and records capability degradation', async () => {
@@ -487,6 +547,27 @@ describe('FableLoom visual conditioning compiler', () => {
       });
       expect(stale.sourceImagePath).toBeNull();
     }
+  });
+
+  it.each([
+    ...CLOUD_VIDEO_GEN_MODES.map((backend) => [backend, hostedVideoConditioningModel(backend)]),
+    ['local', localImageToVideoModel],
+  ])('makes a locked %s clip of two characters from their approved storyboard image only', async (backend, model) => {
+    const loom = loomWith({
+      mode: 'locked', storyboardImageApproved: true, characterAppearances: [{ characterId: 'char-a' }, { characterId: 'char-b' }],
+    });
+    const compile = () => compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video', authoredPrompt: 'Two rivals circle.',
+      capability: fableLoomVideoCapabilities({ backend, model }), sourceImagePath: '/approved/storyboard.png', ...deps(loom),
+    });
+    const clip = await compile();
+    expect(clip.visualConditioning.status).toBe('locked');
+    expect(clip.sourceImagePath).toBe('/approved/storyboard.png');
+
+    loom.episodes[0].nodes.at(-1).visualCanon.storyboardImageApproved = false;
+    await expect(compile()).rejects.toThrow(backend === 'reactor'
+      ? /approve the current storyboard reference/
+      : /storyboard first frame is missing, stale, or not author-approved$/);
   });
 
   it('puts the canon exclusions in a Gemini clip prompt, because Gemini takes no negative prompt', async () => {
@@ -571,7 +652,7 @@ describe('FableLoom visual conditioning compiler', () => {
     const loom = loomWith(null);
     const result = await compileFableLoomVisualRequest({
       tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'image',
-      capability: fableLoomImageCapabilities({ mode: 'external' }), ...deps(loom),
+      capability: fableLoomImageCapabilities({ mode: 'external', inputBudget: 4 }), ...deps(loom),
     });
     expect(result.visualConditioning).toMatchObject({ status: 'degraded', bindings: { inferred: true } });
     expect(result.visualConditioning.omitted.length).toBeGreaterThan(0);
@@ -596,7 +677,7 @@ describe('FableLoom visual conditioning compiler', () => {
     loom.episodes[0].nodes.at(-1).visualCanon = null;
     await expect(compileFableLoomVisualRequest({
       tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'image',
-      capability: fableLoomImageCapabilities({ mode: 'external' }),
+      capability: fableLoomImageCapabilities({ mode: 'external', inputBudget: 4 }),
       ...injected,
     })).resolves.toBeNull();
   });
@@ -615,4 +696,40 @@ it('resolves a manual photography override once, preserves its finishing snapsho
   const off = await compileFableLoomVisualRequest({ ...args, visualProfileOverride: null });
   expect(off.prompt).not.toContain(profile.generation.lighting);
   expect(off.visualProfile).toBeNull();
+});
+
+// The plan and the review each had their own copy of who is in the picture and in which outfit.
+describe('the production plan and the continuity review judge the cast that a locked scene renders', () => {
+  const linked = { ...universe, characters: [...universe.characters, { id: 'char-new', name: 'Cleo' }] };
+  const judge = async (story, scene) => {
+    const loom = { ...loomWith({ mode: 'locked', objectIds: [], ...scene.visualCanon }), ...story };
+    const [episode] = loom.episodes;
+    const shot = episode.nodes.at(-1);
+    Object.assign(shot, { image: null, protagonistPresence: scene.protagonistPresence });
+    const plan = buildEpisodeProductionPlan({ loom, episode, universe: linked });
+    const review = analyzeEpisodeContinuity({ loom, episode, universe: linked });
+    return {
+      planned: plan.plannedAssets.find(({ nodeId, type }) => nodeId === 'shot' && type === 'image').status !== 'blocked',
+      passed: review.findings.every(({ severity, nodeId }) => severity !== 'error' || nodeId !== 'shot'),
+      rendered: await compileFableLoomVisualRequest({
+        ...deps(loom), loadUniverse: async () => linked,
+        tag: { loomId: 'loom-1', episodeId: 'episode-1', nodeId: 'shot' }, kind: 'image',
+        capability: fableLoomImageCapabilities({ mode: 'gemini', inputBudget: 6 }), authoredPrompt: 'A cautious arrival',
+      }).then(() => true, () => false),
+    };
+  };
+  const deletedOutfit = { characterAppearances: [{ characterId: 'char-a', wardrobeId: 'deleted' }] };
+  it.each([
+    ['a character without identity images', {}, { visualCanon: { characterAppearances: [{ characterId: 'char-new' }] } }, false],
+    ['a protagonist without identity images whom the scene does not list', { protagonistCharacterId: 'char-new' }, {}, false],
+    ['a deleted outfit', {}, { visualCanon: deletedOutfit }, false],
+    ['a deleted outfit that the locked outfit of the story replaces', {
+      protagonistCharacterId: 'char-a', protagonistWardrobeId: 'wardrobe-red', protagonistWardrobeLocked: true,
+    }, { visualCanon: deletedOutfit }, true],
+    ['a deleted outfit of a protagonist who is off screen', { protagonistCharacterId: 'char-a' }, {
+      visualCanon: deletedOutfit, protagonistPresence: 'offscreen',
+    }, true],
+  ])('%s', async (_label, story, scene, ready) => {
+    expect(await judge(story, scene)).toEqual({ planned: ready, passed: ready, rendered: ready });
+  });
 });

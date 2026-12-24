@@ -331,14 +331,14 @@ function ComicScriptStageContent({ issue, series, onStageUpdate, actionsGated = 
       const next = new URLSearchParams(prev);
       next.set('settings', 'comic-image');
       return next;
-    });
+    }, { preserveScroll: true });
   }, [setSearchParams]);
   const closeImageSettings = useCallback(() => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.delete('settings');
       return next;
-    });
+    }, { replace: true, stepBack: true });
   }, [setSearchParams]);
 
   // Comic pages and covers send an EXPLICIT `mode`, which outranks every pin on

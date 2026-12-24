@@ -10,6 +10,7 @@ import {
 } from '../../../services/apiMeatspace.js';
 import { enabledApiProviderFilter } from '../../../lib/providers/providerTypes';
 import { parseProviderRef } from '../../../lib/providers/providerRef';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import useProviderModels from '../../../hooks/useProviderModels';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import Modal from '../../ui/Modal';
@@ -117,6 +118,8 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
   const [inputValue, setInputValue] = useState('');
   const [items, setItems] = useState([]);
   const [feedback, setFeedback] = useState(null);
+  const stage = feedback && (feedback.scoring ? 'scoring' : feedback.error ? 'error' : feedback.complete ? 'complete' : 'score');
+  const stageRef = useSwapFocus(stage);
   const [results, setResults] = useState([]);
   const inputRef = useRef(null);
   const questionStartRef = useRef(Date.now());
@@ -564,7 +567,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
   if (feedback && !feedback.complete) {
     if (feedback.scoring) {
       return (
-        <div className="max-w-lg mx-auto space-y-6">
+        <div ref={stageRef} role="group" aria-label="Scoring your answer" className="max-w-lg mx-auto space-y-6">
           <ModeHeader modeInfo={modeInfo} onBack={handleBackToModes} />
           <AILoadingIndicator
             label="Evaluating your response..."
@@ -576,9 +579,9 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
 
     if (feedback.error) {
       return (
-        <div className="max-w-lg mx-auto space-y-6">
+        <div ref={stageRef} role="group" aria-label="Scoring failed" className="max-w-lg mx-auto space-y-6">
           <ModeHeader modeInfo={modeInfo} onBack={handleBackToModes} />
-          <div className="bg-port-card border border-port-error/50 rounded-lg p-5 space-y-3 text-center">
+          <div role="alert" className="bg-port-card border border-port-error/50 rounded-lg p-5 space-y-3 text-center">
             <XCircle size={40} className="mx-auto text-port-error" />
             <p className="text-sm text-gray-200">Scoring failed: {feedback.error}</p>
             <p className="text-xs text-gray-500">Your response is still here. Retry when the provider is available.</p>
@@ -600,7 +603,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
     return (
       <div className="max-w-lg mx-auto space-y-6">
         <ModeHeader modeInfo={modeInfo} onBack={handleBackToModes} />
-        <div className="text-center py-6">
+        <div ref={stageRef} role="group" aria-label={`Score ${feedback.score} of 100. ${feedback.feedback || ''}`} className="text-center py-6">
           <FbIcon size={40} className={fbScoreColor} />
           <div className={`text-3xl font-mono font-bold mt-2 ${fbScoreColor}`}>{feedback.score}</div>
         </div>

@@ -35,6 +35,7 @@ import useUrlParams from '../../../hooks/useUrlParams';
 import OfflineNotesNotice from '../../OfflineNotesNotice.jsx';
 import noteLinkify from '../../notes/noteLinkify.js';
 import NoteDetailPane from '../../notes/NoteDetailPane.jsx';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import useVaultNote from '../../../hooks/useVaultNote.js';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard.js';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
@@ -77,6 +78,7 @@ export default function NotesTab() {
   const [vaults, setVaults] = useState([]);
   const [detectedVaults, setDetectedVaults] = useState([]);
   const [showVaultSetup, setShowVaultSetup] = useState(false);
+  const vaultsRef = useSwapFocus(showVaultSetup);
   const [addingVault, setAddingVault] = useState(false);
   const [customPath, setCustomPath] = useState('');
   const [vaultError, setVaultError] = useState(false);
@@ -124,6 +126,7 @@ export default function NotesTab() {
 
   // Create note state
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const newNoteRef = useSwapFocus(showCreateForm);
   const [newNotePath, setNewNotePath] = useState('');
   const [creating, setCreating] = useState(false);
 
@@ -522,6 +525,7 @@ export default function NotesTab() {
           onAdd={handleAddVault}
           onDetect={detectAvailableVaults}
           onClose={() => setShowVaultSetup(false)}
+          closeRef={vaultsRef}
         />
       </div>
     );
@@ -562,6 +566,7 @@ export default function NotesTab() {
               ))}
             </select>
             <button
+              ref={vaultsRef}
               onClick={() => guardLeave(() => setShowVaultSetup(true))}
               className="p-1.5 rounded hover:bg-port-card text-gray-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
               title="Manage vaults" aria-label="Manage vaults"
@@ -569,7 +574,9 @@ export default function NotesTab() {
               <Settings size={14} />
             </button>
             <button
-              onClick={() => { setShowCreateForm(true); setNewNotePath(''); }}
+              ref={newNoteRef}
+              onClick={() => setShowCreateForm(true)}
+              aria-expanded={showCreateForm}
               className="p-1.5 rounded hover:bg-port-card text-gray-400 hover:text-port-accent min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
               title="New note" aria-label="New note"
             >
@@ -591,7 +598,7 @@ export default function NotesTab() {
             />
             {searchInput && (
               <button
-                onClick={clearSearch}
+                onClick={() => { clearSearch(); searchRef.current?.focus(); }}
                 aria-label="Clear search"
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center"
               >
@@ -620,8 +627,8 @@ export default function NotesTab() {
                 {creating ? '...' : 'Create'}
               </button>
               <button
-                onClick={() => setShowCreateForm(false)}
-                aria-label="Close"
+                onClick={() => { setShowCreateForm(false); setNewNotePath(''); }}
+                aria-label="Cancel new note"
                 className="p-1 rounded hover:bg-port-card text-gray-400 min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center"
               >
                 <X size={14} />
@@ -652,9 +659,9 @@ export default function NotesTab() {
               {folderFilter}
             </button>
           )}
-          {searchResults && (
-            <span className="text-port-accent">{formatCount(searchResults.total)} {searchResults.total === 1 ? 'result' : 'results'}</span>
-          )}
+          <span role="status" className="text-port-accent">
+            {searchResults && `${formatCount(searchResults.total)} ${searchResults.total === 1 ? 'result' : 'results'}`}
+          </span>
           <button
             onClick={() => { loadTags(); setShowTags(!showTags); }}
             className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center ml-auto p-0.5 rounded ${showTags ? 'text-port-accent' : 'text-gray-500 hover:text-white'}`}
@@ -828,7 +835,7 @@ function LinkSection({ icon, label, items, getKey, getLabel, onClickItem }) {
   );
 }
 
-function VaultSetup({ detectedVaults, detectState, vaults, customPath, setCustomPath, adding, onAdd, onDetect, onClose }) {
+function VaultSetup({ detectedVaults, detectState, vaults, customPath, setCustomPath, adding, onAdd, onDetect, onClose, closeRef }) {
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
@@ -842,7 +849,7 @@ function VaultSetup({ detectedVaults, detectState, vaults, customPath, setCustom
           </p>
         </div>
         {vaults.length > 0 && (
-          <button onClick={onClose} aria-label="Close" className="p-1.5 rounded hover:bg-port-card text-gray-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center">
+          <button ref={closeRef} onClick={onClose} aria-label="Close vault manager" className="p-1.5 rounded hover:bg-port-card text-gray-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center">
             <X size={16} />
           </button>
         )}

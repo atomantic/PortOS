@@ -15,10 +15,18 @@ import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
 import { FormField } from '../ui/FormField';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useDraftExit from '../../hooks/useDraftExit.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import TwinProviderPicker from './TwinProviderPicker.jsx';
 import RunAgainAlert from './RunAgainAlert';
 
 import { ENRICHMENT_CATEGORIES, iconBadgeClasses } from './constants';
+
+// What a save stores: the entries with a title, without the client-only _key.
+const savable = (items) => items
+  .filter(({ title }) => title.trim().length > 0)
+  .map(({ title, note }) => ({ title, note: note || '' }));
 
 /**
  * List-based enrichment component for books, movies, music
@@ -46,17 +54,30 @@ export default function ListEnrichment({
   const [items, setItems] = useState(() => [mkItem()]);
   const [loadingItems, setLoadingItems] = useState(true);
   const [itemsError, setItemsError] = useState(null);
+  const [removedIndex, setRemovedIndex] = useState(0);
+  const afterRemoveRef = useSwapFocus(items.length);
 
   // Analysis state
   const [analyzing, setAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState(null);
   // A failed analysis reports here and leaves the previous one, with its edits, on screen.
   const [analysisError, setAnalysisError] = useState(null);
+  const analyzeRef = useSwapFocus(Boolean(analysisError));
 
   // Document editing state
   const [editingDocument, setEditingDocument] = useState(false);
   const [documentContent, setDocumentContent] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // The list and the document as the server last had them.
+  const [savedList, setSavedList] = useState('[]');
+  const [savedDocument, setSavedDocument] = useState('');
+  const [savingList, setSavingList] = useState(false);
+  // Only an entry with a title can be stored, so notes without one stay unsaved.
+  const untitled = items.findIndex(({ title, note }) => !title.trim() && note.trim());
+  const listDirty = untitled !== -1 || JSON.stringify(savable(items)) !== savedList;
+  const documentDirty = documentContent.trim() !== '' && documentContent !== savedDocument;
+  const draft = useDraftExit(listDirty || documentDirty);
 
   // Expanded sections
   const [showItemAnalysis, setShowItemAnalysis] = useState(false);
@@ -72,6 +93,7 @@ export default function ListEnrichment({
       .catch((err) => { setItemsError(err); return null; });
     if (existingItems?.length > 0) {
       setItems(existingItems.map(({ title, note }) => mkItem(title, note)));
+      setSavedList(JSON.stringify(savable(existingItems)));
     } else if (existingItems) {
       setItems([mkItem()]);
     }
@@ -95,13 +117,31 @@ export default function ListEnrichment({
   const removeItem = (index) => {
     if (items.length > 1) {
       setItems(items.filter((_, i) => i !== index));
+      setRemovedIndex(Math.min(index, items.length - 2));
     }
   };
 
-  // Strip the client-only _key before sending items to the API.
-  const getValidItems = () => items
-    .filter(item => item.title.trim().length > 0)
-    .map(({ title, note }) => ({ title, note }));
+  const getValidItems = () => savable(items);
+
+  // The list on its own: no model runs and the document stays as it is.
+  const saveList = async () => {
+    if (!listDirty || savingList) return;
+    if (untitled !== -1) {
+      toast.error(`${config.itemLabel} ${untitled + 1} has notes but no title. Add the title first.`);
+      return;
+    }
+    const list = getValidItems();
+    setSavingList(true);
+    const result = await saveEnrichmentList(categoryId, undefined, list, { silent: true }).catch(e => ({ error: e.message }));
+    setSavingList(false);
+    if (result.error) {
+      toast.error(result.error);
+      return;
+    }
+    setSavedList(JSON.stringify(list));
+    toast.success('List saved');
+    onRefresh?.();
+  };
 
   const analyzeList = async () => {
     const validItems = getValidItems();
@@ -141,11 +181,12 @@ export default function ListEnrichment({
       return;
     }
 
+    const list = getValidItems();
     setSaving(true);
     const result = await saveEnrichmentList(
       categoryId,
       documentContent,
-      getValidItems(),
+      list,
       { silent: true }
     ).catch(e => ({ error: e.message }));
 
@@ -153,6 +194,8 @@ export default function ListEnrichment({
       toast.error(result.error);
     } else {
       toast.success(`Saved to ${result.targetDoc}`);
+      setSavedList(JSON.stringify(list));
+      setSavedDocument(documentContent);
       setAnalysis((current) => ({ ...current, replaces: true }));
       onRefresh?.();
     }
@@ -189,12 +232,19 @@ export default function ListEnrichment({
       {/* Header */}
       <div className="mb-6 sm:mb-8">
         <button
-          onClick={onBack}
+          onClick={() => draft.leave(onBack)}
           className="flex items-center gap-2 text-gray-400 hover:text-white mb-4 py-2 min-h-[44px]"
         >
           <ArrowLeft size={18} />
           Back to categories
         </button>
+        <UnsavedChangesConfirm
+          guard={draft.exit}
+          question={`Discard ${[listDirty && 'the changes to your list', documentDirty && 'the generated document'].filter(Boolean).join(' and ')}?`}
+          label="Discard unsaved changes"
+          onDiscard={draft.discard}
+          className="mb-4"
+        />
 
         <div className="flex items-center gap-3 sm:gap-4">
           <div className={`p-2.5 sm:p-3 rounded-lg ${iconBadgeClasses(config?.color || 'blue').bg} shrink-0`}>
@@ -222,9 +272,10 @@ export default function ListEnrichment({
             >
               {items.length > 1 && (
                 <button
+                  ref={index === removedIndex ? afterRemoveRef : undefined}
                   onClick={() => removeItem(index)}
                   className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute top-2 right-2 p-1.5 text-gray-500 hover:text-red-400 opacity-40 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-                  title="Remove" aria-label="Remove"
+                  title="Remove" aria-label={`Remove ${config?.itemLabel} ${index + 1}${item.title ? `: ${item.title}` : ''}`}
                 >
                   <X size={16} />
                 </button>
@@ -236,6 +287,7 @@ export default function ListEnrichment({
                   labelClassName="text-xs text-gray-500 uppercase tracking-wider mb-1 block"
                 >
                   <input
+                    ref={items.length === 1 ? afterRemoveRef : undefined}
                     type="text"
                     value={item.title}
                     onChange={(e) => updateItem(index, 'title', e.target.value)}
@@ -261,13 +313,26 @@ export default function ListEnrichment({
           ))}
         </div>
 
-        <button
-          onClick={addItem}
-          className="mt-4 flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-port-accent hover:text-white border border-port-accent/30 rounded-lg hover:border-port-accent transition-colors"
-        >
-          <Plus size={18} />
-          Add {config?.itemLabel}
-        </button>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={addItem}
+            className="flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-port-accent hover:text-port-text border border-port-accent/30 rounded-lg hover:border-port-accent transition-colors"
+          >
+            <Plus size={18} />
+            Add {config?.itemLabel}
+          </button>
+          {/* aria-disabled: the press leaves nothing to save, and `disabled` would drop the keyboard focus. */}
+          <button
+            type="button"
+            onClick={saveList}
+            aria-disabled={!listDirty || savingList || undefined}
+            className="port-btn port-btn-secondary flex gap-2 min-h-[44px]"
+          >
+            <Save size={18} />
+            {savingList ? 'Saving...' : 'Save list'}
+          </button>
+        </div>
       </div>
 
       {/* Provider Selection & Analyze Button */}
@@ -286,6 +351,7 @@ export default function ListEnrichment({
           )}
 
           <button
+            ref={analyzeRef}
             onClick={analyzeList}
             disabled={analyzing || getValidItems().length === 0}
             className="port-btn port-btn-primary min-h-[48px] flex gap-2 sm:self-end px-6 py-3"
@@ -320,19 +386,21 @@ export default function ListEnrichment({
           {/* Item Analysis (collapsible) */}
           {analysis.itemAnalysis?.length > 0 && (
             <div className="bg-port-card rounded-lg border border-port-border overflow-hidden">
-              <button
-                type="button"
-                aria-expanded={showItemAnalysis}
-                aria-controls="item-analysis-panel"
-                onClick={() => setShowItemAnalysis(!showItemAnalysis)}
-                className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
-              >
-                <h3 className="font-medium text-white flex items-center gap-2">
-                  <Eye size={18} />
-                  Item-by-Item Analysis
-                </h3>
-                {showItemAnalysis ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-              </button>
+              <h3 className="font-medium text-white">
+                <button
+                  type="button"
+                  aria-expanded={showItemAnalysis}
+                  aria-controls="item-analysis-panel"
+                  onClick={() => setShowItemAnalysis(!showItemAnalysis)}
+                  className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Eye size={18} />
+                    Item-by-Item Analysis
+                  </span>
+                  {showItemAnalysis ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+                </button>
+              </h3>
 
               {showItemAnalysis && (
                 <div id="item-analysis-panel" className="p-4 pt-0 space-y-3">
@@ -350,19 +418,21 @@ export default function ListEnrichment({
           {/* Patterns */}
           {analysis.patterns?.length > 0 && (
             <div className="bg-port-card rounded-lg border border-port-border overflow-hidden">
-              <button
-                type="button"
-                aria-expanded={showPatterns}
-                aria-controls="patterns-panel"
-                onClick={() => setShowPatterns(!showPatterns)}
-                className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
-              >
-                <h3 className="font-medium text-white flex items-center gap-2">
-                  <Sparkles size={18} />
-                  Patterns Detected
-                </h3>
-                {showPatterns ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-              </button>
+              <h3 className="font-medium text-white">
+                <button
+                  type="button"
+                  aria-expanded={showPatterns}
+                  aria-controls="patterns-panel"
+                  onClick={() => setShowPatterns(!showPatterns)}
+                  className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Sparkles size={18} />
+                    Patterns Detected
+                  </span>
+                  {showPatterns ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+                </button>
+              </h3>
 
               {showPatterns && (
                 <div id="patterns-panel" className="p-4 pt-0">
@@ -382,19 +452,21 @@ export default function ListEnrichment({
           {/* Personality Insights */}
           {analysis.personalityInsights && (
             <div className="bg-port-card rounded-lg border border-port-border overflow-hidden">
-              <button
-                type="button"
-                aria-expanded={showInsights}
-                aria-controls="insights-panel"
-                onClick={() => setShowInsights(!showInsights)}
-                className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
-              >
-                <h3 className="font-medium text-white flex items-center gap-2">
-                  <Sparkles size={18} />
-                  Personality Insights
-                </h3>
-                {showInsights ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-              </button>
+              <h3 className="font-medium text-white">
+                <button
+                  type="button"
+                  aria-expanded={showInsights}
+                  aria-controls="insights-panel"
+                  onClick={() => setShowInsights(!showInsights)}
+                  className="w-full p-4 flex items-center justify-between hover:bg-port-border/30 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Sparkles size={18} />
+                    Personality Insights
+                  </span>
+                  {showInsights ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+                </button>
+              </h3>
 
               {showInsights && (
                 <div id="insights-panel" className="p-4 pt-0 space-y-3">

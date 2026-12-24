@@ -19,6 +19,7 @@ import { getLegacyExportPreview, downloadLegacyExport } from '../../../services/
 import { downloadBlob } from '../../../lib/downloadBlob';
 import toast from '../../ui/Toast';
 import socket from '../../../services/socket';
+import { pressControl } from '../../../test/pressControl.js';
 
 const PREVIEW = {
   fileCount: 6,
@@ -176,5 +177,62 @@ describe('LegacyExportTab preview failure', () => {
 
     expect(await screen.findByText(/No identity data available yet/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('LegacyExportTab Refresh', () => {
+  const refresh = () => screen.getByRole('button', { name: 'Refresh' });
+  const openWithoutGoals = async () => {
+    const user = userEvent.setup();
+    render(<LegacyExportTab />);
+    await user.click(await screen.findByLabelText(/Goals & Milestones/));
+    return user;
+  };
+
+  it('keeps a section left out, drops one without data and checks a new one', async () => {
+    const user = await openWithoutGoals();
+    let answer;
+    getLegacyExportPreview.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await pressControl(user, refresh());
+    expect(refresh()).toHaveFocus();
+    expect(screen.getByLabelText(/Goals & Milestones/)).not.toBeChecked();
+
+    const { identity, goals, health } = PREVIEW.sections;
+    await act(async () => answer({ ...PREVIEW, sections: { identity: { ...identity, present: false }, goals, health: { ...health, present: true } } }));
+    expect(refresh()).toHaveFocus();
+    expect(screen.queryByLabelText(/Identity & Values/)).toBeNull();
+    expect(screen.getByLabelText(/Goals & Milestones/)).not.toBeChecked();
+    expect(screen.getByLabelText(/Health Summary/)).toBeChecked();
+
+    downloadLegacyExport.mockResolvedValue({ blob: new Blob(['ZIP']), filename: 'legacy-export.zip' });
+    await user.click(screen.getByRole('button', { name: /generate & download/i }));
+    await waitFor(() => expect(downloadLegacyExport).toHaveBeenCalledWith({ sections: ['health'], includePdf: false }, { silent: true }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  });
+
+  it('says that it is done, and says nothing on the first load or after a failure', async () => {
+    const user = await openWithoutGoals();
+    expect(toast.success).not.toHaveBeenCalled();
+    await user.click(refresh());
+    await waitFor(() => expect(toast.success).toHaveBeenCalledExactlyOnceWith('Sections refreshed'));
+    getLegacyExportPreview.mockRejectedValueOnce(new Error('offline'));
+    await user.click(refresh());
+    await screen.findByRole('alert');
+    expect(toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the choices when it fails, and Retry works', async () => {
+    const user = await openWithoutGoals();
+    getLegacyExportPreview.mockRejectedValueOnce(new Error('offline'));
+    await pressControl(user, refresh());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load legacy bundle sections — offline');
+    expect(screen.getByLabelText(/Identity & Values/)).toBeChecked();
+    expect(screen.getByLabelText(/Goals & Milestones/)).not.toBeChecked();
+
+    await pressControl(user, screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(getLegacyExportPreview).toHaveBeenCalledTimes(3));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(refresh()).toHaveFocus();
+    expect(screen.getByLabelText(/Goals & Milestones/)).not.toBeChecked();
   });
 });

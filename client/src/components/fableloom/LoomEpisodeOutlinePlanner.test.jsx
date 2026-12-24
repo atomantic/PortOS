@@ -29,6 +29,7 @@ vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), 
 import socket from '../../services/socket';
 import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import { generateLoomEpisodeOutline, updateLoomEpisode, validateLoomEpisodeOutline, startLoomEpisodeShotRun } from '../../services/apiFableLoom.js';
+import { analyzeEpisodeOutline } from '../../../../server/lib/fableLoom/fableLoomOutline.js';
 import LoomEpisodeOutlinePlanner from './LoomEpisodeOutlinePlanner';
 
 const outline = {
@@ -349,6 +350,27 @@ describe('LoomEpisodeOutlinePlanner', () => {
       { silent: true },
     ));
   });
+});
+
+it('names what else the series needs before this episode can be expanded', async () => {
+  const other = { id: 'ep-2', number: 2, title: 'Next', nodes: [] };
+  render(<LoomEpisodeOutlinePlanner open loom={{ ...loom, participationMode: 'protagonist', episodes: [episode, other] }} episode={episode} onLoomUpdate={vi.fn()} onExpand={vi.fn()} />);
+  expect(await screen.findByText('Episode 2 has no beat outline yet.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Expand validated outline/ })).toBeDisabled();
+});
+
+it('says that a beat has no challenge phase yet, as validation does', async () => {
+  const user = userEvent.setup();
+  const challenge = { id: 'gate', kind: 'challenge', title: 'Open the gate', episodeId: 'ep-1' };
+  const beat = { ...outline.scenes[0], plotPointId: 'gate', challengePhase: null };
+  const mapped = { ...episode, storyOutline: { ...outline, scenes: [beat, ...outline.scenes.slice(1)] } };
+  const { issues } = analyzeEpisodeOutline({ ...loom, episodes: [mapped], seriesPlan: { plotPoints: [challenge] } }, mapped);
+  expect(issues.map(({ message }) => message)).toContain('Playable challenge "Open the gate" needs a mapped setup beat.');
+  render(<LoomEpisodeOutlinePlanner open loom={{ ...loom, seriesPlan: { plotPoints: [challenge] } }} episode={mapped} onLoomUpdate={vi.fn()} />);
+  await user.click(screen.getByRole('button', { name: /Signal/ }));
+  expect(screen.getByLabelText('Challenge phase')).toHaveDisplayValue('Not chosen');
+  await user.selectOptions(screen.getByLabelText('Challenge phase'), 'setup');
+  expect(screen.getByLabelText('Challenge phase')).toHaveDisplayValue('Setup');
 });
 
 it('blocks competing outline work until shot planning settles', async () => {

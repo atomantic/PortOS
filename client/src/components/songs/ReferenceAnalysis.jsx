@@ -160,7 +160,7 @@ function Waveform({ samples, durationMs, segments, playheadMs, onSeek }) {
       aria-valuenow={interactive ? Math.round(nowMs) : undefined}
       aria-valuetext={interactive ? `${(nowMs / 1000).toFixed(1)} of ${(durationMs / 1000).toFixed(1)} seconds` : undefined}
     >
-      <canvas ref={canvasRef} width={800} height={96} className="w-full h-24 rounded-lg bg-port-bg border border-port-border" />
+      <canvas ref={canvasRef} role="img" aria-label="Reference audio waveform" width={800} height={96} className="w-full h-24 rounded-lg bg-port-bg border border-port-border" />
       {durationMs > 0 && playheadMs != null && (
         <div
           aria-hidden="true"

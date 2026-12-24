@@ -7,6 +7,7 @@ import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import {
   MAX_ANALYSIS_INPUT_CHARS,
+  MAX_IMPORT_DATA_CHARS,
   MAX_MODELS_PER_TEST_RUN,
   MAX_WRITING_SAMPLE_CHARS,
   joinWritingSamples,
@@ -23,6 +24,7 @@ import {
   bigFiveSchema,
   valuedTraitSchema,
   communicationProfileSchema,
+  suiteTestSchema,
 } from './digitalTwinSchemas.js';
 
 export * from './digitalTwinSchemas.js';
@@ -52,6 +54,7 @@ export const createDocumentInputSchema = z.object({
 export const updateDocumentInputSchema = z.object({
   content: z.string().min(1).max(1000000).optional(),
   title: z.string().min(1).max(200).optional(),
+  category: documentCategoryEnum.exclude(['behavioral']).optional(),
   enabled: z.boolean().optional(),
   priority: z.number().int().min(0).optional(),
   weight: z.number().int().min(1).max(10).optional()
@@ -101,6 +104,8 @@ export const enrichmentQuestionInputSchema = z.object({
   skipIndices: z.array(z.number().int()).optional(),
   // The confidence dimension to ask about first; one the category does not rate is ignored.
   dimension: z.string().optional(),
+  // Generated questions the user skipped, so the model does not write them again.
+  skippedQuestions: z.array(z.string().min(1)).max(10).optional(),
   // Serve only predefined/scale questions; answer { exhausted: true } instead
   // of calling a provider once they run out (an automatic load, #14445).
   structuredOnly: z.boolean().optional()
@@ -172,15 +177,9 @@ export const generateTestsInputSchema = z.object({
   model: optionalModelSchema
 });
 
-// Tests to append to the behavioral suite; the four fields its document holds.
-const suiteTestText = z.string().trim().min(1).max(4000);
+// Tests to append to the behavioral suite
 export const addTestsInputSchema = z.object({
-  tests: z.array(z.object({
-    testName: z.string().trim().min(1).max(200),
-    prompt: suiteTestText,
-    expectedBehavior: suiteTestText,
-    failureSignals: suiteTestText
-  })).min(1).max(50)
+  tests: z.array(suiteTestSchema).min(1).max(50)
 });
 
 // Writing sample analysis input
@@ -248,12 +247,12 @@ export const analyzeListInputSchema = z.object({
   model: optionalModelSchema
 });
 
-// Save list document input
+// Save list input. Without `content` only the list is saved, which may then be empty.
 export const saveListDocumentInputSchema = z.object({
   category: enrichmentCategoryEnum,
-  content: z.string().min(1).max(100000),
-  items: z.array(listItemSchema).min(1).max(50)
-});
+  content: z.string().min(1).max(100000).optional(),
+  items: z.array(listItemSchema).max(50)
+}).refine(({ content, items }) => content === undefined || items.length > 0, { path: ['items'], message: 'A document needs at least one item' });
 
 // Get list items input
 export const getListItemsInputSchema = z.object({
@@ -295,7 +294,7 @@ export const importSourceEnum = z.enum([
 // Import data input (raw data to parse)
 export const importDataInputSchema = z.object({
   source: importSourceEnum,
-  data: z.string().min(1).max(10000000), // Up to 10MB of text data
+  data: z.string().min(1).max(MAX_IMPORT_DATA_CHARS),
   providerId: z.string().min(1),
   model: optionalModelSchema
 });

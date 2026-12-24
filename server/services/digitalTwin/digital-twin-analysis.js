@@ -12,6 +12,7 @@ import {
   confidenceSchema,
   confidenceDimensionEnum,
   confidenceOverall,
+  suiteTestSchema,
 } from '../../lib/digitalTwinSchemas.js';
 import { isPlainObject, canonicalStringify } from '../../lib/objects.js';
 import { DIGITAL_TWIN_DIR, callProviderAI, UNREADABLE_REPLY } from './digital-twin-helpers.js';
@@ -21,6 +22,8 @@ import {
   ENRICHMENT_CATEGORIES,
   MAX_TWIN_CONTENT_CHARS,
   MAX_ANALYSIS_INPUT_CHARS,
+  CONFIDENCE_BOOST,
+  answerCountsByDimension,
 } from './digital-twin-constants.js';
 
 const TWIN_CONTENT_SEPARATOR = '\n\n---\n\n';
@@ -77,6 +80,36 @@ const REQUIRED_SECTIONS = [
   }
 ];
 
+// Two Enrich categories ask about decisions, and each writes its own document.
+const sectionFilenames = ({ id, suggestedDoc }) => [
+  suggestedDoc, ...(id === 'decision_making' ? [ENRICHMENT_CATEGORIES.decision_making.targetDoc] : [])
+].map((name) => name.toLowerCase());
+
+// What the setup wizard wrote for a skipped field before it left such fields out.
+const SKIPPED_FIELD = /^- \*\*[^*]+\*\*: not specified$/i;
+
+/** The Markdown headings with text below them, also under a smaller heading. A `---` line ends what a heading covers. */
+function headingsWithText(content) {
+  const headings = [];
+  let open = [];
+  for (const line of content.split('\n')) {
+    const level = line.match(/^#{1,6}(?=\s)/)?.[0].length;
+    if (level) {
+      const heading = { level, text: line, filled: false };
+      headings.push(heading);
+      open = [...open.filter((above) => above.level < level), heading];
+    } else if (/^\s*-{3,}\s*$/.test(line)) {
+      open = [];
+    } else if (line.trim() && !SKIPPED_FIELD.test(line.trim())) {
+      for (const heading of open) heading.filled = true;
+    }
+  }
+  return headings.filter(({ filled }) => filled).map(({ text }) => text);
+}
+
+// From the start of a word: "tone" must not find "Milestones".
+const namesSection = (text, { keywords }) => keywords.some((keyword) => new RegExp(`(?<!\\w)${keyword}`).test(text));
+
 const CONTRADICTION_MAX_CHARS = 15000;
 
 const enabledNonBehavioralDocs = (meta) => (Array.isArray(meta.documents) ? meta.documents : [])
@@ -93,24 +126,21 @@ export async function validateCompleteness() {
   const loaded = await Promise.all(
     candidateDocs.map(async (doc) => {
       const entry = await readTwinDoc(join(DIGITAL_TWIN_DIR, doc.filename));
-      return entry === null ? null : { doc, content: entry.content.toLowerCase() };
+      if (!entry?.content.trim()) return null;
+      return { filename: doc.filename.toLowerCase(), title: doc.title.toLowerCase(), headings: headingsWithText(entry.content.toLowerCase()) };
     })
   );
-  const contents = loaded.filter(Boolean);
-  const enabledDocs = contents.map(c => c.doc);
-
-  const allContent = contents.map(c => c.content).join('\n');
+  const docs = loaded.filter(Boolean);
   const found = [];
   const missing = [];
 
   for (const section of REQUIRED_SECTIONS) {
-    const hasKeywords = section.keywords.some(kw => allContent.includes(kw.toLowerCase()));
-    const hasDoc = enabledDocs.some(d =>
-      d.filename.toLowerCase().includes(section.id.replace('_', '')) ||
-      d.title.toLowerCase().includes(section.label.toLowerCase())
-    );
+    const filenames = sectionFilenames(section);
+    const present = docs.some(({ filename, title, headings }) => filenames.includes(filename)
+      || title.includes(section.label.toLowerCase())
+      || headings.some((heading) => namesSection(heading, section)));
 
-    if (hasKeywords || hasDoc) {
+    if (present) {
       found.push(section.id);
     } else {
       missing.push({
@@ -240,7 +270,7 @@ export async function generateDynamicTests(providerId, model) {
   return { tests: [], error: result.error || 'Failed to generate tests' };
 }
 
-function parseGeneratedTests(response, promptToStrip = '') {
+function readGeneratedList(response, promptToStrip) {
   const source = promptToStrip && typeof response === 'string' && response.includes(promptToStrip)
     ? response.replace(promptToStrip, '')
     : response;
@@ -248,16 +278,15 @@ function parseGeneratedTests(response, promptToStrip = '') {
   // the first test item rather than the collection.
   if (typeof source === 'string' && /^\s*(?:```(?:json)?\s*)?\[/.test(source)) {
     const arrayResult = extractJson(source, { blockType: 'array', skipInnerFence: true });
-    if (Array.isArray(arrayResult.value)) return { tests: arrayResult.value };
+    if (Array.isArray(arrayResult.value)) return arrayResult.value;
   }
   const { value: parsed } = extractJson(source, {
     skipInnerFence: true,
     shapePredicate: (value) => Array.isArray(value)
       || (value && typeof value === 'object' && Array.isArray(value.tests)),
   });
-  if (parsed && typeof parsed === 'object') {
-    return { tests: parsed.tests || parsed || [] };
-  }
+  const list = Array.isArray(parsed) ? parsed : parsed?.tests;
+  if (Array.isArray(list)) return list;
   // `extractJson` defaults to object blocks. Preserve the old direct-array
   // response contract for providers that return a top-level list.
   const arrayResult = extractJson(source, {
@@ -265,8 +294,26 @@ function parseGeneratedTests(response, promptToStrip = '') {
     skipInnerFence: true,
     shapePredicate: Array.isArray,
   });
-  if (Array.isArray(arrayResult.value)) return { tests: arrayResult.value };
-  return { tests: [], rawResponse: response };
+  return Array.isArray(arrayResult.value) ? arrayResult.value : [];
+}
+
+const asLines = (value) => (Array.isArray(value) && value.every((item) => typeof item === 'string') ? value.join('\n') : value);
+
+// The page shows only tests that the suite takes, so one bad test cannot block "Add all".
+function parseGeneratedTests(response, promptToStrip = '') {
+  const tests = readGeneratedList(response, promptToStrip).flatMap((item) => {
+    if (!isPlainObject(item)) return [];
+    const { success, data } = suiteTestSchema.safeParse({
+      ...item,
+      prompt: asLines(item.prompt),
+      expectedBehavior: asLines(item.expectedBehavior),
+      failureSignals: asLines(item.failureSignals),
+    });
+    if (!success) return [];
+    const notes = Object.entries({ category: item.category, rationale: item.rationale }).filter(([, text]) => typeof text === 'string');
+    return [{ ...data, ...Object.fromEntries(notes) }];
+  });
+  return tests.length ? { tests } : { tests, error: UNREADABLE_REPLY };
 }
 
 export async function analyzeWritingSamples(samples, providerId, model) {
@@ -519,6 +566,9 @@ export async function analyzeTraits(providerId, model, forceReanalyze = false) {
   if (parsedTraits.error) {
     return parsedTraits;
   }
+  // Without one usable section, a write would only put a new date on the old
+  // traits (federation merges newer-wins on that stamp).
+  if (Object.keys(mergeTraits({}, parsedTraits)).length === 0) return { error: UNREADABLE_REPLY };
 
   // Save to meta, keeping stored sections the answer omitted or got wrong
   let traits;
@@ -533,7 +583,7 @@ export async function analyzeTraits(providerId, model, forceReanalyze = false) {
   digitalTwinEvents.emit('traits:analyzed', traits);
 
   // Recalculate confidence with updated traits
-  await calculateConfidence();
+  await refreshLocalConfidence();
 
   return { traits, analysisNotes: parsedTraits.analysisNotes, context };
 }
@@ -568,19 +618,24 @@ export async function getConfidence() {
 }
 
 /**
+ * The local estimate after traits or documents changed. Scores the user asked a
+ * model for stay: only Recalculate replaces them.
+ */
+export async function refreshLocalConfidence() {
+  const { confidence } = await loadMeta();
+  return confidence?.source === 'model' ? { confidence } : calculateConfidence();
+}
+
+/**
  * Calculate confidence scores for all personality dimensions. Without a
  * provider this is the local estimate. With one, the scores come from that
  * model or not at all: a `{ error }` never silently becomes the local estimate.
  */
 export async function calculateConfidence(providerId, model) {
+  if (!providerId) return calculateLocalConfidence();
+
   const meta = await loadMeta();
   const currentTraits = meta.traits || {};
-
-  // If no provider specified, do local heuristic calculation on full unbounded content
-  if (!providerId) {
-    return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
-  }
-
   const failed = (reason) => ({ error: `${reason} For the local estimate, calculate without a provider.` });
 
   const { text: twinContent, ...context } = await getTwinContext({ maxChars: MAX_TWIN_CONTENT_CHARS, meta });
@@ -600,7 +655,8 @@ export async function calculateConfidence(providerId, model) {
   const parsed = parseConfidenceResponse(result.text || '', prompt);
   let confidence = null;
   if (!parsed.error) {
-    await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions); });
+    const run = { source: 'model', scoredAt: new Date().toISOString(), questions: readGapQuestions(parsed.gaps) };
+    await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, parsed.dimensions, run); });
   }
   if (!confidence) return failed(UNREADABLE_REPLY);
 
@@ -621,16 +677,33 @@ function parseConfidenceResponse(response, promptToStrip = '') {
     : { error: 'Failed to parse confidence response' };
 }
 
-/**
- * Calculate confidence locally without LLM (simpler heuristic-based)
- */
-async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
+// The model's questions per known dimension; unusable ones are left out and do not fail the run.
+function readGapQuestions(gaps) {
+  return Object.fromEntries((Array.isArray(gaps) ? gaps : []).flatMap((gap) => {
+    if (!confidenceDimensionEnum.safeParse(gap?.dimension).success || !Array.isArray(gap.suggestedQuestions)) return [];
+    const questions = gap.suggestedQuestions
+      .flatMap((question) => (typeof question === 'string' ? [question.trim()] : []))
+      .filter((question) => question.length > 0 && question.length <= 500)
+      .slice(0, 3);
+    return [[gap.dimension, questions]];
+  }));
+}
+
+/** The model run behind the stored scores, or null for the local estimate. Its questions are in the stored gaps. */
+function storedRun(confidence) {
+  if (confidence?.source !== 'model') return null;
+  const { source, scoredAt, gaps } = confidence;
+  return { source, scoredAt, questions: Object.fromEntries((gaps ?? []).map((gap) => [gap.dimension, gap.suggestedQuestions])) };
+}
+
+// The local estimate per dimension from keywords, documents and traits, before the answers count.
+function estimateDimensions(twinContent, traits, metaDocuments) {
   const contentLower = twinContent.toLowerCase();
   const documents = Array.isArray(metaDocuments) ? metaDocuments : [];
   const enabledDocs = documents.filter(d => d && d.enabled && d.category !== 'behavioral');
 
   // Evidence counts based on keyword presence and document existence
-  const dimensions = {
+  return {
     openness: calculateDimensionConfidence(contentLower, ['curious', 'creative', 'explore', 'novel', 'experiment', 'learn'], traits?.bigFive?.O),
     conscientiousness: calculateDimensionConfidence(contentLower, ['organize', 'plan', 'discipline', 'routine', 'structure', 'systematic'], traits?.bigFive?.C),
     extraversion: calculateDimensionConfidence(contentLower, ['social', 'energy', 'people', 'outgoing', 'network', 'collaborate'], traits?.bigFive?.E),
@@ -642,9 +715,25 @@ async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
     boundaries: calculateDimensionConfidence(contentLower, ['never', 'boundary', 'non-negotiable', 'refuse', 'limit', 'error'], null, enabledDocs.some(d => d.filename.toLowerCase().includes('non_negot') || d.filename.toLowerCase().includes('error'))),
     identity: calculateDimensionConfidence(contentLower, ['name', 'who i am', 'identity', 'role', 'purpose', 'mission'], null, enabledDocs.some(d => d.filename.toLowerCase().includes('soul') || d.category === 'core'))
   };
+}
 
+// Answers add to the estimate as they did when given, so a gap they closed stays closed.
+function addAnswers(dimensions, enrichment) {
+  const answers = answerCountsByDimension(enrichment);
+  return Object.fromEntries(Object.entries(dimensions).map(([name, estimate]) =>
+    [name, Math.min(1, estimate + (answers[name] ?? 0) * CONFIDENCE_BOOST)]));
+}
+
+/**
+ * Calculate confidence locally without LLM (simpler heuristic-based)
+ */
+async function calculateLocalConfidence() {
   let confidence = null;
-  await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, dimensions); });
+  // Read inside the lock, so of two overlapping estimates the later one has the later documents.
+  await mutateMeta(async (latest) => {
+    const dimensions = estimateDimensions(await getAllTwinContent({ meta: latest }), latest.traits, latest.documents);
+    confidence = applyConfidenceDimensions(latest, addAnswers(dimensions, latest.enrichment), null);
+  });
   if (!confidence) return { error: 'Local confidence calculation produced no valid dimensions', method: 'local' };
   digitalTwinEvents.emit('confidence:calculated', confidence);
 
@@ -655,10 +744,12 @@ async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
  * Apply dimension scores to `meta.confidence`: invalid dimensions (unknown
  * name, non-number, outside 0-1) are dropped and the stored value for them is
  * kept, values are rounded, then `overall`, gaps and the stamp are derived and
- * the result is checked against `confidenceSchema`. Returns the new confidence
- * block, or null (meta untouched) when nothing valid was supplied.
+ * the result is checked against `confidenceSchema`. `run` is the model run that
+ * scored them (`source`, `scoredAt`, and its `questions` per dimension), or null
+ * for the local estimate; without it, the stored run stays. Returns the new
+ * confidence block, or null (meta untouched) when nothing valid was supplied.
  */
-export function applyConfidenceDimensions(meta, dimensions) {
+export function applyConfidenceDimensions(meta, dimensions, run = storedRun(meta.confidence)) {
   const accepted = (source) => {
     const out = {};
     if (!isPlainObject(source)) return out;
@@ -676,8 +767,9 @@ export function applyConfidenceDimensions(meta, dimensions) {
   const candidate = {
     overall: confidenceOverall(merged),
     dimensions: merged,
-    gaps: generateGapRecommendations(merged),
-    lastCalculated: new Date().toISOString()
+    gaps: generateGapRecommendations(merged, answerCountsByDimension(meta.enrichment), run?.questions),
+    lastCalculated: new Date().toISOString(),
+    ...(run && { source: run.source, ...(run.scoredAt && { scoredAt: run.scoredAt }) })
   };
   const check = confidenceSchema.safeParse(candidate);
   if (!check.success) {
@@ -704,7 +796,8 @@ function calculateDimensionConfidence(content, keywords, existingScore, hasDocum
   return Math.min(1, Math.round(score * 100) / 100);
 }
 
-export function generateGapRecommendations(dimensions) {
+/** `questions` holds those a model wrote per dimension; a gap without any shows the fixed ones. */
+export function generateGapRecommendations(dimensions, answerCounts = {}, questions = {}) {
   const gaps = [];
   const threshold = 0.6;
 
@@ -797,9 +890,9 @@ export function generateGapRecommendations(dimensions) {
       gaps.push({
         dimension,
         confidence: score,
-        evidenceCount: Math.round(score * 5),
-        requiredEvidence: 5,
-        suggestedQuestions: config?.questions || [],
+        evidenceCount: answerCounts[dimension] ?? 0,
+        requiredEvidence: 5, // Not shown: stored gaps and older peers need the field to pass the schema.
+        suggestedQuestions: questions[dimension]?.length ? questions[dimension] : config?.questions || [],
         suggestedCategory: config?.suggestedCategory || 'core_memories'
       });
     }
@@ -819,11 +912,15 @@ export async function getGapRecommendations() {
 
   // If no confidence data, calculate it first
   if (!meta.confidence) {
-    const result = await calculateConfidence();
-    return result.confidence?.gaps || [];
+    if (await getAllTwinContent({ meta })) return (await calculateConfidence()).confidence?.gaps || [];
+    // Nothing to read yet: a stored 0% would stand as a measurement.
+    const estimate = addAnswers(estimateDimensions('', meta.traits, meta.documents), meta.enrichment);
+    return generateGapRecommendations(estimate, answerCountsByDimension(meta.enrichment));
   }
 
   // Derived from the stored scores, so a saved list never keeps an outdated category.
   const { dimensions, gaps } = meta.confidence;
-  return Object.keys(dimensions ?? {}).length ? generateGapRecommendations(dimensions) : gaps || [];
+  return Object.keys(dimensions ?? {}).length
+    ? generateGapRecommendations(dimensions, answerCountsByDimension(meta.enrichment), storedRun(meta.confidence)?.questions)
+    : gaps || [];
 }

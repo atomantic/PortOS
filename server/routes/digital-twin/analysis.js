@@ -20,6 +20,7 @@ import {
   calculateConfidenceInputSchema,
   analyzeAssessmentInputSchema,
 } from '../../lib/digitalTwinValidation.js';
+import { refreshEstimate } from './shared.js';
 
 const router = Router();
 
@@ -90,6 +91,7 @@ router.post('/identity/image/save', asyncHandler(async (req, res) => {
     throw new ServerError(result.error, { status: 400, code: 'VALIDATION_ERROR' });
   }
   res.json(result);
+  await refreshEstimate();
 }));
 
 // =============================================================================

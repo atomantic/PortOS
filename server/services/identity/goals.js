@@ -6,20 +6,21 @@ import { parseLLMJSON } from '../aiProvider.js';
 import { runPrivatePrompt } from '../privatePrompt.js';
 import { userLocalToday } from '../userTimezone.js';
 import {
+  GOAL_DESCRIPTION_MAX_CHARS,
+  GOAL_TITLE_MAX_CHARS,
+  goalCategoryEnum,
   goalTypeEnum,
   goalPhasesProposalSchema,
   goalDecompositionProposalSchema
 } from '../../lib/identityValidation.js';
 import {
   GOALS_FILE,
-  LONGEVITY_FILE,
   DEFAULT_GOALS,
-  DEFAULT_LONGEVITY,
   loadJSON,
   editGoals,
   mutateGoals
 } from './store.js';
-import { applyGoalTimeHorizons, deriveLongevity } from './longevity.js';
+import { applyGoalTimeHorizons, deriveLongevity, readStoredLongevity } from './longevity.js';
 import { tombstoneGoal } from './goalTombstones.js';
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { getHorizonYears } from './goalHorizons.js';
@@ -33,7 +34,7 @@ const GOAL_ANSWER_MAX_TOKENS = 4_000;
  * `goals` is passed in rather than re-read because every caller here already holds it.
  */
 async function loadLongevityFor(goals) {
-  const longevity = await loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY);
+  const longevity = await readStoredLongevity();
   return applyGoalTimeHorizons(longevity, goals);
 }
 
@@ -44,33 +45,54 @@ async function refreshGoalHorizons(goals) {
   return dropped;
 }
 
+/** One text field of a model reply. The page renders it as it is, so any other type is left out. */
+const replyText = (value, maxChars = Infinity) => (typeof value === 'string' ? value.trim().slice(0, maxChars) : '');
+
 // === Pure Functions (exported for testing) ===
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Days from the user's local day `today` to the goal's target date; Infinity without a readable date. */
+function daysUntilTarget(goal, today) {
+  const days = goal.targetDate ? (Date.parse(goal.targetDate) - Date.parse(today)) / DAY_MS : Infinity;
+  return Number.isNaN(days) ? Infinity : days;
+}
+
+const WEEKS_PER_MONTH = 4.35;
+const WEEKS_PER_YEAR = 52;
+
+/** Sessions a week that a linked activity asks for; null when the activity no longer exists. */
+function linkSessionsPerWeek(link, activities) {
+  const activity = activities.find(a => a.name === link.activityName);
+  if (!activity) return null;
+  const frequency = link.requiredFrequency ?? activity.frequency;
+  switch (activity.cadence) {
+    case 'day': return frequency * 7;
+    case 'week': return frequency;
+    case 'month': return frequency / WEEKS_PER_MONTH;
+    case 'year': return frequency / WEEKS_PER_YEAR;
+    default: return 0;
+  }
+}
+
 /**
- * Compute time feasibility for a goal based on its linked activities.
+ * Compute time feasibility for a goal based on its linked activities, up to its target date when that comes first.
  * Returns { feasible, totalPerWeek, weeksAvailable, links } or null if no links.
  */
-export function computeGoalFeasibility(goal, timeHorizons, activities) {
+export function computeGoalFeasibility(goal, timeHorizons, activities, today) {
   if (!goal.linkedActivities?.length || !timeHorizons) return null;
 
   const horizonYears = getHorizonYears(goal.horizon, timeHorizons);
-  const weeksAvailable = Math.floor(Math.min(horizonYears, timeHorizons.yearsRemaining) * 52);
+  const weeksAvailable = Math.floor(Math.min(
+    Math.min(horizonYears, timeHorizons.yearsRemaining) * WEEKS_PER_YEAR,
+    Math.max(0, daysUntilTarget(goal, today)) / 7
+  ));
 
   let totalPerWeek = 0;
   const links = [];
   for (const link of goal.linkedActivities) {
-    const activity = activities.find(a => a.name === link.activityName);
-    if (!activity) continue;
-    const freq = link.requiredFrequency ?? activity.frequency;
-    // Normalize to per-week
-    let perWeek;
-    switch (activity.cadence) {
-      case 'day': perWeek = freq * 7; break;
-      case 'week': perWeek = freq; break;
-      case 'month': perWeek = freq / 4.35; break;
-      case 'year': perWeek = freq / 52; break;
-      default: perWeek = 0;
-    }
+    const perWeek = linkSessionsPerWeek(link, activities);
+    if (perWeek === null) continue;
     totalPerWeek += perWeek;
     const totalOverHorizon = Math.floor(perWeek * weeksAvailable);
     links.push({ activityName: link.activityName, perWeek: Math.round(perWeek * 10) / 10, totalOverHorizon });
@@ -84,8 +106,12 @@ export function computeGoalFeasibility(goal, timeHorizons, activities) {
   };
 }
 
-export function computeGoalUrgency(goal, timeHorizons) {
-  if (!timeHorizons || !goal.horizon) return null;
+/** A goal without a status counts as active. */
+const isActiveGoal = goal => !goal.status || goal.status === 'active';
+
+/** How pressing an active goal is, from 0 to 1; null for a finished or resting one. `today` is the user's local day (`YYYY-MM-DD`), which a target date counts from. */
+export function computeGoalUrgency(goal, timeHorizons, today) {
+  if (!isActiveGoal(goal) || !timeHorizons || !goal.horizon) return null;
 
   const horizonYears = getHorizonYears(goal.horizon, timeHorizons);
   const yearsRemaining = timeHorizons.yearsRemaining;
@@ -97,9 +123,10 @@ export function computeGoalUrgency(goal, timeHorizons) {
   const rawUrgency = 1 - Math.min(1, yearsRemaining / (horizonYears * 2));
   // Boost urgency for goals whose horizon exceeds remaining healthy years
   const healthPressure = horizonYears > timeHorizons.healthyYearsRemaining ? 0.2 : 0;
-  const urgency = Math.min(1, Math.round((rawUrgency + healthPressure) * 100) / 100);
+  // A target date counts by the share of the horizon that is used up, and only ever raises the value.
+  const datePressure = Math.max(0, 1 - Math.max(0, daysUntilTarget(goal, today)) / (horizonYears * 365.25));
 
-  return urgency;
+  return Math.min(1, Math.round(Math.max(rawUrgency + healthPressure, datePressure) * 100) / 100);
 }
 
 /**
@@ -244,16 +271,18 @@ export async function getGoals(options) {
   // Left alone when the horizons can't be recomputed: an install with no birth date keeps
   // whatever it had rather than having its urgencies silently blanked.
   const { longevity, birth, dropped } = await loadLongevityFor(data);
+  for (const goal of data.goals) if (!isActiveGoal(goal)) goal.urgency = null;
   // Payload only: a read never writes, so the local mirror keeps its own date.
   data.birthDate = birth.birthDate;
   if (!birth.readable) data.birthDateUnreadable = true;
   if (longevity.timeHorizons || dropped) {
+    const today = await userLocalToday();
     // The record carries its own copy of the horizons (stamped by setBirthDate, and
     // merged across peers by dataSync) — refresh it too, or the payload would pair
     // fresh urgencies with a stale `timeHorizons` and federate the stale one onward.
     data.timeHorizons = longevity.timeHorizons;
     for (const goal of data.goals) {
-      if (goal.status === 'active') goal.urgency = computeGoalUrgency(goal, longevity.timeHorizons);
+      if (isActiveGoal(goal)) goal.urgency = computeGoalUrgency(goal, longevity.timeHorizons, today);
     }
   }
 
@@ -274,11 +303,12 @@ export async function setBirthDate(birthDate) {
   const longevity = await deriveLongevity(birthDate);
 
   if (longevity.timeHorizons) {
+    const today = await userLocalToday();
     goals = await mutateGoals(fresh => {
       // A newer birth-date edit owns its own derived metadata.
       if (fresh.birthDate !== birthDate) return fresh;
       for (const goal of fresh.goals) {
-        if (goal.status === 'active') goal.urgency = computeGoalUrgency(goal, longevity.timeHorizons);
+        if (isActiveGoal(goal)) goal.urgency = computeGoalUrgency(goal, longevity.timeHorizons, today);
       }
       fresh.lifeExpectancy = longevity.lifeExpectancy;
       fresh.timeHorizons = longevity.timeHorizons;
@@ -328,7 +358,7 @@ export async function createGoal({ title, description, horizon, category, goalTy
 
     // Calculate urgency if time horizons available
     if (goals.timeHorizons) {
-      goal.urgency = computeGoalUrgency(goal, goals.timeHorizons);
+      goal.urgency = computeGoalUrgency(goal, goals.timeHorizons, await userLocalToday());
     }
 
     goals.goals.push(goal);
@@ -337,6 +367,13 @@ export async function createGoal({ title, description, horizon, category, goalTy
     console.log(`🎯 Goal created: ${goal.id} (${horizon}, urgency: ${goal.urgency ?? 'n/a'})`);
     return goal;
   });
+}
+
+/** Keep the user's day on which a goal was completed or given up; active again clears both. The companion app reads `completedDate`. */
+function stampClosingDay(goal, status, today) {
+  if (status === undefined || status === (goal.status || 'active')) return;
+  goal.completedDate = status === 'completed' ? today : null;
+  goal.abandonedDate = status === 'abandoned' ? today : null;
 }
 
 export async function updateGoal(goalId, updates) {
@@ -358,6 +395,8 @@ export async function updateGoal(goalId, updates) {
       }
     }
 
+    const today = await userLocalToday();
+    stampClosingDay(goal, updates.status, today);
     const allowed = ['title', 'description', 'horizon', 'category', 'goalType', 'status', 'parentId', 'tags', 'targetDate', 'timeBlockConfig', 'featureAreas'];
     for (const key of allowed) {
       if (updates[key] !== undefined) goal[key] = updates[key];
@@ -369,8 +408,8 @@ export async function updateGoal(goalId, updates) {
     goal.updatedAt = new Date().toISOString();
 
     // Recalculate urgency against the refreshed horizons; dropped ones clear it.
-    if (goals.timeHorizons || dropped) {
-      goal.urgency = computeGoalUrgency(goal, goals.timeHorizons);
+    if (goals.timeHorizons || dropped || !isActiveGoal(goal)) {
+      goal.urgency = computeGoalUrgency(goal, goals.timeHorizons, today);
     }
 
     goals.updatedAt = new Date().toISOString();
@@ -414,15 +453,17 @@ export async function getGoalsTree(options) {
   const goals = await getGoals(options);
   const { longevity } = await loadLongevityFor(goals);
   const activities = await getActivities();
+  const today = await userLocalToday();
 
   // Enrich goals with urgency, feasibility, velocity, and time tracking
   const enriched = goals.goals.map(goal => {
     const enrichedGoal = { ...goal };
-    if (goal.status === 'active' && longevity.timeHorizons) {
-      enrichedGoal.urgency = computeGoalUrgency(goal, longevity.timeHorizons);
-      enrichedGoal.feasibility = computeGoalFeasibility(goal, longevity.timeHorizons, activities);
+    if (isActiveGoal(goal) && longevity.timeHorizons) {
+      enrichedGoal.urgency = computeGoalUrgency(goal, longevity.timeHorizons, today);
+      enrichedGoal.feasibility = computeGoalFeasibility(goal, longevity.timeHorizons, activities, today);
     }
-    enrichedGoal.velocity = computeGoalVelocity(goal);
+    // A finished or resting goal has no pace to judge and no end to project.
+    enrichedGoal.velocity = isActiveGoal(goal) ? computeGoalVelocity(goal) : null;
     enrichedGoal.timeTracking = computeTimeTracking(goal);
     return enrichedGoal;
   });
@@ -594,6 +635,32 @@ export async function reconcileCalendarProgress(sourceKey, { goalId, date, note,
   return entry;
 }
 
+/** Change a milestone's title, description or target date. Resolves the goal, or null when either is gone. */
+export async function updateMilestone(goalId, milestoneId, updates) {
+  return editGoals(goals => {
+    const goal = goals.goals.find(g => g.id === goalId);
+    const milestone = goal?.milestones?.find(m => m.id === milestoneId);
+    if (!milestone) return null;
+    for (const key of ['title', 'description', 'targetDate']) {
+      if (updates[key] !== undefined) milestone[key] = updates[key];
+    }
+    goal.updatedAt = goals.updatedAt = new Date().toISOString();
+    return goal;
+  });
+}
+
+/** Remove a milestone with its tasks. Resolves the goal, or null when either is gone. */
+export async function deleteMilestone(goalId, milestoneId) {
+  return editGoals(goals => {
+    const goal = goals.goals.find(g => g.id === goalId);
+    if (!goal?.milestones?.some(m => m.id === milestoneId)) return null;
+    goal.milestones = goal.milestones.filter(m => m.id !== milestoneId);
+    goal.updatedAt = goals.updatedAt = new Date().toISOString();
+    return goal;
+  });
+}
+
+/** Switch a milestone between done and open. */
 export async function completeMilestone(goalId, milestoneId) {
   return editGoals(goals => {
     const goal = goals.goals.find(g => g.id === goalId);
@@ -602,7 +669,7 @@ export async function completeMilestone(goalId, milestoneId) {
     const milestone = goal.milestones.find(m => m.id === milestoneId);
     if (!milestone) return null;
 
-    milestone.completedAt = new Date().toISOString();
+    milestone.completedAt = milestone.completedAt ? null : new Date().toISOString();
     goal.updatedAt = new Date().toISOString();
     goals.updatedAt = new Date().toISOString();
     return milestone;
@@ -728,13 +795,24 @@ Respond with a JSON array only (no markdown fences, no explanation). Each elemen
   return validated.data;
 }
 
+// Accepting a proposal replaces only the open milestones. Completed ones are the
+// record of work done: they stay first, in their stored (displayed) order, which
+// also covers manually added ones that carry no `order`. `order` is then
+// renumbered across the whole list because the calendar scheduler sorts by it.
+function replaceOpenMilestones(existing = [], proposed) {
+  return [
+    ...existing.filter(m => m.completedAt),
+    ...[...proposed].sort((a, b) => a.order - b.order)
+  ].map((milestone, order) => ({ ...milestone, order }));
+}
+
 export async function acceptGoalPhases(goalId, phases) {
   return editGoals(goals => {
     const goal = goals.goals.find(g => g.id === goalId);
     if (!goal) throw new ServerError('Goal not found', { status: 404, code: 'NOT_FOUND' });
     assertNoScheduledEvents(goal);
 
-    goal.milestones = phases.map((phase, idx) => ({
+    goal.milestones = replaceOpenMilestones(goal.milestones, phases.map((phase, idx) => ({
       id: `ms-${uuidv4()}`,
       title: phase.title,
       description: phase.description || '',
@@ -743,7 +821,7 @@ export async function acceptGoalPhases(goalId, phases) {
       completedAt: null,
       tasks: [],
       createdAt: new Date().toISOString()
-    }));
+    })));
 
     goal.updatedAt = new Date().toISOString();
     goals.updatedAt = new Date().toISOString();
@@ -816,8 +894,8 @@ ${goal.targetDate ? '- "targetDate": string (YYYY-MM-DD format)\n' : ''}- "order
 }
 
 // Persists a reviewed decomposition proposal, normalizing each milestone's
-// tasks into the stored shape (mirrors acceptGoalPhases). Overwrites
-// goal.milestones — the proposal is the new plan.
+// tasks into the stored shape (mirrors acceptGoalPhases). Replaces the open
+// milestones — the proposal is the new plan.
 export async function acceptGoalDecomposition(goalId, milestones) {
   return editGoals(goals => {
     const goal = goals.goals.find(g => g.id === goalId);
@@ -825,7 +903,7 @@ export async function acceptGoalDecomposition(goalId, milestones) {
     assertNoScheduledEvents(goal);
 
     const now = new Date().toISOString();
-    goal.milestones = milestones.map((ms, idx) => ({
+    goal.milestones = replaceOpenMilestones(goal.milestones, milestones.map((ms, idx) => ({
       id: `ms-${uuidv4()}`,
       title: ms.title,
       description: ms.description || '',
@@ -842,12 +920,26 @@ export async function acceptGoalDecomposition(goalId, milestones) {
         createdAt: now
       })),
       createdAt: now
-    }));
+    })));
 
     goal.updatedAt = now;
     goals.updatedAt = now;
-    const taskCount = goal.milestones.reduce((sum, ms) => sum + ms.tasks.length, 0);
-    console.log(`🧩 Accepted decomposition for goal ${goal.id}: ${goal.milestones.length} milestones / ${taskCount} tasks`);
+    const taskCount = milestones.reduce((sum, ms) => sum + (ms.tasks?.length ?? 0), 0);
+    console.log(`🧩 Accepted decomposition for goal ${goal.id}: ${milestones.length} milestones / ${taskCount} tasks`);
+    return goal;
+  });
+}
+
+/** Change the title, priority or estimate of a milestone task. Resolves the goal, or null when any of the three is gone. */
+export async function updateMilestoneTask(goalId, milestoneId, taskId, updates) {
+  return editGoals(goals => {
+    const goal = goals.goals.find(g => g.id === goalId);
+    const task = goal?.milestones?.find(m => m.id === milestoneId)?.tasks?.find(t => t.id === taskId);
+    if (!task) return null;
+    for (const key of ['title', 'priority', 'estimateMinutes']) {
+      if (updates[key] !== undefined) task[key] = updates[key];
+    }
+    goal.updatedAt = goals.updatedAt = new Date().toISOString();
     return goal;
   });
 }
@@ -876,6 +968,39 @@ export async function completeMilestoneTask(goalId, milestoneId, taskId) {
 // =============================================================================
 // Goal Hierarchy Organization (LLM-powered)
 // =============================================================================
+
+const MAX_SUGGESTED_PILLARS = 3;
+
+/** The reply with only what the page can show and Apply can save, so that Apply cannot stop halfway. */
+function readOrganization({ apexGoal, organization, suggestedSubApex, analysis }, activeGoals) {
+  const goalsById = new Map(activeGoals.map(goal => [goal.id, goal]));
+  const existingId = goalsById.has(apexGoal.existingId) ? apexGoal.existingId : null;
+  const suggestedTitle = replyText(apexGoal.suggestedTitle, GOAL_TITLE_MAX_CHARS) || null;
+  if (!existingId && !suggestedTitle) {
+    throw new ServerError('AI returned no main goal', { status: 502, code: 'AI_PARSE_ERROR' });
+  }
+  const isParent = id => id === null || id === '__new_apex__' || goalsById.has(id);
+  return {
+    apexGoal: { existingId, suggestedTitle, suggestedDescription: replyText(apexGoal.suggestedDescription, GOAL_DESCRIPTION_MAX_CHARS) },
+    // A goal keeps the type or parent that the reply gives no usable value for.
+    organization: organization.filter(item => goalsById.has(item?.id)).map(({ id, goalType, suggestedParentId, reasoning }) => ({
+      id,
+      goalType: goalTypeEnum.options.includes(goalType) ? goalType : goalsById.get(id).goalType,
+      ...(isParent(suggestedParentId) && { suggestedParentId }),
+      reasoning: replyText(reasoning)
+    })),
+    suggestedSubApex: (Array.isArray(suggestedSubApex) ? suggestedSubApex : [])
+      .filter(item => replyText(item?.title))
+      .slice(0, MAX_SUGGESTED_PILLARS)
+      .map(item => ({
+        ...item,
+        title: replyText(item.title, GOAL_TITLE_MAX_CHARS),
+        description: replyText(item.description, GOAL_DESCRIPTION_MAX_CHARS),
+        category: goalCategoryEnum.options.includes(item.category) ? item.category : 'legacy'
+      })),
+    analysis: replyText(analysis)
+  };
+}
 
 export async function organizeGoals({ providerId, model, effort } = {}) {
   const goals = await getGoals();
@@ -918,7 +1043,7 @@ Respond with JSON only (no markdown fences). The response must be an object with
   - Sub-apex goals MUST have suggestedParentId set to the apex goal's existingId (if an existing goal is the apex) or "__new_apex__" (if you are suggesting a new apex goal). Sub-apex goals are never root nodes.
   - Standard goals should have suggestedParentId set to the most appropriate sub-apex goal id, or to the apex goal id if they directly support the apex.
   - The reasoning should be 1 sentence explaining why this goal fits where it does.
-- "suggestedSubApex": array of { "title": string, "description": string, "category": string, "suggestedParentId": string|null } — suggest 0-3 sub-apex goals if the existing goals don't cover major life pillars well. Set suggestedParentId to the apex goal's existingId or "__new_apex__" if suggesting a new apex.
+- "suggestedSubApex": array of { "title": string, "description": string, "category": ${goalCategoryEnum.options.map(name => `"${name}"`).join('|')}, "suggestedParentId": string|null } — suggest 0-3 sub-apex goals if the existing goals don't cover major life pillars well. Set suggestedParentId to the apex goal's existingId or "__new_apex__" if suggesting a new apex.
 - "analysis": string — 2-3 sentences summarizing the person's core purpose and how their goals connect.`;
 
   const result = await runPrivatePrompt({
@@ -942,12 +1067,9 @@ Respond with JSON only (no markdown fences). The response must be an object with
     throw new ServerError('AI returned unexpected shape: missing apexGoal', { status: 502, code: 'AI_PARSE_ERROR' });
   }
 
-  // Filter organization to only known goal IDs
-  const goalIds = new Set(activeGoals.map(g => g.id));
-  parsed.organization = parsed.organization.filter(item => item.id && goalIds.has(item.id));
-
+  const suggestion = readOrganization(parsed, activeGoals);
   console.log(`🎯 Organized ${activeGoals.length} goals into hierarchy`);
-  return parsed;
+  return suggestion;
 }
 
 export async function applyGoalOrganization(organization) {
@@ -1021,12 +1143,14 @@ export async function checkInGoal(goalId, { providerId, model, effort } = {}) {
   // Gather activity attendance if linked activities exist
   let attendanceRate = null;
   if (goal.linkedActivities?.length > 0) {
-    const totalRequired = goal.linkedActivities.reduce((sum, a) => sum + (a.requiredFrequency || 1), 0);
+    const activities = await getActivities();
+    const requiredPerWeek = goal.linkedActivities.reduce((sum, link) => sum + (linkSessionsPerWeek(link, activities) ?? 0), 0);
     const recentEntries = (goal.progressLog || []).filter(e => {
       const daysAgo = (Date.now() - new Date(e.date + 'T00:00:00').getTime()) / (1000 * 60 * 60 * 24);
       return daysAgo <= 30;
     });
-    attendanceRate = totalRequired > 0 ? Math.min(100, Math.round((recentEntries.length / (totalRequired * 4)) * 100)) : null;
+    // Four weeks are required out of the last 30 days, so one late session costs nothing.
+    attendanceRate = requiredPerWeek > 0 ? Math.min(100, Math.round((recentEntries.length / (requiredPerWeek * 4)) * 100)) : null;
   }
 
   const milestoneSummary = (goal.milestones || []).map(m =>
@@ -1073,17 +1197,20 @@ Respond with JSON only (no markdown fences). The response must be an object with
     throw new ServerError(`AI returned invalid check-in data: ${e.message}`, { status: 502, code: 'AI_PARSE_ERROR' });
   }
 
-  const validStatuses = ['on-track', 'behind', 'at-risk'];
+  const status = replyText(parsed.status).toLowerCase().replace(/[\s_]+/g, '-');
+  if (!['on-track', 'behind', 'at-risk'].includes(status)) {
+    throw new ServerError('AI returned a check-in without a status', { status: 502, code: 'AI_PARSE_ERROR' });
+  }
   const checkIn = {
     id: `ci-${uuidv4()}`,
     date: today,
-    status: validStatuses.includes(parsed.status) ? parsed.status : 'behind',
+    status,
     actualProgress: goal.progress,
     expectedProgress,
     attendanceRate,
-    assessment: parsed.assessment || '',
-    recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations.slice(0, 5) : [],
-    encouragement: parsed.encouragement || '',
+    assessment: replyText(parsed.assessment),
+    recommendations: (Array.isArray(parsed.recommendations) ? parsed.recommendations : []).map(item => replyText(item)).filter(Boolean).slice(0, 5),
+    encouragement: replyText(parsed.encouragement),
     createdAt: new Date().toISOString()
   };
 

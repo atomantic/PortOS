@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useSearchParams, Link, useNavigate, useLocation } from '../lib/router/index.js';
-import { Pencil, Eraser, Undo2, Trash2, Save, Download, ArrowLeft, ImageOff, Images, Wand2, Loader2, RefreshCw } from '../components/icons';
+import { useParams, useSearchParams, BackLink, Link, useNavigate, useLocation } from '../lib/router/index.js';
+import { Pencil, Eraser, Undo2, Trash2, Save, Download, ArrowLeft, ImageOff, Images, Wand2, Loader2, Maximize2, Minimize2, RefreshCw } from '../components/icons';
 import toast from '../components/ui/Toast';
 import Modal from '../components/ui/Modal';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -119,10 +119,14 @@ export default function MediaAnnotate() {
   const [strokes, setStrokes] = useState([]);
   // The strokes the server holds; a different array means unsaved drawing.
   const [savedStrokes, setSavedStrokes] = useState(strokes);
+  // The strokes the last Clear removed, so Undo can restore them. Any other stroke
+  // change, a discard or a new media key forgets them. null = nothing to restore.
+  const [clearedStrokes, setClearedStrokes] = useState(null);
   const [dims, setDims] = useState(null);
   const [color, setColor] = useState(DEFAULT_COLOR);
   const [size, setSize] = useState(DEFAULT_SIZE);
   const [mode, setMode] = useState('draw'); // 'draw' | 'erase'
+  const [fullWidth, setFullWidth] = useState(false); // false: the whole picture is in view
   // Saved-state read result, tagged with the key it belongs to. Deriving status
   // from the tag makes a key change read as 'pending' in the same render, so no
   // frame can offer Save against the previous key's (or an unknown) saved state.
@@ -135,6 +139,7 @@ export default function MediaAnnotate() {
   if (seenKey !== mediaKey) {
     setSeenKey(mediaKey);
     setLoadResult({ key: null, status: 'pending' });
+    setClearedStrokes(null);
   }
   const loadStatus = loadResult.key === mediaKey ? loadResult.status : 'pending';
   const loaded = loadStatus === 'loaded';
@@ -179,6 +184,7 @@ export default function MediaAnnotate() {
       const blank = [];
       setStrokes(blank);
       setSavedStrokes(blank);
+      setClearedStrokes(null);
       // In image mode dims come from the <img> onLoad, which re-fires when the src
       // changes — so reset to null and let it re-report. In blank mode dims derive
       // from the (stable-per-key) URL size params; the child's dims effect won't
@@ -193,6 +199,7 @@ export default function MediaAnnotate() {
         const restored = Array.isArray(res?.sketch?.strokes) ? res.sketch.strokes : [];
         setStrokes(restored);
         setSavedStrokes(restored);
+        setClearedStrokes(null);
         setLoadResult({ key: mediaKey, status: 'loaded' });
         if (restored.length > 0) toast.success(`Restored ${restored.length} stroke${restored.length === 1 ? '' : 's'}`);
       })
@@ -202,11 +209,28 @@ export default function MediaAnnotate() {
 
   const tool = useMemo(() => ({ color, size, mode }), [color, size, mode]);
 
-  const handleUndo = useCallback(() => setStrokes((prev) => undoStrokes(prev)), []);
-  const handleClear = useCallback(() => setStrokes([]), []);
+  const canRestoreClear = strokes.length === 0 && clearedStrokes !== null;
+  // Restoring hands back the exact array Clear removed, so a clean drawing stays
+  // identical to savedStrokes and the page reads as clean again.
+  const handleUndo = useCallback(() => {
+    if (canRestoreClear) {
+      setStrokes(clearedStrokes);
+      setClearedStrokes(null);
+      return;
+    }
+    setStrokes((prev) => undoStrokes(prev));
+  }, [canRestoreClear, clearedStrokes]);
+  const handleClear = useCallback(() => {
+    setClearedStrokes(strokes);
+    setStrokes([]);
+  }, [strokes]);
   // The canvas stays mounted (it reports dims) but accepts no edits until the saved
   // strokes are known; otherwise a save would replace them unseen.
-  const handleStrokesChange = useCallback((next) => { if (loaded) setStrokes(next); }, [loaded]);
+  const handleStrokesChange = useCallback((next) => {
+    if (!loaded) return;
+    setStrokes(next);
+    setClearedStrokes(null);
+  }, [loaded]);
   const retryLoad = useCallback(() => {
     setLoadResult({ key: mediaKey, status: 'pending' });
     setLoadNonce((n) => n + 1);
@@ -230,12 +254,13 @@ export default function MediaAnnotate() {
   const routeGuard = useUnsavedChangesGuard(dirty);
   const discardAndLeave = useCallback(() => {
     setStrokes(savedStrokes);
+    setClearedStrokes(null);
     routeGuard.proceed();
   }, [savedStrokes, routeGuard]);
 
   const noun = isBlank ? 'Sketch' : 'Annotation';
   const backPath = returnTo || '/media/history';
-  const backLabel = returnTo ? 'Back' : 'Media History';
+  const backLabel = /^\/media\/history(\?|$)/.test(backPath) ? 'Media History' : 'Back';
 
   const handleSave = useCallback(async () => {
     const res = await save();
@@ -358,7 +383,7 @@ export default function MediaAnnotate() {
   }
 
   return (
-    <div className="flex flex-col h-full overflow-y-auto">
+    <div className="flex flex-col h-full overflow-y-auto [--port-sticky-top-offset:7rem] md:[--port-sticky-top-offset:5rem]">
       <UnsavedChangesConfirm
         guard={routeGuard}
         when={!saving && !rerendering}
@@ -367,16 +392,16 @@ export default function MediaAnnotate() {
         onDiscard={discardAndLeave}
       />
       <div className="p-3 md:p-4 border-b border-port-border flex flex-wrap items-center gap-2 sticky top-0 bg-port-bg/95 backdrop-blur z-10">
-        <Link to={backPath} aria-label={backLabel} className="min-h-[44px] min-w-[44px] justify-center text-gray-400 hover:text-white inline-flex items-center gap-1 text-sm mr-1" title={`Back to ${backLabel}`}>
+        <BackLink to={backPath} aria-label={backLabel} className="min-h-[44px] min-w-[44px] justify-center text-gray-400 hover:text-white inline-flex items-center gap-1 text-sm mr-1" title={backLabel === 'Back' ? 'Back' : `Back to ${backLabel}`}>
           <ArrowLeft className="w-4 h-4" /> <span className="max-sm:sr-only">{backLabel}</span>
-        </Link>
+        </BackLink>
 
         {/* Draw / erase */}
         <div className="flex rounded-lg overflow-hidden border border-port-border">
           <button
             type="button"
             onClick={() => setMode('draw')}
-            className={`px-2.5 py-1.5 text-xs flex items-center gap-1 ${mode === 'draw' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:bg-port-border'}`}
+            className={`pointer-coarse:min-h-11 px-2.5 py-1.5 text-xs flex items-center gap-1 ${mode === 'draw' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:bg-port-border'}`}
             aria-pressed={mode === 'draw'}
           >
             <Pencil className="w-3.5 h-3.5" /> Draw
@@ -384,7 +409,7 @@ export default function MediaAnnotate() {
           <button
             type="button"
             onClick={() => setMode('erase')}
-            className={`px-2.5 py-1.5 text-xs flex items-center gap-1 ${mode === 'erase' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:bg-port-border'}`}
+            className={`pointer-coarse:min-h-11 px-2.5 py-1.5 text-xs flex items-center gap-1 ${mode === 'erase' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:bg-port-border'}`}
             aria-pressed={mode === 'erase'}
           >
             <Eraser className="w-3.5 h-3.5" /> Erase
@@ -392,7 +417,7 @@ export default function MediaAnnotate() {
         </div>
 
         {/* Color swatches */}
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {COLOR_SWATCHES.map((c) => (
             <button
               key={c}
@@ -401,7 +426,8 @@ export default function MediaAnnotate() {
               className="w-6 h-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center"
               title={`Color ${c}`}
               aria-label={`Color ${c}`}
-            ><span className={`w-6 h-6 rounded-full border-2 ${color === c && mode === 'draw' ? 'border-white' : 'border-port-border'}`} style={{ backgroundColor: c }} /></button>
+              aria-pressed={color === c && mode === 'draw'}
+            ><span className={`w-6 h-6 rounded-full border-2 border-port-border ${color === c && mode === 'draw' ? 'outline-2 outline-port-accent' : ''}`} style={{ backgroundColor: c }} /></button>
           ))}
           <label htmlFor="annotate-color" className="sr-only">Custom color</label>
           <input
@@ -409,7 +435,7 @@ export default function MediaAnnotate() {
             type="color"
             value={color}
             onChange={(e) => { setColor(e.target.value); setMode('draw'); }}
-            className="w-6 h-6 rounded cursor-pointer bg-transparent border border-port-border"
+            className="w-6 h-6 pointer-coarse:w-11 pointer-coarse:h-11 rounded cursor-pointer bg-transparent border border-port-border"
             title="Custom color"
           />
         </div>
@@ -432,10 +458,18 @@ export default function MediaAnnotate() {
         <div className="flex flex-wrap items-center gap-1 ml-auto">
           <button
             type="button"
+            onClick={() => setFullWidth((on) => !on)}
+            className="px-2 py-1.5 text-xs bg-port-card border border-port-border rounded hover:bg-port-border inline-flex items-center justify-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            title={fullWidth ? 'Show the whole picture' : 'Use the full width, to draw details'}
+          >
+            {fullWidth ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />} <span className="max-sm:sr-only">{fullWidth ? 'Fit' : 'Full width'}</span>
+          </button>
+          <button
+            type="button"
             onClick={handleUndo}
-            disabled={!loaded || strokes.length === 0}
+            disabled={!loaded || (strokes.length === 0 && clearedStrokes === null)}
             className="px-2 py-1.5 text-xs bg-port-card border border-port-border rounded hover:bg-port-border disabled:opacity-40 inline-flex items-center justify-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-            title="Undo last stroke"
+            title={canRestoreClear ? 'Undo clear' : 'Undo last stroke'}
           >
             <Undo2 className="w-3.5 h-3.5" /> <span className="max-sm:sr-only">Undo</span>
           </button>
@@ -461,7 +495,7 @@ export default function MediaAnnotate() {
             type="button"
             onClick={handleSave}
             disabled={saving || !dims || !loaded}
-            className="px-3 py-1.5 text-xs bg-port-card border border-port-border text-gray-200 rounded hover:bg-port-border disabled:opacity-40 inline-flex items-center gap-1"
+            className="px-3 py-1.5 text-xs bg-port-card border border-port-border text-gray-200 rounded hover:bg-port-border disabled:opacity-40 inline-flex items-center gap-1 pointer-coarse:min-h-11"
             title={`Save ${noun.toLowerCase()}`}
           >
             <Save className="w-3.5 h-3.5" /> {saving ? 'Saving…' : 'Save'}
@@ -482,7 +516,7 @@ export default function MediaAnnotate() {
         </div>
       </div>
 
-      <div className="flex-1 p-3 md:p-6 flex items-start justify-center">
+      <div className={`flex-1 p-3 md:p-6 flex justify-center ${fullWidth ? 'items-start' : ''}`}>
         {imageError ? (
           <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-sm text-gray-400 max-w-md">
             <ImageOff className="w-8 h-8 mx-auto mb-2 text-gray-600" />
@@ -492,7 +526,7 @@ export default function MediaAnnotate() {
             </div>
           </div>
         ) : (
-          <div className="w-full max-w-4xl">
+          <div className="w-full max-w-4xl flex flex-col">
             {loadStatus === 'pending' && <div className="text-gray-500 text-sm mb-2">Loading saved {noun.toLowerCase()}…</div>}
             {loadStatus === 'failed' && (
               <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-port-error/40 bg-port-error/10 px-3 py-2 text-sm text-port-error">
@@ -500,24 +534,27 @@ export default function MediaAnnotate() {
                 <button
                   type="button"
                   onClick={retryLoad}
-                  className="px-2.5 py-1 text-xs bg-port-card border border-port-border text-gray-200 rounded hover:bg-port-border inline-flex items-center gap-1"
+                  className="pointer-coarse:min-h-11 px-2.5 py-1 text-xs bg-port-card border border-port-border text-gray-200 rounded hover:bg-port-border inline-flex items-center gap-1"
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> Retry
                 </button>
               </div>
             )}
             {typeof continuityNote === 'string' && <p className="whitespace-pre-wrap break-words text-sm text-port-warning">{continuityNote}</p>}
-            <AnnotationCanvas
-              ref={canvasApiRef}
-              imageSrc={imageSrc}
-              blankWidth={blankWidth}
-              blankHeight={blankHeight}
-              strokes={strokes}
-              tool={tool}
-              onStrokesChange={handleStrokesChange}
-              onImageLoad={setDims}
-              onImageError={() => setImageError(true)}
-            />
+            <div className={`flex justify-center items-start ${fullWidth ? '' : 'flex-1 min-h-60 [container-type:size]'}`}>
+              <AnnotationCanvas
+                ref={canvasApiRef}
+                fit={!fullWidth}
+                imageSrc={imageSrc}
+                blankWidth={blankWidth}
+                blankHeight={blankHeight}
+                strokes={strokes}
+                tool={tool}
+                onStrokesChange={handleStrokesChange}
+                onImageLoad={setDims}
+                onImageError={() => setImageError(true)}
+              />
+            </div>
           </div>
         )}
       </div>

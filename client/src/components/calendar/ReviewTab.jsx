@@ -5,9 +5,10 @@ import { getDailyReview, confirmDailyReviewEvent } from '../../services/apiCalen
 import { formatCount, formatDurationMin, formatTimeOfDay, localDateKey } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
-import { calendarDateFromParam } from './calendarUtils';
+import { calendarDateFromParam, eventMinutesOnDay } from './calendarUtils';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import useUrlParams from '../../hooks/useUrlParams';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const PAGE_SIZE = 200;
 const EMPTY_EDIT_FORM = { durationMinutes: '', note: '', goalId: '' };
@@ -71,14 +72,10 @@ export default function ReviewTab({ accounts = [] }) {
     const isEditing = editingEvent?.id === eventId;
 
     if (happened && event.matchingGoals?.length > 0 && !isEditing) {
-      const startTime = event.startTime ? new Date(event.startTime) : null;
-      const endTime = event.endTime ? new Date(event.endTime) : null;
-      const durationMinutes = startTime && endTime && !event.isAllDay
-        ? Math.round((endTime - startTime) / 60000)
-        : '';
       setEditingEvent({ id: eventId });
       setEditForm({
-        durationMinutes: durationMinutes || '',
+        // An event across midnight is reviewed on both days, so each day logs its own part.
+        durationMinutes: (!event.isAllDay && event.startTime && event.endTime && eventMinutesOnDay(event, dateObj)) || '',
         note: event.title || '',
         goalId: event.matchingGoals[0]?.goalId || ''
       });
@@ -95,11 +92,11 @@ export default function ReviewTab({ accounts = [] }) {
 
     const result = await confirmDailyReviewEvent(date, data).catch(() => null);
     setConfirming(current => current === eventId ? null : current);
+    // A failed save keeps the form open with what was typed.
+    if (!result) return;
     if (isEditing) {
       setEditingEvent(current => current === editingEvent ? null : current);
     }
-
-    if (!result) return;
     if (result.progressEntry) {
       toast.success('Event confirmed & progress logged');
     } else {
@@ -107,6 +104,18 @@ export default function ReviewTab({ accounts = [] }) {
     }
     refreshFirst();
   };
+
+  const sorted = [...events].sort((a, b) => {
+    if (a.isAllDay && !b.isAllDay) return -1;
+    if (!a.isAllDay && b.isAllDay) return 1;
+    return (a.startTime || '').localeCompare(b.startTime || '');
+  });
+  // The response's day-wide map is fresher than a row loaded on an earlier page.
+  const confirmationOf = event => review?.confirmations?.[reviewEventId(event)] ?? event.confirmation;
+  // After an answer the keyboard goes on to the next event that still needs one.
+  const next = editingEvent ? null : sorted.find(event => typeof confirmationOf(event)?.happened !== 'boolean');
+  const nextEventId = next && reviewEventId(next);
+  const reviewRef = useSwapFocus(`${nextEventId} ${review?.summary.unreviewed} ${editingEvent?.id}`);
 
   const isToday = date === localDateKey(new Date());
   const isSyncStale = review?.lastSyncAt
@@ -207,17 +216,10 @@ export default function ReviewTab({ accounts = [] }) {
           </div>
         )
       ) : (
-        <div className="space-y-2">
-          {[...events]
-            .sort((a, b) => {
-              if (a.isAllDay && !b.isAllDay) return -1;
-              if (!a.isAllDay && b.isAllDay) return 1;
-              return (a.startTime || '').localeCompare(b.startTime || '');
-            })
-            .map(event => {
-              const eventId = event.id || event.externalId;
-              // The response's day-wide map is fresher than a row loaded on an earlier page.
-              const confirmation = review.confirmations?.[eventId] ?? event.confirmation;
+        <div ref={nextEventId || editingEvent ? undefined : reviewRef} role="group" aria-label="Events of the day" className="space-y-2">
+          {sorted.map(event => {
+              const eventId = reviewEventId(event);
+              const confirmation = confirmationOf(event);
               const isConfirmed = confirmation?.happened === true;
               const isSkipped = confirmation?.happened === false;
               const isReviewed = isConfirmed || isSkipped;
@@ -230,7 +232,7 @@ export default function ReviewTab({ accounts = [] }) {
                     isConfirmed
                       ? 'bg-port-success/5 border-port-success/30'
                       : isSkipped
-                        ? 'bg-gray-900/50 border-gray-700 opacity-60'
+                        ? 'bg-port-bg border-port-border'
                         : 'bg-port-card border-port-border'
                   }`}
                 >
@@ -243,8 +245,8 @@ export default function ReviewTab({ accounts = [] }) {
                         />
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className={`text-sm font-medium ${isSkipped ? 'line-through text-gray-500' : 'text-white'}`}>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className={`min-w-0 break-words text-sm font-medium ${isSkipped ? 'line-through text-gray-500' : 'text-white'}`}>
                             {event.title}
                           </span>
                           {event.matchingGoals?.length > 0 && (
@@ -282,10 +284,11 @@ export default function ReviewTab({ accounts = [] }) {
                     {!isReviewed && !isEditing && (
                       <div className="flex items-center gap-2 shrink-0">
                         <button
+                          ref={eventId === nextEventId ? reviewRef : undefined}
                           onClick={() => handleConfirm(event, true)}
                           disabled={confirming === eventId}
                           className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-success/20 text-gray-500 hover:text-port-success transition-colors"
-                          title="Confirm - it happened" aria-label="Confirm - it happened"
+                          title="Confirm - it happened" aria-label={`Confirm ${event.title} happened`}
                         >
                           <Check size={16} />
                         </button>
@@ -293,7 +296,7 @@ export default function ReviewTab({ accounts = [] }) {
                           onClick={() => handleConfirm(event, false)}
                           disabled={confirming === eventId}
                           className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-red-500/20 text-gray-500 hover:text-red-400 transition-colors"
-                          title="Skip - didn't happen" aria-label="Skip - didn't happen"
+                          title="Skip - didn't happen" aria-label={`Skip ${event.title}, it didn't happen`}
                         >
                           <X size={16} />
                         </button>
@@ -301,19 +304,16 @@ export default function ReviewTab({ accounts = [] }) {
                     )}
 
                     {isReviewed && (
-                      <div className="shrink-0">
-                        {isConfirmed ? (
-                          <Check size={16} className="text-port-success" />
-                        ) : (
-                          <X size={16} className="text-gray-600" />
-                        )}
+                      <div className={`flex shrink-0 items-center gap-1 text-xs ${isConfirmed ? 'text-port-success' : 'text-port-text-muted'}`}>
+                        {isConfirmed ? <Check size={16} aria-hidden="true" /> : <X size={16} aria-hidden="true" />}
+                        {isConfirmed ? 'Happened' : 'Skipped'}
                       </div>
                     )}
                   </div>
 
                   {/* Edit form for goal-linked events */}
                   {isEditing && (
-                    <div className="mt-2 pt-2 border-t border-port-border space-y-2">
+                    <div ref={reviewRef} role="group" aria-label={`Log progress for ${event.title}`} className="mt-2 pt-2 border-t border-port-border space-y-2">
                       <div className="text-xs text-gray-400">Log progress for this event:</div>
                       <div className="flex flex-wrap gap-2">
                         <select

@@ -48,10 +48,9 @@ const TREE = {
   ].join('\n'),
 };
 const TEST = 'server/lib/reader.test.js';
-const keysOf = (files, factsCache = null) => {
-  const info = computeTestMemoKeys([TEST], { fs: memoryFs(files), workspace: 'server', env: {}, platform: 'linux', arch: 'x64', nodeVersion: '24.1.0', factsCache }).get(TEST);
-  return { floor: info.floor.key, inputs: [...info.inputs].sort(), closure: [...info.closure].sort() };
-};
+const keyOf = (files, factsCache = null) => computeTestMemoKeys([TEST], {
+  fs: memoryFs(files), workspace: 'server', env: {}, platform: 'linux', arch: 'x64', nodeVersion: '24.1.0', factsCache,
+}).get(TEST).floor.key;
 /** A cache as the next run would load it: through its saved form. */
 const reloaded = (cache) => createFactsCache({ entries: JSON.parse(JSON.stringify(cache.toJSON())).entries, version: cache.version });
 
@@ -89,49 +88,50 @@ describe('test memo facts cache', () => {
   });
 
   it('gives the keys extraction gives, cold and warm, and reuses every parsed file', () => {
-    const plain = keysOf(TREE);
+    const plain = keyOf(TREE);
+    expect(plain).not.toBeNull();
     const cold = createFactsCache({ version: 'v1' });
-    expect(keysOf(TREE, cold)).toEqual(plain);
+    expect(keyOf(TREE, cold)).toBe(plain);
     expect(cold.stats().hits).toBe(0);
     const parsed = cold.stats().misses;
     expect(parsed).toBeGreaterThan(3);
     const warm = reloaded(cold);
-    expect(keysOf(TREE, warm)).toEqual(plain);
+    expect(keyOf(TREE, warm)).toBe(plain);
     expect(warm.stats()).toMatchObject({ hits: parsed, misses: 0 });
-    expect(plain.inputs).toContain('server/lib/a.txt');
   });
 
   it('re-extracts a file whose bytes, or a constant it imported, changed', () => {
     const warm = createFactsCache({ version: 'v1' });
-    keysOf(TREE, warm);
+    keyOf(TREE, warm);
     // The test file is byte-identical, but the constant it reads through changed:
     // the recorded lookup answers differently, so its facts are extracted again.
     const renamed = { ...TREE, 'server/lib/names.js': "export const FIXTURE = 'b.txt';\n" };
     const again = reloaded(warm);
-    const changed = keysOf(renamed, again);
-    expect(changed).toEqual(keysOf(renamed));
-    expect(changed.inputs).toContain('server/lib/b.txt');
-    expect(changed.inputs).not.toContain('server/lib/a.txt');
+    const changed = keyOf(renamed, again);
+    expect(changed).toBe(keyOf(renamed));
     // names.js (new bytes) and the reader (a changed lookup) miss; the rest is reused.
     expect(again.stats().misses).toBe(2);
+    // The key now holds the file the new constant names, and no longer the old one.
+    expect(keyOf({ ...renamed, 'server/lib/b.txt': 'edited\n' }, reloaded(warm))).not.toBe(changed);
+    expect(keyOf({ ...renamed, 'server/lib/a.txt': 'edited\n' }, reloaded(warm))).toBe(changed);
 
     const edited = { ...TREE, [TEST]: `${TREE[TEST]}\n// edited\n` };
     const third = reloaded(warm);
-    expect(keysOf(edited, third)).toEqual(keysOf(edited));
+    expect(keyOf(edited, third)).toBe(keyOf(edited));
     expect(third.stats().misses).toBe(1);
 
     // A malformed stored entry (a hand-edited or truncated file) is a miss, never a throw.
     const broken = Object.fromEntries(Object.entries(warm.toJSON().entries).map(([key, entry]) => [key, { ...entry, facts: { $obj: 1 }, lookups: [['./names.js', 'FIXTURE', { $set: 1 }]] }]));
     const repaired = createFactsCache({ entries: broken, version: 'v1' });
-    expect(keysOf(TREE, repaired)).toEqual(keysOf(TREE));
+    expect(keyOf(TREE, repaired)).toBe(keyOf(TREE));
     expect(repaired.stats().hits).toBe(0);
 
     // Another extraction code version reuses nothing; a null version disables the cache.
     const other = createFactsCache({ entries: warm.toJSON().entries, version: 'v2' });
-    keysOf(TREE, other);
+    keyOf(TREE, other);
     expect(other.stats().hits).toBe(0);
     const off = createFactsCache({ version: null });
-    expect(keysOf(TREE, off)).toEqual(keysOf(TREE));
+    expect(keyOf(TREE, off)).toBe(keyOf(TREE));
     expect(off.stats()).toEqual({ hits: 0, misses: 0, entries: 0 });
   });
 
@@ -140,12 +140,12 @@ describe('test memo facts cache', () => {
     const [first, second, merged] = ['first', 'second', 'merged'].map((name) => join(dir, name));
     const now = Date.parse('2026-11-23T12:00:00.000Z');
     const cache = createFactsCache({ version: 'v1', now });
-    keysOf(TREE, cache);
+    keyOf(TREE, cache);
     expect(saveFactsCache(second, 'server', cache)).toBe(true);
     expect(saveFactsCache(first, 'server', createFactsCache({ version: 'v0', now }))).toBe(true);
     // `first` holds another version, so the read falls through to `second`.
     const loaded = loadFactsCache([first, second], 'server', { version: 'v1', now });
-    expect(keysOf(TREE, loaded)).toEqual(keysOf(TREE));
+    expect(keyOf(TREE, loaded)).toBe(keyOf(TREE));
     expect(loaded.stats().misses).toBe(0);
     expect(loadFactsCache([first, second], 'client', { version: 'v1', now }).toJSON().entries).toEqual({});
     expect(saveFactsCache(null, 'server', cache)).toBe(false);
@@ -153,7 +153,7 @@ describe('test memo facts cache', () => {
     // A save keeps what another worktree saved since this one loaded.
     const racing = loadFactsCache(second, 'server', { version: 'v1', now });
     const elsewhere = loadFactsCache(second, 'server', { version: 'v1', now });
-    keysOf({ ...TREE, 'server/lib/names.js': "export const FIXTURE = 'b.txt';\n" }, elsewhere);
+    keyOf({ ...TREE, 'server/lib/names.js': "export const FIXTURE = 'b.txt';\n" }, elsewhere);
     expect(saveFactsCache(second, 'server', elsewhere)).toBe(true);
     expect(saveFactsCache(second, 'server', racing)).toBe(true);
     expect(Object.keys(loadFactsCache(second, 'server', { version: 'v1', now }).toJSON().entries).sort())

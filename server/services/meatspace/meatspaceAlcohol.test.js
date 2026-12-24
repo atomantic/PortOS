@@ -44,18 +44,17 @@ describe('computeStandardDrinks', () => {
 
 describe('computeRollingAverages', () => {
   const today = '2026-12-01';
-  const now = new Date('2026-12-01T12:00:00Z');
   const daysAgo = (n) => ymdShift(today, -n);
 
   it('does not reorder the caller’s entries', () => {
     const entries = [{ date: daysAgo(0) }, { date: daysAgo(2) }, { date: daysAgo(1) }];
     const dates = entries.map(entry => entry.date);
-    computeRollingAverages(entries, today, now);
+    computeRollingAverages(entries, today);
     expect(entries.map(entry => entry.date)).toEqual(dates);
   });
 
   it('returns zeros for empty entries', () => {
-    const result = computeRollingAverages([], today, now);
+    const result = computeRollingAverages([], today);
     expect(result.today).toBe(0);
     expect(result.avg7day).toBe(0);
     expect(result.avg30day).toBe(0);
@@ -67,7 +66,7 @@ describe('computeRollingAverages', () => {
     const entries = [
       { date: today, alcohol: { standardDrinks: 2.5, drinks: [{ name: 'Beer', oz: 12, abv: 5 }] } }
     ];
-    const result = computeRollingAverages(entries, today, now);
+    const result = computeRollingAverages(entries, today);
     expect(result.today).toBe(2.5);
   });
 
@@ -79,7 +78,7 @@ describe('computeRollingAverages', () => {
         alcohol: { standardDrinks: 2, drinks: [{}] }
       });
     }
-    const result = computeRollingAverages(entries, today, now);
+    const result = computeRollingAverages(entries, today);
     expect(result.avg7day).toBe(2); // 14 drinks / 7 days
     expect(result.weeklyTotal).toBe(14);
   });
@@ -91,7 +90,7 @@ describe('computeRollingAverages', () => {
     for (let i = 0; i < 8; i++) {
       entries.push({ date: daysAgo(i), alcohol: { standardDrinks: 2, drinks: [{}] } });
     }
-    const result = computeRollingAverages(entries, today, now, 'male');
+    const result = computeRollingAverages(entries, today, 'male');
     expect(result.avg7day).toBe(2);
     expect(result.weeklyTotal).toBe(14);
     expect(result.riskLevel).toBe('moderate');
@@ -105,10 +104,16 @@ describe('computeRollingAverages', () => {
         alcohol: { standardDrinks: 1.5, drinks: [{}] }
       });
     }
-    const result = computeRollingAverages(entries, today, now, 'female');
+    const result = computeRollingAverages(entries, today, 'female');
     expect(result.thresholds.weeklyMax).toBe(7);
     expect(result.weeklyTotal).toBe(10.5);
     expect(result.riskLevel).toBe('high');
+  });
+
+  it('totals the week from the entries and averages all time from the first drink', () => {
+    const one = [{ date: daysAgo(3650), body: { weightLbs: 170 } }, { date: today, alcohol: { standardDrinks: 1 } }];
+    expect(computeRollingAverages(one, today)).toMatchObject({ weeklyTotal: 1, allTimeAvg: 1, grams: { weeklyTotal: 14 } });
+    expect(computeRollingAverages([{ date: today, alcohol: { standardDrinks: 14.02 } }], today).riskLevel).toBe('high');
   });
 
   it('classifies moderate risk correctly', () => {
@@ -121,7 +126,7 @@ describe('computeRollingAverages', () => {
         alcohol: { standardDrinks: 11 / 7, drinks: [{}] }
       });
     }
-    const result = computeRollingAverages(entries, today, now, 'male');
+    const result = computeRollingAverages(entries, today, 'male');
     expect(result.riskLevel).toBe('moderate');
   });
 
@@ -135,7 +140,7 @@ describe('computeRollingAverages', () => {
       { date: daysAgo(5) },
       { date: daysAgo(6) }
     ];
-    const result = computeRollingAverages(entries, today, now, 'male');
+    const result = computeRollingAverages(entries, today, 'male');
     expect(result.riskLevel).toBe('low');
   });
 
@@ -145,7 +150,7 @@ describe('computeRollingAverages', () => {
       { date: daysAgo(1) }, // no alcohol
       { date: daysAgo(2), alcohol: { standardDrinks: 1, drinks: [{}] } }
     ];
-    const result = computeRollingAverages(entries, today, now);
+    const result = computeRollingAverages(entries, today);
     expect(result.drinkingDays).toBe(2);
     expect(result.totalEntries).toBe(3);
   });

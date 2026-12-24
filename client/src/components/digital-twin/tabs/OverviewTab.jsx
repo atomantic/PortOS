@@ -26,16 +26,19 @@ import {
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { FormField } from '../../ui/FormField';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import { modelOrProviderDefault, startingSelection } from '../../../lib/providers/providerModels.js';
 
 import {
   DOCUMENT_CATEGORIES,
+  enrichGapPath,
   getHealthColor,
-  getHealthLabel
+  getHealthLabel,
+  RUN_PARAM
 } from '../constants';
-import { timeAgo } from '../../../lib/formatters';
+import { plural, timeAgo } from '../../../lib/formatters';
 import SoulWizard from '../SoulWizard';
 import PersonalityMap from '../PersonalityMap';
 import TwinContextChip from '../TwinContextChip';
@@ -54,6 +57,7 @@ const CONTRADICTION_SEVERITY = {
 export default function OverviewTab({ status, settings, onRefresh, onSettingsChange }) {
   const navigate = useNavigate();
   const [showSettings, setShowSettings] = useState(false);
+  const settingsButtonRef = useSwapFocus(showSettings);
   const [settingsForm, setSettingsForm] = useState(settings || {});
   const [saving, setSaving] = useState(false);
   const [completeness, setCompleteness] = useState(null);
@@ -63,6 +67,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   const [contradictions, setContradictions] = useState(null);
   // A failed check reports here and leaves the last findings on screen.
   const [contradictionsError, setContradictionsError] = useState(null);
+  const checkRef = useSwapFocus(Boolean(contradictionsError));
   const [checkingContradictions, setCheckingContradictions] = useState(false);
   const providerList = useProviderList();
   const providers = useMemo(() => providerList.items.filter(p => p.enabled), [providerList.items]);
@@ -140,8 +145,18 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     setCheckingContradictions(false);
   };
 
+  let contradictionStatus = '';
+  if (contradictions && !checkingContradictions && !contradictionsError) {
+    const count = contradictions.issues?.length;
+    contradictionStatus = count === undefined ? contradictions.message : count === 0 ? 'No contradictions detected' : `${plural(count, 'contradiction')} found`;
+  }
+
   // Every install ships with the behavioral tests, so they do not count as a twin.
   const isEmpty = !status || status.documentCount === (status.documentsByCategory?.behavioral ?? 0);
+  let view = 'ready';
+  if (isEmpty) view = showWizard ? 'wizard' : 'empty';
+  // The keys below keep React from reusing one view's focused group for the next view.
+  const viewRef = useSwapFocus(view);
   const maxContextTokens = settingsForm.maxContextTokens ?? 4000;
   const tokens = Number(maxContextTokens);
   const validTokens = Number.isInteger(tokens) && tokens >= 1000 && tokens <= 100000;
@@ -152,7 +167,8 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     // request() owns the failure toast, but the spinner must clear either way:
     // an uncaught rejection here left `saving` true, stranding the button
     // permanently disabled on "Saving..." with no way to retry.
-    const payload = { ...settingsForm, maxContextTokens: tokens };
+    // Only the fields of this panel: the form also holds the persona that was active when it opened.
+    const payload = { includePrivacyContext: settingsForm.includePrivacyContext, maxContextTokens: tokens };
     const ok = await updateDigitalTwinSettings(payload).then(saved => {
       onSettingsChange?.(saved);
       return true;
@@ -167,7 +183,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   if (isEmpty) {
     if (showWizard) {
       return (
-        <div className="max-w-2xl mx-auto p-8">
+        <div key="wizard" ref={viewRef} role="group" aria-label="Soul wizard" className="max-w-2xl mx-auto p-8">
           <SoulWizard
             onComplete={() => {
               setShowWizard(false);
@@ -180,7 +196,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     }
 
     return (
-      <div className="flex flex-col items-center justify-center min-h-full max-w-2xl mx-auto text-center p-8">
+      <div key="empty" className="flex flex-col items-center justify-center min-h-full max-w-2xl mx-auto text-center p-8">
         <Heart className="w-16 h-16 text-pink-500 mb-6" />
         <h2 className="text-2xl font-bold text-white mb-4">Create Your Digital Twin</h2>
         <p className="text-gray-400 mb-8">
@@ -209,6 +225,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
 
         <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
           <button
+            ref={viewRef}
             onClick={() => setShowWizard(true)}
             className="port-btn port-btn-primary min-h-[44px] px-6 py-3"
           >
@@ -241,7 +258,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   const validationPanelOpen = showValidation && !loadingCompleteness && !!completeness;
 
   return (
-    <div className="space-y-6">
+    <div key="ready" ref={viewRef} role="group" aria-label="Overview" className="space-y-6">
       {/* Next Action Banner */}
       {traits !== undefined && gaps && (
         <NextActionBanner
@@ -257,6 +274,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-white">Soul Health</h2>
           <button
+            ref={settingsButtonRef}
             type="button"
             onClick={() => setShowSettings(!showSettings)}
             aria-expanded={showSettings}
@@ -390,6 +408,8 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         {confidence !== undefined && (
           <ConfidenceGauge
             confidence={confidence}
+            providers={providers}
+            providerList={providerList}
             onRecalculate={loadTraitsAndConfidence}
           />
         )}
@@ -469,13 +489,17 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
                     key={section.id}
                     className="p-3 bg-port-bg rounded-lg border border-port-border"
                   >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="font-medium text-white">{section.label}</div>
-                        <div className="text-sm text-gray-400">{section.description}</div>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="font-medium text-port-text">{section.label}</div>
+                        <div className="text-sm text-port-text-muted">{section.description}</div>
+                        {!section.enrichmentCategory && <div className="text-sm text-port-text-muted">{section.suggestion}.</div>}
                       </div>
-                      {section.enrichmentCategory && (
+                      {!section.enrichmentCategory ? (
+                        <Link to="/digital-twin/documents" className="shrink-0 text-sm text-port-accent hover:underline">Open Documents</Link>
+                      ) : (
                         <button
+                          aria-label={`Add via Enrich: ${section.label}`}
                           onClick={() => navigate(`/digital-twin/enrich?category=${section.enrichmentCategory}`)}
                           className="flex items-center gap-1 text-sm text-port-accent hover:text-white"
                         >
@@ -523,6 +547,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
           )}
 
           <button
+            ref={checkRef}
             onClick={checkContradictions}
             disabled={checkingContradictions}
             className="port-btn port-btn-primary min-h-[44px] flex gap-2 py-3"
@@ -538,6 +563,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
           </button>
         </div>
 
+        <p role="status" className="sr-only">{contradictionStatus}</p>
         {contradictionsError && (
           <RunAgainAlert onRun={checkContradictions}>
             {contradictionsError}{contradictions?.issues ? ' Below are the previous findings.' : ''}
@@ -637,7 +663,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         </button>
 
         <button
-          onClick={() => navigate(gaps?.[0]?.suggestedCategory ? `/digital-twin/enrich?category=${gaps[0].suggestedCategory}` : '/digital-twin/enrich')}
+          onClick={() => navigate(gaps?.[0] ? enrichGapPath(gaps[0]) : '/digital-twin/enrich')}
           className="flex items-center gap-3 sm:gap-4 p-4 min-h-[72px] bg-port-card rounded-lg border border-port-border hover:border-port-accent transition-colors"
         >
           <div className="p-2.5 sm:p-3 rounded-lg bg-port-warning/20 shrink-0">
@@ -688,7 +714,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
               </div>
             </div>
             <button
-              onClick={() => navigate('/digital-twin/test')}
+              onClick={() => navigate(`/digital-twin/test?${RUN_PARAM}=${encodeURIComponent(status.lastTestRun.runId)}`)}
               className="px-3 py-1.5 text-sm text-port-accent hover:text-white transition-colors"
             >
               View Details

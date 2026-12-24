@@ -20,6 +20,13 @@ vi.mock('./decks.js', async (importOriginal) => ({
 vi.mock('./creativeDirector/completionHook.js', () => ({ advanceAfterSceneSettled: (...args) => dispatched(...args) }));
 vi.mock('./creativeDirector/planAdvance.js', () => ({ advanceAfterPlanStepSettled: (...args) => dispatched(...args) }));
 
+// Mood boards live in PostgreSQL only: the row in memory, the board logic real.
+const boards = vi.hoisted(() => new Map());
+vi.mock('./moodBoard/db.js', async (importOriginal) => {
+  const { applyBoardRestore } = await vi.importActual('./moodBoard/logic.js');
+  return { ...await importOriginal(), restoreBoard: async (id, patch) => { boards.set(id, applyBoardRestore(boards.get(id), patch)); return boards.get(id); } };
+});
+
 let uuidCounter = 0;
 vi.mock('node:crypto', async () => {
   const actual = await vi.importActual('node:crypto');
@@ -442,6 +449,26 @@ describe('conflictJournalResolver', () => {
   });
 });
 
+describe('conflictJournalResolver — mood board', () => {
+  const PEER = { id: 'mb-1', name: 'Theirs', items: [], style: { prompt: 'Their style' }, taste: { summary: 'Their taste' }, posterImageRef: 'their-poster.png', collageImageRef: 'their-collage.png' };
+  const restored = async (local, resolution = { action: 'restore-all' }) => {
+    boards.set('mb-1', PEER);
+    await resolver.resolveConflict(await seedEntry('mb-1', { id: 'mb-1', name: 'Mine', items: [{ id: 'mbi-1' }], ...local }, 'moodBoard'), resolution);
+    return boards.get('mb-1');
+  };
+
+  it('restore-all brings the whole local board back, and clears what it did not have', async () => {
+    const mine = { style: { prompt: 'My style' }, taste: { summary: 'My taste' }, posterImageRef: 'my-poster.png', collageImageRef: 'my-collage.png' };
+    expect(await restored(mine)).toMatchObject({ name: 'Mine', items: [{ id: 'mbi-1' }], ...mine });
+    expect(await restored({})).toMatchObject({ name: 'Mine', style: null, taste: null, posterImageRef: null, collageImageRef: null });
+  });
+
+  it('merge-fields changes only the chosen field', async () => {
+    const { updatedAt: _at, ...board } = await restored({}, { action: 'merge-fields', fields: ['taste'] });
+    expect(board).toEqual({ ...PEER, taste: null });
+  });
+});
+
 describe('conflictJournalResolver — Writers Room work poster and release link (#25326)', () => {
   const LOCAL = { posterFile: 'local.png', releaseUrl: 'https://example.com/local' };
   const PEER = { posterFile: 'peer.png', releaseUrl: 'https://example.com/peer' };
@@ -485,8 +512,11 @@ describe('conflictJournalResolver — Writers Room work poster and release link 
 
   it('restore-all clears values the local record did not have', async () => {
     const { id, entryId } = await seedWork({});
+    await works.updateWork(id, { imageStyle: { presetId: 'custom', prompt: 'Their look', negativePrompt: '' }, liveMode: { enabled: true } });
     await resolver.resolveConflict(entryId, { action: 'restore-all' });
     const fresh = await works.getWork(id);
+    expect(fresh).not.toHaveProperty('imageStyle');
+    expect(fresh.liveMode.enabled).toBe(false);
     expect(fresh).not.toHaveProperty('posterFile');
     expect(fresh).not.toHaveProperty('releaseUrl');
   });

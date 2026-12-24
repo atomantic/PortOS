@@ -7,9 +7,8 @@
 
 import { join } from 'node:path';
 import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
-import { ymdShift } from '../../lib/post/postStreak.js';
 import { GRAMS_PER_STD_DRINK, GRAM_THRESHOLDS, computeStandardDrinks, drinkThresholds, drinksToGrams } from '../../lib/alcoholUnits.js';
-import { createSubstanceLog } from './meatspaceSubstanceLog.js';
+import { createSubstanceLog, substanceAverages } from './meatspaceSubstanceLog.js';
 import { mlGetProfileIfEnabled } from '../mortalLoomStore.js';
 import { overlayMortalLoomProfile } from './effectiveProfile.js';
 const MEATSPACE_DIR = PATHS.meatspace;
@@ -31,53 +30,12 @@ export { GRAMS_PER_STD_DRINK, computeStandardDrinks, drinksToGrams };
 /**
  * Compute rolling averages from daily entries.
  */
-export function computeRollingAverages(entries, today, now, sex = 'male') {
-  // Filter entries with alcohol data, sorted by date
-  const alcoholEntries = entries
-    .filter(e => e.alcohol?.standardDrinks > 0)
-    .sort((a, b) => a.date.localeCompare(b.date));
-
-  const allEntries = [...entries].sort((a, b) => a.date.localeCompare(b.date));
-
-  // Today's total
-  const todayEntry = allEntries.find(e => e.date === today);
-  const todayDrinks = todayEntry?.alcohol?.standardDrinks || 0;
-
-  // Helper: average over last N days (including zero-drink days)
-  const rollingAverage = (days) => {
-    // Window is exactly `days` calendar days including today: [today - (days - 1), today].
-    const cutoffStr = ymdShift(today, -(days - 1));
-
-    let totalDrinks = 0;
-    let dayCount = 0;
-
-    for (const entry of allEntries) {
-      if (entry.date >= cutoffStr && entry.date <= today) {
-        totalDrinks += entry.alcohol?.standardDrinks || 0;
-        dayCount++;
-      }
-    }
-
-    // Use actual calendar days for denominator, not just entries
-    return dayCount > 0 ? Math.round((totalDrinks / days) * 100) / 100 : 0;
-  };
-
-  // All-time average
-  let allTimeAvg = 0;
-  if (allEntries.length > 0) {
-    const firstDate = new Date(allEntries[0].date);
-    const totalDays = Math.max(1, Math.ceil((now - firstDate) / (24 * 60 * 60 * 1000)));
-    const totalDrinks = allEntries.reduce((sum, e) => sum + (e.alcohol?.standardDrinks || 0), 0);
-    allTimeAvg = Math.round((totalDrinks / totalDays) * 100) / 100;
-  }
+export function computeRollingAverages(entries, today, sex = 'male') {
+  const { today: todayDrinks, avg7day, avg30day, allTimeAvg, weeklyTotal } = substanceAverages(entries, today, entry => entry.alcohol?.standardDrinks);
 
   // NIAAA thresholds (drinks) + longevity thresholds (grams)
   const thresholds = drinkThresholds(sex);
   const gramThresholds = { ...GRAM_THRESHOLDS, weeklyMax: drinksToGrams(thresholds.weeklyMax) };
-
-  const avg7day = rollingAverage(7);
-  const avg30day = rollingAverage(30);
-  const weeklyTotal = Math.round(avg7day * 7 * 100) / 100;
 
   return {
     today: todayDrinks,
@@ -97,8 +55,8 @@ export function computeRollingAverages(entries, today, now, sex = 'male') {
     riskLevel: weeklyTotal > thresholds.weeklyMax ? 'high'
       : weeklyTotal > thresholds.weeklyMax * 0.7 ? 'moderate'
       : 'low',
-    drinkingDays: alcoholEntries.length,
-    totalEntries: allEntries.length
+    drinkingDays: entries.filter(e => e.alcohol?.standardDrinks > 0).length,
+    totalEntries: entries.length
   };
 }
 
@@ -107,7 +65,7 @@ const substanceLog = createSubstanceLog({
   itemFields: ['name', 'abv', 'oz', 'count'],
   computeTotal: item => computeStandardDrinks((item.oz || 0) * (item.count || 1), item.abv || 0),
   computeLogAmount: item => computeStandardDrinks(item.oz * item.count, item.abv),
-  computeAverages: (entries, today, now, config) => computeRollingAverages(entries, today, now, config?.sex || 'male'),
+  computeAverages: (entries, today, config) => computeRollingAverages(entries, today, config?.sex || 'male'),
   summaryConfig: async () => overlayMortalLoomProfile(
     await readJSONFile(CONFIG_FILE, { sex: 'male' }), await mlGetProfileIfEnabled()),
   describe: {

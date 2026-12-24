@@ -59,7 +59,7 @@ beforeEach(async () => {
   terminalEvents.clear();
   await mkdir(PATHS.uploads, { recursive: true });
   submitGoogleOperation.mockReset().mockImplementation(async (_config, _modelId, _body, { onAccepted }) => {
-    onAccepted();
+    onAccepted(operationName);
     return operationName;
   });
   awaitGoogleOperation.mockReset().mockResolvedValue({
@@ -241,7 +241,7 @@ describe('Google Veo video generation', () => {
       throw new Error('Cannot measure the video');
     });
     const job = await generateVideo({ settings, modelId, sourceImagePath, uploadedTempPath: sourceImagePath });
-    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: 'Google video generation failed: Cannot measure the video' });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', remoteRequestOpen: true, error: expect.stringMatching(/^Google video generation failed: Cannot measure the video/) });
     expect(measuredBytes).toEqual(videoBytes);
     expect(abandonGoogleOperation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ operationName }));
     expect(await readdir(PATHS.uploads)).toEqual([]);

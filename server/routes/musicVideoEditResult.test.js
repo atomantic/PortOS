@@ -429,6 +429,17 @@ describe('board edit undo restores prior shots and keeps reload parity', () => {
     expect(undoMergePrev.after.scenes[0]).toMatchObject({ sceneId: 'a', startSec: 0, endSec: 5, referenceImageId: 'a.png' });
     expect(undoMergePrev.after.boardUndo).toBeUndefined();
   });
+  it('keeps the step while the shots follow a storyboard, and undoes it once they stop', async () => {
+    await request(app).delete(`${base()}/scenes/a`);
+    const id = (await read()).id;
+    const follow = (storyboardSync) => projects.mutateProjectRecord(id, (current) => ({ project: { ...current, storyboardId: 'board-example', storyboardSync } }));
+    await follow(true);
+    const refused = await request(app).post(`${base()}/scenes/undo`).send();
+    expect([refused.status, refused.body.code]).toEqual([409, 'UNDO_FOLLOWS_STORYBOARD']);
+    await follow(false);
+    expect((await request(app).post(`${base()}/scenes/undo`).send()).status).toBe(200);
+    expect((await read()).scenes.map((scene) => scene.sceneId)).toEqual(['a', 'b', 'c']);
+  });
   it('delete shot A, a take lands on shot B, undo: A is back and B keeps the new take', async () => {
     const takeCount = (board, id) => board.scenes.find((s) => s.sceneId === id).takes.length;
     const initial = await read();

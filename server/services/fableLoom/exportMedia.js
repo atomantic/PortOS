@@ -16,20 +16,12 @@ import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 const execFileAsync = promisify(execFile);
 const refusal = (code, message) => new ServerError(message, { status: 422, code });
 
-/** Snapshot bounded bytes from a regular file in one approved media root. */
-export async function readFableLoomExportSource(root, filename) {
-  if (typeof filename !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.(png|jpg|jpeg|webp|mp4)$/i.test(filename)) {
-    throw refusal('EXPORT_MEDIA_PATH', 'Media must be a local gallery or video basename.');
-  }
-  const base = await realpath(root);
-  const path = await realpath(join(base, filename));
-  if (!isPathInsideDir(base, path)) throw refusal('EXPORT_MEDIA_PATH', 'Media resolves outside its approved root.');
+/** The bytes of one bounded regular file that did not change while it was read. Throws the caller's `size` or `changed` error. */
+export async function readUnchangedFile(path, { size, changed }) {
   const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
   try {
     const before = await handle.stat();
-    if (!before.isFile() || before.size <= 0 || before.size > FABLELOOM_EXPORT_LIMITS.maxAssetBytes) {
-      throw refusal('EXPORT_MEDIA_SIZE', 'Media is empty, not a regular file, or exceeds the 64 MiB asset limit.');
-    }
+    if (!before.isFile() || before.size <= 0 || before.size > FABLELOOM_EXPORT_LIMITS.maxAssetBytes) throw size;
     const buffer = Buffer.alloc(before.size + 1);
     let offset = 0;
     while (offset < buffer.length) {
@@ -39,13 +31,25 @@ export async function readFableLoomExportSource(root, filename) {
     }
     const after = await handle.stat();
     if (offset !== before.size || before.size !== after.size
-      || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) {
-      throw refusal('EXPORT_MEDIA_CHANGED', 'Media changed while taking the export snapshot. Start a new export.');
-    }
+      || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw changed;
     return buffer.subarray(0, offset);
   } finally {
     await handle.close();
   }
+}
+
+/** Snapshot bounded bytes from a regular file in one approved media root. */
+export async function readFableLoomExportSource(root, filename) {
+  if (typeof filename !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.(png|jpg|jpeg|webp|mp4)$/i.test(filename)) {
+    throw refusal('EXPORT_MEDIA_PATH', 'Media must be a local gallery or video basename.');
+  }
+  const base = await realpath(root);
+  const path = await realpath(join(base, filename));
+  if (!isPathInsideDir(base, path)) throw refusal('EXPORT_MEDIA_PATH', 'Media resolves outside its approved root.');
+  return readUnchangedFile(path, {
+    size: refusal('EXPORT_MEDIA_SIZE', 'Media is empty, not a regular file, or exceeds the 64 MiB asset limit.'),
+    changed: refusal('EXPORT_MEDIA_CHANGED', 'Media changed while taking the export snapshot. Start a new export.'),
+  });
 }
 
 export function checkExportCancelled(signal) {

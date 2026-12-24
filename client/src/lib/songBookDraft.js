@@ -1,5 +1,5 @@
-// SongBook editor save/dirty boundary: `buildSongBookPatch(draft, savedDraft)` preserves
-// unchanged-link omission.
+// SongBook editor save/dirty boundary: `buildSongBookPatch(draft, savedDraft)` holds only
+// the fields that changed.
 //
 // `songBookDraftsEqual(a, b)` compares the same serialized values. Exports `SCROLL_DURATION_MIN/MAX`
 // for the form. Page owns defaults and lifecycle; add save normalization here so the navigation guard
@@ -8,6 +8,7 @@
 // SongBook editor serialization. Save and the unsaved-changes guard share this
 // boundary so a field has exactly one definition of its persisted value.
 // Pure: the page owns record-to-form defaults, requests, and navigation.
+import { changedFields } from './changedFields.js';
 
 // "Fit to duration" target bounds — client mirror of `scrollDurationSec` in
 // server/lib/brainValidation.js (songInputSchema). Keep the two in step: a value
@@ -40,7 +41,6 @@ const serializeDraft = (draft) => ({
   notes: draft.notes,
   // null explicitly clears a stored target; omission would preserve it.
   scrollDurationSec: parseScrollDurationSec(draft.scrollDurationSec),
-  // Preserve the editor contract: format and text are saved together.
   content: { format: draft.format, text: draft.text },
 });
 
@@ -54,13 +54,14 @@ const comparableDraft = (draft) => {
 
 export const songBookDraftsEqual = (a, b) => comparableDraft(a) === comparableDraft(b);
 
+// Untouched fields stay out of the patch: the stored value may be newer than this form, and a newer peer
+// may have stored more links or longer labels than this version accepts. The server merges `content` by key.
 export const buildSongBookPatch = (draft, savedDraft) => {
-  const patch = serializeDraft(draft);
-  // Untouched links must bypass this client's validation bounds: a newer peer
-  // may have stored more links or longer labels. Changed lists are sent whole,
-  // including [] to clear the last link, preserving the existing PATCH contract.
-  if (JSON.stringify(comparableLinks(draft.links)) === JSON.stringify(comparableLinks(savedDraft.links))) {
-    delete patch.links;
-  }
+  const current = serializeDraft(draft);
+  const saved = serializeDraft(savedDraft);
+  const { links: _links, content, ...patch } = changedFields(current, saved);
+  if (content) patch.content = changedFields(current.content, saved.content);
+  // Changed links are sent whole, including [] to clear the last one.
+  if (JSON.stringify(comparableLinks(current.links)) !== JSON.stringify(comparableLinks(saved.links))) patch.links = current.links;
   return patch;
 };

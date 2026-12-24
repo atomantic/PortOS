@@ -39,6 +39,18 @@ export async function deleteContinuityScope({ kind, id }, execute) {
   await execute('DELETE FROM continuity_entities WHERE scope_kind = $1 AND scope_id = $2', [kind, id]);
 }
 
+/** The entries a universe shares with every project in it, as `{ id, name }`. */
+export async function listUniverseContinuity(universeId) {
+  if (isFileBackend()) return [];
+  const { rows } = await query(
+    "SELECT id, data->>'name' AS name FROM continuity_entities WHERE scope_kind = 'universe' AND scope_id = $1", [universeId]);
+  return rows;
+}
+
+/** Give one shared entry to another universe. Its shot bindings name the entry, so they stay. */
+export const moveContinuityToUniverse = (entityId, universeId) => withLiveContinuityScope({ kind: 'universe', id: universeId },
+  (execute) => execute("UPDATE continuity_entities SET scope_id = $2 WHERE id = $1 AND scope_kind = 'universe'", [entityId, universeId]));
+
 /**
  * Give a new Film draft version the bindings of the version it was made from, for the shot IDs
  * it still has. The source keeps its own rows, so restoring it later restores its facts.

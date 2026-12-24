@@ -1,7 +1,7 @@
 /**
  * Time capsule snapshot store — corrupt/missing files must not crash ops (#7010).
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chmodSync, statSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
@@ -15,11 +15,18 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-time-capsule-') }));
 
+const ml = vi.hoisted(() => ({ enabled: false, goals: async () => null }));
+vi.mock('./mortalLoomStore.js', () => ({
+  isMortalLoomEnabled: async () => ml.enabled,
+  mlArrayIfEnabled: async () => ml.goals(),
+}));
+
 const { PATHS } = await import('../lib/fileUtils.js');
 const {
   listSnapshots,
   createSnapshot,
   getSnapshot,
+  updateSnapshot,
   deleteSnapshot,
   compareSnapshots,
   stripGenomeFromSnapshots,
@@ -167,6 +174,47 @@ describe('createSnapshot', () => {
   });
 });
 
+describe('goals with MortalLoom sync (#26661)', () => {
+  const local = { birthDate: '1990-01-01', goals: [{ id: 'g1', title: 'Old title', status: 'active' }] };
+  const goalsFile = () => join(twinDir(), 'goals.json');
+  const capturedGoals = async () => (await getSnapshot((await createSnapshot('Example')).id)).data['goals.json'];
+  const titles = (doc) => doc.goals.map(goal => goal.title);
+  afterEach(() => { ml.enabled = false; ml.goals = async () => null; });
+
+  it('holds the synced goals, not the older local file', async () => {
+    writeFileSync(goalsFile(), JSON.stringify(local));
+    ml.enabled = true;
+    ml.goals = async () => [{ id: 'g1', title: 'New title' }, { id: 'g2', title: 'Only in MortalLoom' }];
+    const goals = await capturedGoals();
+    expect(titles(goals)).toEqual(['New title', 'Only in MortalLoom']);
+    expect(goals.birthDate).toBe('1990-01-01');
+
+    ml.goals = async () => [];
+    expect((await capturedGoals()).goals).toEqual([]);
+  });
+
+  it('leaves the file out when there are no goals anywhere', async () => {
+    ml.enabled = true;
+    ml.goals = async () => [];
+    expect(await capturedGoals()).toBeUndefined();
+  });
+
+  it('uses the local file, with one log line, when the store cannot be read', async () => {
+    writeFileSync(goalsFile(), JSON.stringify(local));
+    ml.enabled = true;
+    ml.goals = async () => { throw new Error('MortalLoom store unreadable for key: goals'); };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await capturedGoals()).toEqual(local);
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('used the local goals file')]]);
+    warn.mockRestore();
+  });
+
+  it('copies the local file unchanged with sync off', async () => {
+    writeFileSync(goalsFile(), JSON.stringify(local));
+    expect(await capturedGoals()).toEqual(local);
+  });
+});
+
 describe('genome capture', () => {
   const meatspaceGenomePath = () => join(PATHS.meatspace, 'genome.json');
   beforeEach(() => {
@@ -187,7 +235,8 @@ describe('genome capture', () => {
       lastScanAt: '2026-01-02T00:00:00.000Z',
       savedMarkers: {
         rs1: { rsid: 'rs1', genotype: 'GG', status: 'beneficial', notes: 'private-note' },
-        rs2: { rsid: 'rs2', genotype: 'CT', status: 'concern' }
+        rs2: { rsid: 'rs2', genotype: 'CT', status: 'concern' },
+        rs3: { rsid: 'rs3', genotype: null, status: 'not_found' }
       }
     });
 
@@ -201,7 +250,7 @@ describe('genome capture', () => {
       snpCount: 500000,
       build: 'Build 37',
       markerCount: 2,
-      statusCounts: { beneficial: 1, typical: 0, concern: 1, major_concern: 0, not_found: 0 },
+      statusCounts: { beneficial: 1, typical: 0, concern: 1, major_concern: 0, not_found: 1 },
       lastScanAt: '2026-01-02T00:00:00.000Z'
     });
     expect(stored.data['genome.json'].savedMarkers).toBeUndefined();
@@ -246,6 +295,15 @@ describe('genome capture', () => {
     expect(raw).not.toContain('rs762551');
     expect(raw).not.toContain('rs2802292');
     expect(raw).not.toContain('rs1333049');
+  });
+
+  it('captures a chronotype stored with the old CRY1 sign as it is now (#26793)', async () => {
+    writeTwinJson('chronotype.json', {
+      type: 'morning', confidence: 0.1, scores: { genetic: -1 }, derivedAt: '2026-01-01T00:00:00.000Z',
+      geneticMarkers: { cry1: { rsid: 'rs2287161', genotype: 'GG', status: 'concern', signal: -1 } },
+    });
+    const { id } = await createSnapshot('old sign');
+    expect((await getSnapshot(id)).data['chronotype.json']).toMatchObject({ type: 'evening', scores: { genetic: 1 } });
   });
 
   it('records zero genome markers when no genome file exists', async () => {
@@ -300,6 +358,84 @@ describe('genome capture', () => {
       { field: 'Values in order', before: 'Honesty, Family', after: 'Family, Honesty' },
       { field: 'Preferred tone', before: null, after: 'warm' },
     ]);
+  });
+
+  it('names the goals and stories that were added, removed or changed (#26610)', async () => {
+    mkdirSync(join(twinDir(), 'autobiography'), { recursive: true });
+    const save = (goals, stories) => {
+      writeTwinJson('goals.json', { goals, updatedAt: new Date().toISOString() });
+      writeTwinJson(join('autobiography', 'stories.json'), { version: '1.0.0', stories });
+    };
+    const goal = { id: 'g1', title: 'Learn the cello', status: 'active', horizon: '5-year', category: 'mastery', urgency: 0.4 };
+    const story = { id: 's1', promptText: 'What did the street look like?', content: 'Gravel.' };
+    const custom = { id: 's2', promptText: '', content: 'Cut grass and long evenings. '.repeat(4) };
+    const compare = async (a, b) => (await compareSnapshots(a.id, b.id)).changes;
+
+    const noFiles = await createSnapshot('no goals or stories');
+    save([goal, { id: 'g2', title: 'Plant a tree', status: 'active' }], [story]);
+    const first = await createSnapshot('first');
+    // What PortOS itself writes: a new urgency, a defaulted date, a time stamp.
+    save([{ ...goal, urgency: 0.6, targetDate: null, updatedAt: '2026-02-01' }, { id: 'g2', title: 'Plant a tree', status: 'active' }],
+      [{ ...story, updatedAt: '2026-02-01' }]);
+    const same = await createSnapshot('same');
+    save([{ ...goal, status: 'completed' }, { id: 'g3', title: 'Write a book', status: 'active' }],
+      [{ ...story, content: 'Gravel and long shadows.' }, custom]);
+    const later = await createSnapshot('later');
+
+    expect(await compare(first, same)).toEqual([]);
+    expect(await compare(first, later)).toEqual([
+      { field: 'Autobiography stories', before: 1, after: 2 },
+      { field: 'Goals added', value: ['Write a book'] },
+      { field: 'Goals removed', value: ['Plant a tree'] },
+      { field: 'Goals changed', value: ['Learn the cello'] },
+      { field: 'Stories added', value: ['Cut grass and long evenings. Cut grass and long evenings. Cu…'] },
+      { field: 'Stories changed', value: ['What did the street look like?'] },
+    ]);
+    expect(await compare(noFiles, first)).toEqual([
+      { field: 'Goals', before: 0, after: 2 },
+      { field: 'Autobiography stories', before: 0, after: 1 },
+    ]);
+  });
+
+  it('lists the older capsule as "before" whichever id is passed first (#26660)', async () => {
+    const save = (goals) => writeTwinJson('goals.json', { goals, updatedAt: '2026-01-01' });
+    const goal = { id: 'g1', title: 'Learn the cello', status: 'active' };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      save([goal]);
+      const older = await createSnapshot('older');
+      vi.setSystemTime(new Date('2026-02-01T00:00:00.000Z'));
+      save([goal, { id: 'g2', title: 'Plant a tree', status: 'active' }]);
+      const newer = await createSnapshot('newer');
+
+      const forward = await compareSnapshots(older.id, newer.id);
+      const backward = await compareSnapshots(newer.id, older.id);
+
+      expect(backward).toEqual(forward);
+      expect(backward.snapshot1.id).toBe(older.id);
+      expect(backward.snapshot2.id).toBe(newer.id);
+      expect(backward.changes).toContainEqual({ field: 'Goals added', value: ['Plant a tree'] });
+      expect(backward.changes).not.toContainEqual(expect.objectContaining({ field: 'Goals removed' }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives the same comparison in either order when both capsules share a creation time (#26660)', async () => {
+    const goal = { id: 'g1', title: 'Learn the cello', status: 'active' };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      writeTwinJson('goals.json', { goals: [goal], updatedAt: '2026-01-01' });
+      const a = await createSnapshot('first');
+      writeTwinJson('goals.json', { goals: [], updatedAt: '2026-01-01' });
+      const b = await createSnapshot('second');
+
+      expect(await compareSnapshots(a.id, b.id)).toEqual(await compareSnapshots(b.id, a.id));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reports a genome marker change between snapshots taken before and after upload', async () => {
@@ -387,7 +523,7 @@ describe('genome capture', () => {
       caffeineMarkers: {},
       behavioralData,
       recommendations: {
-        wakeTime: '06:00',
+        wakeTime: '06:30',
         sleepTime: '22:00',
         peakFocusStart: '08:00',
         peakFocusEnd: '12:00',
@@ -554,4 +690,17 @@ describe('getSnapshot / deleteSnapshot', () => {
     await expect(deleteSnapshot(snapshot.id)).resolves.toBe(true);
     await expect(listSnapshots()).resolves.toEqual([]);
   });
+});
+
+it('changes the label and notes of a snapshot in its file and in the list, and nothing else', async () => {
+  writeTwinJson('meta.json', { documents: [] });
+  const created = await createSnapshot('Sprng', 'Old notes');
+  await createSnapshot('Other');
+  const { data } = await getSnapshot(created.id);
+
+  const edited = { ...created, label: 'Spring', description: 'After the move' };
+  await expect(updateSnapshot(created.id, { label: 'Spring', description: 'After the move' })).resolves.toEqual(edited);
+  await expect(getSnapshot(created.id)).resolves.toEqual({ ...edited, data });
+  expect((await listSnapshots()).map(({ label }) => label)).toEqual(['Other', 'Spring']);
+  await expect(updateSnapshot('missing', { label: 'None', description: '' })).resolves.toBeNull();
 });

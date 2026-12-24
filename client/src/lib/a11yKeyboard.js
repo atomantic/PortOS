@@ -4,6 +4,59 @@
  * Makes an element with `onClick` keyboard-operable (Enter/Space, `role`, `tabIndex`), plus predicates global key handlers consult: `<div onClick={select} {...clickableProps(select)}>`.
  */
 
+import { safeReadBoolStorage } from './safeStorage.js';
+
+/** Storage key for the persisted single-character shortcuts preference (default enabled). */
+export const SINGLE_CHAR_SHORTCUTS_KEY = 'portos:singleCharShortcuts';
+
+/**
+ * True when bare single-character shortcuts are enabled (default `true` when unset).
+ * Reads through `safeReadBoolStorage` so restricted storage environments share the
+ * in-memory fallback with `useLocalStorageBool` controls.
+ * @returns {boolean}
+ */
+export function areSingleCharShortcutsEnabled() {
+  return safeReadBoolStorage(SINGLE_CHAR_SHORTCUTS_KEY, true);
+}
+
+function isPrintableSingleChar(key) {
+  if (key === 'Spacebar') return true;
+  if (typeof key !== 'string' || key.length === 0) return false;
+  const chars = Array.from(key);
+  if (chars.length !== 1) return false;
+  const code = chars[0].codePointAt(0);
+  return code >= 0x20 && code !== 0x7f;
+}
+
+function isAltGraphPrintable(event) {
+  // Windows international layouts report AltGr as ctrlKey+altKey alongside AltGraph;
+  // Linux reports AltGraph without ctrlKey/altKey (already not a command chord).
+  return !event.metaKey
+    && Boolean(event.ctrlKey && event.altKey)
+    && isPrintableSingleChar(event.key)
+    && event.getModifierState?.('AltGraph') === true;
+}
+
+function isCommandChord(event) {
+  if (!event) return false;
+  if (event.metaKey) return true;
+  if (event.ctrlKey || event.altKey) return !isAltGraphPrintable(event);
+  return false;
+}
+
+/**
+ * True for a bare single-character printable key (letters, numbers, punctuation, symbols, and Space)
+ * without a command modifier (`metaKey`, `ctrlKey`, `altKey`). Shift+character (such as `?`, `+`, `A`)
+ * and AltGraph-composed printable characters (which Windows reports with `ctrlKey`+`altKey` and
+ * `getModifierState('AltGraph')`) still count as single-character shortcuts under WCAG 2.2 SC 2.1.4.
+ * @param {KeyboardEvent} event
+ * @returns {boolean}
+ */
+export function isSingleCharKey(event) {
+  if (!event || isCommandChord(event)) return false;
+  return isPrintableSingleChar(event.key);
+}
+
 /**
  * Build an `onKeyDown` handler that invokes `handler` on Enter or Space (Space is `preventDefault`ed so the page doesn't scroll); `undefined` when `handler` isn't a function.
  * @param {(event: KeyboardEvent) => void} handler
@@ -86,6 +139,22 @@ export function onRovingMenuKeyDown(event, closeToTrigger) {
   nodes[next]?.focus();
 }
 
+/**
+ * Up, Down, Home and End move focus between the buttons of a long list that is one Tab stop, and stop at its ends.
+ * Moving presses nothing. Pair with a roving `tabIndex` and a group label that names the arrow keys.
+ * @param {KeyboardEvent} event - keydown on the list container (`onKeyDown={onRovingListKeyDown}`)
+ */
+export function onRovingListKeyDown(event) {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const buttons = [...event.currentTarget.querySelectorAll('button:not(:disabled)')];
+  const current = buttons.indexOf(event.target);
+  if (current < 0) return;
+  const next = { ArrowUp: current - 1, ArrowDown: current + 1, Home: 0, End: buttons.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  buttons[next]?.focus();
+}
+
 export function onActivateKeyDown(handler) {
   if (typeof handler !== 'function') return undefined;
   return (event) => {
@@ -119,7 +188,7 @@ export function clickableProps(handler, { role = 'button', disabled = false } = 
 }
 
 /**
- * True when a keystroke is a Space press on a focused button-like element or native disclosure summary, where the browser activates the control.
+ * True when a keystroke is a Space press on a focused button-like element, native disclosure summary or player with native controls, where the browser activates the control.
  * App-global Space handlers (push-to-talk, shortcut maps) must stand down for these or they swallow every keyboard button press; anchors activate on Enter only.
  * @param {KeyboardEvent} event
  * @returns {boolean}
@@ -129,7 +198,7 @@ export function isButtonActivation(event) {
   if (!isSpace) return false;
   const target = event.target;
   if (typeof target?.closest !== 'function') return false;
-  return target.closest('button, [role="button"], details > summary:first-of-type') != null;
+  return target.closest('button, [role="button"], details > summary:first-of-type, video[controls], audio[controls]') != null;
 }
 
 export function isRepeatedOrComposingKey(event) {
@@ -244,8 +313,9 @@ function isWidgetNavigation(event) {
  */
 export function shouldIgnoreGlobalKey(event, { enabledInDialog = false, ignoreRepeat = true, allowChords = false } = {}) {
   // Cheapest guards first: runs on every keystroke of every mounted consumer.
-  if (!allowChords && (event.metaKey || event.ctrlKey || event.altKey)) return true;
+  if (!allowChords && isCommandChord(event)) return true;
   if (ignoreRepeat && event.repeat) return true;
+  if (!areSingleCharShortcutsEnabled() && isSingleCharKey(event)) return true;
   // A range slider moves by the navigation keys only (`isWidgetNavigation`): Space and letters stay with the page.
   if (isEditableTarget(event.target) && !event.target.matches?.('input[type="range"]')) return true;
   if (isButtonActivation(event)) return true;

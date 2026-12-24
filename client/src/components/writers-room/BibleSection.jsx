@@ -3,6 +3,7 @@ import { AlertTriangle, Check, Loader2, Pencil, Plus, Trash2, X } from '../icons
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
+import { changedFields } from '../../lib/changedFields';
 
 // Shared implementation behind ObjectsBible / PlacesBible / CharactersBible —
 // three near-identical editable "bible" lists (recurring objects, world
@@ -266,7 +267,7 @@ function BibleRow({ item, config, onEdit, readingTheme }) {
 function BibleEditor({ workId, item, items = [], config, customProps = null, onSaved, onDeleted, onCancel }) {
   const isCreate = !item;
   const { primary, fields } = config;
-  const [draft, setDraft] = useState(() => {
+  const [opened] = useState(() => {
     const seed = { [primary.key]: item?.[primary.key] || '' };
     for (const f of fields) {
       if (f.kind === 'csv') seed[f.key] = (item?.[f.key] || []).join(', ');
@@ -278,9 +279,22 @@ function BibleEditor({ workId, item, items = [], config, customProps = null, onS
     }
     return seed;
   });
+  const [draft, setDraft] = useState(opened);
   const [saving, setSaving] = useState(false);
 
   const set = (field) => (e) => setDraft((d) => ({ ...d, [field]: e.target.value }));
+
+  const payloadOf = (values) => {
+    const payload = { [primary.key]: values[primary.key].trim() };
+    for (const f of fields) {
+      if (f.kind === 'csv') payload[f.key] = splitEntries(values[f.key], ',');
+      else if (f.kind === 'lines') payload[f.key] = splitEntries(values[f.key], '\n');
+      else if (f.kind === 'select') payload[f.key] = values[f.key] || null;
+      else if (f.kind === 'custom') payload[f.key] = f.marshal(values[f.key]);
+      else payload[f.key] = f.trim ? values[f.key].trim() : values[f.key];
+    }
+    return payload;
+  };
 
   const overLimit = fields.some(field => field.overLimit?.(draft[field.key]));
   const save = async () => {
@@ -291,20 +305,12 @@ function BibleEditor({ workId, item, items = [], config, customProps = null, onS
       return;
     }
     setSaving(true);
-    const payload = { [primary.key]: draft[primary.key].trim() };
-    // Every field is always sent, including as its empty value — '' / [] /
-    // null is how the writer CLEARS one, and the server distinguishes that
-    // from an absent key (which would preserve the stored value).
-    for (const f of fields) {
-      if (f.kind === 'csv') payload[f.key] = splitEntries(draft[f.key], ',');
-      else if (f.kind === 'lines') payload[f.key] = splitEntries(draft[f.key], '\n');
-      else if (f.kind === 'select') payload[f.key] = draft[f.key] || null;
-      else if (f.kind === 'custom') payload[f.key] = f.marshal(draft[f.key]);
-      else payload[f.key] = f.trim ? draft[f.key].trim() : draft[f.key];
-    }
+    // An update holds only the edited fields, so what a prose refresh, another tab or an
+    // agent filled in since the editor opened stays. An edited field is sent also as its
+    // empty value: '' / [] / null is how the writer CLEARS one.
     const result = await (isCreate
-      ? config.api.create(workId, payload, { silent: true })
-      : config.api.update(workId, item.id, payload, { silent: true })
+      ? config.api.create(workId, payloadOf(draft), { silent: true })
+      : config.api.update(workId, item.id, changedFields(payloadOf(draft), payloadOf(opened)), { silent: true })
     ).catch((err) => {
       toast.error(`Save failed: ${err.message}`);
       return null;

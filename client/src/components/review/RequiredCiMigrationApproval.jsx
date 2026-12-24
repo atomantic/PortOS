@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { applyRequiredCiMigration, getRequiredCiMigration } from '../../services/apiReview.js';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
+import { FormField } from '../ui/FormField';
 
 export default function RequiredCiMigrationApproval({ notificationId, onApplied }) {
   const id = useId();
@@ -54,12 +55,15 @@ export default function RequiredCiMigrationApproval({ notificationId, onApplied 
             <input id={`${id}-diff`} type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} disabled={working} />
             I’ve reviewed this change to the workflow and required checks.
           </label>
-          <label htmlFor={`${id}-password`} className="flex flex-col gap-1">
-            Confirm your PortOS instance password
-            <input id={`${id}-password`} type="password" autoComplete="current-password" disabled={working} value={password}
-              onChange={event => setPassword(event.target.value)} className="rounded border border-port-border bg-port-bg px-3 py-2" />
-          </label>
-          {error && <p role="alert" className="text-port-error">{error}</p>}
+          <FormField
+            id={`${id}-password`}
+            label="Confirm your PortOS instance password"
+            labelClassName="block text-sm mb-1"
+            error={error || undefined}
+          >
+            <input type="password" autoComplete="current-password" disabled={working} value={password}
+              onChange={event => setPassword(event.target.value)} className="w-full rounded border border-port-border bg-port-bg px-3 py-2" />
+          </FormField>
           <button type="submit" disabled={!reviewed || !password || working}
             className="port-btn port-btn-primary">
             {working ? 'Verifying and applying…' : 'Apply required check change'}

@@ -11,6 +11,8 @@
  * experience, while API clients that omit the field retain legacy behavior.
  */
 
+import { sceneTakesChoice } from './fableLoomClips.js';
+
 export const FABLELOOM_PARTICIPATION_MODES = Object.freeze(['helper', 'protagonist']);
 export const FABLELOOM_LEGACY_PARTICIPATION_MODE = 'protagonist';
 
@@ -31,6 +33,35 @@ export const audienceCanParticipate = (loom, node) => (
   asFableLoomParticipationMode(loom?.participationMode) === 'protagonist'
   || asFableLoomAudienceConnection(node?.audienceConnection) === 'connected'
 );
+
+/**
+ * True when hosted play and the exported player accept no answers in a scene that could take them. In a helper
+ * story every scene says whether the channel works; otherwise only one that waits for a choice does.
+ */
+export const liveAnswersOff = (loom, node) => asFableLoomAudienceConnection(node?.audienceConnection) !== 'connected'
+  && (loom?.participationMode === 'helper' || sceneTakesChoice(node));
+
+/**
+ * True when a scene of a protagonist story became a decision scene and the request did not say whether it
+ * takes live answers. It then does: hosted play and the exported player accept them only on `connected` scenes.
+ * `tookChoice` says that it was a decision scene before, so its connection is a choice that stays.
+ */
+export const opensLiveAnswers = (loom, node, request = {}, tookChoice = false) => !tookChoice
+  && asFableLoomParticipationMode(loom?.participationMode) === 'protagonist'
+  && sceneTakesChoice(node) && request.audienceConnection === undefined;
+
+/** The same rule for the beats of an outline that a model wrote. A beat that `saved` has turned off stays as drafted. */
+export const openDraftedAnswers = (loom, drafted, saved = null) => {
+  const turnedOff = new Set((saved?.scenes || [])
+    .filter((beat) => sceneTakesChoice(beat) && beat.audienceConnection === 'disconnected')
+    .map((beat) => beat.key));
+  return {
+    ...drafted,
+    scenes: drafted.scenes.map((beat) => (opensLiveAnswers(loom, beat, {}, turnedOff.has(beat.key))
+      ? { ...beat, audienceConnection: 'connected' }
+      : beat)),
+  };
+};
 
 export const participationContractForPrompt = (loom, { requiresIntroduction = true } = {}) => {
   const mode = asFableLoomParticipationMode(loom?.participationMode);

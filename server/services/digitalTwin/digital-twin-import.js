@@ -12,7 +12,7 @@ import {
   getTwinContext,
   updateTraits,
   mergeTraits,
-  calculateConfidence,
+  refreshLocalConfidence,
   getGapRecommendations,
   parseTraitsResponse
 } from './digital-twin-analysis.js';
@@ -111,6 +111,8 @@ function parseSpotifyJSON(jsonData) {
   // Aggregate by artist
   const artistCounts = new Map();
   const trackCounts = new Map();
+  let playCount = 0;
+  let msTotal = 0;
 
   for (const entry of streams) {
     const artist = entry.artistName || entry.master_metadata_album_artist_name;
@@ -118,6 +120,8 @@ function parseSpotifyJSON(jsonData) {
     const msPlayed = entry.msPlayed || entry.ms_played || 0;
 
     if (artist) {
+      playCount++;
+      msTotal += msPlayed;
       const existing = artistCounts.get(artist) || { playCount: 0, msPlayed: 0 };
       artistCounts.set(artist, {
         playCount: existing.playCount + 1,
@@ -147,7 +151,7 @@ function parseSpotifyJSON(jsonData) {
     .sort((a, b) => b.playCount - a.playCount)
     .slice(0, 50);
 
-  return { artists: topArtists, tracks: topTracks };
+  return { artists: topArtists, tracks: topTracks, playCount, msPlayed: msTotal };
 }
 
 /**
@@ -182,14 +186,15 @@ function parseLetterboxdCSV(csvData) {
  */
 function parseICalData(icsData) {
   const events = [];
-  const eventBlocks = icsData.split('BEGIN:VEVENT');
+  // A line longer than 75 characters continues on the next one, behind a space.
+  const eventBlocks = icsData.replace(/\r?\n[ \t]/g, '').split('BEGIN:VEVENT');
 
   for (let i = 1; i < eventBlocks.length; i++) {
     const block = eventBlocks[i].split('END:VEVENT')[0];
     const event = {};
 
     const summaryMatch = block.match(/SUMMARY[^:]*:(.+?)(?:\r?\n(?![^\r\n])|\r?\n[A-Z])/s);
-    if (summaryMatch) event.summary = summaryMatch[1].replace(/\r?\n\s/g, '').trim();
+    if (summaryMatch) event.summary = summaryMatch[1].trim();
 
     const startMatch = block.match(/DTSTART[^:]*:(\d{8}T?\d{0,6})/);
     if (startMatch) event.start = startMatch[1];
@@ -197,8 +202,9 @@ function parseICalData(icsData) {
     const endMatch = block.match(/DTEND[^:]*:(\d{8}T?\d{0,6})/);
     if (endMatch) event.end = endMatch[1];
 
-    const rruleMatch = block.match(/RRULE:/);
-    event.recurring = !!rruleMatch;
+    const rule = block.match(/^RRULE:(.+)/m)?.[1];
+    event.recurring = Boolean(rule);
+    if (rule) event.repeats = describeRepeat(rule, event.start);
 
     const categoriesMatch = block.match(/CATEGORIES[^:]*:(.+?)(?:\r?\n[A-Z])/s);
     if (categoriesMatch) {
@@ -212,6 +218,35 @@ function parseICalData(icsData) {
 
   return events;
 }
+
+const ICAL_DAYS = { SU: 'Sunday', MO: 'Monday', TU: 'Tuesday', WE: 'Wednesday', TH: 'Thursday', FR: 'Friday', SA: 'Saturday' };
+const ICAL_PERIODS = { DAILY: ['daily', 'days'], WEEKLY: ['weekly', 'weeks'], MONTHLY: ['monthly', 'months'], YEARLY: ['yearly', 'years'] };
+const DAY_POSITIONS = { 1: 'first ', 2: 'second ', 3: 'third ', 4: 'fourth ', 5: 'fifth ', '-1': 'last ' };
+
+/** The time of an iCal date as it reads on the clock, or NaN for an all-day or missing one. */
+function icalTime(value) {
+  const [, y, mo, d, h, mi] = value?.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/)?.map(Number) ?? [];
+  return Date.UTC(y, mo - 1, d, h, mi);
+}
+
+/** A repeat rule in words, such as "weekly, Monday" or "every 2 weeks, Monday and Friday". */
+function describeRepeat(rule, start) {
+  const fields = Object.fromEntries(rule.trim().split(';').map(part => part.split('=')));
+  const [name, unit] = ICAL_PERIODS[fields.FREQ] ?? ['repeating'];
+  const days = (fields.BYDAY ?? '').split(',').map(day => {
+    const [, position, code] = day.match(/^([+-]?\d+)?([A-Z]{2})$/) ?? [];
+    return code && `${DAY_POSITIONS[Number(position)] ?? ''}${ICAL_DAYS[code]}`;
+  }).filter(Boolean);
+  const startsAt = icalTime(start);
+  if (days.length === 0 && fields.FREQ === 'WEEKLY' && Number.isFinite(startsAt)) {
+    days.push(Object.values(ICAL_DAYS)[new Date(startsAt).getUTCDay()]);
+  }
+  return [fields.INTERVAL > 1 && unit ? `every ${fields.INTERVAL} ${unit}` : name, days.join(' and ')].filter(Boolean).join(', ');
+}
+
+/** How long an event with a start and an end time takes, in hours; 0 for an all-day one. */
+const eventHours = ({ start, end }) => Math.max(0, (icalTime(end) - icalTime(start)) / 3_600_000) || 0;
+const hoursText = (hours) => `${Math.round(hours * 100) / 100} h`;
 
 /**
  * Categorize calendar event by its summary
@@ -305,7 +340,8 @@ async function analyzeWithPrompt(prompt, providerId, model, source, parsedData) 
 async function markReplacement({ replaces: _modelClaim, ...doc }) {
   const { data: filename } = documentFilenameSchema.safeParse(doc.filename);
   const existing = filename ? await findExistingDocument(filename) : null;
-  return existing ? { ...doc, filename: existing.filename, replaces: true } : doc;
+  // The document keeps its title, which the user can have changed.
+  return existing ? { ...doc, filename: existing.filename, title: existing.title ?? doc.title, replaces: true } : doc;
 }
 
 // Empty lists and blank strings, at any depth, are nothing to show.
@@ -372,7 +408,7 @@ function parseImportAnalysisResponse(response, source, parsedData, promptToStrip
 
   return {
     source,
-    itemCount: Array.isArray(parsedData) ? parsedData.length : (parsedData.artists?.length || 0),
+    itemCount: Array.isArray(parsedData) ? parsedData.length : parsedData.playCount,
     insights,
     suggestedDocuments,
     rawSummary
@@ -394,10 +430,13 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
         return { error: 'No books found in Goodreads export. Make sure you exported your library.' };
       }
       const topRated = parsedData.filter(b => b.rating >= 4).slice(0, 20);
+      // Without 20 such books, others fill the list: many libraries hold no ratings.
+      const others = parsedData.filter(b => !(b.rating >= 4)).slice(0, 20 - topRated.length);
       const authors = [...new Set(parsedData.map(b => b.author).filter(Boolean))].slice(0, 20);
       const shelves = [...new Set(parsedData.flatMap(b => b.shelves || []))].slice(0, 15);
       dataDescription = `Reading History (${parsedData.length} books):\n` +
         `Top-rated books: ${topRated.map(b => `"${b.title}" by ${b.author} (${b.rating}/5)`).join(', ')}\n` +
+        (others.length ? `Other books: ${others.map(b => `"${b.title}" by ${b.author} (${b.rating ? `${b.rating}/5` : 'not rated'})`).join(', ')}\n` : '') +
         `Favorite authors: ${authors.join(', ')}\n` +
         `Shelves/genres: ${shelves.join(', ')}\n` +
         `Sample reviews: ${parsedData.filter(b => b.review).slice(0, 3).map(b => `"${b.title}": ${b.review?.substring(0, 200)}...`).join('\n')}`;
@@ -411,8 +450,8 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
       }
       const topArtists = parsedData.artists.slice(0, 15);
       const topTracks = parsedData.tracks?.slice(0, 15) || [];
-      const totalHours = Math.round(topArtists.reduce((sum, a) => sum + a.msPlayed, 0) / 3600000);
-      dataDescription = `Listening History (${totalHours} hours tracked):\n` +
+      const totalHours = Math.round(parsedData.msPlayed / 3600000);
+      dataDescription = `Listening History (${parsedData.playCount} plays, ${totalHours} hours tracked):\n` +
         `Top artists: ${topArtists.map(a => `${a.artistName} (${Math.round(a.msPlayed / 60000)} min)`).join(', ')}\n` +
         `Top tracks: ${topTracks.map(t => `"${t.trackName}" by ${t.artistName}`).join(', ')}`;
       break;
@@ -424,9 +463,12 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
         return { error: 'No films found in Letterboxd export.' };
       }
       const topRated = parsedData.filter(f => f.rating >= 4).slice(0, 20);
+      // Without 20 such films, others from the file fill the list: a file can hold titles and years only.
+      const others = parsedData.filter(f => !(f.rating >= 4)).slice(0, 20 - topRated.length);
       const tags = [...new Set(parsedData.flatMap(f => f.tags || []))].slice(0, 15);
       dataDescription = `Film History (${parsedData.length} films):\n` +
         `Top-rated films: ${topRated.map(f => `"${f.title}" (${f.year}) - ${f.rating}/5`).join(', ')}\n` +
+        (others.length ? `Other films: ${others.map(f => `"${f.title}"${f.year ? ` (${f.year})` : ''} - ${f.rating ? `${f.rating}/5` : 'not rated'}`).join(', ')}\n` : '') +
         `Tags/themes: ${tags.join(', ')}\n` +
         `Sample reviews: ${parsedData.filter(f => f.review).slice(0, 3).map(f => `"${f.title}": ${f.review?.substring(0, 200)}...`).join('\n')}`;
       break;
@@ -440,14 +482,18 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
       const recurring = parsedData.filter(e => e.recurring);
       const categories = [...new Set(parsedData.flatMap(e => e.categories || []))];
       const eventTypes = {};
+      const typeHours = {};
       parsedData.forEach(e => {
         const type = categorizeEvent(e.summary);
         eventTypes[type] = (eventTypes[type] || 0) + 1;
+        const hours = eventHours(e);
+        if (hours > 0) typeHours[type] = (typeHours[type] || 0) + hours;
       });
       dataDescription = `Calendar Analysis (${parsedData.length} events, ${recurring.length} recurring):\n` +
         `Event types: ${Object.entries(eventTypes).map(([k, v]) => `${k}: ${v}`).join(', ')}\n` +
+        `Hours per type, without all-day events and with a recurring event counted once: ${Object.entries(typeHours).map(([k, v]) => `${k}: ${hoursText(v)}`).join(', ') || 'none'}\n` +
         `Categories: ${categories.join(', ')}\n` +
-        `Recurring commitments: ${recurring.slice(0, 10).map(e => e.summary).join(', ')}`;
+        `Recurring commitments: ${recurring.slice(0, 10).map(e => `${e.summary} (${[e.repeats, eventHours(e) > 0 && hoursText(eventHours(e))].filter(Boolean).join(', ')})`).join('; ')}`;
       break;
     }
 
@@ -459,7 +505,7 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
   const prompt = await buildPrompt('twin-import-analyzer', {
     source,
     dataDescription,
-    itemCount: Array.isArray(parsedData) ? parsedData.length : (parsedData.artists?.length || 0)
+    itemCount: Array.isArray(parsedData) ? parsedData.length : parsedData.playCount
   }).catch(() => null);
 
   if (!prompt) {
@@ -471,15 +517,18 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
   return analyzeWithPrompt(prompt, providerId, model, source, parsedData);
 }
 
+// `behavioral` holds the test suites: no prompt, analysis or export reads a document saved there.
+const savedCategory = (category) => documentCategoryEnum.exclude(['behavioral']).safeParse(category).data ?? 'enrichment';
+
 /**
- * Save imported analysis as a document. Replaces a same-named document unless
+ * Save imported analysis as a document. Replaces the text of a same-named document unless
  * `createOnly`, which throws a 409 instead: pass it for any save no one confirmed.
  */
 export async function saveImportAsDocument(source, suggestedDoc, { createOnly = false } = {}) {
   const { content } = suggestedDoc;
   // A model may have written these: keep them inside what documentMetaSchema accepts.
   const title = typeof suggestedDoc.title === 'string' ? suggestedDoc.title.slice(0, 200) : '';
-  const category = documentCategoryEnum.safeParse(suggestedDoc.category).data ?? 'enrichment';
+  const category = savedCategory(suggestedDoc.category);
   const filename = documentFilenameSchema.parse(suggestedDoc.filename);
 
   // Check if document already exists
@@ -491,8 +540,7 @@ export async function saveImportAsDocument(source, suggestedDoc, { createOnly = 
   }
 
   if (existingDoc) {
-    // Update existing document
-    return updateDocument(existingDoc.id, { content, title: title || undefined });
+    return updateDocument(existingDoc.id, { content });
   }
 
   // Create new document
@@ -517,7 +565,7 @@ export function getImportSources() {
       name: 'Goodreads',
       description: 'Import your reading history to analyze literary preferences and themes',
       format: 'CSV',
-      sends: 'the titles, authors and your ratings of up to 20 books you rated 4 or 5, up to 20 authors, up to 15 shelf names, and the start of up to three reviews',
+      sends: 'how many books you read, the titles, authors and your ratings of up to 20 of them, those you rated 4 or 5 first, up to 20 authors, up to 15 shelf names, and the start of up to three reviews',
       instructions: 'Go to My Books > Import/Export > Export Library. Download the CSV file.'
     },
     {
@@ -526,7 +574,7 @@ export function getImportSources() {
       description: 'Import listening history to analyze music preferences and emotional patterns',
       format: 'JSON',
       interactive: true,
-      sends: 'your 15 most played artists with their listening time, and your 15 most played tracks',
+      sends: 'your number of plays and hours, your 15 most played artists with their listening time, and your 15 most played tracks',
       instructions: 'Use the PortOS managed browser to sign in and request Extended Streaming History, or upload the JSON export manually.'
     },
     {
@@ -534,7 +582,7 @@ export function getImportSources() {
       name: 'Letterboxd',
       description: 'Import film diary to analyze viewing preferences and aesthetic tastes',
       format: 'CSV',
-      sends: 'the titles, years and your ratings of up to 20 films you rated 4 or higher, up to 15 tags, and the start of up to three reviews',
+      sends: 'the titles, years and your ratings of up to 20 films, those you rated 4 or higher first, up to 15 tags, and the start of up to three reviews',
       instructions: 'Go to Settings > Import & Export > Export Your Data. Download the diary.csv or films.csv.'
     },
     {
@@ -542,7 +590,7 @@ export function getImportSources() {
       name: 'Calendar (iCal)',
       description: 'Import calendar to analyze routine patterns and time allocation',
       format: 'ICS',
-      sends: 'how many events you have of each kind, your category names, and the titles of up to ten recurring events',
+      sends: 'how many events and hours you have of each kind, your category names, and the titles of up to ten recurring events with how often they repeat and how long they take',
       instructions: 'Export your calendar as .ics file from Google Calendar, Apple Calendar, or Outlook.'
     }
   ];
@@ -593,27 +641,19 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
     return { error: parsed.error };
   }
 
-  // 4. Apply trait updates
-  const traitUpdates = {};
-  if (parsed.bigFive) traitUpdates.bigFive = parsed.bigFive;
-  if (parsed.valuesHierarchy) traitUpdates.valuesHierarchy = parsed.valuesHierarchy;
-  if (parsed.communicationProfile) traitUpdates.communicationProfile = parsed.communicationProfile;
-
-  // Report only what passed validation (updateTraits drops the rest).
-  let traitsUpdated = {};
-  if (Object.keys(traitUpdates).length > 0) {
-    await updateTraits(traitUpdates);
-    const accepted = mergeTraits({}, traitUpdates);
-    traitsUpdated = Object.fromEntries(Object.keys(traitUpdates)
-      .filter((key) => accepted[key] !== undefined)
-      .map((key) => [key, accepted[key]]));
-  }
+  // 4. Apply the traits that pass validation; a reply with nothing usable is no result
+  const traitsUpdated = mergeTraits({}, parsed);
+  const hasTraits = Object.keys(traitsUpdated).length > 0;
+  const suggestions = Array.isArray(parsed.suggestedDocuments) ? parsed.suggestedDocuments : [];
+  const newDimensions = textList([parsed.newDimensions].flat());
+  const summary = typeof parsed.summary === 'string' ? parsed.summary.trim() : '';
+  if (!hasTraits && !suggestions.length && !newDimensions.length && !summary) return { error: UNREADABLE_REPLY };
+  if (hasTraits) await updateTraits(traitsUpdated);
 
   // 5. Create new documents; hand existing ones back for the user to replace
   const docsCreated = [];
   const replacements = [];
   const documentsSkipped = [];
-  const suggestions = Array.isArray(parsed.suggestedDocuments) ? parsed.suggestedDocuments : [];
   for (const doc of suggestions) {
     const filenameResult = documentFilenameSchema.safeParse(doc?.filename);
     if (!filenameResult.success) {
@@ -628,7 +668,7 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
     const suggestion = {
       filename,
       title: typeof doc.title === 'string' && doc.title ? doc.title : filename.replace(/\.md$/i, ''),
-      category: documentCategoryEnum.safeParse(doc.category).data ?? 'enrichment',
+      category: savedCategory(doc.category),
       content: doc.content
     };
     const failure = await saveImportAsDocument('interview', suggestion, { createOnly: true })
@@ -645,17 +685,17 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
       documentsSkipped.push({ filename, reason: 'save_failed' });
       continue;
     }
-    // A reply without a title must not rename the document it replaces.
+    // The document keeps its title, which the user can have changed.
     replacements.push({
       ...suggestion,
       filename: existing.filename,
-      title: (typeof doc.title === 'string' && doc.title) || existing.title || suggestion.title,
+      title: existing.title || suggestion.title,
       replaces: true
     });
   }
 
   // 6. Recalculate confidence with updated content and traits
-  const confidenceResult = await calculateConfidence();
+  const confidenceResult = await refreshLocalConfidence();
   const confidenceAfter = confidenceResult.confidence?.overall || confidenceBefore;
 
   // 7. Get gap recommendations
@@ -666,14 +706,14 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
     documentsCreated: docsCreated,
     suggestedDocuments: replacements,
     documentsSkipped,
-    newDimensions: [parsed.newDimensions].flat().filter((label) => typeof label === 'string' && label.trim()),
+    newDimensions,
     confidenceDelta: { before: confidenceBefore, after: confidenceAfter },
-    summary: parsed.summary || 'Analysis complete. Twin profile updated.',
+    summary: summary || 'Analysis complete. Twin profile updated.',
     context
   };
 
   digitalTwinEvents.emit('interview:analyzed', { analysisResult });
-  console.log(`🧪 [${now()}] Assessment complete: ${docsCreated.length} created, ${replacements.length} awaiting replace, ${documentsSkipped.length} skipped, ${Object.keys(traitUpdates).length} trait categories`);
+  console.log(`🧪 [${now()}] Assessment complete: ${docsCreated.length} created, ${replacements.length} awaiting replace, ${documentsSkipped.length} skipped, ${Object.keys(traitsUpdated).length} trait categories`);
 
   return { analysisResult, gaps };
 }

@@ -68,6 +68,28 @@ describe('finalizeEraseOutput', () => {
   });
 });
 
+// ffmpeg stops, after the paid erase has run, on a label that is read but never written or written but never read.
+describe('finalizeEraseOutput filter graph', () => {
+  const sections = [['start', 0, 20], ['end', 80, 20], ['whole clip', 0, 100]];
+  it.each(sections.flatMap((section) => [[...section, true], [...section, false]]))(
+    'connects every label for the %s (from frame %i, %i frames, mask: %s)', async (_name, startFrame, segmentFrames, masked) => {
+      await finalizeEraseOutput({
+        sourcePath: '/example/source.mp4', erasedPath: '/example/erased.mp4', maskPngPath: masked ? '/example/mask.png' : null,
+        outPath: '/example/final.mp4', width: 640, height: 360, fps: 24, totalFrames: 100, startFrame, segmentFrames,
+      });
+      const args = lastArgs();
+      const written = [];
+      const read = args.filter((_arg, i) => args[i - 1] === '-map').filter((label) => label.startsWith('['));
+      for (const chain of chains(args)) {
+        read.push(...chain.match(/^(?:\[[^\]]+\])+/)[0].match(/\[[^\]]+\]/g));
+        written.push(...chain.match(/(?:\[[^\]]+\])+$/)[0].match(/\[[^\]]+\]/g));
+      }
+      // `[0:v]` names an input file, which no chain writes.
+      expect(read.filter((label) => !/^\[\d+:/.test(label)).sort()).toEqual(written.sort());
+      expect(new Set(written).size).toBe(written.length);
+    });
+});
+
 describe('renderMaskVideo', () => {
   const geometry = { width: 640, height: 360, fps: 24, frameCount: 48 };
 

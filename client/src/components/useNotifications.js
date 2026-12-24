@@ -1,7 +1,7 @@
 /**
  * Generic toast dispatch + socket-subscribed notification list.
  *
- * Use when: You need to read / dispatch the global notification stream.
+ * Use when: You need the unread notifications and what changes in them.
  */
 
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
@@ -47,7 +47,7 @@ export function useNotifications() {
     const fresh = () => mountedRef.current && generation === listGeneration.current;
     if (initial) setLoading(true);
     try {
-      const { notifications: rows, count } = await getNotificationSnapshot({ limit: 50, coalesce: initial, silent: true });
+      const { notifications: rows, count } = await getNotificationSnapshot({ limit: 200, unreadOnly: true, coalesce: initial, silent: true });
       if (fresh()) {
         setNotifications(patches.reduce((result, apply) => apply(result), rows));
         if (countRequest === countGeneration.current) setUnreadCount(count);
@@ -89,14 +89,18 @@ export function useNotifications() {
     };
 
     const handleUpdated = (notification) => {
-      updateNotifications(prev =>
-        prev.map(n => n.id === notification.id ? notification : n)
-      );
+      updateNotifications(prev => {
+        if (prev.some(n => n.id === notification.id)) return prev.map(n => n.id === notification.id ? notification : n);
+        // The list was read without it: a standing alert the user had read has news.
+        return notification.read ? prev : [...prev, notification].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+      });
     };
 
     const handleCount = (count) => {
       countGeneration.current++;
       setUnreadCount(count);
+      // "Mark all as read" in another window sends the total only.
+      if (count === 0) updateNotifications(prev => prev.map(n => ({ ...n, read: true })));
     };
 
     const handleCleared = () => {

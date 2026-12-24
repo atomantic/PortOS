@@ -139,7 +139,7 @@ export const GENERATION_FIELDS_BY_ABILITY = {
   video: ['quality', 'aspectRatio', 'durationMode', 'targetDurationSeconds', 'videoMode'].map(buildGenerationField),
   image: ['quality', 'aspectRatio', 'imageCount', 'imageMode'].map(buildGenerationField),
   music: ['lengthSeconds'].map(buildGenerationField),
-  'music-video': ['quality', 'aspectRatio', 'durationMode', 'targetDurationSeconds', 'videoMode', 'imageMode'].map(buildGenerationField),
+  'music-video': ['quality', 'aspectRatio', 'durationMode', 'targetDurationSeconds', 'videoMode'].map(buildGenerationField),
   series: ['episodeCount'].map(buildGenerationField),
 };
 
@@ -258,14 +258,18 @@ export function generationToPayload(ability, generation) {
 // names one.
 export { BOARD_FOLLOW_UNIVERSE, BOARD_NONE };
 
+const NO_TIME_LABEL = 'No time set on this machine';
+
 // Human-readable cadence summary for the list card + detail header.
 export function describeSchedule(schedule) {
   if (!schedule) return 'No schedule';
   const { kind, atLocalTime, weekday, weekdaysOnly, cron } = schedule;
   if (kind === 'CUSTOM') return `Custom · ${cron || '—'}`;
   if (kind === 'RECURRENCE') return describeRecurrence(schedule.recurrence) || 'Custom recurrence';
-  if (kind === 'WEEKLY') return `Weekly · ${WEEKDAYS[weekday] ?? '—'} at ${atLocalTime || '—'}`;
-  if (kind === 'DAILY') return `Daily${weekdaysOnly ? ' (weekdays)' : ''} at ${atLocalTime || '—'}`;
+  // A synced commission arrives without a time (the schedule belongs to each machine).
+  if ((kind === 'WEEKLY' || kind === 'DAILY') && !atLocalTime) return NO_TIME_LABEL;
+  if (kind === 'WEEKLY') return `Weekly · ${WEEKDAYS[weekday] ?? '—'} at ${atLocalTime}`;
+  if (kind === 'DAILY') return `Daily${weekdaysOnly ? ' (weekdays)' : ''} at ${atLocalTime}`;
   return kind || 'No schedule';
 }
 
@@ -480,6 +484,7 @@ export function validateForm(form) {
   const fields = GENERATION_FIELDS_BY_ABILITY[abilityOr(form.targetAbility)] || [];
   for (const field of fields) {
     if (field.type !== 'number') continue;
+    if (field.key === 'targetDurationSeconds' && form.generation?.durationMode === 'auto') continue; // Hidden and not sent.
     const raw = form.generation?.[field.key];
     const n = Number(raw);
     if (raw === '' || raw === null || raw === undefined || !Number.isInteger(n) || n < field.min || n > field.max) {

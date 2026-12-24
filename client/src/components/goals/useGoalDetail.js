@@ -16,12 +16,15 @@ import {
   decomposeGoal,
   acceptGoalDecomposition,
   completeMilestoneTask,
+  updateMilestoneTask,
   checkInGoal,
   scheduleGoalTimeBlocks,
   removeGoalSchedule,
   rescheduleGoalTimeBlocks,
   deleteGoal,
   addGoalMilestone,
+  updateGoalMilestone,
+  deleteGoalMilestone,
   completeGoalMilestone,
   linkGoalActivity,
   addGoalProgress,
@@ -36,8 +39,10 @@ import {
 } from '../../services/apiGoals.js';
 import useListResource from '../../hooks/useListResource';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
+import toast from '../ui/Toast';
+import { plural } from '../../lib/formatters';
 import { todayKeyInTimezone } from '../../lib/timezone.js';
-import { MAX_TAGS, MAX_TAG_LENGTH } from './goalConstants';
+import { CHECK_IN_STATUS_CONFIG, MAX_TAGS, MAX_TAG_LENGTH } from './goalConstants';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { pickedSelection } from '../../lib/providers/providerModels';
 
@@ -69,11 +74,10 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
       ? previous : updatedGoal);
   };
   const [editing, setEditing] = useState(false);
-  // JSON of the form as startEdit seeded it; isEditDirty compares against it.
+  // JSON of the form as startEdit seeded it; isEditDirty and saveEdit compare against it.
   const editSnapshot = useRef('');
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({});
-  const originalFeatureAreas = useRef([]);
   const [tagInput, setTagInput] = useState('');
   const [newMilestone, setNewMilestone] = useState({ title: '', targetDate: '' });
   const [milestoneSubmitting, setMilestoneSubmitting] = useState(false);
@@ -82,6 +86,8 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   const activitiesList = useListResource(fetchActivities);
   const activities = activitiesList.items;
   const [selectedActivity, setSelectedActivity] = useState('');
+  const [activityFrequency, setActivityFrequency] = useState('');
+  const [activityNote, setActivityNote] = useState('');
   const [showProgressForm, setShowProgressForm] = useState(false);
   const userTimezone = useUserTimezone();
   const freshProgressForm = () => ({ date: todayKeyInTimezone(userTimezone), note: '', durationMinutes: '' });
@@ -110,6 +116,8 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   const [schedulingBusy, setSchedulingBusy] = useState(false);
   const [checkInsOpen, setCheckInsOpen] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
+  // What the last model or calendar run ended with, for a screen reader.
+  const [resultStatus, setResultStatus] = useState('');
   // In-flight keys for one-shot mutations (accept/complete/link/toggle/delete). The ref is the
   // synchronous double-click guard (state lags a render); the Set mirrors it so buttons can disable.
   const pendingRef = useRef(new Set());
@@ -138,7 +146,6 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   });
 
   const startEdit = () => {
-    originalFeatureAreas.current = goal.featureAreas || [];
     const initial = {
       title: goal.title,
       description: goal.description || '',
@@ -160,36 +167,21 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     setEditing(true);
   };
 
+  const tagsWithTyped = () => {
+    const tag = tagInput.trim().slice(0, MAX_TAG_LENGTH);
+    return tag && form.tags.length < MAX_TAGS && !form.tags.includes(tag) ? [...form.tags, tag] : form.tags;
+  };
+
   const saveEdit = async () => {
     if (saving) return;
-    // featureAreas handling (issue #2679):
-    //  - When the user did NOT touch the selector, OMIT featureAreas from the
-    //    PATCH. The whole editor sends a startEdit snapshot, so re-sending an
-    //    untouched featureAreas would let a stale value win the whole-record LWW
-    //    merge and clobber a concurrent featureAreas edit from a federated peer.
-    //    Omitting it lets the service preserve whatever is currently stored. (The
-    //    pre-#2679 editor never sent this field at all, so this restores that
-    //    immunity for the untouched case.)
-    //  - When the user DID change it, send the full array — INCLUDING any
-    //    forward-unknown ids preserved from startEdit (the known-id-only
-    //    multi-select leaves them untouched). The update schema accepts unknown
-    //    ids and getGoalFeatureAreas filters them at read time, so they are never
-    //    dropped.
-    const { featureAreas, ...rest } = form;
-    const original = originalFeatureAreas.current;
-    const current = featureAreas || [];
-    const featureAreasChanged =
-      current.length !== original.length ||
-      current.some((id, i) => id !== original[i]);
-    const payload = {
-      ...rest,
-      parentId: form.parentId || null,
-      targetDate: form.targetDate || null,
-      timeBlockConfig: form.timeBlockConfig || null
-    };
-    if (featureAreasChanged) {
-      payload.featureAreas = current;
-    }
+    // Send only what was edited here: the form is a snapshot from startEdit, so an
+    // untouched field would undo a change made meanwhile on another screen or peer.
+    // An edited featureAreas goes out whole, with ids this version does not know.
+    const seeded = JSON.parse(editSnapshot.current);
+    // A tag that was typed and not added yet belongs to the edit too.
+    const payload = Object.fromEntries(Object.entries({ ...form, tags: tagsWithTyped() })
+      .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(seeded[key]))
+      .map(([key, value]) => [key, ['parentId', 'targetDate', 'timeBlockConfig'].includes(key) ? value || null : value]));
     setSaving(true);
     try {
       applyGoal(await updateGoal(goal.id, payload));
@@ -210,11 +202,13 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   // succeeded and returned the same plan again".
   const handleGeneratePhases = async () => {
     setGeneratingPhases(true);
+    setResultStatus('');
     setProposedPhases(null);
     try {
       const phases = await generateGoalPhases(goal.id, selection);
       // Stable client key so reorder/delete doesn't mis-associate controlled inputs by index.
       setProposedPhases(phases.map((p, i) => ({ ...p, _key: `phase-${i}` })));
+      setResultStatus(`${plural(phases.length, 'phase')} proposed`);
     } catch {
       // Deliberately swallowed — see the single-layer note above.
     } finally {
@@ -232,6 +226,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   // Same single-layer error handling as handleGeneratePhases above.
   const handleDecompose = async () => {
     setDecomposing(true);
+    setResultStatus('');
     setProposedDecomposition(null);
     try {
       const milestones = await decomposeGoal(goal.id, selection);
@@ -239,6 +234,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
       // on identity, not array index (index keys mis-associate controlled-input
       // state across a swap). `_key` is stripped by the accept Zod schema.
       setProposedDecomposition(milestones.map((m, i) => ({ ...m, _key: `prop-${i}` })));
+      setResultStatus(`${plural(milestones.length, 'milestone')} proposed`);
     } catch {
       // Deliberately swallowed — see the single-layer note above.
     } finally {
@@ -282,6 +278,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   // and latch the button on "Checking in..." until a full page reload.
   const handleCheckIn = async () => {
     setCheckingIn(true);
+    setResultStatus('');
     let checkIn = null;
     try {
       checkIn = await checkInGoal(goal.id, selection);
@@ -292,6 +289,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     }
     if (checkIn == null) return;
     setCheckInsOpen(true);
+    setResultStatus(`Check-in saved: ${CHECK_IN_STATUS_CONFIG[checkIn.status]?.label ?? 'Unknown'}`);
     onRefresh();
   };
 
@@ -305,10 +303,11 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   // `finally` rather than the `.catch(() => null)` used elsewhere in this hook:
   // a bare `.catch` only covers a rejected promise, so an action that threw
   // before returning one would skip the reset and re-open this very bug.
-  const runSchedulingAction = async (action) => {
+  const runSchedulingAction = async (action, onDone) => {
     setSchedulingBusy(true);
+    setResultStatus('');
     try {
-      await action(goal.id);
+      onDone(await action(goal.id));
     } catch {
       // Deliberately swallowed — see the single-layer note above.
     } finally {
@@ -317,22 +316,39 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     }
   };
 
-  const handleSchedule = () => runSchedulingAction(scheduleGoalTimeBlocks);
+  const reportScheduled = ({ count }) => {
+    if (count > 0) setResultStatus(`${plural(count, 'time block')} scheduled`);
+    else toast.warning('No time blocks were added. No open milestone has a preferred day left before its date.');
+  };
 
-  const handleRemoveSchedule = () => runSchedulingAction(removeGoalSchedule);
+  const handleSchedule = () => runSchedulingAction(scheduleGoalTimeBlocks, reportScheduled);
 
-  const handleReschedule = () => runSchedulingAction(rescheduleGoalTimeBlocks);
+  const handleRemoveSchedule = () => runSchedulingAction(removeGoalSchedule, () => setResultStatus('Time blocks removed'));
+
+  const handleReschedule = () => runSchedulingAction(rescheduleGoalTimeBlocks, reportScheduled);
 
   const handleDelete = async () => {
-    const ok = await runGuarded('delete-goal', () => deleteGoal(goal.id));
-    if (!ok) return;
+    let timeBlocksLeft = 0;
+    const ok = await runGuarded('delete-goal', async () => {
+      timeBlocksLeft = (await deleteGoal(goal.id))?.timeBlocksLeft ?? 0;
+    });
+    if (!ok) {
+      // Some of its time blocks can be gone from the calendar before the failure.
+      if (goal.scheduledEvents?.length) onRefresh();
+      return;
+    }
+    if (timeBlocksLeft) {
+      toast.warning(`Goal deleted. ${plural(timeBlocksLeft, 'time block')} ${timeBlocksLeft === 1 ? 'stays' : 'stay'} in Google Calendar because it is not connected.`);
+    }
+    // Nothing is left to save them for.
+    setProposedPhases(null);
+    setProposedDecomposition(null);
+    resetProgressForm();
     onClose();
     onRefresh();
   };
 
-  const handleComplete = async () => {
-    await runGoalUpdate('complete-goal', () => updateGoal(goal.id, { status: 'completed' }));
-  };
+  const handleSetStatus = (status) => runGoalUpdate('goal-status', () => updateGoal(goal.id, { status }));
 
   const handleAddMilestone = async () => {
     if (milestoneSubmittingRef.current || !newMilestone.title.trim()) return;
@@ -371,11 +387,42 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     }
   };
 
+  const handleUpdateMilestone = (milestoneId, data) => (
+    runGoalUpdate(`edit-milestone:${milestoneId}`, () => updateGoalMilestone(goal.id, milestoneId, data))
+  );
+
+  const handleUpdateMilestoneTask = (milestoneId, taskId, data) => (
+    runGoalUpdate(`edit-task:${taskId}`, () => updateMilestoneTask(goal.id, milestoneId, taskId, data))
+  );
+
+  const handleDeleteMilestone = async (milestoneId) => {
+    setResultStatus('');
+    let left = 0;
+    const ok = await runGoalUpdate(`delete-milestone:${milestoneId}`, async () => {
+      const { goal: updated, timeBlocksLeft } = await deleteGoalMilestone(goal.id, milestoneId);
+      left = timeBlocksLeft;
+      return updated;
+    });
+    if (!ok) {
+      // Some of its time blocks can be gone from the calendar before the failure.
+      if (goal.scheduledEvents?.length) onRefresh();
+      return;
+    }
+    setResultStatus('Milestone deleted');
+    if (left) toast.warning(`Milestone deleted. ${plural(left, 'time block')} ${left === 1 ? 'stays' : 'stay'} in Google Calendar because it is not connected.`);
+  };
+
   const handleLinkActivity = async () => {
     if (!selectedActivity) return;
-    const ok = await runGoalUpdate('link-activity', () => linkGoalActivity(goal.id, { activityName: selectedActivity }));
+    const ok = await runGoalUpdate('link-activity', () => linkGoalActivity(goal.id, {
+      activityName: selectedActivity,
+      ...(activityFrequency && { requiredFrequency: Number(activityFrequency) }),
+      ...(activityNote.trim() && { note: activityNote.trim() }),
+    }));
     if (!ok) return;
     setSelectedActivity('');
+    setActivityFrequency('');
+    setActivityNote('');
   };
 
   const handleAddProgress = async () => {
@@ -475,16 +522,19 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     if (ok) onRefresh();
   };
 
+  const handleUpdateTodo = async (todoId, data) => {
+    const ok = await runGuarded(`todo:${todoId}`, () => updateGoalTodo(goal.id, todoId, data));
+    if (ok) onRefresh();
+    return ok;
+  };
+
   const handleDeleteTodo = async (todoId) => {
     const ok = await runGuarded(`todo:${todoId}`, () => deleteGoalTodo(goal.id, todoId));
     if (ok) onRefresh();
   };
 
   const addTag = () => {
-    const tag = tagInput.trim().slice(0, MAX_TAG_LENGTH);
-    if (tag && form.tags.length < MAX_TAGS && !form.tags.includes(tag)) {
-      setForm({ ...form, tags: [...form.tags, tag] });
-    }
+    setForm({ ...form, tags: tagsWithTyped() });
     setTagInput('');
   };
 
@@ -520,17 +570,18 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     return ids;
   };
 
+  const hasUnsavedWork = Boolean(proposedPhases?.length || proposedDecomposition?.length || progressForm.note.trim());
   const isEditDirty = editing && (JSON.stringify(form) !== editSnapshot.current || tagInput.trim() !== '');
 
   return {
     goal,
-    editing, setEditing, saving, isEditDirty,
+    editing, setEditing, saving, isEditDirty, hasUnsavedWork,
     form, setForm,
     tagInput, setTagInput,
     newMilestone, setNewMilestone,
     milestoneSubmitting, milestoneActions, pendingActions,
     activities, activitiesState: activitiesList.state, activitiesError: activitiesList.error, retryActivities: activitiesList.retry,
-    selectedActivity, setSelectedActivity,
+    selectedActivity, setSelectedActivity, activityFrequency, setActivityFrequency, activityNote, setActivityNote,
     showProgressForm, setShowProgressForm,
     progressForm, setProgressForm,
     progressSubmitting,
@@ -548,16 +599,16 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     proposedDecomposition, setProposedDecomposition,
     schedulingBusy,
     checkInsOpen, setCheckInsOpen,
-    checkingIn,
+    checkingIn, resultStatus,
     startEdit, saveEdit,
     handleGeneratePhases, handleAcceptPhases,
     handleDecompose, handleAcceptDecomposition, handleCompleteMilestoneTask,
     handleCheckIn, handleSchedule, handleRemoveSchedule, handleReschedule,
-    handleDelete, handleComplete,
-    handleAddMilestone, handleCompleteMilestone,
+    handleDelete, handleSetStatus,
+    handleAddMilestone, handleUpdateMilestone, handleUpdateMilestoneTask, handleDeleteMilestone, handleCompleteMilestone,
     handleLinkActivity, handleAddProgress, resetProgressForm, handleDeleteProgress,
     handleUnlinkActivity, handleLinkCalendar, handleUnlinkCalendar,
-    handleProgressChange, handleAddTodo, handleToggleTodo, handleDeleteTodo,
+    handleProgressChange, handleAddTodo, handleToggleTodo, handleUpdateTodo, handleDeleteTodo,
     addTag, removeTag, toggleFeatureArea, getDescendantIds
   };
 }

@@ -1,9 +1,9 @@
-import { useMemo, useCallback, useEffect, useState } from 'react';
+import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
 import MediaLightbox from './MediaLightbox';
-import { getAdjacentMedia, getMediaNavProps } from '../../lib/mediaNavigation';
 import { computeImageVariantGroup } from './variants';
 import { mediaAnnotationKey, mediaRecordRef } from './mediaDetail';
 import useImageVariants from './useImageVariants';
+import usePreviewNavigation from './usePreviewNavigation';
 import { trimVideo, updateImagePrompt, updateVideoPrompt, updateVideoPoster } from '../../services/apiImageVideo';
 
 // Thin wrapper around MediaLightbox that owns the consistent wiring every
@@ -16,10 +16,17 @@ import { trimVideo, updateImagePrompt, updateVideoPrompt, updateVideoPoster } fr
 //
 // Nav props win over handlers (spread order) so a stray `onPrevious`/`onNext`
 // in a caller can't accidentally shadow the wrapper's navigation contract.
+//
+// `paging` — a host over a paged list passes its `useGalleryPage` state, so
+// Next goes on past the loaded rows (see usePreviewNavigation).
+// `onClosedAt(key)` — the viewer closed on another item than it opened with;
+// the host brings that item's card into view.
 export default function MediaPreview({
   preview,
   setPreview,
   items,
+  paging,
+  onClosedAt,
   annotations,
   updateAnnotation,
   onPromptSaved,
@@ -31,10 +38,19 @@ export default function MediaPreview({
 }) {
   const [promptOverride, setPromptOverride] = useState(null);
   const [posterOverride, setPosterOverride] = useState(null);
-  const navProps = useMemo(
-    () => getMediaNavProps(items, preview, setPreview),
-    [items, preview, setPreview]
-  );
+  const { navProps, listed, leave } = usePreviewNavigation({ items, preview, setPreview, paging });
+  const visit = useRef(null);
+  // The closing viewer returns focus to its opener as it unmounts, which is before this effect runs.
+  useEffect(() => {
+    const key = preview?.key;
+    if (key) {
+      visit.current = { opened: visit.current?.opened ?? key, last: key };
+    } else if (visit.current) {
+      const { opened, last } = visit.current;
+      visit.current = null;
+      if (last !== opened) onClosedAt?.(last);
+    }
+  }, [preview?.key, onClosedAt]);
   // `preview` is resolved from the URL and the host's item list. Keep a
   // successful prompt edit visible immediately even for a host that does not
   // own a mutable gallery list (the host callback still updates cards when it
@@ -102,7 +118,7 @@ export default function MediaPreview({
     // The fetched record wins on LINEAGE — that is the whole point, since the
     // host's own row is exactly what may not carry `cleanedFrom`. But the
     // host's `key` wins outright wherever it lists the same file: picking a
-    // variant writes that key to the URL, and prev/next nav (getAdjacentMedia)
+    // variant writes that key to the URL, and prev/next nav (usePreviewNavigation)
     // and the annotation lookup both match on it, so a key that drifted from
     // the list would silently disable both (same contract useHydratedPreviewRoute
     // keeps when it merges a record over a host item).
@@ -141,21 +157,20 @@ export default function MediaPreview({
   // Delete and Hide run the host's own handlers, which drop the item from
   // `items` when it leaves the list (deleted, or hidden on a page that lists
   // visible items only) and keep it otherwise (pending on a peer, failed, or
-  // still listed). Once the host's list no longer holds it, open the neighbor
-  // the user was next to (or close at the end) instead of leaving it open.
-  const [removed, setRemoved] = useState(null);
+  // still listed). Once the host's list no longer holds it, open the item that
+  // took its place (or the one before it, or close) instead of leaving it open.
+  const [removedKey, setRemovedKey] = useState(null);
   const thenAdvance = useCallback((handler) => handler && (async (item, ...args) => {
-    const { next, previous } = getAdjacentMedia(items, item);
+    // An item opened from a link is known only through the list it is about to leave.
+    setPreview(item);
     await handler(item, ...args);
-    setRemoved({ key: item.key, neighbor: next || previous });
-  }), [items]);
+    setRemovedKey(item.key);
+  }), [setPreview]);
   useEffect(() => {
-    if (!removed) return;
-    setRemoved(null);
-    if (preview && preview.key !== removed.key) return;
-    if (items?.some((i) => i?.key === removed.key)) return;
-    setPreview(removed.neighbor ?? null);
-  }, [removed, items, preview, setPreview]);
+    if (!removedKey) return;
+    setRemovedKey(null);
+    if (preview?.key === removedKey && !listed) leave();
+  }, [removedKey, preview, listed, leave]);
   const deleteFromPreview = useMemo(() => thenAdvance(onDelete), [thenAdvance, onDelete]);
   const hideFromPreview = useMemo(() => thenAdvance(onToggleHidden), [thenAdvance, onToggleHidden]);
   const annotationKey = mediaAnnotationKey(preview);

@@ -413,6 +413,17 @@ describe('recoverStuckMusicVideoRenders (#8430)', () => {
     logSpy.mockRestore();
   });
 
+  it('keeps the interrupted output when the history that may name it as a finished film cannot be read', async () => {
+    const { recoverStuckMusicVideoRenders } = await import('./render.js');
+    const quiet = [vi.spyOn(console, 'log'), vi.spyOn(console, 'warn')].map((spy) => spy.mockImplementation(() => {}));
+    loadHistory.mockRejectedValue(new Error('history unreadable'));
+    const store = seedStore([{ id: 'mine-1', status: 'rendering', renderingOn: 'inst-self', renderPartialFilename: 'music-video-mine.mp4' }]);
+    await recoverStuckMusicVideoRenders();
+    expect(statusOf(store)).toEqual({ 'mine-1': 'ready' });
+    expect(unlink).not.toHaveBeenCalled();
+    quiet.forEach((spy) => spy.mockRestore());
+  });
+
   it('sweeps film-look scratch, DCP builds and the recovered partial\'s sibling temp files', async () => {
     const { recoverStuckMusicVideoRenders } = await import('./render.js');
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});

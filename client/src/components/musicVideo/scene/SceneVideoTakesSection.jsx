@@ -1,7 +1,7 @@
 import LtxVideoDecoderSelect from '../../videoGen/LtxVideoDecoderSelect.jsx';
 import { Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Activity, Clapperboard, Eraser, Maximize2, Scissors, Shuffle, Video } from '../../icons';
+import { Activity, Clapperboard, Eraser, Maximize2, RefreshCw, Scissors, Shuffle, Video } from '../../icons';
 import { musicVideoUpscaleSettings } from '../../../../../server/lib/musicVideo/musicVideoUpscale.js';
 import { getVideoHistoryItem } from '../../../services/apiImageVideo.js';
 import { trimMusicVideoClipToShot } from '../../../services/apiMusicVideo.js';
@@ -42,7 +42,7 @@ import SceneTimingPlan from './SceneTimingPlan.jsx';
 import SharedTakeOffers from '../SharedTakeOffers.jsx';
 import ShotDownload from '../shot/ShotDownload.jsx';
 import { ScenePromptField, SceneSpeakerField } from './ScenePromptField.jsx';
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from './sceneCardProps.js';
+import { CHECK_AGAIN_TITLE, PRIMARY_BUTTON, SECONDARY_BUTTON } from './sceneCardProps.js';
 
 const VideoEraseDrawer = lazyWithReload(() => import('../../media/VideoEraseDrawer.jsx'));
 const VideoUpscaleDrawer = lazyWithReload(() => import('../../media/VideoUpscaleDrawer.jsx'));
@@ -357,6 +357,11 @@ function SceneClipActionBar({
               else actions.onGenerateFrame(scene);
             } : null} />
         )}
+        {media.hasPaidClip && !media.generatingVideo && (
+          <button type="button" onClick={() => actions.onCollectVideo(scene)} className={SECONDARY_BUTTON} title={CHECK_AGAIN_TITLE}>
+            <RefreshCw size={14} aria-hidden="true" /> Check again (no new charge)
+          </button>
+        )}
         {!storyboardDefault && tierChoices && tierChoices.map(({ tier, resolution, costUsd }) => (
           <button key={tier} type="button" onClick={() => generateVideo(tier)} disabled={renderBlocked}
             className={tier === 'final' ? PRIMARY_BUTTON : SECONDARY_BUTTON} data-testid={`render-${tier}`}
@@ -484,6 +489,7 @@ export default function SceneVideoTakesSection({
             onOpenPreview={actions.onOpenPreview} marks={project?.assetMarks} onMark={actions.onMarkTake}
             onRefine={project?.id && !locked ? (take) => setRefineTarget({ projectId: project.id, sceneId: scene.sceneId, sourceId: take.assetId }) : null}
             refineDisabled={media.settingsSaving || !!media.generatingVideo}
+            onDelete={actions.onDeleteTake ? (take, options) => actions.onDeleteTake(scene, take, options) : null}
             onMove={actions.onMoveTake ? (take, toSceneId) => actions.onMoveTake(scene, take, toSceneId) : null}
             travel={layer === 'footage' ? {
               // The Blender film never reads a shot's Mirror, so only a trim is offered there.

@@ -5,6 +5,10 @@ export const IMAGE_ASSET_KINDS = ['images', 'video-thumbnails'];
 
 export const AUDIO_ASSET_KINDS = ['audio', 'music'];
 
+/** Whether a project's own `canvas` (a Film cut's frame) sets its geometry; otherwise the first clip does. */
+export const validTimelineCanvas = (canvas) => Number.isInteger(canvas?.width) && Number.isInteger(canvas?.height)
+  && canvas.width >= 2 && canvas.height >= 2 && canvas.width <= 8192 && canvas.height <= 8192;
+
 export const TIMELINE_NAME_MAX = 200;
 export const TRACK_LABEL_MAX = 120;
 
@@ -25,6 +29,9 @@ export const audioTrackLimitMessage = limit =>
 export const MAX_FADE_SEC = 30;
 
 export const MAX_STILL_SEC = 600;
+
+// A track can run the length of a film: the limit of Film's own soundtrack fields.
+export const MAX_AUDIO_TRACK_SEC = 36_000;
 
 export const MAX_VOLUME = 4;
 

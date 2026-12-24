@@ -96,7 +96,7 @@ describe('deleteHistoryItem → media asset index delete hook', () => {
     expect(unindexVideo).not.toHaveBeenCalledWith('job-1.mp4');
   });
 
-  it('recycles the clip and Extend audio master with a recovery metadata snapshot', async () => {
+  it('recycles the clip, its pictures and Extend audio master with a recovery metadata snapshot', async () => {
     await deleteHistoryItem('job-1');
 
     const { atomicWrite } = await import('../../lib/fileUtils.js');
@@ -105,6 +105,7 @@ describe('deleteHistoryItem → media asset index delete hook', () => {
     expect(unlinked).toContain(join(MOCK_PATHS.videos, 'job-1.mp4'));
     expect(unlinked).toContain(join(MOCK_PATHS.videos, 'job-1.master.flac'));
     expect(unlinked).toContain(join(MOCK_PATHS.videos, 'job-1.mp4.metadata.json'));
+    for (const picture of ['job-1.jpg', 'job-1-f1.jpg', 'job-1-f9.jpg']) expect(unlinked).toContain(join(MOCK_PATHS.videoThumbnails, picture));
   });
 
   it('is non-fatal: a failing index removal still removes the entry and returns ok', async () => {

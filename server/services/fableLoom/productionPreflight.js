@@ -1,8 +1,10 @@
 /** Plans FableLoom production and checks render formats and backend readiness. */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
 import { getImageModels } from '../../lib/mediaModels.js';
-import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
+import { resolveLocalImageModel, selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
+import { fableLoomImageBackend } from '../imageGen/fableLoomParams.js';
 import { readImageSidecar } from '../imageGen/local.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
@@ -17,11 +19,14 @@ import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import {
   asFableLoomRenderPreferences,
   asFableLoomRenderSettings,
+  blockUnrenderableImages,
   buildEpisodeProductionPlan,
   countAssetsByStatus,
   holdClipsForApproval,
   inspectEpisodeProductionOrder,
+  isLockedCanon,
 } from '../../lib/fableLoom/fableLoomProduction.js';
+import { fableLoomImageMode } from '../../lib/fableLoom/fableLoomImageMode.js';
 import { analyzeEpisodeContinuity } from '../../lib/fableLoom/fableLoomContinuity.js';
 import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { findLoomUniverse } from './linkedRecords.js';
@@ -124,34 +129,60 @@ async function flagRenderFormatMismatches(plan, episode, render) {
   plan.formatMismatches = formatMismatches;
 }
 
-/** Planning issues for the requested image backend or model this machine cannot run. */
+/** Why this machine cannot render new images for the plan. A local job runs `resolveLocalImageModel` again. */
 function imageEnvironmentIssues(render, settings) {
-  const issues = [];
-  if (render.imageMode && render.imageMode !== IMAGE_GEN_MODE.LOCAL) {
-    const imageProvider = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
+  if (render.imageMode !== IMAGE_GEN_MODE.LOCAL) {
+    const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
       mode: render.imageMode, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
-    }).cloud;
-    if (imageProvider && !imageProvider.enabled) {
-      issues.push(`${render.imageMode} image generation is disabled in Media Gen Settings.`);
-    }
+    });
+    return cloud && !cloud.enabled ? [`${render.imageMode} image generation is disabled in Media Gen Settings.`] : [];
   }
-  if (render.imageMode === IMAGE_GEN_MODE.LOCAL || render.imageModel) {
-    const imageModelId = render.imageModel || selectLocalImageModelFromSettings(settings)?.id;
-    if (imageModelId && !getImageModels().some((model) => model.id === imageModelId)) {
-      issues.push(`Image model "${imageModelId}" is not available on this machine.`);
-    }
+  if (render.imageModel && !getImageModels().some((model) => model.id === render.imageModel)) {
+    return [`Image model "${render.imageModel}" is not available on this machine.`];
   }
-  return issues;
+  const provider = imageProvider(render, settings);
+  if (!provider) return [];
+  try {
+    resolveLocalImageModel(settings, { modelId: render.imageModel || undefined, width: render.width, height: render.height });
+    return [];
+  } catch (error) {
+    // The batch gives an edit-only model the scene's first canon picture to edit.
+    if (error.code === 'IMAGE_GEN_EDIT_IMAGE_REQUIRED' && provider.capability.referenceBudget > 0) return [];
+    return [error.message];
+  }
 }
 
-/** Why the plan's video backend or local model cannot run here. Only a batch that renders video is blocked by these. */
-function videoEnvironmentIssues(render, settings) {
+/** The run's image provider as `{ mode, name, capability }`, or null when no local model is there to ask. */
+function imageProvider(render, settings) {
+  const mode = render.imageMode;
+  const localModel = mode === IMAGE_GEN_MODE.LOCAL
+    ? selectLocalImageModelFromSettings(settings, render.imageModel || undefined)
+    : null;
+  if (mode === IMAGE_GEN_MODE.LOCAL && !localModel) return null;
+  const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
+    mode, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
+  });
+  return {
+    mode,
+    name: localModel?.name || GENERATION_MODE_LABELS[mode] || mode,
+    capability: fableLoomImageBackend({ mode, localModel, cloudModel: cloud?.modelId }).capability,
+  };
+}
+
+/**
+ * Why the plan's video backend or local model cannot make its clips here. Only a batch that renders video is
+ * blocked by these. `needsImage` says that a clip has to start from its image. A draft scene can do without it.
+ */
+function videoEnvironmentIssues(render, settings, { needsImage }) {
   const backendIssue = videoBackendIssue(settings, render.videoMode) || videoFormatIssue(render.videoMode, render.aspectRatio);
   if (backendIssue) return [backendIssue];
-  const modelId = render.videoMode === VIDEO_GEN_MODE.LOCAL && (render.videoModel || settings.videoGen?.defaultModelId);
-  return modelId && !listVideoModels().some((model) => model.id === modelId)
-    ? [`Video model "${modelId}" is not available on this machine.`]
-    : [];
+  if (render.videoMode !== VIDEO_GEN_MODE.LOCAL) return [];
+  const modelId = requestedLocalVideoModelId(settings, render);
+  const model = listVideoModels().find(({ id }) => id === modelId);
+  if (!model) return [modelId ? `Video model "${modelId}" is not available on this machine.` : 'No local video model is available on this machine.'];
+  const modes = model.supportedModes || [];
+  if (modes.includes('image') || (!needsImage && modes.includes('text'))) return [];
+  return [`${model.name || model.id} cannot start a clip from an image, which this story needs. Choose another video model.`];
 }
 
 /** The clip length of each video the batch will render, so it is on screen before a start. */
@@ -191,9 +222,17 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
     ...asFableLoomRenderSettings(loom.renderSettings),
   };
   const settings = await getSettings();
-  // Named here, not at each clip, so a changed default cannot move a started batch to another provider.
+  // Named here, not at each render, so a changed default cannot move a started batch to another provider.
+  render.imageMode = fableLoomImageMode(settings, render);
   render.videoMode = requestedVideoBackend(settings, render);
   await flagRenderFormatMismatches(plan, episode, render);
+  const makesImages = plan.plannedAssets.some(({ type, status }) => type === 'image' && status === 'ready');
+  plan.imageIssues = makesImages ? imageEnvironmentIssues(render, settings) : [];
+  // A format change can ask for new images, so both rules run again.
+  blockUnrenderableImages(plan.plannedAssets, {
+    loom, nodes: episode.nodes || [], universe,
+    provider: makesImages && !plan.imageIssues.length ? imageProvider(render, settings) : null,
+  });
   holdClipsForApproval(plan.plannedAssets, episode.nodes || []);
   for (const asset of plan.plannedAssets) {
     if (asset.status === 'ready' && liveJobs.has(asset.id)) asset.status = 'queued';
@@ -210,10 +249,15 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   for (const issue of seriesStoryReadiness.issues.filter((candidate) => candidate.severity === 'error')) {
     plan.planningIssues.push(`Story arc: ${issue.message}`);
   }
-  plan.planningIssues.push(...imageEnvironmentIssues(render, settings));
-  plan.videoIssues = videoEnvironmentIssues(render, settings);
+  const lockedIds = new Set((episode.nodes || []).filter(isLockedCanon).map(({ id }) => id));
+  const newClips = plan.plannedAssets.filter(({ type, status, awaitsApproval }) => type.startsWith('video_')
+    && (status === 'ready' || awaitsApproval));
+  plan.videoIssues = newClips.length ? videoEnvironmentIssues(render, settings, {
+    needsImage: newClips.some(({ nodeId }) => !universe || lockedIds.has(nodeId)),
+  }) : [];
   plan.isFullyReady = plan.blockedAssetsCount === 0
     && plan.planningIssues.length === 0
+    && plan.imageIssues.length === 0
     && plan.videoIssues.length === 0;
   return {
     ...plan,

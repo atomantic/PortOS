@@ -23,10 +23,11 @@ function nodeIndex(episode) {
   return nodes;
 }
 
-function presence(node) {
-  const windowPresence = node?.interactionWindow?.enabled ? node.interactionWindow.protagonistPresence : null;
-  if (windowPresence === 'onscreen' || windowPresence === 'offscreen') return windowPresence;
-  return node?.protagonistPresence === 'onscreen' ? 'onscreen' : 'offscreen';
+/** An enabled live window decides. The scene's own presence describes the picture, so it counts in helper stories only. */
+function protagonistInTheWay(node, participationMode) {
+  const windowPresence = node.interactionWindow?.enabled ? node.interactionWindow.protagonistPresence : null;
+  if (windowPresence === 'onscreen' || windowPresence === 'offscreen') return windowPresence === 'onscreen';
+  return participationMode === 'helper' && node.protagonistPresence === 'onscreen';
 }
 
 function occupancyBlocks(asset) {
@@ -55,13 +56,13 @@ function assetFile(asset) {
   return asset && mediaUrl(asset.file) ? asset : null;
 }
 
-export function liveInputAllowed(node, phase, asset) {
+export function liveInputAllowed(node, phase, asset, participationMode) {
   if (!node) return { allowed: false, reason: 'NODE_NOT_FOUND' };
   if (node.isEnding) return { allowed: false, reason: 'STORY_ENDED' };
   if (node.audienceConnection !== 'connected') return { allowed: false, reason: 'AUDIENCE_DISCONNECTED' };
   if (node.playbackMode !== 'decision') return { allowed: false, reason: 'PLAYBACK_NOT_DECISION' };
   if (phase !== 'hold') return { allowed: false, reason: 'PLAYBACK_NOT_IN_HOLD_PHASE' };
-  if (presence(node) === 'onscreen') return { allowed: false, reason: 'PROTAGONIST_ONSCREEN' };
+  if (protagonistInTheWay(node, participationMode)) return { allowed: false, reason: 'PROTAGONIST_ONSCREEN' };
   if (occupancyBlocks(asset)) return { allowed: false, reason: 'HOLD_ASSET_OCCUPIED_BY_DIALOGUE' };
   return { allowed: true };
 }
@@ -173,13 +174,7 @@ export function createSession(manifest, options = {}) {
   function holdAsset(node) {
     const holds = (node?.playbackAssets?.holds || []).filter(assetFile);
     if (!holds.length) return assetFile(node?.playbackAssets?.entry);
-    const count = holds.length;
-    const mode = node?.interactionWindow?.holdLoopRotation;
-    // Seventeen is prime: fall back to a unit stride when it divides the
-    // collection size so every clip is visited before the rotation repeats.
-    const stride = count % 17 === 0 ? 1 : 17;
-    const index = mode === 'shuffle' ? Math.abs(holdIteration * stride) % count : holdIteration % count;
-    return holds[index] || holds[0];
+    return holds[holdIteration % holds.length];
   }
   function currentAsset() {
     const node = currentNode();
@@ -195,7 +190,7 @@ export function createSession(manifest, options = {}) {
     return null;
   }
   function settleTurnPhase(node) {
-    turnPhase = phase === 'hold' && liveInputAllowed(node, phase, currentAsset()).allowed ? 'listening' : 'idle';
+    turnPhase = phase === 'hold' && liveInputAllowed(node, phase, currentAsset(), manifest.loom.participationMode).allowed ? 'listening' : 'idle';
   }
   function staleClip(generation) {
     return typeof generation === 'number' && (generation !== clipGeneration || consumedClip === generation);
@@ -285,7 +280,7 @@ export function createSession(manifest, options = {}) {
       endingLabel: node?.isEnding ? (node.endingLabel || node.title || '') : '',
       status,
       choices: chips(),
-      admission: liveInputAllowed(node, phase, asset),
+      admission: liveInputAllowed(node, phase, asset, manifest.loom.participationMode),
       media: asset ? {
         url: mediaUrl(asset.file),
         loop: phase === 'hold' && holds.length <= 1,
@@ -436,7 +431,7 @@ export function createSession(manifest, options = {}) {
     },
     async submit(message) {
       const node = currentNode();
-      const admission = liveInputAllowed(node, phase, currentAsset());
+      const admission = liveInputAllowed(node, phase, currentAsset(), manifest.loom.participationMode);
       if (!admission.allowed) return { accepted: false, reason: admission.reason };
       if (turnPhase !== 'listening') return { accepted: false, reason: 'HALF_DUPLEX' };
       const turn = reserve('thinking');

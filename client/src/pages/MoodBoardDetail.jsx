@@ -293,7 +293,7 @@ function MoodBoardEditor({ id }) {
 
   const renderToolPanel = (toolId) => {
     switch (toolId) {
-      case 'add': return <MoodBoardAddPanel id={id} onItemAdded={addItem} />;
+      case 'add': return <MoodBoardAddPanel id={id} items={items} onItemAdded={addItem} />;
       case 'import': return <MoodBoardImportPanel board={board} onBoardChange={setBoard} />;
       case 'style': return <MoodBoardStylePanel board={board} onBoardChange={setBoard} onStyleDirtyChange={setStyleDirty} />;
       case 'generate': return <MoodBoardGeneratePanel key={id} board={board} disabled={Boolean(metaDirty || savingMeta)} embedded />;

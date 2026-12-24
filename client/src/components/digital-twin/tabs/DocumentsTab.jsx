@@ -4,6 +4,7 @@ import {
   FileText,
   Plus,
   Trash2,
+  Pencil,
   Save,
   X,
   ToggleLeft,
@@ -28,13 +29,21 @@ import ListLoadError from '../../ui/ListLoadError';
 import { SkeletonBlock, SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
 import { SplitPaneSkeleton } from '../../ui/TabSkeleton';
 import useListResource from '../../../hooks/useListResource';
+import useMediaQuery from '../../../hooks/useMediaQuery';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 
 import { DOCUMENT_CATEGORIES } from '../constants';
+import { onRovingListKeyDown } from '../../../lib/a11yKeyboard.js';
 import { timeAgo } from '../../../lib/formatters';
 
+// Behavioral tests are written elsewhere.
+const CATEGORY_OPTIONS = Object.entries(DOCUMENT_CATEGORIES).filter(([key]) => key !== 'behavioral')
+  .map(([key, { label }]) => <option key={key} value={key}>{label}</option>);
+
+const EMPTY_DOC = { filename: '', title: '', category: 'core', content: '' };
 const fetchDocuments = () => getDigitalTwinDocuments({ silent: true });
 
 // Older imports stored whatever category a model named; show those under Enrichment.
@@ -48,8 +57,11 @@ export default function DocumentsTab({ onRefresh }) {
   const [editContent, setEditContent] = useState('');
   const [saving, setSaving] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
-  const [newDoc, setNewDoc] = useState({ filename: '', title: '', category: 'core', content: '' });
+  const [newDoc, setNewDoc] = useState(EMPTY_DOC);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // The title being typed, or null while it is not edited.
+  const [titleDraft, setTitleDraft] = useState(null);
+  const titleRef = useSwapFocus(titleDraft !== null);
   const [removingId, setRemovingId] = useState(null);
   // Selection target parked behind the discard confirm: { id } (id null = back to the list).
   const [pendingSelect, setPendingSelect] = useState(null);
@@ -59,11 +71,29 @@ export default function DocumentsTab({ onRefresh }) {
   const dirty = !!selectedDoc && editContent !== selectedDoc.content;
   // The open document's server copy moved (another device, a sync) while edits are unsaved.
   const [changedElsewhere, setChangedElsewhere] = useState(false);
-  const leaveGuard = useUnsavedChangesGuard(dirty);
+  const textRef = useSwapFocus(dirty);
+  // Side by side from 1024px (Tailwind `lg`), else one pane at a time.
+  const wide = useMediaQuery('(min-width: 1024px)');
+  // The document last opened or focused.
+  const [lastDocId, setLastDocId] = useState(null);
+  const [inList, setInList] = useState(false);
+  let view = 'list';
+  if (docId) view = selectedDoc?.id === docId ? docId : 'loading';
+  // Side by side, the list stays on screen and keeps this ref, so the editor must not take it over.
+  const viewRef = useSwapFocus(view);
+  const newDocDirty = showCreate && !saving && [newDoc.filename, newDoc.title, newDoc.content].some((text) => text.trim() !== '');
+  const leaveGuard = useUnsavedChangesGuard(dirty || newDocDirty);
+  const closeCreate = () => {
+    setShowCreate(false);
+    setNewDoc(EMPTY_DOC);
+  };
   const discardAndLeave = () => {
-    setEditContent(selectedDoc.content);
+    if (dirty) setEditContent(selectedDoc.content);
+    closeCreate();
     leaveGuard.proceed();
   };
+  // In the order of the page: category by category.
+  const shown = Object.keys(DOCUMENT_CATEGORIES).flatMap((category) => documents.filter((doc) => categoryOf(doc) === category));
   const latest = useRef({});
   latest.current = { docId, selectedDoc, dirty };
 
@@ -108,14 +138,17 @@ export default function DocumentsTab({ onRefresh }) {
   const selectedWeight = selectedDoc?.weight ?? 5;
   const editingWeight = !!weightEdit && weightEdit.id === selectedDoc?.id;
   const shownWeight = editingWeight ? weightEdit.weight : selectedWeight;
-  const clearWeightEdit = (id) => setWeightEdit((edit) => (edit?.id === id ? null : edit));
+  // The save that runs for each document: { next } is the weight to end on.
+  const weightSaves = useRef({});
 
   // ?doc=<id> is the source of truth for the selection; the body is fetched once per id.
   useEffect(() => {
     setConfirmingDelete(false);
+    setTitleDraft(null);
     setPendingSelect(null);
     setChangedElsewhere(false);
     if (!docId) { setSelectedDoc(null); return undefined; }
+    setLastDocId(docId);
     let active = true;
     getDigitalTwinDocument(docId, { silent: true })
       .then((doc) => {
@@ -150,7 +183,8 @@ export default function DocumentsTab({ onRefresh }) {
     setChangedElsewhere(false);
     applyUpdated(selectedDoc, saved);
     setSelectedDoc((current) => (current?.id === selectedDoc.id ? { ...current, content: saved.content ?? editContent } : current));
-    setEditContent(saved.content ?? editContent);
+    // What was typed while the save was on its way stays, as an unsaved edit.
+    setEditContent((now) => (now === editContent ? saved.content ?? editContent : now));
     onRefresh();
   };
 
@@ -169,27 +203,62 @@ export default function DocumentsTab({ onRefresh }) {
     onRefresh();
   });
 
-  const handleWeightChange = (doc, weight) => runMutation(async () => {
-    const saved = await updateDigitalTwinDocument(doc.id, { weight })
-      .catch((err) => { clearWeightEdit(doc.id); throw err; });
-    toast.success(`Weight set to ${weight}`);
-    applyUpdated(doc, saved?.id ? saved : { weight });
-    clearWeightEdit(doc.id);
+  const handleRename = (event) => {
+    event.preventDefault();
+    const title = titleDraft.trim();
+    if (!title) return;
+    if (title === selectedDoc.title) {
+      setTitleDraft(null);
+      return;
+    }
+    runMutation(async () => {
+      const saved = await updateDigitalTwinDocument(selectedDoc.id, { title });
+      applyUpdated(selectedDoc, saved?.id ? saved : { title });
+      setTitleDraft(null);
+      toast.success('Title saved');
+      onRefresh();
+    });
+  };
+
+  const handleCategory = (category) => runMutation(async () => {
+    const saved = await updateDigitalTwinDocument(selectedDoc.id, { category });
+    applyUpdated(selectedDoc, saved?.id ? saved : { category });
+    toast.success('Category saved');
     onRefresh();
   });
 
-  // The slider only updates the local draft while dragging; one PUT fires on release/blur/key-up.
+  const saveWeight = async (doc, weight) => {
+    const save = { next: weight };
+    weightSaves.current[doc.id] = save;
+    // request() owns the failure toast.
+    const saved = await updateDigitalTwinDocument(doc.id, { weight }).then((reply) => (reply?.id ? reply : { weight }), () => null);
+    delete weightSaves.current[doc.id];
+    if (saved) applyUpdated(doc, saved);
+    // Set meanwhile: it replaces this one, saved or not.
+    if (save.next !== weight) {
+      saveWeight(doc, save.next);
+      return;
+    }
+    setWeightEdit((edit) => (edit?.id === doc.id && edit.weight === weight ? null : edit));
+    if (!saved) return;
+    toast.success(`Weight set to ${weight}`);
+    onRefresh();
+  };
+
+  // The slider only updates the local draft while dragging; one PUT fires on release/blur/key-up. It stays enabled
+  // while that runs, or quick arrow presses would go to the page.
   const commitWeight = () => {
     if (!editingWeight) return;
-    if (weightEdit.weight === selectedWeight) clearWeightEdit(selectedDoc.id);
-    else handleWeightChange(selectedDoc, weightEdit.weight);
+    const running = weightSaves.current[selectedDoc.id];
+    if (running) running.next = weightEdit.weight;
+    else if (weightEdit.weight === selectedWeight) setWeightEdit(null);
+    else saveWeight(selectedDoc, weightEdit.weight);
   };
   const weightInputProps = {
     type: 'range',
     min: '1',
     max: '10',
     value: shownWeight,
-    disabled: mutating,
     onChange: (e) => setWeightEdit({ id: selectedDoc.id, weight: parseInt(e.target.value, 10) }),
     onPointerUp: commitWeight,
     onKeyUp: commitWeight,
@@ -213,8 +282,7 @@ export default function DocumentsTab({ onRefresh }) {
     if (!created) return;
     toast.success('Document created');
     loadDocuments();
-    setShowCreate(false);
-    setNewDoc({ filename: '', title: '', category: 'core', content: '' });
+    closeCreate();
     onRefresh();
   };
 
@@ -227,10 +295,24 @@ export default function DocumentsTab({ onRefresh }) {
     }
     toast.success('Document deleted');
     setConfirmingDelete(false);
+    // The keyboard goes on from the document that takes the deleted one's place, else from the one above it.
+    const index = shown.findIndex((doc) => doc.id === id);
+    setLastDocId((shown[index + 1] ?? shown[index - 1])?.id ?? null);
     setRemovingId(id);
     if (selectedDoc?.id === id) selectDoc(null);
     onRefresh();
   });
+
+  // Side by side, the list is one Tab stop: the document the arrow keys are on, else the open one.
+  const listed = (id) => shown.some((doc) => doc.id === id && id !== removingId);
+  const tabStop = [inList ? lastDocId : docId, lastDocId].find(listed) ?? shown.find((doc) => doc.id !== removingId)?.id;
+  const rovingListProps = {
+    role: 'group',
+    'aria-label': 'Documents: the up and down arrow keys move between them',
+    onKeyDown: onRovingListKeyDown,
+    onFocus: () => setInList(true),
+    onBlur: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setInList(false); },
+  };
 
   if (documentsState === 'loading' && documents.length === 0) {
     return <SplitPaneSkeleton label="Loading documents" className="h-full" />;
@@ -240,16 +322,19 @@ export default function DocumentsTab({ onRefresh }) {
     <div className="flex flex-col h-full gap-4">
       <UnsavedChangesConfirm
         guard={leaveGuard}
-        question="You have unsaved changes to this document. Discard edits?"
+        question={newDocDirty ? 'Discard the new document you started?' : 'You have unsaved changes to this document. Discard edits?'}
         label="Discard unsaved document edits"
         onDiscard={discardAndLeave}
       />
+      <p role="status" className="sr-only">{wide && docId && view === docId ? `Opened ${selectedDoc.title}` : ''}</p>
       <div className="flex flex-col lg:flex-row flex-1 min-h-0 gap-4">
       {/* Document List Sidebar */}
-      <div className={`${docId ? 'hidden lg:flex' : 'flex'} w-full lg:w-72 shrink-0 bg-port-card rounded-lg border border-port-border overflow-hidden flex-col`}>
+      {(wide || !docId) && (
+      <div className="flex w-full lg:w-72 shrink-0 bg-port-card rounded-lg border border-port-border overflow-hidden flex-col">
         <div className="p-3 border-b border-port-border flex items-center justify-between">
-          <h3 className="font-medium text-white">Documents</h3>
+          <h2 className="font-medium text-white">Documents</h2>
           <button
+            ref={documents.every((doc) => doc.id === removingId) ? viewRef : undefined}
             onClick={() => setShowCreate(true)}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
             title="Create document" aria-label="Create document"
@@ -268,8 +353,9 @@ export default function DocumentsTab({ onRefresh }) {
               No documents yet
             </div>
           ) : (
-            Object.entries(DOCUMENT_CATEGORIES).map(([category, config]) => {
-              const categoryDocs = documents.filter(d => categoryOf(d) === category);
+            <div {...(wide ? rovingListProps : {})}>
+            {Object.entries(DOCUMENT_CATEGORIES).map(([category, config]) => {
+              const categoryDocs = shown.filter(d => categoryOf(d) === category);
               if (categoryDocs.length === 0) return null;
 
               return (
@@ -285,7 +371,11 @@ export default function DocumentsTab({ onRefresh }) {
                       onExited={() => { setDocuments((items) => items.filter((item) => item.id !== doc.id)); setRemovingId(null); }}
                     >
                     <button
+                      ref={doc.id === lastDocId ? viewRef : undefined}
                       onClick={() => requestSelect(doc.id)}
+                      onFocus={() => setLastDocId(doc.id)}
+                      tabIndex={wide && doc.id !== tabStop ? -1 : 0}
+                      aria-current={selectedDoc?.id === doc.id ? 'true' : undefined}
                       className={`w-full px-3 py-3 min-h-[44px] text-left hover:bg-port-border transition-colors ${
                         selectedDoc?.id === doc.id ? 'bg-port-accent/10 border-l-2 border-port-accent' : ''
                       }`}
@@ -304,14 +394,18 @@ export default function DocumentsTab({ onRefresh }) {
                   ))}
                 </div>
               );
-            })
+            })}
+            </div>
           )}
         </div>
       </div>
+      )}
 
       {/* Document Editor */}
-      <div className={`${docId ? 'flex' : 'hidden lg:flex'} flex-1 bg-port-card rounded-lg border border-port-border overflow-hidden flex-col`}>
+      {(wide || docId) && (
+      <div className="flex flex-1 bg-port-card rounded-lg border border-port-border overflow-hidden flex-col">
         {docId && !selectedDoc ? (
+          <div key="loading" ref={wide ? undefined : viewRef} role="group" aria-label="Document" className="flex-1 flex flex-col">
           <SkeletonRegion label="Loading document" className="flex-1 flex flex-col">
             <div className="p-3 border-b border-port-border flex items-center justify-between gap-3">
               <SkeletonBlock tone="border" className="h-5 w-48" />
@@ -321,25 +415,67 @@ export default function DocumentsTab({ onRefresh }) {
               <SkeletonLines tone="border" widths={['w-full', 'w-5/6', 'w-4/6', 'w-full', 'w-3/4']} gapClass="space-y-3" />
             </div>
           </SkeletonRegion>
-        ) : selectedDoc ? (
+          </div>
+        ) : docId ? (
           <>
             {/* Editor Header */}
             <div className="p-3 border-b border-port-border">
               {/* Top row with back button and actions */}
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2 lg:mb-0">
-                <div className="flex items-center gap-2 min-w-[140px] flex-1">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-[140px] flex-1">
                   {/* Back button for mobile */}
                   <button
+                    ref={wide ? undefined : viewRef}
                     onClick={() => requestSelect(null)}
                     className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 lg:hidden p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
                     title="Back to list" aria-label="Back to list"
                   >
                     <ArrowLeft size={18} />
                   </button>
-                  <h3 className="font-medium text-white truncate">{selectedDoc.title}</h3>
-                  <span className={`hidden sm:inline text-xs px-2 py-0.5 rounded shrink-0 ${DOCUMENT_CATEGORIES[categoryOf(selectedDoc)].color}`}>
-                    {DOCUMENT_CATEGORIES[categoryOf(selectedDoc)].label}
-                  </span>
+                  {titleDraft === null ? (
+                    <div key="title" className="flex min-w-0 grow basis-40 sm:grow-0 sm:basis-auto items-center">
+                      <h2 className="font-medium text-port-text truncate">{selectedDoc.title}</h2>
+                      <button
+                        ref={titleRef}
+                        type="button"
+                        onClick={() => setTitleDraft(selectedDoc.title)}
+                        className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center text-port-text-muted hover:text-port-text transition-colors"
+                        title="Change title" aria-label="Change title"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    </div>
+                  ) : (
+                    <form key="edit" onSubmit={handleRename} className="flex flex-1 min-w-0 flex-wrap items-center gap-2">
+                      <input
+                        ref={titleRef}
+                        type="text"
+                        aria-label="Document title"
+                        maxLength={200}
+                        value={titleDraft}
+                        onChange={(e) => setTitleDraft(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setTitleDraft(null); } }}
+                        className="min-h-[40px] min-w-40 flex-1 px-2 bg-port-bg border border-port-border rounded text-port-text"
+                      />
+                      <button type="submit" disabled={mutating || !titleDraft.trim()} className="port-btn port-btn-tint min-h-[40px]">Save title</button>
+                      <button type="button" onClick={() => setTitleDraft(null)} disabled={mutating} className="port-btn port-btn-secondary min-h-[40px]">Cancel</button>
+                    </form>
+                  )}
+                  {inPrompts ? (
+                    <select
+                      aria-label="Document category"
+                      value={categoryOf(selectedDoc)}
+                      disabled={mutating}
+                      onChange={(e) => handleCategory(e.target.value)}
+                      className="min-h-[40px] pointer-coarse:min-h-11 max-w-40 px-2 text-xs bg-port-bg border border-port-border rounded text-port-text disabled:opacity-50"
+                    >
+                      {CATEGORY_OPTIONS}
+                    </select>
+                  ) : (
+                    <span className={`hidden sm:inline text-xs px-2 py-0.5 rounded shrink-0 ${DOCUMENT_CATEGORIES.behavioral.color}`}>
+                      {DOCUMENT_CATEGORIES.behavioral.label}
+                    </span>
+                  )}
                   {selectedDoc.version && (
                     <span className="hidden sm:inline text-xs text-gray-500 shrink-0">v{selectedDoc.version}</span>
                   )}
@@ -391,7 +527,7 @@ export default function DocumentsTab({ onRefresh }) {
                   )}
                   {confirmingDelete ? (
                     <ConfirmButtonPair
-                      prompt="Delete?"
+                      prompt={selectedDoc.enrichCategory ? 'Delete? Its Enrich questions can be answered again.' : 'Delete?'}
                       onConfirm={() => handleDelete(selectedDoc.id)}
                       onCancel={() => setConfirmingDelete(false)}
                     />
@@ -444,6 +580,7 @@ export default function DocumentsTab({ onRefresh }) {
             {/* Editor Content */}
             <div className="flex-1 overflow-auto">
               <textarea
+                ref={textRef}
                 aria-label="Soul document"
                 value={editContent}
                 onChange={(e) => setEditContent(e.target.value)}
@@ -461,6 +598,7 @@ export default function DocumentsTab({ onRefresh }) {
           </div>
         )}
       </div>
+      )}
 
       {/* Create Document Modal — closeOnBackdrop/closeOnEsc disabled so an
           accidental outside click or Escape can't silently discard a typed
@@ -468,10 +606,7 @@ export default function DocumentsTab({ onRefresh }) {
           Escape dismissal at all (only the explicit Cancel/Create buttons). */}
       <Modal
         open={showCreate}
-        onClose={() => {
-          setShowCreate(false);
-          setNewDoc({ filename: '', title: '', category: 'core', content: '' });
-        }}
+        onClose={closeCreate}
         closeOnBackdrop={false}
         closeOnEsc={false}
         ariaLabel="Create Soul Document"
@@ -506,9 +641,7 @@ export default function DocumentsTab({ onRefresh }) {
               onChange={(e) => setNewDoc({ ...newDoc, category: e.target.value })}
               className="w-full px-3 py-3 min-h-[44px] bg-port-bg border border-port-border rounded-lg text-white"
             >
-              {Object.entries(DOCUMENT_CATEGORIES).filter(([key]) => key !== 'behavioral').map(([key, config]) => (
-                <option key={key} value={key}>{config.label}</option>
-              ))}
+              {CATEGORY_OPTIONS}
             </select>
           </FormField>
 
@@ -525,10 +658,7 @@ export default function DocumentsTab({ onRefresh }) {
 
         <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 mt-6">
           <button
-            onClick={() => {
-              setShowCreate(false);
-              setNewDoc({ filename: '', title: '', category: 'core', content: '' });
-            }}
+            onClick={closeCreate}
             className="px-4 py-3 min-h-[44px] text-gray-400 hover:text-white transition-colors"
           >
             Cancel

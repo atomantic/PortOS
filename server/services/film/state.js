@@ -98,7 +98,8 @@ async function buildBlenderState(owner) {
     finalStale: null,
     cuts: await cutsState(owner, renders),
     jobs: listBlenderJobs(owner),
-    notes: record.notes,
+    // A shot that left the film keeps its note in the record; the state lists the film's own shots only.
+    notes: Object.fromEntries((manifest?.shots || []).flatMap(({ id }) => (record.notes[id] ? [[id, record.notes[id]]] : []))),
     motionReferences: await readBlenderMotionReferences(owner, record, manifest),
   };
 }

@@ -43,3 +43,12 @@ it('draws radar polygons, named traits, radii, legend and selected trait values'
   fireEvent.focus(svg);
   expect(screen.getByRole('status')).toHaveTextContent('AlphaFirst: 1Second: 2');
 });
+
+it('leaves out date labels that would be printed over each other', () => {
+  const days = Array.from({ length: 40 }, (_, i) => ({ date: `2026-12-${String(i % 28 + 1).padStart(2, '0')}`, score: i }));
+  render(<ComposedChart data={days} title="Scores" desc="By day"><XAxis dataKey="date" interval={0} /><YAxis /><Line dataKey="score" /></ComposedChart>);
+  const labels = screen.getAllByText(/^2026-12-/).map(label => Number(label.getAttribute('x')));
+  const gaps = labels.slice(1).map((x, i) => x - labels[i]);
+  expect(labels.length).toBeGreaterThan(2);
+  expect(Math.min(...gaps)).toBeGreaterThan(65);
+});

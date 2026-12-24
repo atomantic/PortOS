@@ -5,7 +5,7 @@
  * a mouse user keeps Space and the arrows for the page. Components use `useBusyControlFocus` and `useSwapFocus`.
  */
 
-import { focusGroup } from './a11yKeyboard.js';
+import { focusGroup, isEditableTarget } from './a11yKeyboard.js';
 
 const CONTROLS = 'button, input, select, textarea, a[href], [tabindex]';
 
@@ -15,6 +15,8 @@ let place = [];
 // The change that removed the control: its `place`, and the nearest `target` so far that could take it.
 let gap = null;
 let byPointer = false;
+// The last press came from a key or from assistive technology. False before the first press.
+let byKeyboard = false;
 // The page moved since the last key press, so its user reads somewhere else now.
 let scrolled = false;
 // The control that took a replaced one's place while a key was down.
@@ -52,12 +54,13 @@ function returnFocus(records) {
 
 function onKeyboard() {
   byPointer = false;
+  byKeyboard = true;
   scrolled = false;
   if (!nothingFocused()) remember(document.activeElement);
 }
 
 const listeners = {
-  pointerdown: () => { byPointer = true; remember(null); },
+  pointerdown: () => { byPointer = true; byKeyboard = false; remember(null); },
   keydown: (event) => {
     // A held Enter pressed the control that went away. It must not press the one that arrived.
     if (event.repeat && event.key === 'Enter' && event.target === arrived) event.preventDefault();
@@ -87,6 +90,7 @@ export function keepKeyboardControl() {
   users += 1;
   if (users === 1) {
     byPointer = false;
+    byKeyboard = false;
     observer = new MutationObserver(returnFocus);
     for (const [type, listener] of Object.entries(listeners)) sourceOf(type).addEventListener(type, listener, true);
   }
@@ -96,6 +100,31 @@ export function keepKeyboardControl() {
     remember(null);
     for (const [type, listener] of Object.entries(listeners)) sourceOf(type).removeEventListener(type, listener, true);
   };
+}
+
+/** True while a disabled control still holds the keyboard's place, so focus returns to it when it is enabled again. */
+export const awaitsKeyboardControl = () => Boolean(control?.isConnected && isDisabled(control));
+
+/**
+ * Call before `block` leaves the page. When the keyboard is on a control in it and nothing else takes focus in the same
+ * change, the nearest element around it that stays gets it: a screen reader reads on from there and not from the page's top.
+ */
+export function keepPlaceAround(block) {
+  if (!control || !block.contains(control) || (!nothingFocused() && document.activeElement !== control)) return;
+  const around = place.filter((node) => !block.contains(node));
+  queueMicrotask(() => {
+    if (block.isConnected || !nothingFocused()) return;
+    const next = around.find((node) => node.isConnected);
+    if (!next?.closest('main, [role="dialog"]')) return;
+    if (next.tabIndex < 0) focusGroup(next);
+    else next.focus({ preventScroll: true });
+  });
+}
+
+/** True when a question that appears now takes focus: the last press came from the keyboard, and its user is not typing in a field. */
+export function questionTakesFocus() {
+  const focused = document.activeElement;
+  return byKeyboard && (!isEditableTarget(focused) || focused.type === 'checkbox');
 }
 
 function closeGap() {

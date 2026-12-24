@@ -229,6 +229,28 @@ describe('undo of timeline edits (#26090)', () => {
     expect(lanesOf(saved())).toEqual(lanesOf(api.project));
   });
 
+  it('splits and trims at the picture on screen, saves it, and one Undo takes each back (#26653)', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment] });
+    await renderEditor();
+    const seekTo = (seconds) => fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: String(seconds) } });
+
+    for (const [button, label, seconds] of [
+      ['Split', 'split', [[0, 1], [1, 4]]],
+      ['End here', 'end change', [[0, 1 + 1 / 24]]],
+      ['Start here', 'start change', [[1, 4]]],
+    ]) {
+      api.updateTimelineProject.mockClear();
+      seekTo(1);
+      select(button);
+      expect(undoButton()).toHaveAccessibleName(`Undo ${label} of A dramatic sunrise`);
+      await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+      expect(saved().segments.slice(0, -1).map((segment) => [segment.inSec, segment.outSec])).toEqual(seconds);
+      pressUndo();
+      expect(undoButton()).toHaveAttribute('aria-disabled', 'true');
+      await waitFor(() => expect(lanesOf(saved())).toEqual(lanesOf(api.project)));
+    }
+  });
+
   it('makes no step and no save of an edit that ends where it began', async () => {
     const { volume: _default, ...plainClip } = clipSegment;
     api.project = project({ segments: [plainClip] });
@@ -277,8 +299,37 @@ describe('undo of timeline edits (#26090)', () => {
     expect(fireEvent.keyDown(out, { key: 'z', metaKey: true })).toBe(true);
     expect(out).toHaveValue(3);
     // The playhead slider has the focus after a scrub.
-    fireEvent.keyDown(screen.getByRole('slider', { name: 'Playhead position' }), { key: 'z', ctrlKey: true });
+    const slider = screen.getByRole('slider', { name: 'Playhead position' });
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'z', ctrlKey: true });
     expect(out).toHaveValue(4);
+    expect(screen.getByRole('status', { name: 'Timeline undo status' })).toHaveTextContent('Undid trim of A dramatic sunrise');
+    expect(slider).toHaveFocus();
+  });
+
+  it('mounts a polite role="status" live region before undo and announces button undos without moving focus', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment, { ...stillSegment, assetFile: 'logo.png' }] });
+    await renderEditor();
+    const liveRegion = screen.getByRole('status', { name: 'Timeline undo status' });
+    expect(liveRegion).toHaveAttribute('aria-live', 'polite');
+    expect(liveRegion).toHaveAttribute('aria-atomic', 'true');
+    expect(liveRegion).toBeEmptyDOMElement();
+
+    select(CLIP);
+    const later = screen.getByRole('button', { name: 'Move later' });
+    fireEvent.click(later);
+    fireEvent.click(later);
+
+    undoButton().focus();
+    pressUndo();
+    expect(liveRegion).toHaveTextContent('Undid move of A dramatic sunrise');
+    expect(undoButton()).toHaveFocus();
+
+    const firstSpan = liveRegion.querySelector('span');
+    pressUndo();
+    expect(liveRegion).toHaveTextContent('Undid move of A dramatic sunrise');
+    expect(liveRegion.querySelector('span')).not.toBe(firstSpan);
+    expect(undoButton()).toHaveFocus();
   });
 
   it('keeps the selected clip selected, and clears the selection when the undo takes its clip away', async () => {
@@ -470,11 +521,11 @@ describe('the length of an added song', () => {
     expect(await addSong('Song')).toBe('28.00');
   });
 
-  it('is the whole song on an empty timeline, up to the longest track a save accepts', async () => {
+  it('is the whole song on an empty timeline, also past ten minutes', async () => {
     api.music = { tracks: [{ filename: 'song.mp3', label: 'Song', durationSec: 180 }, { filename: 'mix.mp3', label: 'Mix', durationSec: 900 }] };
     await renderEditor();
     expect(await addSong('Song')).toBe('180.00');
-    expect(await addSong('Mix')).toBe('600.00');
+    expect(await addSong('Mix')).toBe('900.00');
   });
 });
 
@@ -557,6 +608,27 @@ describe('where an added entry starts (playhead at the end of the cut)', () => {
   });
 });
 
+describe('picture names', () => {
+  it('names a still and an overlay by the prompt on the block, in the inspector and on the remove button', async () => {
+    api.gallery = [
+      { filename: 'plate.png', prompt: 'A lighthouse on a cliff in a storm, painted in heavy oil' },
+      { filename: 'logo.png', prompt: 'A small gold compass' },
+    ];
+    api.project = project({ segments: [stillSegment], overlays: [overlayEntry] });
+    await renderEditor();
+
+    const overlay = screen.getByRole('button', { name: 'A small gold compass' });
+    expect(overlay).toHaveAttribute('title', 'A small gold compass · logo.png');
+    fireEvent.click(overlay);
+    expect(within(screen.getByRole('region', { name: 'Inspector' })).getByText('A small gold compass'))
+      .toHaveAttribute('title', 'A small gold compass · logo.png');
+    expect(screen.getByRole('button', { name: 'Remove A small gold compass from timeline' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove A lighthouse on a cliff in a storm,… from timeline' })).toBeInTheDocument();
+    expect(screen.queryByText('plate.png')).toBeNull();
+    expect(screen.queryByText('logo.png')).toBeNull();
+  });
+});
+
 describe('audio track names', () => {
   it('shows a track by its own name, then its library title, then its file, and names an added track', async () => {
     const track = (over) => ({ ...bedEntry, ...over });
@@ -594,7 +666,7 @@ describe('a clip too short for controls on it', () => {
   it('is stepped to, moved and removed from the inspector', async () => {
     api.project = project({ segments: [{ ...clipSegment, outSec: 0.1 }, stillSegment, { ...stillSegment, assetFile: 'logo.png' }] });
     await renderEditor();
-    fireEvent.click(screen.getByRole('button', { name: /A dramatic sunrise/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^A dramatic sunrise/ }));
     const position = (text) => expect(screen.getByText(/^Clip \d of \d$/)).toHaveTextContent(text);
     position('Clip 1 of 3');
     fireEvent.click(screen.getByRole('button', { name: 'Previous clip' }));
@@ -1278,12 +1350,12 @@ describe('timeline navigation after save failure', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
       await act(async () => { await vi.advanceTimersByTimeAsync(400); });
       expect(screen.getByRole('status', { name: 'Timeline save status' })).toHaveTextContent('Save failed: offline');
-      fireEvent.click(screen.getByRole('button', { name: 'Back to projects' }));
+      fireEvent.click(screen.getByRole('link', { name: 'Back to projects' }));
       expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
       expect(view.router.state.location.pathname).toBe('/media/timeline/p1');
       fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
       fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Back to projects' }));
+      fireEvent.click(screen.getByRole('link', { name: 'Back to projects' }));
       const retry = deferred();
       api.updateTimelineProject.mockReturnValueOnce(retry.promise);
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry save' })); });
@@ -1375,40 +1447,43 @@ describe('clip and audio library load failures', () => {
     const failure = new Error('network');
     api.listClips.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
     await renderEditor();
+    const library = within(document.getElementById('timeline-library'));
 
-    const notice = await screen.findByRole('status');
+    const notice = await library.findByRole('status');
     expect(notice).toHaveTextContent("Couldn't load your clips.");
     expect(screen.queryByText(/No clips/)).not.toBeInTheDocument();
 
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(api.listClips).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole('status')).toHaveTextContent("Couldn't load your clips.");
+    expect(await library.findByRole('status')).toHaveTextContent("Couldn't load your clips.");
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('button', { name: 'Add to timeline' })).toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(library.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('tells a successful empty audio library apart from a failed one', async () => {
     api.music = { tracks: [] };
     await renderEditor();
+    const library = within(document.getElementById('timeline-library'));
     fireEvent.click(within(screen.getByRole('tablist', { name: 'Clip library' })).getAllByRole('tab')[2]);
     expect(screen.getByText('No audio in the shared music library.')).toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(library.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('shows a failed audio load with Retry, then lists the tracks once the retry succeeds', async () => {
     api.listMusic.mockRejectedValueOnce(new Error('network'));
     await renderEditor();
+    const library = within(document.getElementById('timeline-library'));
     fireEvent.click(within(screen.getByRole('tablist', { name: 'Clip library' })).getAllByRole('tab')[2]);
 
-    const notice = await screen.findByRole('status');
+    const notice = await library.findByRole('status');
     expect(notice).toHaveTextContent("Couldn't load the shared music library.");
     expect(screen.queryByText('No audio in the shared music library.')).not.toBeInTheDocument();
 
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Bed')).toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(library.queryByRole('status')).not.toBeInTheDocument();
   });
 });
 
@@ -1421,4 +1496,40 @@ describe('media settings trigger', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close drawer' }));
     expect(screen.queryByRole('dialog', { name: 'Media Generation Settings' })).toBeNull();
   });
+});
+
+describe('library and cut playback (#26655)', () => {
+  it('lets only one of them play, and leaves Space to a clip whose controls have the focus', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    api.project = project({ segments: [clipSegment] });
+    await renderEditor();
+    const cut = (name) => screen.queryByRole('button', { name });
+    const clip = () => screen.queryByLabelText('A dramatic sunrise', { selector: 'video' });
+
+    fireEvent.click(cut('Play'));
+    expect(cut('Pause')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Play A dramatic sunrise/ }));
+    expect(cut('Play')).toBeInTheDocument();
+    expect(clip()).toBeInTheDocument();
+
+    fireEvent.keyDown(clip(), { code: 'Space', key: ' ' });
+    expect(cut('Play')).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { code: 'Space', key: ' ' });
+    expect(cut('Pause')).toBeInTheDocument();
+    expect(clip()).toBeNull();
+    vi.restoreAllMocks();
+  });
+});
+
+it('says that the clip records did not load, and Retry reads them without dropping an edit', async () => {
+  api.project = project({ segments: [clipSegment, stillSegment] });
+  api.getVideoHistoryByIds.mockRejectedValueOnce(new Error('offline'));
+  await renderEditor();
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not load the clips of this timeline — offline');
+  fireEvent.click(screen.getByRole('button', { name: 'Remove plate.png from timeline' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('button', { name: /^A dramatic sunrise/ })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Remove plate.png from timeline' })).toBeNull();
 });

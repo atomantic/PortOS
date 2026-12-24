@@ -97,10 +97,24 @@ describe('cross-domain insights', () => {
     });
     expect(slow).toMatchObject({ severity: 'warning', title: 'Caffeine Sensitivity', markers: ['rs762551'] });
 
+    // ADA T/T, the strongest result of the two markers.
+    const strongest = await crossInsight('caffeine-chronotype', {
+      chronotype: { ...common, caffeineMarkers: { ada: { rsid: 'rs73598374', status: 'major_concern' } } }
+    });
+    expect(strongest).toMatchObject({ severity: 'warning', title: 'Caffeine Sensitivity', markers: ['rs73598374'] });
+
     const typical = await crossInsight('caffeine-chronotype', {
       chronotype: { ...common, caffeineMarkers: { ada: { rsid: 'rs73598374', status: 'typical' } } }
     });
     expect(typical).toMatchObject({ severity: 'info', title: 'Caffeine Timing' });
+
+    // The sentence and the cutoff agree, also for a record stored with the later cutoff (#26794).
+    const advice = async (caffeineMarkers) => (await crossInsight('caffeine-chronotype', {
+      chronotype: { ...common, behavioralData: {}, geneticMarkers: {}, caffeineMarkers }
+    })).text;
+    expect(await advice({ ada: { status: 'concern' } })).toMatch(/^Your ADA marker suggests .* cut caffeine by 12:00/);
+    expect(await advice({ cyp1a2: { status: 'beneficial' } })).toMatch(/^You process caffeine faster than usual\./);
+    expect(await advice({ cyp1a2: { status: 'concern' }, ada: { status: 'concern' } })).toMatch(/slower processing/);
 
     expect(await crossInsight('caffeine-chronotype', {
       chronotype: { ...common, caffeineMarkers: {} }

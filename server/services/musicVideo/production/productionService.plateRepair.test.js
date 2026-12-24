@@ -43,6 +43,7 @@ vi.mock('../../mediaJobQueue/index.js', async () => ({
     return h.jobs.filter((job) => !kind || job.kind === kind);
   },
   cancelJob: async () => {},
+  canCheckAgain: () => false,
 }));
 // The encoder's contract: a draft row appears on the project; nothing encodes here.
 vi.mock('../render/excerptRender.js', () => ({

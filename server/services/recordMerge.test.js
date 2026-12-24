@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mockNoPeerSync, mockNoPeers, makePathsProxy } from '../lib/mockPathsDataRoot.js';
@@ -9,12 +9,17 @@ const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'record-merge-test-'));
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
 vi.mock('./instances.js', () => mockNoPeers());
+vi.mock('./instanceIdentity.js', async (importOriginal) => ({ ...await importOriginal(), ensureInstanceId: async () => 'example-instance' }));
 vi.mock('./sharing/peerSync.js', () => mockNoPeerSync());
+
+// The catalog links live in PostgreSQL only (recordMerge.db.test.js moves them for real).
+const moveUniversePrimitives = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('./catalog/catalogPrimitives.js', () => ({ moveUniversePrimitives }));
 
 let uuidCounter = 0;
 vi.mock('node:crypto', async () => {
   const actual = await vi.importActual('node:crypto');
-  return { ...actual, randomUUID: () => `uuid-${String(++uuidCounter).padStart(8, '0')}` };
+  return { ...actual, randomUUID: () => `0000-${String(++uuidCounter).padStart(8, '0')}` };
 });
 
 const merge = await import('./recordMerge.js');
@@ -23,6 +28,17 @@ const seriesSvc = await import('./pipeline/series.js');
 const issuesSvc = await import('./pipeline/issues.js');
 const seasonsSvc = await import('./pipeline/seasons.js');
 const collectionsSvc = await import('./mediaCollections.js');
+const worksSvc = await import('./writersRoom/local.js');
+const commissionsSvc = await import('./creativeCommissions/store.js');
+const { resolveCommissionStyleSource } = await import('./creativeCommissions/styleSource.js');
+const musicVideoSvc = await import('./musicVideo/projects/projects.js');
+const storyboardsSvc = await import('./storyboards/index.js');
+const storyBuilderSvc = await import('./storyBuilder/crud.js');
+const directorSvc = await import('./creativeDirector/local.js');
+const scheduleSvc = await import('./taskSchedule.js');
+const loomSvc = await import('./fableLoom/records.js');
+const settingsSvc = await import('./settings.js');
+const { findLorasByCharacter } = await import('./characterLoraResolver.js');
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
@@ -122,6 +138,30 @@ describe('recordMerge — pure union helpers', () => {
     expect(autoResolved).toContainEqual({ field: 'styleGuide', from: 'loser' });
   });
 
+  it('buildSeriesUnion keeps what only the folded copy has, and never replaces the survivor\'s own', () => {
+    const folded = {
+      name: 'S', author: 'A. Writer', authorId: 'author-1', factCritical: true, factReference: 'The bridge opened in 1932.',
+      primaryManuscriptType: 'prose', exportSettings: { trimSize: '6x9', fontSize: 11 }, editorialCheckConfig: { 'cast.names': { enabled: false } },
+      characterArcs: [
+        { characterId: 'chr-1', characterName: 'Example Hero', want: 'the crown', need: 'rest', transitions: [{ id: 't1' }] },
+        { characterId: 'chr-2', characterName: 'Example Guest', want: 'home' },
+      ],
+    };
+    expect(merge.buildSeriesUnion({ name: 'S', characterArcs: [], exportSettings: null, editorialCheckConfig: {}, factCritical: false, factReference: '' }, folded).record)
+      .toMatchObject(folded);
+
+    const own = { name: 'S', author: 'B. Writer', authorId: 'author-2', factReference: 'Mine.', factCritical: false, exportSettings: { trimSize: '5x8' },
+      characterArcs: [{ characterId: 'chr-1', characterName: 'Example Hero', want: 'peace', need: '', transitions: [] }] };
+    const { record, unionSummary } = merge.buildSeriesUnion(own, folded, { author: 'survivor' });
+    expect({ ...own, ...record }).toMatchObject({ author: 'B. Writer', authorId: 'author-2', factReference: 'Mine.', factCritical: false, exportSettings: { trimSize: '5x8', fontSize: 11 } });
+    expect(record.characterArcs).toEqual([
+      { characterId: 'chr-1', characterName: 'Example Hero', want: 'peace', need: 'rest', transitions: [{ id: 't1' }] },
+      folded.characterArcs[1],
+    ]);
+    expect(unionSummary).toContainEqual({ field: 'Character arcs', survivor: 1, merged: 2, added: 1 });
+    expect(merge.buildSeriesUnion(own, folded, { author: 'loser' }).record).toMatchObject({ author: 'A. Writer', authorId: 'author-1' });
+  });
+
   it('buildUniverseUnion applies fieldChoices to resolve conflicts', () => {
     const { conflicts, record } = merge.buildUniverseUnion(
       { name: 'Dup', starterPrompt: 'A', categories: {}, influences: {}, characters: [], places: [], objects: [] },
@@ -156,6 +196,35 @@ describe('recordMerge — pure union helpers', () => {
     expect(neg).toEqual({ field: 'Negative prompt (avoid)', survivor: 0, merged: 1, added: 1 });
     // Empty list fields (characters/places/objects/categories/sheets) are omitted.
     expect(unionSummary.map((r) => r.field)).toEqual(['Style prompt (embrace)', 'Negative prompt (avoid)']);
+  });
+
+  it('buildUniverseUnion keeps the pictures, notes, names and style material of the folded copy', () => {
+    const base = { name: 'W', categories: {}, compositeSheets: [], influences: {}, places: [], objects: [] };
+    const survivor = {
+      ...base, styleImageRefs: ['current.png'],
+      characters: [{ id: 's1', name: 'Ada', physicalDescription: 'Tall', notes: '', imageRefs: ['s.png'], evidence: ['ch. 1'], locked: true, source: 'user' }],
+    };
+    const loser = {
+      ...base, moodBoardId: 'mb-1', visualProfile: { version: 1, generation: { lighting: 'dusk' } }, styleImageRefs: ['older.png'],
+      styleReferences: [{ id: 'style-ref-1', title: 'Ink', imageRefs: ['ink.png'] }],
+      characters: [
+        { id: 'l1', name: 'Ada Vale', aliases: ['Ada', 'Ace'], physicalDescription: 'Short', notes: 'Hates boats', imageRefs: ['l.png'], evidence: [] },
+        { id: 'l2', name: 'Bly', source: 'user', imageRefs: ['b.png'] },
+      ],
+    };
+    const { record, unionSummary } = merge.buildUniverseUnion(survivor, loser);
+    expect(record.characters).toEqual([
+      expect.objectContaining({
+        id: 's1', name: 'Ada', aliases: ['Ace', 'Ada Vale'], physicalDescription: 'Tall', notes: 'Hates boats',
+        imageRefs: ['l.png', 's.png'], evidence: ['ch. 1'], locked: true,
+      }),
+      { id: 'l2', name: 'Bly', source: 'user', imageRefs: ['b.png'] },
+    ]);
+    expect(record).toMatchObject({
+      moodBoardId: 'mb-1', visualProfile: loser.visualProfile, styleReferences: loser.styleReferences, styleImageRefs: ['older.png', 'current.png'],
+    });
+    expect(survivor.characters).toHaveLength(1);
+    expect(unionSummary).toContainEqual({ field: 'Characters', survivor: 1, merged: 2, added: 1 });
   });
 
   it('buildUniverseUnion fieldOverrides honor empty-string clears', () => {
@@ -208,6 +277,7 @@ describe('recordMerge — mergeUniverses (integration)', () => {
   it('executes: unions canon, re-points child series + collection, tombstones loser', async () => {
     const { survivor, loser } = await seed();
     const child = await seriesSvc.createSeries({ name: 'Child', universeId: loser.id });
+    const work = await worksSvc.createWork({ title: 'Chapter one', universeId: loser.id });
 
     // Loser owns a collection with an item; survivor's collection starts empty.
     const loserCol = await collectionsSvc.findOrCreateUniverseCollection({ universeId: loser.id, universeName: 'Clandestiny' });
@@ -223,6 +293,9 @@ describe('recordMerge — mergeUniverses (integration)', () => {
 
     // Child series re-pointed to survivor.
     expect((await seriesSvc.getSeries(child.id)).universeId).toBe(survivor.id);
+
+    // So is a Writers Room work that names the loser.
+    expect((await worksSvc.getWork(work.id)).universeId).toBe(survivor.id);
 
     // Loser tombstoned.
     await expect(universeSvc.getUniverse(loser.id)).rejects.toMatchObject({ code: universeSvc.ERR_NOT_FOUND });
@@ -262,6 +335,126 @@ describe('recordMerge — mergeUniverses (integration)', () => {
     await expect(universeSvc.getUniverse(loser.id)).rejects.toMatchObject({ code: universeSvc.ERR_NOT_FOUND });
   });
 
+  // Decks, world projects and continuity entries live in PostgreSQL only (recordMerge.db.test.js).
+  const nameLoser = async (loserId) => {
+    const commission = await commissionsSvc.createCommission({
+      name: 'Daily picture', enabled: false, targetAbility: 'image',
+      brief: { intent: 'A quiet street', constraints: { universeId: loserId, seriesId: 'series-example' } },
+      schedule: { kind: 'DAILY', atLocalTime: '08:00' },
+    });
+    const video = await musicVideoSvc.createProject({ name: 'Video', concept: { universeId: loserId, universeStyle: 'My own words' } });
+    const board = await storyboardsSvc.createStoryboard({ name: 'Board', universeId: loserId });
+    const session = await storyBuilderSvc.createStorySession({ title: 'Session', intakeMode: 'import', universeId: loserId });
+    const film = await directorSvc.createProject({
+      name: 'Film', workspace: 'video', aspectRatio: '16:9', quality: 'draft', modelId: 'example', targetDurationSeconds: 10,
+      videoDraft: { sources: [{ kind: 'universe', id: loserId }], durationRange: { min: 5, max: 20 } },
+      directive: { goal: 'A film', deliverables: [], constraints: { universeId: loserId } },
+    });
+    await scheduleSvc.updateTaskInterval('universe-bible-images', { taskMetadata: { universeId: loserId, maxEntries: 3 } });
+    return { commission, video, board, session, film };
+  };
+
+  it('moves every other record that names the loser, and says so in the preview', async () => {
+    const { survivor, loser } = await seed();
+    const named = await nameLoser(loser.id);
+
+    const { cascade } = await merge.mergeUniverses(survivor.id, loser.id, {}, { dryRun: true });
+    expect(cascade.linkedRecords).toEqual([
+      { label: 'creative commission', count: 1 }, { label: 'music video', count: 1 }, { label: 'storyboard', count: 1 },
+      { label: 'Story Builder session', count: 1 }, { label: 'Creative Director project', count: 1 }, { label: 'scheduled task', count: 1 },
+    ]);
+
+    await merge.mergeUniverses(survivor.id, loser.id, {});
+
+    const commission = await commissionsSvc.getCommission(named.commission.id);
+    expect(commission.brief).toMatchObject({ intent: 'A quiet street', constraints: { universeId: survivor.id, seriesId: 'series-example' } });
+    expect(await resolveCommissionStyleSource(commission)).toMatchObject({ universeId: survivor.id, universeMissing: false, text: expect.stringContaining('moebius') });
+    expect((await musicVideoSvc.getProject(named.video.id)).concept).toMatchObject({ universeId: survivor.id, universeStyle: 'My own words' });
+    expect((await storyboardsSvc.getStoryboard(named.board.id)).universeId).toBe(survivor.id);
+    expect((await storyBuilderSvc.getStorySession(named.session.id)).universeId).toBe(survivor.id);
+    const film = await directorSvc.getProject(named.film.id);
+    expect(film.directive.constraints.universeId).toBe(survivor.id);
+    expect(film.videoDraft.sources).toEqual([{ kind: 'universe', id: survivor.id }]);
+    expect((await scheduleSvc.getTaskInterval('universe-bible-images')).taskMetadata).toMatchObject({ universeId: survivor.id, maxEntries: 3 });
+  });
+
+  const chr = (n) => `chr-${n}`;
+  it('names the kept character in every record that named the folded one', async () => {
+    const survivor = await universeSvc.createUniverse({ name: 'W', characters: [
+      { id: chr('kept'), name: 'Ada', wardrobes: [{ id: 'wd-kept', name: 'Coat' }] },
+    ] });
+    const loser = await universeSvc.createUniverse({ name: 'W',
+      characters: [
+        { id: chr('folded'), name: 'Ada', wardrobes: [{ id: 'wd-same', name: 'coat' }, { id: 'wd-new', name: 'Gown' }] },
+        { id: chr('guest'), name: 'Bly', relationshipLinks: [{ targetCharacterId: chr('folded'), type: 'sibling' }] },
+      ],
+      objects: [{ id: 'obj-watch', name: 'Watch', attachments: [{ characterId: chr('folded'), role: 'keepsake' }] }] });
+    const series = await seriesSvc.createSeries({ name: 'Child', universeId: loser.id, characterArcs: [{ characterId: chr('folded'), characterName: 'Ada', want: 'home' }] });
+    const issue = await issuesSvc.createIssue({ seriesId: series.id, title: 'One' });
+    await issuesSvc.updateStage(issue.id, 'audio', { lines: [{ id: 'line-001', characterId: chr('folded'), text: 'Hello.' }, { id: 'line-002', characterId: chr('guest'), text: 'Hi.' }] });
+    const scene = { id: 'node-1', title: 'Quay', visualCanon: { characterAppearances: [{ characterId: chr('folded'), wardrobeId: 'wd-new' }] } };
+    const ownStory = await loomSvc.createLoom({ name: 'Own', universeId: loser.id, protagonistCharacterId: chr('folded'), protagonistWardrobeId: 'wd-same' });
+    await loomSvc.mutateLoom(ownStory.id, (loom) => ({ ...loom, episodes: [{ id: 'ep-1', nodes: [scene] }] }));
+    const seriesStory = await loomSvc.createLoom({ name: 'Of the series', seriesId: series.id, protagonistCharacterId: chr('folded') });
+    const video = await musicVideoSvc.createProject({ name: 'Video', concept: { universeId: loser.id, subjects: [{ id: 'mvc-1', kind: 'character', name: 'Ada', canonId: chr('folded') }, { id: chr('folded'), kind: 'character', name: 'Ada, older', canonId: chr('folded') }] } });
+    mkdirSync(join(TEST_DATA_ROOT, 'loras'), { recursive: true });
+    writeFileSync(join(TEST_DATA_ROOT, 'loras', 'lora-ada.safetensors'), 'x');
+    const character = { entryId: chr('folded'), entryKind: 'characters', universeId: loser.id, name: 'Ada' };
+    writeFileSync(join(TEST_DATA_ROOT, 'loras', 'lora-ada.safetensors.metadata.json'), JSON.stringify({ filename: 'lora-ada.safetensors', source: 'trained', character }));
+
+    await merge.mergeUniverses(survivor.id, loser.id, {});
+
+    const merged = await universeSvc.getUniverse(survivor.id);
+    expect(merged.characters.map(({ id }) => id)).toEqual([chr('kept'), chr('guest')]);
+    expect(merged.characters[0].wardrobes.map(({ id }) => id)).toEqual(['wd-kept', 'wd-new']);
+    expect(merged.characters[1].relationshipLinks[0].targetCharacterId).toBe(chr('kept'));
+    expect(merged.objects[0].attachments[0].characterId).toBe(chr('kept'));
+    expect((await seriesSvc.getSeries(series.id)).characterArcs[0]).toMatchObject({ characterId: chr('kept'), want: 'home' });
+    expect((await issuesSvc.getIssue(issue.id)).stages.audio.lines.map(({ characterId }) => characterId)).toEqual([chr('kept'), chr('guest')]);
+    const moved = await loomSvc.getLoom(ownStory.id);
+    expect(moved).toMatchObject({ universeId: survivor.id, protagonistCharacterId: chr('kept'), protagonistWardrobeId: 'wd-kept' });
+    expect(moved.episodes[0].nodes[0].visualCanon.characterAppearances).toEqual([expect.objectContaining({ characterId: chr('kept'), wardrobeId: 'wd-new' })]);
+    expect(await loomSvc.getLoom(seriesStory.id)).toMatchObject({ universeId: null, protagonistCharacterId: chr('kept') });
+    // Scenes name a subject by its own id.
+    expect((await musicVideoSvc.getProject(video.id)).concept.subjects).toMatchObject([{ id: 'mvc-1', canonId: chr('kept') }, { id: chr('folded'), canonId: chr('kept') }]);
+    expect(await findLorasByCharacter({ entryId: chr('kept') })).toEqual([expect.objectContaining({ character: { ...character, entryId: chr('kept'), universeId: survivor.id } })]);
+  });
+
+  it('keeps the loser while one of those records cannot be moved, and a second merge finishes it', async () => {
+    const { survivor, loser } = await seed();
+    const { commission, board } = await nameLoser(loser.id);
+    const spy = vi.spyOn(commissionsSvc, 'updateCommission').mockRejectedValue(new Error('disk full'));
+
+    await expect(merge.mergeUniverses(survivor.id, loser.id, {}))
+      .rejects.toMatchObject({ code: 'MERGE_CASCADE_INCOMPLETE', failed: [{ id: commission.id, name: 'Daily picture', error: 'disk full' }] });
+    expect((await universeSvc.getUniverse(loser.id)).deleted).toBeFalsy();
+    expect((await storyboardsSvc.getStoryboard(board.id)).universeId).toBe(survivor.id);
+
+    spy.mockRestore();
+    await merge.mergeUniverses(survivor.id, loser.id, {});
+    expect((await commissionsSvc.getCommission(commission.id)).brief.constraints.universeId).toBe(survivor.id);
+    await expect(universeSvc.getUniverse(loser.id)).rejects.toMatchObject({ code: universeSvc.ERR_NOT_FOUND });
+  });
+
+  it('changes nothing when the loser could not be deleted, and moves its catalog links before deleting it', async () => {
+    const { survivor, loser } = await seed();
+    const child = await seriesSvc.createSeries({ name: 'Child', universeId: loser.id });
+    const before = await universeSvc.getUniverse(survivor.id);
+    moveUniversePrimitives.mockClear();
+    moveUniversePrimitives.mockRejectedValueOnce(Object.assign(new Error('in use'), { status: 409, code: 'UNIVERSE_PRIMITIVES_IN_USE' }));
+    await expect(merge.mergeUniverses(survivor.id, loser.id, {})).rejects.toMatchObject({ code: 'UNIVERSE_PRIMITIVES_IN_USE' });
+    expect(await universeSvc.getUniverse(survivor.id)).toEqual(before);
+    expect((await seriesSvc.getSeries(child.id)).universeId).toBe(loser.id);
+
+    moveUniversePrimitives.mockClear();
+    const liveAtMove = [];
+    moveUniversePrimitives.mockImplementation(async () => { liveAtMove.push((await universeSvc.getUniverse(loser.id)).id); });
+    await merge.mergeUniverses(survivor.id, loser.id, {});
+    expect(moveUniversePrimitives.mock.calls).toEqual([[loser.id, survivor.id, { rehearse: true }], [loser.id, survivor.id]]);
+    expect(liveAtMove).toEqual([loser.id, loser.id]);
+    moveUniversePrimitives.mockImplementation(async () => {});
+  });
+
   it('refuses to execute with an unresolved scalar conflict', async () => {
     const survivor = await universeSvc.createUniverse({ name: 'X', starterPrompt: 'survivor-prompt' });
     const loser = await universeSvc.createUniverse({ name: 'X', starterPrompt: 'loser-prompt' });
@@ -298,6 +491,65 @@ describe('recordMerge — mergeSeries (integration)', () => {
 
     // Loser tombstoned.
     await expect(seriesSvc.getSeries(loser.id)).rejects.toMatchObject({ code: seriesSvc.ERR_NOT_FOUND });
+  });
+
+  it('moves every other record that names the loser, and the schedule of a survivor stays', async () => {
+    const u = await universeSvc.createUniverse({ name: 'U' });
+    const survivor = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    const loser = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    const issue = await issuesSvc.createIssue({ seriesId: loser.id, title: 'One' });
+    const work = await worksSvc.createWork({ title: 'Chapter one' });
+    await worksSvc.linkToPipeline(work.id, { seriesId: loser.id, issueId: issue.id });
+    const loom = await loomSvc.createLoom({ name: 'Loom', seriesId: loser.id });
+    const session = await storyBuilderSvc.createStorySession({ title: 'Session', intakeMode: 'import', universeId: u.id, seriesId: loser.id });
+    const film = await directorSvc.createProject({
+      name: 'Film', aspectRatio: '16:9', quality: 'draft', modelId: 'example', targetDurationSeconds: 10,
+      directive: { goal: 'A teaser', deliverables: [], constraints: { seriesId: loser.id } },
+    });
+    const commission = await commissionsSvc.createCommission({
+      name: 'Nightly', enabled: false, targetAbility: 'series', brief: { intent: 'Go on', constraints: { seriesId: loser.id } }, schedule: { kind: 'DAILY', atLocalTime: '08:00' },
+    });
+    const other = { seriesId: 'ser-other', enabled: true, cron: '0 1 * * *' };
+    await settingsSvc.updateSettings({ seriesAutopilot: { schedules: [other, { seriesId: loser.id, enabled: true, cron: '0 2 * * *' }] } });
+
+    const { cascade } = await merge.mergeSeries(survivor.id, loser.id, {});
+
+    expect(cascade.linkedRecords).toEqual([
+      { label: 'Writers Room work', count: 1 }, { label: 'FableLoom story', plural: 'FableLoom stories', count: 1 }, { label: 'creative commission', count: 1 },
+      { label: 'Story Builder session', count: 1 }, { label: 'Creative Director project', count: 1 }, { label: 'Autopilot schedule', count: 1 },
+    ]);
+    expect(await worksSvc.getWork(work.id)).toMatchObject({ pipelineSeriesId: survivor.id, pipelineIssueId: issue.id });
+    expect((await loomSvc.getLoom(loom.id)).seriesId).toBe(survivor.id);
+    expect((await storyBuilderSvc.getStorySession(session.id)).seriesId).toBe(survivor.id);
+    expect((await directorSvc.getProject(film.id)).directive.constraints.seriesId).toBe(survivor.id);
+    expect((await commissionsSvc.getCommission(commission.id)).brief.constraints.seriesId).toBe(survivor.id);
+    const schedules = async () => (await settingsSvc.getSettings()).seriesAutopilot.schedules;
+    expect(await schedules()).toEqual([other, { seriesId: survivor.id, enabled: true, cron: '0 2 * * *' }]);
+
+    const third = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    await settingsSvc.updateSettings({ seriesAutopilot: { schedules: [...await schedules(), { seriesId: third.id, enabled: true, cron: '0 3 * * *' }] } });
+    await merge.mergeSeries(survivor.id, third.id, {});
+    expect(await schedules()).toEqual([other, { seriesId: survivor.id, enabled: true, cron: '0 2 * * *' }]);
+  });
+
+  it('gives the canon that the folded series introduced to the kept one', async () => {
+    const u = await universeSvc.createUniverse({ name: 'U' });
+    const survivor = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    const loser = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    await universeSvc.updateUniverse(u.id, () => ({
+      characters: [{ id: 'chr-1', name: 'Ada', sourceSeriesId: loser.id }, { id: 'chr-2', name: 'Bly', sourceSeriesId: 'ser-other' }], places: [{ id: 'plc-1', name: 'Quay', sourceSeriesId: loser.id }],
+    }));
+    await merge.mergeSeries(survivor.id, loser.id, {});
+    const { characters, places } = await universeSvc.getUniverse(u.id);
+    expect([...characters, ...places].map(({ sourceSeriesId }) => sourceSeriesId)).toEqual([survivor.id, 'ser-other', survivor.id]);
+  });
+
+  it('still merges two series whose universe another machine deleted', async () => {
+    const u = await universeSvc.createUniverse({ name: 'U' });
+    const survivor = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    const loser = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    vi.spyOn(universeSvc, 'updateUniverse').mockRejectedValue(Object.assign(new Error('Universe not found'), { code: universeSvc.ERR_NOT_FOUND }));
+    expect((await merge.mergeSeries(survivor.id, loser.id, {})).merged).toBe(true);
   });
 
   it('preserves issue→season grouping by number across the merge', async () => {

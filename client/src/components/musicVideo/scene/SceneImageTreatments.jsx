@@ -4,6 +4,7 @@ import {
   imageTreatmentDateText, imageTreatmentDefaults, isImageTreatmentDate, shotImageTreatment, shotTreatmentImages,
 } from '../../../../../server/lib/musicVideo/musicVideoImageTreatments.js';
 import ShotEditorGroup from '../shot/ShotEditorGroup.jsx';
+import FormAlert from '../../ui/FormAlert';
 import { shotTreatmentUrl } from './sceneImageTreatmentUrls.js';
 
 const control = 'min-w-0 w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0';
@@ -80,6 +81,7 @@ function LivePreview({ projectId, sceneId, imageId, value }) {
 }
 
 function TreatmentEditor({ projectId, scene, imageId, onSave }) {
+  const errorId = useId();
   const saved = shotImageTreatment(scene, imageId);
   const [draft, setDraft] = useState(undefined);
   const [saving, setSaving] = useState(false);
@@ -99,7 +101,7 @@ function TreatmentEditor({ projectId, scene, imageId, onSave }) {
     finally { setSaving(false); }
   };
   return (
-    <fieldset className="min-w-0 space-y-2" disabled={saving}>
+    <fieldset className="min-w-0 space-y-2" disabled={saving} aria-describedby={error ? errorId : undefined}>
       <label className="block">Treatment
         <select className={control} value={value?.type || 'none'} onChange={e => {
           const next = imageTreatmentDefaults(e.target.value, imageId);
@@ -115,7 +117,7 @@ function TreatmentEditor({ projectId, scene, imageId, onSave }) {
         <button type="button" className="port-btn port-btn-primary min-h-[44px] pointer-fine:sm:min-h-0"
           disabled={!changed || (value && !isImageTreatmentDate(value.date))} onClick={save}>{saving ? 'Saving…' : 'Save treatment'}</button>
         {changed && <button type="button" className="rounded border border-port-border px-2 py-1.5" onClick={() => { setDraft(undefined); setError(false); }}>Discard edits</button>}
-        {error && <p role="alert" className="text-port-error">Treatment wasn’t saved. Try again.</p>}
+        {error && <FormAlert as="p" id={errorId} className="text-port-error">Treatment wasn’t saved. Try again.</FormAlert>}
       </div>
     </fieldset>
   );

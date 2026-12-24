@@ -14,19 +14,18 @@
  * Machine-local commission writes and the global timezone both affect registration.
  */
 
-import { isValidCron, isValidRecurrence } from '../eventScheduler.js';
 import { createSettingsGatedScheduler } from '../createSettingsGatedScheduler.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { getSettings } from '../settings.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { COMMISSION_SEED_REFS_USED } from '../../lib/creative/creativeBriefLimits.js';
 import { commissionSkipReason } from '../../lib/creative/commissionSkipReasons.js';
-import { trimToClause } from '../../lib/textUtils.js';
+import { pluralize, trimToClause } from '../../lib/textUtils.js';
 import { videoFormatIssue } from '../../lib/video/videoFormats.js';
 import { renderTargetDefaults } from '../imageGen/cloudProviderConfig.js';
 import { resolveVideoMode, VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { listCommissions, getCommission, recordCommissionRun, commissionEvents, ERR_NOT_FOUND } from './store.js';
-import { commissionToCron, commissionToRecurrence } from './directive.js';
+import { commissionRunnable } from './commissionSchedule.js';
 import { buildCommissionDirective, getAbilityAdapter } from './abilityAdapters.js';
 import { deterministicFeedbackId } from './feedbackLogic.js';
 import { buildMusicTasteRecipe, MUSIC_TASTE_RECIPE_MAX_CONTEXT } from './musicTasteRecipe.js';
@@ -41,15 +40,9 @@ export function activeCommissions(commissions) {
   const out = [];
   for (const c of commissions || []) {
     if (!c || c.enabled === false || !c.id) continue;
-    const recurrence = commissionToRecurrence(c.schedule);
-    if (recurrence) {
-      if (!isValidRecurrence(recurrence)) continue;
-      out.push({ id: c.id, recurrence, timezone: c.schedule?.timezone || null });
-      continue;
-    }
-    const cron = commissionToCron(c.schedule);
-    if (!cron || !isValidCron(cron)) continue;
-    out.push({ id: c.id, cron, timezone: c.schedule?.timezone || null });
+    const runnable = commissionRunnable(c.schedule);
+    if (!runnable) continue;
+    out.push({ id: c.id, ...runnable, timezone: c.schedule?.timezone || null });
   }
   return out;
 }
@@ -191,9 +184,7 @@ export async function runScheduledCommission(commissionId) {
   }
   if (commission.enabled === false) return; // paused — quiet no-op
 
-  const recurrence = commissionToRecurrence(commission.schedule);
-  const cron = commissionToCron(commission.schedule);
-  if (recurrence ? !isValidRecurrence(recurrence) : (!cron || !isValidCron(cron))) return; // schedule became invalid since registration
+  if (!commissionRunnable(commission.schedule)) return; // schedule became invalid since registration
 
   await fireCommission(commission, 'schedule');
 }
@@ -215,31 +206,51 @@ export async function runCommissionNow(commissionId) {
   return fireCommission(commission, 'manual');
 }
 
-// `brief.seedRefs` are catalog ingredient ids; the planner gets names and summaries.
+// `brief.seedRefs` are catalog ingredient ids; the planner gets names and summaries. `note` says how many are gone.
 async function resolveCommissionSeeds(commission) {
   const ids = commission.brief?.seedRefs || [];
-  if (!ids.length) return [];
+  if (!ids.length) return { seeds: [], note: null };
   const [{ resolveIngredientsByIds }, { buildCastFromIngredients }] = await Promise.all([
     import('../catalog/catalogDB.js'),
     import('../creativeDirector/catalogSeed.js'),
   ]);
   const found = await resolveIngredientsByIds(ids);
   const missing = new Set(ids).size - found.length;
-  if (missing > 0) console.log(`⚠️ Creative commission ${commission.id}: ${missing} seed reference(s) not in the catalog, skipped`);
-  return buildCastFromIngredients(found.slice(0, COMMISSION_SEED_REFS_USED));
+  return {
+    seeds: buildCastFromIngredients(found.slice(0, COMMISSION_SEED_REFS_USED)),
+    note: missing > 0 ? `${pluralize(missing, 'catalog entry', 'catalog entries')} of this commission no longer ${missing === 1 ? 'exists, so this run was made without it' : 'exist, so this run was made without them'}.` : null,
+  };
 }
 
 const RATED_RESULT_MAX = 160;
 
-// Each reaction with what it was about, from the ideas this machine kept of earlier runs.
+// Each reaction with what it was about, from the ideas this machine kept of earlier runs, plus
+// the notes left there without a like or dislike, which are never stored as commission feedback.
 async function nameRatedResults(commission) {
-  if (!commission.feedback?.length || !commission.feedbackWindow) return commission;
+  if (!commission.feedbackWindow) return commission;
   const { listEarlierSketches } = await import('../creativeSketches/store.js');
-  const about = new Map((await listEarlierSketches(commission.id)).flatMap(({ id, run_id: runId, premise }) => {
+  const sketches = await listEarlierSketches(commission.id, commission.feedbackWindow);
+  const about = new Map(sketches.flatMap(({ id, run_id: runId, premise }) => {
     const words = trimToClause(premise, RATED_RESULT_MAX);
     return words ? [[deterministicFeedbackId(runId), words], [deterministicFeedbackId(id), words]] : [];
   }));
-  return { ...commission, feedback: commission.feedback.map((entry) => ({ ...entry, about: about.get(entry.id) })) };
+  // A run that made one thing has one verdict: a reaction from while it was made and one to the finished work are one, the last.
+  const alone = new Set(sketches.filter(({ run_size: size }) => size === 1).map(({ run_id: runId }) => runId));
+  const feedback = (commission.feedback ?? [])
+    .filter(({ runId }, index, all) => !alone.has(runId) || index === all.findLastIndex((other) => other.runId === runId))
+    .map((entry) => ({ ...entry, about: about.get(entry.id) }));
+  const stored = new Set(feedback.map(({ id }) => id));
+  const remarks = sketches
+    .map(({ id, rating, note, rated_at: at }) => ({ id: deterministicFeedbackId(id), rating, note, at }))
+    .filter(({ id, rating, note }) => !rating && note && !stored.has(id))
+    // A note with no date counts as the oldest.
+    .sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  // Insert by date without re-sorting the stored reactions, whose order the window already follows.
+  for (const remark of remarks) {
+    const later = feedback.findIndex((entry) => Date.parse(entry.at) > (remark.at ?? 0));
+    feedback.splice(later < 0 ? feedback.length : later, 0, { ...remark, about: about.get(remark.id) });
+  }
+  return { ...commission, feedback };
 }
 
 // What the user likes and avoids in music, strongest first in whole entries, or null when the taste memory says nothing about it.
@@ -292,9 +303,10 @@ async function resolveMusicTasteRecipe(commission) {
  * config every fire; gates on execute-mode + budget; then mints a
  * directive-driven CD project and nudges the advance loop (which runs each plan
  * step through the gated `dispatchCreativeTool`). Every path except a scheduled
- * Synth tick with nothing to do records a run (tagged with its trigger) and
- * returns an outcome:
+ * tick whose sketch set is still being written records a run (tagged with its
+ * trigger). Every path returns an outcome:
  *   { status: 'started', projectId, run }
+ *   { status: 'completed', reason, rendering, sketchIds, run } for a sketch set, `rendering` while something is still being made
  *   { status: 'skipped', reason, run }
  *   { status: 'failed',  error, run }
  */
@@ -358,12 +370,12 @@ async function fireCommission(commission, trigger) {
 
     if (commission.sketchSet) {
       const { runSketchSet } = await import('../creativeSketches/sketchSet.js');
-      const { runId, sketchIds, status, reason, busy } = await runSketchSet({ commission, charge: () => recordDomainUsage('cos', { actions: 1 }) });
+      const { runId, sketchIds, status, reason, rendering, note, busy } = await runSketchSet({ commission, charge: () => recordDomainUsage('cos', { actions: 1 }) });
       // The set being written answers this tick, so nothing is blocked.
       if (busy && trigger === 'schedule') return { status, reason, run: null };
       if (status === 'skipped') return skipBecause(reason);
       if (status === 'failed') return fail(reason, { id: runId, sketchIds });
-      return outcome({ status, sketchIds }, await persistRun(commissionId, { id: runId, status, reason, trigger, sketchIds }));
+      return outcome({ status, reason, rendering, sketchIds }, await persistRun(commissionId, { id: runId, status, reason, note, trigger, sketchIds }));
     }
 
     // Resolve the output-type adapter (#2769). Every supported type (video,
@@ -401,7 +413,7 @@ async function fireCommission(commission, trigger) {
     // gap tracked on #2657.
     const [
       { createProject }, { advanceAfterPlanStepSettled }, { defaultVideoModelId },
-      { composeCommissionStyleSpec, resolveCommissionStyleSource },
+      { composeCommissionStyleSpec, missingLookNote, resolveCommissionStyleSource },
     ] = await Promise.all([
       import('../creativeDirector/local.js'),
       import('../creativeDirector/planAdvance.js'),
@@ -430,10 +442,11 @@ async function fireCommission(commission, trigger) {
     // project styleSpec). Resolved per fire so edits to the universe or board
     // reach the next run.
     const styleSource = await resolveCommissionStyleSource(commission);
+    const { seeds, note: missingSeeds } = await resolveCommissionSeeds(commission);
     // `renderPrompt` belongs to the run, not to the project's directive.
     const { renderPrompt, ...directive } = buildCommissionDirective(await nameRatedResults(commission), {
       styleSource,
-      seeds: await resolveCommissionSeeds(commission),
+      seeds,
       tasteRecipe: startedTasteRecipe,
       defaultVideoModelId,
       effectiveVideoMode,
@@ -480,6 +493,7 @@ async function fireCommission(commission, trigger) {
       trigger,
       projectId: project.id,
       promptUsed: directive.goal,
+      note: [missingLookNote(styleSource), missingSeeds].filter(Boolean).join(' ') || null,
       ...(renderPrompt ? { renderPrompt } : {}),
       ...(startedTasteRecipe ? { tasteRecipe: startedTasteRecipe } : {}),
       ...(startedMusicGeneration ? { musicGeneration: startedMusicGeneration } : {}),

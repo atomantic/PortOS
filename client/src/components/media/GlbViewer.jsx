@@ -349,7 +349,7 @@ export default function GlbViewer({
           <GlbLoadFailure error={loadError} onRetry={retryLoad} />
         ) : (
           <ErrorBoundary fallback={null} onError={(error) => setFailure({ src, error })}>
-            <ThreeCanvas camera={{ position: [0, 0, 3], fov: 45 }} dpr={[1, 2]}>
+            <ThreeCanvas camera={{ position: [0, 0, 3], fov: 45 }} dpr={[1, 2]} ariaLabel="3D model viewer">
               <Light type={AmbientLight} intensity={ambientIntensity} />
               <Light type={DirectionalLight} position={[4, 6, 5]} intensity={keyIntensity} />
               <Light type={DirectionalLight} position={[-4, -2, -5]} intensity={fillIntensity} />

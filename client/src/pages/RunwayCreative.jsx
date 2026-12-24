@@ -1,4 +1,5 @@
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
+import FormAlert from '../components/ui/FormAlert';
 import { useEffect, useRef, useState } from 'react';
 import useMounted from '../hooks/useMounted.js';
 import { useInRouterContext, useSearchParams } from '../lib/router/index.js';
@@ -421,7 +422,10 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
                     </label>
                   ) : <p className="text-sm text-port-muted">{choice.label} does not advertise an aspect ratio setting. Runway uses its default framing.</p>}
                   {stillLimits ? (
-                    <fieldset className="space-y-2">
+                    <fieldset
+                      className="space-y-2"
+                      aria-describedby={[tooFewStills && 'runway-too-few-stills', stillError && 'runway-still-error'].filter(Boolean).join(' ') || undefined}
+                    >
                       <legend>Gallery references (optional, in order)</legend>
                       {sentStills.length > 0 && (
                         <ol className="space-y-2">
@@ -439,14 +443,14 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
                       )}
                       <button type="button" className={button} disabled={sentStills.length >= stillLimits.max} onClick={() => setPickerOpen(true)}>Add gallery still</button>
                       <p className="text-sm text-port-muted">Use up to {stillLimits.max} PNG, JPEG or WebP stills, such as a previz capture or a cast sheet. PortOS uploads each one to your Runway workspace before generating.</p>
-                      {tooFewStills && <p role="alert" className="text-sm text-port-error">{choice.label} needs at least {stillLimits.min} references, or none.</p>}
-                      {stillError && <p role="alert" className="text-sm text-port-error">{stillError}</p>}
+                      {tooFewStills && <FormAlert as="p" id="runway-too-few-stills" className="text-sm text-port-error">{choice.label} needs at least {stillLimits.min} references, or none.</FormAlert>}
+                      <FormAlert as="p" id="runway-still-error" className="text-sm text-port-error">{stillError}</FormAlert>
                     </fieldset>
                   ) : <p className="text-sm text-port-muted">{choice.label} does not accept gallery references here. It generates from the prompt only.</p>}
                 </>
               )}
               {kind === 'video' && choice && (
-                <fieldset className="space-y-2">
+                <fieldset className="space-y-2" aria-describedby={stillError ? 'runway-video-still-error' : undefined}>
                   <legend>Shot settings</legend>
                   {frameLimits ? (
                     <>
@@ -456,7 +460,7 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
                         : <p className="text-sm text-port-muted">{choice.label} uses a start frame only.</p>}
                     </>
                   ) : <p className="text-sm text-port-muted">{choice.label} generates from the prompt only.</p>}
-                  {stillError && <p role="alert" className="text-sm text-port-error">{stillError}</p>}
+                  <FormAlert as="p" id="runway-video-still-error" className="text-sm text-port-error">{stillError}</FormAlert>
                   {clipRatios.length > 0 && (
                     <label className="space-y-1" htmlFor="runway-creative-video-ratio">Aspect ratio
                       <select id="runway-creative-video-ratio" className={field} value={sentVideoRatio} onChange={event => setVideoRatio(event.target.value)}>

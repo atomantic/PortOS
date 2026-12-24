@@ -17,6 +17,7 @@
 
 import { useMemo, useState } from 'react';
 import { FolderOpen, RefreshCw, Scissors, Sparkles, Film, FileJson } from '../icons';
+import AccessibleVideo from '../AccessibleVideo.jsx';
 import AssetInspector from './AssetInspector.jsx';
 import CorrectionNote, { CorrectionToggleButton } from './CorrectionNote.jsx';
 import SpritePreview from './SpritePreview.jsx';
@@ -67,33 +68,49 @@ function AssetCard({ recordId, asset, actions, corrections, onCorrectionChange, 
 
   return (
     <div className="bg-port-bg border border-port-border rounded p-1 space-y-1">
-      <button
-        type="button"
-        onClick={() => onInspect(asset)}
-        className="block w-full text-left rounded hover:opacity-80"
-        title={asset.path}
-      >
-        {hasSpritePreview(asset) ? (
-          <SpritePreview recordId={recordId} path={asset.path} version={assetVersionToken(asset)} className="h-20 rounded" />
-        ) : isVideoAsset(asset) && (
-          // A raw grok clip carries its own magenta matte (not transparent),
-          // so no checkerboard behind it, matching WalkWorkflow's inline clip.
-          <video
+      {isVideoAsset(asset) ? (
+        <div className="relative" title={asset.path}>
+          {/* A raw grok clip carries its own magenta matte (not transparent),
+              so no checkerboard behind it, matching WalkWorkflow's inline clip. */}
+          <AccessibleVideo
             src={spriteAssetUrl(recordId, asset.path, assetVersionToken(asset))}
             className="w-full h-20 object-cover rounded bg-port-bg"
+            wrapperClassName="w-full"
             autoPlay
             loop
             muted
             playsInline
             aria-label={`preview of ${name}`}
           />
-        )}
-        <span className="block text-[10px] text-gray-500 truncate">{name}</span>
-        <span className="flex items-center gap-1 text-[10px] text-gray-600">
-          <StatusBadge status={facets.status} />
-          {hasSpritePreview(asset) ? `${asset.width}×${asset.height}` : formatBytes(asset.size)}
-        </span>
-      </button>
+          <button
+            type="button"
+            onClick={() => onInspect(asset)}
+            className="block w-full text-left rounded hover:opacity-80 after:absolute after:inset-0 after:content-['']"
+          >
+            <span className="block text-[10px] text-gray-500 truncate">{name}</span>
+            <span className="flex items-center gap-1 text-[10px] text-gray-600">
+              <StatusBadge status={facets.status} />
+              {formatBytes(asset.size)}
+            </span>
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onInspect(asset)}
+          className="block w-full text-left rounded hover:opacity-80"
+          title={asset.path}
+        >
+          {hasSpritePreview(asset) && (
+            <SpritePreview recordId={recordId} path={asset.path} version={assetVersionToken(asset)} className="h-20 rounded" />
+          )}
+          <span className="block text-[10px] text-gray-500 truncate">{name}</span>
+          <span className="flex items-center gap-1 text-[10px] text-gray-600">
+            <StatusBadge status={facets.status} />
+            {hasSpritePreview(asset) ? `${asset.width}×${asset.height}` : formatBytes(asset.size)}
+          </span>
+        </button>
+      )}
       {(regenerate || trim || manifest) && (
         <div className="flex gap-1">
           {regenerate && (

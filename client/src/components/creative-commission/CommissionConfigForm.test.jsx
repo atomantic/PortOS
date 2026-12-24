@@ -9,7 +9,7 @@ import { dailySketchSetForm, patchFormState, toForm, toPayload, validateForm } f
 const api = vi.hoisted(() => ({
   listMusicEngines: vi.fn(), getProviders: vi.fn(), getSketchWriter: vi.fn(), getSettings: vi.fn(),
   listImageModels: vi.fn(), listVideoModels: vi.fn(), getVideoGenModelContext: vi.fn(),
-  listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(),
+  listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(), getCommissionMusicMood: vi.fn(),
   getCatalogIngredientCards: vi.fn(), listCatalogIngredients: vi.fn(),
 }));
 vi.mock('../ui/Toast');
@@ -19,7 +19,9 @@ vi.mock('../../services/apiCatalog.js', () => ({
   listCatalogIngredientsForRef: vi.fn(async () => []),
 }));
 vi.mock('../../services/apiMusic.js', () => ({ listMusicEngines: api.listMusicEngines }));
-vi.mock('../../services/apiCreativeCommission.js', () => ({ getSketchWriter: api.getSketchWriter }));
+vi.mock('../../services/apiCreativeCommission.js', () => ({
+  getSketchWriter: api.getSketchWriter, getCommissionMusicMood: api.getCommissionMusicMood,
+}));
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
 vi.mock('../../services/apiSystem.js', () => ({ getSettings: api.getSettings }));
 vi.mock('../../services/apiImageVideo.js', () => ({
@@ -232,6 +234,30 @@ describe('CommissionConfigForm music length', () => {
 });
 
 describe('CommissionConfigForm style source', () => {
+  const renderLook = (targetAbility, taste) => render(<CommissionConfigForm
+    form={toForm({
+      targetAbility,
+      brief: { intent: 'x', constraints: { moodBoardId: 'b1' }, musicTaste: taste ? { source: 'digital-twin' } : null },
+    })}
+    patchForm={() => {}} saving={false} onSave={() => {}}
+  />);
+
+  it.each([
+    ['hushed, rain-grey', 'The music prompt adds: “Mood: hushed, rain-grey.”'],
+    ['', 'This look has no text, so it has no effect on the music.'],
+  ])('tells a taste-aware music commission what its look adds (%s)', async (mood, text) => {
+    api.getCommissionMusicMood.mockResolvedValue({ mood });
+    renderLook('music', true);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(api.getCommissionMusicMood).toHaveBeenCalledWith({ universeId: '', moodBoardId: 'b1' }, { silent: true });
+  });
+
+  it.each([['music', false], ['video', true]])('reads no mood words for %s (taste %s)', async (ability, taste) => {
+    renderLook(ability, taste);
+    await act(async () => {});
+    expect(api.getCommissionMusicMood).not.toHaveBeenCalled();
+  });
+
   it('picks a universe, previews its style tags, and picks a mood board', async () => {
     api.listUniverseNames.mockResolvedValue([{ id: 'u1', name: 'Example Universe' }]);
     api.listUniverseStyles.mockResolvedValue([{ id: 'u1', name: 'Example Universe', influences: { embrace: ['ink wash'], avoid: ['neon'] } }]);
@@ -301,6 +327,12 @@ describe('CommissionConfigForm video duration controls', () => {
       ]);
     });
 
+    it('shows a chosen model that is gone from this machine, and not the default', async () => {
+      render(<StoredHarness generation={{ videoModelId: 'example-removed' }} />);
+      expect(await screen.findByRole('option', { name: 'example-removed (not on this machine)' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Local video model')).toHaveDisplayValue('example-removed (not on this machine)');
+    });
+
     it('opens a longer stored length, refuses it at the save and saves the lowered one', async () => {
       render(<StoredHarness generation={{ videoModelId: 'example-listed' }} />);
       expect(await screen.findByText('Example Listed makes at most 15 seconds.')).toBeInTheDocument();
@@ -356,10 +388,11 @@ describe('CommissionConfigForm backends that are not set up', () => {
     expect(screen.queryByText(missing)).not.toBeInTheDocument();
   });
 
-  it('warns about a video backend without a key, also when it makes images', async () => {
+  it('warns about a video backend without a key on a music video, which offers no image backend', async () => {
     api.getSettings.mockResolvedValue({ imageGen: { fal: { enabled: true } } });
     renderForm({ targetAbility: 'music-video', generation: { videoMode: 'fal', imageMode: 'fal' } });
     expect(await screen.findByText(missing)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Image backend')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Media Gen Settings' })).toHaveAttribute('href', '/media/image?settings=1');
   });
 
@@ -384,14 +417,13 @@ describe('CommissionConfigForm quality', () => {
   it.each([
     ['image', { imageMode: 'codex' }, false],
     ['video', { videoMode: 'grok' }, false],
-    ['music-video', { videoMode: 'grok', imageMode: 'codex' }, false],
+    ['music-video', { videoMode: 'grok' }, false],
     ['image', { imageMode: 'local' }, true],
     ['image', { imageMode: 'external' }, true],
     ['image', { imageMode: 'auto' }, true, IGNORED],
     ['video', { videoMode: 'local' }, true],
     ['video', { videoMode: 'auto' }, true, IGNORED],
-    ['music-video', { videoMode: 'grok', imageMode: 'external' }, true, IGNORED],
-    ['music-video', { videoMode: 'local', imageMode: 'codex' }, true, IGNORED],
+    ['music-video', { videoMode: 'local' }, true],
   ])('for %s on %j is shown: %s', async (targetAbility, generation, shown, note) => {
     render(<QualityHarness targetAbility={targetAbility} generation={generation} />);
     await waitFor(() => expect(api.getSettings).toHaveBeenCalled());

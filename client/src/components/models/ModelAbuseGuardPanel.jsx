@@ -2,6 +2,7 @@ import { Link } from '../../lib/router/index.js';
 import { useCallback, useEffect, useState } from 'react';
 import { Download, ExternalLink, RefreshCw, ShieldCheck } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
+import FormAlert from '../ui/FormAlert';
 import PromptGuardHfAccessNotice from '../imageGen/PromptGuardHfAccessNotice.jsx';
 import { useHfTokenStatus } from '../../hooks/useHfTokenStatus';
 import {
@@ -227,13 +228,15 @@ export default function ModelAbuseGuardPanel() {
         <p className="text-xs text-gray-400">Paste any text to run the local abuse scan on demand. A pass does not establish trust; this does not run the separate GitHub contribution assessment.</p>
         <label htmlFor="abuse-guard-content" className="block text-xs text-gray-300">Text to check</label>
         <textarea id="abuse-guard-content" value={scanText} disabled={scanning}
+          aria-invalid={Boolean(scanError || scanText.length > MANUAL_SCAN_MAX_CHARS) || undefined}
+          aria-describedby={scanError ? 'abuse-guard-content-error' : undefined}
           onChange={(event) => { setScanText(event.target.value); setScanResult(null); setScanError(''); }}
           rows={5} className="w-full rounded border border-port-border bg-port-bg p-2 text-sm text-white" />
         <p className="text-xs text-gray-400">{formatCount(scanText.length)} / {formatCount(MANUAL_SCAN_MAX_CHARS)} characters{scanText.length > MANUAL_SCAN_MAX_CHARS ? ' — shorten the text before checking.' : ''}</p>
         <button type="submit" disabled={scanning || !scanText.trim() || scanText.length > MANUAL_SCAN_MAX_CHARS} className="px-3 py-2 pointer-coarse:min-h-11 text-xs border border-port-border rounded text-port-accent disabled:opacity-50">
           {scanning ? 'Checking…' : 'Check content'}
         </button>
-        {scanError && <p role="alert" className="text-xs text-port-warning">{scanError}</p>}
+        <FormAlert id="abuse-guard-content-error" as="p" className="text-xs text-port-warning">{scanError}</FormAlert>
         {scanResult && <div role="status" className="text-xs space-y-1">
           <p className={scanResult.safe ? 'text-port-success' : 'text-port-warning'}>{scanResult.safe ? 'No abuse detected' : 'Content flagged by the abuse guard'}</p>
           {(scanResult.findings || []).map((finding, index) => <p key={`${finding.category}-${index}`} className="text-gray-300">{finding.reason}</p>)}

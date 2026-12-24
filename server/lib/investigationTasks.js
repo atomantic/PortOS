@@ -158,7 +158,7 @@ export const INVESTIGATION_APPROVAL_REASON_PREFIX = 'investigation-loop:';
  * are interpolated from the constants above so it can't drift from them.
  */
 export const LOOP_REASON_PROSE = {
-  'repeat-fingerprint': `This exact failure cause was already investigated within the last ${INVESTIGATION_LOOP_WINDOW_MS / (60 * 60 * 1000)} hours and it has come back — the previous fix did not hold, so this one is held for you instead of spawning another unattended agent that would repeat it.`,
+  'repeat-fingerprint': `This exact failure cause was already investigated within the last ${INVESTIGATION_LOOP_WINDOW_MS / (60 * 60 * 1000)} hours and it has come back, so this one is held for you instead of spawning another unattended agent that could repeat it. If the earlier investigation merged a fix, check that PortOS has restarted with it.`,
   'failure-storm': `${INVESTIGATION_STORM_HOLD_THRESHOLD} other agent failure(s) were already filed for investigation this hour, one slot short of the circuit breaker suppressing them entirely — failures are cascading rather than isolated, so this one is held for you rather than spending another unattended agent on a symptom.`
 };
 

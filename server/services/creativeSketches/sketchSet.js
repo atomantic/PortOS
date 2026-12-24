@@ -102,7 +102,7 @@ const nothingToRenderWith = () => new ServerError('The commission of this idea w
  * has now. No text model runs. Resolves the sketch: `queued`, or `failed` when that renderer still cannot run.
  */
 export async function retrySketch(id) {
-  const [{ getCommission, ERR_NOT_FOUND }, { getSettings }, { listJobs }] = await Promise.all([
+  const [{ getCommission, ERR_NOT_FOUND }, { getSettings }, { canCheckAgain, checkRemoteRequestAgain, listJobs }] = await Promise.all([
     import('../creativeCommissions/store.js'), import('../settings.js'), import('../mediaJobQueue/index.js'),
   ]);
   const { source_id: commissionId } = await readSketch(id);
@@ -111,8 +111,14 @@ export async function retrySketch(id) {
   const settings = await getSettings();
   const sketch = await requeueSketch(id);
   // The Render Queue can already hold a render of this sketch. Wait for that one instead of paying for another.
-  const live = listJobs().find(job => job.params?.creativeSketch?.sketchId === id && ['queued', 'running'].includes(job.status));
-  if (live) await setSketchJob(id, live.id);
+  const jobs = listJobs().filter(job => job.params?.creativeSketch?.sketchId === id);
+  // A clip that its provider accepted is checked again under its own job. Another renderer makes a new one.
+  const waiting = jobs.find(job => ['queued', 'running'].includes(job.status))
+    ?? jobs.findLast(job => canCheckAgain(job) && job.params.mode === commission.sketchSet.clipMode);
+  if (waiting) {
+    await setSketchJob(id, waiting.id);
+    if (canCheckAgain(waiting)) await checkRemoteRequestAgain(waiting.id);
+  }
   else await queueRender({ sketch, commission, settings });
   return readSketch(id);
 }
@@ -179,13 +185,13 @@ async function writeSet({ commission, charge }) {
   if (counts.clip) await assertClipBackend(settings, commission);
   const writer = await resolveSketchWriter(assignment);
 
-  const [{ resolveCommissionStyleSource }, { getActiveTwinBriefing }, { runPromptThroughProvider }, { assertTextFitsKnownWindow }] = await Promise.all([
+  const [{ missingLookNote, resolveCommissionStyleSource }, { getActiveTwinBriefing }, { runPromptThroughProvider }, { assertTextFitsKnownWindow }] = await Promise.all([
     import('../creativeCommissions/styleSource.js'), import('../digitalTwin/digital-twin-context.js'), import('../promptRunner.js'), import('../promptRunner/windowCheck.js'),
   ]);
   const [style, twinBriefing, earlier, seeds] = await Promise.all([
     resolveCommissionStyleSource(commission, { lookOnly: true }),
     getActiveTwinBriefing({ creative: true }),
-    listEarlierSketches(commission.id),
+    listEarlierSketches(commission.id, commission.feedbackWindow),
     note ? [] : chooseSeeds(sketchSet),
   ]);
   const { prompt, promptAdditions } = buildSketchSetPrompt({ commission, frame: frameOf(commission), note, seeds, look: style?.text, twinBriefing, earlier });
@@ -204,6 +210,7 @@ async function writeSet({ commission, charge }) {
     if (stopped()) await cancelSketch(sketch);
     else if (await queueRender({ sketch, commission, settings })) queued += 1;
   }
+  const paused = stopped() && renders.length > 0;
   // The render that was being queued during the stop.
   if (stopped()) await cancelWaitingRenders(commission.id);
   console.log(`🎨 Creative commission ${commission.id} wrote ${sketches.length} sketches, ${queued} render(s) queued`);
@@ -214,10 +221,16 @@ async function writeSet({ commission, charge }) {
   // A set of nothing but tunes has used its note only when one of them plays.
   const onlyTunes = tunes.length === sketches.length;
   if (note && (queued || sketches.some(({ kind }) => kind === 'text'))) await useNote();
+  const nothingQueued = renders.length === sketches.length && !queued;
   return {
-    runId, sketchIds: sketches.map(({ id }) => id), onlyTunes,
-    ...(renders.length === sketches.length && !queued
-      ? { status: 'failed', reason: 'No render could be queued. Each sketch shows its reason.' }
+    runId, sketchIds: sketches.map(({ id }) => id), onlyTunes, note: missingLookNote(style),
+    // Whether anything is still being made after this answer.
+    rendering: !stopped() && queued + tunes.length > 0,
+    ...(paused
+      ? { status: 'completed', reason: queued
+        ? 'The commission was paused while its renders were being queued. Those that had not started were canceled. You can try each of them again.'
+        : 'The commission was paused before its renders started. You can try each of them again.' }
+      : nothingQueued ? { status: 'failed', reason: 'No render could be queued. Each sketch shows its reason.' }
       : { status: 'completed', reason: sketches.length < items.length ? `The model wrote ${sketches.length} of ${items.length} sketches.` : null }),
     // Writing a tune can take a local model an hour, so nothing waits for it.
     tunes: makeTunes(tunes, writer, stopped).then(made => (note && onlyTunes && made ? useNote() : null))

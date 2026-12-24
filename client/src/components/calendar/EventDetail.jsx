@@ -2,13 +2,7 @@ import { MapPin, Clock, Users, Repeat, CalendarDays, Video } from '../icons';
 import { formatEventDateTime } from '../../lib/formatters';
 import { isHttpUrl } from '../../lib/urlNormalize';
 import Drawer from '../Drawer';
-
-const RSVP_STYLES = {
-  accepted: 'bg-port-success/20 text-port-success',
-  declined: 'bg-port-error/20 text-port-error',
-  tentative: 'bg-port-warning/20 text-port-warning',
-  none: 'bg-gray-700 text-gray-400'
-};
+import { rsvpChip } from './calendarUtils';
 
 export default function EventDetail({ event, onClose }) {
   // Re-check the scheme at render time as well as at sync time: a cached event
@@ -116,8 +110,8 @@ export default function EventDetail({ event, onClose }) {
                       <span className="text-gray-500 ml-1 text-xs">({attendee.email})</span>
                     )}
                   </div>
-                  <span className={`px-2 py-0.5 text-[10px] font-medium rounded shrink-0 ${RSVP_STYLES[attendee.status] || RSVP_STYLES.none}`}>
-                    {attendee.status || 'none'}
+                  <span className={`px-2 py-0.5 text-[10px] font-medium rounded shrink-0 ${rsvpChip(attendee.status).className}`}>
+                    {rsvpChip(attendee.status).label}
                   </span>
                 </div>
               ))}
@@ -129,8 +123,8 @@ export default function EventDetail({ event, onClose }) {
         {event.myStatus && event.myStatus !== 'none' && event.myStatus !== 'unknown' && (
           <div>
             <h3 className="text-xs font-medium text-gray-500 uppercase mb-2">Your Response</h3>
-            <span className={`px-2 py-1 text-xs font-medium rounded ${RSVP_STYLES[event.myStatus] || RSVP_STYLES.none}`}>
-              {event.myStatus}
+            <span className={`px-2 py-1 text-xs font-medium rounded ${rsvpChip(event.myStatus).className}`}>
+              {rsvpChip(event.myStatus).label}
             </span>
           </div>
         )}

@@ -10,8 +10,9 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { assertMediaKeysDeletable } from '../mediaUsage.js';
 import { forgetPoolAssets, getMusicVideoMediaPool } from './mediaPool.js';
-import { KIND_OF_SLOT, isPoolDeletionReserved, reservePoolDeletion, usedKeys } from './mediaPoolWriteGuard.js';
+import { KIND_OF_SLOT, isPoolDeletionReserved, reservePoolDeletion, slotsUsing, usedKeys } from './mediaPoolWriteGuard.js';
 import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects/projects.js';
+import { dropDeletedSceneMedia } from './projects/projectBoardEdits.js';
 import { requireProject } from './requireProject.js';
 
 /**
@@ -74,6 +75,34 @@ export function deleteMusicVideoPoolAssets(project, items, { force = false } = {
   });
 }
 
+/**
+ * Delete the file of one take from the media library (the shot card's Delete): files go to the Trash on the machine that
+ * owns them. The shot's own selection never blocks it: the slot is left empty. A file any record uses, this shot
+ * included, is refused with 409 MEDIA_IN_USE unless `force`. Resolves the deleteMediaAnywhere result, with
+ * `{ scene, edit }` once the copy here is gone; without them (a delete waiting for its owner) the take stays. Until the
+ * file is gone no other shot can pick it.
+ */
+export async function deleteSceneTakeMedia(id, sceneId, takeId, { force = false } = {}) {
+  const project = await requireProject(id);
+  const take = project.scenes?.find((scene) => scene.sceneId === sceneId)?.takes?.find((entry) => entry.takeId === takeId);
+  if (!take) throw new ServerError('Take not found', { status: 404, code: 'NOT_FOUND' });
+  const item = { kind: KIND_OF_SLOT[take.kind], assetId: take.assetId };
+  const key = assetKey(item);
+  let dropped = null;
+  const { items: [{ kind, assetId, gone, ...result }] } = await deleteAdmittedAssets(async () => {
+    if (isPoolDeletionReserved(key)) refuseUsed(1);
+    await assertMediaKeysDeletable([key], { force });
+    return [item];
+  }, {
+    keepSelections: true,
+    // The shot itself may have been deleted meanwhile.
+    onGone: async () => {
+      dropped = await dropDeletedSceneMedia(id, sceneId, item).catch((err) => { if (err?.status === 404) return null; throw err; });
+    },
+  });
+  return { ...result, ...dropped };
+}
+
 /** Every still and clip a music video shot uses now. */
 export const musicVideoUsedKeys = async () => new Set((await listProjects({ stored: true })).flatMap(project => [...usedKeys(project)]));
 
@@ -83,16 +112,20 @@ export const musicVideoUsedKeys = async () => new Set((await listProjects({ stor
  * an item that failed, so the rest of the batch goes on; without it the first failure ends the batch. `recheck(item)` runs
  * right before each file goes and keeps the file (status `in-use`) when it resolves false: only music videos honor the
  * reservation, so another record can pick a file while an earlier one is deleted. `hereOnly` as in deleteMediaAnywhere.
+ * `keepSelections` lets shots that already use an item keep it while it is deleted, for an `admit` that allows used files.
+ * `onGone(item)` runs once an item's copy here is gone, before any shot can pick it again.
  */
-export async function deleteAdmittedAssets(admit, { onError, recheck, hereOnly = false } = {}) {
+export async function deleteAdmittedAssets(admit, { onError, recheck, onGone, keepSelections = false, hereOnly = false } = {}) {
   const { withBackupAssetPublication } = await import('../../lib/backupSnapshotBoundary.js');
   // Backup admission precedes the project boundary, matching gallery/history
   // deletion; one lease covers physical deletion and project cleanup.
   return withBackupAssetPublication(async () => {
     const { items, releases } = await withProjectMediaMutation(async () => {
       const admitted = await admit();
+      const projects = keepSelections ? await listProjects({ stored: true }) : [];
       // Reserve the entire batch before releasing the write queue for physical deletion.
-      return { items: admitted, releases: [...new Set(admitted.map(assetKey))].map(reservePoolDeletion) };
+      return { items: admitted, releases: [...new Set(admitted.map(assetKey))]
+        .map((key) => reservePoolDeletion(key, projects.flatMap((project) => slotsUsing(project, key)))) };
     });
     const results = [];
     const forget = [];
@@ -112,7 +145,10 @@ export async function deleteAdmittedAssets(admit, { onError, recheck, hereOnly =
           });
         const gone = poolCopyGone(result);
         results.push({ kind: item.kind, assetId: item.assetId, ...result, gone });
-        if (gone) forget.push(assetKey(item));
+        if (gone) {
+          forget.push(assetKey(item));
+          await onGone?.(item);
+        }
       }
     } finally {
       // Even when a later deletion fails, forget the completed prefix. Keep the

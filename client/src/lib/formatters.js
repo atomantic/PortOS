@@ -369,6 +369,9 @@ export function formatCount(n, { fallback = '—', maximumFractionDigits = 0 } =
  */
 export const plural = (n, word) => pluralize(n, word, undefined, formatCount);
 
+/** What a clip batch says of clips it fetches instead of paying again: "2 clips are already paid for and are fetched at no new charge." */
+export const paidClipsText = (count) => `${plural(count, 'clip')} ${count === 1 ? 'is' : 'are'} already paid for and ${count === 1 ? 'is' : 'are'} fetched at no new charge.`;
+
 /**
  * Round to `decimals` places and drop trailing zeros (170.35000000000002 → 170.4); null for non-finite input.
  * @param {number|string|null|undefined} value

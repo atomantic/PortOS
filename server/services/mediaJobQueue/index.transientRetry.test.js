@@ -2,7 +2,10 @@
 // Shared mocks, stubs and per-test lifecycle live in ./index.test.fixture.js,
 // which must stay the first import that can resolve a mocked module.
 import { describe, it, expect } from 'vitest';
-import { stubs, mediaJobQueue, imageGenEvents, videoGenEvents, importFresh, waitFor, persistedJobs } from './index.test.fixture.js';
+import { tempDataDir, stubs, mediaJobQueue, imageGenEvents, videoGenEvents, importFresh, waitFor, persistedJobs } from './index.test.fixture.js';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const BUSY = 'Codex generation failed: Exit code 1\nERROR: stream error: resource_exhausted';
 const status = (id) => mediaJobQueue.getJob(id)?.status;
@@ -44,6 +47,28 @@ describe('busy-provider requeue (#24580)', () => {
     } finally {
       stop();
     }
+  });
+
+  it('sends the reviewed picture of an edit again after the provider was busy', async () => {
+    mediaJobQueue.setTransientRetryDelaysForTests([10]);
+    const source = join(tempDataDir, 'images', 'reviewed.png');
+    mkdirSync(join(tempDataDir, 'images'), { recursive: true });
+    writeFileSync(source, 'reviewed bytes');
+    const received = [];
+    stubs.generateImageCodex.mockImplementation(async ({ jobId, referenceImagePaths }) => {
+      received.push(readFileSync(referenceImagePaths[0], 'utf8'));
+      const outcome = received.length === 1 ? ['failed', { error: BUSY }] : ['completed', { filename: `${jobId}.png` }];
+      setTimeout(() => imageGenEvents.emit(outcome[0], { generationId: jobId, mode: 'codex', inputProcessSettled: true, ...outcome[1] }), 0);
+      return { jobId };
+    });
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'image', params: {
+      mode: 'codex', prompt: 'edit', referenceImagePaths: [source],
+      reviewedReferenceDigest: createHash('sha256').update('reviewed bytes').digest('hex'),
+    } });
+    writeFileSync(source, 'changed after the review');
+    await waitFor(() => ['completed', 'failed'].includes(status(jobId)));
+    expect(mediaJobQueue.getJob(jobId)).toMatchObject({ status: 'completed', transientAttempts: 1 });
+    expect(received).toEqual(['reviewed bytes', 'reviewed bytes']);
   });
 
   it('holds the jobs behind it on that lane while it waits, but not other lanes', async () => {
@@ -89,6 +114,15 @@ describe('busy-provider requeue (#24580)', () => {
     expect(mediaJobQueue.getJob(jobId).transientAttempts).toBeUndefined();
   });
 
+  it('does not start a chained clip again by itself, since its first chunks can be finished', async () => {
+    mediaJobQueue.setTransientRetryDelaysForTests([10]);
+    scriptCli(stubs.generateChainedVideo, videoGenEvents, [{ error: BUSY, notRendered: true }], 'local');
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { modelId: 'example-mlx', prompt: 'a harbour', chunks: 2 } });
+    await waitFor(() => ['failed', 'completed'].includes(status(jobId)));
+    expect(status(jobId)).toBe('failed');
+    expect(stubs.generateChainedVideo).toHaveBeenCalledOnce();
+  });
+
   it('requeues an unbilled fal 429 on submit, but never resends a 5xx with an unreadable submit response', async () => {
     mediaJobQueue.setTransientRetryDelaysForTests([10, 10, 10, 10]);
     scriptCli(stubs.generateImageFal, imageGenEvents, [
@@ -115,6 +149,19 @@ describe('busy-provider requeue (#24580)', () => {
     await waitFor(() => status(jobId) === 'completed');
     expect(stubs.generateVideoGrok).toHaveBeenCalledTimes(2);
     expect(mediaJobQueue.getJob(jobId).transientAttempts).toBe(1);
+  });
+
+  it.each([
+    ['a chain with finished parts', { chainDurations: [6, 6] }, {}],
+    ['a clip that arrived in part', {}, { results: [{ filename: 'part-1.mp4' }] }],
+    ['a Creative Director attempt', { videoProduction: { projectId: 'cd-1', attemptId: 'a-1' } }, {}],
+  ])('does not send %s again by itself after the provider was busy', async (_label, params, payload) => {
+    mediaJobQueue.setTransientRetryDelaysForTests([10]);
+    scriptCli(stubs.generateVideoGrok, videoGenEvents, [{ error: BUSY, ...payload }], 'grok');
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'grok', prompt: 'a harbour', ...params } });
+    await waitFor(() => ['failed', 'completed'].includes(status(jobId)));
+    expect(status(jobId)).toBe('failed');
+    expect(stubs.generateVideoGrok).toHaveBeenCalledOnce();
   });
 
   it('restores a waiting job as queued with its attempt count after a restart', async () => {

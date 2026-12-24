@@ -25,9 +25,10 @@ vi.mock('../genome.js', () => ({ getGenomeSummary: async () => null, getSnpIndex
 vi.mock('../mortalLoomStore.js', async (original) => ({ ...await original(), mlApplyGoalChanges: async () => false }));
 
 const { PATHS } = await import('../../lib/fileUtils.js');
-const { getGoals, getGoalsTree, updateGoal } = await import('./goals.js');
+const { createGoal, getGoals, getGoalsTree, setBirthDate, updateGoal } = await import('./goals.js');
 const { getIdentityStatus } = await import('./status.js');
-const { readLongevity } = await import('./longevity.js');
+const { getLongevity, readLongevity } = await import('./longevity.js');
+const { getBirthDate, updateBirthDate } = await import('../meatspace/meatspace.js');
 
 const goalsFile = () => join(PATHS.digitalTwin, 'goals.json');
 async function seed(path, value) {
@@ -89,4 +90,40 @@ it('reports an unreadable synced store rather than unset, and serves a local dat
   const goals = await getGoals();
   expect(goals.birthDate).toBe('1970-03-01');
   expect(goals).not.toHaveProperty('birthDateUnreadable');
+});
+
+it('takes a birth date saved in MeatSpace before there is a goals file', async () => {
+  await updateBirthDate('1970-03-01');
+  expect((await getGoals()).birthDate).toBe('1970-03-01');
+  expect((await getLongevity()).timeHorizons.ageYears).toBe(ageFrom('1970-03-01'));
+  expect((await createGoal({ title: 'Example', horizon: '5-year' })).urgency).toEqual(expect.any(Number));
+});
+
+it('shows a birth date that an earlier version kept only in MeatSpace, below a synced one', async () => {
+  await seed(join(PATHS.meatspace, 'config.json'), { birthDate: '1970-03-01' });
+  expect((await getGoals()).birthDate).toBe('1970-03-01');
+  expect((await getLongevity()).timeHorizons.ageYears).toBe(ageFrom('1970-03-01'));
+  expect((await createGoal({ title: 'Example', horizon: '5-year' })).urgency).toEqual(expect.any(Number));
+  await synced({ birthDate: '1990-03-01' });
+  sync.enabled = true;
+  expect((await getGoals()).birthDate).toBe('1990-03-01');
+});
+
+it('copies a birth date set on the Goals tab to MeatSpace', async () => {
+  await setBirthDate('1980-03-01');
+  expect((await getBirthDate()).birthDate).toBe('1980-03-01');
+});
+
+it('keeps an unreadable goals file when a birth date is saved in MeatSpace', async () => {
+  await seed(goalsFile(), 'not json');
+  await expect(updateBirthDate('1970-03-01')).rejects.toThrow();
+  expect(await readFile(goalsFile(), 'utf8')).toBe('not json');
+  expect((await getBirthDate()).birthDate).toBeNull();
+});
+
+it('counts longevity as known once the birth date is, as the card with the years left does', async () => {
+  await local(null);
+  expect((await getIdentityStatus()).sections.longevity.status).toBe('unavailable');
+  await local('1970-03-01');
+  expect((await getIdentityStatus()).sections.longevity).toMatchObject({ status: 'active', adjustedLifeExpectancy: 80 });
 });

@@ -12,6 +12,7 @@
 import { randomUUID } from 'node:crypto';
 import { lyricTokens } from './timedText.js';
 import { DEFAULT_MAX_SHOT_SEC } from './shots/shotPlan.js';
+import { withOwnSpan } from '../../lib/musicVideo/musicVideoLayers.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 
 const EPS = 1e-6;
@@ -297,13 +298,14 @@ export function remapSongTimeline(project, revision) {
     pieces[0].startSec = gap.startSec;
     pieces[pieces.length - 1].endSec = gap.endSec;
     for (const piece of pieces) {
-      newScenes.push({ label: `New: ${piece.cues[0].text}`.slice(0, 120), startSec: round3(piece.startSec), endSec: round3(piece.endSec), lyricText: lyricTextOf(piece.cues), prompt: '' });
+      newScenes.push({ label: `New: ${piece.cues[0].text}`.slice(0, 120), startSec: round3(piece.startSec), endSec: round3(piece.endSec), lyricText: lyricTextOf(piece.cues), prompt: '', pacingCut: true });
     }
   }
 
   const counts = { kept: 0, changed: 0, new: newScenes.length, removed: 0 };
   for (const entry of Object.values(sceneReview)) counts[entry.status] += 1;
-  return { scenes, newScenes, sceneReview, counts, map, cues };
+  // The new song cleared what placed each shot, so the spans moved here are the shots' own.
+  return { scenes: scenes.map((scene) => (sceneReview[scene.sceneId] ? withOwnSpan(scene) : scene)), newScenes, sceneReview, counts, map, cues };
 }
 
 /**

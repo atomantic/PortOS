@@ -12,15 +12,16 @@ import { probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { providerFailureEvidence } from '../../lib/provider/providerFailureEvidence.js';
-import { unsavedResultReason } from '../../lib/provider/remoteMediaJobPoll.js';
+import { isResultGone } from '../../lib/provider/remoteResultRead.js';
+import { unsavedResultReason, withAccountHint } from '../../lib/provider/remoteMediaJobPoll.js';
 import { createHostedJobRunner } from '../../lib/hostedJobRunner.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
-import { closeJobAfterDelay } from '../../lib/sseUtils.js';
+import { broadcastSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { videoGenEvents } from './events.js';
 import { requestedVideoSpec } from '../../lib/video/deliveryShortfall.js';
 import { CLOUD_RENDER_PHASE, emitCloudRenderStatus, finalizeGeneratedVideo } from './generateVideoHelpers.js';
 import { createVideoOutputStage } from './videoOutputStage.js';
-import { mutateVideoHistory } from './history.js';
+import { getHistoryItem, mutateVideoHistory } from './history.js';
 
 // Only the queue's own staged copies are removed; a gallery pick is never touched.
 export const isStagedUpload = (path) => {
@@ -32,6 +33,8 @@ const markUnsettled = (jobId) => {
   maintenance.markCurrentUnsettled();
   maintenance.markResourceUnsettled('media', jobId);
 };
+
+export const CHECK_AGAIN = 'Retry in the Render Queue checks this render again and does not pay for a new one';
 
 const defaultFailure = (provider) => (err) => ({
   reason: `${provider} video generation failed: ${err?.message || err}`,
@@ -98,7 +101,21 @@ export function createHostedVideoJobRunner({
       await stage?.cleanup();
       await settleInputs();
       if (entry.aborted) return finalizeCanceled(job, jobId);
-      return finalizeJobFailure(job, jobId, null, reason, { force: true, code, evidence });
+      // The provider never said that the accepted render failed: the queue keeps the request for another check.
+      const open = entry.canCheckAgain === true && entry.outcomeUnknown === true;
+      return finalizeJobFailure(job, jobId, null, open ? `${reason}. ${CHECK_AGAIN}` : reason, {
+        force: true, code, evidence: open ? { ...evidence, remoteRequestOpen: true } : evidence,
+      });
+    };
+
+    /**
+     * The provider accepted the request. `request` holds the ids and URLs that the entry polls and cancels with,
+     * `finish` what the adapter's `collect` needs besides `meta`. Both are saved with the queue job.
+     */
+    const markSubmitted = (request, { meta, finish = {} } = {}) => {
+      if (!request) return runner.markSubmitted(job);
+      Object.assign(entry, request, { canCheckAgain: true });
+      return runner.markSubmitted(job, { request, meta, finish });
     };
 
     /**
@@ -139,12 +156,61 @@ export function createHostedVideoJobRunner({
      */
     const fail = async (err) => {
       if (abandonRemote) await abandonRemote(entry);
+      // A file can be missing for a moment right after the render ends, so only a later check settles the request.
+      if (entry.continued && isResultGone(err)) {
+        const reason = unsavedResultReason(`${provider} no longer has this clip: ${err.message}`, err, entry, provider);
+        return finishFailure(`${reason}. Retry renders it again at the normal price`);
+      }
+      // Reading an existing result failed here, unless the error is the provider's own verdict.
+      if (!err?.renderFailed && !err?.noResult) entry.outcomeUnknown = true;
       const { reason, code } = failureReason(err);
       return finishFailure(unsavedResultReason(reason, err, entry, provider), code, providerFailureEvidence(err));
     };
 
-    return { entry, stageOutput, finishFailure, publish, fail, markSubmitted: () => runner.markSubmitted(job) };
+    return { entry, stageOutput, finishFailure, publish, fail, markSubmitted };
   };
 
-  return { ...runner, start, begin };
+  /** Continue a request that the provider accepted before a restart (`params.remoteRequest`): collect it, never submit. */
+  const resume = async (params, { openEntry, collect }) => {
+    const { jobId, remoteRequest: { request, meta, finish = {} }, uploadedTempPath, audioFilePath, uploadedTempPaths } = params;
+    const entry = await openEntry(params).catch((err) => {
+      throw new ServerError(`${withAccountHint(err.message, request, provider)}. ${CHECK_AGAIN}`, { status: err.status, code: err.code });
+    });
+    Object.assign(entry, request, { canCheckAgain: true, continued: true });
+    return start({
+      // No render time: the time PortOS was down would spoil the estimates that are made from it.
+      meta, renderStartedAtMs: null, logDetail: 'continuing an accepted request',
+      run: async (job) => {
+        const run = begin(job, entry, { inputs: [uploadedTempPath, audioFilePath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])] });
+        try {
+          // The take can be in the history already: the restart hit between that write and the queue's.
+          const saved = await getHistoryItem(jobId);
+          if (saved) return finishSaved(job, saved);
+          if (params.cancelRequested) runner.cancel(jobId);
+          return await collect(job, run, { meta, finish });
+        } catch (err) {
+          return run.fail(err);
+        }
+      },
+    });
+  };
+
+  const finishSaved = (job, { filename, thumbnail = null, firstFrameFile }) => {
+    const path = `/data/videos/${filename}`;
+    activeRequests.delete(job.id);
+    activeJobs.delete(job.id);
+    job.status = 'complete';
+    broadcastSse(job, { type: 'complete', result: { filename, thumbnail, path } });
+    videoGenEvents.emit('completed', { generationId: job.id, filename, path, thumbnail, ...(firstFrameFile ? { firstFrameFile } : {}) });
+    closeJobAfterDelay(jobs, job.id);
+  };
+
+  /**
+   * An adapter's `generateVideo`. `prepare(params)` validates and starts a new render; `openEntry(params)` makes the
+   * request entry with the live credential; `collect(job, run, { meta, finish })` polls, downloads and publishes.
+   */
+  const createGenerate = ({ prepare, openEntry, collect }) => (params) => runner.prepare(params, params.remoteRequest
+    ? (prepared) => resume(prepared, { openEntry, collect }) : prepare);
+
+  return { ...runner, start, begin, createGenerate };
 }

@@ -13,13 +13,14 @@
 
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
+import { isPreMusicShot } from '../../../lib/musicVideo/musicVideoColdOpen.js';
 import { digitalTwinEvents } from '../../digitalTwin/digitalTwinEvents.js';
 import { plateFrameRole } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
-import { fileAppendedTakes, markPoolAssets, projectTakeAssets } from '../mediaPool.js';
+import { fileAppendedTakes, forgetPoolAssets, markPoolAssets, projectTakeAssets } from '../mediaPool.js';
 import { getProject, getStoredProjectRecord, mutateProjectRecord, updateProjectForEdit } from './projects.js';
 import {
   appendSceneTakes as appendTakes, selectSceneTake as selectTake, rejectUnusedTakes, swapSceneFrames, reviewSceneTake as reviewTake,
-  plateCheckPrompt, plateCheckTake, recordTakePlateEvidence, moveSceneTake as moveTake,
+  plateCheckPrompt, plateCheckTake, recordTakePlateEvidence, moveSceneTake as moveTake, dropDeletedMedia,
 } from '../takes.js';
 import { applyBoardUndoEntry, isLayerOnlyUndoEntry, peekBoardUndo, popBoardUndo, recordBoardUndo, restoreBoardUndoEntry } from '../boardUndo.js';
 
@@ -246,6 +247,13 @@ export async function mergeProjectPreviousScene(id, sceneId, options = {}) {
   return mergeIntoBoard(id, before, outcome, edit);
 }
 
+// The timed song shots either side of a shot. A cold-open or untimed shot between them has no cut on the song.
+const timedNeighbours = (project, sceneId) => {
+  const shots = (project.scenes || []).filter((scene) => scene.sceneId === sceneId || (!isPreMusicShot(scene) && typeof scene.startSec === 'number'));
+  const at = shots.findIndex((scene) => scene.sceneId === sceneId);
+  return { scene: shots[at] || null, previous: shots[at - 1] || null, following: shots[at + 1] || null };
+};
+
 // A shot looked up by id after an edit: a retime re-sorts the board, so its old index may name another shot.
 const sceneById = (project, sceneId) => (project.scenes || []).find((scene) => scene.sceneId === sceneId) || null;
 
@@ -256,16 +264,13 @@ const sceneById = (project, sceneId) => (project.scenes || []).find((scene) => s
 export async function moveProjectSceneStart(id, sceneId, { startSec }) {
   const [{ applySceneUpdate }, { assertBoardHoldsFirstStart, assertBoardHoldsShotLengths }] = await Promise.all([import('./projectsLogic.js'), import('../../storyboards/followShots.js')]);
   const { outcome, edit } = await editWrite(id, (current) => {
-    const scenes = current.scenes || [];
-    const index = scenes.findIndex((scene) => scene.sceneId === sceneId);
-    if (index < 0) throw new ServerError('Scene not found', { status: 404, code: 'NOT_FOUND' });
-    const scene = scenes[index];
-    const previous = index > 0 ? scenes[index - 1] : null;
-    if (typeof previous?.startSec !== 'number') assertBoardHoldsFirstStart(current, startSec);
+    const { scene, previous } = timedNeighbours(current, sceneId);
+    if (!scene) throw new ServerError('Scene not found', { status: 404, code: 'NOT_FOUND' });
+    if (!previous) assertBoardHoldsFirstStart(current, startSec);
     if (typeof scene.endSec === 'number' && startSec >= scene.endSec) {
       throw new ServerError('A shot has to start before it ends', { status: 400, code: 'VALIDATION_ERROR' });
     }
-    if (previous && typeof previous.startSec === 'number' && startSec <= previous.startSec) {
+    if (previous && startSec <= previous.startSec) {
       throw new ServerError('The shot before this one would have no length left', { status: 400, code: 'VALIDATION_ERROR' });
     }
     let project = applySceneUpdate(current, sceneId, { startSec }).project;
@@ -289,12 +294,9 @@ const MIN_SHOT_SEC = 0.1;
 export async function moveProjectSceneEnd(id, sceneId, { endSec }) {
   const [{ applySceneUpdate }, { assertBoardHoldsLastEnd, assertBoardHoldsShotLengths }] = await Promise.all([import('./projectsLogic.js'), import('../../storyboards/followShots.js')]);
   const { outcome, edit } = await editWrite(id, (current) => {
-    const scenes = current.scenes || [];
-    const index = scenes.findIndex((scene) => scene.sceneId === sceneId);
-    if (index < 0) throw new ServerError('Scene not found', { status: 404, code: 'NOT_FOUND' });
-    const scene = scenes[index];
-    const following = scenes[index + 1];
-    const next = following && typeof following.startSec === 'number' && typeof following.endSec === 'number' ? following : null;
+    const { scene, following } = timedNeighbours(current, sceneId);
+    if (!scene) throw new ServerError('Scene not found', { status: 404, code: 'NOT_FOUND' });
+    const next = typeof following?.endSec === 'number' ? following : null;
     if (typeof scene.startSec === 'number' && endSec < scene.startSec + MIN_SHOT_SEC) {
       throw new ServerError(`A shot has to run at least ${MIN_SHOT_SEC}s`, { status: 400, code: 'VALIDATION_ERROR' });
     }
@@ -477,6 +479,16 @@ export async function moveSceneTake(id, sceneId, takeId, { toSceneId }) {
   const { outcome, edit } = await editWrite(id, (current) => moveTake(current, sceneId, takeId, { toSceneId }));
   const { edit: result } = await withEditResult({}, edit);
   return { scene: presentedScene(result, sceneId, outcome.scene), target: presentedScene(result, toSceneId, outcome.target), take: outcome.take, edit: result };
+}
+
+/** Forget a deleted file on the shot it was deleted from, in use or not, and on this video's shots that only list it. Answers `{ scene, edit }`. */
+export async function dropDeletedSceneMedia(id, sceneId, { kind, assetId }) {
+  const { scene, edit } = await takeDecisionWrite(id, (current) => {
+    const dropped = dropDeletedMedia(current, sceneId, { kind, assetId });
+    const { project } = forgetPoolAssets(dropped.project, [`${kind}:${assetId}`]);
+    return { project, scene: project.scenes.find((entry) => entry.sceneId === sceneId) };
+  });
+  return { scene: presentedScene(edit, sceneId, scene), edit };
 }
 
 /** Reject every take of a shot that is not its selected frame, end frame or clip. Answers `{ scene, rejected, edit }`. */

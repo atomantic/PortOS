@@ -21,11 +21,38 @@ import {
   resolvePlaybackLanes,
   historySourceDuration,
   clipSourceTimeAt,
+  cutClip,
+  timelineFps,
+  imageLabel,
+  segmentLabel,
+  segmentName,
+  shortName,
 } from './videoTimelineModel';
 import { resolveClipSpan } from '../../../server/lib/video/videoTimelineSourceSpans.js';
 
 const clip = (inSec, outSec) => ({ type: 'clip', clipId: 'c', inSec, outSec });
 const still = (durationSec) => ({ type: 'still', assetKind: 'images', assetFile: 'a.png', durationSec });
+
+describe('picture and segment names', () => {
+  it('names a picture by its prompt, else by when it was made, else by its file', () => {
+    expect(imageLabel({ filename: 'x.png', prompt: '  A red kite  ', createdAt: '2026-12-01T10:00:00Z' })).toBe('A red kite');
+    expect(imageLabel({ filename: 'x.png', prompt: '  ', createdAt: '2026-12-01T10:00:00Z' })).toMatch(/^Image from .+/);
+    expect(imageLabel({ filename: 'x.png' })).toBe('x.png');
+    expect(imageLabel({ filename: 'x.png', createdAt: 'not a date' })).toBe('x.png');
+    expect(imageLabel(undefined, 'x.png')).toBe('x.png');
+  });
+
+  it('keeps the full text for a block and cuts a message at a word, or mid-word when no space fits', () => {
+    const prompt = 'A red kite climbs over the harbour at sunset with gulls';
+    expect(segmentLabel({ type: 'clip' }, { prompt })).toBe(prompt);
+    expect(segmentName({ type: 'clip' }, { prompt })).toBe('A red kite climbs over the harbour at…');
+    expect(shortName('short label')).toBe('short label');
+    expect(shortName('one two three', 7)).toBe('one two…');
+    expect(shortName('x'.repeat(50))).toBe(`${'x'.repeat(40)}…`);
+    expect(segmentLabel({ type: 'still', assetFile: 'f.png' }, null, { filename: 'f.png', prompt: 'A still' })).toBe('A still');
+    expect(segmentLabel({ type: 'still', assetFile: 'f.png' }, null, undefined)).toBe('f.png');
+  });
+});
 
 describe('assetUrl', () => {
   it('maps each allowlisted kind to its served directory', () => {
@@ -357,6 +384,12 @@ describe('canvasAspectRatio — the preview must match the export canvas', () =>
     ], dimsFor)).toBeCloseTo(1080 / 1920);
   });
 
+  it('takes a film cut\'s own frame over its clips, and ignores one the server would ignore', () => {
+    const segments = [{ type: 'clip', clipId: 'c2' }];
+    expect(canvasAspectRatio(segments, dimsFor, { width: 1080, height: 1920 })).toBeCloseTo(1080 / 1920);
+    expect(canvasAspectRatio(segments, dimsFor, { width: 0, height: 1920 })).toBeCloseTo(1920 / 1080);
+  });
+
   it('falls back to the server default for a stills-only project', () => {
     expect(canvasAspectRatio([{ type: 'still', assetKind: 'images', assetFile: 'a.png', durationSec: 2 }], dimsFor))
       .toBeCloseTo(1280 / 720);
@@ -477,5 +510,96 @@ describe('retimed and reversed clips', () => {
     // Output frame k of a 24 fps export reads source frame (out*24 - 1 - 2k).
     expect(Math.floor(clipSourceTimeAt(reversed, 1) * 24)).toBe(7 * 24 - 1 - 48);
     expect(clipSourceTimeAt({ ...reversed, holdSec: 1 }, 3.5)).toBe(1);
+  });
+});
+
+describe('cutClip', () => {
+  const source = { fps: 24, sourceDur: 10, sourceFps: 24 };
+  const full = {
+    ...clip(1, 5), _key: 'a', fadeInSec: 0.5, fadeOutSec: 0.5, volume: 0.4, mirror: true, filmLook: { preset: 'x' },
+  };
+  const cut = (segment, within, edit, options = source) => cutClip(segment, within, edit, options).clips;
+  const reason = (segment, within, edit, options = source) => cutClip(segment, within, edit, options).reason;
+
+  it('splits at the start of the picture: the first part keeps the fade in, the second the fade out', () => {
+    const [first, second] = cut(full, 1.51, 'split'); // frame 36 of the clip
+    expect(first).toMatchObject({ _key: 'a', inSec: 1, outSec: 2.5, fadeInSec: 0.5, fadeOutSec: 0 });
+    expect(second).toMatchObject({ inSec: 2.5, outSec: 5, fadeInSec: 0, fadeOutSec: 0.5 });
+    expect(second._key).not.toBe('a');
+    for (const part of [first, second]) expect(part).toMatchObject({ volume: 0.4, mirror: true, filmLook: { preset: 'x' } });
+    expect(segmentDuration(first) + segmentDuration(second)).toBeCloseTo(4, 9);
+  });
+
+  it('begins or ends the clip with the picture on screen', () => {
+    expect(cut(full, 1.51, 'start')[0]).toMatchObject({ inSec: 2.5, outSec: 5, fadeInSec: 0.5, fadeOutSec: 0.5 });
+    expect(cut(full, 1.51, 'end')[0].outSec).toBeCloseTo(1 + 37 / 24, 9);
+  });
+
+  it('shrinks a fade that no longer fits the shortened clip', () => {
+    const faded = { ...clip(0, 4), fadeInSec: 1, fadeOutSec: 2 };
+    const [ended] = cut(faded, 1.5 - 1 / 24, 'end');
+    expect(ended.fadeInSec + ended.fadeOutSec).toBeCloseTo(1.5, 9);
+    expect(cut(faded, 0.5, 'split')[0].fadeInSec).toBeCloseTo(0.5, 9);
+  });
+
+  it.each([
+    ['2x speed', { speedFps: 24 }],
+    ['slowed', { speedFps: -18 }],
+    ['odd speed', { speedFps: 5 }],
+    ['reversed', { reverse: true }],
+    ['reversed at another speed', { reverse: true, speedFps: 7 }],
+    ['held', { holdSec: 1 }],
+  ])('neither adds nor loses a frame at the join of a %s clip', (_, extra) => {
+    const segment = { ...clip(1, 5), ...extra };
+    const [first, second] = cut(segment, 1.01, 'split');
+    expect(segmentDuration(first) * 24).toBeCloseTo(24, 6);
+    expect(segmentDuration(first) + segmentDuration(second)).toBeCloseTo(segmentDuration(segment), 9);
+    // The picture on screen starts the second part, and the source runs on across the join.
+    expect(clipSourceTimeAt(second, 0)).toBeCloseTo(clipSourceTimeAt(segment, 1), 9);
+    expect(segment.reverse ? second.outSec : second.inSec).toBe(segment.reverse ? first.inSec : first.outSec);
+    expect(first.holdSec).toBeUndefined();
+    expect(second.holdSec).toBe(extra.holdSec);
+    expect(segmentDuration(cut(segment, 1.01, 'start')[0])).toBeCloseTo(segmentDuration(second), 9);
+    expect(segmentDuration(cut(segment, 1.01, 'end')[0]) * 24).toBeCloseTo(25, 6);
+  });
+
+  it('changes Out with "start" and In with "end" on a reversed clip', () => {
+    const back = { ...clip(1, 5), reverse: true };
+    expect(cut(back, 1, 'start')[0]).toMatchObject({ inSec: 1, outSec: 4 });
+    const [ended] = cut(back, 1, 'end');
+    expect(ended.outSec).toBe(5);
+    expect(ended.inSec).toBeCloseTo(4 - 1 / 24, 9);
+  });
+
+  it('cuts the length of a still', () => {
+    const picture = { ...still(3), fadeInSec: 0.5, fadeOutSec: 0.5 };
+    expect(cut(picture, 1, 'split').map((part) => [part.durationSec, part.fadeInSec, part.fadeOutSec])).toEqual([[1, 0.5, 0], [2, 0, 0.5]]);
+    expect(cut(picture, 1, 'start')[0].durationSec).toBe(2);
+    expect(cut(picture, 1, 'end')[0].durationSec).toBeCloseTo(25 / 24, 9);
+  });
+
+  it('refuses a playhead within one frame of an edge or in the held frame, and says why', () => {
+    for (const edit of ['start', 'split', 'end']) {
+      expect(reason(full, 0.03, edit)).toMatch(/past the start/);
+      expect(reason(full, 3.97, edit)).toMatch(/before the end/);
+      expect(reason(still(3), 3, edit)).toMatch(/before the end/);
+      expect(reason({ ...full, holdSec: 1 }, 4, edit)).toMatch(/held last frame/);
+    }
+    // The last picture: nothing to end, unless a held tail follows it.
+    expect(reason(full, 4 - 1 / 24, 'end')).toBe('The clip already ends at this picture.');
+    const [ended] = cut({ ...full, holdSec: 1 }, 4 - 1 / 24, 'end');
+    expect(ended).toMatchObject({ inSec: 1, outSec: 5 });
+    expect(ended.holdSec).toBeUndefined();
+    // At quarter speed one frame of the cut is a quarter of a source frame: a part needs four.
+    const slow = { ...clip(0, 1), speedFps: -18 };
+    expect(reason(slow, 1 / 24, 'split')).toBe('Too close to the start of the clip.');
+    expect(reason(slow, 4 - 2 / 24, 'split')).toBe('Too close to the end of the clip.');
+    expect(cut(slow, 4 / 24, 'split')).toHaveLength(2);
+  });
+
+  it('counts frames at the rate of the first clip that reports one, else 24', () => {
+    const metaFor = () => ({ fps: 30 });
+    expect(timelineFps([still(1), clip(0, 1)], metaFor)).toBe(30);
+    expect(timelineFps([still(1)], metaFor)).toBe(24);
   });
 });

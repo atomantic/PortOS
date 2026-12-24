@@ -16,9 +16,10 @@ import { characterIdentityPackReadiness } from '../../lib/story/storyBible.js';
 import {
   matchCharactersInText, matchObjectsInText, matchPlacesInText,
 } from '../../lib/scenePrompt.js';
-import { resolveFableLoomProtagonistPresence } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { resolveSceneCast } from '../../lib/fableLoom/fableLoomCast.js';
+import { sceneCanonBlockers } from '../../lib/fableLoom/fableLoomProduction.js';
 import { resolveContinuitySources } from '../../lib/fableLoom/fableLoomGraph.js';
-import { IMAGE_GEN_PROVIDER_CAPABILITIES, maxInputImages } from '../../lib/image/imageGenCapabilities.js';
+import { IMAGE_GEN_PROVIDER_CAPABILITIES } from '../../lib/image/imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT } from '../../lib/generationModes.js';
 import { imageRuntimeFor } from '../imageGen/isolatedRuntimes.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
@@ -67,41 +68,12 @@ const bindScene = ({ node, episode, universe, loom }) => {
   const characterMap = byId(characters);
   const placeMap = byId(places);
   const objectMap = byId(objects);
-  const protagonistIds = unique([
-    loom?.protagonistCharacterId,
-    node.interactionWindow?.protagonistCharacterId,
-  ].map(text));
-  const protagonistId = protagonistIds[0] || null;
-  const protagonistPresence = resolveFableLoomProtagonistPresence(node, loom);
-  const rawAppearances = declared
+  const named = declared
     ? declared.characterAppearances || []
     : matchCharactersInText(sourceText, characters).map((character) => ({ characterId: character.id }));
-  const hasCanonicalProtagonist = rawAppearances.some((appearance) => (
-    appearance?.characterId === loom?.protagonistCharacterId
-  ));
-  const appearancesWithImplicitProtagonist = loom?.protagonistCharacterId
-    && protagonistPresence !== 'offscreen'
-    && characterMap.has(loom.protagonistCharacterId)
-    && !hasCanonicalProtagonist
-    ? [...rawAppearances, { characterId: loom.protagonistCharacterId }]
-    : rawAppearances;
-  const appearancesWithBaselineWardrobe = appearancesWithImplicitProtagonist.map((appearance) => {
-    if (appearance?.characterId !== loom?.protagonistCharacterId || !loom?.protagonistWardrobeId) {
-      return appearance;
-    }
-    // A selected wardrobe is the default for the protagonist. A locked
-    // wardrobe also overrides a stale scene-local selection so a re-render
-    // cannot silently change clothes between episodes.
-    return loom.protagonistWardrobeLocked || !appearance.wardrobeId
-      ? { ...appearance, wardrobeId: loom.protagonistWardrobeId }
-      : appearance;
-  });
-  const offscreenAppearances = protagonistPresence === 'offscreen'
-    ? appearancesWithBaselineWardrobe.filter((appearance) => protagonistIds.includes(appearance?.characterId))
-    : [];
-  const appearances = appearancesWithBaselineWardrobe.filter(
-    (appearance) => !offscreenAppearances.includes(appearance),
-  );
+  const {
+    protagonistId, protagonistPresence, appearances, offscreenAppearances,
+  } = resolveSceneCast(named, { node, loom, characterById: characterMap });
   const boundCharacters = appearances.map((appearance) => ({ appearance, character: characterMap.get(appearance.characterId) }))
     .filter((item) => item.character);
   const boundPlace = declared
@@ -110,31 +82,12 @@ const bindScene = ({ node, episode, universe, loom }) => {
   const boundObjects = declared
     ? (declared.objectIds || []).map((id) => objectMap.get(id)).filter(Boolean)
     : matchObjectsInText(sourceText, objects);
-  const missing = declared ? [
-    ...appearances.filter((item) => !characterMap.has(item.characterId)).map((item) => ({ role: 'character', bindingId: item.characterId, reason: 'binding-not-found' })),
-    ...appearances.filter((item) => {
-      const character = characterMap.get(item.characterId);
-      return item.wardrobeId && character && !character.wardrobes?.some((wardrobe) => wardrobe.id === item.wardrobeId);
-    }).map((item) => ({ role: 'wardrobe', bindingId: item.wardrobeId, reason: 'binding-not-found' })),
-    ...(declared.placeId && !boundPlace ? [{ role: 'environment', bindingId: declared.placeId, reason: 'binding-not-found' }] : []),
-    ...(declared.objectIds || []).filter((id) => !objectMap.has(id)).map((id) => ({ role: 'object', bindingId: id, reason: 'binding-not-found' })),
-    ...(loom?.protagonistCharacterId && !characterMap.has(loom.protagonistCharacterId)
-      ? [{ role: 'protagonist', bindingId: loom.protagonistCharacterId, reason: 'binding-not-found' }]
-      : []),
-    ...(protagonistPresence !== 'offscreen'
-      && loom?.protagonistWardrobeId
-      && characterMap.has(loom.protagonistCharacterId)
-      && !characterMap.get(loom.protagonistCharacterId).wardrobes?.some((wardrobe) => wardrobe.id === loom.protagonistWardrobeId)
-      ? [{ role: 'protagonist-wardrobe', bindingId: loom.protagonistWardrobeId, reason: 'binding-not-found' }]
-      : []),
-  ] : [];
   return {
     declared: Boolean(declared),
     appearances,
     boundCharacters,
     boundPlace,
     boundObjects,
-    missing,
     protagonistId,
     protagonistPresence,
     protagonistWardrobeId: loom?.protagonistWardrobeId || null,
@@ -186,18 +139,15 @@ const allocateAssets = (candidates, capability) => {
 // Each conditioning step returns its own `omitted`/`failures`; the compiler
 // concatenates them in step order, so the manifest's omission order and the
 // locked-failure wording match one inline pass.
-const bindingConditioning = ({ bindings, locked, capability }) => {
-  const omitted = [
-    ...bindings.missing,
-    ...bindings.offscreenAppearances.map((appearance) => ({
-      role: 'character',
-      bindingId: appearance.characterId,
-      reason: 'protagonist-offscreen',
-    })),
-  ];
+const bindingConditioning = ({ bindings, locked, kind, capability }) => {
+  const omitted = bindings.offscreenAppearances.map((appearance) => ({
+    role: 'character',
+    bindingId: appearance.characterId,
+    reason: 'protagonist-offscreen',
+  }));
   const failures = [];
-  if (locked && bindings.missing.length) failures.push('one or more stable bindings no longer resolve');
-  if (locked && bindings.boundCharacters.length > 1 && !capability.multiCharacterPreservation) {
+  // A locked clip starts from the scene's approved image, which already shows the whole cast.
+  if (kind === 'image' && locked && bindings.boundCharacters.length > 1 && !capability.multiCharacterPreservation) {
     failures.push(`backend does not declare multi-character preservation for ${bindings.boundCharacters.length} characters`);
   }
   return { omitted, failures };
@@ -371,9 +321,12 @@ export async function compileFableLoomVisualRequest({
   if (!universe && !node.visualCanon) return null;
   if (!universe) throw new ServerError('FableLoom linked universe not found', { status: 409, code: 'FABLELOOM_UNIVERSE_UNAVAILABLE' });
 
+  const canonBlockers = sceneCanonBlockers({ loom, node, universe });
+  if (canonBlockers.length) throw new ServerError(canonBlockers.join(' '), { status: 409, code: 'FABLELOOM_CANON_CONDITIONING_UNAVAILABLE' });
+
   const bindings = bindScene({ node, episode, universe, loom });
   const locked = bindings.declared && node.visualCanon.mode !== 'draft';
-  const bindingStep = bindingConditioning({ bindings, locked, capability });
+  const bindingStep = bindingConditioning({ bindings, locked, kind, capability });
   const adapterStep = await resolveCharacterAdapters({ bindings, capability, locked, resolveLoras, hashFile });
   const { adapters, adapterTriggerWords } = adapterStep;
 
@@ -391,8 +344,9 @@ export async function compileFableLoomVisualRequest({
 
   const allocation = allocateAssets(candidates, capability);
   omitted.push(...allocation.omitted);
-  if (locked && allocation.omitted.some((item) => candidates.find((asset) => asset.role === item.role && asset.bindingId === item.bindingId)?.required)) {
-    failures.push('required canon assets exceed or are unsupported by the backend capability manifest');
+  const requiredCount = candidates.filter(({ required }) => required).length;
+  if (requiredCount > allocation.accepted.filter(({ required }) => required).length) {
+    failures.push(`the scene needs ${requiredCount} canon picture${requiredCount === 1 ? '' : 's'}, but the ${capability.backend} backend has room for ${capability.referenceBudget}`);
   }
 
   const { supportsNegativePrompt, appliesReferenceStrength, ...recordedCapability } = capability;
@@ -400,6 +354,7 @@ export async function compileFableLoomVisualRequest({
   const { prompt: positive, negativePrompt, promptAdditions } = buildFableLoomVisualPrompts({
     node, universe, series, bindings, references: allocation.accepted, temporalSourceNode: temporal.source,
     adapterTriggerWords, kind, capability, authoredPrompt, authoredNegativePrompt, supportsNegativePrompt, clipSeconds,
+    clipRole: tag.role,
   });
   const manifest = {
     version: 1,
@@ -441,7 +396,8 @@ export async function compileFableLoomVisualRequest({
   };
 }
 
-export function fableLoomImageCapabilities({ mode, model = null, inputBudget = 4 }) {
+/** `inputBudget` is how many canon pictures fit. `fableLoomImageBackend` works it out. */
+export function fableLoomImageCapabilities({ mode, model = null, inputBudget }) {
   const localFlux2 = mode === 'local' && isFlux2(model);
   const localMax = mode === 'local' ? localImageInputLimits(model).maxReferences : 0;
   const runwayCapability = mode === 'runway' ? IMAGE_GEN_PROVIDER_CAPABILITIES.runway : null;
@@ -458,7 +414,7 @@ export function fableLoomImageCapabilities({ mode, model = null, inputBudget = 4
     referenceRoles: takesReferences
       ? ['temporal-predecessor', 'character-neutral', 'character-profile', 'character-full-body', 'character-expression-gesture', 'character-wardrobe', 'character-prop-scale', 'character-negative-identity', 'character-draft-reference', 'environment', 'object']
       : [],
-    referenceBudget: takesReferences ? Math.min(inputBudget, runwayCapability ? maxInputImages(mode, model?.id) ?? inputBudget : inputBudget) : 0,
+    referenceBudget: takesReferences ? inputBudget : 0,
     supportsLora: localFlux2 || (mode === 'local' && model?.runner === 'mflux'),
     loraCompatKey: model?.loraCompatKey || null,
     loraBudget: 8,
@@ -476,7 +432,6 @@ export function fableLoomVideoCapabilities({ backend, model = null }) {
     supportsLora: false,
     loraCompatKey: null,
     loraBudget: 0,
-    multiCharacterPreservation: model?.fableLoomMultiCharacterPreservation === true,
     firstFrame: supportedModes.includes('image'),
     lastFrame: supportedModes.includes('fflf'),
     extension: supportedModes.includes('extend'),

@@ -10,9 +10,11 @@
 // partners in the editor; SCORE_PARTS_MAX refuses an extracted part past the
 // bound. The server enforces the real bounds.
 import { TEMPO_MIN, TEMPO_MAX, PARTNERS_MAX, SCORE_PARTS_MAX } from '../../../server/lib/roundsBounds.js';
+import { changedFields } from './changedFields.js';
+
 export { TEMPO_MIN, TEMPO_MAX, PARTNERS_MAX, SCORE_PARTS_MAX };
 
-// In-session-only id for a freshly-added section/layer, used purely as a React key until saved. Counter-based (Math.random is unavailable in some harnesses); uniqueness only needs to hold within the session. TEMP ids are stripped on save (see stripTempId) so the server assigns a stable `sec-<uuid>`/`layer-<uuid>`: if persisted, a reload (localSeq → 0) could re-mint `sec-new-0` and collide with a saved row.
+// In-session-only id for a freshly-added section, reference or part, used purely as a React key until saved. Counter-based (Math.random is unavailable in some harnesses); uniqueness only needs to hold within the session. TEMP ids are stripped on save (see stripTempId) so the server assigns a stable `sec-<uuid>`: if persisted, a reload (localSeq → 0) could re-mint `sec-new-0` and collide with a saved row.
 export const TEMP_ID_RE = /-new-\d+$/;
 let localSeq = 0;
 export const localId = (prefix) => `${prefix}-new-${localSeq++}`;
@@ -37,13 +39,7 @@ export const clampTempo = (n) => {
   return Math.max(TEMPO_MIN, Math.min(TEMPO_MAX, Math.round(n)));
 };
 
-/**
- * The PUT body for a round draft: every editable field, with in-session temp
- * ids blanked so the server assigns stable uuids (see stripTempId).
- * @param {object} song The in-memory draft.
- * @returns {object} The patch to send to `updateRound`.
- */
-export const buildRoundPatch = (song) => ({
+const editableFields = (song) => ({
   title: song.title, artist: song.artist, key: song.key,
   tempo: song.tempo ?? null, rhythmShapeId: song.rhythmShapeId,
   notation: song.notation, score: song.score, notes: song.notes, learned: song.learned,
@@ -51,21 +47,18 @@ export const buildRoundPatch = (song) => ({
   // Strip in-session temp ids so the server assigns stable uuids — keeps
   // them from being persisted and later colliding after a reload.
   sections: (song.sections || []).map(stripTempId),
-  layers: (song.layers || []).map(stripTempId),
+  layers: song.layers || [],
   scoreParts: (song.scoreParts || []).map(stripTempId),
   recordings: (song.recordings || []).map(stripTempId),
-  // References also blank any segment layerId that points at a temp layer
-  // id — the server re-mints that layer's id on save, so the link would
-  // dangle after reload; an unassigned segment is the honest state.
-  references: (song.references || []).map((r) => {
-    const ref = stripTempId(r);
-    if (!ref.segments?.length) return ref;
-    return {
-      ...ref,
-      segments: ref.segments.map((s) => (
-        TEMP_ID_RE.test(s.layerId || '') ? { ...s, layerId: '' } : s
-      )),
-    };
-  }),
+  references: (song.references || []).map(stripTempId),
   partnerRoundIds: song.partnerRoundIds || [],
 });
+
+/**
+ * The PATCH body for a round draft: the editable fields that differ from `saved`, with in-session temp
+ * ids blanked so the server assigns stable uuids (see stripTempId).
+ * @param {object} song The in-memory draft.
+ * @param {object} saved The server round the draft started from.
+ * @returns {object} The patch to send to `updateRound`.
+ */
+export const buildRoundPatch = (song, saved) => changedFields(editableFields(song), editableFields(saved));

@@ -137,8 +137,9 @@ export function commissionToCron(schedule) {
  * yields an empty digest (no feedback exists yet), but the fold is implemented
  * now so Phase 2 only needs the rate/annotate surface — not a directive change.
  *
- * `about` says what the rated result was (`nameRatedResults` in scheduler.js), so a
- * reaction without a note still tells the planner something.
+ * `about` says what the result was (`nameRatedResults` in scheduler.js), so a
+ * reaction without a note still tells the planner something. An entry with a note
+ * and neither a like nor a dislike is a remark.
  *
  * Distinguishes "no feedback" (returns '') from "feedback with empty notes"
  * (still surfaces the up/down tallies) per the absent-vs-empty rule.
@@ -148,6 +149,7 @@ export function renderFeedbackDigest(feedback, windowSize = 5) {
   const recent = feedback.slice(-windowSize);
   const likes = [];
   const dislikes = [];
+  const remarks = [];
   for (const f of recent) {
     if (!f || typeof f !== 'object') continue;
     const note = typeof f.note === 'string' ? f.note.trim() : '';
@@ -158,26 +160,34 @@ export function renderFeedbackDigest(feedback, windowSize = 5) {
     else if (down && words) dislikes.push(words);
     else if (up) likes.push('(liked, no note)');
     else if (down) dislikes.push('(disliked, no note)');
+    else if (note) remarks.push(words);
   }
-  if (likes.length === 0 && dislikes.length === 0) return '';
-  // Budget the likes and dislikes SEPARATELY so a run of long likes (emitted
+  const rated = likes.length > 0 || dislikes.length > 0;
+  if (!rated && remarks.length === 0) return '';
+  // Budget the groups SEPARATELY so a run of long likes (emitted
   // first) can't eat the whole digest and truncate away the newer dislikes + the
   // steering instruction. Each group gets an equal share of the digest budget
   // (minus the fixed steering sentence); the final clamp is then a no-op safety net.
-  // Render each group NEWEST-first before clamping: `likes`/`dislikes` are
+  // Render each group NEWEST-first before clamping: the groups are
   // collected oldest→newest, and `clamp` keeps the prefix, so clamping the
   // chronological join would drop the user's LATEST reaction in a long group.
   // Reversing puts the newest notes first, so the truncation sheds the oldest.
-  const STEER = `Steer toward the likes and away from the dislikes.${recent.some((f) => f?.about)
-    ? ' The quoted texts are earlier results: use what worked in them on a new subject.' : ''}`;
+  const quoted = recent.some((f) => f?.about);
+  const STEER = [
+    rated && 'Steer toward the likes and away from the dislikes.',
+    remarks.length && 'Follow the remarks.',
+    quoted && (rated
+      ? 'The quoted texts are earlier results: use what worked in them on a new subject.'
+      : 'The quoted texts are earlier results: make something on a new subject.'),
+  ].filter(Boolean).join(' ');
   // Split the budget only across the groups that are actually present — a
   // one-sided window (only likes or only dislikes) gets the WHOLE budget rather
   // than reserving half for an absent group and truncating real feedback.
-  const groupsPresent = (likes.length ? 1 : 0) + (dislikes.length ? 1 : 0);
-  const groupBudget = Math.max(0, Math.floor((MAX_DIGEST_LEN - STEER.length - 40) / groupsPresent));
-  const parts = [];
-  if (likes.length) parts.push(`Recent likes: ${clamp([...likes].reverse().join('; '), groupBudget)}.`);
-  if (dislikes.length) parts.push(`Recent dislikes: ${clamp([...dislikes].reverse().join('; '), groupBudget)}.`);
+  const groups = [['likes', likes], ['dislikes', dislikes], ['remarks', remarks]].filter(([, words]) => words.length);
+  // The fixed allowance covers two group labels; a third needs its own.
+  const labels = groups.length > 2 ? 60 : 40;
+  const groupBudget = Math.max(0, Math.floor((MAX_DIGEST_LEN - STEER.length - labels) / groups.length));
+  const parts = groups.map(([name, words]) => `Recent ${name}: ${clamp([...words].reverse().join('; '), groupBudget)}.`);
   parts.push(STEER);
   return clamp(parts.join(' '), MAX_DIGEST_LEN);
 }

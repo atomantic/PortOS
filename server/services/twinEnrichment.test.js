@@ -10,14 +10,19 @@ const ioState = vi.hoisted(() => ({
   dbRows: [],
 }));
 
-vi.mock('../lib/fileUtils.js', () => ({
-  PATHS: { digitalTwin: '/tw', data: '/tw' },
-  ensureDir: vi.fn(async () => {}),
-  readJSONFile: vi.fn(async (p, fallback) => (ioState.files.has(p) ? structuredClone(ioState.files.get(p)) : fallback)),
-  atomicWrite: vi.fn(async (p, value) => {
-    ioState.files.set(p, structuredClone(value));
-  }),
-}));
+vi.mock('../lib/fileUtils.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    PATHS: { ...actual.PATHS, digitalTwin: '/tw', data: '/tw' },
+    ensureDir: vi.fn(async () => {}),
+    readJSONFile: vi.fn(async (p, fallback) => (ioState.files.has(p) ? structuredClone(ioState.files.get(p)) : fallback)),
+    readJSONFileStrict: vi.fn(async (p, fallback) => ({ ok: true, value: ioState.files.has(p) ? structuredClone(ioState.files.get(p)) : fallback })),
+    atomicWrite: vi.fn(async (p, value) => {
+      ioState.files.set(p, structuredClone(value));
+    }),
+  };
+});
 vi.mock('../lib/db.js', () => ({
   ensureSchema: vi.fn(async () => {}),
   query: vi.fn(async (_sql, params) => {
@@ -43,6 +48,7 @@ import {
   rollupListen,
   rollupWatch,
   chronotypeHistogram,
+  getObservedEvidence,
   peakHour,
   classifyObservedChronotype,
   compareChronotype,
@@ -310,6 +316,30 @@ describe('provenance — observed evidence supplements, never overwrites stated'
     expect(stated.type).toBe('morning'); // unchanged (frozen would throw on mutation)
     expect(cmp.statedType).toBe('morning');
     expect(cmp.observedType).toBe('evening');
+  });
+});
+
+describe('getObservedEvidence', () => {
+  beforeEach(() => {
+    ioState.files.clear();
+    ioState.files.set('/tw/chronotype-observed.json', { observedType: 'evening' });
+  });
+
+  it('has no stated chronotype and no divergence for the default record a read has saved (#26607)', async () => {
+    ioState.files.set('/tw/chronotype.json', { type: 'intermediate', confidence: 0, derivedAt: '2026-01-01T00:00:00.000Z' });
+    expect(await getObservedEvidence()).toMatchObject({
+      chronotype: { observedType: 'evening' },
+      statedChronotype: null,
+      chronotypeComparison: { divergence: 'unknown' },
+    });
+  });
+
+  it('compares a chronotype that rests on saved times', async () => {
+    ioState.files.set('/tw/chronotype.json', { type: 'morning', confidence: 0.3, derivedAt: '2026-01-01T00:00:00.000Z' });
+    expect(await getObservedEvidence()).toMatchObject({
+      statedChronotype: { type: 'morning', confidence: 0.3 },
+      chronotypeComparison: { divergence: 'strong' },
+    });
   });
 });
 

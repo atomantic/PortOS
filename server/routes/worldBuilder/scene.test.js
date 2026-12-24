@@ -52,8 +52,12 @@ vi.mock('../../services/codeAnimation/films.js', () => ({
     }
     return { kind: 'code-animation', id, workspaceDir: join(world.root, id), workspaceLabel: `films/${id}` };
   }),
-  requireFilmProject: vi.fn(async (id) => ({ id, film: { timeline: world.films.find((f) => f.id === id).timeline } })),
-  patchFilmProject: vi.fn(async (id, patch) => { Object.assign(world.films.find((f) => f.id === id), patch); }),
+  requireFilmProject: vi.fn(async (id) => ({ id, film: { timeline: world.films.find((f) => f.id === id).timeline, audio: world.films.find((f) => f.id === id).audio } })),
+  patchFilmProject: vi.fn(async (id, patch) => {
+    const record = world.films.find((f) => f.id === id);
+    if (patch.timeline && record.audio?.filename) throw Object.assign(new Error('Remove the soundtrack before changing the timeline; audio sets its length'), { status: 409 });
+    Object.assign(record, patch);
+  }),
 }));
 vi.mock('../../services/codeAnimation/projectStore.js', () => ({ deleteProjectRecord: vi.fn(async (id) => { world.deletedFilms.push(id); }) }));
 vi.mock('../../services/blenderModels/models.js', () => ({
@@ -85,7 +89,7 @@ vi.mock('../../services/film/driver.js', async (original) => ({
   }),
 }));
 // The scene film's sync and still renders: each job is done at once, and a still render leaves one still per shot.
-const SCENE_SHOTS = [{ id: 's010', label: 'Wide' }, { id: 's020', label: 'Plan' }, { id: 's030', label: 'Hero' }];
+const SCENE_SHOTS = [{ id: 's010', label: 'Wide', start: 0, end: 3600 }, { id: 's020', label: 'Plan', start: 3600, end: 3601 }, { id: 's030', label: 'Hero', start: 3601, end: 3602 }];
 vi.mock('../../services/film/sync.js', async (original) => ({ ...await original(), startBlenderSync: vi.fn(async () => ({ job: { id: 'sync-job' } })) }));
 vi.mock('../../services/film/jobs.js', async (original) => ({
   ...await original(), blenderJobEntry: vi.fn((_owner, id) => ({ job: { id, kind: 'render', status: 'done' } })),
@@ -915,6 +919,30 @@ describe('World Builder scene', () => {
       // The beats and layout are as they were: direction never touches them.
       expect(data.beats).toEqual(beats);
       expect(orchestratorState.sceneRuns.size).toBe(0);
+    });
+
+    it('reads a moment from the shot that holds it now, not from an earlier still of a shot whose cut moved', async () => {
+      const { sceneStillsAt } = await import('../../services/worldBuilder/sceneAssembly.js');
+      const { readBlenderManifest } = await import('../../services/film/manifest.js');
+      const { mkdir } = await import('node:fs/promises');
+      const owner = { workspaceDir: join(world.root, 'film-1') };
+      // 4.0 s was in "open" when it ran to 6 s; the cut now sits at 3 s and the new still is in "close".
+      for (const shot of ['open', 'close']) {
+        await mkdir(join(owner.workspaceDir, 'renders', shot, 'stills'), { recursive: true });
+        await writeFile(join(owner.workspaceDir, 'renders', shot, 'stills', 'stills.json'), JSON.stringify([{ file: 't000004000.png' }]));
+      }
+      readBlenderManifest.mockResolvedValueOnce({ fps: 24, shots: [{ id: 'open', label: 'Opening', start: 0, end: 3 }, { id: 'close', label: 'Her face', start: 3, end: 6 }] });
+      expect(await sceneStillsAt(owner, [4])).toEqual([expect.objectContaining({ time: 4, shotId: 'close', label: 'Her face' })]);
+    });
+
+    it('sends beats that run past the scene\'s soundtrack back, before anything is saved', async () => {
+      world.films[0].timeline = { durationSec: 5, fps: 24 };
+      world.films[0].audio = { filename: 'example.wav', source: 'track' };
+      const past = await saveWorldBeats('world-1', beats);
+      expect(past).toMatchObject({ saved: false, changed: false, findings: [expect.objectContaining({ severity: 'error', code: 'BEATS_PAST_SOUNDTRACK' })] });
+      expect((await worldJson()).beats).toBeUndefined();
+      expect(await saveWorldBeats('world-1', beats.slice(0, 1))).toMatchObject({ saved: true });
+      expect(world.films[0].timeline.durationSec).toBe(5);
     });
 
     it('takes in what a republished model can play, and keeps the beats when models are added', async () => {

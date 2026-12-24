@@ -1,7 +1,7 @@
 /** Hash memo inputs and enumerate repository trees and named files with per-analysis caches. */
 
 import { createHash } from 'node:crypto';
-import { DIRECTORY_INPUT_LIMIT, IGNORED_INPUT_PREFIXES, RECORD_DIGEST_LENGTH, SKIP_TREE_DIRS } from './constants.js';
+import { DIRECTORY_INPUT_LIMIT, IGNORED_INPUT_PREFIXES, SKIP_TREE_DIRS } from './constants.js';
 
 export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -17,9 +17,6 @@ export function fileHash(a, rel) {
   a.hashes.set(rel, digest);
   return digest;
 }
-
-/** The truncated content digest a v2 memo record stores per loaded module; null for a missing file. */
-export const moduleDigest = (a, rel) => fileHash(a, rel)?.slice(0, RECORD_DIGEST_LENGTH) ?? null;
 
 // ---------------------------------------------------------------------------
 // Trees: directory inputs, from a walk or the repository listing.

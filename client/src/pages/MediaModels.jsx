@@ -27,6 +27,7 @@ import { AlertTriangle, Trash2, Image as ImageIcon, Film, Plus, Pencil, Lock, X,
 import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import Banner from '../components/ui/Banner.jsx';
+import FormAlert from '../components/ui/FormAlert';
 import ListLoadError from '../components/ui/ListLoadError.jsx';
 import BrailleSpinner from '../components/BrailleSpinner.jsx';
 import useConfirmDelete from '../hooks/useConfirmDelete';
@@ -619,7 +620,7 @@ export default function MediaModels() {
         <h2 className="text-sm font-medium text-gray-300 flex items-center gap-2">
           <Plus className="w-4 h-4" /> Add a base model from Hugging Face
         </h2>
-        <form onSubmit={handleAddFromHf} className="space-y-2">
+        <form onSubmit={handleAddFromHf} aria-describedby={addError ? 'hf-model-url-error' : undefined} className="space-y-2">
           <label htmlFor="hf-model-url" className="block text-xs text-gray-400">
             Hugging Face repo (URL or <code>org/name</code>) — safetensors/MLX models only
           </label>
@@ -630,6 +631,8 @@ export default function MediaModels() {
               value={hfUrl}
               onChange={(e) => { setHfUrl(e.target.value); setAddError(null); }}
               placeholder="e.g. notapalindrome/ltx23-mlx-av-q4"
+              aria-invalid={addError ? true : undefined}
+              aria-describedby={addError ? 'hf-model-url-error' : undefined}
               className="flex-1 px-3 py-2 pointer-coarse:min-h-11 text-sm bg-port-bg border border-port-border rounded-lg text-white placeholder-gray-600"
             />
             <button
@@ -641,9 +644,9 @@ export default function MediaModels() {
             </button>
           </div>
           {addError && (
-            <p role="alert" className="text-xs text-port-error flex items-start gap-1">
+            <FormAlert as="p" id="hf-model-url-error" className="text-xs text-port-error flex items-start gap-1">
               <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" /> {addError}
-            </p>
+            </FormAlert>
           )}
           <p className="text-[11px] text-gray-600">
             GGUF-only, arbitrary Wan, and HunyuanVideo repos are refused because this flow cannot register a compatible runtime. For a GGUF LTX build, use the native MLX Q4 model instead.

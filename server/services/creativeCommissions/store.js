@@ -65,7 +65,6 @@ import {
   createMemoizedDualStore,
   createSoftDeleteFileOverrides,
 } from '../../lib/dualCollectionStore.js';
-import { isValidCron, isValidRecurrence } from '../eventScheduler.js';
 import { preserveLegacyRenderPins } from '../../lib/schemaVersions/creativeMedia.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
@@ -78,7 +77,8 @@ import {
   maybeJournalBeforeOverwrite,
 } from '../../lib/conflictJournal.js';
 import { emitRecordUpdated, emitRecordDeleted, emitRecordInvalidated, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
-import { commissionToCron, clamp, MAX_RUN_PROMPT_LEN } from './directive.js';
+import { commissionToRecurrence, clamp, MAX_RUN_PROMPT_LEN } from './directive.js';
+import { commissionRunnable } from './commissionSchedule.js';
 import { getAbilityAdapter } from './abilityAdapters.js';
 import { normalizeMusicTasteConfig, sanitizeMusicTasteRecipe, renderMusicTasteRecipePrompt } from './musicTasteRecipe.js';
 import {
@@ -92,6 +92,7 @@ import {
 import { deterministicFeedbackId } from './feedbackLogic.js';
 import { isStr } from '../../lib/textUtils.js';
 import { codedError } from '../../lib/codedError.js';
+import { canonicalStringify } from '../../lib/objects.js';
 
 // Emits `commission:changed` on any create/update/delete (not on run-record
 // appends, which don't affect scheduling). The scheduler subscribes to re-sync.
@@ -348,7 +349,7 @@ export function sanitizeCommissionForSync(raw) {
 // whether/when it runs. `feedback` is preserved so a remote brief-win can't wipe a
 // commission's un-migrated legacy inline reactions before the boot backfill runs.
 const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback'];
-// The federated brief fields — a patch touching any of these advances the brief
+// The federated brief fields — a patch changing any of these advances the brief
 // LWW clock (`briefUpdatedAt`); a machine-local-only patch does not.
 const FEDERATED_COMMISSION_FIELDS = ['name', 'targetAbility', 'brief', 'generation', 'feedbackWindow'];
 
@@ -468,18 +469,14 @@ export function commissionStore() {
  * schema — so the validation modules stay free of the eventScheduler import.
  */
 export function assertValidSchedule(schedule) {
-  const recurrence = schedule?.kind === 'RECURRENCE' ? schedule.recurrence : null;
-  if (recurrence) {
-    if (!isValidRecurrence(recurrence)) {
-      throw codedError('Invalid schedule: could not derive a valid recurrence', ERR_VALIDATION);
-    }
-    return recurrence;
-  }
-  const cron = commissionToCron(schedule);
-  if (!cron || !isValidCron(cron)) {
-    throw codedError('Invalid schedule: could not derive a valid cron expression', ERR_VALIDATION);
-  }
-  return cron;
+  const runnable = commissionRunnable(schedule);
+  if (runnable) return runnable.recurrence ?? runnable.cron;
+  throw codedError(
+    commissionToRecurrence(schedule)
+      ? 'Invalid schedule: could not derive a valid recurrence'
+      : 'Invalid schedule: could not derive a valid cron expression',
+    ERR_VALIDATION,
+  );
 }
 
 /**
@@ -558,7 +555,7 @@ async function attachLastOutcome(recs) {
     let outcome = null;
     if (run?.status === 'skipped') outcome = { state: 'skipped', reason: run.reason };
     else if (run?.status === 'failed') outcome = { state: 'failed', reason: run.error };
-    else if (run?.status === 'completed') outcome = { state: 'completed', reason: null };
+    else if (run?.status === 'completed') outcome = { state: 'completed', reason: run.reason ?? null };
     else if (project) outcome = { state: project.status, reason: project.failureReason || null };
     return { ...rec, lastOutcome: outcome && { ...outcome, at: run.ranAt } };
   });
@@ -692,16 +689,18 @@ export async function updateCommission(id, patch) {
       id,
       createdAt: current.createdAt,
       updatedAt: nowIso,
-      // Advance the federated BRIEF clock ONLY when a federated field changes —
-      // a machine-local edit (schedule/assignment) must not poison the LWW key or
-      // it could push a stale brief to peers / make a real brief edit lose. When it
-      // DOES advance, it equals `updatedAt` (same `nowIso`); a local-only edit
-      // leaves it at the prior value (< updatedAt).
-      briefUpdatedAt: FEDERATED_COMMISSION_FIELDS.some((k) => k in patch) ? nowIso : current.briefUpdatedAt,
     });
-    // The editor posts the whole sketch set on every save, so compare the part that syncs.
-    const wireShape = (set) => JSON.stringify(set ? sketchSetWireShape(set) : null);
-    if (wireShape(next.sketchSet) !== wireShape(current.sketchSet)) next.briefUpdatedAt = nowIso;
+    // Judge the merged result too: a commission synced from another machine has no
+    // time, and a patch of only `enabled` would arm nothing.
+    if (next.enabled && !commissionRunnable(next.schedule)) {
+      throw codedError('Set when this commission runs first.', ERR_VALIDATION);
+    }
+    // Advance the federated BRIEF clock ONLY when what syncs has a new VALUE. The editor posts the whole form on
+    // every save, so a schedule edit would otherwise push a stale brief to peers over a newer edit made there.
+    const synced = ({ sketchSet, ...rest }) => canonicalStringify([
+      ...FEDERATED_COMMISSION_FIELDS.map((k) => rest[k]), sketchSet ? sketchSetWireShape(sketchSet) : null,
+    ]);
+    if (synced(next) !== synced(current)) next.briefUpdatedAt = nowIso;
     await store.writeRaw(id, next);
     // The keys whose VALUE actually changed — not the keys the patch mentioned.
     // The commission editor posts the whole form on every save (its `assignment`
@@ -781,6 +780,8 @@ export async function recordCommissionRun(id, runEntry) {
       promptUsed: isStr(runEntry.promptUsed) ? clampRunPrompt(runEntry.promptUsed) : null,
       ...(isStr(runEntry.renderPrompt) ? { renderPrompt: clampRunPrompt(runEntry.renderPrompt) } : {}),
       reason: isStr(runEntry.reason) ? runEntry.reason : null,
+      // What the run went on without.
+      ...(isStr(runEntry.note) ? { note: runEntry.note } : {}),
       error: isStr(runEntry.error) ? runEntry.error : null,
       ...(runEntry.status === 'skipped' ? { skippedCount: 1 } : {}),
       ...(tasteRecipe ? { tasteRecipe } : {}),
@@ -848,7 +849,7 @@ export async function getCommissionMusicContextForProject(projectId) {
   const raw = await commissionStore().listRaw();
   for (const value of raw) {
     const commission = sanitizeCommission(value);
-    if (!commission || commission.targetAbility !== 'music') continue;
+    if (!commission) continue;
     const run = [...commission.runs].reverse().find((entry) => entry?.projectId === projectId);
     if (!run?.tasteRecipe || !run?.musicGeneration) continue;
     return {
@@ -906,14 +907,20 @@ export async function submitCommissionFeedback(id, input) {
   // view, and lazily splits any legacy inline reactions into the federated store.
   const commission = await getCommission(id);
   // The UI always rates a specific run; reject a runId that isn't on the record
-  // so feedback can't dangle against a non-existent run.
-  if (input?.runId && !commission.runs.some((r) => r.id === input.runId)) {
+  // so feedback can't dangle against a non-existent run. A sketch outlives its run
+  // in the capped history, and a reaction to it still steers.
+  if (input?.runId && !input.sketchId && !commission.runs.some((r) => r.id === input.runId)) {
     throw codedError(`Run not found on commission: ${input.runId}`, ERR_VALIDATION);
   }
   // Write to the FEDERATED feedback store (#2686): one record per reaction,
   // deterministic id per run (or per sketch, since one set's run holds several) so a
   // re-rating LWW-updates in place and the change propagates to every sync peer — the
   // machine-local commission no longer carries feedback inline.
+  if (input?.runId && !input.sketchId && input.rating === null) {
+    await clearCommissionFeedback(id, input.runId);
+    commission.feedback = await listFeedbackForCommission(id).catch(() => []);
+    return commission;
+  }
   const rec = await recordFeedback({
     commissionId: id,
     sketchId: input?.sketchId ?? null,
@@ -928,9 +935,9 @@ export async function submitCommissionFeedback(id, input) {
   return commission;
 }
 
-/** Take back the reaction to one sketch. A tombstone, so peers drop it too. */
-export async function clearCommissionFeedback(id, sketchId) {
-  await deleteCommissionFeedback(deterministicFeedbackId(sketchId));
+/** Take back the reaction to one sketch or run. A tombstone, so peers drop it too. */
+export async function clearCommissionFeedback(id, ratedId) {
+  await deleteCommissionFeedback(deterministicFeedbackId(ratedId));
   emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
 }
 

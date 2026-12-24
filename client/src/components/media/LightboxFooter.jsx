@@ -46,7 +46,7 @@ function PosterControls({ item, onPosterChange, getPlayhead }) {
 }
 
 export default function LightboxFooter({
-  item, isVideo, usages, onClose, onScrollToVerification,
+  paneHidden = false, item, isVideo, usages, onClose, onScrollToVerification,
   onRefine, onPromptFrom, onRemix, onSendToImage, onSendToVideo, onSendTo3d, onContinue, onFilmLook,
   imageUpscale, onClean, onRemoveWatermark, onRegenerate, regenAvailable, regenBounds,
   onPosterChange, getPlayhead, onTrimClip, videoRef, onDelete, onToggleHidden,
@@ -77,8 +77,12 @@ export default function LightboxFooter({
     returnFocus.current = trigger.current;
     setPanels({ key: item.key, active: id, visited: { ...current?.visited, [id]: true } });
   };
-  useEffect(() => { if (active) panelRef.current?.focus(); }, [active]);
-  useEscapeKey(Boolean(active), closePanel);
+  // A tool that marks its main field gets the focus there, so typing starts at once.
+  useEffect(() => {
+    if (active) (panelRef.current?.querySelector('[data-panel-focus]:not([disabled])') ?? panelRef.current)?.focus();
+  }, [active]);
+  // A hidden pane must not take the Escape that closes what covers it.
+  useEscapeKey(Boolean(active) && !paneHidden, closePanel);
 
   const closeThenRun = (handler) => {
     onClose?.();
@@ -129,12 +133,14 @@ export default function LightboxFooter({
   ].filter(Boolean);
 
   const tools = [
-    active === 'edit' && {
+    hasImageFile && {
       id: 'edit', title: 'Edit image',
       contents: <QuickImageEdit item={item}
         generateParams={quickEditParams} referenceChoices={quickEditReferenceChoices || []}
         onDone={(result, editInfo) => {
           closePanel();
+          // A sent draft is spent: drop the form, in case the viewer stays open.
+          setPanels(previous => ({ ...previous, visited: { ...previous.visited, edit: false } }));
           onClose?.();
           if (result) onQuickEditQueued?.(result, { item, instruction: editInfo?.instruction });
         }} />,
@@ -162,10 +168,10 @@ export default function LightboxFooter({
   ].filter(Boolean);
 
   return (
-    // On compact viewports the fields and action rows share one scroller.
-    // Roomier viewports pin the two rows and scroll the fields and open tools.
-    <div className="min-h-0 flex-1 overflow-y-auto roomy-viewport:overflow-hidden roomy-viewport:flex roomy-viewport:flex-col">
-      <div className="p-3 space-y-3 text-xs roomy-viewport:min-h-0 roomy-viewport:flex-1 roomy-viewport:overflow-y-auto">
+    // The two action rows stay pinned while the fields and open tools scroll.
+    // A `short-viewport` leaves the fields too little room, so all scroll together.
+    <div className="min-h-0 flex-1 flex flex-col overflow-hidden short-viewport:block short-viewport:overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3 text-xs short-viewport:overflow-visible">
         {children}
         {/* Keep opened tool state mounted while hidden so changing tools doesn't
             reset an in-flight request or restart it on re-open. */}

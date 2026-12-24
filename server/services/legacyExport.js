@@ -27,6 +27,9 @@ import { getStories } from './autobiography.js';
 import { getGenomeSummary } from './genome.js';
 import { getTasteProfile } from './taste-questionnaire.js';
 import { getChronotype, getLongevity } from './identity.js';
+import { isStatedLongevity } from './identity/longevity.js';
+import { isStatedChronotype } from './identity/chronotype.js';
+import { foundMarkerCount } from './identity/markers.js';
 import { getTraits } from './digitalTwin/digital-twin-analysis.js';
 import { autobiographyMd, longevityMd, tasteMd, traitCount, traitsMd } from '../lib/digitalTwin/identityPortraitMarkdown.js';
 import { getAll as getBrainAll } from './brain/brainStorage.js';
@@ -52,10 +55,10 @@ const BRAIN_LEGACY_TYPES = ['people', 'projects', 'ideas', 'journals', 'links'];
 // Only metrics whose points expose a numeric `qty`/`Avg`/`value` are listed:
 // `getLatestMetricValues` can't extract sleep (stored as `totalSleep`), so sleep
 // is left to the dedicated health follow-up rather than perpetually reported absent.
-const HEALTH_METRICS = [
+export const HEALTH_METRICS = [
   ['resting_heart_rate', 'Resting heart rate', 'bpm'],
   ['heart_rate_variability_sdnn', 'Heart rate variability', 'ms'],
-  ['weight_body_mass', 'Body mass', ''],
+  ['body_mass', 'Body mass', ''],
   ['step_count', 'Daily steps', ''],
   ['vo2_max', 'VO₂ max', ''],
 ];
@@ -316,19 +319,20 @@ function buildIdentityProfileMd(d) {
   const out = [mdHeader('Identity Profile', 'Personality, chronotype, taste, genome, and longevity')];
   const traitBlocks = traitsMd(d.traits, { redact: redactSecrets });
   if (traitBlocks.length) out.push('## Personality Traits\n', ...traitBlocks);
-  if (d.chronotype?.type) {
+  if (isStatedChronotype(d.chronotype)) {
     out.push('## Chronotype\n');
-    out.push(`**Type**: ${d.chronotype.type}${d.chronotype.confidence ? ` (${Math.round(d.chronotype.confidence * 100)}% confidence)` : ''}`);
+    out.push(`**Type**: ${d.chronotype.type} (${Math.round(d.chronotype.confidence * 100)}% confidence)`);
   }
   const tasteBlocks = tasteMd(d.taste, { redact: redactSecrets });
   if (tasteBlocks.length) out.push('## Taste Profile\n', ...tasteBlocks);
   if (d.genome?.uploaded) {
     out.push('## Genome\n');
     const g = [`- **SNPs analyzed**: ${num(d.genome.snpCount) != null ? d.genome.snpCount.toLocaleString() : 'unknown'}`];
-    if (d.genome.markerCount) g.push(`- **Markers tracked**: ${d.genome.markerCount}`);
+    const markers = foundMarkerCount(d.genome);
+    if (markers > 0) g.push(`- **Markers tracked**: ${markers}`);
     out.push(g.join('\n'));
   }
-  const longevityBlocks = longevityMd(d.longevity);
+  const longevityBlocks = isStatedLongevity(d.longevity) ? longevityMd(d.longevity) : [];
   if (longevityBlocks.length) out.push('## Longevity\n', ...longevityBlocks);
   return out.join('\n\n');
 }
@@ -420,7 +424,7 @@ function collectDecisions(d) {
   const goals = Array.isArray(d?.goals) ? d.goals : [];
   for (const g of goals) {
     if (g.status === 'completed') {
-      out.push({ label: g.title || 'Goal', detail: g.description || '', date: g.completedAt || g.updatedAt || '' });
+      out.push({ label: g.title || 'Goal', detail: g.description || '', date: g.completedDate || g.updatedAt || '' });
     }
     for (const m of (Array.isArray(g.milestones) ? g.milestones : [])) {
       if (m.completedAt) {

@@ -8,8 +8,9 @@ import { useFrame, useThree } from '../../lib/three/sceneContext.jsx';
 import { useObjectEvents, useObjectProps, useSceneObject, useSceneResource } from '../../lib/three/sceneObject.js';
 import * as THREE from 'three';
 import { useNavigate } from '../../lib/router/index.js';
-import { Search, Plus, Wand2, Type } from '../icons';
-import { GOALS_TREE_PATH, goalTreeDetailPath } from './goalConstants';
+import { Plus, Wand2, Type } from '../icons';
+import SearchField from '../ui/SearchField';
+import { GOALS_TREE_PATH, goalTreeDetailPath, restingGoalLabel } from './goalConstants';
 import { layoutGoalNodes } from './goalTreeLayout';
 import {
   DIMMED_LABEL_OPACITY,
@@ -370,7 +371,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
   const handleCreateGoal = async () => {
     if (await createGoal(newGoal)) {
       setNewGoal({ ...DEFAULT_NEW_GOAL });
-      setShowNewGoal(false);
+      closeAddForm();
     }
   };
 
@@ -382,17 +383,14 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
         {/* Filter bar */}
         <div className="relative z-10 shrink-0 m-2 sm:m-3">
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            <div className="relative">
-              <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search..."
-                aria-label="Search goals"
-                className="bg-port-card/90 backdrop-blur border border-port-border rounded-lg pl-7 pr-3 py-1.5 text-sm text-white w-32 sm:w-48"
-              />
-            </div>
+            <SearchField
+              label="Search goals"
+              placeholder="Search..."
+              value={searchQuery}
+              onChange={setSearchQuery}
+              results={data ? filteredGoals.length : null}
+              className="max-w-40 sm:max-w-48"
+            />
             {Object.entries(CATEGORY_CONFIG).map(([key, cfg]) => {
               const Icon = cfg.icon;
               return (
@@ -560,6 +558,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
                 </span>
               )}
               {CATEGORY_CONFIG[hoveredNode.category]?.label} &middot; {HORIZON_OPTIONS.find(h => h.value === hoveredNode.horizon)?.label}
+              {restingGoalLabel(hoveredNode) && ` · ${restingGoalLabel(hoveredNode)}`}
               {hoveredNode.urgency != null && ` · ${Math.round(hoveredNode.urgency * 100)}% urgency`}
             </div>
           </div>
@@ -584,6 +583,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
                       <span className="text-gray-400">
                         {' · '}{CATEGORY_CONFIG[goal.category].label}
                         {' · '}{HORIZON_OPTIONS.find(h => h.value === goal.horizon)?.label || goal.horizon}
+                        {restingGoalLabel(goal) && ` · ${restingGoalLabel(goal)}`}
                       </span>
                     </button>
                   </li>
@@ -598,6 +598,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
               onPointerDown={(e) => { dragStartRef.current = { x: e.clientX, y: e.clientY }; }}
               onPointerMissed={handlePointerMissed}
               style={{ background: 'rgb(var(--port-bg))', flex: 1, minHeight: 0 }}
+              ariaLabel="Interactive 3D goals graph viewport"
             >
               <GoalScene
                 graph={graph}

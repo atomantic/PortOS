@@ -43,8 +43,10 @@ vi.mock('../services/apiCreativeDirector.js', async (importOriginal) => ({
 // It exposes one edit button and a save button so the dirty/saving gating on
 // Run now can be driven without the real form's catalog fetches.
 vi.mock('../components/creative-commission/CommissionConfigForm.jsx', () => ({
-  default: ({ patchForm, onSave }) => (
+  default: ({ form, patchForm, onSave, showEnabled }) => (
     <div>
+      <output aria-label="form-intent">{form.brief.intent}</output>
+      {showEnabled && <span>Enabled box</span>}
       <button type="button" onClick={() => patchForm(['name'], 'Edited name')}>edit-name</button>
       <button type="button" onClick={() => patchForm(['sketchSet', 'notes'], 'First note\nSecond note\nA new note')}>add-note</button>
       <button type="button" onClick={onSave}>save-config</button>
@@ -491,6 +493,97 @@ describe('CreativeCommissionDetail Run now gating', () => {
     fireEvent.click(screen.getByRole('button', { name: 'save-config' }));
     await waitFor(() => expect(updateCommission).toHaveBeenCalled());
     expect(updateCommission.mock.calls[0][1].sketchSet.notes).toEqual(notes);
+  });
+
+  it('does not send back a note that Run now used while the page was still reading the change', async () => {
+    const set = (notes) => ({ ...COMMISSION, brief: {}, schedule: { kind: 'DAILY', atLocalTime: '06:30' }, runs: [], sketchSet: { counts: { text: 1 }, notes } });
+    getCommission.mockResolvedValue(set(['First note', 'Second note']));
+    updateCommission.mockResolvedValue({});
+    let finishRun;
+    runCommissionNow.mockReturnValue(new Promise((resolve) => { finishRun = resolve; }));
+    await renderPage();
+    fireEvent.click(runButton());
+    // The run's own event starts a read, and the answer to Run now arrives before it.
+    let finishRead;
+    getCommission.mockReturnValueOnce(new Promise((resolve) => { finishRead = resolve; }));
+    getCommission.mockResolvedValue(set(['Second note']));
+    await fireSocket('commission:changed', {});
+    await act(async () => finishRun({ status: 'completed', sketchIds: ['s-1'], commission: set(['Second note']) }));
+    await act(async () => finishRead(set(['Second note'])));
+    fireEvent.click(screen.getByText('edit-name'));
+    fireEvent.click(screen.getByText('save-config'));
+    await waitFor(() => expect(updateCommission).toHaveBeenCalled());
+    expect(updateCommission.mock.calls[0][1].sketchSet.notes).toEqual(['Second note']);
+  });
+
+  it('leaves a commission paused elsewhere paused when another field is saved', async () => {
+    updateCommission.mockResolvedValue({ ...COMMISSION, enabled: false, name: 'Edited name' });
+    await renderPage();
+    getCommission.mockResolvedValue({ ...COMMISSION, brief: { intent: 'An example brief' }, enabled: false });
+    await fireSocket('commission:changed', {});
+    await screen.findByText('Paused');
+    fireEvent.click(screen.getByText('edit-name'));
+    fireEvent.click(screen.getByText('save-config'));
+    await waitFor(() => expect(updateCommission).toHaveBeenCalled());
+    expect(updateCommission.mock.calls[0][1]).toMatchObject({ name: 'Edited name' });
+    expect(updateCommission.mock.calls[0][1]).not.toHaveProperty('enabled');
+    expect(screen.queryByText('Enabled box')).toBeNull();
+  });
+
+  it('shows a brief changed elsewhere, but keeps unsaved edits', async () => {
+    updateCommission.mockResolvedValue({});
+    const changeBrief = async (intent) => {
+      getCommission.mockResolvedValue({ ...COMMISSION, brief: { intent } });
+      await fireSocket('commission:changed', {});
+    };
+    await renderPage();
+    await changeBrief('A second brief');
+    await waitFor(() => expect(screen.getByLabelText('form-intent')).toHaveTextContent('A second brief'));
+    expect(runButton().disabled).toBe(false);
+
+    fireEvent.click(screen.getByText('edit-name'));
+    await changeBrief('A third brief');
+    await waitFor(() => expect(getCommission).toHaveBeenCalledTimes(3));
+    await act(async () => {});
+    expect(screen.getByLabelText('form-intent')).toHaveTextContent('A second brief');
+    fireEvent.click(screen.getByText('save-config'));
+    await waitFor(() => expect(updateCommission).toHaveBeenCalled());
+    expect(updateCommission.mock.calls[0][1].name).toBe('Edited name');
+  });
+
+  it('keeps unsaved edits when another machine turns the commission into a sketch set', async () => {
+    updateCommission.mockResolvedValue({});
+    await renderPage();
+    fireEvent.click(screen.getByText('edit-name'));
+    getCommission.mockResolvedValue({ ...COMMISSION, sketchSet: { counts: { text: 1 }, notes: [] } });
+    await fireSocket('commission:changed', {});
+    await screen.findByRole('heading', { name: 'Sketches' });
+    fireEvent.click(screen.getByText('save-config'));
+    await waitFor(() => expect(updateCommission).toHaveBeenCalled());
+    expect(updateCommission.mock.calls[0][1].name).toBe('Edited name');
+  });
+
+  it('asks before an unsaved edit is left behind, but not after a delete', async () => {
+    deleteCommission.mockResolvedValue({});
+    const open = async () => {
+      const view = render(<MemoryRouter initialEntries={['/creative-commission/cc-1']}><Routes>
+        <Route path="/creative-commission/:id" element={<CreativeCommissionDetail />} />
+        <Route path="/creative-commission" element={<p>All commissions</p>} />
+      </Routes></MemoryRouter>);
+      await screen.findByRole('heading', { name: COMMISSION.name });
+      fireEvent.click(screen.getByText('edit-name'));
+      return view;
+    };
+    const { unmount } = await open();
+    fireEvent.click(screen.getByRole('link', { name: 'Commissions' }));
+    expect(await screen.findByText('Discard your unsaved changes to this commission?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByRole('heading', { name: COMMISSION.name })).toBeInTheDocument();
+    unmount();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: `Delete commission ${COMMISSION.name}` }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('All commissions')).toBeInTheDocument();
   });
 
   it('does not treat Pause/Resume as an unsaved edit', async () => {

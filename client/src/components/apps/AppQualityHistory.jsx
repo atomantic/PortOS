@@ -102,8 +102,9 @@ export default function AppQualityHistory({ appId, categories = [] }) {
           </ResponsiveContainer>
         </div>
         {/* Always readable by screen readers as the chart's data; shown on request so the categories stay above the fold. */}
-        <div className={showValues ? 'max-h-64 overflow-auto' : 'sr-only'}><table className="w-full text-left text-xs">
-          <thead className="sticky top-0 bg-port-card"><tr><th className="pr-3">Date (UTC)</th><th className="pr-3">Score</th><th>Evidence</th></tr></thead>
+        <div className={showValues ? 'max-h-64 overflow-auto [--port-sticky-top-offset:2rem]' : 'sr-only'}><table className="w-full text-left text-xs">
+          <caption className="sr-only">Daily quality score history</caption>
+          <thead className="sticky top-0 bg-port-card"><tr><th scope="col" className="pr-3">Date (UTC)</th><th scope="col" className="pr-3">Score</th><th scope="col">Evidence</th></tr></thead>
           <tbody>{[...points].reverse().map(point => <tr key={point.date}><th scope="row" className="py-1 pr-3 font-normal tabular-nums">{point.date}</th><td className="pr-3 tabular-nums">{point.value == null ? '—' : `${point.value}/100`}</td><td>{point.evidence}</td></tr>)}</tbody>
         </table></div>
       </>)}

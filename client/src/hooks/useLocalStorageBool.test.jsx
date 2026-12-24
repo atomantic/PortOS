@@ -1,8 +1,12 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useLocalStorageBool, useLocalStoragePersisted } from './useLocalStorageBool.js';
+import { clearBoolStorageFallback } from '../lib/safeStorage.js';
+import { areSingleCharShortcutsEnabled, shouldIgnoreGlobalKey, SINGLE_CHAR_SHORTCUTS_KEY } from '../lib/a11yKeyboard.js';
 
 afterEach(() => {
+  clearBoolStorageFallback();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   window.localStorage.clear();
 });
@@ -48,6 +52,58 @@ describe('useLocalStorageBool', () => {
     const { result } = renderHook(() => useLocalStorageBool('flag', false));
     act(() => result.current[1](true));
     expect(result.current[0]).toBe(true);
+  });
+
+  it('synchronizes updates immediately across mounted hooks sharing the same key', () => {
+    const first = renderHook(() => useLocalStorageBool('shared-pref', true));
+    const second = renderHook(() => useLocalStorageBool('shared-pref', true));
+    const unrelated = renderHook(() => useLocalStorageBool('other-pref', true));
+
+    act(() => first.result.current[2]());
+    expect(first.result.current[0]).toBe(false);
+    expect(second.result.current[0]).toBe(false);
+    expect(unrelated.result.current[0]).toBe(true);
+
+    act(() => second.result.current[1](true));
+    expect(first.result.current[0]).toBe(true);
+    expect(second.result.current[0]).toBe(true);
+  });
+
+  it('reacts to cross-tab storage events for the same key', () => {
+    const { result } = renderHook(() => useLocalStorageBool('tab-pref', true));
+    window.localStorage.setItem('tab-pref', '0');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'tab-pref', newValue: '0' }));
+    });
+    expect(result.current[0]).toBe(false);
+  });
+
+  it('keeps controls and the keyboard guard synchronized in memory when localStorage writes are blocked', () => {
+    const boom = () => { throw new DOMException('The operation is insecure.', 'SecurityError'); };
+    vi.stubGlobal('localStorage', { getItem: boom, setItem: boom, removeItem: boom, clear: () => {} });
+
+    const first = renderHook(() => useLocalStorageBool(SINGLE_CHAR_SHORTCUTS_KEY, true));
+    const second = renderHook(() => useLocalStorageBool(SINGLE_CHAR_SHORTCUTS_KEY, true));
+    const plainTarget = { tagName: 'DIV', closest: () => null };
+
+    expect(first.result.current[0]).toBe(true);
+    expect(second.result.current[0]).toBe(true);
+    expect(areSingleCharShortcutsEnabled()).toBe(true);
+    expect(shouldIgnoreGlobalKey({ key: 'k', target: plainTarget })).toBe(false);
+
+    act(() => first.result.current[2]());
+    expect(first.result.current[0]).toBe(false);
+    expect(second.result.current[0]).toBe(false);
+    expect(renderHook(() => useLocalStorageBool(SINGLE_CHAR_SHORTCUTS_KEY, true)).result.current[0]).toBe(false);
+    expect(areSingleCharShortcutsEnabled()).toBe(false);
+    expect(shouldIgnoreGlobalKey({ key: 'k', target: plainTarget })).toBe(true);
+    expect(shouldIgnoreGlobalKey({ key: '?', shiftKey: true, target: plainTarget })).toBe(true);
+    expect(shouldIgnoreGlobalKey({ key: 'ArrowLeft', target: plainTarget })).toBe(false);
+
+    act(() => second.result.current[2]());
+    expect(first.result.current[0]).toBe(true);
+    expect(areSingleCharShortcutsEnabled()).toBe(true);
+    expect(shouldIgnoreGlobalKey({ key: 'k', target: plainTarget })).toBe(false);
   });
 });
 

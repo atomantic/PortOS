@@ -8,6 +8,7 @@ import enrichmentRoutes from './enrichment.js';
 import { MAX_ANALYSIS_INPUT_CHARS, joinWritingSamples, joinWrittenSamples } from '../../lib/digitalTwin/inputLimits.js';
 
 vi.mock('../../services/digitalTwin/digital-twin.js', () => ({
+  refreshLocalConfidence: async () => ({}),
   validateCompleteness: vi.fn(),
   detectContradictions: vi.fn(),
   analyzeWritingSamples: vi.fn(),
@@ -120,9 +121,9 @@ describe('Digital Twin analysis and enrichment routes', () => {
     },
     {
       method: 'post', path: '/enrich/question', service: twin.generateEnrichmentQuestion,
-      input: { category, ...overrides, skipIndices: [1, 3], structuredOnly: true },
-      invalid: { category, skipIndices: [1.5] },
-      args: [category, ...pickerArgs, [1, 3], { structuredOnly: true }],
+      input: { category, ...overrides, skipIndices: [1, 3], structuredOnly: true, skippedQuestions: ['Skipped?'] },
+      invalid: { category, skippedQuestions: Array(11).fill('Skipped?') },
+      args: [category, ...pickerArgs, [1, 3], { structuredOnly: true, skippedQuestions: ['Skipped?'] }],
     },
     {
       method: 'post', path: '/enrich/answer', service: twin.processEnrichmentAnswer,
@@ -138,6 +139,10 @@ describe('Digital Twin analysis and enrichment routes', () => {
       method: 'post', path: '/enrich/save-list', service: twin.saveEnrichmentListDocument,
       input: { category, content: listContent, items },
       invalid: { category, content: listContent, items: [{ title: '' }] }, args: [category, listContent, items],
+    },
+    {
+      method: 'post', path: '/enrich/save-list', service: twin.saveEnrichmentListDocument,
+      input: { category, items: [] }, invalid: { category, content: listContent, items: [] }, args: [category, undefined, []],
     },
   ];
 

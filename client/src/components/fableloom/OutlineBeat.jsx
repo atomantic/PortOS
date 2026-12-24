@@ -21,7 +21,7 @@ export default function OutlineBeat({
           <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-port-accent/15 text-[10px] font-semibold text-port-accent">{index + 1}</span>
           <span className="min-w-0">
             <span className="block break-words text-sm font-semibold">{scene.title || 'Untitled beat'}</span>
-            <span className="mt-1 block break-words text-xs text-port-text-muted">{scene.summary || 'No log-line yet.'}</span>
+            <span className={`mt-1 block break-words text-xs text-port-text-muted ${scene.summary ? '' : 'italic'}`}>{scene.summary || 'No log-line yet.'}</span>
             {scene.challengePhase ? (
               <span className="mt-1 inline-flex rounded bg-port-accent/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-port-accent">
                 {scene.challengePhase}
@@ -77,9 +77,10 @@ export default function OutlineBeat({
                 <FormField label="Challenge phase" labelClassName={labelClass} hint="Every challenge needs all five phases before validation passes.">
                   <select
                     className={fieldClass}
-                    value={scene.challengePhase || 'setup'}
-                    onChange={(event) => onChange({ challengePhase: event.target.value })}
+                    value={scene.challengePhase || ''}
+                    onChange={(event) => onChange({ challengePhase: event.target.value || null })}
                   >
+                    <option value="">Not chosen</option>
                     {FABLELOOM_CHALLENGE_PHASES.map((phase) => (
                       <option key={phase} value={phase}>{phase[0].toUpperCase() + phase.slice(1)}</option>
                     ))}

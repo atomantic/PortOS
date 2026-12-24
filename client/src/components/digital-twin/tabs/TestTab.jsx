@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useId, useMemo, useRef } from 'react';
+import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
 import {Play,
   CheckCircle,
   XCircle,
@@ -22,21 +22,22 @@ import {
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { uuidv4 } from '../../../lib/uuid';
 
 import ValuesAlignmentPanel from './ValuesAlignmentPanel';
 import AdversarialBoundaryPanel from './AdversarialBoundaryPanel';
 import MultiTurnPanel from './MultiTurnPanel';
-import PersonaBadge from '../PersonaBadge';
+import RunHistoryList from '../RunHistoryList';
+import TwinModelList from '../TwinModelList.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useProviderList from '../../../hooks/useProviderList';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
-import { TEST_STATUS } from '../constants';
+import { RECENT_RUNS, TEST_STATUS } from '../constants';
 import TwinContextChip from '../TwinContextChip';
 import RunScore, { toastRunDone } from '../RunScore';
-import { timeAgo } from '../../../lib/formatters';
-import { modelOrProviderDefault, providerModelOptions } from '../../../lib/providers/providerModels.js';
+import { modelOrProviderDefault } from '../../../lib/providers/providerModels.js';
 import { MAX_MODELS_PER_TEST_RUN } from '../../../../../server/lib/digitalTwin/inputLimits.js';
 
 // No model named (null here, left out of a progress frame) is one choice: the provider's default.
@@ -44,12 +45,11 @@ const pairKey = (providerId, model) => `${providerId}:${model || ''}`;
 
 // Silent: each read below renders its own <ListLoadError>, so a toast would double up.
 const fetchTests = () => getDigitalTwinTests({ silent: true });
-const fetchHistory = () => getDigitalTwinTestHistory(5, { silent: true });
+const fetchHistory = () => getDigitalTwinTestHistory(RECENT_RUNS, { silent: true });
 const fetchPersonas = () => getDigitalTwinPersonas({ silent: true });
 
 
 export default function TestTab({ onRefresh }) {
-  const providerGroupIdPrefix = useId();
   // Tests and providers gate the whole tab (nothing can run without them), so
   // a failed read of either is a tab-level error; history and personas are
   // optional sections with their own inline error row.
@@ -135,14 +135,6 @@ export default function TestTab({ onRefresh }) {
       activeBatchRef.current = null;
     };
   }, []);
-
-  const toggleProvider = (providerId, model) => {
-    const key = pairKey(providerId, model);
-    setSelectedProviders(prev => {
-      const others = prev.filter(p => pairKey(p.providerId, p.model) !== key);
-      return others.length < prev.length ? others : [...prev, { providerId, model }];
-    });
-  };
 
   // Self-heal the picker when a run is rejected because the selected persona no
   // longer exists (the route guard 404s). Shared by the behavioral runner's
@@ -275,7 +267,10 @@ export default function TestTab({ onRefresh }) {
     setGeneratedTests(prev => prev.map(test => (
       chosen.includes(test) ? { ...test, suiteTestId: added[chosen.indexOf(test)]?.testId } : test
     )));
+    setLastAdded(added[0]?.testId);
   }, { errorMessage: 'Could not add to the suite' });
+  const [lastAdded, setLastAdded] = useState(null);
+  const addedRef = useSwapFocus(lastAdded);
   const unsavedTests = generatedTests.filter(test => !test.suiteTestId);
   const atModelLimit = selectedProviders.length >= MAX_MODELS_PER_TEST_RUN;
 
@@ -313,36 +308,7 @@ export default function TestTab({ onRefresh }) {
               Up to {MAX_MODELS_PER_TEST_RUN} models per run. Remove one to pick another.
             </p>
           )}
-          <div className="space-y-3 max-h-64 overflow-y-auto">
-            {providers.map((provider, providerIndex) => (
-              <div key={provider.id} className="space-y-2">
-                <div id={`${providerGroupIdPrefix}-${providerIndex}`} className="text-sm font-medium text-gray-400">{provider.name}</div>
-                <div role="group" aria-labelledby={`${providerGroupIdPrefix}-${providerIndex}`} className="flex flex-wrap gap-2">
-                  {providerModelOptions(provider).map(model => {
-                    const isSelected = selectedProviders.some(
-                      p => p.providerId === provider.id && p.model === model
-                    );
-                    return (
-                      <button
-                        type="button"
-                        key={model ?? ''}
-                        aria-pressed={isSelected}
-                        disabled={atModelLimit && !isSelected}
-                        onClick={() => toggleProvider(provider.id, model)}
-                        className={`px-3 py-2 min-h-[40px] text-sm rounded-lg border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                          isSelected
-                            ? 'bg-port-accent/20 border-port-accent text-port-accent'
-                            : 'border-port-border text-gray-400 hover:text-white hover:border-gray-500'
-                        }`}
-                      >
-                        {modelOrProviderDefault(model)}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
+          <TwinModelList providers={providers} value={selectedProviders} onChange={setSelectedProviders} max={MAX_MODELS_PER_TEST_RUN} />
         </div>
 
         {/* Test Selection */}
@@ -366,7 +332,7 @@ export default function TestTab({ onRefresh }) {
           </div>
           {tests.length === 0 && (
             <p className="text-sm text-port-text-muted">
-              No tests yet. Select a model and press Generate Tests, then add the ones you want. You can also write them
+              No tests yet. Add a model and press Generate Tests, then add the ones you want. You can also write them
               in BEHAVIORAL_TEST_SUITE.md under <Link to="/digital-twin/documents" className="text-port-accent underline">Documents</Link>.
             </p>
           )}
@@ -412,7 +378,7 @@ export default function TestTab({ onRefresh }) {
             ))}
           </select>
           <span className="text-xs text-gray-500">
-            Applies to both behavioral and values-alignment runs.
+            Applies to behavioral, values-alignment, adversarial and multi-turn runs.
           </span>
         </div>
       )}
@@ -463,7 +429,7 @@ export default function TestTab({ onRefresh }) {
       </div>
 
       {/* Generated Tests */}
-      {showGenerated && generatedTests.length > 0 && (
+      {generatedTests.length > 0 && (
         <div className="bg-port-card rounded-lg border border-port-accent-2/30 overflow-hidden">
           <div className="p-4 border-b border-port-border flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold text-port-text flex flex-wrap items-center gap-2">
@@ -472,21 +438,30 @@ export default function TestTab({ onRefresh }) {
               <TwinContextChip context={generatedContext} />
             </h2>
             <div className="flex gap-2">
+              {/* aria-disabled: the press leaves nothing to add, and `disabled` would drop the keyboard focus. */}
               <button
                 type="button"
-                onClick={() => addToSuite(unsavedTests)}
-                disabled={adding || unsavedTests.length === 0}
+                onClick={() => { if (unsavedTests.length > 0) addToSuite(unsavedTests); }}
+                disabled={adding}
+                aria-disabled={unsavedTests.length === 0 || undefined}
                 className="port-btn port-btn-tint"
               >
                 {adding ? <BrailleSpinner /> : <Plus className="w-4 h-4" aria-hidden="true" />}
                 Add all
               </button>
-              <button type="button" onClick={() => setShowGenerated(false)} className="port-btn port-btn-secondary">
-                Hide
+              <button
+                type="button"
+                onClick={() => setShowGenerated(!showGenerated)}
+                aria-expanded={showGenerated}
+                aria-controls={showGenerated ? 'generated-tests' : undefined}
+                className="port-btn port-btn-secondary"
+              >
+                {showGenerated ? 'Hide' : 'Show'}
               </button>
             </div>
           </div>
-          <div className="p-4 space-y-4">
+          {showGenerated && (
+          <div id="generated-tests" className="p-4 space-y-4">
             {generatedTests.map((test, index) => (
               <div
                 key={index}
@@ -510,11 +485,11 @@ export default function TestTab({ onRefresh }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-sm">
                   <div>
                     <div className="text-port-success text-xs mb-1">Expected Behavior</div>
-                    <div className="text-gray-400">{test.expectedBehavior}</div>
+                    <div className="text-gray-400 whitespace-pre-wrap">{test.expectedBehavior}</div>
                   </div>
                   <div>
                     <div className="text-port-error text-xs mb-1">Failure Signals</div>
-                    <div className="text-gray-400">{test.failureSignals}</div>
+                    <div className="text-gray-400 whitespace-pre-wrap">{test.failureSignals}</div>
                   </div>
                 </div>
                 {test.rationale && (
@@ -524,7 +499,7 @@ export default function TestTab({ onRefresh }) {
                 )}
                 <div className="mt-3 flex justify-end">
                   {test.suiteTestId ? (
-                    <span className="flex items-center gap-1 text-sm text-port-success">
+                    <span ref={test.suiteTestId === lastAdded ? addedRef : undefined} className="flex items-center gap-1 text-sm text-port-success">
                       <CheckCircle className="w-4 h-4" aria-hidden="true" /> In the suite as test {test.suiteTestId}
                     </span>
                   ) : (
@@ -542,6 +517,7 @@ export default function TestTab({ onRefresh }) {
               </div>
             ))}
           </div>
+          )}
         </div>
       )}
 
@@ -691,32 +667,7 @@ export default function TestTab({ onRefresh }) {
             <History size={18} />
             Recent Test Runs
           </h2>
-          <div className="space-y-3">
-            {history.map(run => (
-              <div
-                key={run.runId}
-                className="flex items-center justify-between p-3 rounded bg-port-bg"
-              >
-                <div className="flex items-center gap-4">
-                  <span className={`text-xl font-bold ${
-                    run.score >= 0.8 ? 'text-port-success' :
-                    run.score >= 0.5 ? 'text-port-warning' : 'text-port-error'
-                  }`}>
-                    {Math.round(run.score * 100)}%
-                  </span>
-                  <div>
-                    <div className="text-sm text-white flex items-center gap-2">
-                      {modelOrProviderDefault(run.model)}
-                      <PersonaBadge name={run.personaName} />
-                    </div>
-                    <div className="text-xs text-gray-500">
-                      {run.passed}/{run.total} passed{run.notScored > 0 && ` • ${run.notScored} not scored`} • {timeAgo(run.timestamp)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+          <RunHistoryList history={history} countField="passed" statusMap={TEST_STATUS} />
         </div>
       )}
 

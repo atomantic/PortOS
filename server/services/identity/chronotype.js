@@ -1,6 +1,8 @@
 import { getGenomeSummary } from '../genome.js';
 import { CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE, loadJSON, saveJSON, queueDerivedIdentityWrite } from './store.js';
-import { MARKER_WEIGHTS, extractSleepMarkers, extractCaffeineMarkers } from './markers.js';
+import {
+  MARKER_WEIGHTS, extractSleepMarkers, extractCaffeineMarkers, foundMarkers, holdsMissingMarkers, holdsOldSignals, withCurrentSignals
+} from './markers.js';
 
 const SCHEDULE_TEMPLATES = {
   morning: {
@@ -28,6 +30,9 @@ const SCHEDULE_TEMPLATES = {
     windDownStart: '23:00'
   }
 };
+
+// The wind-down before bedtime in every template above.
+const WIND_DOWN_MINUTES = 90;
 
 // === Pure Functions (exported for testing) ===
 
@@ -81,7 +86,8 @@ export function computeChronotype(geneticMarkers, behavioralData) {
     composite = 0;
   }
 
-  // Classification
+  // Classification, by the score that is stored and shown: -0.55 + 0.30 is a hair below -0.25.
+  composite = Math.round(composite * 1000) / 1000;
   let type;
   if (composite < -0.25) {
     type = 'morning';
@@ -114,26 +120,50 @@ export function computeChronotype(geneticMarkers, behavioralData) {
     scores: {
       genetic: Math.round(geneticScore * 1000) / 1000,
       behavioral: Math.round(behavioralScore * 1000) / 1000,
-      composite: Math.round(composite * 1000) / 1000
+      composite
     }
   };
 }
 
-export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus) {
-  const schedule = { ...SCHEDULE_TEMPLATES[type] };
+/** False for the default record, which holds a type and a `derivedAt` although nothing is known about the user. */
+export const isStatedChronotype = (record) => record?.confidence > 0;
 
-  // Caffeine cutoff based on CYP1A2 metabolism
-  const cyp1a2 = caffeineMarkers?.cyp1a2;
-  if (cyp1a2?.status === 'beneficial') {
-    schedule.caffeineCutoff = '16:00';
-    schedule.caffeineNote = 'Fast metabolizer — caffeine clears quickly';
-  } else if (cyp1a2?.status === 'concern' || cyp1a2?.status === 'major_concern') {
-    schedule.caffeineCutoff = '12:00';
-    schedule.caffeineNote = 'Slow metabolizer — limit afternoon caffeine';
-  } else {
-    schedule.caffeineCutoff = '14:00';
-    schedule.caffeineNote = 'Typical metabolism — moderate afternoon cutoff';
+// The user's own times replace those of the type; the wind-down keeps its length before bedtime.
+function withSavedTimes(schedule, behavioralData) {
+  const { preferredWakeTime, preferredSleepTime } = behavioralData ?? {};
+  const result = { ...schedule };
+  if (preferredWakeTime) result.wakeTime = preferredWakeTime;
+  if (preferredSleepTime) {
+    const [h, m] = preferredSleepTime.split(':').map(Number);
+    const start = (h * 60 + m - WIND_DOWN_MINUTES + 1440) % 1440;
+    result.sleepTime = preferredSleepTime;
+    result.windDownStart = [Math.floor(start / 60), start % 60].map((n) => String(n).padStart(2, '0')).join(':');
   }
+  return result;
+}
+
+const CONCERNS = ['concern', 'major_concern'];
+
+/** What the caffeine markers say: 'sensitive' is ADA without slow CYP1A2 processing, which counts first. */
+export function caffeineResponse(caffeineMarkers) {
+  const { cyp1a2, ada } = caffeineMarkers ?? {};
+  if (CONCERNS.includes(cyp1a2?.status)) return 'slow';
+  if (CONCERNS.includes(ada?.status)) return 'sensitive';
+  return cyp1a2?.status === 'beneficial' ? 'fast' : 'typical';
+}
+
+const CAFFEINE_ADVICE = {
+  slow: { caffeineCutoff: '12:00', caffeineNote: 'Slow metabolizer — limit afternoon caffeine' },
+  sensitive: { caffeineCutoff: '12:00', caffeineNote: 'Sensitive to caffeine — limit afternoon caffeine' },
+  fast: { caffeineCutoff: '16:00', caffeineNote: 'Fast metabolizer — caffeine clears quickly' },
+  typical: { caffeineCutoff: '14:00', caffeineNote: 'Typical metabolism — moderate afternoon cutoff' },
+};
+
+export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus, behavioralData) {
+  const schedule = {
+    ...withSavedTimes(SCHEDULE_TEMPLATES[type], behavioralData),
+    ...CAFFEINE_ADVICE[caffeineResponse(caffeineMarkers)]
+  };
 
   // Late-eating cutoff based on MTNR1B
   if (mtnr1bStatus === 'concern' || mtnr1bStatus === 'major_concern') {
@@ -149,10 +179,37 @@ export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus) {
 
 // === Service Functions ===
 
-export async function getChronotype() {
+const needsCorrection = (record) => holdsMissingMarkers(record.geneticMarkers, record.caffeineMarkers)
+  || holdsOldSignals(record.geneticMarkers)
+  // Derived before the ADA marker alone gave the early cutoff.
+  || (caffeineResponse(record.caffeineMarkers) === 'sensitive' && record.recommendations?.caffeineCutoff !== CAFFEINE_ADVICE.sensitive.caffeineCutoff);
+
+/**
+ * The stored record. One that counted markers the genome file does not contain, or that holds a signal
+ * or a caffeine cutoff its markers no longer give, is derived again from the stored markers.
+ * It keeps its `derivedAt`: a newer derivation on a peer must still win the sync.
+ */
+export async function readChronotype() {
   const existing = await loadJSON(CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE);
-  if (existing.derivedAt) return existing;
-  return writeChronotype({ initialize: true });
+  if (!needsCorrection(existing)) return existing;
+  return queueDerivedIdentityWrite(CHRONOTYPE_FILE, async () => {
+    const latest = await loadJSON(CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE, { strict: true });
+    if (!needsCorrection(latest)) return latest;
+    const corrected = {
+      ...latest,
+      ...chronotypeFields(withCurrentSignals(latest.geneticMarkers), foundMarkers(latest.caffeineMarkers), latest.behavioralData)
+    };
+    await saveJSON(CHRONOTYPE_FILE, corrected);
+    return corrected;
+  });
+}
+
+export async function getChronotype() {
+  const existing = await readChronotype();
+  if (!existing.derivedAt) return writeChronotype({ initialize: true });
+  if (!existing.recommendations) return existing;
+  // Records from before the saved times counted, here or on a peer, hold the times of the type.
+  return { ...existing, recommendations: withSavedTimes(existing.recommendations, existing.behavioralData) };
 }
 
 export function deriveChronotype({ withoutGenetics = false } = {}) {
@@ -180,11 +237,11 @@ function writeChronotype({ withoutGenetics, initialize, overrides }) {
       ? mergeBehavioralOverrides(existing.behavioralData, overrides)
       : existing.behavioralData;
 
-    // Behavioral edits on a peer without a local genome still use its synced markers.
-    const useSyncedMarkers = overrides && !genomeSummary?.uploaded;
-    const geneticMarkers = useSyncedMarkers ? existing.geneticMarkers ?? {} : extractSleepMarkers(savedMarkers);
-    const caffeineMarkers = useSyncedMarkers ? existing.caffeineMarkers ?? {} : extractCaffeineMarkers(savedMarkers);
-    // A behavioral edit on a cleared record keeps its erasure stamp; real markers drop it.
+    // A machine without the genome still uses the markers synced from the one that has it.
+    const useSyncedMarkers = !withoutGenetics && !genomeSummary?.uploaded;
+    const geneticMarkers = useSyncedMarkers ? withCurrentSignals(existing.geneticMarkers) : extractSleepMarkers(savedMarkers);
+    const caffeineMarkers = useSyncedMarkers ? foundMarkers(existing.caffeineMarkers) : extractCaffeineMarkers(savedMarkers);
+    // A later derivation of a cleared record keeps its erasure stamp; real markers drop it.
     const geneticsClearedAt = withoutGenetics
       ? new Date().toISOString()
       : useSyncedMarkers ? existing.geneticsClearedAt : undefined;
@@ -192,20 +249,18 @@ function writeChronotype({ withoutGenetics, initialize, overrides }) {
   });
 }
 
-async function saveChronotype(geneticMarkers, caffeineMarkers, behavioralData, geneticsClearedAt) {
+function chronotypeFields(geneticMarkers, caffeineMarkers, behavioralData) {
   const { type, confidence, scores } = computeChronotype(geneticMarkers, behavioralData);
 
   const mtnr1bStatus = geneticMarkers.mtnr1b?.status ?? null;
-  const recommendations = computeRecommendations(type, caffeineMarkers, mtnr1bStatus);
+  const recommendations = computeRecommendations(type, caffeineMarkers, mtnr1bStatus, behavioralData);
 
+  return { type, confidence, scores, geneticMarkers, caffeineMarkers, behavioralData, recommendations };
+}
+
+async function saveChronotype(geneticMarkers, caffeineMarkers, behavioralData, geneticsClearedAt) {
   const chronotype = {
-    type,
-    confidence,
-    scores,
-    geneticMarkers,
-    caffeineMarkers,
-    behavioralData,
-    recommendations,
+    ...chronotypeFields(geneticMarkers, caffeineMarkers, behavioralData),
     derivedAt: new Date().toISOString()
   };
   if (geneticsClearedAt) chronotype.geneticsClearedAt = geneticsClearedAt;
@@ -244,7 +299,7 @@ export async function getEnergySchedule() {
   if (rec.wakeTime) {
     const wake = parseTime(rec.wakeTime);
     if (validMinutes(wake)) {
-      zones.push({ id: 'wake', label: 'Wake Up', startMin: wake, endMin: wake + 30, color: '#f59e0b', opacity: 0.12 });
+      zones.push({ id: 'wake', label: 'Wake Up', startMin: wake, endMin: Math.min(wake + 30, 1440), color: '#f59e0b', opacity: 0.12 });
     }
   }
 

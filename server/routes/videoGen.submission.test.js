@@ -229,7 +229,7 @@ describe('videoGen routes', () => {
         kind: 'video', params: {
           mode: backend, videoMode: 'image', prompt: 'a fox', negativePrompt: backend === 'reactor' ? '' : 'blur',
           sourceImagePath: '/mock/images/frame.png', uploadedTempPath: null,
-          musicVideo, fableLoom,
+          musicVideo, musicVideoAuthoredPrompt: 'a fox', fableLoom,
           visualConditioning: {
             ...compiledVisual, render: {
               provider: backend, modelId: backend + '-video', modelRevision: null,

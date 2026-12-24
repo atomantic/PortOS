@@ -11,6 +11,7 @@ import { sortByLabel } from '../../lib/sortByLabel.js';
 import { detailTabPath, libraryForType } from '../../lib/creativeLibraries';
 import { useCatalogTypes } from '../../hooks/useCatalogTypes.jsx';
 import ListLoadError from '../ui/ListLoadError';
+import FormAlert from '../ui/FormAlert';
 import toast from '../ui/Toast';
 import { exploreFieldClass, explorePrimaryClass } from './ExplorerParts';
 
@@ -59,7 +60,7 @@ export default function ExplorerSaveForm({ node, kind, onCancel }) {
   };
 
   return (
-    <form onSubmit={save} className="space-y-2 rounded-2xl border border-port-border bg-port-card p-2">
+    <form onSubmit={save} aria-describedby={error ? `${id}-error` : undefined} className="space-y-2 rounded-2xl border border-port-border bg-port-card p-2">
       <div className="grid grid-cols-[1fr_8.5rem] gap-2">
         <div>
           <input id={`${id}-name`} aria-label="Name" placeholder="Name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} className={exploreFieldClass} />
@@ -80,7 +81,7 @@ export default function ExplorerSaveForm({ node, kind, onCancel }) {
         </select>
         {universes.state === 'error' && <ListLoadError what="universes" error={universes.error} onRetry={universes.retry} className="mt-2" />}
       </div>
-      {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
+      <FormAlert id={`${id}-error`} as="p" className="text-sm text-port-error">{error}</FormAlert>
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={saving || !name.trim() || overLimit} className={explorePrimaryClass}>
           {saving ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} Save

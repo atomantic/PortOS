@@ -11,6 +11,7 @@ import PostCompletionActions from './PostCompletionActions';
 import useCompletionSave from './useCompletionSave';
 import { startRetryableSave } from './completionSave';
 import useListResource from '../../../hooks/useListResource';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import ListLoadError from '../../ui/ListLoadError';
 import MemoryTrackPlayer from './MemoryTrackPlayer.jsx';
 import { MEMORY_PRACTICE_MODES as MODES } from './trainerModes';
@@ -131,8 +132,11 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   const inputRef = useRef(null);
   const verdictRef = useRef(null);
   const spacedSavesRef = useRef([]);
+  // Each spaced chunk is saved as its own practice entry, so each is timed on its own.
+  const chunkStartRef = useRef(startTime);
   const [mastery, setMastery] = useState(item.mastery || { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } });
   const [attestConfirming, setAttestConfirming] = useState(false);
+  const attestRef = useSwapFocus(attestConfirming);
   const [attesting, setAttesting] = useState(false);
   const [attestError, setAttestError] = useState('');
   const [chunkSaveError, setChunkSaveError] = useState('');
@@ -283,13 +287,13 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           {retention.status === 'learning' && (
             attestConfirming ? (
               <div className="flex items-center gap-2">
-                <button onClick={() => setAttestConfirming(false)} disabled={attesting} className="min-h-11 px-3 text-sm text-gray-400 hover:text-white">Cancel</button>
+                <button ref={attestRef} onClick={() => setAttestConfirming(false)} disabled={attesting} className="min-h-11 px-3 text-sm text-gray-400 hover:text-white">Cancel</button>
                 <button onClick={confirmAttestation} disabled={attesting} className="min-h-11 px-3 text-sm bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg">
                   {attesting ? 'Saving...' : 'Yes, I know this'}
                 </button>
               </div>
             ) : (
-              <button onClick={() => setAttestConfirming(true)} className="shrink-0 min-h-11 px-3 text-sm border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 rounded-lg">
+              <button ref={attestRef} onClick={() => setAttestConfirming(true)} className="shrink-0 min-h-11 px-3 text-sm border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 rounded-lg">
                 I already know this
               </button>
             )
@@ -888,8 +892,9 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
             answered: r.answered,
             ...(r.hintUsed ? { hintUsed: true } : {}),
           })),
-          totalMs: Date.now() - startTime,
+          totalMs: Date.now() - chunkStartRef.current,
         };
+        chunkStartRef.current = Date.now();
         spacedSavesRef.current.push(startRetryableSave(
           () => submitMemoryPractice(item.id, payload),
           error => setChunkSaveError(error?.message || 'Could not save this chunk'),

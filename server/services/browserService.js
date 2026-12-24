@@ -14,7 +14,7 @@ import { PORTS } from '../lib/ports.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { readResponseJson } from '../lib/readResponseJson.js';
 import { scrubEphemeralSecretsDeep } from '../lib/secretText.js';
-import { matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
+import { isCdpTab, matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
 import { execPm2, listProcessesStrict } from './pm2.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { getDownloadsStatus } from './browser/downloads.js';
@@ -192,7 +192,7 @@ export async function getRecentLogs(lines = 50) {
 export async function findOrOpenPage(targetUrl) {
   const target = new URL(targetUrl);
   const pages = await listCdpPages();
-  const existing = pages.find(p => matchesTargetOrigin(p.url, target));
+  const existing = pages.find(p => isCdpTab(p) && matchesTargetOrigin(p.url, target));
   if (existing) return existing;
   const response = await cdpRequest(`/json/new?${encodeURIComponent(targetUrl)}`, { method: 'PUT' });
   if (!response.ok) return null;
@@ -292,7 +292,7 @@ export { getDownloads, resolveDownload, deleteDownload } from './browser/downloa
 // ---------- CDP page listing (UI-shaped subset) ----------
 
 export async function getOpenPages(options) {
-  const pages = await listCdpPages(options);
+  const pages = (await listCdpPages(options)).filter(isCdpTab);
   return pages.map(p => ({
     id: p.id,
     title: p.title || '(untitled)',

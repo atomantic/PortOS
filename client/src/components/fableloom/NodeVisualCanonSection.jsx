@@ -98,12 +98,14 @@ export default function NodeVisualCanonSection({
                       />
                       {character.name}
                     </label>
-                    <span className={`text-[10px] ${reference.identityPackReady ? 'text-port-success' : 'text-port-warning'}`}>
-                      {reference.identityPackReady
+                    <span className={`text-[10px] ${reference.identityPackIssue ? 'text-port-warning' : 'text-port-success'}`}>
+                      {!reference.identityPackIssue
                         ? 'Identity pack ready'
-                        : reference.sheetCount
-                          ? `Sheet ready · identity missing ${reference.missingIdentityRoles.join(', ')}`
-                          : 'Needs character sheet'}
+                        : reference.ambiguousIdentityRoles.length
+                          ? reference.identityPackIssue
+                          : reference.sheetCount
+                            ? `Sheet ready · identity missing ${reference.missingIdentityRoles.join(', ')}`
+                            : 'Needs character sheet'}
                     </span>
                   </div>
                   {appearance && (character.wardrobes || []).length > 0 && (

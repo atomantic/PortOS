@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import userEvent from '@testing-library/user-event';
+import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinGaps: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('../../ui/Toast');
 
 import { analyzeAssessment, getDigitalTwinEnrichProgress, getDigitalTwinGaps, saveDigitalTwinImport } from '../../../services/apiDigitalTwin.js';
 import InterviewTab from './InterviewTab';
+import { pressControl } from '../../../test/pressControl.js';
 
 const renderTab = () => render(<MemoryRouter><InterviewTab /></MemoryRouter>);
 
@@ -36,7 +38,7 @@ describe('InterviewTab gaps load', () => {
     getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
   });
 
-  it('shows an error with Retry, not "No gap data available", when the gaps read fails', async () => {
+  it('shows an error with Retry, not the no-weak-areas copy, when the gaps read fails', async () => {
     getDigitalTwinGaps
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ gaps: [{ dimension: 'openness', confidence: 0.2, suggestedCategory: null }] });
@@ -50,10 +52,12 @@ describe('InterviewTab gaps load', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('keeps the empty copy for a genuinely empty gap list', async () => {
+  it('says there are no weak areas, and does not ask for a calculation, when the gap list is genuinely empty', async () => {
     getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
     renderTab();
-    expect(await screen.findByText(/No gap data available/i)).toBeInTheDocument();
+    expect(await screen.findByText(/No weak areas\. Your digital twin has strong confidence/)).toBeInTheDocument();
+    expect(screen.queryByText(/run confidence calculation/i)).toBeNull();
+    expect(screen.queryByText(/No gap data available/i)).toBeNull();
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 });
@@ -159,7 +163,7 @@ describe('InterviewTab suggested replacements', () => {
     expect(await screen.findByText('# Revised values')).toBeInTheDocument();
     expect(saveDigitalTwinImport).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Replace/ }));
     await waitFor(() => expect(screen.queryByText('# Revised values')).toBeNull());
     expect(saveDigitalTwinImport).toHaveBeenCalledWith('interview', doc, { silent: true });
   });
@@ -172,9 +176,57 @@ describe('InterviewTab suggested replacements', () => {
     fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: 'Example assessment. '.repeat(5) } });
     fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Save/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Replace/ }));
     await waitFor(() => expect(screen.queryByText('# New')).toBeNull());
     expect(saveDigitalTwinImport).toHaveBeenLastCalledWith('interview', { ...doc, replaces: true }, { silent: true });
   });
+});
+
+it('moves keyboard focus to the suggested documents after a save, and to the results after the last one', async () => {
+  vi.clearAllMocks();
+  getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+  getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+  getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+  saveDigitalTwinImport.mockResolvedValue({ document: {} });
+  const doc = (title) => ({ filename: `${title}.md`, title, content: `# ${title}` });
+  analyzeAssessment.mockResolvedValue({ analysisResult: { suggestedDocuments: [doc('First'), doc('Second')] }, gaps: [] });
+  const user = userEvent.setup();
+  renderTab();
+  fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: 'Example assessment. '.repeat(5) } });
+  fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+  await pressControl(user, (await screen.findAllByRole('button', { name: /^Save/ }))[0]);
+  await waitFor(() => expect(screen.queryByText('# First')).toBeNull());
+  expect(screen.getByRole('group', { name: 'Suggested documents' })).toHaveFocus();
+  await pressControl(user, screen.getByRole('button', { name: /^Save/ }));
+  await waitFor(() => expect(screen.queryByText('# Second')).toBeNull());
+  expect(screen.getByRole('group', { name: 'Analysis results' })).toHaveFocus();
+});
+
+it('asks before a page change drops the suggested documents, and not after they are saved', async () => {
+  vi.clearAllMocks();
+  getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+  getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+  getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+  analyzeAssessment.mockResolvedValue({ analysisResult: { suggestedDocuments: [{ filename: 'VALUES.md', title: 'Values', content: '# Values', replaces: true }] }, gaps: [] });
+  saveDigitalTwinImport.mockResolvedValue({});
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={['/twin']}>
+      <Link to="/other">Leave</Link>
+      <Routes>
+        <Route path="/twin" element={<InterviewTab />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: 'x'.repeat(60) } });
+  await user.click(screen.getByRole('button', { name: 'Analyze' }));
+  await screen.findByRole('button', { name: 'Replace Values' });
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  await user.click(await screen.findByRole('button', { name: 'Keep them' }));
+  await user.click(screen.getByRole('button', { name: 'Replace Values' }));
+  await waitFor(() => expect(screen.queryByText('Preview content')).toBeNull());
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
 });

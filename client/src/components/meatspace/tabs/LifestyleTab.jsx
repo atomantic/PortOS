@@ -4,6 +4,7 @@ import toast from '../../ui/Toast';
 import { getMeatspaceConfig, updateMeatspaceConfig } from '../../../services/apiMeatspace.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import LoadFailureNotice from '../LoadFailureNotice';
+import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
 
 const SMOKING_OPTIONS = [
   { value: 'never', label: 'Never' },
@@ -48,13 +49,15 @@ export default function LifestyleTab() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const loadSeq = useRef(0);
+  const isDirty = saved != null && (sex !== saved.sex || !sameAnswers(lifestyle, saved.lifestyle));
+  const stickyBarRef = useStickyTopOffset(isDirty);
 
   const fetchData = useCallback(async () => {
     const seq = ++loadSeq.current;
     const data = await getMeatspaceConfig({ silent: true }).catch(() => null);
     if (seq !== loadSeq.current) return;
-    // Save sends sex and every lifestyle field, so a form seeded with defaults
-    // after a failed read would overwrite the stored profile (and MortalLoom's).
+    // A form seeded with defaults after a failed read would show them as the stored
+    // profile, and an edit would be compared with them.
     if (!data) {
       setLoadFailed(true);
       setLoading(false);
@@ -83,19 +86,25 @@ export default function LifestyleTab() {
 
   const handleSave = async () => {
     setSaving(true);
-    // `sexSource = 'questionnaire'` whenever the user sets sex manually, so the
-    // auto-detect-from-genome code path in getConfig() doesn't clobber it next load.
+    // Send only what was edited here, so a tab opened earlier cannot undo a newer
+    // answer. `sexSource` follows a manual choice, so genome detection keeps it.
+    const answers = Object.fromEntries(Object.entries(lifestyle)
+      .filter(([key, value]) => (value ?? null) !== (saved.lifestyle[key] ?? null)));
     const payload = {
-      sex,
-      sexSource: sex ? 'questionnaire' : null,
-      lifestyle
+      ...(sex === saved.sex ? {} : { sex, sexSource: sex ? 'questionnaire' : null }),
+      ...(Object.keys(answers).length ? { lifestyle: answers } : {})
     };
     const result = await updateMeatspaceConfig(payload).catch(() => null);
     setSaving(false);
     if (result) {
       setConfig(result);
-      // Baseline is what was sent, so edits made during the save stay dirty.
-      setSaved({ sex, lifestyle });
+      // Take over answers changed elsewhere; edits made during the save stay and stay dirty.
+      const stored = { ...lifestyle, ...result.lifestyle };
+      setLifestyle(prev => ({
+        ...stored,
+        ...Object.fromEntries(Object.entries(prev).filter(([key, value]) => value !== lifestyle[key]))
+      }));
+      setSaved({ sex, lifestyle: stored });
       toast.success('Lifestyle updated — death clock recalculated');
     }
   };
@@ -116,11 +125,9 @@ export default function LifestyleTab() {
     return <LoadFailureNotice message="Could not load your lifestyle profile." onRetry={fetchData} />;
   }
 
-  const isDirty = saved != null && (sex !== saved.sex || !sameAnswers(lifestyle, saved.lifestyle));
-
   return (
     <div className="space-y-6">
-      <div className={`flex items-center justify-end gap-3 ${isDirty ? 'sticky top-0 z-10 bg-port-bg py-2' : ''}`}>
+      <div ref={stickyBarRef} className={`flex items-center justify-end gap-3 ${isDirty ? 'sticky top-0 z-10 bg-port-bg py-2' : ''}`}>
         <span role="status" className="text-sm text-port-warning">{isDirty ? 'Unsaved changes' : ''}</span>
         <button
           type="button"

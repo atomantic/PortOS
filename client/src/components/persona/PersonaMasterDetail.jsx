@@ -14,6 +14,7 @@ import useCoalescedRead from '../../hooks/useCoalescedRead';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
+import { changedFields, keepTyped } from '../../lib/changedFields';
 import { countWords } from '../../lib/textUtils';
 
 const byName = (a, b) => (a.name || '').localeCompare(b.name || '');
@@ -30,7 +31,8 @@ export default function PersonaMasterDetail({
     () => formFields.map(({ key }) => key).concat(portrait.imageKey),
     [formFields, portrait.imageKey],
   );
-  const emptyForm = useMemo(() => Object.fromEntries(formKeys.map((key) => [key, ''])), [formKeys]);
+  const formOf = useCallback((record) => Object.fromEntries(formKeys.map((key) => [key, record?.[key] || ''])), [formKeys]);
+  const emptyForm = useMemo(() => formOf(null), [formOf]);
   const fetchRecords = useCallback(async () => {
     const list = await listRecords({ silent: true });
     if (!Array.isArray(list)) throw new Error(`Invalid ${plural.toLowerCase()} list`);
@@ -53,6 +55,8 @@ export default function PersonaMasterDetail({
   const [generationJobId, setGenerationJobId] = useState(null);
   const generationRequestRef = useRef(0);
   const hydratedRef = useRef(null);
+  // What the form was last filled with: a save sends only the fields that differ from it.
+  const baselineRef = useRef(emptyForm);
   const preservedCreateRef = useRef(null);
   const selectionRef = useRef({ id: selectedId });
   if (selectionRef.current.id !== selectedId) selectionRef.current = { id: selectedId };
@@ -101,9 +105,10 @@ export default function PersonaMasterDetail({
     preservedCreateRef.current = null;
     if (isCreate) setForm(emptyForm);
     else if (selected && !preserveCreatedForm) {
-      setForm(Object.fromEntries(formKeys.map((key) => [key, selected[key] || ''])));
+      baselineRef.current = formOf(selected);
+      setForm(baselineRef.current);
     }
-  }, [selectedId, isCreate, selected, listState, emptyForm, formKeys]);
+  }, [selectedId, isCreate, selected, listState, emptyForm, formOf]);
 
   const dirty = isCreate || (!!selected && formKeys.some((key) => (selected[key] || '') !== form[key]));
   const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
@@ -158,9 +163,11 @@ export default function PersonaMasterDetail({
     const selectionAtSave = selectionRef.current;
     setSaving(true);
     const payload = { ...form, name };
+    const changes = changedFields(payload, baselineRef.current);
+    // The server refuses an empty patch: with nothing to send, the form takes the current record.
     const saved = await (isCreate
       ? createRecord(payload, { silent: true })
-      : updateRecord(selectedId, payload, { silent: true }))
+      : Object.keys(changes).length ? updateRecord(selectedId, changes, { silent: true }) : Promise.resolve(selected))
       .catch((err) => {
         toast.error(err.message || `Failed to ${isCreate ? 'create' : 'save'} ${singular.toLowerCase()}`);
         return null;
@@ -172,7 +179,8 @@ export default function PersonaMasterDetail({
       : current.map((record) => (record.id === saved.id ? saved : record)).sort(byName)));
     if (selectionRef.current === selectionAtSave) {
       // Adopt server-normalized values without erasing edits made during the save.
-      setForm((current) => Object.fromEntries(formKeys.map((key) => [key, current[key] === form[key] ? (saved[key] || '') : current[key]])));
+      baselineRef.current = formOf(saved);
+      setForm((current) => keepTyped(current, form, formOf(saved)));
       if (isCreate) {
         // Keep edits made while creating instead of rehydrating over the form.
         preservedCreateRef.current = saved.id;

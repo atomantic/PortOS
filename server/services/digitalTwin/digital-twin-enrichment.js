@@ -9,11 +9,11 @@ import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { answeredQuestionIndexes } from '../../lib/digitalTwin/enrichmentQuestions.js';
-import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, SCALE_WEIGHT, CONFIDENCE_BOOST } from './digital-twin-constants.js';
+import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, CATEGORY_DIMENSIONS, DIMENSION_LABELS, SCALE_WEIGHT, CONFIDENCE_BOOST } from './digital-twin-constants.js';
 import { DIGITAL_TWIN_DIR, generateId, now, ensureSoulDir, callProviderAI, ensureDocumentInMeta, UNREADABLE_REPLY } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta, withMetaLock, digitalTwinEvents } from './digital-twin-meta.js';
 import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
-import { applyConfidenceDimensions } from './digital-twin-analysis.js';
+import { applyConfidenceDimensions, refreshLocalConfidence } from './digital-twin-analysis.js';
 
 // Raise one dimension's stored confidence by CONFIDENCE_BOOST (capped at 1) and
 // re-derive overall/gaps through the shared validated writer.
@@ -24,13 +24,19 @@ function boostConfidenceDimension(meta, dimension) {
   applyConfidenceDimensions(meta, { [dimension]: Math.min(1, current + CONFIDENCE_BOOST) });
 }
 
-export async function generateEnrichmentQuestion(category, providerOverride, modelOverride, skipIndices = [], { structuredOnly = false, dimension } = {}) {
+// The dimension a text answer raises: the named one if the category rates it (e.g. one of the Big Five), else the category's own.
+const creditedDimension = (category, requested) =>
+  SCALE_QUESTIONS.some(q => q.category === category && q.dimension === requested) ? requested : CATEGORY_DIMENSIONS[category];
+
+const bulletList = (questions) => questions.map((question) => `- ${question}`).join('\n');
+
+export async function generateEnrichmentQuestion(category, providerOverride, modelOverride, skipIndices = [], { structuredOnly = false, dimension, skippedQuestions = [] } = {}) {
   const config = ENRICHMENT_CATEGORIES[category];
   if (!config) {
     throw new Error(`Unknown enrichment category: ${category}`);
   }
 
-  const { enrichment } = await loadMeta();
+  const { enrichment, confidence } = await loadMeta();
   const questionsAnswered = enrichment.questionsAnswered?.[category] || 0;
   const skipped = new Set(skipIndices);
 
@@ -83,14 +89,23 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
   const fallbackAlreadyAnswered = questionsAnswered > structuredAnswered;
 
   // Generate follow-up question using AI
-  const { content: existingSoul, ...context } = await getDigitalTwinContextWithDocs({ maxTokens: 2000, includePrivacyContext: false });
+  const { content: existingSoul, ...context } = await getDigitalTwinContextWithDocs({
+    maxTokens: 2000, includePrivacyContext: false, firstDocument: config.targetDoc
+  });
+
+  // Named only when the answer will count for it.
+  const named = dimension && creditedDimension(category, dimension) === dimension;
+  const gap = named && confidence?.gaps?.find((entry) => entry.dimension === dimension);
 
   const prompt = await buildPrompt('soul-enrichment', {
     category,
     categoryLabel: config.label,
     categoryDescription: config.description,
     existingSoul,
-    questionsAnswered
+    questionsAnswered,
+    dimensionLabel: named ? DIMENSION_LABELS[dimension] : '',
+    suggestedQuestions: bulletList(gap?.suggestedQuestions ?? []),
+    skippedQuestions: bulletList(skippedQuestions)
   }).catch(() => null);
 
   if (!prompt) {
@@ -116,18 +131,14 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
 
   const model = modelOverride || provider.defaultModel;
 
-  const fallbackText = `What else should your digital twin know about your ${config.label.toLowerCase()}?`;
-  let question = null;
-
   const result = await callProviderAI(provider, model, prompt);
-  if (!result.error && result.text) {
-    question = result.text.trim() || null;
-  }
+  if (result.error) throw new ServerError(result.error, { status: 502, code: 'AI_ERROR' });
 
   // If AI didn't produce a question, use generic fallback (but only once)
+  let question = result.text?.trim();
   if (!question) {
     if (fallbackAlreadyAnswered) return null;
-    question = fallbackText;
+    question = `What else should your digital twin know about your ${config.label.toLowerCase()}?`;
   }
 
   return {
@@ -253,12 +264,12 @@ async function processScaleAnswerLeased(data) {
     meta.traits.lastAnalyzed = now();
   }
 
-  // Boost confidence for the dimension
-  boostConfidenceDimension(meta, scaleDef.dimension);
-
   // Before the rating is stored: a count without a list is split by the ratings it holds.
   recordAnswer(meta.enrichment, category);
   meta.enrichment.scaleQuestionsAnswered = { ...meta.enrichment.scaleQuestionsAnswered, [scaleQuestionId]: scaleValue };
+
+  // After the answer is recorded: the derived gaps count it.
+  boostConfidenceDimension(meta, scaleDef.dimension);
 
   ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');
 
@@ -280,6 +291,14 @@ async function processScaleAnswerLeased(data) {
 }
 
 export async function processEnrichmentAnswer(data) {
+  const { confidence } = await loadMeta();
+  const result = await saveEnrichmentAnswer(data);
+  // An answer raises one dimension. Without an estimate, the others would have no score and no gap.
+  if (!confidence) await refreshLocalConfidence();
+  return result;
+}
+
+async function saveEnrichmentAnswer(data) {
   // Branch for scale questions
   if (data.questionType === 'scale') return processScaleAnswer(data);
 
@@ -326,27 +345,19 @@ async function persistEnrichmentAnswer(category, config, question, formattedCont
 
   const meta = structuredClone(await loadMeta());
   recordAnswer(meta.enrichment, category, config.questions.indexOf(question));
+  const dimension = creditedDimension(category, requestedDimension);
 
   ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');
 
-  // Boost confidence for the dimension this category maps to
-  const categoryToDimension = {
-    personality_assessments: 'openness',
-    daily_routines: 'conscientiousness',
-    communication: 'communication',
-    values: 'values',
-    non_negotiables: 'boundaries',
-    decision_heuristics: 'decision_making',
-    error_intolerance: 'boundaries',
-    core_memories: 'identity',
-    career_skills: 'conscientiousness',
-    taste: 'openness'
-  };
-  // The caller may name another dimension the category rates (e.g. one of the Big Five).
-  const dimension = SCALE_QUESTIONS.some(q => q.category === category && q.dimension === requestedDimension)
-    ? requestedDimension
-    : categoryToDimension[category];
   if (dimension) {
+    // A recalculation reads the answers back, and the category alone does not say which dimension.
+    if (dimension !== CATEGORY_DIMENSIONS[category]) {
+      const moved = meta.enrichment.redirectedAnswers?.[category] ?? {};
+      meta.enrichment.redirectedAnswers = {
+        ...meta.enrichment.redirectedAnswers,
+        [category]: { ...moved, [dimension]: (moved[dimension] ?? 0) + 1 }
+      };
+    }
     boostConfidenceDimension(meta, dimension);
   }
 
@@ -512,7 +523,7 @@ Respond in JSON format:
 }
 
 /**
- * Save analyzed list content to document
+ * Save a list and its analyzed document. Without `content` the document, if there is one, stays as it is.
  */
 export const saveEnrichmentListDocument = (category, content, items) =>
   withBackupAssetPublication(() => withMetaLock(() => saveEnrichmentListDocumentLeased(category, content, items)));
@@ -523,11 +534,11 @@ async function saveEnrichmentListDocumentLeased(category, content, items) {
     throw new Error(`Unknown enrichment category: ${category}`);
   }
 
-  const target = await readEnrichmentTarget(config);
+  const target = content && await readEnrichmentTarget(config);
   const meta = structuredClone(await loadMeta());
 
-  // Mark as completed since they provided a full list
-  if (!meta.enrichment.completedCategories.includes(category)) {
+  // A list with its document completes the category
+  if (content && !meta.enrichment.completedCategories.includes(category)) {
     meta.enrichment.completedCategories.push(category);
   }
 
@@ -542,16 +553,20 @@ async function saveEnrichmentListDocumentLeased(category, content, items) {
   meta.enrichment.questionsAnswered[category] = items.length;
 
   meta.enrichment.lastSession = now();
+  meta.enrichment.listItemsUpdatedAt = { ...meta.enrichment.listItemsUpdatedAt, [category]: meta.enrichment.lastSession };
 
-  ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');
-
-  await saveEnrichmentDocument(target, content, meta);
+  if (content) {
+    ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');
+    await saveEnrichmentDocument(target, content, meta);
+  } else {
+    await saveMeta(meta);
+  }
 
   console.log(`🧬 Saved list-based enrichment for ${category} (${items.length} items)`);
 
   return {
     category,
-    targetDoc: config.targetDoc,
+    targetDoc: content ? config.targetDoc : null,
     itemCount: items.length
   };
 }

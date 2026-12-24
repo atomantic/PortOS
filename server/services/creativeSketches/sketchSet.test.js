@@ -37,6 +37,8 @@ vi.mock('../creativeStyleSources.js', () => ({
 }));
 vi.mock('../mediaJobQueue/index.js', () => ({
   enqueueJob: f.enqueue, listJobs: () => f.jobs,
+  canCheckAgain: (job) => job.status === 'failed' && Boolean(job.remoteRequest),
+  checkRemoteRequestAgain: async (id) => Object.assign(f.jobs.find((job) => job.id === id), { status: 'queued' }),
   // As the queue does: a job that started is not one of its waiting jobs, and the render hook settles a canceled one.
   cancelQueuedJobs: async ({ match }) => {
     const waiting = f.jobs.filter(job => job.status === 'queued' && match(job));
@@ -100,8 +102,8 @@ beforeEach(() => {
   Object.assign(f, { settings: { imageGen: { mode: 'grok', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, config: {}, jobs: [] });
   f.run.mockImplementation(async () => ({ text: f.reply }));
   let jobs = 0;
-  f.enqueue.mockImplementation(async () => ({ jobId: `job-${++jobs}` }));
-  f.video.mockImplementation(async () => ({ jobId: 'clip-job' }));
+  f.enqueue.mockReset().mockImplementation(async () => ({ jobId: `job-${++jobs}` }));
+  f.video.mockReset().mockImplementation(async () => ({ jobId: 'clip-job' }));
   f.code.mockResolvedValue({ code: 'export default song({}, {});' });
   f.wav.mockResolvedValue({ wav: Buffer.from('RIFF'), durationSeconds: 66 });
 });
@@ -128,6 +130,7 @@ describe('a sketch set', () => {
     f.reply = items('image');
     f.earlier = [
       { title: 'Night bus', premise: 'A driver reads.', rating: null },
+      { title: 'Salt road', premise: 'A van at dusk.', rating: null, note: 'More like this at night.', rated_at: new Date() },
       { title: 'Low tide', premise: 'A piano on the flats.', rating: 'good', note: 'The wet light.', rated_at: new Date() },
     ];
     await runSet({ image: 1 });
@@ -135,7 +138,7 @@ describe('a sketch set', () => {
     const [{ sentPrompt, request }] = f.sketches;
     expect(sentPrompt).toBe(prompt);
     expect(request.promptAdditions.map(({ id }) => id)).toEqual(['creative-latitude', 'sketch-rules', 'look', 'creative-twin', 'reactions', 'already-made']);
-    for (const words of ['Things people leave outside at night.', 'chalky film, low sun', 'Likes plain light.', 'Liked "Low tide": A piano on the flats. The owner\'s note: The wet light.', '"Night bus", "Low tide"']) expect(prompt).toContain(words);
+    for (const words of ['Things people leave outside at night.', 'chalky film, low sun', 'Likes plain light.', 'Liked "Low tide": A piano on the flats. The owner\'s note: The wet light.', 'Remarked on "Salt road": A van at dusk. The owner\'s note: More like this at night.', '"Night bus", "Salt road", "Low tide"']) expect(prompt).toContain(words);
     expect(prompt).not.toContain('a red boat'); // A composed style replaces the notes on the pinned pictures.
   });
 
@@ -375,6 +378,33 @@ describe('pausing or deleting a commission with a sketch set', () => {
     await vi.waitFor(() => expect(f.sketches.map(({ status }) => status)).toEqual(['queued', 'queued', 'ready', 'ready']));
   });
 
+  it('does not report a failed run when the pause left nothing to render', async () => {
+    f.reply = items('image');
+    const { id } = await createCommission({ ...input({ image: 1 }), enabled: true });
+    let answer;
+    f.run.mockImplementationOnce(() => new Promise(resolve => { answer = () => resolve({ text: f.reply }); }));
+    const run = runCommissionNow(id);
+    await vi.waitFor(() => expect(f.run).toHaveBeenCalled());
+    await updateCommission(id, { enabled: false });
+    await vi.waitFor(() => expect(f.stopped).toHaveBeenCalledWith(id));
+    answer();
+    expect(await run).toMatchObject({ status: 'completed', rendering: false, reason: expect.stringMatching(/paused before/), run: { status: 'completed', reason: expect.stringMatching(/paused before/) } });
+    expect(f.sketches.map(({ status, failureReason }) => ({ status, failureReason }))).toEqual([canceled]);
+  });
+
+  it('says so when the pause came between two renders, beside a text that was written', async () => {
+    f.reply = items('image', 'image', 'text');
+    const { id } = await createCommission({ ...input({ image: 2, text: 1 }), enabled: true });
+    const queue = f.enqueue.getMockImplementation();
+    f.enqueue.mockImplementationOnce(async (job) => {
+      await updateCommission(id, { enabled: false });
+      await vi.waitFor(() => expect(f.stopped).toHaveBeenCalledWith(id));
+      return queue(job);
+    });
+    expect(await runCommissionNow(id)).toMatchObject({ status: 'completed', rendering: false, reason: expect.stringMatching(/paused while/) });
+    await vi.waitFor(() => expect(f.sketches.map(({ status }) => status)).toEqual(['failed', 'failed', 'ready']));
+  });
+
   it('finishes the tune it is making and starts no other', async () => {
     f.reply = items('synth', 'synth');
     const { id } = await createCommission({ ...input({ synth: 2 }), enabled: true });
@@ -433,6 +463,14 @@ describe('trying an unfinished idea again', () => {
     f.jobs = [{ id: 'old', status: 'failed', params: { creativeSketch: { sketchId: 'sketch-1' } } }, { id: 'again', status: 'running', params: { creativeSketch: { sketchId: 'sketch-1' } } }];
     expect(await retrySketch('sketch-1')).toMatchObject({ status: 'queued', jobId: 'again' });
     expect(f.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it.each([['grok', 'old'], ['gemini', 'clip-job']])('checks an accepted clip again instead of paying for a second one while the commission still renders on %s', async (clipMode, jobId) => {
+    f.settings = { imageGen: { mode: 'local', grok: { enabled: true } } };
+    await failed({ clip: 1 }, { clipMode });
+    f.jobs = [{ id: 'old', kind: 'video', status: 'failed', remoteRequest: {}, params: { mode: 'grok', creativeSketch: { sketchId: 'sketch-1' } } }];
+    expect(await retrySketch('sketch-1')).toMatchObject({ status: 'queued', jobId });
+    expect(f.video).toHaveBeenCalledTimes(jobId === 'old' ? 0 : 1);
   });
 
   it('refuses when the commission is deleted, and leaves the idea and its reason alone', async () => {

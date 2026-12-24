@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
+import { pressControl } from '../../../test/pressControl.js';
 
 const api = vi.hoisted(() => ({
   getProviders: vi.fn(),
@@ -48,8 +50,7 @@ describe('PersonalityTab Run gating on saved Options', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Options' }));
     await waitFor(() => expect(screen.getByLabelText('History cap')).toHaveValue(200));
     // Select a model so the run button is otherwise enabled.
-    const model = await screen.findByRole('button', { name: 'm1' });
-    fireEvent.click(model);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add model' }));
     return screen.getByRole('button', { name: /Run Personality Test/ });
   };
 
@@ -59,9 +60,11 @@ describe('PersonalityTab Run gating on saved Options', () => {
 
     fireEvent.change(screen.getByLabelText('History cap'), { target: { value: '300' } });
     expect(run).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent(/Save or revert/);
+    expect(screen.getByText(/Save or revert/)).toHaveAttribute('role', 'status');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    await pressControl(userEvent.setup(), screen.getByRole('button', { name: 'Revert' }));
+    expect(screen.getByRole('button', { name: 'Revert' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Revert' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByLabelText('History cap')).toHaveValue(200);
     expect(run).toBeEnabled();
 
@@ -72,6 +75,6 @@ describe('PersonalityTab Run gating on saved Options', () => {
     expect(run).toBeDisabled();
     finish({ historyCap: 300, defaultIncludeAlignment: true });
     await waitFor(() => expect(run).toBeEnabled());
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(/Save or revert/)).toBeNull();
   });
 });

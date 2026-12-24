@@ -1,6 +1,7 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useState } from 'react';
 import ListLoadError from '../ui/ListLoadError.jsx';
+import FormAlert from '../ui/FormAlert.jsx';
 import { getGitHubDeploymentReview, reviewGitHubDeployment } from '../../services/apiGithub.js';
 
 const COMMENT_LIMIT = 1000;
@@ -58,7 +59,7 @@ export default function GitHubDeploymentReview({ notification, onReviewed, onCan
   }
   const busy = submitting !== null;
   return (
-    <form className={panel} aria-label="Review deployment" onSubmit={(event) => event.preventDefault()}>
+    <form className={panel} aria-label="Review deployment" aria-describedby={submitError ? `${formId}-error` : undefined} onSubmit={(event) => event.preventDefault()}>
       <fieldset className="space-y-1.5">
         <legend className="mb-1 text-gray-400">Environments waiting on you</legend>
         {environments.map((entry) => {
@@ -93,7 +94,7 @@ export default function GitHubDeploymentReview({ notification, onReviewed, onCan
         />
       </label>
       {submitError && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-port-error">
+        <FormAlert id={`${formId}-error`} className="flex flex-wrap items-center gap-2 text-port-error">
           <span className="min-w-0 break-words">{submitError.message}</span>
           <button
             type="button"
@@ -103,7 +104,7 @@ export default function GitHubDeploymentReview({ notification, onReviewed, onCan
           >
             Retry
           </button>
-        </div>
+        </FormAlert>
       )}
       <div className="flex flex-wrap gap-2">
         <button

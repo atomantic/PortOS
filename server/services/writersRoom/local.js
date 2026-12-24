@@ -317,8 +317,8 @@ export async function updateWork(id, patch) {
         else throw badRequest('posterFile must be a gallery image filename');
         continue;
       }
-      // A null link is removed rather than stored, so unlinked works carry no key (summaries and sync stay unchanged).
-      if ((key === 'moodBoardId' || key === 'universeId') && patch[key] === null) { delete next[key]; continue; }
+      // A null link or style is removed rather than stored, so works without one carry no key (summaries and sync stay unchanged).
+      if (['moodBoardId', 'universeId', 'imageStyle'].includes(key) && patch[key] === null) { delete next[key]; continue; }
       next[key] = patch[key];
     }
     // liveMode is a partial merge (the UI PATCHes one knob at a time) onto the

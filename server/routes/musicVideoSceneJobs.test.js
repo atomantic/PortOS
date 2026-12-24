@@ -2,12 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { captureTakeDependencies } from '../lib/musicVideo/musicVideoDependencies.js';
 
 // The Music Video board's project-scoped render list and bulk actions (#24583)
 // through the real router, the real sceneJobs/sceneJobBatch services and the
 // real retry builder. Only the media queue and the project store are stubbed.
 const store = vi.hoisted(() => ({ jobs: new Map(), project: null }));
 const enqueueJob = vi.hoisted(() => vi.fn());
+const submitVideoGenJob = vi.hoisted(() => vi.fn(async () => ({ jobId: 'new-clip', status: 'queued' })));
+vi.mock('../services/videoGen/submitJob.js', () => ({ submitVideoGenJob }));
 vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
   ...await original(),
   listJobs: () => [...store.jobs.values()],
@@ -15,6 +18,11 @@ vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
   transientRetryHoldUntil: (job) => (job.status === 'queued' && Number.isFinite(job.transientRetryAt) ? job.transientRetryAt : 0),
   getJob: (id) => store.jobs.get(id) || null,
   enqueueJob: (...args) => enqueueJob(...args),
+  checkRemoteRequestAgain: async (id) => {
+    if (!store.jobs.get(id)?.remoteRequest) return null;
+    store.jobs.get(id).status = 'queued';
+    return { jobId: id, position: 1, status: 'queued' };
+  },
   removeArchivedJob: (id) => store.jobs.delete(id),
   // The queue's own contract: cancel the waiting jobs that pass the kind/match filter.
   cancelQueuedJobs: async ({ kind, match } = {}) => {
@@ -30,10 +38,12 @@ vi.mock('../services/musicVideo/projects/projects.js', async (original) => ({
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
 const { default: router } = await import('./musicVideo/render.js');
+const { default: scenesRouter } = await import('./musicVideoScenes.js');
 const { default: mediaJobsRouter } = await import('./mediaJobs.js');
 const app = express();
 app.use(express.json());
 app.use('/api/music-video', router);
+app.use('/api/music-video', scenesRouter);
 app.use('/api/media-jobs', mediaJobsRouter);
 app.use(errorMiddleware);
 
@@ -52,6 +62,7 @@ beforeEach(() => {
   store.jobs.clear();
   store.project = { id: 'p1', scenes: [{ sceneId: 's1', takes: [] }, { sceneId: 's2', takes: [] }] };
   enqueueJob.mockReset();
+  submitVideoGenJob.mockClear();
   enqueueJob.mockImplementation(async () => ({ jobId: 'new-job', position: 1, status: 'queued' }));
 });
 
@@ -72,9 +83,9 @@ describe('GET /scene-jobs?include=failed', () => {
     expect(res.status).toBe(200);
     expect(res.body.jobs.map((j) => j.jobId)).toEqual(['live']);
     expect(res.body.failed).toEqual([
-      { jobId: 'fail-end', lane: 'image', sceneId: 's2', slot: 'end', status: 'failed', error: 'provider said no', at: '2026-12-01T10:10:00.000Z' },
-      { jobId: 'fail-start', lane: 'image', sceneId: 's1', slot: 'start', status: 'failed', error: 'provider said no', at: '2026-12-01T10:05:00.000Z' },
-      { jobId: 'gone', lane: 'video', sceneId: 's2', slot: 'clip', status: 'canceled', error: 'Canceled before start', at: '2026-12-01T10:05:00.000Z' },
+      { jobId: 'fail-end', lane: 'image', sceneId: 's2', slot: 'end', status: 'failed', error: 'provider said no', at: '2026-12-01T10:10:00.000Z', retryCostUsd: 0 },
+      { jobId: 'fail-start', lane: 'image', sceneId: 's1', slot: 'start', status: 'failed', error: 'provider said no', at: '2026-12-01T10:05:00.000Z', retryCostUsd: 0 },
+      { jobId: 'gone', lane: 'video', sceneId: 's2', slot: 'clip', status: 'canceled', error: 'Canceled before start', at: '2026-12-01T10:05:00.000Z', retryCostUsd: 0 },
     ]);
   });
 
@@ -90,6 +101,121 @@ describe('GET /scene-jobs?include=failed', () => {
 
   it('rejects an unknown include value', async () => {
     expect((await request(app).get('/api/music-video/p1/scene-jobs?include=everything')).status).toBe(400);
+  });
+});
+
+describe('a failure that is no longer the state of its shot', () => {
+  beforeEach(() => {
+    store.project.scenes[1].takes = [{ takeId: 't1', kind: 'image', createdAt: '2026-12-01T10:30:00.000Z' }];
+    seed('older', {});
+    seed('newest', { completedAt: '2026-12-01T10:20:00.000Z' });
+    seed('has-newer-take', { musicVideo: { sceneId: 's2' } });
+    seed('removed-shot', { musicVideo: { sceneId: 'gone' } });
+  });
+
+  it('is not listed as a failed shot', async () => {
+    const { failed } = (await request(app).get('/api/music-video/p1/scene-jobs?include=failed')).body;
+    expect(failed.map((job) => job.jobId)).toEqual(['newest']);
+  });
+
+  it('is not rendered again after the user canceled its newer render', async () => {
+    Object.assign(store.jobs.get('newest'), { status: 'canceled' });
+    const res = await request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
+    expect(res.body).toMatchObject({ retried: 0, failed: 0 });
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+});
+
+describe('a paid clip that never arrived (#26730)', () => {
+  const REQUEST = { remoteRequest: { request: { requestId: 'req-1' }, meta: {} } };
+  const paid = (id, sceneId, params = {}, over = {}) => seed(id, { kind: 'video', ...REQUEST, musicVideo: { sceneId },
+    params: { mode: 'fal', musicVideoAuthoredPrompt: 'a lantern', musicVideoSpanSec: 4, ...params }, ...over });
+  const clip = (sceneId, body) => request(app).post(`/api/music-video/p1/scenes/${sceneId}/clip`).send(body);
+  const BATCH = { collect: 'first', mode: 'image', backend: 'fal', prompt: 'a lantern', sourceImageFile: 'f.png' };
+  beforeEach(() => {
+    const shot = (sceneId, over = {}) => ({ sceneId, prompt: 'a lantern', startSec: 0, endSec: 4, takes: [], ...over });
+    store.project = { id: 'p1', scenes: [shot('s1'), shot('s2', { prompt: 'a storm' }), shot('s3', { endSec: 9 }),
+      shot('s4', { takes: [{ takeId: 't1', kind: 'video', createdAt: '2026-12-01T10:30:00.000Z' }] })] };
+  });
+
+  it('is marked in the failed list only while it is the clip its shot asks for', async () => {
+    paid('same', 's1', {}, { completedAt: '2026-12-01T10:06:00.000Z' });
+    paid('older', 's1');
+    paid('other-text', 's2');
+    paid('other-length', 's3');
+    paid('newer-take', 's4');
+    const { failed } = (await request(app).get('/api/music-video/p1/scene-jobs?include=failed')).body;
+    expect(failed.filter((job) => job.collectable).map((job) => job.jobId)).toEqual(['same']);
+  });
+
+  it('is fetched by a batch without a paid request, and a changed shot gets one', async () => {
+    paid('same', 's1');
+    paid('other-text', 's2');
+    expect((await clip('s1', BATCH)).body).toMatchObject({ jobId: 'same', status: 'queued' });
+    expect(submitVideoGenJob).not.toHaveBeenCalled();
+    expect((await clip('s2', BATCH)).body).toMatchObject({ jobId: 'new-clip' });
+    expect(submitVideoGenJob).toHaveBeenCalledOnce();
+  });
+
+  it('is not fetched as the clip of its shot when it is an extension or a refined copy', async () => {
+    paid('extension', 's1', { musicVideoExtend: true });
+    paid('refined', 's1', { refinement: { sourceId: 'clip-1' } });
+    expect((await clip('s1', { collect: 'only' })).body.code).toBe('CLIP_NOT_COLLECTABLE');
+    expect((await clip('s1', BATCH)).body).toMatchObject({ jobId: 'new-clip' });
+  });
+
+  it('is never paid for by a request that only fetches', async () => {
+    const res = await clip('s1', { collect: 'only' });
+    expect([res.status, res.body.code]).toEqual([409, 'CLIP_NOT_COLLECTABLE']);
+    const id = '10000000-0000-4000-8000-000000000000';
+    seed(id, { kind: 'video', params: { mode: 'fal' } });
+    const retry = await request(app).post(`/api/media-jobs/${id}/retry`).send({ collectOnly: true });
+    expect([retry.status, retry.body.code]).toEqual([409, 'CLIP_NOT_COLLECTABLE']);
+    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(submitVideoGenJob).not.toHaveBeenCalled();
+  });
+});
+
+describe('what Retry failed costs (#26763)', () => {
+  const HAILUO = 'fal-ai/minimax/hailuo-02/standard/image-to-video';
+  const H3 = 'minimax/h3-max/image-to-video';
+  const clip = (id, sceneId, params = {}, over = {}) => seed(id, { kind: 'video', musicVideo: { sceneId }, params: { mode: 'fal', modelId: HAILUO, duration: 6, ...params }, ...over });
+  const costs = async () => Object.fromEntries((await request(app).get('/api/music-video/p1/scene-jobs?include=failed')).body.failed.map((row) => [row.jobId, row.retryCostUsd]));
+  beforeEach(() => {
+    store.project.scenes = ['s1', 's2', 's3', 's4', 's5', 's6'].map((sceneId) => ({ sceneId, startSec: 0, endSec: 4, takes: [] }));
+  });
+
+  it('is the list price, null without one, and nothing for a local, subscription or collected render', async () => {
+    clip('priced', 's1');
+    clip('runway', 's2', { mode: 'runway', modelId: 'gen4_turbo', duration: 5 });
+    clip('unpriced', 's3', { modelId: 'fal-ai/provider-model' });
+    clip('local', 's4', { mode: 'image', modelId: 'ltx23_unified' });
+    clip('grok', 's5', { mode: 'grok' });
+    clip('accepted', 's6', {}, { remoteRequest: { request: { requestId: 'req-1' }, meta: {} } });
+    seed('still', { params: { mode: 'fal' } });
+    expect(await costs()).toEqual({ priced: 0.27, runway: 0.25, unpriced: null, local: 0, grok: 0, accepted: 0, still: null });
+  });
+
+  it('follows the resolution, and has no price for an edit that also bills the source clip', async () => {
+    clip('low', 's1', { modelId: H3, duration: 5, resolution: '480P' });
+    clip('high', 's2', { modelId: H3, duration: 5, resolution: '1080P' });
+    clip('edit', 's3', { refinement: { sourceId: 'clip-1' } });
+    const { low, high, edit } = await costs();
+    expect(high).toBeGreaterThan(low);
+    expect(edit).toBeNull();
+  });
+
+  it('is counted once for each slot, and not for a slot that the retry leaves alone', async () => {
+    clip('older', 's1', {}, { completedAt: '2026-12-01T10:01:00.000Z' });
+    clip('newest', 's1');
+    clip('waits', 's2');
+    clip('again', 's2', {}, { status: 'queued', error: undefined });
+    clip('retimed', 's3', { shotInstruction: { songInterval: { startSec: 0, endSec: 9 } } });
+    clip('canceled', 's4', {}, { status: 'canceled' });
+    // An accepted render of a slot is collected before its newer failure is paid for.
+    clip('accepted', 's5', {}, { completedAt: '2026-12-01T10:01:00.000Z', remoteRequest: { request: { requestId: 'req-1' }, meta: {} } });
+    clip('refused', 's5');
+    expect(await costs()).toEqual({ newest: 0.27, waits: 0, retimed: 0, canceled: 0, refused: 0 });
   });
 });
 
@@ -231,6 +357,20 @@ describe('retrying a Music Video render re-checks its shot (#24694)', () => {
     clip({ sceneId: 'gone' });
     expect((await retryFailed()).body.skipped).toBe(1);
     expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('refuses a clip after its start frame was replaced or its shot became a lip-sync shot', async () => {
+    const [scene] = store.project.scenes;
+    scene.referenceImageId = 'old.png';
+    clip({}, { musicVideoDependencies: captureTakeDependencies(scene, 'old.png') });
+    scene.referenceImageId = 'new.png';
+    expect((await retryFailed()).body.failed).toBe(1);
+    scene.referenceImageId = 'old.png';
+    scene.shotMode = 'performance';
+    expect((await retryFailed()).body.failed).toBe(1);
+    expect(enqueueJob).not.toHaveBeenCalled();
+    delete scene.shotMode;
+    expect((await retryFailed()).body).toEqual({ retried: 1, skipped: 0, failed: 0 });
   });
 
   it('refuses a clip when the project no longer allows generated video', async () => {

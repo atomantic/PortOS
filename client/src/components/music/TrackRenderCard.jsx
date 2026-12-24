@@ -12,6 +12,7 @@
 import { useRef, useState } from 'react';
 import { Maximize2, Sparkles, Download, Trash2, CheckCircle2, Music2, Upload, Film, AudioWaveform } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import { CaptionedAudio } from '../media/CaptionedMedia.jsx';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { focusGroup } from '../../lib/a11yKeyboard';
 import TrackTakeJudgement from './TrackTakeJudgement';
@@ -61,9 +62,13 @@ export default function TrackRenderCard({
         ) : null}
       </div>
 
-      <audio aria-label="Rendered track audio" controls preload="none" src={trackAudioUrl(audioFilename)} className="w-full h-8">
-        <track kind="captions" />
-      </audio>
+      <CaptionedAudio
+        aria-label="Rendered track audio"
+        controls
+        preload="none"
+        src={trackAudioUrl(audioFilename)}
+        className="w-full h-8"
+      />
 
       {prompt ? (
         <p className="text-[11px] text-gray-300 line-clamp-2" title={prompt}>{prompt}</p>

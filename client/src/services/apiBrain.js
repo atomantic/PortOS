@@ -18,6 +18,7 @@ const setEntityCursor = (params, cursor) => {
   if (cursor !== undefined) params.set('cursor', cursor ?? '');
 };
 export const getIdeaWorkbenchProviders = options => request('/brain/workbench/providers', options);
+export const getIdeaWorkbenchWaiting = options => request('/brain/workbench/waiting', options);
 export const queueIdeaWorkbenchDraft = (id, input, options = {}) => request(`/brain/workbench/ideas/${encodeURIComponent(id)}`, {
   method: 'POST', body: JSON.stringify(input), ...options
 });

@@ -25,8 +25,8 @@ export default function VideoTimeline() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const settingsOpen = searchParams.get('settings') === '1';
-  const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; });
-  const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; });
+  const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; }, { preserveScroll: true });
+  const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; }, { replace: true, stepBack: true });
   const projectsResource = useListResource(loadTimelineProjects);
   const {
     items: projects, state: projectsState, error: projectsError, retry: retryProjects, setItems: setProjects,

@@ -15,6 +15,12 @@ export const MAX_MODELS_PER_TEST_RUN = 10;
 /** Per-sample cap the request schemas apply before the joined limit is counted. */
 export const MAX_WRITING_SAMPLE_CHARS = 20_000;
 
+/**
+ * Largest import file, in characters. Spotify cuts its history into files of about 10.5 million. The JSON body limit (55 MB)
+ * leaves room for the escaped quotes.
+ */
+export const MAX_IMPORT_DATA_CHARS = 40_000_000;
+
 /** Writing-sample analyzer join: what `analyzeWritingSamples` sends as `samples`. */
 export const joinWritingSamples = (samples) =>
   samples.map((s, i) => `--- Sample ${i + 1} ---\n${s}`).join('\n\n');

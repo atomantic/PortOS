@@ -22,6 +22,7 @@ import {
   checkMusicVideoSceneTake,
   rejectUnusedMusicVideoSceneTakes,
   moveMusicVideoSceneTake,
+  deleteMusicVideoSceneTake,
   swapMusicVideoSceneFrames,
   markMusicVideoPoolAssets,
   getMusicVideoHandoff,
@@ -35,6 +36,8 @@ import { selectTakePatch, reviewTakePatch, markTakeAssetMarks, takeControl, revi
 import { handheldVideo, trimVideo, uploadGalleryVideo, uploadGalleryImage } from '../../../services/apiImageVideo.js';
 import { downloadBlob } from '../../../lib/downloadBlob.js';
 import { validateImageFile } from '../../../lib/fileUpload.js';
+import { mediaDeleteOutcome } from '../../../lib/mediaDeleteOutcome.js';
+import { toastDeleteRefused } from '../../media/deleteRefusedToast.jsx';
 import { pluralize } from '../../../lib/textUtils.js';
 
 // Mirrors the server's handoff import cap, checked BEFORE uploading so an
@@ -342,6 +345,26 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
     { control: takeControl.move(scene, take) },
   );
 
+  // Delete a take's file from the media library. Without `scene` in the reply the file waits for its owner, so the take stays.
+  // `options` may be a promise for `{ force }`.
+  const deleteTake = (scene, take, options) => runTakeOp(
+    (projectId) => Promise.resolve(options)
+      .then(({ force = false } = {}) => deleteMusicVideoSceneTake(projectId, scene.sceneId, take.takeId, { force, ...own() }))
+      .then(({ scene: saved, edit, ...result }) => {
+        const { notice, tone } = mediaDeleteOutcome(result, take.kind === 'video' ? 'video' : 'image');
+        if (tone === 'success') toast.success(notice);
+        else toast(notice);
+        return saved ? { ...saved, edit } : null;
+      })
+      .catch((err) => {
+        if (err?.code !== 'MEDIA_IN_USE') throw err;
+        toastDeleteRefused({ id: `take-delete-refused:${take.takeId}`, message: err.message, onForce: () => deleteTake(scene, take, { force: true }) });
+        return null;
+      }),
+    'Failed to delete the take',
+    { control: takeControl.remove(scene, take) },
+  );
+
   // A frame picked from (or uploaded into) the gallery for one scene.
   const importTake = (scene, item, kind = 'image') => runTakeOp(
     (projectId) => addMusicVideoSceneTake(projectId, scene.sceneId, {
@@ -418,5 +441,5 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
   const writeMark = () => startedRef.current;
   const settledSince = (mark) => startedRef.current === mark && runningRef.current === 0;
 
-  return { busy, pending, writeMark, settledSince, reconcileError: reconcileError?.projectId === project.id ? reconcileError : null, reconciling, retryReconcile: () => reconcileProject(project.id), afterTakeWrites, selectTake, placePoolItem, trimClipTake, handheldClipTake, reviewTake, checkTake, checking, rejectUnusedTakes, moveTake, swapFrames, markTake, applyPoolMarks, applySceneEdit, continueFromPrevious, endFromNext, importTake, importClipTake, exportHandoff, exportHandoffBundle, importHandoffFiles };
+  return { busy, pending, writeMark, settledSince, reconcileError: reconcileError?.projectId === project.id ? reconcileError : null, reconciling, retryReconcile: () => reconcileProject(project.id), afterTakeWrites, selectTake, placePoolItem, trimClipTake, handheldClipTake, reviewTake, checkTake, checking, rejectUnusedTakes, moveTake, deleteTake, swapFrames, markTake, applyPoolMarks, applySceneEdit, continueFromPrevious, endFromNext, importTake, importClipTake, exportHandoff, exportHandoffBundle, importHandoffFiles };
 }

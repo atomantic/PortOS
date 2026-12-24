@@ -181,7 +181,7 @@ export const MEATSPACE_TOOLS = [
       // Upper guard catches STT mis-transcriptions ("eighty" → "1800") before
       // they silently corrupt body-weight history.
       if (weightLb > 800) invalidToolArg(`weight ${weight}${unit} is out of realistic range`);
-      const entry = await addBodyEntry({ date, weight: weightLb });
+      const entry = await addBodyEntry({ date, weightLbs: weightLb });
       return {
         ok: true,
         summary: `Logged ${weight}${unit} on ${entry.date}.`,

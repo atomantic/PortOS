@@ -404,7 +404,7 @@ export const RESTORABLE_FIELDS = Object.freeze({
 export const RESTORE_COMPANIONS = Object.freeze({
   creativeDirectorProject: Object.freeze({ directive: Object.freeze(['plan']) }),
   musicVideoProject: Object.freeze({
-    scenes: Object.freeze(['wordCutBoard']),
+    scenes: Object.freeze(['wordCutBoard', 'previousSongCuts']),
     lyricCues: Object.freeze(['lyricTimingMasterFilename', 'lyricAlignSource', 'lyricAlignSilentWords']),
     vocalStemFilename: Object.freeze(['vocalStemMasterFilename', 'vocalStemDerived']),
     audioAnalysis: Object.freeze(['trackId', 'trackRenderId', 'uploadedAudioFilename']),
@@ -418,6 +418,7 @@ export const RESTORE_COMPANION_LABELS = Object.freeze({
   trackRenderId: 'the song',
   uploadedAudioFilename: 'the song',
   wordCutBoard: 'the word-cut board',
+  previousSongCuts: 'the note on cuts from the previous song',
   lyricTimingMasterFilename: 'the lyric timing details',
   lyricAlignSource: 'the lyric timing details',
   lyricAlignSilentWords: 'the lyric timing details',
@@ -456,7 +457,10 @@ export const ABSENT_RESTORE_VALUES = Object.freeze({
     renderBackend: null, voiceOverLines: Object.freeze([]), cast: Object.freeze([]), modelOverrides: Object.freeze({}),
   }),
   musicVideoProject: MUSIC_VIDEO_ABSENT_VALUES,
+  // Each is written the first time the board gets one.
+  moodBoard: Object.freeze({ style: null, taste: null, posterImageRef: null, collageImageRef: null }),
   writersRoomWork: Object.freeze({
+    imageStyle: null, liveMode: Object.freeze({ enabled: false }),
     releaseUrl: '', posterFile: '', moodBoardId: null, universeId: null,
     voiceExemplars: Object.freeze([]), voiceAntiExemplars: Object.freeze([]),
   }),

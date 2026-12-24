@@ -412,7 +412,7 @@ export default function ActionQueueRow({
           <button
             type="button"
             onClick={() => onSelect?.(item)}
-            className="min-w-0 break-words text-sm font-medium text-white text-left hover:text-port-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent rounded"
+            className="min-w-0 break-words text-sm font-medium text-white text-left pointer-coarse:min-h-11 hover:text-port-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent rounded"
             aria-label={`Open action ${item.title}`}
           >
             {item.title}

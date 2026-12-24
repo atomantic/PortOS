@@ -77,7 +77,10 @@ export const documentMetaSchema = z.object({
   // re-created (or edited) after a delete supersedes the older
   // `deletedDocuments` tombstone during peer sync instead of being reaped.
   createdAt: z.string().optional(),
-  updatedAt: z.string().optional()
+  updatedAt: z.string().optional(),
+  // When the text last changed, kept while a later change of the switch, title, priority or weight
+  // moved `updatedAt`. Absent when `updatedAt` (or `createdAt`) is also the time of the text.
+  contentUpdatedAt: z.string().optional()
 });
 
 // Tombstone for a deleted Digital Twin document (#3530). Keyed on `filename`,
@@ -174,8 +177,12 @@ export const enrichmentProgressSchema = z.object({
   questionsAnswered: z.partialRecord(enrichmentCategoryEnum, z.number().int().min(0)).optional(),
   // Indexes of the answered text questions, so a skipped one is offered again.
   answeredQuestions: z.partialRecord(enrichmentCategoryEnum, z.array(z.number().int().min(0))).optional(),
+  // Text answers that raised a dimension other than their category's own.
+  redirectedAnswers: z.partialRecord(enrichmentCategoryEnum, z.partialRecord(z.string(), z.number().int().min(0))).optional(),
   scaleQuestionsAnswered: z.record(z.string(), z.number().int().min(1).max(5)).optional(),
-  listItems: z.partialRecord(enrichmentCategoryEnum, z.array(listItemSchema)).optional()
+  listItems: z.partialRecord(enrichmentCategoryEnum, z.array(listItemSchema)).optional(),
+  // When each list was saved: a sync keeps the newer one.
+  listItemsUpdatedAt: z.partialRecord(enrichmentCategoryEnum, z.string().datetime()).optional()
 }).passthrough();
 
 // Digital Twin settings schema
@@ -321,7 +328,11 @@ export const confidenceSchema = z.object({
   overall: z.number().min(0).max(1),
   dimensions: z.partialRecord(confidenceDimensionEnum, z.number().min(0).max(1)),
   gaps: z.array(gapRecommendationSchema),
-  lastCalculated: z.string().datetime().optional()
+  lastCalculated: z.string().datetime().optional(),
+  // A model scored the dimensions. Absent: the local keyword estimate.
+  source: z.literal('model').optional(),
+  // When that model ran. Answers given after it raise the scores and leave this time alone.
+  scoredAt: z.string().datetime().optional()
 });
 
 /** Mean of the numeric dimension scores, rounded to 2 decimals (0 when none). */
@@ -349,3 +360,11 @@ export const digitalTwinMetaSchema = z.object({
   confidence: confidenceSchema.optional()
 }).passthrough();
 
+// One test of the behavioral suite: the four fields its document holds.
+const suiteTestText = z.string().trim().min(1).max(4000);
+export const suiteTestSchema = z.object({
+  testName: z.string().trim().min(1).max(200),
+  prompt: suiteTestText,
+  expectedBehavior: suiteTestText,
+  failureSignals: suiteTestText
+});

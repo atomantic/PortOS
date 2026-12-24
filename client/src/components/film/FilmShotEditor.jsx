@@ -11,6 +11,7 @@ import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import MediaComparePane from '../media/MediaComparePane.jsx';
 import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
+import FilmTakeDelete from './FilmTakeDelete.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
@@ -26,6 +27,7 @@ import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import FilmShotInlineRender from './render/FilmShotInlineRender.jsx';
 import { ShotNotes, ShotPrompt, TakeTravel } from './FilmShotPrompt.jsx';
+import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 
 function ComparePicture({ take, thumbnail = false, onDuration = null, playback = null }) {
@@ -48,11 +50,18 @@ function ComparePicture({ take, thumbnail = false, onDuration = null, playback =
   );
   if (playback) return <FilmCompareVideo key={src} {...props} {...playback} aria-label={take.name} onDuration={onDuration} />;
   return (
-    <video {...props} controls={!thumbnail} muted={thumbnail} playsInline preload="metadata"
+    <CaptionedVideo
+      {...props}
+      captionSrc={thumbnail ? undefined : (take.captionSrc || undefined)}
+      cues={thumbnail ? undefined : (Array.isArray(take.captionCues) ? take.captionCues : undefined)}
+      controls={!thumbnail}
+      muted={thumbnail}
+      playsInline
+      preload="metadata"
       onLoadedMetadata={onDuration ? (event) => onDuration(src, event.currentTarget.duration) : undefined}
-      aria-hidden={thumbnail} aria-label={thumbnail ? undefined : take.name}>
-      <track kind="captions" />
-    </video>
+      aria-hidden={thumbnail}
+      aria-label={thumbnail ? undefined : take.name}
+    />
   );
 }
 
@@ -64,7 +73,7 @@ const matchesGroup = (item, group) => group === 'all' || Boolean(item.video) ===
 const repairTake = (take, version) => (take && !take.file && take.filename
   ? { kind: take.video ? 'clip' : 'still', id: take.filename, label: take.name, request: {}, version } : null);
 
-function TakeActions({ take, reasonTake = null, current, first, busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine, repair = null, version = null }) {
+function TakeActions({ take, reasonTake = null, current, first, busy, dirty, onChoose, onReview, onKeep, onRemove, onDelete, workId, shotId, onRefine, repair = null, version = null }) {
   const selected = take && !take.file && take.src === current?.src;
   // A rejected saved take is skipped by filmDefaultTake until its rejection is cleared.
   const rejected = Boolean(take && !take.file && take.review === 'rejected');
@@ -79,6 +88,7 @@ function TakeActions({ take, reasonTake = null, current, first, busy, dirty, onC
           ))}
         </div>
       )}
+      <FilmTakeDelete take={take} workId={workId} shotId={shotId} inUse={selected} onDelete={onDelete} disabled={busy} />
       <FilmTakeReasons take={rejected ? take : reasonTake} shown={take} onReview={onReview} disabled={busy} />
       <button type="button" className="port-btn port-btn-secondary" disabled={!take || busy || rejected || (selected && take === first)}
         title={rejected ? 'Clear the rejection first to use this take as default.' : undefined}
@@ -209,7 +219,7 @@ function continuityBlock({ stable }, dirty) {
 }
 
 export default function FilmShotEditor({
-  workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onRefine = null, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
+  workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
   continuity = null, onShortenShot = null,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
@@ -242,7 +252,7 @@ export default function FilmShotEditor({
   const repair = useTakeRepairPin({ domain: 'film', ownerId: repairOwner?.workId ?? null, shotId: shot.sceneId });
   const version = repairOwner?.version ?? null;
   const { review, reasonTake } = useFilmTakeReasons(choices, onReview);
-  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview: review, onKeep, onRemove, onRefine, repair: repairOwner ? repair : null, version };
+  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview: review, onKeep, onRemove, onDelete, workId, shotId: shot.sceneId, onRefine, repair: repairOwner ? repair : null, version };
   const savedFinishing = finishingShots?.[shot.sceneId] ?? null;
   const activeStartSec = scrubStartSec ?? savedFinishing?.clipStartSec ?? 0;
   const previewDuration = preview?.src ? clipDurations[preview.src] ?? null : null;

@@ -48,3 +48,6 @@ export function failedShotRenders(scenes, rendering, failed, hasPicture) {
 
 export const failedStillShots = (scenes, rendering, failed) => failedShotRenders(scenes, rendering, failed, hasUsableFilmPicture);
 export const failedClipShots = (scenes, rendering, failed) => failedShotRenders(scenes, rendering, failed, hasUsableFilmClip);
+
+/** A take's media library id: a still's filename, or a clip's history id, which is its file's stem. */
+export const filmTakeAssetId = (take) => (take.video ? take.filename.replace(/\.[^.]+$/, '') : take.filename);

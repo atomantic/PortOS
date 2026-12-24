@@ -1,7 +1,7 @@
 import { compactButtonClass as buttonCls } from './controlClasses.js';
 import { useId, useState } from 'react';
 import useMusicVideoShotRenders from '../../hooks/useMusicVideoShotRenders.js';
-import { formatCount, formatTimecode } from '../../lib/formatters.js';
+import { formatCount, formatTimecode, paidClipsText } from '../../lib/formatters.js';
 import ToggleChip from '../ui/ToggleChip.jsx';
 import JobProgress from '../ui/JobProgress.jsx';
 import LlmRouteNote from './LlmRouteNote.jsx';
@@ -10,7 +10,7 @@ import { Link } from '../../lib/router/index.js';
 import CancelRenderButton from './CancelRenderButton.jsx';
 import { Film, Music, Activity, Image as ImageIcon, Video, Wand2 } from '../icons';
 import { MUSCRIPTOR_MODELS } from '../../lib/muscriptorModels.js';
-import { isLayeredComposition, isSelfDrawnLayer, sceneRenderReady, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
+import { cutsFromPreviousSong, isLayeredComposition, isSelfDrawnLayer, sceneRenderReady, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { compositionDraft, RENDER_STYLES } from './compositionDraft.js';
 import { isFinalRenderCurrent, projectServicesSummary } from '../../lib/musicVideoStages.js';
 import { scenesWaitingForFrame, videoBatchPreview, videosButtonLabel } from '../../lib/musicVideoBatchPlan.js';
@@ -124,6 +124,12 @@ export function PlanActions({ project, readiness = null, busy, onPlan, onAutoArr
   const followsBoard = project.storyboardSync === true;
   return (
     <div className={groupCls}>
+      {project.audioAnalysis && cutsFromPreviousSong(project) && (
+        <p role="note" className="basis-full text-sm">
+          These cuts were made for the previous song.{' '}
+          {!followsBoard && <button type="button" onClick={openSections} disabled={busy.planning} className="underline">Plan the shots again</button>}
+        </p>
+      )}
       <button onClick={() => (sceneCount > 0 ? setChoosing('mode') : onPlan())} disabled={busy.planning || !project.audioAnalysis || followsBoard}
         title={followsBoard ? 'Shots follow the storyboard' : !project.audioAnalysis ? 'Analyze the track first' : 'AI-plan bounded shots per song section, cut on timed lyrics, phrases and beats'}
         className={buttonCls}>
@@ -210,9 +216,10 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
   const missingFrameCount = frameScenes.length - referenceFrameCount;
   const missingVideoCount = footageScenes.length - renderableSceneCount;
   const waitingForFrame = scenesWaitingForFrame(footageScenes);
-  const videoCandidateCount = footageScenes.filter((scene) => scene.referenceImageId && !scene.videoHistoryId).length;
-  const generatingFrames = Object.keys(sceneMedia.genScenes).length > 0;
-  const generatingVideos = Object.keys(sceneMedia.genVideoScenes).length > 0;
+  // Shots already rendering are left out, so the rest of the board can be started beside them.
+  const frameCandidateCount = frameScenes.filter((scene) => !scene.referenceImageId && !sceneMedia.genScenes[scene.sceneId]).length;
+  const framedCount = footageScenes.filter((scene) => scene.referenceImageId && !scene.videoHistoryId).length;
+  const videoCandidateCount = footageScenes.filter((scene) => scene.referenceImageId && !scene.videoHistoryId && !sceneMedia.genVideoScenes[scene.sceneId]).length;
   const confirmFrames = confirming === 'frames' ? sceneMedia.planMissingFrames() : null;
   const confirmVideos = confirming === 'videos' ? sceneMedia.planMissingVideos() : null;
   const videoPreview = confirmVideos?.pending.length
@@ -223,6 +230,7 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
       songDurationSec: project.audioAnalysis?.durationSec ?? null,
     })
     : null;
+  const paidClipCount = confirmVideos?.collectable.length ?? 0;
   const submit = (run) => { setConfirming(null); run(); };
   const footageBlocked = codeMode ? 'This render style draws its own scene and does not generate footage' : '';
   return (
@@ -235,21 +243,22 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
       </span>
       <button
         onClick={() => setConfirming('frames')}
-        disabled={codeMode || videoSettings.framePinSaving || sceneCount === 0 || missingFrameCount === 0 || generatingFrames}
+        disabled={codeMode || videoSettings.framePinSaving || sceneCount === 0 || frameCandidateCount === 0}
         title={footageBlocked || (videoSettings.framePinSaving
           ? 'Saving the frame renderer…'
-          : (missingFrameCount > 0 ? `Generate ${missingFrameCount} missing reference frame${missingFrameCount === 1 ? '' : 's'}` : 'Every scene has a reference frame'))}
+          : (frameCandidateCount > 0 ? `Generate ${frameCandidateCount} missing reference frame${frameCandidateCount === 1 ? '' : 's'}`
+              : missingFrameCount > 0 ? 'The missing frames are already rendering' : 'Every scene has a reference frame'))}
         className={buttonCls}
       >
         <ImageIcon size={15} /> Frames {referenceFrameCount}/{frameScenes.length}
       </button>
       <button
         onClick={() => setConfirming('videos')}
-        disabled={codeMode || videoSettings.saving || footageScenes.length === 0 || missingVideoCount === 0 || videoCandidateCount === 0 || generatingVideos || !!videoSettings.videoBlockedReason}
+        disabled={codeMode || videoSettings.saving || footageScenes.length === 0 || missingVideoCount === 0 || videoCandidateCount === 0 || !!videoSettings.videoBlockedReason}
         title={footageBlocked || videoSettings.videoBlockedReason
           || (videoCandidateCount === 0 && missingVideoCount > 0
-            ? 'Generate a reference frame first'
-            : (missingVideoCount > 0 ? `Generate ${missingVideoCount} missing scene video${missingVideoCount === 1 ? '' : 's'}` : 'Every scene has a video'))}
+            ? (framedCount > 0 ? 'The missing videos are already rendering' : 'Generate a reference frame first')
+            : (videoCandidateCount > 0 ? `Generate ${videoCandidateCount} missing scene video${videoCandidateCount === 1 ? '' : 's'}` : 'Every scene has a video'))}
         className={buttonCls}
       >
         <Video size={15} /> {videosButtonLabel({ renderableCount: renderableSceneCount, footageCount: footageScenes.length, waiting: waitingForFrame })}
@@ -259,14 +268,15 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
           <span className="min-w-0 break-words">{confirmFrames.length > 0
             ? `Generate ${confirmFrames.length} reference frame${confirmFrames.length === 1 ? '' : 's'}`
             : 'Nothing to generate — every scene has a frame or is already rendering'}</span>
-          {confirmFrames.length > 0 && <button type="button" onClick={() => submit(sceneMedia.generateMissingFrames)} className={`port-btn port-btn-primary ${buttonCls}`}>Generate</button>}
+          {confirmFrames.length > 0 && <button type="button" onClick={() => submit(sceneMedia.generateMissingFrames)} className="port-btn port-btn-primary">Generate</button>}
           <button type="button" onClick={() => setConfirming(null)} className={buttonCls}>Cancel</button>
         </div>
       )}
       {confirmVideos && (
         <div role="group" aria-label="Confirm clip batch" className="flex w-full min-w-0 flex-wrap items-center gap-2 text-sm">
-          <span className="min-w-0 break-words">{videoPreview?.text || 'Nothing to generate — no waiting scene has a frame, or the lane cannot render them'}</span>
-          {videoPreview && <button type="button" onClick={() => submit(sceneMedia.generateMissingVideos)} className={`port-btn port-btn-primary ${buttonCls}`}>Generate</button>}
+          <span className="min-w-0 break-words">{[videoPreview?.text, paidClipCount > 0 && paidClipsText(paidClipCount)].filter(Boolean).join('. ')
+            || 'Nothing to generate — no waiting scene has a frame, or the lane cannot render them'}</span>
+          {(videoPreview || paidClipCount > 0) && <button type="button" onClick={() => submit(sceneMedia.generateMissingVideos)} className="port-btn port-btn-primary">{videoPreview ? 'Generate' : 'Fetch'}</button>}
           <button type="button" onClick={() => setConfirming(null)} className={buttonCls}>Cancel</button>
         </div>
       )}

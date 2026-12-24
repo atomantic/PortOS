@@ -14,9 +14,10 @@ import { basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
-import { cancelJob, enqueueJob, mediaJobEvents } from '../mediaJobQueue/index.js';
+import { cancelJob, checkRemoteRequestAgain, enqueueJob, mediaJobEvents } from '../mediaJobQueue/index.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 import {
+  collectableClipJobId,
   effectiveParameters,
   finishedRendersSaved,
   liveProductionJobs,
@@ -246,6 +247,17 @@ async function advanceRun(runId) {
       continue;
     }
     if (run.cancelRequested || run.status !== 'in_progress') break;
+    const paidJobId = job.kind === 'video' && collectableClipJobId(run, asset.id, job.params);
+    if (paidJobId) {
+      // The batch listens first: the check can end before the queue answers.
+      _jobToAsset.set(paidJobId, { runId, assetId: asset.id });
+      if (await checkRemoteRequestAgain(paidJobId)) {
+        asset.jobId = paidJobId;
+        asset.status = 'queued';
+        continue;
+      }
+      _jobToAsset.delete(paidJobId);
+    }
     const visualConditioning = enrichConditioning(job.params.visualConditioning, job, asset);
     if (visualConditioning) job.params.visualConditioning = visualConditioning;
     const enqueued = await enqueueJob({
@@ -358,9 +370,11 @@ export async function startEpisodeProductionBatch(loomId, episodeId, options = {
   const render = plan.renderOptions;
   const targetAssets = selectAssets(plan, { assetTypes, nodeIds });
   const blockedAssets = targetAssets.filter((asset) => asset.status === 'blocked' && !asset.awaitsApproval);
-  const planningIssues = targetAssets.some((asset) => asset.type.startsWith('video_'))
-    ? [...plan.planningIssues, ...plan.videoIssues]
-    : plan.planningIssues;
+  const planningIssues = [
+    ...plan.planningIssues,
+    ...(targetAssets.some(({ type, status }) => type === 'image' && status === 'ready') ? plan.imageIssues : []),
+    ...(targetAssets.some(({ type }) => type.startsWith('video_')) ? plan.videoIssues : []),
+  ];
   if (blockedAssets.length > 0 || planningIssues.length > 0) {
     throw new ServerError(
       `Production batch is not ready: ${planningIssues.join(' ') || 'resolve the reported asset blockers first.'}`,
@@ -463,7 +477,7 @@ export function resumeEpisodeProductionBatch(runId) {
   if (!run) throw new ServerError('Batch run not found', { status: 404, code: 'NOT_FOUND' });
   if (!['failed', 'canceled'].includes(run.status)) return run;
   if (run.assets.some((asset) => ACTIVE_ASSET_STATUSES.has(asset.status))) {
-    throw new ServerError('Wait for the previous media jobs to finish or cancel them in the Media Queue, then resume the batch.', {
+    throw new ServerError('Wait for the previous media jobs to finish or cancel them in the Render Queue (Dev Tools → System Resources → Queues), then resume the batch.', {
       status: 409,
       code: 'PRODUCTION_JOBS_SETTLING',
     });

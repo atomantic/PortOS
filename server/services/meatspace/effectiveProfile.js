@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { mlGetProfileIfEnabled } from '../mortalLoomStore.js';
 
 /**
@@ -22,12 +24,14 @@ export function overlayMortalLoomProfile(config, profile) {
 }
 
 /**
- * The effective birth date over a local fallback. `synced` means the MortalLoom
+ * The effective birth date over a local fallback: the caller's own, else the one
+ * set in MeatSpace, which older installs kept only there. `synced` means the MortalLoom
  * profile supplied it (an empty value is a clear). `readable: false` means sync
  * is on, the store is unreadable and there is no local date, so "unset" cannot
  * be trusted; with a local date, that date serves.
  */
-export async function readEffectiveBirthDate(localBirthDate) {
+export async function readEffectiveBirthDate(ownBirthDate) {
+  const localBirthDate = ownBirthDate || ((await readJSONFile(join(PATHS.meatspace, 'config.json'), null))?.birthDate ?? ownBirthDate);
   // `undefined` = sync is on but the store is unreadable.
   const profile = await mlGetProfileIfEnabled({ strict: true }).catch(() => undefined);
   if (profile === undefined && !localBirthDate) return { birthDate: null, readable: false, synced: false };

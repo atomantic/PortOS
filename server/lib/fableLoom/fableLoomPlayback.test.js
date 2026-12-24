@@ -16,7 +16,11 @@ import {
   sanitizePlaybackAssets,
   sanitizeVisualConditioning,
   validateAudioOccupancy,
+  evaluateFableLoomLiveInput,
 } from './fableLoomPlayback.js';
+import { liveInputAllowed } from '../../services/fableLoom/static-player/runtime.js';
+import { analyzeEpisodeContinuity } from './fableLoomContinuity.js';
+import { FABLELOOM_PARTICIPATION_MODES } from './fableLoomParticipation.js';
 
 describe('FableLoom playback modes and vocabulary', () => {
   it('recognizes the persisted vocabulary and defaults old or invalid nodes to decisions', () => {
@@ -44,6 +48,10 @@ describe('FableLoom playback modes and vocabulary', () => {
     }, loom)).toBe('onscreen');
     expect(resolveFableLoomProtagonistPresence({
       playbackMode: 'decision', audienceConnection: 'connected', protagonistPresence: 'onscreen',
+    }, loom)).toBe('onscreen');
+    // An ending waits for nobody, whatever mode it was saved with.
+    expect(resolveFableLoomProtagonistPresence({
+      playbackMode: 'decision', audienceConnection: 'connected', isEnding: true,
     }, loom)).toBe('onscreen');
   });
 });
@@ -341,9 +349,110 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
     ]));
   });
 
+  it('refuses a hold loop with a blocking sound effect only for live conversation, as the continuity review does', () => {
+    const severities = (enabled) => {
+      const node = {
+        id: 'talk', transitions: [],
+        interactionWindow: { enabled, protagonistCharacterId: 'char-1' },
+        playbackAssets: {
+          holdLoopVideoHistoryIds: ['loop'],
+          audioOccupancy: { loop: { effects: [{ startMs: 0, endMs: 500, blocking: true }] } },
+        },
+      };
+      return [
+        ...inspectNodeProductionReadiness(node).findings,
+        ...analyzeEpisodeContinuity({ episode: { id: 'ep', startNodeId: 'talk', nodes: [node] } }).findings,
+      ].filter(({ code }) => code.endsWith('_HAS_BLOCKING_EFFECTS')).map(({ severity }) => severity);
+    };
+
+    expect(severities(true)).toEqual(['error', 'error']);
+    expect(severities(false)).toEqual(['warning', 'warning']);
+  });
+
+  it('refuses live conversation in an automatic cut, as the continuity review does', () => {
+    const node = { id: 'cut', playbackMode: 'cut', interactionWindow: { enabled: true, protagonistCharacterId: 'char-1' } };
+
+    expect(inspectNodeProductionReadiness(node).findings)
+      .toContainEqual(expect.objectContaining({ code: 'INTERACTION_ON_CUT', severity: 'error' }));
+    expect(analyzeEpisodeContinuity({ episode: { id: 'ep', startNodeId: 'cut', nodes: [node] } }).findings)
+      .toContainEqual(expect.objectContaining({ code: 'INTERACTION_ON_ENDING_OR_CUT', severity: 'error' }));
+  });
+
+  it.each(['protagonist', 'helper'])('refuses live conversation where hosted play accepts no answers, in a %s story', (participationMode) => {
+    const loom = { participationMode, protagonistCharacterId: 'char-1' };
+    const check = (audienceConnection) => {
+      const node = { id: 'choice', playbackMode: 'decision', audienceConnection, interactionWindow: { enabled: true, protagonistPresence: 'offscreen' } };
+      return [
+        evaluateFableLoomLiveInput({ node, phase: 'hold', participationMode }).allowed,
+        inspectNodeProductionReadiness(node, { loom }).findings.some(({ code }) => code === 'DISCONNECTED_INTERACTION'),
+        analyzeEpisodeContinuity({ loom, episode: { id: 'ep', startNodeId: 'choice', nodes: [node] } }).findings
+          .some(({ code, severity }) => code === 'DISCONNECTED_INTERACTION_CHANNEL' && severity === 'error'),
+      ];
+    };
+    expect(check('disconnected')).toEqual([false, true, true]);
+    expect(check('connected')).toEqual([true, false, false]);
+  });
+
+  // Catches a scene setting that play always refuses and neither check reports.
+  it('fails exactly the live scenes in which hosted play never accepts an answer', () => {
+    const either = (first, second) => [first, second];
+    const scenes = either('decision', 'cut').flatMap((playbackMode) => either('connected', 'disconnected')
+      .flatMap((audienceConnection) => either('offscreen', 'onscreen').flatMap((scenePresence) => either('offscreen', 'onscreen')
+        .flatMap((windowPresence) => either(true, false).map((isEnding) => ({
+          id: 'talk', transitions: [], playbackMode, audienceConnection, isEnding, protagonistPresence: scenePresence,
+          interactionWindow: { enabled: true, protagonistPresence: windowPresence },
+        }))))));
+    const universe = { id: 'universe-1', characters: [{ id: 'char-1', name: 'Maya', voiceId: 'kokoro:example' }] };
+    for (const participationMode of FABLELOOM_PARTICIPATION_MODES) {
+      const loom = { participationMode, protagonistCharacterId: 'char-1' };
+      for (const node of scenes) {
+        const { allowed } = evaluateFableLoomLiveInput({ node, phase: 'hold', participationMode });
+        const label = JSON.stringify([participationMode, node]);
+        expect(inspectNodeProductionReadiness(node, { loom, universe }).ready, label).toBe(allowed);
+        expect(analyzeEpisodeContinuity({ loom, universe, episode: { id: 'ep', startNodeId: 'talk', nodes: [node] } }).passed, label).toBe(allowed);
+      }
+    }
+  });
+
+  it('warns about a scene that offers answers which play refuses because the protagonist is on screen', () => {
+    const universe = { id: 'universe-1', characters: [{ id: 'char-1', name: 'Maya' }] };
+    for (const participationMode of FABLELOOM_PARTICIPATION_MODES) {
+      for (const protagonistPresence of [null, 'offscreen', 'onscreen']) {
+        const loom = { participationMode, protagonistCharacterId: 'char-1' };
+        const node = { id: 'talk', playbackMode: 'decision', audienceConnection: 'connected', protagonistPresence, transitions: [] };
+        const expected = liveInputAllowed(node, 'hold', null, participationMode).allowed ? [] : ['warning'];
+        const label = `${participationMode} ${protagonistPresence}`;
+        expect(inspectNodeProductionReadiness(node, { loom, universe }).findings.map(({ severity }) => severity), label).toEqual(expected);
+        expect(analyzeEpisodeContinuity({ loom, universe, episode: { id: 'ep', startNodeId: 'talk', nodes: [node] } })
+          .findings.filter(({ category }) => category === 'playback').map(({ severity }) => severity), label).toEqual(expected);
+      }
+    }
+  });
+
+  // Play waits on the main clip when a scene has no hold loop, and it refuses clipped sound like speech.
+  it.each([
+    ['speech in the main clip, which play repeats without a hold loop', { entryVideoHistoryId: 'main' }, 'main', { characterDialogue: [{ startMs: 0, endMs: 900 }] }],
+    ['clipped sound in the hold loop', { holdLoopVideoHistoryIds: ['loop'] }, 'loop', { clipping: true }],
+    ['clean sound in the main clip', { entryVideoHistoryId: 'main' }, 'main', { music: [{ startMs: 0, endMs: 900 }] }],
+  ])('answers as hosted play and the exported player do for %s', (_label, clips, clipId, occupancy) => {
+    const loom = { participationMode: 'protagonist', protagonistCharacterId: 'char-1' };
+    const universe = { id: 'universe-1', characters: [{ id: 'char-1', name: 'Maya', voiceId: 'kokoro:example' }] };
+    const node = {
+      id: 'talk', playbackMode: 'decision', audienceConnection: 'connected', transitions: [],
+      interactionWindow: { enabled: true, protagonistPresence: 'offscreen' },
+      playbackAssets: { ...clips, audioOccupancy: { [clipId]: occupancy } },
+    };
+    const asset = resolvePlaybackPhaseAsset({ node, phase: 'hold' });
+    const { allowed } = evaluateFableLoomLiveInput({ node, phase: 'hold', asset, participationMode: 'protagonist' });
+    expect(liveInputAllowed(node, 'hold', asset, 'protagonist').allowed).toBe(allowed);
+    expect(inspectNodeProductionReadiness(node, { loom, universe }).ready).toBe(allowed);
+    expect(analyzeEpisodeContinuity({ loom, universe, episode: { id: 'ep', startNodeId: 'talk', nodes: [node] } }).passed).toBe(allowed);
+  });
+
   it('validates sound production scene with ready: true', () => {
     const readyNode = {
       id: 'node-sound',
+      audienceConnection: 'connected',
       playbackAssets: {
         entryVideoHistoryId: 'vid-entry',
         holdLoopVideoHistoryIds: ['vid-hold'],
@@ -372,6 +481,7 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
       nodes: [
         {
           id: 'node-1',
+          audienceConnection: 'connected',
           playbackAssets: {
             holdLoopVideoHistoryIds: ['vid-hold'],
             audioOccupancy: {
@@ -388,6 +498,9 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
       ],
     };
 
+    // No path leads to this scene, so nobody will hear its missing character.
+    episode.startNodeId = 'node-1';
+    episode.nodes.push({ id: 'cut-off', interactionWindow: { enabled: true } });
     const epRes = inspectEpisodeProductionReadiness(episode, { universe });
     expect(epRes.ready).toBe(true);
     expect(epRes.totalErrors).toBe(0);

@@ -9,7 +9,7 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { formatErrorAnnotation, writeStepOutput } from './lib/githubOutput.js';
 import { browserShardSlice, isClientBrowserSuite } from './lib/browserSuites.js';
 import { EXPECT_FFMPEG_ENV, isFfmpegSuite } from './lib/ffmpegSuites.js';
-import { browserProfileAcceptedVerdicts, browserTestProfileFiles, BROWSER_FIDELITY_ONLY_FILES } from './lib/browserTestProfiles.js';
+import { browserTestProfileFiles, BROWSER_FIDELITY_ONLY_FILES } from './lib/browserTestProfiles.js';
 import {
   clearVitestDependencies, createToolVersionResolver, currentCommit, findVitestDependenciesFile,
   memoSummaryLine, memoUnrecordedLines, passedTestFiles, planTestMemo, prepareMemoRun, pruneTestMemo, readVitestDependencies, recordTestMemo, seedVitestDependencies, sliceTestCandidates, writeSelectionFile,
@@ -18,7 +18,7 @@ import { readMemoReads } from './lib/testMemo/readCoverage.js';
 import { loadFactsCache, saveFactsCache } from './lib/testMemo/factsCache.js';
 import { hasMemoEntries, memoDirs, resolveMemoDir } from './lib/testMemoStore.js';
 import { SERVED_FILES_ENV, readServedFiles } from './lib/browserServedFiles.js';
-import { clientTestSelectors, listWorkspaceTests, serverTestSelectors, TEST_SCOPES, toRepoPath, workspaceOf } from './lib/workspaceTests.js';
+import { listWorkspaceTests, serverTestSelectors, TEST_SCOPES, toRepoPath, workspaceOf } from './lib/workspaceTests.js';
 import { CI_GUARD_BUDGET_MS, describeGuardDurations, guardDurations, overBudgetGuards, readGuardLoads } from './lib/guardBudget.js';
 import { getAlwaysRunTests, PROMPT_STAGE_GUARD } from './lib/ciPlanRules.js';
 import { statusOfOwnFailures } from './lib/ownFailures.js';
@@ -27,10 +27,6 @@ import { browserProfileArgs, spawnNpm, toRunnerPath } from './lib/ciNpmRunner.js
 export { runNpm, toRunnerPath } from './lib/ciNpmRunner.js';
 
 const repoRoot = join(import.meta.dirname, '..');
-
-export function requiresSourceFiles(mode, repoSources) {
-  return mode === 'related' && repoSources.length === 0;
-}
 
 /**
  * This runner's slice of the job matrix. `CI_SHARD` is `<index>/<count>`
@@ -156,26 +152,17 @@ function parseLauncherInput(cliArgs, env) {
   // workspace discovery and Vitest.
   const profile = env.PORTOS_BROWSER_TEST_PROFILE;
   const profileFiles = profile !== undefined ? browserTestProfileFiles(profile, inputFiles) : inputFiles;
-  const repoFiles = scope === 'server' ? serverTestSelectors(profileFiles, env)
-    : scope === 'client' ? clientTestSelectors(profileFiles, env)
-      : profileFiles;
-  const repoSources = JSON.parse(env.CI_TEST_SOURCES || '[]');
+  const repoFiles = scope === 'server' ? serverTestSelectors(profileFiles, env) : profileFiles;
   const selectedFiles = repoFiles.map((path) => toRunnerPath(workspace, path));
 
-  if (!['full', 'files', 'related'].includes(mode)) {
+  if (!['full', 'files'].includes(mode)) {
     console.error(`Unsupported CI test mode: ${mode}`);
-    process.exit(2);
-  }
-
-  if (requiresSourceFiles(mode, repoSources)) {
-    console.error('CI_TEST_SOURCES must name at least one changed source file in related-test mode.');
     process.exit(2);
   }
 
   const browserJob = env.PORTOS_CI_BROWSER_OWNER === 'browser';
   const beforeAudioSetup = browserJob && checkRemaining && env.PORTOS_CI_BEFORE_AUDIO_SETUP === '1';
-  const supportsPreplannedRun = scope === 'db' && mode !== 'related'
-    || browserJob && scope === 'server' && mode === 'files';
+  const supportsPreplannedRun = scope === 'db' || browserJob && scope === 'server' && mode === 'files';
   if (preplannedPath && (!supportsPreplannedRun || checkTools)) {
     throw new Error('Preplanned runs require the DB job or the browser files job.');
   }
@@ -190,10 +177,9 @@ function parseLauncherInput(cliArgs, env) {
 
   const shardName = env.CI_SHARD;
   const shard = emptySelectionMessage === null ? parseShard(shardName) : null;
-  const label = mode === 'full' ? (shard ? `full suite shard ${shardName}` : 'full suite')
-    : mode === 'files' ? 'selected tests' : 'related and contract tests';
-  return { scope, workspace, script, mode, repoFiles, repoSources, checkTools, checkRemaining, browserJob,
-    beforeAudioSetup, preplannedPath, profile, shard, shardName, label, deadline,
+  const label = mode === 'files' ? 'selected tests' : shard ? `full suite shard ${shardName}` : 'full suite';
+  return { scope, workspace, script, mode, repoFiles, checkTools, checkRemaining, browserJob,
+    beforeAudioSetup, preplannedPath, shard, shardName, label, deadline,
     enforceGuardBudget, timingsFile, expectFfmpeg, emptySelectionMessage };
 }
 
@@ -211,7 +197,7 @@ function readPreplannedRun(path, selection, toolVersion) {
 }
 
 function planLauncherMemo({
-  scope, mode, repoFiles, repoSources, shard, profile, browserJob, preplannedPath, checkRemaining, beforeAudioSetup,
+  scope, mode, repoFiles, shard, browserJob, preplannedPath, checkRemaining, beforeAudioSetup,
 }, { memoDir, readOnlyMemo, inspectOnly = null }) {
   // PRs may reuse parsed facts within a job. Only trusted runs may update
   // the memo directory that Actions restores and publishes across jobs.
@@ -219,12 +205,11 @@ function planLauncherMemo({
     ? join(process.env.RUNNER_TEMP, 'portos-facts-cache') : null;
   const factsDir = [scratchFacts, ...memoDirs(memoDir)].filter(Boolean);
   const caseFilter = browserProfileArgs();
-  const acceptVerdictsFrom = profile !== undefined ? browserProfileAcceptedVerdicts(profile) : [];
   const toolVersion = createToolVersionResolver({ verifyAudioPair: browserJob });
   const analysisOptions = { scope, repoRoot, memoDir, caseFilter, toolVersion,
     ...(browserJob ? { requireToolVersions: true, freshToolVersion: createToolVersionResolver({ verifyAudioPair: true }) } : {}) };
   const selection = { scope, mode, repoFiles, repoRoot, shard,
-    ...(browserJob ? { shardSlice: (files, shard) => browserShardSlice(files, shard, profile) } : {}) };
+    ...(browserJob ? { shardSlice: browserShardSlice } : {}) };
   let plan;
   const recheck = browserJob && checkRemaining && !beforeAudioSetup;
   if (preplannedPath && (!checkRemaining || recheck)) {
@@ -238,14 +223,14 @@ function planLauncherMemo({
   if (!plan) {
     const beforeToolSetup = beforeAudioSetup || scope === 'db' && checkRemaining;
     const provisionableTool = beforeToolSetup && hasMemoEntries(memoDir) ? 'ffmpeg' : undefined;
-    plan = planTestMemo({ ...analysisOptions, ...selection, repoSources, acceptVerdictsFrom,
+    plan = planTestMemo({ ...analysisOptions, ...selection,
       planBeforeClientSetup: browserJob && checkRemaining,
       provisionableTool, factsCache: memoDir ? loadFactsCache(factsDir, scope) : null,
       inspectOnly });
     if (memoDir) {
       console.log(memoSummaryLine(plan));
       if (process.env.PORTOS_TEST_MEMO_VERBOSE === '1') {
-        for (const { test, via, from } of plan.skipped) console.log(`🧠   skipped ${test} (${via} key${from ? `, ${from} verdict` : ''})`);
+        for (const { test, via } of plan.skipped) console.log(`🧠   skipped ${test} (${via} key)`);
       }
     }
     if (preplannedPath && beforeToolSetup && (plan.unsettled > 0
@@ -306,7 +291,7 @@ async function executeTestPasses(passes, {
         ...process.env,
         PORTOS_CI_TEST_SELECTION: selection.path,
         // Full runs and shards can also materialize include lists for Vitest.
-        PORTOS_CI_TEST_FOCUSED: !shard && (mode === 'files' || mode === 'related') ? '1' : '',
+        PORTOS_CI_TEST_FOCUSED: !shard && mode === 'files' ? '1' : '',
         ...(loadLog ? { PORTOS_GUARD_LOAD_LOG: loadLog } : {}),
       };
       const results = [];
@@ -423,18 +408,16 @@ async function main() {
   }
   if (checkTools) {
     // Inspect just the tool-gated suites on their actual owning shard, using the
-    // same related reach and memo verdicts as the subsequent test step.
-    // The venv does not exist yet; these suites are never memoized, so one in reach stays selected.
+    // same memo verdicts as the subsequent test step.
+    // The venv does not exist yet; these suites are never memoized, so a planned one stays selected.
     const memoDir = resolveMemoDir();
     const numpySuites = numpyVenvSuites(mode);
     const { plan } = planLauncherMemo(input, { memoDir, readOnlyMemo: true, inspectOnly: numpySuites });
     writeStepOutput('numpy', String(numpySuites.some((suite) => plan.run.includes(suite))));
-    // Reach, not the memo remainder: a verdict is keyed on the ffmpeg version,
-    // unknown until it is installed. Only related reach needs the memo's recorded
-    // modules; without them a full or files shard analyzes none of these suites.
-    const { plan: reach } = planLauncherMemo(input,
-      { memoDir: mode === 'related' ? memoDir : null, readOnlyMemo: true, inspectOnly: ffmpegSuiteInventory() });
-    writeStepOutput('ffmpeg', String(reach.slice.length > 0));
+    // The planned suites, not the memo remainder: a verdict is keyed on the ffmpeg
+    // version, unknown until it is installed.
+    const { plan: planned } = planLauncherMemo(input, { memoDir: null, readOnlyMemo: true, inspectOnly: ffmpegSuiteInventory() });
+    writeStepOutput('ffmpeg', String(planned.slice.length > 0));
     return;
   }
   // process.exitCode, not process.exit(): the runner streams the child's

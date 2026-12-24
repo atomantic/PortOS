@@ -203,3 +203,12 @@ describe('digital twin document metadata before bytes (#14158)', () => {
     expect(existsSync(docPath)).toBe(false);
   });
 });
+
+it('keeps the new category of a document, and its text and file', async () => {
+  const doc = await createDocument({ filename: 'SORTED.md', title: 'Sorted', category: 'core', content: '# Sorted' });
+  await updateDocument(doc.id, { category: 'creative' });
+  cache.meta.data = null;
+  const row = (await loadMeta()).documents.find(({ id }) => id === doc.id);
+  expect(row).toMatchObject({ filename: 'SORTED.md', title: 'Sorted', category: 'creative' });
+  expect(readFileSync(join(twinDir, 'SORTED.md'), 'utf-8')).toBe('# Sorted');
+});

@@ -16,7 +16,7 @@ import { planTestMemo } from './lib/testMemoRunner.js';
 import { LOCK_PROFILES } from '../server/lib/pythonLockProfiles.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
-import { BROWSER_SUITES, browserShardSlice } from './lib/browserSuites.js';
+import { BROWSER_SUITES, browserShardSlice, FULL_BROWSER_SHARD_COUNT } from './lib/browserSuites.js';
 import { browserShardsRemaining, pruneBrowserShardsFromEnv, selectBrowserShards } from './lib/browserShardPrune.js';
 import { writeMemoEntry } from './lib/testMemoStore.js';
 import { createFactsCache } from './lib/testMemo/factsCache.js';
@@ -185,12 +185,13 @@ describe('pull request check', () => {
     const chromium = 'client/src/components/settings/SettingsPanel.browser.test.js';
     const source = 'server/services/weather/forecast.js';
     const changed = [
-      source, 'server/services/weather/removed.js', 'server/routes/weather.test.js',
+      source, 'server/services/weather/removed.js', 'server/routes/weather.test.js', BROWSER_SUITES[1],
       'client/src/components/settings/SettingsPanel.jsx', 'client/src/components/settings/SettingsPanel.test.jsx',
+      'client/src/components/settings/ToolsTab.browser.test.js',
     ];
     const plan = buildCiTestPlan(changed, {
       trackedFiles: [...BROWSER_SUITES, ...own, ...nearest, ...clientGuards, page, chromium, source, ...changed.slice(3)],
-      // Real-Chromium suites wait for the complete tier, however near they are.
+      // Real-Chromium suites wait for `main` or the complete matrix, however near they are. Only an edited client one runs here.
       nearestTests: [page, chromium, BROWSER_SUITES[0], ...nearest],
     });
 
@@ -198,9 +199,11 @@ describe('pull request check', () => {
       full: false, native: false, build: true, smoke: true, db: false, browserFiles: [], windowsFiles: [], lint: { mode: 'files' }, shards: { server: [1], client: [1] },
     });
     expect(plan.server).toEqual({
-      mode: 'files', sources: [], files: [...own, ...nearest.slice(0, MAX_TARGETED_TEST_FILES - own.length)].sort(),
+      mode: 'files', files: [...own, ...nearest.slice(0, MAX_TARGETED_TEST_FILES - own.length)].sort(),
     });
-    expect(plan.client.files).toEqual(['client/src/components/settings/SettingsPanel.test.jsx', page, ...clientGuards]);
+    expect(plan.client.files).toEqual([
+      'client/src/components/settings/SettingsPanel.test.jsx', 'client/src/components/settings/ToolsTab.browser.test.js', page, ...clientGuards,
+    ]);
   });
 
   it.each([
@@ -232,9 +235,14 @@ describe('pull request check', () => {
     // A new linter version or rule can flag files the diff leaves alone, so lint covers everything.
     const client = plan('client/package.json', 'client/package-lock.json', 'client/src/pages/Weather.jsx');
     expect(client).toMatchObject({ full: false, client: full, server: skip, lint: full, build: true, smoke: false, db: false });
-    expect(client.shards.client).toEqual([1, 2]);
+    expect(client.shards.client).toEqual([1, 2, 3]);
     expect(plan('server/package.json', 'server/package-lock.json', 'server/services/weather.js'))
       .toMatchObject({ full: false, server: full, client: skip, lint: full, build: false, smoke: true, db: false });
+
+    // Only `main` and the complete matrix add the real-Chromium suites to a whole client suite. A selection names its own.
+    const skipsBrowser = (...args) => githubPlanOutput(buildCiTestPlan(...args)).skip_client_browser;
+    expect([githubPlanOutput(client).skip_client_browser, skipsBrowser(['.github/workflows/ci.yml'])]).toEqual([true, true]);
+    expect([skipsBrowser([], { ciTier: 'push' }), skipsBrowser([], { ciTier: 'full' }), skipsBrowser(['client/src/App.jsx'])]).toEqual([false, false, false]);
 
     // The client imports server/lib too, and a change outside the workspace belongs to neither suite alone.
     for (const other of ['server/lib/bufferedSpawn.js', 'client/src/App.jsx', 'package.json']) {
@@ -567,10 +575,12 @@ describe('browser shard pre-filter (#24522)', () => {
     const repoRoot = dirname(import.meta.dirname);
     const FILM_LOOK = 'server/lib/film/filmLook.browser.test.js';
     const GREYBOX = 'server/routes/catalogGreyboxViewer.browser.test.js';
-    const SECOND_SHARD_SUITE = 'server/services/musicVideo/composition/documentFilmLook.browser.test.js';
+    const VIGNETTE = 'server/services/musicVideo/composition/documentVignette.browser.test.js';
+    const [greyboxShard, vignetteShard, filmLookShard] = [GREYBOX, VIGNETTE, FILM_LOOK].map((file) => (
+      Array.from({ length: FULL_BROWSER_SHARD_COUNT }, (_, i) => i + 1).find((index) => browserShardSlice([file], { index, count: FULL_BROWSER_SHARD_COUNT }).length > 0)));
     const tools = (versions) => (tool) => versions[tool] ?? null;
     const input = (extra) => ({
-      shards: [1, 2], shardCount: 2, browserFiles: [FILM_LOOK, GREYBOX], profile: 'full', repoRoot, env: { CI: 'true' },
+      shards: [greyboxShard, filmLookShard], shardCount: FULL_BROWSER_SHARD_COUNT, browserFiles: [FILM_LOOK, GREYBOX], profile: 'full', repoRoot, env: { CI: 'true' },
       toolVersion: tools({ ffmpeg: 'ffmpeg version 9', chrome: 'Chrome 9', osJail: 'none' }), ...extra,
     });
     const memoWith = () => {
@@ -600,8 +610,8 @@ describe('browser shard pre-filter (#24522)', () => {
     it('plans each shard the way the browser job does, before either workspace is installed', () => {
       const plan = vi.fn(() => ({ run: [GREYBOX] }));
       const memoDir = memoWith();
-      const remaining = browserShardsRemaining(input({ memoDir, plan, profile: 'smoke' }));
-      expect([...remaining]).toEqual([[1, 0], [2, 1]]);
+      const remaining = browserShardsRemaining(input({ memoDir, plan }));
+      expect([...remaining]).toEqual([[greyboxShard, 1], [filmLookShard, 0]]);
       expect(plan).toHaveBeenCalledTimes(1);
       const call = plan.mock.calls[0][0];
       expect(call).toMatchObject({
@@ -609,9 +619,8 @@ describe('browser shard pre-filter (#24522)', () => {
         planBeforeClientSetup: true, planBeforeServerSetup: true,
       });
       expect(call.shard).toBeUndefined();
-      expect(call.repoFiles).toEqual([FILM_LOOK, GREYBOX]);
-      expect(call.caseFilter).toEqual(['--testNamePattern=^(?!.*\\[fidelity\\]).*$']);
-      expect(call.acceptVerdictsFrom.map(({ label }) => label)).toEqual(['full profile']);
+      expect([...call.repoFiles].sort()).toEqual([FILM_LOOK, GREYBOX]);
+      expect(call.caseFilter).toEqual(['--testNamePattern=^(?!.*\\[local-performance\\]).*$']);
     });
 
     it('prunes the shard whose suite has a recorded green verdict and keeps the one that does not', () => {
@@ -619,22 +628,22 @@ describe('browser shard pre-filter (#24522)', () => {
       writeMemoEntry(memoDir, 'b'.repeat(64), { test: 'unrelated.test.js', workspace: 'server', source: 'ci', commit: null });
       // A non-Vite suite on the other shard keeps the real-repo hashing cheap; one facts cache is shared by every call.
       const factsCache = createFactsCache();
-      const files = { browserFiles: [FILM_LOOK, SECOND_SHARD_SUITE], factsCache };
+      const files = { shards: [vignetteShard, filmLookShard], browserFiles: [FILM_LOOK, VIGNETTE], factsCache };
       const miss = browserShardsRemaining(input({ memoDir, ...files }));
-      expect([...miss]).toEqual([[1, 1], [2, 1]]);
+      expect([...miss]).toEqual([[vignetteShard, 1], [filmLookShard, 1]]);
 
       // Record a verdict under the key the planner computes for the first suite, then ask again.
       const planned = planTestMemo({
         scope: 'server', mode: 'files', repoFiles: [FILM_LOOK], repoRoot, memoDir, env: { CI: 'true' },
         toolVersion: tools({ ffmpeg: 'ffmpeg version 9', chrome: 'Chrome 9', osJail: 'none' }), requireToolVersions: true,
         planBeforeClientSetup: true, planBeforeServerSetup: true, caseFilter: ['--testNamePattern=^(?!.*\\[local-performance\\]).*$'],
-        shard: { index: 1, count: 2 }, shardSlice: (files, slice) => browserShardSlice(files, slice, 'full'), factsCache,
+        shard: { index: filmLookShard, count: FULL_BROWSER_SHARD_COUNT }, shardSlice: browserShardSlice, factsCache,
       });
       const verdict = planned.verdicts.get(FILM_LOOK).floor;
       expect(verdict.memoizable).toBe(true);
       writeMemoEntry(memoDir, verdict.key, { test: FILM_LOOK, workspace: 'server', source: 'ci', commit: null });
       const hit = browserShardsRemaining(input({ memoDir, ...files }));
-      expect([...hit]).toEqual([[1, 0], [2, 1]]);
+      expect([...hit]).toEqual([[vignetteShard, 1], [filmLookShard, 0]]);
     }, 60_000);
   });
 });

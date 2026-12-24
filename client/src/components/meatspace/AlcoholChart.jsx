@@ -37,13 +37,13 @@ export default function AlcoholChart({ sex = 'male', onRefreshKey, onViewChange 
         y={GRAM_THRESHOLDS.dailyTarget}
         stroke={chartColors.success}
         strokeDasharray="5 5"
-        label={{ value: `${GRAM_THRESHOLDS.dailyTarget}g target`, fill: chartColors.success, fontSize: 10, position: 'right' }}
+        label={{ value: `${GRAM_THRESHOLDS.dailyTarget}g target`, fill: chartColors.text, fontSize: 10, position: 'right' }}
       />
       <ReferenceLine
         y={GRAM_THRESHOLDS.dailyDanger}
         stroke={chartColors.error}
         strokeDasharray="5 5"
-        label={{ value: `${GRAM_THRESHOLDS.dailyDanger}g danger`, fill: chartColors.error, fontSize: 10, position: 'right' }}
+        label={{ value: `${GRAM_THRESHOLDS.dailyDanger}g danger`, fill: chartColors.text, fontSize: 10, position: 'right' }}
       />
     </>
   ) : (
@@ -51,7 +51,7 @@ export default function AlcoholChart({ sex = 'male', onRefreshKey, onViewChange 
       y={dailyMax}
       stroke={chartColors.warning}
       strokeDasharray="5 5"
-      label={{ value: 'Daily limit', fill: chartColors.warning, fontSize: 10, position: 'right' }}
+      label={{ value: 'Daily limit', fill: chartColors.text, fontSize: 10, position: 'right' }}
     />
   );
 

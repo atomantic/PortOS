@@ -2,39 +2,24 @@
  * Creative Director: scenes that wait for the user (#25880).
  *
  * Writes the holds that sceneRetryPolicy.js decides on, pauses the project with
- * the reason, and applies the user's answer: Render again, Skip this scene, or
- * Use this clip.
+ * the reason, and applies the user's answer: Check again, Render again, Skip
+ * this scene, or Use this clip.
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { heldScenesReason, isHeldScene, resumeBlockedByHeldScenes } from '../../lib/creative/creativeDirectorHeldScenes.js';
 import { PROJECT_TERMINAL_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
-import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL, estimateFalVideoCostUsd } from '../../lib/falVideoModels.js';
-import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, estimateRunwayVideoCostUsd } from '../../lib/runwayVideoModels.js';
+import { requestPriceUsd } from '../../lib/video/renderRetryPrice.js';
 import { addItem } from '../mediaCollections.js';
 import { getSettings } from '../settings.js';
 import { resolveVideoBackendPin } from '../videoGen/backendPin.js';
-import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { getProject, updateProject, updateScene } from './local.js';
 import { decideSceneRetry, renderHold, sceneName } from './sceneRetryPolicy.js';
 
 /** The backend a scene of this project would render on now. */
 export async function nextRenderBackend(project) {
   return resolveVideoBackendPin(project, await getSettings()).mode;
-}
-
-/** The list price of sending `params` again, or null when it is not known. */
-function requestPriceUsd(params) {
-  const { mode, duration: seconds, width, height, sourceImagePath } = params;
-  if (mode === VIDEO_GEN_MODE.FAL) {
-    const modelId = params.modelId || (sourceImagePath ? FAL_DEFAULT_IMAGE_VIDEO_MODEL : FAL_DEFAULT_TEXT_VIDEO_MODEL);
-    return estimateFalVideoCostUsd({ modelId, seconds, width, height });
-  }
-  if (mode === VIDEO_GEN_MODE.RUNWAY) {
-    return estimateRunwayVideoCostUsd({ modelId: params.modelId || RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, seconds, inputImages: sourceImagePath ? 1 : 0 });
-  }
-  return null;
 }
 
 /** What the finished clip cost, which is what the same request costs again on the same backend. */
@@ -120,6 +105,14 @@ export async function answerHeldScene(projectId, sceneId, action) {
     }
     if (action === 'use-clip' && scene.renderHold.kind !== 'review') {
       throw new ServerError(`${sceneName(scene)} has no finished clip to use.`, { status: 409, code: 'SCENE_HAS_NO_CLIP' });
+    }
+    if (action === 'check-again') {
+      const [{ getJob }, { retryMediaJob }] = await Promise.all([import('../mediaJobQueue/index.js'), import('../mediaJobRetry/retryMediaJob.js')]);
+      const job = getJob(scene.renderHold.jobId);
+      if (!job) throw new ServerError(`The paid clip of ${sceneName(scene)} is no longer in the Render Queue.`, { status: 409, code: 'CLIP_NOT_COLLECTABLE' });
+      // The Render Queue's Retry: it gives the scene back its render and lets the project go on.
+      await retryMediaJob(job, { collectOnly: true });
+      return await getProject(projectId);
     }
     await updateScene(projectId, sceneId, { ...HELD_SCENE_ANSWERS[action](scene), renderHold: null });
     if (action === 'use-clip' && project.collectionId && scene.renderedJobId) {

@@ -20,6 +20,7 @@ const SKIP_LABELS = Object.freeze({
   'not-approved': 'not approved',
   'upscaler-unavailable': 'this upscaler is unavailable',
   'no-final-tier': "its model has no final tier, so it cannot be re-rendered at one",
+  rendering: 'its final render is still running',
 });
 
 /** The upgrade's price as the button shows it: `$X`, no spend, or unknown (a lane PortOS cannot price). */
@@ -39,8 +40,9 @@ function resultLabel(result) {
  * Upgrade approved draft shots to the final resolution (#16136). Shots render cheap drafts first;
  * the director ticks the ones that are right (here in bulk, or on the shot card), picks a method,
  * sees the server's dry-run plan and price, then runs it. Each shot reports its own outcome.
+ * `renderingScenes` holds the shots with a clip in the queue: the price is read again when one starts or ends.
  */
-export default function FinalUpgradePanel({ project, shotName, disabled = false, onApprove, onOpenShot = null, onUpscaleQueued }) {
+export default function FinalUpgradePanel({ project, shotName, disabled = false, renderingScenes = {}, onApprove, onOpenShot = null, onUpscaleQueued }) {
   const ids = useId();
   const [open, setOpen] = useState(false);
   const [method, setMethod] = useState('upscale');
@@ -50,13 +52,16 @@ export default function FinalUpgradePanel({ project, shotName, disabled = false,
   const [results, setResults] = useState(null);
   const [approving, setApproving] = useState(false);
   const [topaz, setTopaz] = useState(null);
-  const [installs, setInstalls] = useState(0);
+  // Counts what this panel did that changes the plan: an install or an upgrade.
+  const [changes, setChanges] = useState(0);
   const scenes = project?.scenes || [];
   const counts = finalTierCounts(scenes);
   const drafts = scenes.filter((scene) => selectedVideoTake(scene) && !sceneClipIsFinal(scene));
   const approved = drafts.filter(sceneFinalApproved);
-  // The dry run answers these approvals under this method; any change to them asks again.
-  const planKey = JSON.stringify([project?.id, method, installs, approved.map((scene) => [scene.sceneId, scene.finalApproval?.takeId, scene.finalApproval?.revision]), project?.videoSettings]);
+  // The dry run answers these approvals under this method; any change to them, their takes or their renders asks again.
+  const planKey = JSON.stringify([project?.id, method, changes, approved.map((scene) => [
+    scene.sceneId, scene.finalApproval?.takeId, scene.finalApproval?.revision, scene.takes?.length, Boolean(renderingScenes[scene.sceneId]),
+  ]), project?.videoSettings]);
 
   const plan = open && planned?.key === planKey ? planned.plan : null;
   useEffect(() => {
@@ -110,6 +115,7 @@ export default function FinalUpgradePanel({ project, shotName, disabled = false,
     }, { silent: true })
       .catch((err) => { toast.error(err?.message || 'Could not upgrade the shots'); return null; });
     setRunning(false);
+    setChanges((n) => n + 1);
     if (!outcome) return;
     setResults(outcome.results || []);
     setTopaz(null);
@@ -179,7 +185,7 @@ export default function FinalUpgradePanel({ project, shotName, disabled = false,
         {realesrganInstallable && (
           <div role="alert" className="flex min-w-0 flex-wrap items-center gap-2 text-port-warning">
             <span>{realesrganInstallable.reason}</span>
-            <RealesrganInstallButton installTarget={realesrganInstallable.upscalerInstallTarget} onInstalled={() => setInstalls((n) => n + 1)} />
+            <RealesrganInstallButton installTarget={realesrganInstallable.upscalerInstallTarget} onInstalled={() => setChanges((n) => n + 1)} />
           </div>
         )}
         {plan && (

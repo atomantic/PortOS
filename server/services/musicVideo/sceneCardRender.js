@@ -10,6 +10,7 @@ import {
 import { renderTierVideoSettings, sceneRenderTierPlan } from '../../lib/musicVideo/musicVideoRenderTier.js';
 import { loraFamilyOf, VIDEO_LORA_FAMILIES } from '../../lib/runners.js';
 import { buildSceneFrameGenerateBody } from './sceneFrameReferences.js';
+import { CLIP_NOT_COLLECTABLE } from '../mediaJobRetry/retryMediaJob.js';
 import { HOSTED_CLIP_BACKENDS, hostedClipField } from '../../lib/hostedVideoClipFields.js';
 
 function sceneOrThrow(project, sceneId) {
@@ -99,8 +100,17 @@ async function buildSceneClipSubmission(project, scene, input = {}) {
   return clipBodyOrThrow(fillSceneClipReferenceFiles(body, { project, scene, castMedia }));
 }
 
-export async function renderSceneClips(project, { sceneId, ...input } = {}) {
+export async function renderSceneClips(project, { sceneId, collect, ...input } = {}) {
   const scene = sceneOrThrow(project, sceneId);
+  if (collect) {
+    const { collectableClip } = await import('./collectableClips.js');
+    const paid = collectableClip(project, sceneId);
+    if (!paid && collect === 'only') throw new ServerError(CLIP_NOT_COLLECTABLE, { status: 409, code: 'CLIP_NOT_COLLECTABLE' });
+    if (paid) {
+      const { retryMediaJob } = await import('../mediaJobRetry/retryMediaJob.js');
+      return { sceneId, ok: true, ...await retryMediaJob(paid, { collectOnly: true }) };
+    }
+  }
   const body = await buildSceneClipSubmission(project, scene, input);
   const { generateBodySchema } = await import('../../lib/video/videoGenValidation.js');
   const { submitVideoGenJob } = await import('../videoGen/submitJob.js');

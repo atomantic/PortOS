@@ -5,10 +5,9 @@ export default function LtxUpscaleOption({
 }) {
   const dlPct = typeof downloadFrame?.progress === 'number' ? Math.round(downloadFrame.progress * 100) : null;
   return (
-    <label
-      htmlFor="upscale-method-ltx"
+    <div
       className={`flex items-start gap-2 p-2 border rounded ${
-        ready ? 'border-port-border hover:border-port-accent/60 cursor-pointer' : 'border-port-border/50 opacity-80'
+        ready ? 'border-port-border hover:border-port-accent/60' : 'border-port-border/50 opacity-80'
       }`}
     >
       <input
@@ -22,14 +21,19 @@ export default function LtxUpscaleOption({
         className="mt-0.5"
         aria-describedby={reason ? 'upscale-method-ltx-reason' : undefined}
       />
-      <span className="flex-1 min-w-0">
-        <span className="block text-sm text-white">LTX-2.5 generative (synthesizes detail)</span>
-        <span className="block text-[11px] text-gray-500">2× via a GPU model — adds detail rather than resizing pixels.</span>
+      <div className="flex-1 min-w-0">
+        <label
+          htmlFor="upscale-method-ltx"
+          className={ready ? 'block cursor-pointer' : 'block'}
+        >
+          <span className="block text-sm text-white">LTX-2.5 generative (synthesizes detail)</span>
+          <span className="block text-[11px] text-gray-500">2× via a GPU model — adds detail rather than resizing pixels.</span>
+        </label>
         {loading && <span className="block text-[11px] text-gray-500 mt-1">Checking readiness…</span>}
         {error && <span role="status" className="block text-[11px] text-port-error mt-1">{error}</span>}
         {reason && (
-          <span id="upscale-method-ltx-reason" className="block text-[11px] text-port-warning mt-1">
-            {reason}
+          <div className="text-[11px] text-port-warning mt-1">
+            <span id="upscale-method-ltx-reason">{reason}</span>
             {adapterMissing && (
               <>
                 {' '}
@@ -49,10 +53,10 @@ export default function LtxUpscaleOption({
                 )}
               </>
             )}
-          </span>
+          </div>
         )}
-      </span>
-    </label>
+      </div>
+    </div>
   );
 }
 

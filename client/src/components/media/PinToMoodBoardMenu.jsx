@@ -53,10 +53,12 @@ export default function PinToMoodBoardMenu({ item, size = 'sm', open: openProp, 
   // have one, plus the thumbnail as imageUrl so the board renders directly (and
   // so a video pin shows a frame its key can't resolve). Built once so the
   // toggle + create-and-pin paths can't drift. Null when there's nothing to pin.
+  // A clip is pinned by its file name, as the board's own video picker does, so it plays there.
+  const clipFile = item?.kind === 'video' && /\.\w+$/.test(item.filename || '') ? item.filename : null;
   const pinPayload = useMemo(() => {
     if (!mediaKey && !thumbUrl) return null;
-    const payload = { type: 'image' };
-    if (mediaKey) payload.mediaKey = mediaKey;
+    const payload = clipFile ? { type: 'video', mediaKey: `video:${clipFile}` } : { type: 'image' };
+    if (mediaKey && !clipFile) payload.mediaKey = mediaKey;
     if (thumbUrl) payload.imageUrl = thumbUrl;
     const promptText = typeof item?.prompt === 'string' && item.prompt !== '(no prompt)' ? item.prompt.trim() : '';
     const captionText = typeof item?.caption === 'string' ? item.caption.trim() : '';
@@ -64,9 +66,10 @@ export default function PinToMoodBoardMenu({ item, size = 'sm', open: openProp, 
     if (promptText) payload.prompt = promptText;
     if (effectiveCaption) payload.caption = effectiveCaption;
     return payload;
-  }, [mediaKey, thumbUrl, item?.prompt, item?.caption]);
-  // The identifiers membership/dedup keys on (mirror the payload).
-  const pinKey = useMemo(() => ({ mediaKey, imageUrl: thumbUrl }), [mediaKey, thumbUrl]);
+  }, [clipFile, mediaKey, thumbUrl, item?.prompt, item?.caption]);
+  // The identifiers membership/dedup keys on (mirror the payload). A clip goes by its poster, which also
+  // finds the still that older versions pinned under `video:<id>`.
+  const pinKey = useMemo(() => ({ mediaKey: clipFile ? (thumbUrl ? null : `video:${clipFile}`) : mediaKey, imageUrl: thumbUrl }), [clipFile, mediaKey, thumbUrl]);
 
   const handleToggleOpen = (e) => {
     e.stopPropagation();
@@ -164,6 +167,7 @@ export default function PinToMoodBoardMenu({ item, size = 'sm', open: openProp, 
         newCollectionPlaceholder="New board name"
         createTitle="Create and pin"
         searchPlaceholder="Search boards…"
+        noun="mood board"
         renderItem={renderItem}
         onCreated={handleCreated}
         loadItems={loadBoardPins}

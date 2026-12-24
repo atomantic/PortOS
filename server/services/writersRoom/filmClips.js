@@ -10,7 +10,8 @@
  *
  * The director chooses the renderer lane and model (no default is picked for them). The dialog previews
  * first and nothing is queued until it is confirmed; a lane with no price needs `acceptUnpriced`.
- * Both refuse a draft that changed since the dialog read it. One batch is capped at FILM_CLIPS_MAX_BATCH
+ * Both refuse a draft that changed since the dialog read it. A shot whose failed clip its provider accepted and that can
+ * still be collected gets that clip for no new charge instead (#26730); clips of named shots are always new. One batch is capped at FILM_CLIPS_MAX_BATCH
  * shots; the rest are listed as skipped for a second batch.
  */
 import { ServerError, failValidation } from '../../lib/errorHandler.js';
@@ -32,7 +33,9 @@ import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { framesCoveringShot, fpsOptionsForModel, nearestOption } from '../../lib/video/videoFrameOptions.js';
 import { generateBodySchema } from '../../lib/video/videoGenValidation.js';
 import { checkedFilmScript, composeFilmShot, shotPromptHash } from './filmStills.js';
-import { cancelQueuedFilmShotJobs, inFlightFilmShots, listFilmShotJobs, retryFailedFilmShotJobs } from './filmShotJobs.js';
+import {
+  cancelQueuedFilmShotJobs, collectableFilmShotJobs, draftLineage, expectationChanged, isInFlight, listFilmShotJobs, retryFailedFilmShotJobs, workFilmJobs,
+} from './filmShotJobs.js';
 
 const fail = (message, status = 422, code = 'FILM_CLIPS') => new ServerError(message, { status, code });
 
@@ -256,6 +259,9 @@ function laneTake(target, seconds) {
   }
 }
 
+/** What a clip of this planned shot is rendered for; a failed clip with another record no longer fits the shot. */
+const plannedExpectation = shot => ({ seconds: shot.seconds, still: shot.still, promptHash: shotPromptHash(shot) });
+
 /** The request one clip is rendered from, shaped like the Video Gen form's, plus its price and length. */
 function clipRequest(plan, shot, target, workId) {
   let take;
@@ -272,7 +278,7 @@ function clipRequest(plan, shot, target, workId) {
     prompt: shot.prompt, ...(shot.promptAdditions.length ? { promptAdditions: shot.promptAdditions } : {}),
     ...clipSize(plan.frame),
     ...take.fields,
-    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules, expected: { seconds: shot.seconds, still: shot.still, promptHash: shotPromptHash(shot) } },
+    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules, expected: plannedExpectation(shot) },
   };
   const parsed = generateBodySchema.safeParse(body);
   if (!parsed.success) failValidation(parsed);
@@ -284,12 +290,22 @@ async function loadClipsInput(workId, input) {
     import('./local.js'), import('./workCast.js'), import('../settings.js'),
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
-  const [{ characters, places }, settings] = await Promise.all([loadWorkCast(workId), getSettings()]);
-  const plan = filmClipsPlan(manifest, body, input, { characters, places, inFlight: await inFlightFilmShots(workId, 'video') });
+  const [{ characters, places }, settings, jobs] = await Promise.all([loadWorkCast(workId), getSettings(), workFilmJobs(workId, 'video')]);
+  const inFlight = new Set(jobs.filter(isInFlight).map(job => job.params.filmShot.shotId));
+  const plan = filmClipsPlan(manifest, body, input, { characters, places, inFlight });
   const target = await resolveClipTarget(settings, input);
   // A shot this lane cannot cover moves from the queue list to the skipped list, so the count the director confirms is the count queued.
+  const planned = new Map(plan.shots.map(shot => [shot.shotId, shot]));
+  const lineage = draftLineage(manifest.drafts || [], plan.draftId);
+  const accepted = input.shotIds ? new Map() : await collectableFilmShotJobs(jobs, ({ params: { filmShot } }) => lineage.includes(filmShot.draftId)
+    && planned.has(filmShot.shotId) && !expectationChanged(filmShot.expected, plannedExpectation(planned.get(filmShot.shotId))));
   const shots = [];
+  const collect = [];
   for (const shot of plan.shots) {
+    if (accepted.has(shot.shotId)) {
+      collect.push({ shotId: shot.shotId, heading: shot.heading, direction: shot.direction, job: accepted.get(shot.shotId) });
+      continue;
+    }
     const request = clipRequest(plan, shot, target, workId);
     if (request.refused) plan.skipped.push({ shotId: shot.shotId, reason: request.refused });
     else {
@@ -298,12 +314,12 @@ async function loadClipsInput(workId, input) {
       shots.push({ ...queued, ...request, ...(longer ? { lengthReason: rendererReason(target, shot.seconds, request.clipSec, renderedRate) } : {}) });
     }
   }
-  return { plan: { ...plan, shots }, target };
+  return { plan: { ...plan, shots, collect }, target };
 }
 
 const totalUsd = shots => (shots.some(shot => shot.costUsd === null) ? null : round4(shots.reduce((sum, shot) => sum + shot.costUsd, 0)));
 
-/** What the batch would send, per shot, with its price and the shots it leaves out; nothing is queued. */
+/** What the batch would send, per shot, with its price, the paid clips it would `collect` and the shots it leaves out; nothing is queued. */
 export async function previewFilmClips(workId, input) {
   const { plan, target } = await loadClipsInput(workId, input);
   const { previewVideoPrompt } = await import('../videoGen/promptPreview.js');
@@ -311,45 +327,46 @@ export async function previewFilmClips(workId, input) {
   const unpriced = shots.filter(shot => shot.costUsd === null).length;
   return {
     draftId: plan.draftId, lane: target.lane, model: target.modelId, count: shots.length, skipped: plan.skipped,
+    collect: plan.collect.map(({ job: _job, ...shot }) => shot),
     maxBatch: FILM_CLIPS_MAX_BATCH, unpriced, estimateUsd: shots.length ? totalUsd(shots) : 0, shots,
   };
 }
 
-/** Queue one tagged clip per shot. A batch the queue cannot hold, or an unpriced one nobody accepted, is refused before any clip is queued. */
+/** Queue one tagged clip per shot, or check its accepted clip again. A batch the queue cannot hold, or an unpriced one nobody accepted, is refused before any clip is queued. */
 export async function queueFilmClips(workId, input) {
   const { plan, target } = await loadClipsInput(workId, input);
-  if (!plan.shots.length) {
+  if (!plan.shots.length && !plan.collect.length) {
     const single = input.shotIds && plan.skipped.length === 1 ? plan.skipped[0] : null;
     throw fail(single ? `Shot ${single.shotId}: ${single.reason}.` : 'No shot has an approved still waiting for a clip.', 409, 'FILM_CLIPS_EMPTY');
   }
   if (totalUsd(plan.shots) === null && input.acceptUnpriced !== true) {
     throw fail(`${LANE_LABELS[target.lane]} has no price for these clips. Confirm that you accept an unpriced batch.`, 409, 'FILM_CLIPS_PRICE_UNKNOWN');
   }
-  const [{ submitVideoGenJob }, { enqueueMediaBatch }] = await Promise.all([
-    import('../videoGen/submitJob.js'), import('../mediaJobQueue/admission.js'),
+  const [{ submitVideoGenJob }, { enqueueMediaBatch }, { retryMediaJob }] = await Promise.all([
+    import('../videoGen/submitJob.js'), import('../mediaJobQueue/admission.js'), import('../mediaJobRetry/retryMediaJob.js'),
   ]);
-  const jobs = await enqueueMediaBatch(plan.shots, {
+  const jobs = await enqueueMediaBatch([...plan.collect, ...plan.shots], {
     noun: 'clips',
-    enqueue: async shot => ({ jobId: (await submitVideoGenJob(shot.body, {})).jobId, shotId: shot.shotId }),
+    enqueue: async shot => ({ jobId: (await (shot.job ? retryMediaJob(shot.job, { collectOnly: true }) : submitVideoGenJob(shot.body, {}))).jobId, shotId: shot.shotId }),
     // Clips already queued keep rendering; tell the caller which ones landed.
     partialContext: queued => ({ jobs: queued }),
   });
-  console.log(`🎬 Film clips ${workId}: ${jobs.length} queued lane=${target.lane}`);
-  return { draftId: plan.draftId, lane: target.lane, model: target.modelId, jobs };
+  console.log(`🎬 Film clips ${workId}: ${plan.shots.length} queued lane=${target.lane}, ${plan.collect.length} collected`);
+  return { draftId: plan.draftId, lane: target.lane, model: target.modelId, collected: plan.collect.length, jobs };
 }
 
+const clipExpectation = (shot, { work, active, characters, places }) => ({
+  seconds: clipNeed(shot, active.finishing).seconds, still: filmDefaultTake(shot, { kind: 'still' })?.filename,
+  promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places, clip: true })),
+});
+
 /** This work's clips: see `listFilmShotJobs`. */
-export const listFilmClipJobs = workId => listFilmShotJobs(workId, 'video');
+export const listFilmClipJobs = workId => listFilmShotJobs(workId, 'video', clipExpectation);
 
 export const cancelQueuedFilmClips = workId => cancelQueuedFilmShotJobs(workId, 'video');
 
 /**
- * Re-queue each shot's newest failed clip; a shot that has a usable (not rejected) clip take now is skipped (see `retryFailedFilmShotJobs`),
+ * Re-queue each shot's failed clip, an accepted render that can still be collected first; a shot that has a usable (not rejected) clip take now is skipped (see `retryFailedFilmShotJobs`),
  * as is one whose clip prompt changed since (an edited motion text or visual prompt, or Motion from still switched).
  */
-export const retryFailedFilmClips = (workId, options) => retryFailedFilmShotJobs(
-  workId, 'video', hasUsableFilmClip, (shot, { work, active, characters, places }) => ({
-    seconds: clipNeed(shot, active.finishing).seconds, still: filmDefaultTake(shot, { kind: 'still' })?.filename,
-    promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places, clip: true })),
-  }), options,
-);
+export const retryFailedFilmClips = workId => retryFailedFilmShotJobs(workId, 'video', hasUsableFilmClip, clipExpectation);

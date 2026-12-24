@@ -9,13 +9,15 @@
  * (and, in the video lane, re-run `useSortable`) 60×/s.
  */
 
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
 import MediaImage from '../MediaImage';
 import { X, Film, Plus, Pause, Play } from '../icons';
-import { formatDurationSec, libraryAudioName } from '../../lib/formatters';
+import usePointerDrag from '../../hooks/usePointerDrag.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
+import { formatDateTime, formatDurationSec, libraryAudioName } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
-import { assetUrl, historySourceDuration, laneRows, segmentDuration, segmentLabel } from '../../lib/videoTimelineModel';
+import { assetUrl, historySourceDuration, imageLabel, laneRows, segmentDuration, segmentLabel, segmentName, shortName } from '../../lib/videoTimelineModel';
 
 // Below this width a block has no room for its text and buttons: it only selects, and the inspector holds the actions.
 const CONTROLS_MIN_PX = 56;
@@ -62,14 +64,15 @@ function HoldTail({ holdSec, duration }) {
 // Draggable+sortable video-lane block. Its border is drawn by a layer inside it: a border of its own would keep a
 // clip of a few pixels wider than its length.
 export const TimelineBlock = memo(function TimelineBlock({
-  clip, clipMeta, startSec, index, isSelected, isMissing, pxPerSec, onSelect, onRemove, reorderControls,
+  clip, clipMeta, image, startSec, index, isSelected, isMissing, pxPerSec, onSelect, onRemove, reorderControls,
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: clip._key });
   const isStill = clip.type === 'still';
   const dur = segmentDuration(clip);
   const width = dur * pxPerSec;
   const roomy = width >= CONTROLS_MIN_PX;
-  const label = segmentLabel(clip, clipMeta);
+  // The full name: CSS cuts the caption where the block ends, and the tooltip keeps all of it.
+  const label = segmentLabel(clip, clipMeta, image);
   const caption = isMissing ? '(missing)' : label;
   const length = isStill ? `still · ${dur.toFixed(2)}s` : `${dur.toFixed(2)}s${clip.holdSec > 0 ? ' · hold' : ''}`;
   const corners = width >= 16 ? 'rounded-md' : '';
@@ -92,8 +95,9 @@ export const TimelineBlock = memo(function TimelineBlock({
       {/* Enter clicks the native button; the keyboard sensor owns Space. */}
       <button
         type="button"
+        aria-pressed={isSelected}
         className={`absolute inset-0 h-full w-full text-left ${corners}`}
-        title={`${caption} · ${length}`}
+        title={`${caption} · ${length}${isStill && caption !== clip.assetFile ? ` · ${clip.assetFile}` : ''}`}
         onClick={() => onSelect(clip._key)}
         {...attributes}
         {...listeners}
@@ -126,7 +130,7 @@ export const TimelineBlock = memo(function TimelineBlock({
           onClick={() => onRemove(clip._key)}
           className={`absolute top-0 right-0 inline-flex min-w-[44px] min-h-[44px] pointer-fine:min-w-6 pointer-fine:min-h-6 items-start justify-end p-1 rounded opacity-40 [@media(hover:hover)]:lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-white group/remove ${touchControls(width)}`}
           title="Remove from timeline"
-          aria-label={`Remove ${isMissing ? 'missing clip' : label} from timeline`}
+          aria-label={`Remove ${isMissing ? 'missing clip' : segmentName(clip, clipMeta, image)} from timeline`}
         >
           <span className="inline-flex items-center justify-center p-0.5 bg-black/60 group-hover/remove:bg-port-error rounded transition-colors" aria-hidden="true">
             <X className="w-3 h-3" />
@@ -142,26 +146,37 @@ export const TimelineBlock = memo(function TimelineBlock({
 const MIN_TARGET_PX = 28;
 
 // A free-floating lane block (overlay or audio bed). Unlike the video lane
-// these are positioned by absolute project time, so they carry no sort order —
-// the inspector's start field is what moves them.
+// these are positioned by absolute project time, so they carry no sort order:
+// a sideways drag changes that time. A finger drags the selected block only, so
+// a swipe over any other still scrolls the lanes. `snap` gives the start to use
+// for a dragged one.
 export const LaneBlock = memo(function LaneBlock({
-  entry, label, tone, isSelected, isMissing, pxPerSec, row = 0, onSelect, onRemove,
+  entry, label, tone, isSelected, isMissing, pxPerSec, row = 0, snap, onSelect, onMove, onRemove,
 }) {
+  const { value: draggedSec, handlers } = usePointerDrag({
+    // The lane: the block's own box moves with the drag.
+    frameOf: (button) => button.parentElement.parentElement,
+    canStart: (event) => event.pointerType !== 'touch' || isSelected,
+    resolve: ({ dx }) => snap((entry.startSec || 0) + dx / pxPerSec, pxPerSec),
+    onDrop: (startSec) => onMove(entry._key, startSec),
+  });
   const barWidth = (entry.durationSec || 0) * pxPerSec;
   const width = Math.max(MIN_TARGET_PX, barWidth);
   const showRemove = width >= CONTROLS_MIN_PX;
   const style = {
-    left: `${(entry.startSec || 0) * pxPerSec}px`,
+    left: `${(draggedSec ?? entry.startSec ?? 0) * pxPerSec}px`,
     width: `${width}px`,
     top: `${row * LANE_ROW_PX + 4}px`,
   };
   return (
-    <div style={style} className={`absolute h-6 group focus-within:z-10 ${isSelected ? 'z-10' : ''}`}>
+    <div style={style} className={`absolute h-6 group focus-within:z-10 ${isSelected || draggedSec !== null ? 'z-10' : ''}`}>
       <button
         type="button"
-        className="absolute inset-0 h-full w-full rounded text-left"
-        title={entry.assetFile}
+        aria-pressed={isSelected}
+        className={`absolute inset-0 h-full w-full rounded text-left cursor-grab active:cursor-grabbing select-none ${isSelected ? 'touch-none' : ''}`}
+        title={entry.assetKind === 'images' && label !== entry.assetFile ? `${label} · ${entry.assetFile}` : entry.assetFile}
         onClick={() => onSelect(entry._key)}
+        {...handlers}
       >
         <span
           style={{ width: `${Math.max(1, barWidth)}px` }}
@@ -184,7 +199,7 @@ export const LaneBlock = memo(function LaneBlock({
           onClick={() => onRemove(entry._key)}
           className="absolute top-1/2 right-0 -translate-y-1/2 inline-flex min-w-[44px] min-h-[44px] items-center justify-center p-1 text-white/70 hover:text-port-error"
           title="Remove"
-          aria-label={`Remove ${label} from timeline`}
+          aria-label={`Remove ${shortName(label)} from timeline`}
         >
           <X className="w-3 h-3" aria-hidden="true" />
         </button>
@@ -200,7 +215,7 @@ export const LaneTitle = ({ children }) => (
 
 /** One free-floating lane (overlays or audio). Entries that would cover each other get a row each. */
 export const FloatingLane = memo(function FloatingLane({
-  title, entries, emptyHint, tone, labelOf, isMissing, selectedKey, pxPerSec, onSelect, onRemove,
+  title, entries, emptyHint, tone, labelOf, isMissing, selectedKey, pxPerSec, snap, onSelect, onMove, onRemove,
 }) {
   const { rows, count } = useMemo(() => laneRows(entries, MIN_TARGET_PX / pxPerSec), [entries, pxPerSec]);
   return (
@@ -220,7 +235,9 @@ export const FloatingLane = memo(function FloatingLane({
             isMissing={isMissing(entry)}
             pxPerSec={pxPerSec}
             row={rows[index]}
+            snap={snap}
             onSelect={onSelect}
+            onMove={onMove}
             onRemove={onRemove}
           />
         ))}
@@ -231,28 +248,65 @@ export const FloatingLane = memo(function FloatingLane({
 
 const ADD_CLIP_HINT = 'Adds after the selected clip, or at the end';
 
-// Library tile — renders a clip from history with an "Add to timeline" button.
-export const LibraryTile = memo(function LibraryTile({ clip, onAdd }) {
+// Library tile — a clip from history: its picture, or the clip itself while it plays, and "Add to timeline".
+export const LibraryTile = memo(function LibraryTile({ clip, isPlaying, onPlay, onPlayError, onAdd }) {
   const dur = historySourceDuration(clip);
   const label = clip.prompt || clip.title || '';
+  const made = formatDateTime(clip.createdAt);
+  const src = clip.filename ? `/data/videos/${encodeURIComponent(clip.filename)}` : null;
+  const swapRef = useSwapFocus(isPlaying);
+  // Before paint, so the browser still counts the press on Play and allows sound.
+  useLayoutEffect(() => {
+    if (!isPlaying) return undefined;
+    const video = swapRef.current;
+    // A file that does not load reports through `onError`.
+    video.play().catch(() => {});
+    // A removed element would play on.
+    return () => video.pause();
+  }, [isPlaying]);
   return (
     <div className="bg-port-card border border-port-border rounded-md overflow-hidden hover:border-port-accent/50 transition-colors">
       <div className="aspect-video bg-port-bg relative">
-        {clip.thumbnail ? (
+        {isPlaying ? (
+          <video
+            ref={swapRef}
+            src={src}
+            controls
+            playsInline
+            tabIndex={0}
+            aria-label={label || 'Clip'}
+            onError={onPlayError}
+            className="w-full h-full object-contain bg-black"
+          />
+        ) : clip.thumbnail ? (
           <MediaImage thumbnail src={assetUrl('video-thumbnails', clip.thumbnail)} alt={label} className="w-full h-full object-cover" loading="lazy" />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-gray-600">
             <Film className="w-6 h-6" />
           </div>
         )}
-        {dur != null && (
-          <span className="absolute bottom-1 right-1 text-[9px] px-1 py-0.5 port-media-overlay-strong rounded">
+        {!isPlaying && src && (
+          <button
+            ref={swapRef}
+            type="button"
+            onClick={() => onPlay(clip)}
+            aria-label={`Play ${label || 'clip'}, ${made}`}
+            className="group absolute inset-0 flex min-h-[44px] min-w-[44px] items-center justify-center focus-visible:-outline-offset-2!"
+          >
+            <span className="flex size-9 items-center justify-center rounded-full border border-port-border port-media-overlay-strong group-hover:border-port-accent">
+              <Play className="size-4" aria-hidden="true" />
+            </span>
+          </button>
+        )}
+        {!isPlaying && dur != null && (
+          <span className="absolute bottom-1 right-1 text-[9px] px-1 py-0.5 port-media-overlay-strong rounded pointer-events-none">
             {dur.toFixed(1)}s
           </span>
         )}
       </div>
       <div className="p-1.5 space-y-1">
-        <p className="text-[10px] text-gray-300 line-clamp-2" title={label}>{label}</p>
+        <p className="text-[10px] text-port-text line-clamp-2" title={label}>{label}</p>
+        <p className="text-[10px] text-port-text-muted tabular-nums">{made}</p>
         <button
           type="button"
           onClick={() => onAdd(clip)}
@@ -271,13 +325,14 @@ export const LibraryTile = memo(function LibraryTile({ clip, onAdd }) {
 // current playhead.
 export const StillTile = memo(function StillTile({ image, onAddStill, onAddOverlay }) {
   const src = assetUrl('images', image.filename);
+  const name = imageLabel(image);
   return (
     <div className="bg-port-card border border-port-border rounded-md overflow-hidden hover:border-port-accent/50 transition-colors">
       <div className="aspect-video bg-port-bg">
-        {src && <img src={src} alt={image.filename} className="w-full h-full object-cover" loading="lazy" />}
+        {src && <img src={src} alt={name} className="w-full h-full object-cover" loading="lazy" />}
       </div>
       <div className="p-1.5 space-y-1">
-        <p className="text-[10px] text-gray-300 truncate" title={image.filename}>{image.filename}</p>
+        <p className="text-[10px] text-gray-300 truncate" title={`${name} · ${image.filename}`}>{name}</p>
         <div className="flex gap-1">
           <button
             type="button"

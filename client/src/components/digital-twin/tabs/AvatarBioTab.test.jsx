@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -22,6 +23,7 @@ vi.mock('../../ui/Toast');
 
 import AvatarBioTab from './AvatarBioTab';
 import { getAvatarBio, polishAvatarBio } from '../../../services/apiDigitalTwin.js';
+import { pressControl } from '../../../test/pressControl.js';
 
 const BIO = {
   combined: 'Combined bio',
@@ -52,6 +54,13 @@ describe('AvatarBioTab draft load failure', () => {
     expect(await screen.findByText('Draft')).toBeInTheDocument();
     expect(screen.getByText('Identity text')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says that the refined reply could not be read', async () => {
+    polishAvatarBio.mockResolvedValue({ error: 'Failed to parse', rawResponse: 'not JSON' });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Refine with AI' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The model response could not be parsed');
   });
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
@@ -94,4 +103,24 @@ describe('AvatarBioTab draft load failure', () => {
     await screen.findByText('Refined bio');
     expect(screen.queryByTestId('twin-context-chip')).toBeNull();
   });
+});
+
+it('keeps focus on the chosen length and the old draft uncopyable until the new one arrives', async () => {
+  vi.clearAllMocks();
+  getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+  let arrive;
+  getAvatarBio.mockResolvedValue(BIO).mockResolvedValueOnce(BIO).mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }));
+  const user = userEvent.setup();
+  renderTab();
+  await pressControl(user, await screen.findByRole('button', { name: 'Blurb' }));
+  expect(screen.getByRole('button', { name: 'Blurb' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Copy all' })).toBeDisabled();
+  await act(async () => { arrive({ ...BIO, sections: { ...BIO.sections, whoIAm: 'Short identity' } }); });
+  expect(screen.getByText('Short identity')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Copy all' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Blurb' })).toHaveFocus();
+  await pressControl(user, screen.getByRole('button', { name: 'Persona' }));
+  expect(screen.getByRole('button', { name: 'Persona' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Persona' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Blurb' })).toHaveAttribute('aria-pressed', 'false');
 });

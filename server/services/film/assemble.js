@@ -11,10 +11,10 @@
  * clips (the title card).
  */
 import { copyFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { AAC_ENCODE_ARGS, bt709TagFilter } from '../../lib/ffmpeg.js';
 import { blenderVideoEncodeArgs, requireFfmpeg, runBlenderFfmpeg } from './encode.js';
-import { blenderHandleFrameName } from './renderIndex.js';
+import { blenderCompositedHandleName, blenderHandleFrameName } from './renderIndex.js';
 
 const QUIET = ['-hide_banner', '-loglevel', 'error'];
 
@@ -121,17 +121,19 @@ function blenderSongMuxArgs({ video, audioPath, startSec, durationSec, leadSec =
  * image2 counts up from `-start_number`. A handle that begins below 0 (or crosses 0)
  * is staged as a 0-based sequence so the transition graph stays the one used for song handles.
  */
-async function stagedHandleSide(side, kind, quality, scratch, tag) {
+async function stagedHandleSide(side, kind, scratch, tag) {
   if (!(side?.handleFrames > 0) || !side.handlePattern || !(side.handleStart < 0)) return side;
-  const ext = quality === 'preview' ? 'jpg' : 'png';
+  // A layered shot's handles are PNG at every quality, a bare preview plate's are JPEG: the pattern says which.
+  const ext = extname(side.handlePattern);
+  const nameOf = (frame) => (ext === '.png' ? blenderCompositedHandleName(kind, frame) : blenderHandleFrameName(kind, frame, 'preview'));
   const dir = join(scratch, `handles-${tag}`);
   await mkdir(dir, { recursive: true });
   const sourceDir = dirname(side.handlePattern);
   for (let index = 0; index < side.handleFrames; index += 1) {
     const frame = side.handleStart + index;
-    await copyFile(join(sourceDir, blenderHandleFrameName(kind, frame, quality)), join(dir, `frame_${String(index).padStart(6, '0')}.${ext}`));
+    await copyFile(join(sourceDir, nameOf(frame)), join(dir, `frame_${String(index).padStart(6, '0')}${ext}`));
   }
-  return { ...side, handlePattern: join(dir, `frame_%06d.${ext}`), handleStart: 0 };
+  return { ...side, handlePattern: join(dir, `frame_%06d${ext}`), handleStart: 0 };
 }
 
 /**
@@ -191,8 +193,8 @@ export async function assembleBlenderVideo({ segments, width, height, fps, quali
         const path = join(scratch, `segment-${index}.mp4`);
         const transition = {
           ...segment.transition,
-          outgoing: await stagedHandleSide(segment.transition.outgoing, 'out', quality, scratch, `${index}-out`),
-          incoming: await stagedHandleSide(segment.transition.incoming, 'in', quality, scratch, `${index}-in`),
+          outgoing: await stagedHandleSide(segment.transition.outgoing, 'out', scratch, `${index}-out`),
+          incoming: await stagedHandleSide(segment.transition.incoming, 'in', scratch, `${index}-in`),
         };
         await run(blenderTransitionSegmentArgs({ ...target, transition, output: path }), 'Blending a transition between shots');
         parts.push(path);

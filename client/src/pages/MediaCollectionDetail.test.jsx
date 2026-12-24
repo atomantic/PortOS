@@ -7,7 +7,7 @@ vi.mock('../services/apiMedia', () => ({
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useNavigate } from '../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useNavigate } from '../lib/router/index.js';
 
 // ── Mocks must be declared before any imports that use them ──────────────────
 
@@ -108,9 +108,10 @@ vi.mock('../components/media/MediaCard', () => ({
 }));
 
 vi.mock('../components/media/MediaPreview', () => ({
-  default: ({ onFilmLookComplete }) => (
+  default: ({ onFilmLookComplete, items, paging }) => <>
     <button type="button" onClick={() => onFilmLookComplete({ filename: 'a_look.png', filmLookFrom: 'a.png' })}>Bake film look</button>
-  ),
+    <output data-testid="viewer-paging">{`${items.at(-1)?.key} ${paging.lastPagedKey} ${paging.hasMore}`}</output>
+  </>,
 }));
 vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
 vi.mock('../components/media/MediaJobsQueue', () => ({ default: ({ kind }) => <div data-testid="queue">{kind}</div> }));
@@ -156,6 +157,7 @@ vi.mock('../components/media/normalize', () => {
 
 import toast from '../components/ui/Toast';
 import socket from '../services/socket';
+import { updateMediaCollection } from '../services/apiImageVideo';
 import MediaCollectionDetail from './MediaCollectionDetail';
 import { UNSORTED_ID } from '../lib/unsorted';
 
@@ -228,10 +230,10 @@ describe('MediaCollectionDetail — collection list loading', () => {
 });
 
 describe('MediaCollectionDetail — Unsorted view', () => {
-  it('shows no Search link, since Media History has no Unsorted filter', async () => {
+  it('links its Search to the Unsorted filter of Media History', async () => {
     renderUnsorted();
     await screen.findByText('b.png');
-    expect(screen.queryByRole('link', { name: 'Search' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Search' })).toHaveAttribute('href', '/media/history?collection=unsorted');
   });
 
   it('keeps Storage closed until the menu opens it', async () => {
@@ -536,6 +538,18 @@ describe('MediaCollectionDetail — switching collections', () => {
     expect(screen.getByText('Beta Collection')).toBeInTheDocument();
     expect(screen.queryByText('Alpha Collection')).toBeNull();
   });
+});
+
+it('the Back arrow returns to the collections list with its search', async () => {
+  mockGetMediaCollection.mockResolvedValue(REAL_COLLECTION);
+  const router = createMemoryRouter([
+    { path: '/media/collections', element: null },
+    { path: '/media/collections/:id', element: <MediaCollectionDetail /> },
+  ], { initialEntries: ['/media/collections?q=fox&sort=name'] });
+  render(<RouterProvider router={router} />);
+  act(() => { router.navigate('/media/collections/col-real'); });
+  fireEvent.click(await screen.findByRole('link', { name: 'Back' }));
+  expect(router.state.location).toMatchObject({ pathname: '/media/collections', search: '?q=fox&sort=name' });
 });
 
 // ── bulkStar (#6018): must not report false success when items fail ──────────
@@ -850,6 +864,13 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     // The stub row exists only because the collection annotates it as remote.
     expect(await screen.findByText('hosted-on-peer.png')).toBeInTheDocument();
     expect(screen.getByTitle(/Hosted by Studio Mac/)).toBeInTheDocument();
+    // A rename answers without the locations.
+    updateMediaCollection.mockResolvedValue({ ...REAL_COLLECTION, name: 'Renamed', items: [{ kind: 'image', ref: IMAGE_A.filename }, { kind: 'image', ref: 'hosted-on-peer.png' }] });
+    await user.click(screen.getByRole('button', { name: REAL_COLLECTION.name }));
+    await user.clear(screen.getByRole('textbox', { name: 'Collection name' }));
+    await user.type(screen.getByRole('textbox', { name: 'Collection name' }), 'Renamed{Enter}');
+    expect(await screen.findByRole('button', { name: 'Renamed' })).toBeInTheDocument();
+    expect(screen.getByText('hosted-on-peer.png')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /copy 1 to this machine/i }));
     await waitFor(() => expect(mockLocalizeMediaCollection).toHaveBeenCalledWith(REAL_COLLECTION.id, ['image:hosted-on-peer.png'], { silent: true }));
   });
@@ -982,4 +1003,16 @@ it('shows a film-look copy the server filed into this collection without a reloa
   expect(await screen.findByText('a_look.png')).toBeInTheDocument();
   expect(mockAddMediaCollectionItem).toHaveBeenCalledWith('col-real', { kind: 'image', ref: 'a_look.png' }, { silent: true });
   expect(screen.queryByText('b.png')).toBeNull();
+});
+
+it('tells the viewer where the loaded rows end, before the ones held on another machine', async () => {
+  const images = Array.from({ length: 70 }, (_, n) => ({ filename: `img-${n}.png` }));
+  mockListImageGallery.mockResolvedValue(images);
+  mockListVideoHistory.mockResolvedValue([]);
+  mockGetMediaCollection.mockResolvedValue({ ...REAL_COLLECTION, items: [
+    ...images.map(({ filename }) => ({ kind: 'image', ref: filename })),
+    { kind: 'image', ref: 'peer.png', location: 'remote', hostPeerName: 'Studio' },
+  ] });
+  renderReal();
+  await waitFor(() => expect(screen.getByTestId('viewer-paging')).toHaveTextContent('image:peer.png image:img-59.png true'));
 });

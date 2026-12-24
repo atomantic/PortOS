@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
@@ -17,7 +17,9 @@ import { addTasteEntry, deleteTasteEntry, getTasteMemory, learnTasteMemory, upda
 import { patchSettingsSlice } from '../../../services/apiSystem.js';
 import useDefaultModel from '../../../hooks/useDefaultModel';
 import toast from '../../ui/Toast';
+import socket from '../../../services/socket';
 import TasteMemory from './TasteMemory';
+import { pressControl } from '../../../test/pressControl.js';
 
 const entry = (id, over) => ({
   id, kind: 'like', domain: 'image', text: `Entry ${id}`, evidence: [{ key: `e-${id}`, link: `/mood-boards/${id}`, at: '2026-01-02T00:00:00.000Z', label: `Choice ${id}` }],
@@ -27,7 +29,7 @@ const settings = { enabled: false, recurrence: { frequency: 'weekly', interval: 
 const memory = (over) => ({ entries: [], learnedAt: null, evidenceThrough: null, learning: false, settings, lastRun: null, ...over });
 const show = async (over) => {
   getTasteMemory.mockResolvedValue(memory(over));
-  render(<MemoryRouter><TasteMemory /></MemoryRouter>);
+  render(<MemoryRouter><TasteMemory changedTexts={[]} onTextChanged={vi.fn()} /></MemoryRouter>);
   await screen.findByRole('button', { name: 'Learn now' });
 };
 
@@ -40,7 +42,7 @@ describe('TasteMemory', () => {
   it('groups entries by domain and edits one in place, with its evidence only while open', async () => {
     updateTasteEntry.mockImplementation(async (id, patch) => entry(id, { ...patch, source: 'owner' }));
     await show({ entries: [entry('a'), entry('b', { domain: 'music', kind: 'dislike' }), entry('c', { domain: 'from-a-newer-version' })] });
-    expect(screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual(['Everything', 'Images', 'Music']);
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Everything', 'Images', 'Music']);
     expect(screen.queryByRole('link', { name: 'Choice a' })).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: /Entry a/ }));
@@ -52,6 +54,12 @@ describe('TasteMemory', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(updateTasteEntry).toHaveBeenCalledWith('a', { kind: 'dislike', domain: 'image', text: 'Low, warm side light' }, { silent: true });
     expect(await screen.findByRole('button', { name: /Low, warm side light/ })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('marks an entry that found no room (#26794)', async () => {
+    await show({ entries: [entry('a'), entry('b')], unusedIds: ['b'] });
+    expect(screen.getByRole('button', { name: /Entry b.*Not used: no room/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Entry a/ })).not.toHaveTextContent('Not used');
   });
 
   it('keeps the open draft when a save fails', async () => {
@@ -131,6 +139,30 @@ describe('TasteMemory', () => {
   it('says that a failed run changed nothing', async () => {
     await show({ lastRun: { at: '2026-01-02T00:00:00.000Z', status: 'failed', newReactions: 9, error: 'The provider timed out.' } });
     expect(screen.getByRole('alert')).toHaveTextContent('The last run changed nothing. The provider timed out.');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('writes the end of a run into a live region that was already there, also when two runs end the same', async () => {
+    learnTasteMemory.mockResolvedValue({ learning: true });
+    await show();
+    const region = screen.getByRole('status');
+    expect(region).toBeEmptyDOMElement();
+    const finish = async (lastRun) => {
+      getTasteMemory.mockResolvedValue(memory({ lastRun: { at: '2026-01-02T00:00:00.000Z', ...lastRun } }));
+      await act(async () => socket.on.mock.calls.filter(([event]) => event === 'digital-twin:changed').forEach(([, listener]) => listener({})));
+    };
+    for (const [lastRun, text] of [
+      [{ status: 'too-few', newReactions: 2 }, '2 new choices since the last run. Learning needs at least 5.'],
+      [{ status: 'too-few', newReactions: 2 }, '2 new choices since the last run. Learning needs at least 5.'],
+      [{ status: 'learned', newReactions: 9, counts: { added: 1 } }, 'from 9 new choices: 1 added.'],
+    ]) {
+      await userEvent.click(screen.getByRole('button', { name: 'Learn now' }));
+      expect(region).toBeEmptyDOMElement();
+      await finish(lastRun);
+      expect(region).toBeInTheDocument();
+      expect(region).toHaveTextContent(text);
+      expect(screen.queryByRole('alert')).toBeNull();
+    }
   });
 
   it('saves the schedule only when the user turns it on', async () => {
@@ -140,5 +172,72 @@ describe('TasteMemory', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Learn on a schedule' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(patchSettingsSlice).toHaveBeenCalledWith('tasteMemory', { ...settings, enabled: true }, { silent: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(patchSettingsSlice).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('TasteMemory keyboard focus', () => {
+  const button = (name) => screen.getByRole('button', { name });
+
+  it('returns to Add after a cancel', async () => {
+    const user = userEvent.setup();
+    await show();
+    await pressControl(user, button('Add'));
+    await pressControl(user, button('Cancel'));
+    expect(button('Add')).toHaveFocus();
+  });
+
+  it('stays on Save after the learning settings are saved, and says so', async () => {
+    const user = userEvent.setup();
+    await show();
+    await pressControl(user, button(/Schedule and model/));
+    await pressControl(user, screen.getByRole('checkbox', { name: 'Learn on a schedule' }), ' ');
+    await pressControl(user, button('Save'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Learning settings saved'));
+    expect(button('Save')).toHaveFocus();
+  });
+
+  it('returns to Something else when an own answer to a question is cancelled', async () => {
+    const user = userEvent.setup();
+    await show({ entries: [entry('q1', { kind: 'question', text: 'Fog?', answers: [{ kind: 'like', text: 'Fog.' }] })] });
+    await pressControl(user, button('Something else'));
+    await pressControl(user, button('Cancel'));
+    expect(button('Something else')).toHaveFocus();
+  });
+
+  it('returns to the entry after a cancel and goes to the list after a delete or a move', async () => {
+    deleteTasteEntry.mockResolvedValue({});
+    updateTasteEntry.mockImplementation(async (id, patch) => entry(id, { ...patch, source: 'owner' }));
+    const user = userEvent.setup();
+    await show({ entries: [entry('a'), entry('b')] });
+    await pressControl(user, button(/Entry a/));
+    await pressControl(user, button('Cancel'));
+    expect(button(/Entry a/)).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await pressControl(user, button('Delete'));
+    await pressControl(user, button('Delete'));
+    await waitFor(() => expect(screen.queryByText('Entry a')).toBeNull());
+    expect(screen.getByRole('group', { name: 'Likes and things to avoid' })).toHaveFocus();
+
+    await pressControl(user, button(/Entry b/));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Applies to' }), 'music');
+    await pressControl(user, button('Save'));
+    expect(await screen.findByRole('heading', { name: 'Music' })).toBeInTheDocument();
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it('goes to the questions after an answer, and to the heading after the last one', async () => {
+    updateTasteEntry.mockImplementation(async (id, answer) => entry(id, { ...answer, source: 'owner' }));
+    const question = (id, text) => entry(id, { kind: 'question', text: `About ${text}?`, answers: [{ kind: 'like', text }] });
+    const user = userEvent.setup();
+    await show({ entries: [question('q1', 'Grain'), question('q2', 'Haze')] });
+    await pressControl(user, button(/Grain/));
+    await waitFor(() => expect(screen.queryByText('About Grain?')).toBeNull());
+    expect(screen.getByRole('group', { name: 'Open questions' })).toHaveFocus();
+    await pressControl(user, button(/Haze/));
+    await waitFor(() => expect(screen.queryByText('About Haze?')).toBeNull());
+    expect(screen.getByRole('heading', { name: 'What you like and avoid' })).toHaveFocus();
   });
 });

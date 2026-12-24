@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useVideoAudioTrackLimit from '../hooks/useVideoAudioTrackLimit.js';
-import { audioTrackLimitMessage, MAX_SEGMENTS, MAX_OVERLAYS, MAX_STILL_SEC, TRACK_LABEL_MAX } from '../../../server/lib/video/videoTimelineConstraints.js';
+import { audioTrackLimitMessage, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACK_SEC, TRACK_LABEL_MAX } from '../../../server/lib/video/videoTimelineConstraints.js';
 import toast from '../components/ui/Toast';
 import { getTimelineProject, getVideoHistoryByIds, getGalleryImages, updateTimelineProject } from '../services/apiImageVideo.js';
 import { listMusicLibrary } from '../services/apiTracks.js';
@@ -11,7 +11,7 @@ import useUndoStack from '../hooks/useUndoStack.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import { arrayMove } from '../lib/dnd/sortable.js';
 import { libraryAudioName } from '../lib/formatters';
-import { historySourceDuration, laneKey, segmentLabel, timelinePatch, withKeys } from '../lib/videoTimelineModel';
+import { historySourceDuration, imageLabel, laneKey, segmentName, shortName, timelinePatch, withKeys } from '../lib/videoTimelineModel';
 import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 
 const EMPTY_LANES = { segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] } };
@@ -60,6 +60,7 @@ export function useTimelineProjectData(projectId) {
   const [project, setProject] = useState(null);
   const [clipMetadata, setClipMetadata] = useState(() => new Map());
   const [checkedClipIds, setCheckedClipIds] = useState(() => new Set());
+  const [clipsStatus, setClipsStatus] = useState({ error: null, retrying: false });
   const [images, setImages] = useState([]);
   const [checkedImageNames, setCheckedImageNames] = useState(new Set());
   const [clipQuery, setClipQuery] = useState('');
@@ -86,15 +87,22 @@ export function useTimelineProjectData(projectId) {
   // collapsing the inspector to its empty hint. Read from a ref so refresh
   // needn't depend on lanes/selection (which would re-trigger the load-on-mount loop).
   const selectionRef = useRef({ lane: null, index: -1 });
+  // Polite live-region announcement for undo actions; the incrementing id lets
+  // consecutive identical labels re-announce reliably across screen readers.
+  const [undoAnnouncement, setUndoAnnouncement] = useState({ id: 0, message: '' });
   // The lanes before each edit. An undo is one more edit of the lanes, so it saves like one.
   const { count: undoCount, label: undoLabel, record: recordUndo, undo, clear: clearUndo } = useUndoStack({
-    restore: ({ lanes: before, select }) => {
+    restore: ({ lanes: before, select }, label) => {
       showLanes(before);
       queueSave(before);
       setSelection((sel) => {
         if (hasEntry(before, sel) && sel.key !== select?.key) return sel;
         return select ? { ...select } : null; // a new object, so the preview follows a moved clip back
       });
+      setUndoAnnouncement((prev) => ({
+        id: prev.id + 1,
+        message: label ? `Undid ${label}` : 'Undid last change',
+      }));
     },
   });
   const [libraryTab, setLibraryTab] = useState('clips');
@@ -139,9 +147,10 @@ export function useTimelineProjectData(projectId) {
     const clipIds = [...new Set((proj?.segments || []).filter(item => item.type === 'clip').map(item => item.clipId))];
     const [gallery, referencedClips] = proj ? await Promise.all([
       getGalleryImages(imageRefs, { silent: true }).catch(() => null),
-      getVideoHistoryByIds(clipIds, { silent: true }).catch(() => null),
+      getVideoHistoryByIds(clipIds, { silent: true }).catch(err => err),
     ]) : [];
     if (!isCurrent()) return;
+    setClipsStatus({ error: referencedClips instanceof Error ? referencedClips : null, retrying: false });
     if (Array.isArray(gallery)) {
       setImages(gallery);
       setCheckedImageNames(new Set(imageRefs));
@@ -179,6 +188,19 @@ export function useTimelineProjectData(projectId) {
     setMusicStatus({ loadFailure: library ? null : MUSIC_LOAD_ERROR, pending: false });
     setLoading(false);
   }, [projectId, showLanes, clearUndo]);
+
+  // Reads only the clips' records, so edits that are not saved yet stay.
+  const retryClips = useCallback(async () => {
+    const generation = refreshGenerationRef.current;
+    setClipsStatus((prev) => ({ ...prev, retrying: true }));
+    const ids = [...new Set(lanesRef.current.segments.filter(item => item.type === 'clip').map(item => item.clipId))];
+    const rows = await getVideoHistoryByIds(ids, { silent: true }).catch(err => err);
+    if (!activeRef.current || refreshGenerationRef.current !== generation) return;
+    setClipsStatus({ error: rows instanceof Error ? rows : null, retrying: false });
+    if (!Array.isArray(rows)) return;
+    setClipMetadata(previous => new Map([...previous, ...rows.map(clip => [clip.id, clip])]));
+    setCheckedClipIds(new Set(ids));
+  }, []);
 
   const retryMusic = useCallback(async () => {
     const generation = ++musicGenerationRef.current;
@@ -221,6 +243,8 @@ export function useTimelineProjectData(projectId) {
 
   const imageNames = useMemo(() => new Set([...images, ...stills.items].map((i) => i.filename)), [images, stills.items]);
   const musicTitles = useMemo(() => new Map(musicTracks.map((m) => [m.filename, libraryAudioName(m)])), [musicTracks]);
+  const imageRecords = useMemo(() => new Map([...images, ...stills.items].map((i) => [i.filename, i])), [images, stills.items]);
+  const imageFor = useCallback((filename) => imageRecords.get(filename), [imageRecords]);
 
   // A lane entry is "missing" when its source is gone from the catalogue it
   // came from — the render would 404, so the editor flags it up front.
@@ -401,10 +425,12 @@ export function useTimelineProjectData(projectId) {
     return held ? null : recordUndo(label, { lanes: before, select });
   }, [showLanes, queueSave, recordUndo]);
 
+  // Names in messages (Undo, Remove) are cut at a word; the timeline blocks keep the full text.
   const entryName = useCallback((lane, entry) => {
-    if (lane === 'segment') return segmentLabel(entry, metaFor(entry.clipId));
+    if (lane === 'segment') return segmentName(entry, metaFor(entry.clipId), entry.type === 'still' ? imageFor(entry.assetFile) : null);
+    if (lane === 'overlay') return shortName(imageLabel(imageFor(entry.assetFile), entry.assetFile));
     return lane === 'audio' ? bedName(entry) : entry.assetFile;
-  }, [metaFor, bedName]);
+  }, [metaFor, bedName, imageFor]);
 
   // One patcher for every lane — `patch(entry)` returns the fields to merge, `what` names the edit.
   const patchLane = useCallback((lane, key, patch, what) => {
@@ -421,6 +447,18 @@ export function useTimelineProjectData(projectId) {
     const { segments } = lanesRef.current;
     if (!segments[from] || !segments[to]) return;
     updateLanes((prev) => ({ ...prev, segments: arrayMove(prev.segments, from, to) }), `move of ${entryName('segment', segments[from])}`, options);
+  }, [updateLanes, entryName]);
+
+  // Puts `clips` (from `cutClip`) in the place of one segment and selects the last, the one under the playhead.
+  const cutSegment = useCallback((key, clips, what) => {
+    const entry = lanesRef.current.segments.find((e) => e._key === key);
+    if (!entry) return;
+    updateLanes(
+      (prev) => ({ ...prev, segments: prev.segments.flatMap((e) => (e === entry ? clips : [e])) }),
+      `${what} of ${entryName('segment', entry)}`,
+      { select: { lane: 'segment', key, inPlace: true } },
+    );
+    setSelection({ lane: 'segment', key: clips.at(-1)._key, inPlace: true });
   }, [updateLanes, entryName]);
 
   // A clip or still goes after the selected clip, so a run of adds keeps its order. Anything else goes to the end of its lane.
@@ -477,7 +515,7 @@ export function useTimelineProjectData(projectId) {
       fadeInSec: 0,
       fadeOutSec: 0,
       volume: 1,
-    }, segmentLabel({ type: 'clip' }, clip));
+    }, segmentName({ type: 'clip' }, clip));
     // Keep the metadata for placed clips across searches and tab changes.
     if (added) setClipMetadata(previous => previous.has(clip.id) ? previous : new Map(previous).set(clip.id, clip));
   }, [addToLane]);
@@ -492,7 +530,7 @@ export function useTimelineProjectData(projectId) {
       durationSec: DEFAULT_STILL_SEC,
       fadeInSec: 0,
       fadeOutSec: 0,
-    });
+    }, shortName(imageLabel(image)));
   }, [addToLane]);
 
   // Free-lane entries land where the editor is currently parked.
@@ -511,7 +549,7 @@ export function useTimelineProjectData(projectId) {
       opacity: 1,
       fadeInSec: 0,
       fadeOutSec: 0,
-    });
+    }, shortName(imageLabel(image)));
   }, [addToLane]);
 
   const addBed = useCallback((track, playhead, total) => {
@@ -519,7 +557,7 @@ export function useTimelineProjectData(projectId) {
     const label = (track.title || '').trim().slice(0, TRACK_LABEL_MAX);
     const startSec = entryStartSec(playhead, total);
     const lengthSec = track.durationSec > 0
-      ? Math.min(track.durationSec, total ? total - startSec : Infinity, MAX_STILL_SEC)
+      ? Math.min(track.durationSec, total ? total - startSec : Infinity, MAX_AUDIO_TRACK_SEC)
       : Math.min(DEFAULT_BED_SEC, total || DEFAULT_BED_SEC);
     addToLane('audio', {
       _key: laneKey('bed', 0),
@@ -601,13 +639,17 @@ export function useTimelineProjectData(projectId) {
     updateLanes,
     patchLane,
     moveSegment,
+    cutSegment,
     removeFromLane,
-    undoList: { count: undoCount, label: undoLabel, undo },
+    undoList: { count: undoCount, label: undoLabel, undo, announcement: undoAnnouncement },
     nameDraft,
     setNameDraft,
     renameProject,
     removeFinishing,
     metaFor,
+    imageFor,
+    clipsStatus,
+    retryClips,
     isSegmentMissing,
     isOverlayMissing,
     isBedMissing,

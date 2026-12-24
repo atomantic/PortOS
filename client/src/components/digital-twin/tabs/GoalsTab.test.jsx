@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 
@@ -19,7 +20,9 @@ vi.mock('../../../services/socket', () => ({
 }));
 
 import { getGoals, getLongevity, deriveLongevity, setBirthDate } from '../../../services/apiGoals.js';
+import { formatDateNumeric } from '../../../lib/formatters';
 import GoalsTab from './GoalsTab.jsx';
+import { pressControl } from '../../../test/pressControl.js';
 
 function LocationProbe() {
   const { pathname, search } = useLocation();
@@ -69,6 +72,13 @@ describe('GoalsTab', () => {
     expect(await screen.findByText(/No goals yet/)).toBeInTheDocument();
   });
 
+  it('does not say that there are no goals when none is active', async () => {
+    getGoals.mockResolvedValueOnce({ goals: [{ id: 'g1', title: 'Example', category: 'health', status: 'abandoned' }] });
+    renderTab();
+    expect(await screen.findByRole('link', { name: 'All goals' })).toHaveAttribute('href', '/goals/list');
+    expect(screen.queryByText(/No goals yet/)).not.toBeInTheDocument();
+  });
+
   it('the longevity card still loads and saves a birth date', async () => {
     getGoals.mockResolvedValueOnce({ goals: [] }).mockResolvedValue({ birthDate: '1990-01-01', goals: [] });
     setBirthDate.mockResolvedValueOnce({});
@@ -99,6 +109,14 @@ describe('GoalsTab', () => {
     expect(currentLocation()).toBe('/goals/list/g1');
   });
 
+  it('shows the day a completed goal was completed', async () => {
+    const goal = { title: 'Ship it', category: 'health', horizon: '5-year', status: 'completed', milestones: [] };
+    getGoals.mockResolvedValue({ birthDate: null, goals: [{ ...goal, id: 'g1', completedDate: '2026-03-04' }, { ...goal, id: 'g2', title: 'Earlier' }] });
+    renderTab();
+    expect(await screen.findByRole('link', { name: /Ship it/ })).toHaveTextContent(`${formatDateNumeric('2026-03-04')} · 5 Years`);
+    expect(screen.getByRole('link', { name: /Earlier/ })).toHaveTextContent(/^Earlier5 Years$/);
+  });
+
   it('reports an unreadable synced birth date instead of asking for one', async () => {
     getGoals.mockResolvedValue({ birthDate: null, birthDateUnreadable: true, goals: [] });
     renderTab();
@@ -125,5 +143,22 @@ describe('GoalsTab', () => {
     renderTab();
     fireEvent.click(await screen.findByRole('link', { name: /Add Goal/ }));
     expect(currentLocation()).toBe('/goals/list?new=1');
+  });
+});
+
+describe('GoalsTab keyboard focus', () => {
+  it('goes to Update Birth Date after a save and stays on Save when it fails', async () => {
+    getGoals.mockResolvedValue({ birthDate: '1990-01-01', goals: [] });
+    getLongevity.mockResolvedValue(null);
+    const user = userEvent.setup();
+    renderTab();
+    await pressControl(user, await screen.findByRole('button', { name: 'Update Birth Date' }));
+    setBirthDate.mockRejectedValueOnce(new Error('offline'));
+    await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveFocus();
+    setBirthDate.mockResolvedValueOnce({});
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Update Birth Date' })).toHaveFocus();
   });
 });

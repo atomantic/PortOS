@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ChevronLeft, ChevronRight, Maximize2, Minimize2 } from '../icons';
+import { X, ChevronLeft, ChevronRight, Loader2, Maximize2, Minimize2, Star } from '../icons';
 import PromptRefineModal from './PromptRefineModal';
 import ImageVerificationDetails from './ImageVerificationDetails.jsx';
 import { PromptFromMediaModal } from './PromptFromMedia';
 import FilmLookPane, { useFilmLookDraft } from './FilmLookPane.jsx';
 import FilmLookPreview from './FilmLookPreview.jsx';
+import AccessibleVideo from '../AccessibleVideo.jsx';
 import MediaImage from '../MediaImage';
+import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion.js';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { useSwipeNav } from './useSwipeNav';
-import { isEditableTarget, onActivateKeyDown } from '../../lib/a11yKeyboard';
+import { onActivateKeyDown, shouldIgnoreGlobalKey } from '../../lib/a11yKeyboard';
 import useFocusTrap, { FocusTrapParent } from '../../hooks/useFocusTrap.js';
 import { useEscLayer } from '../../hooks/useEscLayer.js';
 import { copyToClipboard } from '../../lib/clipboard';
@@ -31,7 +33,7 @@ import { PeerNotes, MadeFrom, UsedIn, NegativePrompt, VariantSwitch, VideoSource
 // The side pane stacks under the media on phones and sits beside it from md up.
 // Film look gets a wider pane (two slider columns) and more of a phone screen.
 const ASIDE_CLASSES = 'port-themed-surface shrink-0 flex flex-col border-t md:border-t-0 md:border-l border-port-border min-h-0 max-h-dvh-cap md:[--dvh-cap:92vh] md:[--dvh-cap-dynamic:92dvh] [--dvh-inset:2rem]';
-const DETAILS_ASIDE_SIZE = 'md:w-80 lg:w-96 [--dvh-cap:40vh] [--dvh-cap-dynamic:40dvh]';
+const DETAILS_ASIDE_SIZE = 'md:w-80 lg:w-96 [--dvh-cap:60vh] [--dvh-cap-dynamic:60dvh]';
 // The live-look image is a plain <img> inside a wrapper, so it cannot shrink
 // to the flex row the way MediaImage does; cap it to what the pane leaves.
 const FILM_LOOK_IMG_MAX = 'max-w-full max-h-[calc(42dvh-2rem)] md:max-h-[calc(92dvh-2rem)]';
@@ -64,6 +66,9 @@ const FILM_LOOK_ASIDE_SIZE = 'md:w-96 lg:w-[28rem] xl:w-[32rem] [--dvh-cap:50vh]
 // inline confirm; MediaPreview moves to the neighboring item once the host
 // drops the item from its list.
 //
+// nextLoading / nextFailed — the next item is on a page that is still loading, or
+// that failed to load; onNext then waits, or tries again.
+//
 // variantGroup — optional `{ active, group: [{ label, item }, ...] }` shape
 // from `computeImageVariantGroup` (in `./variants.js`). When present, the
 // SettingsPane renders a segmented control to swap between the original
@@ -87,6 +92,8 @@ export default function MediaLightbox({
   onNext,
   hasPrevious = false,
   hasNext = false,
+  nextLoading = false,
+  nextFailed = false,
   annotation = null,
   onAnnotationChange,
   onPromptChange,
@@ -134,6 +141,7 @@ export default function MediaLightbox({
   useEffect(() => { refs.current = { onPrevious, onNext, onAnnotationChange, starred }; });
   const videoRef = useRef(null);
   const overlayRef = useRef(null);
+  const cardRef = useRef(null);
   useFocusTrap(!!item, overlayRef, { isolateBackground: true });
   useEscLayer(!!item, () => {
     if (refineOpen) { setRefineOpen(false); return; }
@@ -151,23 +159,48 @@ export default function MediaLightbox({
   // If the browser rejects the unmuted play (activation expired / low
   // media-engagement index), we fall back to muted playback so the clip still
   // runs and the on-screen controls can unmute it manually.
+  // Sound that the user turned off or down stays so for the next videos.
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const soundRef = useRef({ muted: false, volume: 1, autoplayBlocked: false });
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || item?.kind !== 'video') return;
+    const sound = soundRef.current;
+    if (!v || item?.kind !== 'video') return undefined;
     // Promise.resolve() normalizes both a real play() promise and the
     // undefined some environments return, so the .catch chain is uniform.
-    v.muted = false;
-    Promise.resolve(v.play()).catch(() => {
+    v.muted = sound.muted;
+    v.volume = sound.volume;
+    if (prefersReducedMotion) return undefined;
+    let active = true;
+    const invalidate = () => { active = false; };
+    v.addEventListener('pause', invalidate);
+    Promise.resolve(v.play()).catch((err) => {
+      if (!active || videoRef.current !== v) return;
+      const isAutoplayBlocked = err?.name === 'NotAllowedError' || err?.message === 'NotAllowedError';
+      if (!isAutoplayBlocked) return;
+      sound.autoplayBlocked = true;
       v.muted = true;
       Promise.resolve(v.play()).catch(() => {});
     });
-  }, [item?.key, item?.kind]);
+    return () => {
+      active = false;
+      v.removeEventListener('pause', invalidate);
+    };
+  }, [item?.key, item?.kind, prefersReducedMotion]);
+  const keepSound = ({ currentTarget: { muted, volume } }) => {
+    const sound = soundRef.current;
+    sound.volume = volume;
+    // The browser's autoplay rule muted this one, not the user.
+    if (sound.autoplayBlocked && muted) return;
+    sound.autoplayBlocked = false;
+    sound.muted = muted;
+  };
   useEffect(() => {
     if (!item) return;
     const onKey = (e) => {
       if (e.defaultPrevented || refineOpen || promptFromOpen
         || !(e.target instanceof Node) || !overlayRef.current?.contains(e.target)
-        || isEditableTarget(e.target)) return;
+        || shouldIgnoreGlobalKey(e, { enabledInDialog: true, ignoreRepeat: false })) return;
       const cb = refs.current;
       if (e.key === 'f' || e.key === 'F') {
         setFullScreen((v) => !v);
@@ -190,6 +223,16 @@ export default function MediaLightbox({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [item, hasPrevious, hasNext, refineOpen, promptFromOpen]);
+
+  // A render can take the focused control away: the Previous or Next button at an end of the list, or anything in a
+  // pane that full screen or Film look hides. The page body would then hold the focus, where no shortcut works.
+  useEffect(() => {
+    if (!item || refineOpen || promptFromOpen) return;
+    const focused = document.activeElement;
+    if (focused === document.body || (overlayRef.current?.contains(focused) && focused.closest('[hidden]'))) {
+      cardRef.current?.focus({ preventScroll: true });
+    }
+  }, [item, fullScreen, filmLookShown, hasPrevious, hasNext, refineOpen, promptFromOpen]);
 
   // Reset refine modal when the previewed item changes.
   useEffect(() => { setRefineOpen(false); setPromptFromOpen(false); }, [item?.key]);
@@ -227,9 +270,11 @@ export default function MediaLightbox({
         onClick={(e) => { e.stopPropagation(); handler?.(); }}
         className={`absolute ${position} ${placement === 'mobile' ? 'top-1/2 -translate-y-1/2 md:hidden' : placement === 'wide' ? `hidden md:block ${chevronPositionClass}` : 'bottom-4'} z-30 p-2.5 text-white/80 hover:text-white bg-black/40 hover:bg-black/60 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-port-accent rounded-full`}
         aria-label={label}
+        aria-busy={!previous && nextLoading ? true : undefined}
         title={previous ? 'Previous' : 'Next'}
       >
-        {previous ? <ChevronLeft className="w-6 h-6" /> : <ChevronRight className="w-6 h-6" />}
+        {previous ? <ChevronLeft className="w-6 h-6" />
+          : nextLoading ? <Loader2 className="w-6 h-6 animate-spin" /> : <ChevronRight className="w-6 h-6" />}
       </button>
     );
   };
@@ -258,16 +303,22 @@ export default function MediaLightbox({
         {hasNext && renderNavigationButton('next', 'fullscreen')}
       </>}
       <div
+        ref={cardRef}
+        // A click on the picture or on text in the pane keeps the focus in the viewer.
+        tabIndex={-1}
         className={cardClasses}
         onClick={(e) => e.stopPropagation()}
         role="presentation"
         // Pin card/border alpha to 1 inside this focused modal so glass-style themes
         // (Lumen Glass Day, Pastel Dawn, etc.) render an opaque panel against the
         // bg-black/90 overlay — the translucent default makes button text illegible.
-        style={{ '--port-card-alpha': 1, '--port-border-alpha': 1 }}
+        // The card holds the focus only so that the shortcuts work; a ring around it would say nothing.
+        style={{ '--port-card-alpha': 1, '--port-border-alpha': 1, outline: 'none' }}
       >
         <div
-          className="flex-1 bg-black flex items-center justify-center min-h-0 relative"
+          // Stacked under md, a column lets the picture shrink to the height the
+          // pane leaves. The live-look wrapper caps its own image instead.
+          className={`flex-1 bg-black flex items-center justify-center min-h-0 relative ${fullScreen || filmLookShown ? '' : 'max-md:flex-col'}`}
           onTouchStart={onTouchStart}
           onTouchEnd={onTouchEnd}
           onTouchCancel={onTouchCancel}
@@ -279,6 +330,12 @@ export default function MediaLightbox({
         >
           {!fullScreen && hasPrevious && renderNavigationButton('previous', 'mobile')}
           {!fullScreen && hasNext && renderNavigationButton('next', 'mobile')}
+          {(nextLoading || nextFailed) && (
+            <p role={nextFailed ? 'alert' : 'status'}
+              className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100%-2rem)] rounded-lg bg-black/80 px-3 py-2 text-center text-sm text-white pointer-events-none">
+              {nextFailed ? 'The next items did not load. Press Next to try again.' : 'Loading more items…'}
+            </p>
+          )}
           {/* Fail-safe close — the SettingsPane's X is hidden in fullscreen
               and unreachable if iOS Safari mis-lays out the page. Keep it
               before the media so native video controls sit inside the trap's
@@ -306,8 +363,9 @@ export default function MediaLightbox({
                - poster paints the thumbnail immediately so there's no blank box
                  while the clip buffers (and a visible frame even if playback is
                  deferred). previewUrl is the video's thumbnail; omit when absent. */
-            <video aria-label="Media preview video"
+            <AccessibleVideo aria-label="Media preview video"
               ref={videoRef}
+              onVolumeChange={keepSound}
               src={item.downloadUrl}
               poster={item.previewUrl || undefined}
               controls
@@ -316,14 +374,14 @@ export default function MediaLightbox({
               muted
               playsInline
               preload="metadata"
-              className={imgMax}
+              className={`${imgMax} min-h-0`}
             />
           ) : filmLookShown ? (
             filmLook.waiting
               ? <p className="p-4 text-sm text-gray-400" role={filmLook.sourceError ? 'alert' : 'status'}>{filmLook.sourceError || 'Loading ungraded source…'}</p>
               : <FilmLookPreview src={filmLook.src} alt={item.prompt} look={filmLook.activeLook} previewLabel={filmLook.previewLabel} showControls className="flex min-h-0 items-center justify-center" imgClassName={fullScreen ? imgMax : FILM_LOOK_IMG_MAX} />
           ) : (
-            <MediaImage src={item.previewUrl} fallbackSrc={item.fallbackUrl} alt={item.label || item.prompt} className={`${imgMax} object-contain`} placeholderClassName="w-full h-full" />
+            <MediaImage src={item.previewUrl} fallbackSrc={item.fallbackUrl} alt={item.label || item.prompt} className={`${imgMax} min-h-0 object-contain`} placeholderClassName="w-full h-full" />
           )}
           {/* Touch video already has native fullscreen. Keep the lightbox
               toggle for images and mouse users, including narrow desktops. */}
@@ -336,6 +394,18 @@ export default function MediaLightbox({
           >
             {fullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
+          {/* Full screen hides the pane header and its star. */}
+          {fullScreen && onAnnotationChange && (
+            <button
+              type="button"
+              onClick={() => onAnnotationChange({ starred: !starred })}
+              className={`absolute top-2 right-16 z-30 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-full text-black shadow-lg focus:outline-none focus:ring-2 focus:ring-port-accent ${starred ? 'bg-port-warning hover:bg-port-warning/85' : 'bg-white hover:bg-white/85'}`}
+              aria-label={starred ? 'Unfavorite' : 'Favorite'}
+              title={starred ? 'Unfavorite (s)' : 'Favorite (s)'}
+            >
+              <Star className={`w-4 h-4 ${starred ? 'fill-current' : ''}`} />
+            </button>
+          )}
           {fullScreen && (hasPrevious || hasNext) && (
             <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] uppercase tracking-wide text-white/50 select-none pointer-events-none">
               swipe to navigate
@@ -344,58 +414,57 @@ export default function MediaLightbox({
         </div>
 
         {!fullScreen && filmLookShown && (
-          <aside className={`${ASIDE_CLASSES} ${FILM_LOOK_ASIDE_SIZE}`} onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => { if (e.key !== 'Escape' && e.key !== 'Tab') e.stopPropagation(); }}>
+          <aside className={`${ASIDE_CLASSES} ${FILM_LOOK_ASIDE_SIZE}`}>
             <FilmLookPane item={item} draft={filmLook} onBack={() => setFilmLookOpen(false)} onComplete={onFilmLookComplete} projectLook={filmLookProject} />
           </aside>
         )}
-        {!fullScreen && !filmLookShown && (
-          <SettingsPane
-            item={currentItem}
-            meta={meta}
-            isVideo={isVideo}
-            onVerificationChange={(updated) => {
-              setVerificationOverride(updated);
-              onVerificationChange?.(item, updated);
-            }}
-            onClose={onClose}
-            onRemix={onRemix}
-            onSendToImage={onSendToImage}
-            onSendToVideo={onSendToVideo}
-            onSendTo3d={onSendTo3d}
-            onContinue={onContinue}
-            onClean={onClean}
-            imageUpscale={imageUpscale}
-            onRegenerate={onRegenerate}
-            onRemoveWatermark={onRemoveWatermark}
-            regenAvailable={regenAvailable}
-            regenBounds={regenBounds}
-            copy={copy}
-            // A compact list item holds a prompt PREVIEW until its record is
-            // hydrated (#8292) — refining or editing it would treat the
-            // truncation as the saved prompt.
-            onRefine={item.compact ? undefined : () => setRefineOpen(true)}
-            onPromptFrom={item.filename || item.id ? () => setPromptFromOpen(true) : undefined}
-            pageActions={pageActions}
-            paneTitle={paneTitle}
-            rating={ratingControl || (onAnnotationChange ? { value: annotation?.rating ?? null, onRate: (next) => onAnnotationChange({ rating: next }) } : null)}
-            annotation={annotation}
-            onAnnotationChange={onAnnotationChange}
-            onPromptChange={item.compact ? undefined : onPromptChange}
-            onPosterChange={onPosterChange}
-            getPlayhead={() => videoRef.current?.currentTime ?? 0}
-            onTrimClip={onTrimClip}
-            onDelete={onDelete}
-            onToggleHidden={onToggleHidden}
-            videoRef={videoRef}
-            variantGroup={variantGroup}
-            onSelectVariant={onSelectVariant}
-            onFilmLook={filmLookAvailable ? () => setFilmLookOpen(true) : undefined}
-            quickEditParams={imageCollectionName ? { ...quickEditParams, collectionName: imageCollectionName } : quickEditParams}
-            onQuickEditQueued={onQuickEditQueued}
-            quickEditReferenceChoices={quickEditReferenceChoices}
-          />
-        )}
+        {/* Hidden, not unmounted, so an open tool keeps its draft through Film look and full screen. */}
+        <SettingsPane
+          hidden={fullScreen || filmLookShown}
+          item={currentItem}
+          meta={meta}
+          isVideo={isVideo}
+          onVerificationChange={(updated) => {
+            setVerificationOverride(updated);
+            onVerificationChange?.(item, updated);
+          }}
+          onClose={onClose}
+          onRemix={onRemix}
+          onSendToImage={onSendToImage}
+          onSendToVideo={onSendToVideo}
+          onSendTo3d={onSendTo3d}
+          onContinue={onContinue}
+          onClean={onClean}
+          imageUpscale={imageUpscale}
+          onRegenerate={onRegenerate}
+          onRemoveWatermark={onRemoveWatermark}
+          regenAvailable={regenAvailable}
+          regenBounds={regenBounds}
+          copy={copy}
+          // A compact list item holds a prompt PREVIEW until its record is
+          // hydrated (#8292) — refining or editing it would treat the
+          // truncation as the saved prompt.
+          onRefine={item.compact ? undefined : () => setRefineOpen(true)}
+          onPromptFrom={item.filename || item.id ? () => setPromptFromOpen(true) : undefined}
+          pageActions={pageActions}
+          paneTitle={paneTitle}
+          rating={ratingControl || (onAnnotationChange ? { value: annotation?.rating ?? null, onRate: (next) => onAnnotationChange({ rating: next }) } : null)}
+          annotation={annotation}
+          onAnnotationChange={onAnnotationChange}
+          onPromptChange={item.compact ? undefined : onPromptChange}
+          onPosterChange={onPosterChange}
+          getPlayhead={() => videoRef.current?.currentTime ?? 0}
+          onTrimClip={onTrimClip}
+          onDelete={onDelete}
+          onToggleHidden={onToggleHidden}
+          videoRef={videoRef}
+          variantGroup={variantGroup}
+          onSelectVariant={onSelectVariant}
+          onFilmLook={filmLookAvailable ? () => setFilmLookOpen(true) : undefined}
+          quickEditParams={imageCollectionName ? { ...quickEditParams, collectionName: imageCollectionName } : quickEditParams}
+          onQuickEditQueued={onQuickEditQueued}
+          quickEditReferenceChoices={quickEditReferenceChoices}
+        />
       </div>
       <PromptRefineModal item={item} open={refineOpen} onClose={() => setRefineOpen(false)} imageCollectionName={imageCollectionName} />
       <PromptFromMediaModal item={item} open={promptFromOpen} onClose={() => setPromptFromOpen(false)} onResult={onPromptAnalysis} />
@@ -406,7 +475,7 @@ export default function MediaLightbox({
 }
 
 function SettingsPane({
-  item, meta, isVideo,
+  hidden, item, meta, isVideo,
   onClose, onRemix, onSendToImage, onSendToVideo, onSendTo3d, onContinue, onClean, onRegenerate, onRemoveWatermark, regenAvailable, regenBounds,
   copy, onRefine, onPromptFrom, imageUpscale,
   annotation, onAnnotationChange, onPromptChange, onPosterChange, getPlayhead, onTrimClip, onDelete, onToggleHidden, videoRef,
@@ -423,18 +492,15 @@ function SettingsPane({
   };
   return (
     <aside
+      hidden={hidden}
       className={`${ASIDE_CLASSES} ${DETAILS_ASIDE_SIZE}`}
-      onClick={(e) => e.stopPropagation()}
-      // Let Escape reach the window's close listener and Tab reach the
-      // document's focus trap.
-      onKeyDown={(e) => { if (e.key !== 'Escape' && e.key !== 'Tab') e.stopPropagation(); }}
     >
       {item.raw?.appId && <a className="block p-3 text-port-accent" href={`/apps/${encodeURIComponent(item.raw.appId)}/overview`}>Open source app</a>}
       <LightboxPaneHeader item={item} title={paneTitle ?? `${isVideo ? 'Video' : 'Image'} settings`} rating={rating} starred={!!annotation?.starred}
         onAnnotationChange={onAnnotationChange} onClose={onClose} />
 
       <LightboxFooter
-        item={item} isVideo={isVideo} usages={usages} onClose={onClose} onScrollToVerification={scrollToVerification}
+        paneHidden={hidden} item={item} isVideo={isVideo} usages={usages} onClose={onClose} onScrollToVerification={scrollToVerification}
         onRefine={onRefine} onPromptFrom={onPromptFrom} onRemix={onRemix} onSendToImage={onSendToImage}
         onSendToVideo={onSendToVideo} onSendTo3d={onSendTo3d} onContinue={onContinue} onFilmLook={onFilmLook}
         imageUpscale={imageUpscale} onClean={onClean} onRemoveWatermark={onRemoveWatermark} onRegenerate={onRegenerate}

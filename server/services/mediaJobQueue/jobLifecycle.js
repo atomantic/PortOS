@@ -49,6 +49,11 @@ export function restoreCancellationIntent(job, previous) {
 // retain the lane until the owned browser and any publication work settle.
 export const VISUAL_PROFILE_FINISH_TIMEOUT_MS = 3 * 60 * 1000;
 
+// The highest seed every image backend accepts. A larger one is refused (Runway) or ignored (Google, Higgsfield).
+const MAX_REROLL_SEED = 2_147_483_647;
+const rerollSeed = (previous) => (Number.isInteger(previous) && previous >= 0 && previous < MAX_REROLL_SEED
+  ? previous + 1 : Math.floor(Math.random() * MAX_REROLL_SEED));
+
 async function verifyCompletedImage(job, result, enqueueJob, signal) {
   try {
     const { getVerifierSettings, verifyImage } = await loadMediaRuntimeModule('imageVerifier');
@@ -68,8 +73,7 @@ async function verifyCompletedImage(job, result, enqueueJob, signal) {
           console.log(`⚠️ media-job [${job.id.slice(0, 8)}] verification failed: ${verification.summary}. Auto-rerolling (attempt ${rerollsDone + 1} of ${maxRerolls})...`);
           const { visualProfileSource: _source, ...rerollParams } = job.params;
           const remoteMedia = rerollParams.remoteMedia;
-          const previousSeed = remoteMedia?.request?.seed ?? rerollParams.seed;
-          const seed = (Number.isFinite(previousSeed) ? previousSeed : Date.now()) + 1;
+          const seed = rerollSeed(remoteMedia?.request?.seed ?? rerollParams.seed);
           await enqueueJob({
             kind: 'image',
             owner: job.owner,
@@ -114,10 +118,11 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, e
       }
     },
     // A hosted provider accepted the request (hostedJobRunner.js). Saved now, because a restart ends the
-    // render without a terminal event and spend must still count it.
-    submitted: ({ remoteSubmittedAt }) => {
+    // render without a terminal event and spend must still count it. `remoteRequest` lets the next process collect it.
+    submitted: ({ remoteSubmittedAt, remoteRequest }) => {
       if (!canReceiveProgress(job)) return;
       job.remoteSubmittedAt = remoteSubmittedAt;
+      if (remoteRequest) job.remoteRequest = remoteRequest;
       persist().catch((e) => console.error(`❌ media-job [${job.id.slice(0, 8)}] submit time could not be saved: ${e.message}`));
     },
     completed: (payload) => {
@@ -229,6 +234,8 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, e
       // which holds until the retry time (see transientRetry.js).
       const retry = planTransientRetry(job, payload);
       if (retry && requeue(retry)) return;
+      // Only a render whose outcome is still open can be checked again; a settled one is retried as a new render.
+      if (payload.remoteRequestOpen !== true && canReceiveProgress(job)) delete job.remoteRequest;
       trackTerminalOperation(
         terminate('failed', (j) => {
           recordPartialOutputs(j);

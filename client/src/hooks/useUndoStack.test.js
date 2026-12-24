@@ -19,7 +19,10 @@ describe('useUndoStack', () => {
     act(() => { hook.result.current.undo(); });
     expect(hook.result.current).toMatchObject({ count: 1, label: 'Split shot' });
     act(() => { hook.result.current.undo(); });
-    expect(restore.mock.calls.map(([body]) => body)).toEqual(['one', 'start']);
+    expect(restore.mock.calls).toEqual([
+      ['one', 'Move cut'],
+      ['start', 'Split shot'],
+    ]);
     expect(hook.result.current.count).toBe(0);
     expect(hook.result.current.undo()).toBe(false);
   });

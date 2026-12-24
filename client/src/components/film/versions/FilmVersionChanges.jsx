@@ -1,6 +1,7 @@
 // The Project menu's "2 shots changed since <parent>" list (#25769): old and new pictures, Play changes and Compare.
 import { useState } from 'react';
 import MediaImage from '../../MediaImage.jsx';
+import { CaptionedVideo } from '../../media/CaptionedMedia.jsx';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { getFilmVersionChanges } from '../../../services/apiWritersRoom';
 import { CHANGE_LABELS, changeSummary } from './filmVersionText.js';
@@ -11,7 +12,7 @@ function Thumb({ take, label }) {
   const frame = 'h-12 w-20 shrink-0 rounded bg-black object-contain';
   if (!take) return <span className={`${frame} flex items-center justify-center text-[10px] text-port-text-muted`}>None</span>;
   return take.video
-    ? <video className={frame} src={`${take.src}#t=0.1`} muted playsInline preload="metadata" aria-label={label}><track kind="captions" /></video>
+    ? <CaptionedVideo className={frame} src={`${take.src}#t=0.1`} muted playsInline preload="metadata" aria-label={label} />
     : <MediaImage thumbnail className={frame} src={take.src} loading="lazy" alt={label} />;
 }
 

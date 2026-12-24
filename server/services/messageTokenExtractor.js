@@ -12,7 +12,7 @@ import { getPages, evaluateOnPage } from './messagePlaywrightSync.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { readResponseJson } from '../lib/readResponseJson.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
-import { matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
+import { isCdpTab, matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
 
 const TOKEN_VALIDATION_TIMEOUT_MS = 15000;
 
@@ -173,7 +173,7 @@ export async function getToken(provider) {
   }
 
   const pages = await getPages().catch(() => []);
-  const page = pages.find(p => matchesHttpsOriginHost(p.url, config.tabHost));
+  const page = pages.find(p => isCdpTab(p) && matchesHttpsOriginHost(p.url, config.tabHost));
 
   if (!page) {
     return { error: 'no-tab', message: `No ${provider} tab found in CDP browser. Open ${provider} first.`, provider };

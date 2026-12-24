@@ -14,7 +14,8 @@ import {
   outlineFromScenes,
   sanitizeStoryOutline,
 } from '../../lib/fableLoom/fableLoomOutline.js';
-import { audienceCanParticipate } from '../../lib/fableLoom/fableLoomParticipation.js';
+import { audienceCanParticipate, openDraftedAnswers, opensLiveAnswers } from '../../lib/fableLoom/fableLoomParticipation.js';
+import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
 import { LOOM_LIMITS, findEpisode, findNode, mutateLoom } from './records.js';
 import { editorialContentSignature } from './sanitize.js';
 import { asLoomFormat, sceneFormatContract } from '../../lib/fableLoom/fableLoomFormats.js';
@@ -147,7 +148,8 @@ export async function generateEpisodeOutline(loomId, episodeId, {
   });
 
   const { participationMode } = loom;
-  const drafted = sanitizeStoryOutline(content, { participationMode });
+  const sanitized = sanitizeStoryOutline(content, { participationMode });
+  const drafted = sanitized && openDraftedAnswers(loom, sanitized);
   const sceneIds = new Set(episode.nodes.map((node) => node.id));
   if (!drafted?.scenes.some(({ key }) => !sceneIds.size || sceneIds.has(key))) {
     throw aiShapeError('The model returned no usable episode outline beats');
@@ -329,13 +331,7 @@ export async function weaveEpisode(loomId, episodeId, {
     throw aiShapeError(`The expanded teleplay has structural issues: ${generatedAnalysis.issues.find((issue) => issue.severity === 'error').message}`);
   }
   if (loom.participationMode === 'helper') {
-    const audienceErrors = analyzeEpisodeGraph(
-      { ...episode, nodes, startNodeId },
-      {
-        participationMode: 'helper',
-        requireAudienceIntroduction: requiresAudienceIntroduction(loom, episode),
-      },
-    ).issues.filter((issue) => issue.severity === 'error' && (
+    const audienceErrors = generatedAnalysis.issues.filter((issue) => issue.severity === 'error' && (
       AUDIENCE_GRAPH_ERROR_CODES.has(issue.code)
       || (issue.code === GRAPH_ISSUE_CODES.CUT_TRANSITION_COUNT
         && nodes.find((node) => node.id === issue.nodeId)?.audienceConnection !== 'connected')
@@ -413,7 +409,9 @@ export async function branchNode(loomId, episodeId, nodeId, {
     const source = findNode(ep, nodeId);
     // Asking for branches turns the source into an interactive choice point.
     // This prevents an automatic cut from retaining ambiguous outgoing paths.
+    const tookChoice = sceneTakesChoice(source);
     source.playbackMode = 'decision';
+    if (opensLiveAnswers(current, source, {}, tookChoice)) source.audienceConnection = 'connected';
     for (const branch of branches) {
       if (ep.nodes.length >= LOOM_LIMITS.NODES_MAX) break;
       const newNode = {

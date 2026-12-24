@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterAll, beforeEach, afterEach } from 'vitest';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // Birth dates are personal data, so every fixture below is computed relative to
 // "now" instead of being transcribed from anywhere — which also keeps the
@@ -7,6 +8,14 @@ const YEAR_MS = 365.25 * 24 * 60 * 60 * 1000;
 const birthDateYearsAgo = years => new Date(Date.now() - years * YEAR_MS).toISOString().slice(0, 10);
 
 const h = vi.hoisted(() => ({ goalsData: null, longevityData: null }));
+
+// The birth date falls back to the MeatSpace profile on disk, so an empty data folder keeps the install's own out.
+vi.mock('../../lib/fileUtils.js', async (original) => makePathsProxy(await original(), {
+  dataRoot: () => lazyTempDataRoot('portos-longevity-'),
+}));
+vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(), {
+  dataRoot: () => lazyTempDataRoot('portos-longevity-'),
+}));
 
 vi.mock('./store.js', () => ({
   queueDerivedIdentityWrite: (_file, work) => work(),
@@ -31,9 +40,10 @@ vi.mock('../genome.js', () => ({ getGenomeSummary: vi.fn(async () => ({ savedMar
 vi.mock('../meatspace/meatspaceCalendar.js', () => ({ getActivities: vi.fn(async () => []) }));
 
 const { computeTimeHorizons } = await import('./markers.js');
-const { applyFreshTimeHorizons, readLongevity, getLongevity, deriveLongevity } = await import('./longevity.js');
-const { createGoal, getGoals, getGoalsTree, computeGoalUrgency } = await import('./goals.js');
+const { applyFreshTimeHorizons, readLongevity, getLongevity, deriveLongevity, isStatedLongevity } = await import('./longevity.js');
+const { createGoal, updateGoal, getGoals, getGoalsTree, computeGoalUrgency } = await import('./goals.js');
 const { saveJSON } = await import('./store.js');
+const { getActivities } = await import('../meatspace/meatspaceCalendar.js');
 
 // A stored snapshot whose horizons were computed a year before "now": at age 44
 // against an 80-year adjusted expectancy the derive stamped 36 years remaining.
@@ -70,6 +80,8 @@ const normalizedGoal = overrides => ({
   urgency: null,
   ...overrides
 });
+
+afterAll(cleanupTempDataRoots);
 
 beforeEach(() => {
   h.goalsData = { goals: [], birthDate: null, lifeExpectancy: null, timeHorizons: null };
@@ -245,6 +257,43 @@ describe('goal urgency ranks on the re-derived horizons', () => {
     expect(saveJSON).not.toHaveBeenCalled();
   });
 
+  it('gives a finished goal no urgency, also one stored earlier, and works it out again on reopen (#26788)', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    h.goalsData.goals = [
+      normalizedGoal({ id: 'done', status: 'completed', targetDate: today, urgency: 1 }),
+      normalizedGoal({ id: 'resting', status: 'paused', urgency: 1 }),
+      normalizedGoal({ id: 'open', targetDate: today, urgency: 0 }),
+      normalizedGoal({ id: 'no-status', status: undefined, urgency: 0 })
+    ];
+    const urgencies = goals => goals.map(goal => goal.urgency);
+    const expected = [null, null, 1, expect.closeTo(0.7, 2)];
+    expect(urgencies((await getGoalsTree()).flat)).toEqual(expected);
+    expect(urgencies((await getGoals()).goals)).toEqual(expected);
+
+    expect((await updateGoal('open', { status: 'completed' })).urgency).toBeNull();
+    expect((await updateGoal('open', { status: 'active' })).urgency).toBe(1);
+  });
+
+  it('projects a completion date for an active goal only', async () => {
+    const day = (days) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    const progressHistory = [{ date: day(60), value: 10 }, { date: day(30), value: 50 }];
+    h.goalsData.goals = ['active', 'completed', 'abandoned'].map((status) => normalizedGoal({ id: status, status, progress: 50, progressHistory }));
+    const { flat } = await getGoalsTree();
+    expect(flat.map(({ velocity }) => velocity && Boolean(velocity.projectedCompletion))).toEqual([true, null, null]);
+  });
+
+  it('counts the Activity Budget up to a target date that comes before the end of the horizon (#26787)', async () => {
+    getActivities.mockResolvedValueOnce([{ name: 'Example walk', cadence: 'week', frequency: 3 }]);
+    const inDays = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    const dates = { near: inDays(30), overdue: inDays(-30), far: inDays(9000), none: null, unreadable: 'soon' };
+    h.goalsData.goals = Object.entries(dates).map(([id, targetDate]) => (
+      normalizedGoal({ id, targetDate, horizon: '5-year', linkedActivities: [{ activityName: 'Example walk' }] })
+    ));
+    const { flat } = await getGoalsTree();
+    expect(Object.fromEntries(flat.map(({ id, feasibility }) => [id, [feasibility.weeksAvailable, feasibility.links[0].totalOverHorizon]])))
+      .toEqual({ near: [4, 12], overdue: [0, 0], far: [260, 780], none: [260, 780], unreadable: [260, 780] });
+  });
+
   it('getGoals refreshes the record\'s own timeHorizons copy too', async () => {
     // goals.json carries its own horizons (stamped by setBirthDate, merged across
     // peers by dataSync) — a fresh urgency next to a stale copy would federate the
@@ -285,5 +334,19 @@ describe('goal urgency ranks on the re-derived horizons', () => {
 
     // No horizons anywhere is "unknown", not "zero urgency".
     expect(data.goals[0].urgency).toBe(0.42);
+  });
+});
+
+describe('isStatedLongevity (#26659)', () => {
+  const derivedAt = '2026-01-01T00:00:00.000Z';
+  it('is false for the default derivation, which has a derivedAt time but no data about the user', () => {
+    expect(isStatedLongevity({ derivedAt, confidence: 0, timeHorizons: null, lifeExpectancy: { baseline: 78.5, adjusted: 78.5 } })).toBe(false);
+    expect(isStatedLongevity(null)).toBe(false);
+  });
+  it('is true with a birth date (time horizons)', () => {
+    expect(isStatedLongevity({ derivedAt, confidence: 0, timeHorizons: { yearsRemaining: 40 } })).toBe(true);
+  });
+  it('is true with a genome marker (confidence above 0)', () => {
+    expect(isStatedLongevity({ derivedAt, confidence: 0.1, timeHorizons: null })).toBe(true);
   });
 });

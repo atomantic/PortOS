@@ -51,6 +51,48 @@ html, body, #root {
   overflow-x: hidden;
 }
 
+/* Non-inheriting scroll-padding top offset tokens so a parent scroller's
+   sticky bar never leaks into unrelated nested or sibling scroll containers. */
+@property --port-sticky-top-offset {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --port-sticky-owner-top-offset {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* Scroll-padding binding (WCAG 2.2 SC 2.4.11, Technique C43): standard scroll
+   owners read the local offset tokens so browser focus-scrolling keeps focused
+   controls clear of sticky headers and fixed bottom docks. Kept in @layer base
+   so per-container Tailwind `scroll-pt-*` / `scroll-pb-*` / `[--port-sticky-top-offset:...]`
+   utilities and inline styles win cleanly. */
+@layer base {
+  html,
+  [data-shell="padded"],
+  [data-page-layout-body],
+  [data-sticky-scroll-owner],
+  :where(.overflow-auto, .overflow-y-auto) {
+    --port-sticky-top-offset: 0px;
+    --port-sticky-owner-top-offset: 0px;
+    scroll-padding-top: max(
+      var(--port-sticky-top-offset, 0px),
+      var(--port-sticky-owner-top-offset, 0px)
+    );
+    scroll-padding-bottom: var(--port-sticky-bottom-offset, 0px);
+  }
+}
+
+/* Unlayered so it beats unlayered `:root { --port-sticky-bottom-offset: 0px }`
+   in tokens.css on `html`; `scroll-padding-bottom` itself stays in `@layer base`
+   so per-container `scroll-pb-*` utilities still win. */
+html:has([data-sticky-bottom="dock"]) {
+  --port-sticky-bottom-offset: calc(4.5rem + env(safe-area-inset-bottom));
+}
+
 body {
   background-color: rgb(var(--port-bg));
   color: rgb(var(--port-text));
@@ -331,6 +373,39 @@ html[data-port-theme] [role="button"] {
   background-color: rgb(var(--port-text) / 0.2);
 }
 
+/* Toggle switches: reuse --port-control-border on the track, match on-state
+   knobs to each filled track's --port-on-* ink token, keep off-state knobs
+   solid white in night themes and opaque card color (without --port-card-alpha)
+   in day themes, and reserve a 1px border on the knob for forced-colors mode. */
+.port-toggle-track {
+  border-color: var(--port-control-border);
+}
+
+.port-toggle-knob {
+  background-color: rgb(255 255 255);
+  border: 1px solid transparent;
+}
+
+.bg-port-accent > .port-toggle-knob {
+  background-color: rgb(var(--port-on-accent));
+}
+
+.bg-port-accent-2 > .port-toggle-knob {
+  background-color: rgb(var(--port-on-accent-2));
+}
+
+.bg-port-success > .port-toggle-knob {
+  background-color: rgb(var(--port-on-success));
+}
+
+.bg-port-warning > .port-toggle-knob {
+  background-color: rgb(var(--port-on-warning));
+}
+
+.bg-port-error > .port-toggle-knob {
+  background-color: rgb(var(--port-on-error));
+}
+
 /* Accessibility: Global focus styles for keyboard navigation */
 .cmdk-option-active {
   outline: 2px solid rgb(var(--port-focus-ring));
@@ -340,6 +415,27 @@ html[data-port-theme] [role="button"] {
 @media (forced-colors: active) {
   .cmdk-option-active {
     outline-color: Highlight;
+  }
+
+  .port-toggle-track {
+    border: 2px solid ButtonText;
+  }
+
+  .port-toggle-track[data-checked="true"] {
+    border-color: Highlight;
+    background-color: Highlight;
+  }
+
+  .port-toggle-knob {
+    box-sizing: border-box;
+    border: 2px solid ButtonText;
+    background-color: ButtonText;
+  }
+
+  .port-toggle-track[data-checked="true"] .port-toggle-knob,
+  .port-toggle-knob[data-checked="true"] {
+    border-color: HighlightText;
+    background-color: HighlightText;
   }
 }
 

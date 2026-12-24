@@ -33,6 +33,14 @@ describe('DevelopAsMenu', () => {
     expect(developIdea).toHaveBeenCalledWith({ kind: 'brain.idea', id: 'idea-1' }, 'music-video');
   });
 
+  it('starts no project from the saved text while the source has unsaved edits', async () => {
+    wrap(<DevelopAsMenu source={{ kind: 'catalog.ingredient', id: 'idea-1' }} unsaved />);
+    fireEvent.click(screen.getByRole('button', { name: /Develop as/ }));
+    expect(await screen.findByRole('group', { name: 'Save your changes first' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Music Video/ })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: /Link to a project/ })).toBeEnabled();
+  });
+
   it('offers Storyboard and opens the new board', async () => {
     developIdea.mockResolvedValue({ target: { openPath: '/storyboards/sb-1' } });
     wrap(<DevelopAsMenu source={{ kind: 'brain.idea', id: 'idea-1' }} />);

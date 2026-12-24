@@ -1,53 +1,171 @@
-import { Milestone, Check, Calendar } from '../icons';
+import { useId, useState } from 'react';
+import { Milestone, Check, Calendar, Pencil, Trash2 } from '../icons';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
+import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
+import GoalTaskForm from './GoalTaskForm';
 import { PRIORITY_BADGE } from './goalConstants';
-import { formatDateNumeric } from '../../lib/formatters';
+import { formatDateNumeric, plural } from '../../lib/formatters';
+
+const TITLE_MAX = 200;
+const DESCRIPTION_MAX = 2000;
+const FIELD = 'w-full bg-port-card border border-port-border rounded px-2 py-1 text-xs text-port-text';
+const ICON_BUTTON = 'port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center shrink-0 text-port-text-muted disabled:opacity-50';
+
+function MilestoneForm({ milestone, saving, titleRef, onSave, onCancel }) {
+  const id = useId();
+  const [draft, setDraft] = useState({
+    title: milestone.title, description: milestone.description || '', targetDate: milestone.targetDate || '',
+  });
+  const change = (patch) => setDraft(current => ({ ...current, ...patch }));
+  const invalid = !draft.title.trim() || isTextOverLimit(draft.description, DESCRIPTION_MAX);
+  return (
+    <form
+      aria-label={`Edit milestone ${milestone.title}`}
+      className="space-y-1.5 p-2 rounded bg-port-bg border border-port-border"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (invalid || saving) return;
+        onSave({ title: draft.title.trim(), description: draft.description.trim(), targetDate: draft.targetDate || null });
+      }}
+    >
+      <label htmlFor={`${id}-title`} className="block text-xs text-port-text-muted">Title</label>
+      <input ref={titleRef} id={`${id}-title`} type="text" maxLength={TITLE_MAX} value={draft.title} onChange={e => change({ title: e.target.value })} className={FIELD} />
+      <label htmlFor={`${id}-description`} className="block text-xs text-port-text-muted">Description</label>
+      <LimitedTextarea id={`${id}-description`} rows={2} limit={DESCRIPTION_MAX} value={draft.description} onChange={e => change({ description: e.target.value })} className={`${FIELD} resize-y`} />
+      <label htmlFor={`${id}-date`} className="block text-xs text-port-text-muted">Target date</label>
+      <input id={`${id}-date`} type="date" value={draft.targetDate} onChange={e => change({ targetDate: e.target.value })} className={FIELD} />
+      <div className="flex gap-1 pt-1">
+        <button type="submit" disabled={saving || invalid} className="port-studio-btn port-studio-btn-primary">{saving ? 'Saving…' : 'Save'}</button>
+        <button type="button" onClick={onCancel} disabled={saving} className="port-studio-btn">Cancel</button>
+      </div>
+    </form>
+  );
+}
 
 export default function GoalMilestones({
-  goal, newMilestone, setNewMilestone, handleAddMilestone, handleCompleteMilestone,
-  handleCompleteMilestoneTask, milestoneSubmitting, milestoneActions
+  goal, newMilestone, setNewMilestone, handleAddMilestone, handleUpdateMilestone, handleUpdateMilestoneTask, handleDeleteMilestone, handleCompleteMilestone,
+  handleCompleteMilestoneTask, milestoneSubmitting, milestoneActions, pendingActions
 }) {
+  const [editingId, setEditingId] = useState(null);
+  const [lastEditedId, setLastEditedId] = useState(null);
+  const editRef = useSwapFocus(editingId);
+  const [editingTaskId, setEditingTaskId] = useState(null);
+  const [lastEditedTaskId, setLastEditedTaskId] = useState(null);
+  const taskRef = useSwapFocus(editingTaskId);
+  const newTitleRef = useSwapFocus(goal.milestones?.length ?? 0);
+  const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+
+  const deleteQuestion = (ms) => {
+    const blocks = goal.scheduledEvents?.filter(block => block.milestoneId === ms.id).length ?? 0;
+    return [
+      `Delete this milestone${ms.tasks?.length ? ` and its ${plural(ms.tasks.length, 'task')}` : ''}?`,
+      blocks > 0 && `Its ${plural(blocks, 'time block')} ${blocks === 1 ? 'is' : 'are'} removed from Google Calendar.`,
+      'This cannot be undone.',
+    ].filter(Boolean).join(' ');
+  };
+
   return (
     <div>
       <div className="flex items-center gap-1 mb-2">
-        <Milestone className="w-3.5 h-3.5 text-gray-500" />
-        <span className="text-xs font-medium text-gray-400">
+        <Milestone className="w-3.5 h-3.5 text-port-text-muted" />
+        <span className="text-xs font-medium text-port-text-muted">
           Milestones ({goal.milestones?.filter(m => m.completedAt).length || 0}/{goal.milestones?.length || 0})
         </span>
       </div>
       {goal.milestones?.length > 0 && (
-        <div className="space-y-1 mb-2">
+        <div className="space-y-1.5 mb-2">
           {goal.milestones.map(ms => (
             <div key={ms.id} className="space-y-1">
-              <div className="flex items-center gap-2 text-sm">
-                <button
-                  onClick={() => !ms.completedAt && handleCompleteMilestone(ms.id)}
-                  disabled={ms.completedAt || milestoneActions?.has(`milestone:${ms.id}`)}
-                  aria-label={ms.completedAt ? `${ms.title} — completed` : `Mark ${ms.title} complete`}
-                  className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
-                    ms.completedAt
-                      ? 'bg-port-success/20 border-port-success text-port-success'
-                      : 'border-gray-600 hover:border-port-accent'
-                  }`}
-                >
-                  {ms.completedAt && <Check className="w-3 h-3" />}
-                </button>
-                <span className={`text-xs ${ms.completedAt ? 'text-gray-500 line-through' : 'text-gray-300'}`}>
-                  {ms.title}
-                </span>
-                {ms.targetDate && (
-                  <span className="text-xs text-gray-600 ml-auto flex items-center gap-1">
-                    <Calendar className="w-3 h-3" />
-                    {formatDateNumeric(ms.targetDate)}
-                  </span>
-                )}
-              </div>
+              {editingId === ms.id ? (
+                <MilestoneForm
+                  milestone={ms}
+                  titleRef={editRef}
+                  saving={pendingActions?.has(`edit-milestone:${ms.id}`)}
+                  onSave={async (data) => { if (await handleUpdateMilestone(ms.id, data)) setEditingId(null); }}
+                  onCancel={() => setEditingId(null)}
+                />
+              ) : (
+                <>
+                  <div className="flex items-center gap-2 text-sm">
+                    <button
+                      type="button"
+                      onClick={() => handleCompleteMilestone(ms.id)}
+                      disabled={milestoneActions?.has(`milestone:${ms.id}`)}
+                      aria-label={ms.completedAt ? `Mark ${ms.title} incomplete` : `Mark ${ms.title} complete`}
+                      className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                        ms.completedAt
+                          ? 'bg-port-success/20 border-port-success text-port-success'
+                          : 'border-gray-600 hover:border-port-accent'
+                      }`}
+                    >
+                      {ms.completedAt && <Check className="w-3 h-3" />}
+                    </button>
+                    <span className={`flex-1 min-w-0 wrap-anywhere text-xs ${ms.completedAt ? 'text-port-text-muted line-through' : 'text-port-text'}`}>
+                      {ms.title}
+                    </span>
+                    {ms.targetDate && (
+                      <span className="text-xs text-port-text-muted shrink-0 flex items-center gap-1">
+                        <Calendar className="w-3 h-3" />
+                        {formatDateNumeric(ms.targetDate)}
+                      </span>
+                    )}
+                    <div className="flex shrink-0 items-center gap-3">
+                      <button
+                        ref={ms.id === lastEditedId ? editRef : undefined}
+                        type="button"
+                        onClick={() => { cancelDelete(); setEditingId(ms.id); setLastEditedId(ms.id); }}
+                        aria-label={`Edit milestone ${ms.title}`}
+                        title="Edit"
+                        className={`${ICON_BUTTON} hover:text-port-text`}
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => requestDelete(ms.id)}
+                        disabled={pendingActions?.has(`delete-milestone:${ms.id}`)}
+                        aria-label={`Delete milestone ${ms.title}`}
+                        title="Delete"
+                        className={`${ICON_BUTTON} hover:text-port-error`}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                  {ms.description && <p className="pl-6 text-xs text-port-text-muted whitespace-pre-line wrap-anywhere">{ms.description}</p>}
+                </>
+              )}
+              {isConfirming(ms.id) && (
+                <InlineConfirmRow
+                  stacked
+                  question={deleteQuestion(ms)}
+                  confirmTitle="Confirm delete milestone"
+                  cancelTitle="Cancel delete"
+                  onConfirm={() => confirmDelete(() => handleDeleteMilestone(ms.id))}
+                  onCancel={cancelDelete}
+                />
+              )}
               {ms.tasks?.length > 0 && (
                 <div className="pl-6 space-y-0.5">
                   {ms.tasks.map(task => {
                     const done = task.status === 'done';
+                    if (editingTaskId === task.id) return (
+                      <GoalTaskForm
+                        key={task.id}
+                        task={task}
+                        label={`Edit task ${task.title}`}
+                        titleRef={taskRef}
+                        saving={pendingActions?.has(`edit-task:${task.id}`)}
+                        onSave={async (data) => { if (await handleUpdateMilestoneTask(ms.id, task.id, data)) setEditingTaskId(null); }}
+                        onCancel={() => setEditingTaskId(null)}
+                      />
+                    );
                     return (
                       <div key={task.id} className="flex items-center gap-1.5 text-[11px]">
                         <button
+                          type="button"
                           onClick={() => handleCompleteMilestoneTask?.(ms.id, task.id)}
                           disabled={milestoneActions?.has(`task:${ms.id}:${task.id}`)}
                           aria-label={done ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`}
@@ -59,15 +177,25 @@ export default function GoalMilestones({
                         >
                           {done && <Check className="w-2.5 h-2.5" />}
                         </button>
-                        <span className={`flex-1 min-w-0 truncate ${done ? 'text-gray-600 line-through' : 'text-gray-400'}`}>
+                        <span className={`flex-1 min-w-0 wrap-anywhere text-port-text-muted ${done ? 'line-through' : ''}`}>
                           {task.title}
                         </span>
                         {task.estimateMinutes != null && (
-                          <span className="text-gray-600 shrink-0">{task.estimateMinutes}m</span>
+                          <span className="text-port-text-muted shrink-0">{task.estimateMinutes}m</span>
                         )}
                         <span className={`shrink-0 px-1 rounded ${PRIORITY_BADGE[task.priority] || PRIORITY_BADGE.medium}`}>
                           {task.priority || 'medium'}
                         </span>
+                        <button
+                          ref={task.id === lastEditedTaskId ? taskRef : undefined}
+                          type="button"
+                          onClick={() => { setEditingTaskId(task.id); setLastEditedTaskId(task.id); }}
+                          aria-label={`Edit task ${task.title}`}
+                          title="Edit"
+                          className={`${ICON_BUTTON} hover:text-port-text`}
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
                       </div>
                     );
                   })}
@@ -77,17 +205,26 @@ export default function GoalMilestones({
           ))}
         </div>
       )}
-      <div className="flex gap-1">
+      <div className="flex flex-wrap gap-1">
         <input
+          ref={newTitleRef}
           type="text"
           value={newMilestone.title}
           onChange={e => setNewMilestone({ ...newMilestone, title: e.target.value })}
           onKeyDown={e => e.key === 'Enter' && handleAddMilestone()}
           placeholder="Add milestone..."
           aria-label="New milestone title"
-          className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+          className="flex-1 min-w-32 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
+        />
+        <input
+          type="date"
+          value={newMilestone.targetDate}
+          onChange={e => setNewMilestone({ ...newMilestone, targetDate: e.target.value })}
+          aria-label="New milestone target date"
+          className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
         />
         <button
+          type="button"
           onClick={handleAddMilestone}
           disabled={milestoneSubmitting || !newMilestone.title.trim()}
           className="port-studio-btn port-btn-tint px-2 py-1 text-xs rounded disabled:opacity-50"

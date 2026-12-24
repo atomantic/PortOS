@@ -15,14 +15,15 @@ import MemoryImagePreview from '../../MemoryImagePreview';
 import { PROJECT_STATUS_COLORS, IDEA_STATUS_COLORS, ADMIN_STATUS_COLORS } from '../../constants';
 import { timeAgo, formatCount, formatDateNumeric } from '../../../../lib/formatters';
 import MemoryRecordForm from './MemoryRecordForm';
+import useSwapFocus from '../../../../hooks/useSwapFocus.js';
 import { transcriptTeaser } from './memoryRecordApi.js';
 import { readerSearch } from './readerSearch.js';
 
 // Inline editor shared by the list card and the reader sidebar.
-export function MemoryRecordEditPanel({ type, record, edit }) {
+export function MemoryRecordEditPanel({ type, record, edit, panelRef }) {
   const { status, form, setForm, saving, onSave, onCancel, onRetry } = edit;
   return (
-    <div className="p-4 bg-port-card border border-port-accent/50 rounded-lg">
+    <div ref={panelRef} role="group" aria-label={`Edit ${record.name || record.title || 'entry'}`} className="p-4 bg-port-card border border-port-accent/50 rounded-lg">
       {status === 'loading' ? <BrailleSpinner text="Loading entry for editing" /> : status === 'error' ? (
         <Banner tone="error" title="Couldn't load this entry for editing">
           The full record must load before changes can be saved.
@@ -57,11 +58,13 @@ const THREAD_KINDS = {
 };
 
 export default function MemoryRecordCard({
-  type, record, isSelected, basePath, search, confirmingDelete,
+  type, record, edit, isSelected, basePath, search, confirmingDelete,
   onMarkDone, onSendToCatalog, onEdit, onRequestDelete, onCancelDelete, onDelete, developedThreads, ideaMatch,
 }) {
   const navigate = useNavigate();
+  const editRef = useSwapFocus(Boolean(edit));
   const readMemory = () => navigate(`${basePath}/memories/${encodeURIComponent(record.id)}${readerSearch(search, record.textMatch)}`);
+  if (edit) return <MemoryRecordEditPanel type={type} record={record} edit={edit} panelRef={editRef} />;
   return (
     <div
       className={`p-4 bg-port-card rounded-lg transition-colors ${
@@ -110,7 +113,7 @@ export default function MemoryRecordCard({
                 <h2 className="font-medium text-white">
                   <button
                     onClick={() => navigate(`${basePath}/ideas/${encodeURIComponent(record.id)}${search}`)}
-                    className="text-left hover:text-port-accent"
+                    className="text-left hover:text-port-accent pointer-coarse:min-h-11"
                     aria-label={`Read ${record.title || 'idea'}`}
                   >
                     {record.title}
@@ -150,7 +153,7 @@ export default function MemoryRecordCard({
           {type === 'memories' && (
             <>
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-medium text-white"><button className="text-left hover:text-port-accent" onClick={readMemory}>{record.title}</button></h2>
+                <h2 className="min-w-0 break-words font-medium text-white"><button className="max-w-full text-left hover:text-port-accent" onClick={readMemory}>{record.title}</button></h2>
                 {record.mood && (
                   <span className="px-2 py-0.5 text-xs rounded border bg-pink-500/20 text-pink-400 border-pink-500/30">
                     {record.mood}
@@ -203,7 +206,7 @@ export default function MemoryRecordCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <AddToThreadButton
             refItem={{
               kind: THREAD_KINDS[type],
@@ -213,7 +216,7 @@ export default function MemoryRecordCard({
             size="sm"
             ariaLabel={`Add ${record.name || record.title || 'record'} to Brain thread`}
           />
-          {type === 'ideas' && <DevelopAsMenu source={{ kind: 'brain.idea', id: record.id }} />}
+          {type === 'ideas' && <DevelopAsMenu source={{ kind: 'brain.idea', id: record.id }} showLabel triggerClassName="port-btn port-btn-secondary min-h-11 whitespace-nowrap" />}
           {type === 'projects' && (
             <button
               type="button"
@@ -260,6 +263,7 @@ export default function MemoryRecordCard({
             <Library size={14} />
           </button>
           <button
+            ref={editRef}
             onClick={() => onEdit(record)}
             className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white rounded hover:bg-port-border/50"
             title="Edit" aria-label="Edit"

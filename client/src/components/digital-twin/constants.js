@@ -118,6 +118,11 @@ export const DOCUMENT_CATEGORIES = {
   }
 };
 
+// The search param of the Test tab that names the open run.
+export const RUN_PARAM = 'run';
+// As many runs as the server keeps details for.
+export const RECENT_RUNS = 10;
+
 // A test whose scorer gave no verdict, in every suite.
 const UNSCORED_STATUS = {
   label: 'Not scored',
@@ -347,6 +352,13 @@ export const ENRICHMENT_CATEGORIES = {
     hasScaleQuestions: true
   }
 };
+
+// The traits a confidence gap can name
+export { DIMENSION_LABELS } from '../../../../server/lib/digitalTwin/enrichmentQuestions.js';
+
+// Opens the Enrich tab on the category of a gap, asking about the gap's own trait first
+export const enrichGapPath = ({ suggestedCategory, dimension }) =>
+  suggestedCategory ? `/digital-twin/enrich?${new URLSearchParams({ category: suggestedCategory, dimension })}` : '/digital-twin/enrich';
 
 // Health score thresholds
 export const HEALTH_THRESHOLDS = {

@@ -329,6 +329,25 @@ describe('getPostProgress — protocol-scoped benchmark series', () => {
   });
 });
 
+describe('practice of a memorized text', () => {
+  // As `submitPractice` has always stored it: a count, a total and a mode.
+  const practice = (mode, extra) => ({
+    id: `practice-${mode}`, runId: `memory-practice:${mode}`, memoryItemId: 'example-text', mode, chunkId: null, totalMs: 30000,
+    date: todayStr(), timestamp: `${todayStr()}T00:00:01.000Z`, inputMode: 'unknown', scorerProvenance: 'memory-practice', ...extra,
+  });
+
+  it('counts its right answers in the training statistics, the drill evidence and the progress page', async () => {
+    state.training = [practice('fill-blank', { correct: 8, total: 10 }), practice('spaced', { correct: 1, total: 4 }), practice('learn')];
+    const [training, stats, progress] = await Promise.all([getTrainingStats(30), getPostStats(30), getPostProgress({ days: 30 })]);
+    expect(training.byDrill['memory:memory-fill-blank']).toMatchObject({ practiceCount: 1, accuracy: 80 });
+    expect(training.byDrill['memory:memory-spaced']).toMatchObject({ practiceCount: 1, accuracy: 25 });
+    expect(training.totalEntries).toBe(3);
+    expect(stats.evidenceByDrillAccuracy['memory:memory-fill-blank']).toBe(0.8);
+    expect(progress.series.byDrill['memory-fill-blank'][0].accuracy).toBe(0.8);
+    expect(progress.series.byDomain.memory).toHaveLength(1);
+  });
+});
+
 describe('unified streak agrees across every POST surface', () => {
   it('getPostStats, getTrainingStats, and getPostProgress report the SAME streak', async () => {
     // Interleave scored sessions and practice on distinct days: neither source

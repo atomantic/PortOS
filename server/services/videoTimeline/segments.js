@@ -40,7 +40,7 @@ import { CLIP_SPEED_FPS_RANGE, clipSpeedRate } from '../../lib/musicVideo/musicV
 import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
-import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC, TRACK_LABEL_MAX } from '../../lib/video/videoTimelineConstraints.js';
+import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_AUDIO_TRACK_SEC, MAX_VOLUME, MAX_HOLD_SEC, TRACK_LABEL_MAX } from '../../lib/video/videoTimelineConstraints.js';
 export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC } from '../../lib/video/videoTimelineConstraints.js';
 
 export { fitFades } from '../../lib/video/videoTimelineFades.js';
@@ -287,8 +287,8 @@ export function validateAudio(raw) {
     if (!entry || typeof entry !== 'object') throw bad(`${label}: must be an object`);
     const { assetKind, assetFile } = assetFields(entry, AUDIO_ASSET_KINDS, label);
     const durationSec = num(entry.durationSec, NaN);
-    if (!Number.isFinite(durationSec) || durationSec <= 0 || durationSec > MAX_STILL_SEC) {
-      throw bad(`${label}: durationSec must be in (0, ${MAX_STILL_SEC}]`);
+    if (!Number.isFinite(durationSec) || durationSec <= 0 || durationSec > MAX_AUDIO_TRACK_SEC) {
+      throw bad(`${label}: durationSec must be in (0, ${MAX_AUDIO_TRACK_SEC}]`);
     }
     const { fadeInSec, fadeOutSec } = clampFades(entry.fadeInSec, entry.fadeOutSec, durationSec, label);
     return {

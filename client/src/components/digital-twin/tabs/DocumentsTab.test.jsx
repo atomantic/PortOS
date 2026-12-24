@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter, useLocation } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinDocuments: vi.fn(),
@@ -26,6 +26,7 @@ import {
   deleteDigitalTwinDocument,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
+import { pressControl } from '../../../test/pressControl.js';
 
 const Where = () => <div data-testid="where">{useLocation().search}</div>;
 const renderTab = (onRefresh = vi.fn(), entry = '/digital-twin/documents') => render(<MemoryRouter initialEntries={[entry]}><DocumentsTab onRefresh={onRefresh} /><Where /></MemoryRouter>);
@@ -55,6 +56,24 @@ describe('DocumentsTab failed save', () => {
     updateDigitalTwinDocument.mockResolvedValueOnce({ ...DOC, content: 'original edited' });
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Document saved'));
+  });
+});
+
+describe('DocumentsTab typing during a save', () => {
+  it('keeps what was typed while the save was on its way', async () => {
+    vi.clearAllMocks();
+    getDigitalTwinDocuments.mockResolvedValue([DOC]);
+    getDigitalTwinDocument.mockResolvedValue(DOC);
+    let answer;
+    updateDigitalTwinDocument.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+    const editor = await screen.findByLabelText('Soul document');
+    fireEvent.change(editor, { target: { value: 'first' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(editor, { target: { value: 'first and second' } });
+    await act(async () => { answer({ ...DOC, content: 'first' }); });
+    expect(editor).toHaveValue('first and second');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 });
 
@@ -114,6 +133,20 @@ describe('DocumentsTab inline editing and deep link', () => {
     deleteDigitalTwinDocument.mockResolvedValueOnce();
     await user.click(screen.getByRole('button', { name: 'Delete', exact: true }));
     await waitFor(() => expect(deleteDigitalTwinDocument).toHaveBeenCalledWith('doc-1'));
+  });
+});
+
+describe('DocumentsTab delete question (#26712)', () => {
+  it.each([
+    ['an Enrich document', { enrichCategory: 'values' }, 'Delete? Its Enrich questions can be answered again.'],
+    ['another document', {}, 'Delete?'],
+  ])('for %s', async (_name, extra, question) => {
+    getDigitalTwinDocuments.mockResolvedValue([DOC]);
+    getDigitalTwinDocument.mockResolvedValue({ ...DOC, ...extra });
+    const user = userEvent.setup();
+    renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('group', { name: question })).toBeInTheDocument();
   });
 });
 
@@ -184,6 +217,32 @@ describe('DocumentsTab unsaved edits and weight slider', () => {
     await waitFor(() => expect(updateDigitalTwinDocument).toHaveBeenCalledTimes(1));
     expect(updateDigitalTwinDocument).toHaveBeenCalledWith('doc-1', { weight: 8 });
     expect(toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts every arrow press while a save runs, and saves the last weight', async () => {
+    const answers = [];
+    updateDigitalTwinDocument.mockImplementation((_id, { weight }) => new Promise((resolve, reject) => {
+      answers.push({ save: () => resolve({ ...DOC, weight }), fail: () => reject(new Error('offline')) });
+    }));
+    renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+    const slider = await screen.findByLabelText('Document weight');
+    const press = (value) => {
+      fireEvent.change(slider, { target: { value } });
+      fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    };
+    act(() => slider.focus());
+    for (const value of [6, 7, 8, 9, 10]) press(value);
+    expect(slider).toHaveFocus();
+    expect(slider).toBeEnabled();
+    await act(async () => answers[0].save());
+    expect(slider).toHaveValue('10');
+    await act(async () => answers[1].save());
+    expect(updateDigitalTwinDocument.mock.calls.map(([, { weight }]) => weight)).toEqual([6, 10]);
+    expect(slider).toHaveValue('10');
+
+    press(9);
+    await act(async () => answers[2].fail());
+    expect(slider).toHaveValue('10');
   });
 
   it('does not leak an unhandled rejection when a toggle fails', async () => {
@@ -296,4 +355,200 @@ describe('DocumentsTab document stored with an unknown category', () => {
     await user.click(screen.getByRole('button', { name: /^(Yes|Confirm|Delete)$/ }));
     expect(deleteDigitalTwinDocument).toHaveBeenCalledWith('doc-1');
   });
+});
+
+describe('DocumentsTab keyboard focus', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinDocuments.mockResolvedValue([DOC]);
+    getDigitalTwinDocument.mockResolvedValue(DOC);
+  });
+
+  it('goes to the text after Save and after Discard changes', async () => {
+    const user = userEvent.setup();
+    renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+    const editor = await screen.findByLabelText('Soul document');
+    expect(screen.getByRole('button', { name: /Core Values/ })).toHaveAttribute('aria-current', 'true');
+    await user.type(editor, ' edited');
+    updateDigitalTwinDocument.mockResolvedValueOnce({ ...DOC, content: 'original edited' });
+    await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+    expect(editor).toHaveFocus();
+    await user.type(editor, '!');
+    await pressControl(user, screen.getByRole('button', { name: 'Discard changes' }));
+    expect(editor).toHaveFocus();
+  });
+
+  it('goes to Back to list when a document opens on a narrow window, and back to the document', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    const user = userEvent.setup();
+    renderTab();
+    await pressControl(user, await screen.findByRole('button', { name: /Core Values/ }));
+    expect(await screen.findByRole('button', { name: 'Back to list' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: /Core Values/ })).toHaveFocus();
+    vi.unstubAllGlobals();
+  });
+
+  describe('side by side', () => {
+    const docs = ['core', 'core', 'enrichment', 'entertainment'].map((category, index) => ({ ...DOC, id: `doc-${index}`, title: `Doc ${index}`, category }));
+    const row = (index) => screen.getByRole('button', { name: new RegExp(`Doc ${index}`) });
+    const announced = () => screen.getAllByRole('status').map((region) => region.textContent).filter(Boolean);
+    const open = async (entry) => {
+      vi.stubGlobal('matchMedia', () => ({ matches: true }));
+      getDigitalTwinDocuments.mockResolvedValue(docs);
+      getDigitalTwinDocument.mockImplementation(async (id) => docs.find((doc) => doc.id === id));
+      renderTab(vi.fn(), entry);
+      await screen.findByRole('button', { name: /Doc 0/ });
+      return userEvent.setup();
+    };
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('is one Tab stop: the open document, with the editor behind it', async () => {
+      const user = await open('/digital-twin/documents?doc=doc-1');
+      // The editor's first control here: no stylesheet hides it in a test.
+      const editor = await screen.findByRole('button', { name: 'Back to list' });
+      await user.tab();
+      await user.tab();
+      expect(row(1)).toHaveFocus();
+      await user.keyboard('{ArrowUp}');
+      expect(row(0)).toHaveFocus();
+      await user.tab();
+      expect(editor).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(row(1)).toHaveFocus();
+    });
+
+    it('moves between the documents without opening them', async () => {
+      const user = await open('/digital-twin/documents');
+      await user.tab();
+      await user.tab();
+      for (const [key, index] of [['{ArrowUp}', 0], ['{ArrowDown}', 1], ['{ArrowDown}', 2], ['{End}', 3], ['{ArrowDown}', 3], ['{Home}', 0]]) {
+        await user.keyboard(key);
+        expect(row(index)).toHaveFocus();
+      }
+      expect(getDigitalTwinDocument).not.toHaveBeenCalled();
+      expect(screen.getByRole('group', { name: /arrow keys/ })).toContainElement(row(3));
+    });
+
+    it('says which document opened, and only after it has loaded', async () => {
+      const user = await open('/digital-twin/documents');
+      let answer;
+      getDigitalTwinDocument.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      await pressControl(user, row(2));
+      expect(announced().join()).not.toContain('Opened');
+      await act(async () => answer(docs[2]));
+      expect(announced()).toEqual(['Opened Doc 2']);
+      expect(row(2)).toHaveFocus();
+    });
+  });
+
+  describe.each([['side by side', true], ['one pane at a time', false]])('after a delete, %s', (_name, wide) => {
+    const NEXT = { ...DOC, id: 'doc-2', title: 'Next Doc', category: 'enrichment' };
+    const open = async (id, docs = [NEXT, DOC]) => {
+      vi.stubGlobal('matchMedia', () => ({ matches: wide }));
+      getDigitalTwinDocuments.mockResolvedValue(docs);
+      getDigitalTwinDocument.mockImplementation(async (docId) => docs.find((doc) => doc.id === docId));
+      const user = userEvent.setup();
+      renderTab(vi.fn(), `/digital-twin/documents?doc=${id}`);
+      await screen.findByLabelText('Soul document');
+      return user;
+    };
+    const confirm = async (user) => {
+      await pressControl(user, screen.getByRole('button', { name: 'Delete' }));
+      await pressControl(user, screen.getByRole('button', { name: 'Delete' }));
+    };
+    afterEach(() => vi.unstubAllGlobals());
+
+    // The page shows Core before Enrichment, whatever the order of the reply.
+    it.each([['doc-1', /Next Doc/], ['doc-2', /Core Values/]])('of %s goes to the document beside it', async (id, name) => {
+      deleteDigitalTwinDocument.mockResolvedValue();
+      await confirm(await open(id));
+      await waitFor(() => expect(screen.queryByLabelText('Soul document')).toBeNull());
+      expect(screen.getByRole('button', { name })).toHaveFocus();
+      expect(screen.getByRole('button', { name })).toHaveAttribute('tabindex', '0');
+      await waitFor(() => expect(screen.getAllByRole('button', { name: /Next Doc|Core Values/ })).toHaveLength(1));
+      expect(screen.getByRole('button', { name })).toHaveFocus();
+    });
+
+    it('goes to Create document when none is left', async () => {
+      deleteDigitalTwinDocument.mockResolvedValue();
+      await confirm(await open('doc-1', [DOC]));
+      expect(await screen.findByText('No documents yet')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Create document' })).toHaveFocus();
+    });
+
+    it('stays on Delete when the server refuses', async () => {
+      deleteDigitalTwinDocument.mockRejectedValue(new Error('offline'));
+      await confirm(await open('doc-1'));
+      expect(await screen.findByRole('button', { name: 'Delete' })).toHaveFocus();
+      expect(screen.getByLabelText('Soul document')).toBeInTheDocument();
+    });
+
+    it('leaves focus alone after a mouse click', async () => {
+      deleteDigitalTwinDocument.mockResolvedValue();
+      const user = await open('doc-1');
+      await user.click(screen.getByRole('button', { name: 'Delete' }));
+      await user.click(screen.getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(screen.queryByLabelText('Soul document')).toBeNull());
+      expect(screen.getByRole('button', { name: /Next Doc/ })).not.toHaveFocus();
+    });
+  });
+});
+
+it('changes the title of a document, in the editor and in the list, and gives the keyboard back', async () => {
+  vi.clearAllMocks();
+  getDigitalTwinDocuments.mockResolvedValue([DOC]);
+  getDigitalTwinDocument.mockResolvedValue(DOC);
+  updateDigitalTwinDocument.mockResolvedValue({ ...DOC, title: 'What I value' });
+  const user = userEvent.setup();
+  renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+  await pressControl(user, await screen.findByRole('button', { name: 'Change title' }));
+  const field = screen.getByLabelText('Document title');
+  expect(field).toHaveFocus();
+  await user.clear(field);
+  await user.type(field, 'What I value{Enter}');
+  expect(updateDigitalTwinDocument).toHaveBeenCalledExactlyOnceWith('doc-1', { title: 'What I value' });
+  expect(await screen.findByRole('heading', { name: 'What I value' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Change title' })).toHaveFocus();
+  expect(screen.queryByText('Core Values')).toBeNull();
+});
+
+it('asks before a navigation drops the text of a new document', async () => {
+  vi.clearAllMocks();
+  getDigitalTwinDocuments.mockResolvedValue([DOC]);
+  let navigate;
+  const Outside = () => { navigate = useNavigate(); return null; };
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={['/digital-twin/documents']}>
+      <Outside />
+      <Routes>
+        <Route path="/digital-twin/documents" element={<DocumentsTab onRefresh={vi.fn()} />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Create document' }));
+  await user.type(screen.getByLabelText('Content'), 'A long text');
+  act(() => navigate('/other'));
+  await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+  expect(screen.getByLabelText('Content')).toHaveValue('A long text');
+  act(() => navigate('/other'));
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
+});
+
+it('changes the category of a document, which moves it in the list', async () => {
+  vi.clearAllMocks();
+  getDigitalTwinDocuments.mockResolvedValue([DOC]);
+  getDigitalTwinDocument.mockResolvedValue(DOC);
+  updateDigitalTwinDocument.mockResolvedValue({ ...DOC, category: 'creative' });
+  const user = userEvent.setup();
+  renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+  const category = await screen.findByRole('combobox', { name: 'Document category' });
+  expect(category).toHaveValue('core');
+  await user.selectOptions(category, 'creative');
+  expect(updateDigitalTwinDocument).toHaveBeenCalledExactlyOnceWith('doc-1', { category: 'creative' });
+  await waitFor(() => expect(category).toHaveValue('creative'));
+  expect(toast.success).toHaveBeenCalledWith('Category saved');
 });

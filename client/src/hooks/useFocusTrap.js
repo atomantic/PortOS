@@ -281,7 +281,10 @@ export default function useFocusTrap(
       // match — must keep falling through, or Tab yanks focus off the video
       // instead of walking into its native controls.
       const steerTarget = initialFocusRef?.current || (container.getAttribute('tabindex') === '-1' ? container : null);
-      const adrift = outside || (activeEl === steerTarget && !focusable.includes(steerTarget));
+      // The same goes for backtab from an unlisted descendant with no control before it, such as a focused dialog card.
+      const leavesAtStart = e.shiftKey && !focusable.includes(activeEl)
+        && (activeEl.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const adrift = outside || leavesAtStart || (activeEl === steerTarget && !focusable.includes(steerTarget));
       if (!adrift && activeEl !== (e.shiftKey ? first : last)) return;
       e.preventDefault();
       (e.shiftKey ? last : first).focus();

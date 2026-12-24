@@ -4,7 +4,7 @@ import { buildPrompt } from '../promptService.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { digitalTwinEvents, loadMeta } from './digital-twin-meta.js';
 import { createDocument, updateDocument, findExistingDocument } from './digital-twin-documents.js';
-import { calculateConfidence, getTwinContext, getGapRecommendations, updateTraits } from './digital-twin-analysis.js';
+import { refreshLocalConfidence, getTwinContext, getGapRecommendations, updateTraits } from './digital-twin-analysis.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 import { analyzeAssessment, analyzeImportedData, saveImportAsDocument } from './digital-twin-import.js';
 
@@ -21,7 +21,7 @@ vi.mock('./digital-twin-meta.js', () => ({
 vi.mock('./digital-twin-documents.js', () => ({ createDocument: vi.fn(), updateDocument: vi.fn(), findExistingDocument: vi.fn() }));
 vi.mock('./digital-twin-analysis.js', async original => ({
   ...await original(),
-  calculateConfidence: vi.fn(),
+  refreshLocalConfidence: vi.fn(),
   getTwinContext: vi.fn(),
   getGapRecommendations: vi.fn(),
   updateTraits: vi.fn()
@@ -98,6 +98,19 @@ describe('analyzeImportedData', () => {
     expect(dataDescription).toContain('A "quoted" review.\nPhantom Film,2024,5,Part two.');
   });
 
+  it('sends the film titles of a Letterboxd file without high ratings, and only the high ones when there are 20', async () => {
+    const describeFilms = async (csv) => {
+      await analyzeImportedData('letterboxd', csv, providerId, model);
+      return buildPrompt.mock.lastCall[1].dataDescription;
+    };
+    expect(await describeFilms(['Date,Name,Year', ...Array.from({ length: 25 }, (_, i) => `2025-01-01,Film ${i + 1},2001`)].join('\n')))
+      .toMatch(/Other films: "Film 1" \(2001\) - not rated, .*"Film 20" \(2001\) - not rated\n/);
+    expect(await describeFilms('Name,Year,Rating\nHigh,2001,4.5\nLow,2002,2.5\nNo Year,,'))
+      .toContain('Top-rated films: "High" (2001) - 4.5/5\nOther films: "Low" (2002) - 2.5/5, "No Year" - not rated\n');
+    expect(await describeFilms(['Name,Year,Rating', ...Array.from({ length: 20 }, () => 'High,2001,5'), 'Low,2002,2'].join('\n')))
+      .not.toContain('Low');
+  });
+
   it('aggregates both Spotify field formats by artist and track', async () => {
     const streams = [
       { artistName: 'First Artist', trackName: 'First Track', msPlayed: 1200000 },
@@ -107,11 +120,25 @@ describe('analyzeImportedData', () => {
 
     const result = await analyzeImportedData('spotify', JSON.stringify({ streams }), providerId, model);
 
-    expect(result).toMatchObject({ source: 'spotify', itemCount: 2 });
+    expect(result).toMatchObject({ source: 'spotify', itemCount: 3 });
     const { dataDescription } = buildPrompt.mock.calls[0][1];
-    expect(dataDescription).toContain('Listening History (1 hours tracked)');
+    expect(dataDescription).toContain('Listening History (3 plays, 1 hours tracked)');
     expect(dataDescription).toContain('Top artists: First Artist (60 min), Second Artist (3 min)');
     expect(dataDescription).toContain('Top tracks: "First Track" by First Artist, "Second Track" by Second Artist');
+  });
+
+  it('counts every Spotify play and hour, also past the top 50 artists (#26669)', async () => {
+    const streams = Array.from({ length: 120 }, (_, i) => (
+      { artistName: `Artist ${i % 60}`, trackName: `Track ${i % 60}`, msPlayed: 1800000 }
+    ));
+
+    const result = await analyzeImportedData('spotify', JSON.stringify(streams), providerId, model);
+
+    expect(result.itemCount).toBe(120);
+    const { dataDescription, itemCount } = buildPrompt.mock.calls[0][1];
+    expect(itemCount).toBe(120);
+    expect(dataDescription).toContain('Listening History (120 plays, 60 hours tracked)');
+    expect(dataDescription.match(/\(60 min\)/g)).toHaveLength(15);
   });
 
   it('summarizes recurring iCal events, including folded summaries and categories', async () => {
@@ -138,7 +165,40 @@ describe('analyzeImportedData', () => {
     expect(dataDescription).toContain('Calendar Analysis (2 events, 1 recurring)');
     expect(dataDescription).toContain('Event types: work: 1, social: 1');
     expect(dataDescription).toContain('Categories: Planning, Internal');
-    expect(dataDescription).toContain('Recurring commitments: Project sync');
+    expect(dataDescription).toContain('Recurring commitments: Project sync (weekly, Wednesday)');
+  });
+
+  it('gives the hours per kind of event, and how often and how long each recurring one is (#26794)', async () => {
+    const event = (...lines) => ['BEGIN:VEVENT', ...lines, 'END:VEVENT'];
+    const ics = [
+      ...event('SUMMARY:Team meeting', 'DTSTART;TZID=Europe/Berlin:20250106T090000', 'DTEND;TZID=Europe/Berlin:20250106T100000', 'RRULE:FREQ=WEEKLY;BYDAY=MO'),
+      ...event('SUMMARY:Planning call', 'DTSTART:20250103T090000Z', 'DTEND:20250103T093000Z', 'RRULE:FREQ=MONTHLY;BYDAY=-1FR'),
+      ...event('SUMMARY:Yoga', 'DTSTART:20250107T180000', 'DTEND:20250107T191500', 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,', ' TH'),
+      ...event('SUMMARY:Birthday', 'DTSTART;VALUE=DATE:20250201', 'DTEND;VALUE=DATE:20250202', 'RRULE:FREQ=YEARLY'),
+    ].join('\r\n');
+    await analyzeImportedData('ical', ics, providerId, model);
+    const { dataDescription } = buildPrompt.mock.calls[0][1];
+    expect(dataDescription).toMatch(/Hours per type, without all-day events and with a recurring event counted once: work: 1\.5 h, fitness: 1\.25 h\n/);
+    expect(dataDescription).toContain('Recurring commitments: Team meeting (weekly, Monday, 1 h); Planning call (monthly, last Friday, 0.5 h); '
+      + 'Yoga (every 2 weeks, Tuesday and Thursday, 1.25 h); Birthday (yearly)');
+  });
+
+  it('fills the book list with others when few books have 4 or 5 stars (#26794)', async () => {
+    const describeBooks = async (rows) => {
+      await analyzeImportedData('goodreads', ['Title,Author,My Rating,Exclusive Shelf', ...rows].join('\n'), providerId, model);
+      return buildPrompt.mock.lastCall[1].dataDescription;
+    };
+    expect(await describeBooks(Array.from({ length: 25 }, (_, i) => `Book ${i + 1},Ann,0,read`)))
+      .toMatch(/Other books: "Book 1" by Ann \(not rated\), .*"Book 20" by Ann \(not rated\)\n/);
+    expect(await describeBooks(['High,Ann,5,read', 'Low,Bo,2,read'])).toContain('Top-rated books: "High" by Ann (5/5)\nOther books: "Low" by Bo (2/5)\n');
+    expect(await describeBooks([...Array.from({ length: 20 }, () => 'High,Ann,5,read'), 'Low,Bo,2,read'])).not.toContain('Low');
+  });
+
+  it('keeps the title of a document that a save replaces (#26794)', async () => {
+    loadMeta.mockResolvedValueOnce({ documents: [{ id: 'd1', filename: 'A.md', title: 'My own title' }] });
+    findExistingDocument.mockResolvedValueOnce({ filename: 'A.md', title: 'My own title' });
+    await saveImportAsDocument('goodreads', { filename: 'A.md', title: 'Model title', content: '# New' });
+    expect(updateDocument).toHaveBeenLastCalledWith('d1', { content: '# New' });
   });
 });
 
@@ -213,6 +273,7 @@ describe('model-suggested document categories', () => {
     ['literature', 'enrichment'],
     [undefined, 'enrichment'],
     ['creative', 'creative'],
+    ['behavioral', 'enrichment'],
   ])('saves an import document with category %s as %s', async (category, expected) => {
     await saveImportAsDocument('goodreads', { filename: 'A.md', title: 'Example', category, content: '# A' });
     expect(createDocument.mock.calls[0][0].category).toBe(expected);
@@ -232,13 +293,14 @@ describe('model-suggested document categories', () => {
       { filename: 'unknown.md', category: 'literature', content: '# A' },
       { filename: 'missing.md', content: '# B' },
       { filename: 'known.md', category: 'social', content: '# C' },
+      { filename: 'tests.md', category: 'behavioral', content: '# D' },
     ] }) });
-    calculateConfidence.mockResolvedValue({ confidence: { overall: 0.4 } });
+    refreshLocalConfidence.mockResolvedValue({ confidence: { overall: 0.4 } });
     getGapRecommendations.mockResolvedValue([]);
 
     await analyzeAssessment('Synthetic assessment', { providerId, model });
 
-    expect(createDocument.mock.calls.map(([data]) => data.category)).toEqual(['enrichment', 'enrichment', 'social']);
+    expect(createDocument.mock.calls.map(([data]) => data.category)).toEqual(['enrichment', 'enrichment', 'social', 'enrichment']);
   });
 });
 
@@ -268,7 +330,7 @@ describe('analyzeAssessment', () => {
       return data;
     });
     findExistingDocument.mockResolvedValue({ filename: 'existing.md', title: 'Kept title' });
-    calculateConfidence.mockResolvedValue({ confidence: { overall: 0.6 } });
+    refreshLocalConfidence.mockResolvedValue({ confidence: { overall: 0.6 } });
     getGapRecommendations.mockResolvedValue(gaps);
 
     const { analysisResult, gaps: returnedGaps } = await analyzeAssessment('Synthetic assessment', { providerId, model });
@@ -290,8 +352,8 @@ describe('analyzeAssessment', () => {
       ],
       confidenceDelta: { before: 0.2, after: 0.6 }
     });
-    expect(calculateConfidence).toHaveBeenCalledTimes(1);
-    expect(getGapRecommendations).toHaveBeenCalledAfter(calculateConfidence);
+    expect(refreshLocalConfidence).toHaveBeenCalledTimes(1);
+    expect(getGapRecommendations).toHaveBeenCalledAfter(refreshLocalConfidence);
     expect(returnedGaps).toEqual(gaps);
     expect(digitalTwinEvents.emit).toHaveBeenCalledWith('interview:analyzed', { analysisResult });
   });
@@ -306,11 +368,26 @@ describe('analyzeAssessment', () => {
     loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
     getTwinContext.mockResolvedValue(twinCtx(''));
     callProviderAI.mockResolvedValue({ text: JSON.stringify({ newDimensions, summary: 'Example summary.' }) });
-    calculateConfidence.mockResolvedValue({ confidence: { overall: 0.4 } });
+    refreshLocalConfidence.mockResolvedValue({ confidence: { overall: 0.4 } });
     getGapRecommendations.mockResolvedValue([]);
 
     const { analysisResult } = await analyzeAssessment('Synthetic assessment', { providerId, model });
     expect(analysisResult.newDimensions).toEqual(expected);
+  });
+
+  it.each([
+    ['percentages', { bigFive: { O: 72 } }],
+    ['scores one level too deep', { traits: { bigFive: { O: 0.7 } } }],
+    ['empty fields', { suggestedDocuments: [], newDimensions: [' '], summary: ' ' }],
+  ])('is an error for a reply with nothing usable: %s (#26618)', async (_name, reply) => {
+    loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
+    getTwinContext.mockResolvedValue(twinCtx(''));
+    callProviderAI.mockResolvedValue({ text: JSON.stringify(reply) });
+
+    expect(await analyzeAssessment('Synthetic assessment', { providerId, model })).toEqual({ error: expect.stringContaining('could not be read') });
+    expect(updateTraits).not.toHaveBeenCalled();
+    expect(createDocument).not.toHaveBeenCalled();
+    expect(digitalTwinEvents.emit).not.toHaveBeenCalled();
   });
 
   it('refuses an over-limit assessment before any provider call instead of trimming it', async () => {
@@ -326,7 +403,7 @@ describe('analyzeAssessment', () => {
     loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
     getTwinContext.mockResolvedValue(twinCtx('Bounded twin context', { truncated: true, limit: 20 }));
     callProviderAI.mockResolvedValue({ text: JSON.stringify({ summary: 'Bounded analysis.' }) });
-    calculateConfidence.mockResolvedValue({ confidence: { overall: 0.5 } });
+    refreshLocalConfidence.mockResolvedValue({ confidence: { overall: 0.5 } });
     getGapRecommendations.mockResolvedValue([]);
 
     const atLimit = 'x'.repeat(MAX_ANALYSIS_INPUT_CHARS);

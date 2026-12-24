@@ -6,6 +6,8 @@ import { createDiskFs } from '../../../../scripts/lib/testMemo.js';
 import { REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 const WORKSPACE_TESTS = trackedFiles(REPO_ROOT, ['*.test.js', '*.test.jsx']);
+// Of the two Vitest configs only the client's imports this plugin: a key that holds it followed that config.
+const CLIENT_CONFIG_IMPORT = 'client/vite.react.js';
 
 describe('vitestTempRootFixture memo closure', () => {
   it('memoizes all nine fixture consumers without exempting direct Git callers', () => {
@@ -25,12 +27,12 @@ describe('vitestTempRootFixture memo closure', () => {
     expect(consumers).toHaveLength(9);
     const serverTests = consumers.filter(test => !test.startsWith('client/'));
     const serverVerdicts = computeTestMemoKeys(serverTests, {
-      fs: serverOnlyFs, workspace: 'server', env: process.env, listFiles: () => WORKSPACE_TESTS,
+      fs: serverOnlyFs, workspace: 'server', env: process.env, listFiles: () => WORKSPACE_TESTS, readCoverage: true,
     });
     expect(serverVerdicts.size).toBe(8);
     for (const [test, verdict] of serverVerdicts) {
       expect(verdict.floor.memoizable, `${test}: ${verdict.floor.reasons.join('; ')}`).toBe(true);
-      expect(verdict.closure.has('client/vitest.config.js'), `${test}: unrelated client config must stay out of the server closure`).toBe(false);
+      expect(verdict.floor.files.has(CLIENT_CONFIG_IMPORT), `${test}: the unrelated client config must stay out of the server closure`).toBe(false);
     }
     const clientTests = consumers.filter(test => test.startsWith('client/'));
     expect(clientTests).toHaveLength(1);
@@ -39,12 +41,13 @@ describe('vitestTempRootFixture memo closure', () => {
       // Server CI can still validate the client's locked config closure from
       // its lockfile without installing unrelated client dependencies.
       planBeforeClientSetup: true,
+      readCoverage: true,
     });
     for (const [test, verdict] of clientVerdicts) {
       expect(verdict.floor.memoizable, `${test}: ${verdict.floor.reasons.join('; ')}`).toBe(true);
       expect(verdict.floor.key).not.toBeNull();
-      expect(verdict.closure.has('client/vitest.config.js')).toBe(true);
-      expect(verdict.closure.has('server/vitest.config.js')).toBe(false);
+      expect(verdict.floor.files.has(CLIENT_CONFIG_IMPORT)).toBe(true);
+      expect(verdict.floor.files.has('server/vitest.config.js')).toBe(false);
     }
 
     const directBudgetImport = computeTestMemoKeys(['scripts/lib/cosWorkerBudget.test.js'], {

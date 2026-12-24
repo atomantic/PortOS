@@ -139,12 +139,12 @@ export function useImageGenPageRuntime() {
     const next = new URLSearchParams(previous);
     next.set('settings', '1');
     return next;
-  });
+  }, { preserveScroll: true });
   const closeSettings = () => setSearchParams((previous) => {
     const next = new URLSearchParams(previous);
     next.delete('settings');
     return next;
-  });
+  }, { replace: true, stepBack: true });
   const backend = useImageGenBackendRuntime();
   const form = useImageGenForm({ searchParams, setSearchParams, backend, initialPrompt: location.state?.mediaPrompt, handoffStylePreset: location.state?.imageStylePreset, handoffReferenceFiles: location.state?.mediaReferenceFiles });
   const gallery = useImageGenGallery({ previewParam: searchParams.get('preview') });
@@ -533,7 +533,7 @@ export function useImageGenPageRuntime() {
     setQueueing(true);
     try {
       const submissions = Array.from({ length: count }, (_, index) => (
-        submitGenerationPayload(batchCopySeed(fields.seed, firstCopy + index))
+        submitGenerationPayload(batchCopySeed(derived.batchSeed, firstCopy + index))
           .then(({ data }) => data).catch((generationError) => generationError)
       ));
       const results = await Promise.all(submissions);

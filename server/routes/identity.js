@@ -8,6 +8,8 @@ import {
   createGoalInputSchema,
   updateGoalInputSchema,
   addMilestoneInputSchema,
+  updateMilestoneInputSchema,
+  updateMilestoneTaskInputSchema,
   addProgressEntrySchema,
   linkActivityInputSchema,
   linkCalendarInputSchema,
@@ -132,13 +134,29 @@ router.put('/goals/:id', asyncHandler(async (req, res) => {
   res.json(goal);
 }));
 
-// DELETE /api/digital-twin/identity/goals/:id — Delete a goal
+// Take the time blocks of a goal, or of one milestone, out of Google Calendar. Resolves how many stay because
+// Google is not connected. Any other calendar error throws, which keeps the goal and the ids of its blocks.
+async function removeTimeBlocks(goalId, milestoneId) {
+  const { goals } = await identityService.getGoals({ strict: true });
+  const blocks = (goals.find(({ id }) => id === goalId)?.scheduledEvents ?? [])
+    .filter((block) => !milestoneId || block.milestoneId === milestoneId).length;
+  if (!blocks) return 0;
+  return goalCalendarScheduler.removeScheduledEvents(goalId, { milestoneId }).then(() => 0, (err) => {
+    if (err.code !== 'NO_AUTH') throw err;
+    return blocks;
+  });
+}
+
+// DELETE /api/digital-twin/identity/goals/:id — Delete a goal and its time blocks in Google Calendar.
+// Answers `{ timeBlocksLeft }` when blocks stay there because Google is not connected.
 router.delete('/goals/:id', asyncHandler(async (req, res) => {
+  const timeBlocksLeft = await removeTimeBlocks(req.params.id);
   const deleted = await identityService.deleteGoal(req.params.id);
   if (!deleted) {
     throw new ServerError('Goal not found', { status: 404, code: 'NOT_FOUND' });
   }
-  res.status(204).send();
+  if (timeBlocksLeft) res.json({ timeBlocksLeft });
+  else res.status(204).send();
 }));
 
 // POST /api/digital-twin/identity/goals/:id/milestones — Add milestone
@@ -151,7 +169,29 @@ router.post('/goals/:id/milestones', asyncHandler(async (req, res) => {
   res.status(201).json(milestone);
 }));
 
-// PUT /api/digital-twin/identity/goals/:id/milestones/:milestoneId/complete — Complete milestone
+// PUT /api/digital-twin/identity/goals/:id/milestones/:milestoneId — Change a milestone's title, description or date
+router.put('/goals/:id/milestones/:milestoneId', asyncHandler(async (req, res) => {
+  const data = validateRequest(updateMilestoneInputSchema, req.body);
+  const goal = await identityService.updateMilestone(req.params.id, req.params.milestoneId, data);
+  if (!goal) {
+    throw new ServerError('Goal or milestone not found', { status: 404, code: 'NOT_FOUND' });
+  }
+  res.json(goal);
+}));
+
+// DELETE /api/digital-twin/identity/goals/:id/milestones/:milestoneId — Delete a milestone and its time blocks in
+// Google Calendar. `timeBlocksLeft` counts the blocks that stay because Google is not connected.
+router.delete('/goals/:id/milestones/:milestoneId', asyncHandler(async (req, res) => {
+  const { id, milestoneId } = req.params;
+  const timeBlocksLeft = await removeTimeBlocks(id, milestoneId);
+  const goal = await identityService.deleteMilestone(id, milestoneId);
+  if (!goal) {
+    throw new ServerError('Goal or milestone not found', { status: 404, code: 'NOT_FOUND' });
+  }
+  res.json({ goal, timeBlocksLeft });
+}));
+
+// PUT /api/digital-twin/identity/goals/:id/milestones/:milestoneId/complete — Switch a milestone between done and open
 router.put('/goals/:id/milestones/:milestoneId/complete', asyncHandler(async (req, res) => {
   const milestone = await identityService.completeMilestone(req.params.id, req.params.milestoneId);
   if (!milestone) {
@@ -281,6 +321,16 @@ router.post('/goals/:id/decompose', asyncHandler(async (req, res) => {
 router.post('/goals/:id/accept-decomposition', asyncHandler(async (req, res) => {
   const data = validateRequest(acceptDecompositionInputSchema, req.body);
   const goal = await identityService.acceptGoalDecomposition(req.params.id, data.milestones);
+  res.json(goal);
+}));
+
+// PUT /api/digital-twin/identity/goals/:id/milestones/:milestoneId/tasks/:taskId — Change a task's title, priority or estimate
+router.put('/goals/:id/milestones/:milestoneId/tasks/:taskId', asyncHandler(async (req, res) => {
+  const data = validateRequest(updateMilestoneTaskInputSchema, req.body);
+  const goal = await identityService.updateMilestoneTask(req.params.id, req.params.milestoneId, req.params.taskId, data);
+  if (!goal) {
+    throw new ServerError('Goal, milestone, or task not found', { status: 404, code: 'NOT_FOUND' });
+  }
   res.json(goal);
 }));
 

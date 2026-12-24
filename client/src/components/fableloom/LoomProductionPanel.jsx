@@ -39,7 +39,8 @@ const productionAssetsForScope = (plan, scope) => {
   return plan.plannedAssets;
 };
 
-const assetIsReady = (asset) => asset.status !== 'blocked' && asset.readiness?.ready !== false;
+// As the server decides it. `readiness` alone speaks of a new render, which an existing asset does not need.
+const assetIsReady = (asset) => asset.status !== 'blocked';
 
 
 function summarizeProductionAssets(plan, scopedAssets, assetScope) {
@@ -75,27 +76,18 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
   const productionIdentity = `${loom.id}:${episode.id}`;
   const productionIdentityRef = useRef(productionIdentity);
   productionIdentityRef.current = productionIdentity;
-  const planInputKey = JSON.stringify({
-    loomId: loom.id,
-    episodeId: episode.id,
-    formatId: renderFormat.formatId,
-    imageMode,
-    imageModel,
-    videoMode,
-    videoModel,
-    effort,
-  });
+  // What the producer chose here. The plan of another choice is not shown while the new one loads.
+  const planChoiceKey = JSON.stringify([
+    loom.id, episode.id, renderFormat.formatId, imageMode, imageModel, videoMode, videoModel, effort,
+  ]);
+  // The plan reads the whole story: scenes, cast, audience role, links and every earlier episode.
+  const planInputKey = JSON.stringify([planChoiceKey, loom.updatedAt]);
   const planInputKeyRef = useRef(planInputKey);
   planInputKeyRef.current = planInputKey;
   const planRequestRef = useRef(0);
 
-  const renderOptions = () => ({
-    ...(imageMode ? { imageMode } : {}),
-    ...(imageModel ? { imageModel } : {}),
-    ...(videoMode ? { videoMode } : {}),
-    ...(videoModel ? { videoModel } : {}),
-    ...(effort ? { effort } : {}),
-  });
+  // All five, with null for "no choice": the server reads a missing one as the choice saved with the story.
+  const renderOptions = () => ({ imageMode, imageModel, videoMode, videoModel, effort });
 
   const [fetchPlan, planning] = useAsyncAction(async () => {
     const requestId = planRequestRef.current + 1;
@@ -125,8 +117,9 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
   useEffect(() => {
     setPlan(null);
     setPlanKey(null);
-    fetchPlan();
-  }, [planInputKey]);
+  }, [planChoiceKey]);
+
+  useEffect(() => { fetchPlan(); }, [planInputKey]);
 
   const { run: activeBatchRun, applyRun: setActiveBatchRun, readState, readError, retry } = useFableLoomRun({
     loomId: loom.id,
@@ -145,7 +138,8 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     const requestedIdentity = productionIdentity;
     const res = await startLoomEpisodeProductionBatch(loom.id, episode.id, {
       ...renderOptions(),
-      // The provider on screen: a default changed since this plan must not send paid clips elsewhere.
+      // The providers on screen: a default changed since this plan must not send paid renders elsewhere.
+      imageMode: plan.renderOptions?.imageMode,
       ...(selectedAssetTypes ? { assetTypes: selectedAssetTypes } : { videoMode: plan.renderOptions?.videoMode }),
     }, { silent: true });
     if (productionIdentityRef.current === requestedIdentity) setActiveBatchRun(res);
@@ -182,7 +176,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     ...(episode?.nodes?.length && !storyReadiness.ready
       ? [{ message: storyReadiness.reason, nodeId: null }]
       : []),
-    ...[...(plan?.planningIssues || []), ...(assetScope === 'images' ? [] : plan?.videoIssues || [])]
+    ...[...(plan?.planningIssues || []), ...(plan?.imageIssues || []), ...(assetScope === 'images' ? [] : plan?.videoIssues || [])]
       .map((message) => ({ message, nodeId: null })),
     ...scopedAssets
       .filter((asset) => !assetIsReady(asset) && !asset.awaitsApproval)
@@ -255,7 +249,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
             />
             <LoomRenderFormatControls
               assetScope={assetScope}
-              image={{ mode: imageMode, setMode: setImageMode, model: imageModel, setModel: setImageModel, modelList: imageModelList }}
+              image={{ mode: imageMode, setMode: setImageMode, model: imageModel, setModel: setImageModel, modelList: imageModelList, plannedMode: plan.renderOptions?.imageMode }}
               video={{ mode: videoMode, setMode: setVideoMode, model: videoModel, setModel: setVideoModel, modelList: videoModelList, plannedMode: plan.renderOptions?.videoMode }}
               effort={effort}
               setEffort={setEffort}

@@ -1,4 +1,4 @@
-import { useState, Fragment } from 'react';
+import { useCallback, useState, Fragment } from 'react';
 import { Plus, Edit2, Trash2, Save, X, Check, GripVertical } from '../../icons';
 import { useDraggable, useDroppable } from '../../../lib/dnd/index.js';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -37,6 +37,7 @@ export default function BucketCard({
   const formFromBucket = () => ({ name: bucket.name, color: bucket.color, icon: bucket.icon || '' });
   const [editing, setEditing] = useState(false);
   const editRef = useSwapFocus(editing);
+  const cardRef = useSwapFocus(links.length);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [form, setForm] = useState(formFromBucket);
   const [addUrl, setAddUrl] = useState('');
@@ -48,6 +49,7 @@ export default function BucketCard({
     id: bucketDropId(bucket.id),
     data: { kind: BUCKET_KIND, bucketId: bucket.id, bucketName: bucket.name, bucketIndex },
   });
+  const setCardRef = useCallback((node) => { setCardDropRef(node); cardRef.current = node; }, [setCardDropRef, cardRef]);
   const {
     attributes: bucketDragAttrs, listeners: bucketDragListeners,
     setNodeRef: setBucketDragRef, setActivatorNodeRef: setBucketActivatorRef,
@@ -85,7 +87,9 @@ export default function BucketCard({
 
   return (
     <div
-      ref={setCardDropRef}
+      ref={setCardRef}
+      role="group"
+      aria-label={bucket.name}
       className={`flex flex-col bg-port-card border rounded-lg overflow-hidden transition-colors ${
         isBucketOver ? 'border-port-accent ring-1 ring-port-accent' : 'border-port-border'
       } ${isBucketDragging ? 'opacity-30' : ''}`}
@@ -124,6 +128,7 @@ export default function BucketCard({
                   className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-5 h-5 rounded-full ${BUCKET_COLORS[key].dot} flex items-center justify-center`}
                   title={key}
                   aria-label={`Color ${key}`}
+                  aria-pressed={form.color === key}
                 >
                   {form.color === key && <Check size={12} className="text-white" />}
                 </button>
@@ -168,14 +173,14 @@ export default function BucketCard({
             ref={editRef}
             onClick={startEdit}
             className="shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] rounded text-gray-400 hover:text-white transition-colors"
-            title="Edit bucket" aria-label="Edit bucket"
+            title="Edit bucket" aria-label={`Edit bucket ${bucket.name}`}
           >
             <Edit2 size={14} />
           </button>
           <button
             onClick={() => setConfirmDelete(true)}
             className="shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] rounded text-gray-400 hover:text-port-error transition-colors"
-            title="Delete bucket" aria-label="Delete bucket"
+            title="Delete bucket" aria-label={`Delete bucket ${bucket.name}`}
           >
             <Trash2 size={14} />
           </button>

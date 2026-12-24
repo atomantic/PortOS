@@ -5,8 +5,9 @@
  * functions.
  *
  * Persistence: data/media-jobs.json holds queued + running + recently-finished
- * jobs. On boot, local child-process jobs fail as interrupted and
- * idempotent remote jobs reconcile against their surviving work.
+ * jobs. On boot, local child-process jobs fail as interrupted, idempotent
+ * remote jobs reconcile against their surviving work, and hosted video
+ * renders with a saved provider request are collected.
  * Completed/failed/canceled entries older than 24h or beyond the 500-most-
  * recent are pruned to keep the file small.
  *
@@ -35,7 +36,7 @@ import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { MEDIA_QUEUE_PERSIST_FAILED } from './admission.js';
 import { snapshotQuotaCooldowns, restoreQuotaCooldowns } from './limits.js';
 import {
-  queue, cloudRunning, remoteRunning, archive, videoHolds, mediaJobEvents, terminalOperations,
+  queue, cloudRunning, remoteRunning, archive, videoHolds, mediaJobEvents, terminalOperations, continuesRemoteRequest,
   getRunningJob, findJob, listJobs, swimlanePositions, trackTerminalOperation, isTopazUpscale,
 } from './state.js';
 import { wakeWorker } from './workerSignal.js';
@@ -227,10 +228,13 @@ async function persistImpl({ onSnapshotWritten, trimArchive = true } = {}) {
   if (snapshot.hasDeferredCompletion) recoverCompletionsUnderAdmission();
 }
 
+// A failed job whose accepted render is still to be collected.
+export const canCheckAgain = (job) => job.status === 'failed' && continuesRemoteRequest(job);
+
 function trimArchiveForSnapshot() {
   const cutoff = Date.now() - COMPLETED_TTL_MS;
   const pendingArchive = archive.filter((job) => job.durabilityPending);
-  const retained = (job) => job.params?.remotePeerReservation === true || job.result?.topazUncertain === true || job.result?.topazRecoveryAvailable === true;
+  const retained = (job) => job.params?.remotePeerReservation === true || canCheckAgain(job) || job.result?.topazUncertain === true || job.result?.topazRecoveryAvailable === true;
   const isImported = (job) => job.imported === true && !job.durabilityPending && !retained(job);
   const trimmedArchive = archive.filter(isImported).slice(-MAX_IMPORTED_ARCHIVE)
     .concat(archive
@@ -264,11 +268,12 @@ function captureQueueSnapshot() {
   const canWriteOutcome = (job) => completionAdmitted || job.durabilityPending?.status !== 'completed';
   const hasDeferredCompletion = [...pendingTransitions.keys()].some((job) => !canWriteOutcome(job));
   // Strip non-serializable bits.
-  const serializable = live.map((job) => (canWriteOutcome(job) ? { ...job, ...job.durabilityPending } : job)).map(({ id, kind, owner, status, queuedAt, startedAt, completedAt, params, result, error, position, progress, statusMsg, etaMs, durabilityPending, imported, referenceImageFilenames, videoExecution, videoExecutions, cancelRequested, visualProfileFinishing, transientAttempts, transientRetryAt, remoteSubmittedAt, submitRefused, errorCode }) =>
+  const serializable = live.map((job) => (canWriteOutcome(job) ? { ...job, ...job.durabilityPending } : job)).map(({ id, kind, owner, status, queuedAt, startedAt, completedAt, params, result, error, position, progress, statusMsg, etaMs, durabilityPending, imported, referenceImageFilenames, videoExecution, videoExecutions, cancelRequested, visualProfileFinishing, transientAttempts, transientRetryAt, remoteSubmittedAt, submitRefused, errorCode, remoteRequest }) =>
     ({ id, kind, owner, status, queuedAt, startedAt, completedAt, params, result, error, position, progress, statusMsg, etaMs,
-      ...((status === 'running' && visualProfileFinishing || kind === 'video-upscale' && params?.mode === 'topaz') && cancelRequested === true ? { cancelRequested: true } : {}),
+      ...((status === 'running' && visualProfileFinishing || kind === 'video-upscale' && params?.mode === 'topaz' || remoteRequest && status !== 'failed') && cancelRequested === true ? { cancelRequested: true } : {}),
       ...(imported === true ? { imported } : {}),
       ...(remoteSubmittedAt ? { remoteSubmittedAt } : {}),
+      ...(remoteRequest && ['queued', 'running', 'failed'].includes(status) ? { remoteRequest } : {}),
       ...(submitRefused === true ? { submitRefused } : {}),
       ...(typeof errorCode === 'string' ? { errorCode } : {}),
       ...(Array.isArray(referenceImageFilenames) ? { referenceImageFilenames } : {}),
@@ -442,7 +447,8 @@ async function restorePersistedJob(persisted) {
   }
   // Explicit Video Start grants one process lifetime. Restored jobs wait for
   // project reconciliation; replaying an unknown paid submit could charge twice.
-  if (j.params?.videoProduction && ['queued', 'running'].includes(j.status)) {
+  // An accepted request is not submitted again, so it goes on.
+  if (j.params?.videoProduction && ['queued', 'running'].includes(j.status) && !continuesRemoteRequest(j)) {
     archive.push({ ...j, status: 'failed', error: 'Video production paused after restart', completedAt: new Date().toISOString(),
       params: { ...restoredParams(j), videoProduction: { ...j.params.videoProduction, submissionUncertain: j.status === 'running' } } });
     return { failedId: j.id };
@@ -460,6 +466,11 @@ async function restorePersistedJob(persisted) {
 async function restoreInterruptedRunningJob(j) {
   if (isTopazUpscale(j)) {
     queue.push({ ...j, status: 'queued', params: { ...j.params, topazRecovery: true } });
+    return {};
+  }
+  if (continuesRemoteRequest(j)) {
+    queue.push({ ...j, status: 'queued', params: restoredParams(j) });
+    console.log(`🔁 media-job [${j.id.slice(0, 8)}] ${j.params?.mode} render continues after the restart`);
     return {};
   }
   // A canceled finish already has its original image. When no remote
@@ -615,7 +626,7 @@ export function removeFailedCanceledJobs({ kind, projectId, workId }) {
     // Production attempts may still need their queue receipt during recovery,
     // even when the provider submission itself is known to have failed.
     const removed = matches.filter(({ job }) => canRemoveArchivedJob(job)
-      && job.result?.topazRecoveryAvailable !== true && !job.params?.videoProduction);
+      && job.result?.topazRecoveryAvailable !== true && !canCheckAgain(job) && !job.params?.videoProduction);
     const skipped = matches.length - removed.length;
     if (!removed.length) return { deletedIds: [], skipped };
 

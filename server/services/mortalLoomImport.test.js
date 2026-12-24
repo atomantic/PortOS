@@ -58,12 +58,12 @@ it('imports daily records and the profile into the stores the normal readers use
   await source({
     alcoholDrinks: [beer('ML-DRINK')],
     nicotineEntries: [{ id: 'ML-NIC', date: '2026-01-02', product: 'Example pouch', mgPerUnit: 6, count: 2 }],
-    bodyEntries: [{ id: 'ML-BODY', date: '2026-01-02', weight: 180, bodyFat: 20 }],
+    bodyEntries: [{ id: 'ML-BODY', date: '2026-01-02', weightLbs: 180, bodyFatPct: 20 }],
     profile: { biologicalSex: 'female', birthDate: '1990-05-05', lifestyle: { sleepHoursPerNight: 8, bmi: 22 } },
   });
   await seed(localPath('daily-log.json'), {
     entries: [{ date: '2026-01-02', alcohol: { drinks: [{ id: 'local-drink', name: 'Example wine', oz: 5, abv: 12, count: 1 }], standardDrinks: 1 },
-      body: { weight: 175 }, notes: 'Example tenant' }],
+      body: { weightLbs: 175 }, notes: 'Example tenant' }],
     lastEntryDate: '2026-01-02',
     eventTombstones: [{ id: 'gone', deletedAt: '2026-01-01T00:00:00.000Z' }],
   });
@@ -82,7 +82,7 @@ it('imports daily records and the profile into the stores the normal readers use
   const [nicotineDay] = await getDailyNicotine();
   expect(nicotineDay.nicotine).toEqual({ items: [{ id: 'ML-NIC', product: 'Example pouch', mgPerUnit: 6, count: 2 }], totalMg: 12 });
   // Fill-only body: the local weight edit wins, the missing field is filled.
-  expect(await getBodyHistory()).toEqual([{ date: '2026-01-02', weight: 175, bodyFat: 20 }]);
+  expect(await getBodyHistory()).toEqual([{ date: '2026-01-02', weightLbs: 175, fatPct: 20 }]);
   const config = await getConfig();
   expect(config).toMatchObject({ sex: 'female', sexSource: 'mortalloom', birthDate: '1990-05-05' });
   expect(config.lifestyle).toEqual({ sleepHoursPerNight: 6, bmi: 22 });

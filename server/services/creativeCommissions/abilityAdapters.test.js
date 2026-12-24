@@ -264,6 +264,17 @@ describe('per-ability directives steer the planner to the right tools', () => {
     expect(long).toContain('Example Track');
     expect(long).toContain('soft pads');
     expect(buildCommissionDirective(commission).renderPrompt).toBeUndefined();
+
+    const styleSource = { text: 'Art direction base: ink wash', mood: 'hushed, rain-grey' };
+    const withLook = buildCommissionDirective(commission, { tasteRecipe, styleSource }).renderPrompt;
+    expect(withLook).toContain('Style: warm tape. Mood: hushed, rain-grey.\n\n');
+    expect(withLook).not.toContain('Art direction base');
+
+    // A brief that fills the prompt keeps its own words; the mood gives way.
+    const full = buildCommissionDirective(
+      { ...commission, brief: { intent: MAXED_INTENT } }, { tasteRecipe, styleSource },
+    ).renderPrompt;
+    expect(full).toBe(long);
   });
 
   it('music-video: asks for both a music bed and a video scored to it', () => {
@@ -299,6 +310,12 @@ describe('sanitizeGeneration — fills defaults and preserves only the type keys
     });
     expect(getAbilityAdapter('image').sanitizeGeneration({ imageCount: 99 }).imageCount).toBe(1);
     expect(getAbilityAdapter('image').sanitizeGeneration({ imageCount: 4 }).imageCount).toBe(4);
+  });
+
+  it('a stored music video loses the retired image pin and keeps the rest', () => {
+    expect(getAbilityAdapter('music-video').sanitizeGeneration({ quality: 'high', videoMode: 'grok', imageMode: 'codex', imageModelId: 'old' })).toEqual({
+      model: null, quality: 'high', aspectRatio: '16:9', targetDurationSeconds: 10, durationMode: 'manual', videoMode: 'grok', videoModelId: null,
+    });
   });
 
   it('music keeps only model + lengthSeconds', () => {
@@ -384,12 +401,6 @@ describe('buildRenderBackendPin — per-commission render backend (#3135)', () =
   it('carries a cloud pin with a null model id (cloud CLIs pick their own model)', () => {
     expect(buildRenderBackendPin({ generation: { imageMode: 'grok', imageModelId: null } }))
       .toEqual({ image: { mode: 'grok', modelId: null } });
-  });
-
-  it('carries both kinds for a music-video commission', () => {
-    expect(buildRenderBackendPin({
-      generation: { videoMode: 'grok', videoModelId: null, imageMode: 'codex', imageModelId: null },
-    })).toEqual({ video: { mode: 'grok', modelId: null }, image: { mode: 'codex', modelId: null } });
   });
 
   it('is reflected in buildProjectParams only when pinned', () => {

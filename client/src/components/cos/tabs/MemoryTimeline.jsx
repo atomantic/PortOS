@@ -1,6 +1,8 @@
 import { formatWeekdayDate } from '../../../lib/formatters';
+import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
 
 export default function MemoryTimeline({ memories }) {
+  const stickyHeaderRef = useStickyTopOffset();
   const grouped = memories.reduce((acc, m) => {
     const date = m.createdAt?.split('T')[0] || 'Unknown';
     if (!acc[date]) acc[date] = [];
@@ -12,9 +14,9 @@ export default function MemoryTimeline({ memories }) {
 
   return (
     <div className="space-y-6">
-      {dates.map(date => (
+      {dates.map((date, index) => (
         <div key={date}>
-          <h3 className="text-sm font-medium text-gray-400 mb-2 sticky top-0 bg-port-bg py-1">
+          <h3 ref={index === 0 ? stickyHeaderRef : undefined} className="text-sm font-medium text-gray-400 mb-2 sticky top-0 bg-port-bg py-1">
             {formatWeekdayDate(date)}
           </h3>
           <ul role="list" className="border-l border-port-border pl-4 space-y-3">

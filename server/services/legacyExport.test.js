@@ -1,6 +1,6 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { afterAll, describe, it, expect, vi } from 'vitest';
-import { rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
@@ -22,7 +22,9 @@ import {
   buildLegacyPdf,
   previewLegacyExport,
   getSectionKeys,
+  HEALTH_METRICS,
 } from './legacyExport.js';
+import { normalizeXmlRecord } from './appleHealthXml.js';
 import { parseZip } from '../lib/zipStream.js';
 import { pdfSnapshot, summarizePdf } from '../test/pdfStructure.js';
 
@@ -57,7 +59,7 @@ function sampleData() {
     genome: { uploaded: true, snpCount: 600000, markerCount: 42 },
     taste: { sections: [{ id: 'music', label: 'Music', status: 'completed', summary: 'Loves jazz.' }, { id: 'film', label: 'Film', status: 'in_progress', summary: null }] },
     chronotype: { type: 'Lion', confidence: 0.8 },
-    longevity: { lifeExpectancy: { baseline: 78, adjusted: 90 } },
+    longevity: { confidence: 0.5, lifeExpectancy: { baseline: 78, adjusted: 90 } },
     traits: { bigFive: { O: 0.8, C: 0.6 }, valuesHierarchy: [{ value: 'Curiosity', priority: 1 }], communicationProfile: { formality: 4, verbosity: 6, emojiUsage: 'rare' } },
     brain: {
       people: [{ id: 'p1', name: 'Ada', context: 'A friend.', followUps: [], tags: [] }],
@@ -109,6 +111,18 @@ describe('redactSecrets', () => {
 });
 
 describe('buildBundleFiles', () => {
+  it('prints each taste section that has a summary, also a reopened one, and no empty heading', () => {
+    const sections = [
+      { label: 'Music', status: 'completed', summary: 'Loves jazz.' },
+      { label: 'Film', status: 'completed', summary: null },
+      { label: 'Food', status: 'in_progress', summary: 'Likes it spicy.' },
+    ];
+    const profile = buildBundleFiles({ ...sampleData(), taste: { sections } }).files.find(f => f.name === 'identity/profile.md').data.toString();
+    expect(profile).toContain('### Music\n\n\nLoves jazz.');
+    expect(profile).toContain('### Food\n\n\nLikes it spicy.');
+    expect(profile).not.toContain('Film');
+  });
+
   it('includes every present section with no filter', () => {
     const { files, sections } = buildBundleFiles(sampleData());
     const names = files.map(f => f.name);
@@ -171,6 +185,15 @@ describe('buildBundleFiles', () => {
     expect(buildBundleFiles(empty).sections.health.label).toBe('Health Summary');
   });
 
+  it('leaves the Longevity section out of the profile for a default record (#26659)', () => {
+    const profileOf = (longevity) => buildBundleFiles({ ...sampleData(), longevity }).files
+      .find((f) => f.name === 'identity/profile.md').data.toString();
+    const defaultRecord = { derivedAt: '2026-01-01T00:00:00.000Z', confidence: 0, timeHorizons: null, lifeExpectancy: { baseline: 78.5, adjusted: 78.5 } };
+    expect(profileOf(defaultRecord)).not.toContain('## Longevity');
+    expect(profileOf({ ...defaultRecord, confidence: 0.4 })).toContain('## Longevity');
+    expect(profileOf({ ...defaultRecord, timeHorizons: { yearsRemaining: 40 } })).toContain('## Longevity');
+  });
+
   it('marks absent sections present:false and emits no files for them', () => {
     const empty = { twinPrompt: '', claudeMd: '', stories: [], genome: { uploaded: false },
       taste: { sections: [] }, chronotype: null, longevity: null, traits: null,
@@ -221,14 +244,14 @@ describe('key decisions section (enriched derivation)', () => {
   it('derives decisions from completed goals, milestones, AND decision-tagged brain entries', () => {
     const d = sampleData();
     d.goals = [
-      { id: 'g1', title: 'Move to the coast', status: 'completed', description: 'Relocated in 2023.', completedAt: '2023-08-01T00:00:00Z' },
+      { id: 'g1', title: 'Move to the coast', status: 'completed', description: 'Relocated in 2023.', completedDate: '2023-08-01', updatedAt: '2024-01-01T00:00:00Z' },
       { id: 'g2', title: 'Write a book', status: 'active',
         milestones: [{ id: 'ms1', title: 'Finish the outline', completedAt: '2024-05-01T00:00:00Z' }] },
     ];
     d.brain.ideas = [{ id: 'i1', title: 'Decision: leave the startup', content: 'Chose independence over equity.', tags: ['decision'] }];
     d.brain.journals = [{ id: 'j1', title: 'A normal day', content: 'Nothing notable.' }];
     const md = decisionsMd(d);
-    expect(md).toContain('Move to the coast');        // completed goal
+    expect(md).toContain('**Move to the coast** — Relocated in 2023. _(2023-08-01)_'); // completed goal
     expect(md).toContain('Finish the outline');       // completed milestone
     expect(md).toContain('Decision: leave the startup'); // tagged brain entry
     expect(md).not.toContain('A normal day');         // untagged brain entry excluded
@@ -294,13 +317,19 @@ describe('identity.json genome minimization', () => {
     data.genome = { uploaded: true, uploadedAt: 'x', filename: 'Jane-Doe-23andme.txt', snpCount: 5, build: '37', markerCount: 1,
       statusCounts: { concern: 1 }, lastScanAt: 'y', savedMarkers: { rs123: { genotype: 'AG', notes: 'SECRETNOTE' } } };
     data.chronotype = { type: 'Lion', geneticMarkers: { rs1: 'AA' }, caffeineMarkers: { rs2: 'CC' } };
-    data.longevity = { lifeExpectancy: { baseline: 78, adjusted: 90 }, longevityMarkers: { rs3: 'GG' }, cardiovascularMarkers: { rs4: 'TT' } };
+    data.longevity = { confidence: 0.5, lifeExpectancy: { baseline: 78, adjusted: 90 }, longevityMarkers: { rs3: 'GG' }, cardiovascularMarkers: { rs4: 'TT' } };
     const { files } = buildBundleFiles(data);
     const json = files.find((f) => f.name === 'data/identity.json').data.toString();
     for (const leak of ['Jane-Doe', 'rs123', 'SECRETNOTE', 'rs1', 'rs2', 'rs3', 'rs4', 'savedMarkers']) expect(json).not.toContain(leak);
     expect(JSON.parse(json).genome).toMatchObject({ uploaded: true, snpCount: 5, markerCount: 1 });
     expect(JSON.parse(json).longevity.lifeExpectancy.adjusted).toBe(90);
   });
+});
+
+it('leaves the markers that the genome file does not hold out of the count (#26794)', () => {
+  const data = sampleData();
+  data.genome = { uploaded: true, snpCount: 5, markerCount: 10, statusCounts: { typical: 7, not_found: 3 } };
+  expect(buildBundleFiles(data).files.map(({ data: text }) => String(text)).join('\n')).toContain('**Markers tracked**: 7');
 });
 
 describe('buildManifest', () => {
@@ -453,6 +482,29 @@ describe('buildLegacyZip includePdf', () => {
     expect(manifest.pdf.included).toBe(false);
     const entries = await unzip(buffer);
     expect(entries['legacy-portrait.pdf']).toBeUndefined();
+  });
+});
+
+describe('health summary from stored day files', () => {
+  it('holds the body mass and the whole day of steps', async () => {
+    const dir = join(lazyTempDataRoot('legacy-export-test-'), 'health');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, '2026-05-01.json'), JSON.stringify({ date: '2026-05-01', metrics: {
+      body_mass: [{ date: '2026-05-01 08:00:00', qty: 150 }],
+      step_count: [{ date: '2026-05-01 08:00:00', qty: 3000 }, { date: '2026-05-01 09:00:00', qty: 40 }],
+    } }));
+    const { buffer } = await buildLegacyZip({ sections: ['health'] });
+    await rm(dir, { recursive: true });
+    const summary = (await unzip(buffer))['health/health-summary.md'].toString();
+    expect(summary).toContain('**Body mass**: 150');
+    expect(summary).toContain('**Daily steps**: 3040');
+  });
+
+  it('asks only for names the Apple Health import writes', () => {
+    const imported = ['RestingHeartRate', 'HeartRateVariabilitySDNN', 'BodyMass', 'StepCount', 'VO2Max'].map((type) => normalizeXmlRecord({
+      attributes: { type: `HKQuantityTypeIdentifier${type}`, value: '1', startdate: '2026-05-01 08:00:00 +0000' },
+    }).metricName);
+    expect(HEALTH_METRICS.map(([name]) => name)).toEqual(imported);
   });
 });
 

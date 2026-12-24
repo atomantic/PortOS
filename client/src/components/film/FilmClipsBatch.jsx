@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { filmClipLaneOptions, filmClipModelOptions, FILM_CLIPS_MAX_BATCH } from '../../lib/filmClipLanes.js';
-import { formatUsd, plural } from '../../lib/formatters.js';
+import { formatUsd, paidClipsText, plural } from '../../lib/formatters.js';
 import { listVideoModels } from '../../services/apiImageVideo';
 import { cancelQueuedFilmClips, previewFilmClips, queueFilmClips, retryFailedFilmClips } from '../../services/apiFilm';
 import { useHouseRulesRevision } from '../../hooks/useHouseRulesRevision';
@@ -65,6 +65,7 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
   const [local, setLocal] = useState(NO_LOCAL_MODELS);
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
   const [submitting, setSubmitting] = useState(false);
+  const [refusal, setRefusal] = useState(null);
   const [rulesOn, setRulesOn] = useState(true);
   const rulesRevision = useHouseRulesRevision();
   const eligible = useMemo(() => scenes.filter((shot) => stableIds.has(shot.sceneId)), [scenes, stableIds]);
@@ -97,6 +98,7 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
     // Speed and start offset set the lengths and prices, so a saved finishing change re-previews and an unseen one is refused.
     expectedFinishingRevision: revision.finishing?.revision ?? null,
   } : null), [revision?.id, revision?.contentHash, revision?.finishing?.revision, lane, model, needsModel, onlyApproved, fromShot, toShot, rulesOn]);
+  const renderingKey = [...rendering].sort().join('\n');
   const wantsPreview = Boolean(open && !blocked && input);
 
   // The local catalog is read once, when the director first picks the local renderer.
@@ -122,24 +124,30 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
       .then((data) => { if (current) setPreview({ status: 'ready', data, error: null }); })
       .catch((error) => { if (current) setPreview({ status: 'error', data: null, error: error.message || 'Could not prepare the clips' }); });
     return () => { current = false; };
-  }, [wantsPreview, workId, input, rulesRevision]);
+    // A render that starts or ends changes which shots the batch takes, and so its price.
+  }, [wantsPreview, workId, input, rulesRevision, renderingKey]);
+  useEffect(() => setRefusal(null), [input]);
+  const problem = refusal || preview.error;
 
-  const close = () => { setOpen(false); setAccepted(false); setRulesOn(true); };
+  const close = () => { setOpen(false); setAccepted(false); setRulesOn(true); setRefusal(null); };
   const data = preview.status === 'ready' ? preview.data : null;
   const unpriced = data ? data.estimateUsd === null : false;
-  const canQueue = Boolean(data?.count) && !submitting && (!unpriced || accepted);
+  const paid = data?.collect.length ?? 0;
+  const canQueue = Boolean(data?.count || paid) && !submitting && (!unpriced || accepted);
   const submit = async () => {
     if (!canQueue) return;
     setSubmitting(true);
+    setRefusal(null);
     try {
       const result = await queueFilmClips(workId, { ...input, ...(unpriced ? { acceptUnpriced: true } : {}) }, { silent: true });
       onQueued(result.jobs);
-      toast.success(`Queued ${plural(result.jobs.length, 'clip')}`);
+      const rendered = result.jobs.length - result.collected;
+      toast.success([rendered > 0 && `Queued ${plural(rendered, 'clip')}`, result.collected > 0 && `Fetching ${plural(result.collected, 'paid clip')}`].filter(Boolean).join(' · '));
       close();
     } catch (error) {
       // A batch the queue only partly admitted keeps rendering what it admitted: show those spinners with the refusal.
       if (error.context?.jobs?.length) onQueued(error.context.jobs);
-      setPreview((previous) => ({ ...previous, error: error.message || 'Could not queue the clips' }));
+      setRefusal(error.message || 'Could not queue the clips');
     } finally {
       setSubmitting(false);
     }
@@ -160,7 +168,7 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
         </button>
       </div>
       {loadError && <p role="alert" className="mt-1 text-[11px] text-port-error">Could not read the clips in the render queue: {loadError}</p>}
-      <BatchQueueStrip noun="clip" rendering={rendering} failedCount={failedShots.size} queue={queue} practiceOffer={practiceOffer} />
+      <BatchQueueStrip noun="clip" rendering={rendering} waitingCount={waiting.length} failed={failedShots} queue={queue} practiceOffer={practiceOffer} />
       <BatchWaitingList noun="clip" waiting={waiting} scenes={scenes} />
       {blocked && <p className="mt-1 text-[11px] text-port-text-muted">{blocked}</p>}
       {open && !blocked && (
@@ -210,8 +218,9 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
                 ? `Queue ${plural(data.count, 'clip')} on ${laneLabel}${modelLabel ? ` · ${modelLabel}` : ''}. ${unpriced
                   ? 'Price unknown for this renderer.'
                   : `About ${formatUsd(data.estimateUsd)}.`}`
-                : 'No shot has an approved still waiting for a clip.'}
+                : paid > 0 ? 'No new clip to queue.' : 'No shot has an approved still waiting for a clip.'}
               {data.count > 0 && !unpriced && data.count > 1 && ` ${formatUsd(data.estimateUsd / data.count)} per clip on average.`}
+              {paid > 0 && ` ${paidClipsText(paid)}`}
             </p>
           )}
           {data?.count > 0 && unpriced && (
@@ -219,6 +228,14 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
               <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
               <span>I accept queueing these clips without a price estimate.</span>
             </label>
+          )}
+          {paid > 0 && (
+            <details className="text-xs text-port-text-muted">
+              <summary className="cursor-pointer">{plural(paid, 'paid clip')} to fetch</summary>
+              <ul aria-label="Paid clips to fetch" className="mt-1 space-y-0.5">
+                {data.collect.map((shot) => <li key={shot.shotId}><strong>{shot.shotId}</strong>: {shot.direction || shot.heading}</li>)}
+              </ul>
+            </details>
           )}
           {data?.skipped?.length > 0 && (
             <details className="text-xs text-port-text-muted">
@@ -235,12 +252,12 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
               </ul>
             </details>
           )}
-          {preview.error && <p role="alert" className="text-xs text-port-error">{preview.error}</p>}
-          <HouseRulesToggle on={rulesOn} onChange={setRulesOn} perShot refused={Boolean(preview.error)}
+          {problem && <p role="alert" className="text-xs text-port-error">{problem}</p>}
+          <HouseRulesToggle on={rulesOn} onChange={setRulesOn} perShot refused={Boolean(problem)}
             additions={data ? data.shots.flatMap((shot) => shot.promptAdditions ?? []) : null} />
           <div className="flex flex-wrap gap-1.5">
             <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={!canQueue} onClick={submit}>
-              {submitting ? 'Queueing…' : data?.count ? `Queue ${plural(data.count, 'clip')}` : 'Queue'}
+              {submitting ? 'Queueing…' : [data?.count > 0 && `Queue ${plural(data.count, 'clip')}`, paid > 0 && `Fetch ${plural(paid, 'paid clip')}`].filter(Boolean).join(' · ') || 'Queue'}
             </button>
             <button type="button" className="port-studio-btn" onClick={close}>Cancel</button>
           </div>

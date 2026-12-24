@@ -3,9 +3,10 @@ import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { sameJsonShape } from '../../../lib/sameJsonShape.js';
 import { useNavigate, useParams, useLocation, useSearchParams } from '../../../lib/router/index.js';
 import { getMemoryBackendStatus } from '../../../services/apiMemory.js';
-import { Plus, X, Search, AlertTriangle, NotebookPen } from '../../icons';
+import { Plus, AlertTriangle, NotebookPen } from '../../icons';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
+import SearchField from '../../ui/SearchField';
 import { MEMORY_TABS, DESTINATIONS } from '../constants';
 import BrailleSpinner from '../../BrailleSpinner';
 import ToggleChip from '../../ui/ToggleChip';
@@ -14,6 +15,7 @@ import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import useMounted from '../../../hooks/useMounted';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { listThreads } from '../../../services/apiBrainThreads.js';
@@ -106,6 +108,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     return () => { editSession.current = null; };
   }, [activeType, cancelEdit]);
   const [showAdd, setShowAdd] = useState(false);
+  const addRef = useSwapFocus(showAdd);
   const [addForm, setAddForm] = useState({});
   const pendingDoneIds = useRef(new Set());
   // Add-form fields are type-specific; never carry them across type tabs.
@@ -385,27 +388,24 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
   const { data: ideaMatches } = useSocketResource(fetchIdeaMatches, { events: IDEA_MATCH_EVENTS, matchesEvent: changesIdeaMatches, enabled: activeType === 'ideas' });
 
   const renderRecord = (record) => (
-    editingId === record.id && recordId !== record.id
-      ? <MemoryRecordEditPanel key={record.id} type={activeType} record={record} edit={editState} />
-      : (
-        <MemoryRecordCard
-          key={record.id}
-          type={activeType}
-          record={record}
-          isSelected={recordId === record.id}
-          basePath={basePath}
-          search={listSearch}
-          confirmingDelete={isConfirming(record.id)}
-          onMarkDone={handleMarkDone}
-          onSendToCatalog={handleSendToCatalog}
-          onEdit={startEdit}
-          onRequestDelete={requestDelete}
-          onCancelDelete={cancelDelete}
-          onDelete={handleDelete}
-          developedThreads={ideaThreads?.get(record.id)}
-          ideaMatch={ideaMatches?.get(record.id)}
-        />
-      )
+    <MemoryRecordCard
+      key={record.id}
+      type={activeType}
+      record={record}
+      edit={editingId === record.id && recordId !== record.id ? editState : null}
+      isSelected={recordId === record.id}
+      basePath={basePath}
+      search={listSearch}
+      confirmingDelete={isConfirming(record.id)}
+      onMarkDone={handleMarkDone}
+      onSendToCatalog={handleSendToCatalog}
+      onEdit={startEdit}
+      onRequestDelete={requestDelete}
+      onCancelDelete={cancelDelete}
+      onDelete={handleDelete}
+      developedThreads={ideaThreads?.get(record.id)}
+      ideaMatch={ideaMatches?.get(record.id)}
+    />
   );
 
   return (
@@ -457,7 +457,9 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
 
         {/* Add button */}
         <button
-          onClick={() => { setShowAdd(true); setAddForm({}); }}
+          ref={addRef}
+          onClick={() => setShowAdd(true)}
+          aria-expanded={showAdd}
           className="port-btn port-btn-tint flex items-center gap-1 px-3 py-2 rounded-lg text-sm"
         >
           <Plus size={16} />
@@ -517,26 +519,13 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
         {/* Left column: search, add form, records list */}
         <div role="region" aria-label="Memory entries" tabIndex={0} className={`flex-1 min-w-0 w-full space-y-4 ${fixedType ? '' : 'min-h-0 overflow-y-auto overscroll-contain'} ${recordId ? 'hidden lg:block' : 'block'}`}>
           {/* Search filter */}
-          <div className="relative">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input
-              type="text"
-              placeholder={`Search ${DESTINATIONS[activeType]?.label?.toLowerCase() || 'records'}...`}
-              aria-label={`Search ${DESTINATIONS[activeType]?.label?.toLowerCase() || 'records'}`}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-port-card border border-port-border rounded-lg text-sm text-white placeholder-gray-500"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center"
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
+          <SearchField
+            label={`Search ${DESTINATIONS[activeType]?.label?.toLowerCase() || 'records'}`}
+            placeholder={`Search ${DESTINATIONS[activeType]?.label?.toLowerCase() || 'records'}...`}
+            value={searchQuery}
+            onChange={setSearchQuery}
+            results={paged.loading || paged.error || searchQuery.trim() !== debouncedSearch ? null : paged.total}
+          />
 
           {fullTextUnavailable && debouncedSearch && (
             <Banner tone="warning" size="sm">

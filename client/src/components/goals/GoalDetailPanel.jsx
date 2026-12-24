@@ -1,14 +1,16 @@
 import { useLayoutEffect, useRef } from 'react';
-import { X, AlertTriangle, Calendar, Activity, Tag, Check, Trash2 } from '../icons';
+import { X, AlertTriangle, Calendar, Activity, Tag, Ban, Check, RotateCcw, Trash2 } from '../icons';
 import Pill from '../ui/Pill';
 import ProvenanceChip from '../ui/ProvenanceChip';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import AddToThreadButton from '../threads/AddToThreadButton';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useDraftExit from '../../hooks/useDraftExit.js';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import {
-  CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, GOAL_TYPE_OPTIONS, DEFAULT_NEW_GOAL
+  CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, GOAL_TYPE_OPTIONS, DEFAULT_NEW_GOAL, goalClosedOn, restingGoalLabel
 } from './goalConstants';
 import { useGoalDetail } from './useGoalDetail';
 import GoalEvidence from './GoalEvidence';
@@ -22,7 +24,7 @@ import GoalProgressLog from './GoalProgressLog';
 import GoalLinkedActivities from './GoalLinkedActivities';
 import GoalLinkedCalendars from './GoalLinkedCalendars';
 import { isEditableTarget } from '../../lib/a11yKeyboard';
-import { formatCount, formatDateNumeric } from '../../lib/formatters';
+import { formatCount, formatDateNumeric, plural } from '../../lib/formatters';
 
 // Re-exported for backward compatibility — GoalsListView/GoalsTreeView/GoalProgressWidget
 // import these from GoalDetailPanel. Source of truth is ./goalConstants.
@@ -43,7 +45,7 @@ const urgencyColor = (u) => {
 const READING_PROVENANCE = {
   level: 'inferred',
   explainer:
-    'Urgency and activity-budget readings are computed from your life-expectancy and health timeline, this goal\'s horizon, and the activities you linked to it — modeled from your data, not values you entered.',
+    'Urgency and activity-budget readings are computed from your life-expectancy and health timeline, this goal\'s horizon and target date, and the activities you linked to it — modeled from your data, not values you entered.',
   whatWouldChange:
     'Updating your health timeline, the goal\'s horizon or target date, or the activities linked to it shifts these readings.',
 };
@@ -52,8 +54,11 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
   const s = useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh });
   const { goal } = s;
   const editGuard = useUnsavedChangesGuard(s.isEditDirty && !s.saving);
+  const workDraft = useDraftExit(s.hasUnsavedWork);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
+  const editRef = useSwapFocus(s.editing);
+  const statusRef = useSwapFocus(goal?.status);
   const panelRef = useRef(null);
   const headingRef = useRef(null);
   const goalId = goal?.id;
@@ -86,12 +91,14 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
   const excludedIds = s.getDescendantIds(goal.id);
   const parentOptions = (allGoals || []).filter(g => !excludedIds.has(g.id));
 
+  const timeBlocks = goal.scheduledEvents?.length ?? 0;
+
   // Only declare provenance when an AI-derived reading is actually on the panel:
   // a modeled urgency, or an activity-budget block (which needs `feasibility.links`
   // to render). Edit mode replaces these readings with the edit form, so the chip
   // is also suppressed there — see the `!s.editing` gate in the header below.
   const hasDerivedReading = goal.urgency != null
-    || (goal.feasibility && Array.isArray(goal.feasibility.links));
+    || goal.feasibility?.links?.length > 0;
 
   return (
     <section ref={panelRef} aria-label="Goal details" onKeyDown={handleKeyDown} className="w-full bg-port-card border-l border-port-border h-full overflow-y-auto p-4 space-y-4">
@@ -123,6 +130,9 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
         </div>
       </div>
 
+      {/* Always on the page: a live region is read out only when its text changes. */}
+      <p role="status" className="sr-only">{s.resultStatus}</p>
+
       <UnsavedChangesConfirm
         guard={editGuard}
         when={!s.saving}
@@ -131,8 +141,18 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
         onDiscard={() => { s.setEditing(false); editGuard.proceed(); }}
       />
 
+      <UnsavedChangesConfirm
+        guard={workDraft.exit}
+        question="Discard the proposed plan or progress note that you did not save?"
+        cancelText="Keep it"
+        label="Discard unsaved goal work"
+        stacked
+        onDiscard={workDraft.discard}
+      />
+
       {s.editing ? (
         <GoalEditForm
+          titleRef={editRef}
           form={s.form}
           setForm={s.setForm}
           tagInput={s.tagInput}
@@ -145,6 +165,10 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
           saving={s.saving}
           isDirty={s.isEditDirty}
           onCancel={() => s.setEditing(false)}
+          subcalendars={s.subcalendars}
+          subcalendarsState={s.subcalendarsState}
+          subcalendarsError={s.subcalendarsError}
+          retrySubcalendars={s.retrySubcalendars}
         />
       ) : (
         <>
@@ -163,8 +187,8 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
                 {Math.round(goal.urgency * 100)}% urgency
               </Pill>
             )}
-            <Pill tone="bare" bordered={false} className="bg-gray-700 text-gray-400">
-              {goal.status}
+            <Pill tone="bare" bordered={false} className="bg-port-border text-port-text-muted">
+              {[restingGoalLabel(goal) ?? 'Active', formatDateNumeric(goalClosedOn(goal))].filter(Boolean).join(' ')}
             </Pill>
           </div>
 
@@ -186,11 +210,12 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             todoSubmitting={s.todoSubmitting}
             handleAddTodo={s.handleAddTodo}
             handleToggleTodo={s.handleToggleTodo}
+            handleUpdateTodo={s.handleUpdateTodo}
             handleDeleteTodo={s.handleDeleteTodo}
           />
 
           {/* Feasibility */}
-          {goal.feasibility && (
+          {goal.feasibility?.links?.length > 0 && (
             <div className="text-xs space-y-1">
               <div className="flex items-center gap-1.5 text-gray-400">
                 <Activity className="w-3.5 h-3.5" />
@@ -206,7 +231,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
                   </div>
                 ))}
                 <div className="text-gray-500">
-                  {formatCount(goal.feasibility.weeksAvailable)} weeks available
+                  {plural(goal.feasibility.weeksAvailable, 'week')} available
                 </div>
               </div>
             </div>
@@ -243,6 +268,10 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             newMilestone={s.newMilestone}
             setNewMilestone={s.setNewMilestone}
             handleAddMilestone={s.handleAddMilestone}
+            handleUpdateMilestone={s.handleUpdateMilestone}
+            handleUpdateMilestoneTask={s.handleUpdateMilestoneTask}
+            handleDeleteMilestone={s.handleDeleteMilestone}
+            pendingActions={s.pendingActions}
             handleCompleteMilestone={s.handleCompleteMilestone}
             handleCompleteMilestoneTask={s.handleCompleteMilestoneTask}
             milestoneSubmitting={s.milestoneSubmitting}
@@ -311,6 +340,10 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             retryActivities={s.retryActivities}
             selectedActivity={s.selectedActivity}
             setSelectedActivity={s.setSelectedActivity}
+            activityFrequency={s.activityFrequency}
+            setActivityFrequency={s.setActivityFrequency}
+            activityNote={s.activityNote}
+            setActivityNote={s.setActivityNote}
             handleLinkActivity={s.handleLinkActivity}
             handleUnlinkActivity={s.handleUnlinkActivity}
           />
@@ -332,34 +365,48 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
           />
 
           {/* Actions */}
-          <div className="flex gap-2 pt-2 border-t border-port-border">
+          <div className="flex flex-wrap gap-2 pt-2 border-t border-port-border">
             <button
+              ref={editRef}
               onClick={s.startEdit}
               className="px-3 py-1.5 text-xs rounded bg-port-border text-gray-300 hover:bg-gray-600"
             >
               Edit
             </button>
+            {/* One button for both, so it keeps the keyboard's place when a press changes it. */}
+            <button
+              ref={statusRef}
+              onClick={() => s.handleSetStatus(goal.status === 'active' ? 'completed' : 'active')}
+              disabled={s.pendingActions.has('goal-status')}
+              className={`flex items-center gap-1 px-3 py-1.5 text-xs rounded disabled:opacity-50 ${goal.status === 'active'
+                ? 'bg-port-success/20 text-port-success hover:bg-port-success/30'
+                : 'bg-port-border text-gray-300 hover:bg-gray-600'}`}
+            >
+              {goal.status === 'active' ? <><Check className="w-3 h-3" /> Complete</> : <><RotateCcw className="w-3 h-3" /> Reopen</>}
+            </button>
             {goal.status === 'active' && (
               <button
-                onClick={s.handleComplete}
-                disabled={s.pendingActions.has('complete-goal')}
-                className="flex items-center gap-1 px-3 py-1.5 text-xs rounded bg-port-success/20 text-port-success hover:bg-port-success/30 disabled:opacity-50"
+                onClick={() => s.handleSetStatus('abandoned')}
+                disabled={s.pendingActions.has('goal-status')}
+                title="Give this goal up and keep its history"
+                className="flex items-center gap-1 px-3 py-1.5 text-xs rounded bg-port-border text-port-text hover:bg-port-border/70 disabled:opacity-50"
               >
-                <Check className="w-3 h-3" />
-                Complete
+                <Ban className="w-3 h-3" /> Abandon
               </button>
             )}
             <button
               onClick={() => requestDelete(goal.id)}
-              className="flex items-center gap-1 px-3 py-1.5 text-xs rounded bg-red-500/20 text-red-400 hover:bg-red-500/30"
+              disabled={s.pendingActions.has('delete-goal')}
+              className="flex items-center gap-1 px-3 py-1.5 text-xs rounded bg-red-500/20 text-red-400 hover:bg-red-500/30 disabled:opacity-50"
             >
               <Trash2 className="w-3 h-3" />
-              Delete
+              {s.pendingActions.has('delete-goal') ? 'Deleting...' : 'Delete'}
             </button>
           </div>
           {isConfirming(goal.id) && (
             <InlineConfirmRow
-              question="Delete this goal and all its todos & progress? This cannot be undone."
+              question={`Delete this goal and all its todos & progress? ${timeBlocks ? `Its ${plural(timeBlocks, 'time block')} ${timeBlocks === 1 ? 'is' : 'are'} removed from Google Calendar. ` : ''}This cannot be undone.`}
+              stacked
               confirmText="Delete goal"
               confirmTitle="Confirm delete goal"
               cancelTitle="Cancel delete"

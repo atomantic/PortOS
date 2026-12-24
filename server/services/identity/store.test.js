@@ -285,3 +285,9 @@ describe('mutateGoals — serialized read-modify-write (#8755)', () => {
     expect(mlApplyGoalChanges).toHaveBeenCalledWith([], [expect.objectContaining({ id: 'g1' })]);
   });
 });
+
+it('does not mark Longevity active for a default derivation with no birth date or markers (#26659)', async () => {
+  await saveJSON(LONGEVITY_FILE, { ...DEFAULT_LONGEVITY, derivedAt: '2026-01-01T00:00:00.000Z', lifeExpectancy: { baseline: 78.5, adjusted: 78.5 } });
+  const status = await getIdentityStatus();
+  expect(status.sections.longevity.status).not.toBe('active');
+});

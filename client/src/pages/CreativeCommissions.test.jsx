@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 
 const socketHandlers = vi.hoisted(() => ({}));
 vi.mock('../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn((event, handler) => { socketHandlers[event] = handler; }) }));
-import { MemoryRouter } from '../lib/router/index.js';
+import { MemoryRouter, useLocation } from '../lib/router/index.js';
 
 vi.mock('../services/apiCreativeCommission.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -29,10 +29,12 @@ vi.mock('../components/ui/Toast');
 import CreativeCommissions from './CreativeCommissions';
 import { createCommission, listCommissions, runCommissionNow } from '../services/apiCreativeCommission.js';
 
+let where;
+const Where = () => { where = useLocation(); return null; };
 const renderPage = async (path = '/creative-commission') => {
   const result = render(
     <MemoryRouter initialEntries={[path]}>
-      <CreativeCommissions />
+      <Where /><CreativeCommissions />
     </MemoryRouter>
   );
   await act(async () => {});
@@ -94,9 +96,9 @@ describe('CreativeCommissions project updates', () => {
 
   it('updates the outcome in place when the project of the newest run settles', async () => {
     const at = '2026-12-12T00:00:00.000Z';
-    const row = (state) => [{
+    const row = (state, reason = null) => [{
       id: 'commission-1', name: 'Example Commission', enabled: true, schedule: {},
-      runs: [{ ranAt: at, status: 'started', projectId: 'cd-1' }], lastOutcome: { state, reason: null, at },
+      runs: [{ ranAt: at, status: 'started', projectId: 'cd-1' }], lastOutcome: { state, reason, at },
     }];
     let finish;
     listCommissions.mockResolvedValueOnce(row('rendering')).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
@@ -106,8 +108,9 @@ describe('CreativeCommissions project updates', () => {
     expect(listCommissions).toHaveBeenCalledTimes(1);
     await act(async () => { socketHandlers['creative-director:project:changed']({ id: 'cd-1' }); });
     expect(screen.getByText('Rendering')).toBeInTheDocument();
-    await act(async () => { finish(row('complete')); });
+    await act(async () => { finish(row('complete', 'Its music could not be added.')); });
     expect(screen.getByText('Complete')).toBeInTheDocument();
+    expect(screen.getByText(/Its music could not be added/)).toBeInTheDocument();
   });
 });
 
@@ -144,7 +147,7 @@ describe('New Commission preset flow', () => {
     listCommissions.mockResolvedValue([]);
   });
 
-  it('opens the chooser from New Commission and saves a daily sketch set paused', async () => {
+  it('opens the chooser from New Commission, saves a daily sketch set paused, and goes to it', async () => {
     createCommission.mockImplementation(async (payload) => ({ ...payload, id: 'new-sketches' }));
     await renderPage();
 
@@ -160,7 +163,7 @@ describe('New Commission preset flow', () => {
     expect(createCommission).not.toHaveBeenCalled();
     fireEvent.click(drawer.getByRole('button', { name: 'Create' }));
 
-    expect(await screen.findByRole('button', { name: /Morning sketches.*Paused/i })).toBeInTheDocument();
+    await waitFor(() => expect(where.pathname).toBe('/creative-commission/new-sketches'));
     expect(createCommission).toHaveBeenCalledWith(expect.objectContaining({
       name: 'Morning sketches',
       enabled: false,

@@ -30,6 +30,8 @@ import Drawer from '../components/Drawer';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { timeAgo } from '../lib/formatters';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
+import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import CommissionConfigForm from '../components/creative-commission/CommissionConfigForm.jsx';
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';
 import { PROJECT_STATE } from '../components/creative-commission/RenderHistory.jsx';
@@ -81,7 +83,7 @@ function LastOutcome({ commission }) {
   return (
     <>
       <span className={tone}>{label}</span>
-      {outcome.reason && ['skipped', 'failed', 'paused'].includes(outcome.state) && <>: <RunReason reason={outcome.reason} /></>}
+      {outcome.reason && ['skipped', 'failed', 'paused', 'complete', 'completed'].includes(outcome.state) && <>: <RunReason reason={outcome.reason} /></>}
       {` · ${timeAgo(outcome.at)}`}
     </>
   );
@@ -114,8 +116,10 @@ function CommissionPresetPicker() {
 }
 
 function CreateCommissionForm({ makeForm, onCreated, onCancel }) {
-  const [form, setForm] = useState(makeForm);
+  const [blank] = useState(makeForm);
+  const [form, setForm] = useState(blank);
   const [saving, setSaving] = useState(false);
+  const leaveGuard = useUnsavedChangesGuard(!saving && JSON.stringify(form) !== JSON.stringify(blank));
   const patchForm = useCallback((path, value) => setForm((prev) => patchFormState(prev, path, value)), []);
 
   const handleCreate = async () => {
@@ -133,14 +137,18 @@ function CreateCommissionForm({ makeForm, onCreated, onCancel }) {
   };
 
   return (
-    <CommissionConfigForm
-      form={form}
-      patchForm={patchForm}
-      saving={saving}
-      onSave={handleCreate}
-      onCancel={onCancel}
-      saveLabel="Create"
-    />
+    <>
+      <UnsavedChangesConfirm guard={leaveGuard} question="Discard this new commission?" onDiscard={leaveGuard.proceed} />
+      <CommissionConfigForm
+        form={form}
+        patchForm={patchForm}
+        saving={saving}
+        onSave={handleCreate}
+        onCancel={onCancel}
+        saveLabel="Create"
+        showEnabled
+      />
+    </>
   );
 }
 
@@ -164,9 +172,8 @@ export default function CreativeCommissions() {
   const closeDrawer = useCallback(() => navigate('/creative-commission'), [navigate]);
 
   const onCreated = (created) => {
-    setCommissions((prev) => [...prev, created]);
-    toast.success('Commission created');
-    closeDrawer();
+    toast.success(created.enabled ? 'Commission created' : 'Commission created. It is paused');
+    navigate(`/creative-commission/${encodeURIComponent(created.id)}`, { replace: true });
   };
 
   const handleDelete = async (commission) => {

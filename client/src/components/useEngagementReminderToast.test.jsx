@@ -17,8 +17,10 @@ import { INSTANCE_FEATURES_CHANGED } from '../constants/events.js';
 import { __resetClaimedOccurrences, useEngagementReminderToast } from './useEngagementReminderToast';
 import { __resetActionQueue } from '../hooks/useActionQueue';
 
-function Harness() {
-  useEngagementReminderToast();
+const reminder = (occurrence) => ({ id: `reminder-${occurrence}`, type: 'daily_post_reminder', metadata: { occurrence } });
+
+function Harness({ notifications = [reminder('2026-08-24'), reminder('2026-08-25')] }) {
+  useEngagementReminderToast(notifications);
   return null;
 }
 
@@ -71,6 +73,22 @@ describe('useEngagementReminderToast', () => {
     expect(screen.queryByText('Daily POST')).toBeNull();
     expect(await screen.findByText('POST disabled on this instance')).toBeInTheDocument();
     window.removeEventListener(INSTANCE_FEATURES_CHANGED, featureChanged);
+  });
+
+  it('shows the reminder that comes later on a page that was open all day, also when the page updates meanwhile', async () => {
+    let answer;
+    mock.claimReviewQueueDelivery.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const page = (notifications) => <MemoryRouter><Harness notifications={notifications} /><Toaster /></MemoryRouter>;
+    const { rerender } = render(page([]));
+    await waitFor(() => expect(mock.getReviewQueue).toHaveBeenCalled());
+    await act(async () => {});
+    expect(mock.claimReviewQueueDelivery).not.toHaveBeenCalled();
+
+    rerender(page([reminder('2026-08-24')]));
+    await waitFor(() => expect(mock.claimReviewQueueDelivery).toHaveBeenCalledTimes(1));
+    rerender(page([reminder('2026-08-24')]));
+    await act(async () => { answer({ claimed: true, generation: 0 }); });
+    expect(await screen.findByRole('link', { name: 'Open action' })).toBeInTheDocument();
   });
 
   it('posts the reminder claim once per occurrence per tab across refreshes', async () => {

@@ -1,7 +1,6 @@
 /** Runner-side memo contracts over synthetic repositories and verified tool identities. */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,7 +29,7 @@ import { readMemoReads } from './testMemo/readCoverage.js';
 import { vitestCaptureProjects } from '../vitestCiPool.js';
 import { readMemoEntry, readMemoRecord, writeMemoEntry, writeMemoRecord } from './testMemoStore.js';
 import { buildCiTestPlan } from '../ci-test-plan.js';
-import { browserProfileAcceptedVerdicts, browserTestProfileArgs } from './browserTestProfiles.js';
+import { browserTestProfileArgs } from './browserTestProfiles.js';
 import { BROWSER_SUITES, browserShardSlice } from './browserSuites.js';
 import { FILES, TESTS, recordTestMemo, writeRepo } from './testMemoRunner.testFixtures.js';
 
@@ -217,7 +216,7 @@ describe('planTestMemo and recordTestMemo', () => {
   afterEach(() => { for (const dir of [root, memoDir]) if (dir) rmSync(dir, { recursive: true, force: true }); });
 
   const plan = (overrides = {}) => planTestMemo({
-    scope: 'server', mode: 'files', repoFiles: TESTS.map((t) => `server/${t}`), repoSources: [], memoDir, repoRoot: root,
+    scope: 'server', mode: 'files', repoFiles: TESTS.map((t) => `server/${t}`), memoDir, repoRoot: root,
     env: { NODE_ENV: 'test' }, platform: 'linux', arch: 'x64', nodeVersion: '24.1.0', listTests: () => TESTS, ...overrides,
   });
 
@@ -384,22 +383,21 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(plan({ repoFiles: [test], planBeforeClientSetup: true }).run).toEqual([]);
   });
 
-  it('runs the CTC contract in strict related CI even when a permissive verdict is available', () => {
+  it('runs the CTC contract in strict CI even when a permissive verdict is available', () => {
     const test = 'scripts/ml/align_lyrics_ctc.test.js';
-    const source = 'server/lib/testHelper.js';
     const result = plan({
-      repoRoot: repoRootDir, memoDir: 'unused', mode: 'related', repoFiles: [test], repoSources: [source],
-      env: { CI: 'true', CI_EXPECT_NUMPY_PYTHON: 'true' }, listTests: () => [`../${test}`],
-      readRecord: () => ({ modules: [test, source], digests: null }), readEntry: () => true,
+      repoRoot: repoRootDir, memoDir: 'unused', repoFiles: [test],
+      env: { CI: 'true', CI_EXPECT_NUMPY_PYTHON: 'true' },
+      readRecord: () => ({ modules: [test, 'server/lib/testHelper.js'] }), readEntry: () => true,
     });
-    expect(result.verdicts.get(test).floor.reasons).toContain('test-memo: never marker');
+    expect([...result.unmemoizable]).toEqual([test]);
     expect(result.skipped).toEqual([]);
     expect(result.run).toEqual([test]);
   });
 
   // #17616: a real-Chromium suite's record carries what its fixture served, so an
-  // unrelated client page neither selects it nor misses its memo entry.
-  it('records what a browser fixture served and narrows the suite to it', () => {
+  // edit to another client page keeps its memo entry.
+  it('records what a browser fixture served and keys the suite by it', () => {
     root = mkdtempSync(join(tmpdir(), 'portos-served-memo-'));
     memoDir = mkdtempSync(join(tmpdir(), 'portos-served-memo-store-'));
     const view = 'server/lib/view.test.js';
@@ -423,13 +421,10 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(written).toBeGreaterThanOrEqual(1);
     expect(readMemoRecord(memoDir, 'server', view).served).toEqual(served.get(view));
 
-    const related = (source) => plan({ mode: 'related', listTests: tests, repoFiles: [], repoSources: [source] });
     writeFileSync(join(root, 'client/src/pages/HtmlPages.jsx'), 'export const HtmlPages = 2;\n');
-    expect(related('client/src/pages/HtmlPages.jsx').selected).toEqual([]);
     expect(plan({ listTests: tests, repoFiles: [view] }).skipped).toEqual([{ test: view, via: 'recorded' }]);
     for (const [rel, text] of [['client/src/Panel.jsx', 'export const Panel = 2;\n'], ['client/src/index.css', '@import "tailwindcss";\n.x {}\n']]) {
       writeFileSync(join(root, rel), text);
-      expect(related(rel).selected, rel).toEqual([view]);
       expect(plan({ listTests: tests, repoFiles: [view] }).run, rel).toEqual([view]);
     }
   });
@@ -471,9 +466,9 @@ describe('planTestMemo and recordTestMemo', () => {
     const planned = (changed = source) => {
       const impact = buildCiTestPlan([changed], { trackedFiles: [guard, source, rootSource] });
       expect(impact.full).toBe(false);
-      const memo = plan({ mode: impact.server.mode, repoFiles: impact.server.files, repoSources: impact.server.sources,
-        listTests: () => ['lib/layering.guard.test.js'], readRecord: () => ({ modules: [guard], digests: null }), readEntry: () => true });
-      expect(memo.selected).toContain(guard);
+      const memo = plan({ mode: impact.server.mode, repoFiles: impact.server.files,
+        listTests: () => ['lib/layering.guard.test.js'], readRecord: () => ({ modules: [guard] }), readEntry: () => true });
+      expect(memo.slice).toContain(guard);
       expect(memo.skipped).toEqual([]);
       expect(memo.run).toContain(guard);
       return memo;
@@ -503,14 +498,14 @@ describe('planTestMemo and recordTestMemo', () => {
     }
   }, 120000);
 
-  it('subtracts memoized files, selects related files from the closure, and records only passed files', () => {
+  it('subtracts memoized files and records only passed files', () => {
     root = mkdtempSync(join(tmpdir(), 'portos-memo-repo-'));
     memoDir = mkdtempSync(join(tmpdir(), 'portos-memo-store-'));
     writeRepo(root, FILES);
 
     const cold = plan();
-    expect(cold.selected).toEqual(['server/lib/a.test.js', 'server/lib/b.test.js', 'server/lib/c.test.js']);
-    expect(cold.run).toEqual(cold.selected);
+    expect(cold.slice).toEqual(['server/lib/a.test.js', 'server/lib/b.test.js', 'server/lib/c.test.js']);
+    expect(cold.run).toEqual(cold.slice);
     expect(cold.skipped).toEqual([]);
 
     const passedReport = {
@@ -568,9 +563,7 @@ describe('planTestMemo and recordTestMemo', () => {
 
     const { written } = recordTestMemo({ scope: 'server', repoRoot: root, memoDir, plan: cold, passed, dependencies, source: 'local', commit: 'abc' });
     expect(written).toBe(2);
-    // A v2 record: each loaded module's digest, so related selection can narrow it.
-    expect(readMemoRecord(memoDir, 'server', 'server/lib/a.test.js')).toEqual({ modules: ['server/lib/a.js', 'server/lib/a.test.js'],
-      digests: ['server/lib/a.js', 'server/lib/a.test.js'].map((rel) => createHash('sha256').update(FILES[rel]).digest('hex').slice(0, 16)), served: null });
+    expect(readMemoRecord(memoDir, 'server', 'server/lib/a.test.js')).toEqual({ modules: ['server/lib/a.js', 'server/lib/a.test.js'], served: null });
     expect(readMemoRecord(memoDir, 'server', 'server/lib/b.test.js')).toBeNull();
     expect(readMemoEntry(memoDir, cold.verdicts.get('server/lib/a.test.js').floor.key, { test: 'server/lib/a.test.js', workspace: 'server' })).toMatchObject({ source: 'local', commit: 'abc' });
     expect(readMemoEntry(memoDir, cold.verdicts.get('server/lib/b.test.js').floor.key, { test: 'server/lib/b.test.js', workspace: 'server' })).toBeNull();
@@ -592,7 +585,6 @@ describe('planTestMemo and recordTestMemo', () => {
     // A shard takes its slice of the full selection before the memo subtracts anything.
     const shards = [1, 2].map((index) => plan({ shard: { index, count: 2 } }));
     expect(shards.flatMap((s) => s.slice).sort()).toEqual(TESTS.map((t) => `server/${t}`));
-    expect(shards.every((s) => s.selected.length === 3)).toBe(true);
     expect(shards.flatMap((s) => [...s.run, ...s.skipped.map((x) => x.test)]).sort()).toEqual(TESTS.map((t) => `server/${t}`));
 
     // The recorded key survives a change to a module the green run never loaded.
@@ -602,74 +594,14 @@ describe('planTestMemo and recordTestMemo', () => {
     writeFileSync(join(root, 'server/lib/a.js'), 'export const a = 2;\n');
     expect(plan().skipped).toEqual([]);
 
-    // Related selection follows static and dynamic edges; explicit files are always kept.
-    const related = plan({ mode: 'related', repoFiles: ['server/lib/c.test.js'], repoSources: ['server/lib/lazy.js'] });
-    expect(related.selected).toEqual(['server/lib/b.test.js', 'server/lib/c.test.js']);
-    expect(plan({ mode: 'related', repoFiles: [], repoSources: ['server/lib/a.js'] }).selected).toEqual(['server/lib/a.test.js']);
-    // Sibling shards whose memo state selects different related lists still
-    // own each test by the candidate set alone, so none falls between them.
-    const related2 = (repoFiles, index) => plan({ mode: 'related', repoFiles, repoSources: [], shard: { index, count: 2 } });
-    const all = TESTS.map((t) => `server/${t}`);
-    const owners = [1, 2].map((index) => related2(all, index).slice);
-    expect(owners.flat().sort()).toEqual(all);
-    // Each one-test selection lands on the shard that owns it in the wide list.
-    for (const test of all) {
-      expect([1, 2].map((index) => related2([test], index).slice)).toEqual(owners.map((own) => (own.includes(test) ? [test] : [])));
-    }
-
     // The memo off: nothing is read, nothing is skipped.
     writeMemoEntry(memoDir, plan().verdicts.get('server/lib/c.test.js').floor.key, { test: 'server/lib/c.test.js', workspace: 'server', source: 'local' });
     expect(plan().skipped).toEqual([{ test: 'server/lib/c.test.js', via: 'floor' }]);
     const off = plan({ memoDir: null });
     expect(off.skipped).toEqual([]);
-    expect(off.run).toEqual(off.selected);
+    expect(off.run).toEqual(off.slice);
     // Nothing is analyzed for a files plan with the memo off: the list is the plan.
     expect(off.verdicts.size).toBe(0);
-    expect(plan({ memoDir: null, mode: 'related', repoFiles: [], repoSources: ['server/lib/a.js'] }).selected).toEqual(['server/lib/a.test.js']);
-  });
-
-  // A gate-tooling test never earns a narrowing record, so its unresolved edge selects it on
-  // every diff unless the runner narrows it (#16798). `dynamic.test.js` has the same shape
-  // without being a tooling test, which pins that the narrowing is the list's doing.
-  it('keeps a gate-tooling test out of a related plan until a changed source reaches its closure', () => {
-    root = mkdtempSync(join(tmpdir(), 'portos-tooling-memo-repo-'));
-    memoDir = mkdtempSync(join(tmpdir(), 'portos-tooling-memo-store-'));
-    const tooling = 'scripts/pregate.test.js';
-    const control = 'server/lib/dynamic.test.js';
-    const failsClosed = "import { it } from 'vitest';\nimport { a } from '../server/lib/a.js';\nit('x', async () => { await import(process.env.LOAD); });\n";
-    writeRepo(root, { ...FILES, [tooling]: failsClosed, [control]: failsClosed.replace('../server/lib/a.js', './a.js') });
-    const related = (repoSources, repoFiles = []) => plan({
-      mode: 'related', repoFiles, repoSources, listTests: () => [...TESTS, '../scripts/pregate.test.js', 'lib/dynamic.test.js'],
-    }).selected;
-
-    const unrelated = related(['server/lib/lazy.js']);
-    expect(unrelated).toContain(control);
-    expect(unrelated).not.toContain(tooling);
-    expect(related(['server/lib/a.js'])).toContain(tooling);
-    expect(related(['server/lib/lazy.js'], [tooling])).toContain(tooling);
-  });
-
-  // A `scripts/` suite outside TOOLING_TESTS has the same fail-closed shape, and the list is not
-  // where it should be decided. Without a changed tooling owner it stays out of a related walk
-  // unless a changed source reaches its closure; the planner naming it, and full plans, still run it.
-  it('keeps an unlisted scripts suite out of a related plan unless a tooling owner changed or the planner names it', () => {
-    root = mkdtempSync(join(tmpdir(), 'portos-scripts-memo-repo-'));
-    memoDir = mkdtempSync(join(tmpdir(), 'portos-scripts-memo-store-'));
-    const script = 'scripts/lib/unlisted.test.js';
-    const control = 'server/lib/dynamic.test.js';
-    const failsClosed = "import { it } from 'vitest';\nimport { a } from '../server/lib/a.js';\nit('x', async () => { await import(process.env.LOAD); });\n";
-    writeRepo(root, { ...FILES, [script]: failsClosed.replace('../server/lib/a.js', '../../server/lib/a.js'), [control]: failsClosed.replace('../server/lib/a.js', './a.js') });
-    const listTests = () => [...TESTS, '../scripts/lib/unlisted.test.js', 'lib/dynamic.test.js'];
-    const related = (repoSources, repoFiles = []) => plan({ mode: 'related', repoFiles, repoSources, listTests }).selected;
-
-    expect(related(['server/lib/lazy.js'])).toContain(control);
-    expect(related(['server/lib/lazy.js'])).not.toContain(script);
-    expect(related(['server/lib/a.js'])).toContain(script);
-    for (const owner of ['scripts/ensure-ffmpeg.js', 'server/vitest.config.js', 'package.json']) {
-      expect(related(['server/lib/lazy.js', owner]), owner).toContain(script);
-    }
-    expect(related(['server/lib/lazy.js'], [script])).toContain(script);
-    expect(plan({ mode: 'full', repoFiles: [], listTests }).selected).toContain(script);
   });
 
   it.each([
@@ -696,7 +628,6 @@ describe('planTestMemo and recordTestMemo', () => {
         return readMemoRecord(dir, scope, test);
       } });
       const cold = makePlan();
-      expect(cold.selected).toEqual(candidates);
       expect(recordReads).toEqual(owned);
       expect([...cold.verdicts.keys()]).toEqual(owned);
       expect(cold.run).toEqual(owned);
@@ -832,44 +763,24 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(lines.at(-2)).toContain(`server/lib/t${MEMO_UNRECORDED_LINE_LIMIT - 1}.test.js`);
   });
 
-  // Pull requests run the smoke profile and only trusted runs, on the full
-  // profile, save the memo (#16546). Every key input but the profile's env value
-  // and case filter must still match, and the reuse runs one way only.
-  it('lets a smoke run skip a file on a trusted full-profile entry, never the reverse', () => {
+  // Smoke leaves out the fidelity cases, so its verdict must never vouch for a full run.
+  it('skips a file only on an entry of its own browser profile', () => {
     root = mkdtempSync(join(tmpdir(), 'portos-memo-profile-'));
     memoDir = mkdtempSync(join(tmpdir(), 'portos-memo-profile-store-'));
     writeRepo(root, FILES);
     const test = 'server/lib/a.test.js';
     const profilePlan = (profile, overrides = {}) => plan({
       repoFiles: [test], listTests: () => ['lib/a.test.js'],
-      env: { NODE_ENV: 'test', PORTOS_BROWSER_TEST_PROFILE: profile }, caseFilter: browserTestProfileArgs(profile),
-      acceptVerdictsFrom: browserProfileAcceptedVerdicts(profile), ...overrides,
+      env: { NODE_ENV: 'test', PORTOS_BROWSER_TEST_PROFILE: profile }, caseFilter: browserTestProfileArgs(profile), ...overrides,
     });
-    const recordGreen = (planned) => recordTestMemo({ scope: 'server', repoRoot: root, memoDir, plan: planned, passed: [test], source: 'ci', commit: 'abc',
-      dependencies: new Map([[test, [test, 'server/lib/a.js']]]) });
-
-    expect(recordGreen(profilePlan('full'))).toEqual({ written: 2, unrecorded: [] });
-    expect(profilePlan('full').skipped).toEqual([{ test, via: 'recorded' }]);
-    expect(profilePlan('smoke').skipped).toEqual([{ test, via: 'recorded', from: 'full profile' }]);
-    expect(profilePlan('smoke', { readRecord: () => null }).skipped).toEqual([{ test, via: 'floor', from: 'full profile' }]);
-    // Without the accepted full verdict, the profile line alone keeps smoke from matching.
-    expect(profilePlan('smoke', { acceptVerdictsFrom: [] }).skipped).toEqual([]);
-    expect(profilePlan('fidelity').skipped).toEqual([]);
-    // The rest of the key is this run's: Node, platform, another keyed env var, and the file's bytes.
-    expect(profilePlan('smoke', { nodeVersion: '24.2.0' }).skipped).toEqual([]);
-    expect(profilePlan('smoke', { platform: 'darwin' }).skipped).toEqual([]);
-    expect(profilePlan('smoke', { env: { NODE_ENV: 'test', PORTOS_BROWSER_TEST_PROFILE: 'smoke', CI: 'true' } }).skipped).toEqual([]);
-    writeFileSync(join(root, 'server/lib/a.js'), 'export const a = 2;\n');
-    expect(profilePlan('smoke').skipped).toEqual([]);
-    expect(profilePlan('smoke', { readRecord: () => null }).skipped).toEqual([]);
-
-    // A smoke verdict skipped the fidelity cases, so it never vouches for a full run.
-    rmSync(memoDir, { recursive: true, force: true });
-    memoDir = mkdtempSync(join(tmpdir(), 'portos-memo-profile-store-'));
-    expect(recordGreen(profilePlan('smoke'))).toEqual({ written: 2, unrecorded: [] });
+    expect(recordTestMemo({ scope: 'server', repoRoot: root, memoDir, plan: profilePlan('smoke'), passed: [test], source: 'ci', commit: 'abc',
+      dependencies: new Map([[test, [test, 'server/lib/a.js']]]) })).toEqual({ written: 2, unrecorded: [] });
     expect(profilePlan('smoke').skipped).toEqual([{ test, via: 'recorded' }]);
-    expect(profilePlan('full').skipped).toEqual([]);
-    expect(profilePlan('full', { readRecord: () => null }).skipped).toEqual([]);
+    expect(profilePlan('smoke', { readRecord: () => null }).skipped).toEqual([{ test, via: 'floor' }]);
+    for (const profile of ['full', 'fidelity']) {
+      expect(profilePlan(profile).skipped).toEqual([]);
+      expect(profilePlan(profile, { readRecord: () => null }).skipped).toEqual([]);
+    }
   });
 
   it('seeds every project name the workspace configs run files under', () => {
@@ -914,24 +825,18 @@ describe('planTestMemo and recordTestMemo', () => {
     const recorded = recordTestMemo({ scope: 'server', repoRoot: root, memoDir, plan: full, passed: full.run, dependencies: null, source: 'ci' });
     expect(recorded.written).toBe(0);
     expect(recorded.unrecorded.map(({ test, declared }) => [test, declared])).toEqual(full.run.map(test => [test, true]));
-
-    // Related mode still analyzes workspace tests it discovers to resolve reach.
-    const related = plan({ mode: 'related', repoFiles: [], repoSources: ['server/lib/a.js'], listTests: () => ['lib/a.test.js', ...listTests()] });
-    expect(related.selected).toContain('server/lib/a.test.js');
-    expect(related.verdicts.has(marked)).toBe(true);
-    expect(related.unanalyzed).toBe(0);
   });
 
-  it('inspects preflight suites using complete shard ownership and the normal memo and related verdicts', () => {
+  it('inspects preflight suites using complete shard ownership and the normal memo verdicts', () => {
     root = mkdtempSync(join(tmpdir(), 'portos-memo-preflight-repo-'));
     memoDir = mkdtempSync(join(tmpdir(), 'portos-memo-preflight-store-'));
     writeRepo(root, FILES);
     const inspectOnly = ['server/lib/a.test.js', 'server/lib/b.test.js'];
     const seed = plan();
     recordTestMemo({ scope: 'server', repoRoot: root, memoDir, plan: seed, passed: ['server/lib/a.test.js'], source: 'ci' });
-    for (const mode of ['full', 'files', 'related']) {
+    for (const mode of ['full', 'files']) {
       for (const index of [1, 2]) {
-        const options = { mode, shard: { index, count: 2 }, repoSources: ['server/lib/b.js'], repoFiles: ['server/lib/a.test.js', 'server/lib/b.test.js', 'server/lib/c.test.js'] };
+        const options = { mode, shard: { index, count: 2 }, repoFiles: ['server/lib/a.test.js', 'server/lib/b.test.js', 'server/lib/c.test.js'] };
         const full = plan(options);
         const scoped = plan({ ...options, inspectOnly });
         expect(scoped.run).toEqual(full.run.filter(test => inspectOnly.includes(test)));
@@ -951,8 +856,8 @@ describe('planTestMemo and recordTestMemo', () => {
 
     const scoped = plan({ shard: { index: 1, count: 1 } });
     expect(scoped.skipped.map(({ test }) => test).sort()).toEqual([...seed.slice].sort());
-    expect(scoped.run).toEqual(scoped.selected.filter(test => !seed.slice.includes(test)));
-    expect([...scoped.run, ...scoped.skipped.map(({ test }) => test)].sort()).toEqual(scoped.selected);
+    expect(scoped.run).toEqual(scoped.slice.filter(test => !seed.slice.includes(test)));
+    expect([...scoped.run, ...scoped.skipped.map(({ test }) => test)].sort()).toEqual(scoped.slice);
     expect(plan({ nodeVersion: '24.2.0' }).skipped).toEqual([]);
 
     const changed = seed.slice[0];
@@ -986,13 +891,6 @@ describe('planTestMemo and recordTestMemo', () => {
     // Every file hit its recorded key, so no floor key was computed or looked up.
     expect(looked).toEqual(all.map((test) => warm.verdicts.get(test).recorded.key));
     expect(plan({ memoDir: own }).skipped).toEqual([]);
-
-    // Related selection narrows through records found in any directory: b.js's lazy import of
-    // lazy.js is vouched for by b.test.js's record, which only one shard holds.
-    const related = (dir) => plan({ memoDir: dir, mode: 'related', repoFiles: [], repoSources: ['server/lib/lazy.js'] });
-    expect(related(own).selected).toEqual(['server/lib/b.test.js']);
-    expect(related(store).selected).toEqual([]);
-    expect(related(store).narrowed).toBe(3);
 
     // The newest record wins across directories. Here it names a module set no entry was
     // written under, so the recorded key misses and the floor key, computed now, still hits.

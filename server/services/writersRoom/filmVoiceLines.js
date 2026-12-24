@@ -16,6 +16,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { filmScript, filmSpokenLines } from '../../lib/film/filmScript.js';
 import { removeTrackTake, selectTrackTake, takeLimitReason } from '../../lib/film/soundtrack/takes.js';
 import { FILM_DIALOGUE_LINES_MAX, filmVoiceSource } from '../../lib/film/filmVoiceLines.js';
+import { FILM_DIALOGUE_FILE_PREFIX } from '../../lib/musicFilename.js';
 import { ffmpegMissingError } from '../../lib/ffmpeg/missing.js';
 
 // A short breath between lines stacked in one shot.
@@ -136,7 +137,7 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
 
   const samples = Math.round(plan.duration * SAMPLE_RATE);
   const audible = placed.filter(line => line.offsetSec < plan.duration);
-  const filename = `film-dialogue-${createHash('sha256').update(JSON.stringify([samples, audible.map(line => [line.filename, line.offsetSec])])).digest('hex').slice(0, 32)}.wav`;
+  const filename = `${FILM_DIALOGUE_FILE_PREFIX}${createHash('sha256').update(JSON.stringify([samples, audible.map(line => [line.filename, line.offsetSec])])).digest('hex').slice(0, 32)}.wav`;
   const dest = join(PATHS.music, filename);
   if (!(await stat(dest).catch(() => null))?.isFile()) {
     const dir = await mkdtemp(join(tmpdir(), 'portos-film-voices-'));

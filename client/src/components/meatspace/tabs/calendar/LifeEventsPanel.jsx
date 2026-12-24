@@ -11,6 +11,7 @@ export default function LifeEventsPanel({ events, onAdd, onToggle, onRemove }) {
   const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(false);
   const addRef = useSwapFocus(adding);
+  const listRef = useSwapFocus(events.length);
 
   // Add form state
   const [name, setName] = useState('');
@@ -64,7 +65,7 @@ export default function LifeEventsPanel({ events, onAdd, onToggle, onRemove }) {
       {expanded && (
         <div className="px-4 pb-4 space-y-3">
           {/* Event list */}
-          <div className="space-y-1.5">
+          <div ref={listRef} role="group" aria-label="Life events" className="space-y-1.5">
             {events.map(event => {
               const style = EVENT_TYPE_STYLES[event.type] || EVENT_TYPE_STYLES.custom;
               return (
@@ -84,7 +85,7 @@ export default function LifeEventsPanel({ events, onAdd, onToggle, onRemove }) {
                   <button
                     onClick={() => onToggle(event.id, !event.enabled)}
                     className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-500 hover:text-white transition-colors p-0.5"
-                    title={event.enabled ? 'Disable' : 'Enable'} aria-label={event.enabled ? 'Disable' : 'Enable'}
+                    title={event.enabled ? 'Disable' : 'Enable'} aria-label={`Show ${event.name || event.type || 'event'}`} aria-pressed={event.enabled}
                   >
                     {event.enabled ? <Eye size={12} /> : <EyeOff size={12} />}
                   </button>

@@ -167,6 +167,22 @@ describe('readTwinDoc & docContentCache (#21401)', () => {
     expect(result.content.indexOf('FIRST_MARKER')).toBeLessThan(result.content.indexOf('SECOND_MARKER'));
   });
 
+  it('puts the named document first, and changes nothing when it is missing or switched off', async () => {
+    await seedDocs([
+      { filename: 'SOUL.md', weight: 10, content: 'SOUL_MARKER ' + 'a'.repeat(1200) },
+      { filename: 'MEMORIES.md', content: 'MEMORIES_MARKER ' + 'b'.repeat(1500) },
+      { filename: 'OFF.md', enabled: false, content: 'OFF_MARKER' },
+      { filename: 'VALUES.md', content: 'VALUES_MARKER' },
+    ]);
+    const read = (firstDocument) => getDigitalTwinContextWithDocs({ maxTokens: 700, includePrivacyContext: false, firstDocument });
+
+    const usual = await read();
+    expect(usual.documentsUsed).toEqual(['SOUL.md', 'MEMORIES.md']);
+    expect((await read('VALUES.md')).documentsUsed).toEqual(['VALUES.md', 'SOUL.md', 'MEMORIES.md']);
+    expect(await read('OFF.md')).toEqual(usual);
+    expect(await read('BOOKS.md')).toEqual(usual);
+  });
+
   it('returns null for ENOENT and rethrows non-ENOENT errors from readTwinDoc', async () => {
     mkdirSync(twinDir, { recursive: true });
     await expect(readTwinDoc(join(twinDir, 'DOES_NOT_EXIST.md'))).resolves.toBeNull();

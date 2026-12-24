@@ -5,6 +5,7 @@ import { scorePostLlmDrill } from '../../../services/apiMeatspace.js';
 import { DRILL_LABELS, WORDPLAY_LLM_DRILL_TYPES } from './constants';
 import { pluralize } from '../../../lib/textUtils';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { AILoadingIndicator, MissedExamplesDisplay, CompoundChainUI, BridgeWordUI, DoubleMeaningUI, IdiomTwistUI, scoreWordplayResponse } from './WordplayDrillUI';
 
 export function combineTrainingScoreResults(scoreResults) {
@@ -35,6 +36,8 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
   const [phase, setPhase] = useState('active'); // active | reading | recall
   const [items, setItems] = useState([]); // for verbal-fluency
   const [trainingFeedback, setTrainingFeedback] = useState(null); // { score, feedback, scoring }
+  const stage = trainingFeedback && (trainingFeedback.scoring ? 'scoring' : trainingFeedback.error ? 'error' : 'score');
+  const stageRef = useSwapFocus(stage);
   const [completionFeedback, setCompletionFeedback] = useState(null); // { scoring, error, responses, totalMs }
   const inputRef = useRef(null);
   const timerRef = useRef(null);
@@ -289,7 +292,7 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
   if (isTraining && trainingFeedback) {
     if (trainingFeedback.scoring) {
       return (
-        <div className="max-w-lg mx-auto space-y-6">
+        <div ref={stageRef} role="group" aria-label="Scoring your answer" className="max-w-lg mx-auto space-y-6">
           <div className="flex items-center justify-between text-sm text-gray-400">
             <span className="text-port-accent-2">{DRILL_LABELS[drillType] || drillType} — Training</span>
             <span>Drill {drillIndex + 1} of {drillCount}</span>
@@ -301,8 +304,8 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
 
     if (trainingFeedback.error) {
       return (
-        <div className="max-w-lg mx-auto space-y-6">
-          <div className="bg-port-card border border-port-error/50 rounded-lg p-5 space-y-3 text-center">
+        <div ref={stageRef} role="group" aria-label="Scoring failed" className="max-w-lg mx-auto space-y-6">
+          <div role="alert" className="bg-port-card border border-port-error/50 rounded-lg p-5 space-y-3 text-center">
             <XCircle size={40} className="mx-auto text-port-error" />
             <p className="text-sm text-gray-200">Scoring failed: {trainingFeedback.error}</p>
             <p className="text-xs text-gray-500">Your response is still available. Retry when the provider is ready.</p>
@@ -327,7 +330,7 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
           <span className="text-port-accent-2">{DRILL_LABELS[drillType] || drillType} — Training</span>
           <span>Drill {drillIndex + 1} of {drillCount}</span>
         </div>
-        <div className="text-center py-6">
+        <div ref={stageRef} role="group" aria-label={`Score ${trainingFeedback.score} of 100. ${trainingFeedback.feedback || ''}`} className="text-center py-6">
           <FbIcon size={40} className={fbScoreColor} />
           <div className={`text-3xl font-mono font-bold mt-2 ${fbScoreColor}`}>{trainingFeedback.score}</div>
         </div>

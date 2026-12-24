@@ -97,9 +97,9 @@ export default function VideoGen() {
     byovRuntimes, backendDisclosures, displaySleepOnRender,
   } = useVideoGenServiceStatus();
   const settingsOpen = searchParams.get('settings') === '1';
-  const openSettings = () => setSearchParams(prev => { const n = new URLSearchParams(prev); n.set('settings', '1'); return n; });
+  const openSettings = () => setSearchParams(prev => { const n = new URLSearchParams(prev); n.set('settings', '1'); return n; }, { preserveScroll: true });
   const closeSettings = () => {
-    setSearchParams(prev => { const n = new URLSearchParams(prev); n.delete('settings'); return n; });
+    setSearchParams(prev => { const n = new URLSearchParams(prev); n.delete('settings'); return n; }, { replace: true, stepBack: true });
     // The drawer hosts the Grok enable toggle plus the hosted providers' API
     // key fields — re-read both so the backend switch appears/disappears
     // without a reload.

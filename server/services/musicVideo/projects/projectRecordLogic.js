@@ -19,6 +19,7 @@ import {
 import { compareNewerWins } from '../../../lib/lwwTimestamp.js';
 import { stampRestoredRecord } from '../../../lib/peer/restoredRecordStamp.js';
 import { audioRevisionOf } from '../../../lib/musicVideo/musicVideoSongAudio.js';
+import { timedShotSpans, withOwnSpan } from '../../../lib/musicVideo/musicVideoLayers.js';
 import { stripMusicVideoLocalRenderPins } from '../../../lib/syncWire.js';
 import { persistedRenderPinFields } from '../../../lib/renderTargets.js';
 import { sanitizeProjectForSync } from '../../../lib/projectStoreKit.js';
@@ -261,7 +262,10 @@ export function cloneProjectRecord(source, {
     // carries the whole candidate history; a clean clone starts empty.
     takes: includeGeneratedMedia ? ensureSceneTakes(scene, now) : [],
   }));
+  // A shot that plays another shot's clip follows it to its new id.
+  for (const scene of scenes) if (scene.sourceTake) scene.sourceTake = { ...scene.sourceTake, sceneId: sceneIdMap.get(scene.sourceTake.sceneId) ?? scene.sourceTake.sceneId };
   for (const scene of scenes) scene.takes = scene.takes.map((take) => ({ ...take,
+    ...(take.sequence ? { sequence: { ...take.sequence, sceneIds: take.sequence.sceneIds.map((sceneId) => sceneIdMap.get(sceneId) ?? sceneId) } } : {}),
     ...(take.dependencies ? { dependencies: remapMusicVideoDependencies(take.dependencies, sceneIdMap) } : {}),
     ...(take.frameDependencies ? { frameDependencies: remapMusicVideoDependencies(take.frameDependencies, sceneIdMap) } : {}),
   }));
@@ -292,6 +296,13 @@ export function cloneProjectRecord(source, {
         ...section, sceneId: sceneIdMap.get(section.sceneId) ?? section.sceneId,
       })) } } : {}),
     } } : {}),
+    // The rough 3D cuts stay linked to their shots; a repair pin follows its shot with the takes it compares.
+    ...(source.previz?.cuts ? { previz: { ...source.previz, cuts: source.previz.cuts.map((cut) => (cut.sceneId ? { ...cut, sceneId: sceneIdMap.get(cut.sceneId) ?? cut.sceneId } : cut)) } } : {}),
+    ...(source.takeRepairPins ? { takeRepairPins: Object.fromEntries(Object.entries(source.takeRepairPins).flatMap(([shotId, pin]) => {
+      const next = includeGeneratedMedia && sceneIdMap.get(shotId);
+      return next ? [[next, { ...pin, shotId: next }]] : [];
+    })) } : {}),
+    ...(source.makingOfStory ? { makingOfStory: { ...source.makingOfStory, items: source.makingOfStory.items.map((item) => ({ ...item, sceneId: sceneIdMap.get(item.sceneId) ?? item.sceneId })) } } : {}),
     // #8980 — the treatment's shot directions follow the scenes to
     // their new ids.
     treatment: source.treatment ? remapTreatmentForClone(source.treatment, sceneIdMap, {
@@ -482,19 +493,18 @@ export function applyProjectPatch(project, patch) {
   // gate on `audioAnalysis` truthiness, and the render's beat-snap step reads
   // its `beats` array; a stale analysis would silently apply the previous
   // song's beat grid to the new audio (#1945 — both the manual "Change
-  // track" picker and the YouTube-import attach PATCH through here). Any
-  // scene already marked `beatAligned` also stops being true — its saved
-  // startSec/endSec were snapped to the OLD song's beat positions, and
-  // `beatSnapClips` honors a beat-aligned scene's saved bounds outright
-  // (skipping re-derivation against the new, absent beat grid), so leaving
-  // the flag set would render the old song's cut points against new audio.
+  // track" picker and the YouTube-import attach PATCH through here). A
+  // scene's `beatAligned` mark also stops being true: its span was snapped to
+  // the OLD song's beats. The span itself stays, as the shot's own.
   const trackChanged = SONG_SOURCE_FIELDS.some((key) => key in patch && (patch[key] ?? null) !== (project[key] ?? null));
   if ('mediaMode' in patch || patch.visualSpec || patch.styleReferences) assertMusicVideoMediaSelections({ ...project, ...mergedPatch });
   if (!trackChanged) return nextLyricCues ? syncWordAnchoredScenes(project, touchProjectRecord(project, mergedPatch)) : touchProjectRecord(project, mergedPatch);
-  // A planned section belongs to the old audio too; clear its provenance so
-  // the renderer does not preserve that plan's timing on the replacement song.
-  const scenes = (project.scenes || []).map((s) => (s.beatAligned || s.sectionIndex != null
+  // A planned section belongs to the old audio too. Without the beat and section
+  // marks a shot would play its whole clip, so each timed shot keeps its length as
+  // its own: the final plays what the timeline shows.
+  const scenes = (project.scenes || []).map((s) => withOwnSpan(s.beatAligned || s.sectionIndex != null
     ? { ...s, beatAligned: false, sectionIndex: null } : s));
+  const hadSong = SONG_SOURCE_FIELDS.some((key) => project[key]);
   // Clearing audioAnalysis means the project must be re-analyzed before it can be
   // planned/arranged/rendered, so a status that implies analysis existed
   // (`analyzed`/`ready`/`rendering`/`complete`) is now stale. Regress it to `draft` —
@@ -527,6 +537,7 @@ export function applyProjectPatch(project, patch) {
     midiTranscription: null,
     ...(project.midiTranscriptionError ? { midiTranscriptionError: null } : {}),
     scenes,
+    ...(hadSong ? { previousSongCuts: timedShotSpans(scenes) } : {}),
     // A render started against the old song must not settle this project as
     // complete (#15154): it compares the revision it started with on settle.
     audioRevision: audioRevisionOf(project) + 1,

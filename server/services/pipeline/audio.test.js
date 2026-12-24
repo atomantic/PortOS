@@ -448,3 +448,19 @@ it('reuses measured project WAVs across placements, regenerates only changed spe
   await renderProjectVoices([one, two], { regenerateId: one.id });
   expect(synthesizeMock).toHaveBeenCalledTimes(4);
 });
+
+it('refuses a final whose voice-over line has no voice, naming the line, and ignores lines after the end', async () => {
+  const { prepareProjectVoices, mixProjectVoices } = await import('./projectVoiceOver.js');
+  listVoicesMock.mockImplementation(async engine => ({ voices: engine === 'piper' ? [{ name: 'example' }] : [] }));
+  synthesizeMock.mockResolvedValue({ wav: makeWav({ dataBytes: 48000 }) });
+  const spoken = { id: 'spoken', text: 'A final line that speaks.', voice: 'piper:example', startSec: 0 };
+  const failing = { id: 'failing', text: 'And so the long night ends here for us.', voice: 'piper:removed', startSec: 65 };
+  await expect(prepareProjectVoices([spoken, failing], { endSec: 90 })).rejects.toMatchObject({
+    status: 422, message: expect.stringMatching(/“And so the long night ends…” at 1:05\.00: Voice unavailable.*Settings → Voice/),
+  });
+  await expect(prepareProjectVoices([spoken, failing], { endSec: 60 })).resolves.toBeUndefined();
+  // The mix makes nothing: a voice that is gone by then fails it instead of leaving the line out.
+  synthesizeMock.mockClear();
+  await expect(mixProjectVoices('unused.mp4', [{ ...spoken, text: 'Never prepared.' }], { durationSec: 90 })).rejects.toThrow(/“Never prepared\.” at 0:00\.00/);
+  expect(synthesizeMock).not.toHaveBeenCalled();
+});

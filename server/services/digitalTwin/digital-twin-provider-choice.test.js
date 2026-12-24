@@ -126,9 +126,9 @@ describe('when the chosen provider fails', () => {
     expect(calls()).toEqual(['chosen-api:other-model']);
   });
 
-  it('a behavioral test run fails for that model, and no other answer is stored under it', async () => {
+  it('a behavioral test run scores nothing for that model, and no other answer is stored under it', async () => {
     transport(offline);
-    await expect(runTests(chosen.id, 'other-model')).rejects.toThrow('Chosen is not reachable');
+    expect(await runTests(chosen.id, 'other-model')).toMatchObject({ score: null, results: [{ result: 'unscored', reasoning: 'The answer call failed: Chosen is not reachable' }] });
     expect(calls()).toEqual(['chosen-api:other-model']);
     expect((await loadMeta()).testHistory).toEqual([]);
   });
@@ -150,9 +150,11 @@ describe('when the chosen model was renamed', () => {
       const { error } = await compareSpokenWrittenStyle({ spokenTranscript: 'Well, you know. '.repeat(10), writtenSamples: ['An example letter.'], providerId: chosen.id, model: 'old-model' });
       if (error) throw new Error(error);
     }],
-  ])('%s run: fails instead of measuring another model', async (_name, run) => {
+  ])('%s: fails instead of measuring another model', async (_name, run) => {
     transport(renamed(() => 'Answer from another model'));
-    await expect(run()).rejects.toThrow("model 'old-model' not found");
+    // A suite run reports the failure on its test; the comparison rejects.
+    const outcome = await run().then(({ results }) => results[0].reasoning, (err) => err.message);
+    expect(outcome).toContain("model 'old-model' not found");
     expect(calls()).toEqual(['chosen-api:old-model']);
   });
 

@@ -50,8 +50,8 @@ function RangeMarker({ edge, time, limit, pxPerSec, onChange }) {
   return (
     <div role="slider" tabIndex={0} aria-label={edge === 'start' ? 'In point' : 'Out point'}
       aria-valuemin={0} aria-valuemax={limit} aria-valuenow={time} aria-valuetext={timecode(time)}
-      className={`absolute z-10 flex h-1/2 w-5 -translate-x-1/2 cursor-ew-resize touch-none select-none items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-port-accent pointer-coarse:w-8 ${edge === 'start' ? 'top-0' : 'bottom-0'}`}
-      style={{ left: `clamp(10px, ${time * pxPerSec}px, calc(100% - 10px))` }}
+      className={`absolute z-10 flex h-6 w-6 -translate-x-1/2 cursor-ew-resize touch-none select-none items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-port-accent pointer-coarse:w-8 ${edge === 'start' ? 'top-0' : 'bottom-0'}`}
+      style={{ left: `clamp(12px, ${time * pxPerSec}px, calc(100% - 12px))` }}
       onPointerDown={(event) => {
         if (event.button !== 0 || drag.current) return;
         drag.current = { id: event.pointerId, time, x: event.clientX, lastX: event.clientX };

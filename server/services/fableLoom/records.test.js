@@ -15,6 +15,21 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   };
 });
 
+// The next story write fails with this error, once.
+const saveFailure = vi.hoisted(() => ({ next: null }));
+vi.mock('./store.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    writeRaw: async (...args) => {
+      const failure = saveFailure.next;
+      saveFailure.next = null;
+      if (failure) throw failure;
+      return actual.writeRaw(...args);
+    },
+  };
+});
+
 // createLoom/updateLoom validate soft refs through these services; default to
 // "exists" so fixtures with a universeId/seriesId pass, and individual tests
 // flip them to null to exercise the rejection.
@@ -32,7 +47,8 @@ const {
   mutateLoom, updateNode, updateNodeTransition,
 } = await import('./records.js');
 const { fableLoomEvolutionEvidenceRefs } = await import('./records.js');
-const { resolvePlaybackPhaseAsset } = await import('../../lib/fableLoom/fableLoomPlayback.js');
+const { evaluateFableLoomLiveInput, resolvePlaybackPhaseAsset } = await import('../../lib/fableLoom/fableLoomPlayback.js');
+const { liveInputAllowed } = await import('./static-player/runtime.js');
 const { fableLoomExportAssetRequests } = await import('../../lib/fableLoom/fableLoomExport.js');
 const { buildEpisodeProductionPlan } = await import('../../lib/fableLoom/fableLoomProduction.js');
 const { evolutionEvidenceStatus } = await import('../../lib/characterEvolution.js');
@@ -940,6 +956,29 @@ describe('audience participation round-trip', () => {
   });
 });
 
+describe('live answers in a protagonist story', () => {
+  const answers = (node) => [
+    evaluateFableLoomLiveInput({ node, phase: 'hold' }).allowed, liveInputAllowed(node, 'hold').allowed,
+  ];
+
+  it('are accepted on a decision scene added by hand, and on a cut or ending that becomes one', async () => {
+    const { id, episodes: [{ id: episodeId }] } = await addEpisode((await makeLoom()).id, {});
+    const add = async (fields) => (await addNode(id, episodeId, fields)).episodes[0].nodes.at(-1);
+    const patch = async (nodeId, fields) => (await updateNode(id, episodeId, nodeId, fields)).episodes[0].nodes.find((node) => node.id === nodeId);
+
+    expect(answers(await add({}))).toEqual([true, true]);
+    expect((await add({ audienceConnection: 'disconnected' })).audienceConnection).toBe('disconnected');
+    for (const passive of [{ playbackMode: 'cut' }, { isEnding: true }]) {
+      const scene = await add(passive);
+      expect(scene.audienceConnection).toBe('disconnected');
+      expect(answers(await patch(scene.id, { playbackMode: 'decision', isEnding: false }))).toEqual([true, true]);
+      // The author's own choice stays on later edits.
+      await patch(scene.id, { audienceConnection: 'disconnected' });
+      expect(answers(await patch(scene.id, { title: 'Gate', playbackMode: 'decision' }))).toEqual([false, false]);
+    }
+  });
+});
+
 describe('series plan round-trip', () => {
   it('persists ordered plot points and side quests without changing them on unrelated patches', async () => {
     let loom = await makeLoom();
@@ -1221,6 +1260,15 @@ describe('attachNodeImage', () => {
     expect(await attachNodeImage(loom.id, episodeId, 'node-gone', { filename: 'x.png' })).toBeNull();
     expect(await attachNodeImage(loom.id, episodeId, 'node-gone', { filename: '../x.png' })).toBeNull();
     expect(await attachNodeImage('loom-missing', episodeId, 'node-gone', { filename: 'x.png' })).toBeNull();
+  });
+
+  it('reports a failed save instead of a missing scene', async () => {
+    const loom = await makeLoom();
+    const episodeId = (await addEpisode(loom.id, {})).episodes[0].id;
+    const nodeId = (await addNode(loom.id, episodeId, { title: 'A' })).episodes[0].nodes[0].id;
+    saveFailure.next = new Error('disk full');
+    await expect(attachNodeImage(loom.id, episodeId, nodeId, { filename: 'x.png' })).rejects.toThrow('disk full');
+    expect((await getLoom(loom.id)).episodes[0].nodes[0].image).toBeNull();
   });
 });
 

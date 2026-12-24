@@ -74,6 +74,13 @@ export async function insertFinishedSketches(sketches) {
   return rows;
 }
 
+/** Point the ideas of one track at the track it was merged into, so they still play. */
+export async function repointSketchTrack(fromTrackId, intoTrackId) {
+  const { rows } = await query('UPDATE creative_sketches SET media_key = $2 WHERE media_key = $1 RETURNING id',
+    [`track:${fromTrackId}`, `track:${intoTrackId}`]);
+  if (rows.length) await announce(rows.map(row => row.id));
+}
+
 /** Work a restart ended: a tune, which this process writes, and a render that never got its queue job. A queued job survives. */
 export async function failInterruptedSketches() {
   const { rows } = await query(`UPDATE creative_sketches SET status = 'failed', failure_reason = 'PortOS restarted before this sketch was finished.', updated_at = NOW()
@@ -115,7 +122,7 @@ export async function listSketches({ source = null, sourceId = null, runId = nul
       ${FROM_OTHER_RECORDS}
     FROM creative_sketches
     WHERE instance_id = $1 AND ($2::text IS NULL OR source = $2) AND ($3::text IS NULL OR kind = $3)
-      AND ($4::text[] IS NULL OR status = ANY($4)) AND (NOT $5::boolean OR (status = 'ready' AND rating IS NULL))
+      AND ($4::text[] IS NULL OR status = ANY($4)) AND (NOT $5::boolean OR (status = 'ready' AND rating IS NULL AND note IS NULL))
       AND ($6::uuid IS NULL OR (updated_at, id) < (SELECT updated_at, id FROM creative_sketches WHERE id = $6))
       AND ($8::text IS NULL OR run_id = $8) AND ($9::text IS NULL OR source_id = $9)
     ORDER BY updated_at DESC, id DESC LIMIT $7`, [await owner(), source, kind, statuses, unrated, before, limit, runId, sourceId]);
@@ -123,12 +130,12 @@ export async function listSketches({ source = null, sourceId = null, runId = nul
 }
 
 /**
- * What waits for a first look: the ready sketches of the last week that nobody rated, kept or parked.
+ * What waits for a first look: the ready sketches of the last week without a rating or a note, neither kept nor parked.
  * Older ones stay in the feed and out of the count, so time away never makes it grow.
  */
 export async function readNewSketches() {
   const { rows: [row] } = await query(`SELECT COUNT(*)::int AS count, MAX(updated_at) AS newest_at FROM creative_sketches
-    WHERE instance_id = $1 AND status = 'ready' AND rating IS NULL AND updated_at > NOW() - INTERVAL '7 days'`, [await owner()]);
+    WHERE instance_id = $1 AND status = 'ready' AND rating IS NULL AND note IS NULL AND updated_at > NOW() - INTERVAL '7 days'`, [await owner()]);
   return row;
 }
 
@@ -146,18 +153,26 @@ export async function countSketches({ source, sourceId, day: { startDate, endDat
   return count;
 }
 
-/** The user's last ratings of any sketch, with their notes, newest first. */
+/** What the user last said about any sketch, a rating, a note or both, newest first. */
 export async function listLatestRatings(limit) {
   const { rows } = await query(`SELECT title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches
-    WHERE instance_id = $1 AND rating IS NOT NULL ORDER BY rated_at DESC, id LIMIT $2`, [await owner(), limit]);
+    WHERE instance_id = $1 AND (rating IS NOT NULL OR note IS NOT NULL) ORDER BY rated_at DESC NULLS LAST, id LIMIT $2`, [await owner(), limit]);
   return rows;
 }
 
-/** What one commission made before and what the user said about it, newest first: about ten days of a daily set of four. */
-export async function listEarlierSketches(commissionId) {
-  const { rows } = await query(`SELECT id, run_id, title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches
-    WHERE instance_id = $1 AND source = 'commission' AND source_id = $2
-    ORDER BY created_at DESC, id LIMIT 40`, [await owner(), commissionId]);
+/**
+ * What one commission made before and what the user said about it, newest first: the last 40, about ten days of a daily
+ * set of four, and the last `reactions` the user rated or wrote a note on, however old. `run_size` is how many its run made.
+ */
+export async function listEarlierSketches(commissionId, reactions) {
+  const { rows } = await query(`SELECT id, run_id, title, premise, rating, note, rated_at, run_size FROM (
+      SELECT id, run_id, title, request->>'premise' AS premise, rating, note, rated_at, created_at,
+        (count(*) OVER (PARTITION BY run_id))::int AS run_size,
+        row_number() OVER (ORDER BY created_at DESC, id) AS recent,
+        row_number() OVER (ORDER BY (rating IS NOT NULL OR note IS NOT NULL) DESC, rated_at DESC NULLS LAST, id) AS reacted
+      FROM creative_sketches WHERE instance_id = $1 AND source = 'commission' AND source_id = $2) made
+    WHERE recent <= 40 OR (reacted <= $3 AND (rating IS NOT NULL OR note IS NOT NULL))
+    ORDER BY recent`, [await owner(), commissionId, reactions]);
   return rows;
 }
 
@@ -186,7 +201,8 @@ const DECISIONS = {
 };
 
 /**
- * Keep, park, restore or revise. `restore` takes a keep or a park back, for a sketch that has something to show.
+ * Keep, park, restore or revise. `restore` takes a keep or a park back, for a sketch that has something to show; one that
+ * failed goes back to `failed`, where it can be tried again.
  * A revision is a new queued version for the nightly run, so only an idea draft has one.
  */
 export async function decideSketch(id, { action, feedback }) {
@@ -195,9 +211,11 @@ export async function decideSketch(id, { action, feedback }) {
     await lock(client);
     const { rows: [sketch] } = await client.query('SELECT * FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [id, instanceId]);
     if (!sketch) throw missing();
-    const { from, status } = DECISIONS[action];
+    const { from, status: next } = DECISIONS[action];
+    const empty = !sketch.output && !sketch.media_key;
+    const status = action === 'restore' && empty ? 'failed' : next;
     if (!from.includes(sketch.status) || (action === 'revise' && !sketch.idea_id)
-      || (action === 'restore' && !sketch.output && !sketch.media_key)) throw wrongState();
+      || (action === 'restore' && empty && !sketch.failure_reason)) throw wrongState();
     const { rows: [updated] } = await client.query('UPDATE creative_sketches SET status = $2 WHERE id = $1 RETURNING *', [id, status]);
     if (action !== 'revise') return updated;
     return insertRow(client, instanceId, { kind: sketch.kind, source: sketch.source, ideaId: sketch.idea_id, version: sketch.version + 1,
@@ -228,34 +246,57 @@ export async function requeueSketch(id) {
 // A changed mind is a second request soon after the first. Each waits for the one before it, so every store ends with the last word.
 const inOrder = createKeyCachedQueue();
 
-/** Save the user's reaction, then copy it to each store that already learns from one. */
-export const rateSketch = (id, { tags, ...input }) => inOrder(id, async () => {
+/** Save the user's reaction, then copy it to each store that already learns from one. The saved reaction stands when a copy fails. */
+export const rateSketch = (id, input) => inOrder(id, () => saveReaction(id, input));
+
+const NOTE_MAX = 1000; // As creativeSketchRatingSchema.
+
+/**
+ * A like or dislike given on the media item itself, here or on another machine of the user, is one of the sketch
+ * that made it, and goes on to its commission or the Mind. The last word counts, so an older one changes nothing.
+ */
+export async function takeMediaRating({ key, rating, note, before, at }) {
+  const { rows } = await query('SELECT id FROM creative_sketches WHERE media_key = $1 AND instance_id = $2', [key, await owner()]);
+  for (const { id } of rows) {
+    await inOrder(id, async () => {
+      const current = await readSketch(id);
+      const words = note ? note.slice(0, NOTE_MAX) : current.note;
+      // One that was taken back may have been replaced here since.
+      if (rating === null ? current.rating !== before : current.rating === rating && current.note === words) return;
+      if (current.rated_at >= new Date(at)) return;
+      await saveReaction(id, { rating, note: words }, { ratedOnMediaAt: at });
+    });
+  }
+}
+
+async function saveReaction(id, { tags, ...input }, { ratedOnMediaAt = null } = {}) {
   const instanceId = await owner();
   const { sketch, before } = await withTransaction(async client => {
     const { rows: [current] } = await client.query('SELECT rating, note FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [id, instanceId]);
     if (!current) throw missing();
     const { rating, note } = { ...current, ...input };
     const { rows: [saved] } = await client.query(`UPDATE creative_sketches SET rating = $2, note = $3,
-        rated_at = CASE WHEN $2::text IS NULL THEN NULL ELSE NOW() END WHERE id = $1 RETURNING *`, [id, rating, note || null]);
+        rated_at = CASE WHEN $2::text IS NULL AND $3::text IS NULL THEN NULL ELSE COALESCE($4::timestamptz, NOW()) END WHERE id = $1 RETURNING *`,
+    [id, rating, note || null, ratedOnMediaAt]);
     return { sketch: saved, before: current };
   });
   await announce([id]);
-  if (/^(image|video):/.test(sketch.media_key ?? '')) {
-    const { setAnnotation } = await import('../mediaAnnotations.js');
-    await setAnnotation(sketch.media_key, input);
+  const copyTo = (place, copy) => copy().catch(err => console.error(`❌ Reaction to idea ${id} was saved but not copied to ${place}: ${err.message}`));
+  if (!ratedOnMediaAt && /^(image|video):/.test(sketch.media_key ?? '')) {
+    await copyTo('its media item', async () => (await import('../mediaAnnotations.js')).setAnnotation(sketch.media_key, input, { quiet: true }));
   }
-  if (sketch.source === 'commission' && sketch.run_id) await rateCommissionRun(sketch, tags);
-  if (sketch.source === 'mind' && (sketch.rating || sketch.note || before.rating || before.note)) await tellMind(sketch);
+  if (sketch.source === 'commission' && sketch.run_id) await copyTo('its commission run', () => rateCommissionRun(sketch, tags));
+  if (sketch.source === 'mind' && (sketch.rating || sketch.note || before.rating || before.note)) await copyTo('the Mind', () => tellMind(sketch));
   return sketch;
-});
+}
 
 async function rateCommissionRun({ id: sketchId, source_id: commissionId, run_id: runId, rating, note }, tags) {
-  const { submitCommissionFeedback, clearCommissionFeedback, ERR_NOT_FOUND, ERR_VALIDATION } = await import('../creativeCommissions/store.js');
+  const { submitCommissionFeedback, clearCommissionFeedback, ERR_NOT_FOUND } = await import('../creativeCommissions/store.js');
   const write = rating
     ? submitCommissionFeedback(commissionId, { runId, sketchId, rating: rating === 'good' ? 'up' : 'down', note: note ?? '', tags })
     : clearCommissionFeedback(commissionId, sketchId);
-  // A deleted commission, or a run its history no longer holds, has nothing left to steer.
-  await write.catch(err => { if (![ERR_NOT_FOUND, ERR_VALIDATION].includes(err?.code)) throw err; });
+  // A deleted commission has nothing left to steer.
+  await write.catch(err => { if (err?.code !== ERR_NOT_FOUND) throw err; });
 }
 
 async function tellMind({ id, title, rating, note, rated_at: ratedAt }) {

@@ -49,7 +49,7 @@ vi.mock('../notifications.js', () => ({
   PRIORITY_LEVELS: { MEDIUM: 'medium' },
 }));
 
-const { setTreatment, setPlan, recordRun, updateRun, updateProject, getProjectsByIds, listProjectPage } = await import('./local.js');
+const { setTreatment, setPlan, recordRun, updateRun, updateProject, updatePlanStep, getProjectsByIds, listProjectPage } = await import('./local.js');
 const { trimRuns } = await import('./projectsLogic.js');
 import * as firstPassGen from './firstPassGen.js';
 
@@ -398,6 +398,24 @@ describe('updateProject — commission notifications', () => {
     await updateProject('cd-2', { status: 'complete', finalVideoId: 'v-9' });
     await updateProject('cd-1', { status: 'complete', finalVideoId: 'v-2' });
     expect(finishedMock.mock.calls.map(([project]) => project.finalVideoId)).toEqual(['v-1', 'v-2']);
+  });
+
+  it('hands over each image of a commission when it is done, so a run that pauses later has shown them', async () => {
+    const step = (stepId, toolName) => ({ stepId, toolName, status: 'running', args: {} });
+    let rows = [
+      { id: 'cd-1', status: 'rendering', name: 'Nightly', commissionId: 'commission-1', plan: { steps: [step('a', 'media_enqueueImageJob'), step('b', 'media_enqueueVideoJob')] } },
+      { id: 'cd-2', status: 'rendering', name: 'My own', plan: { steps: [step('a', 'media_enqueueImageJob')] } },
+    ];
+    mockReadJSONFile.mockImplementation(async () => structuredClone(rows));
+    mockAtomicWrite.mockImplementation(async (_path, data) => { rows = data; });
+    finishedMock.mockClear();
+
+    await updatePlanStep('cd-2', 'a', { status: 'done', result: { jobId: 'own' } });
+    await updatePlanStep('cd-1', 'b', { status: 'done', result: { jobId: 'clip' } });
+    await updatePlanStep('cd-1', 'a', { status: 'failed' });
+    expect(finishedMock).not.toHaveBeenCalled();
+    await updatePlanStep('cd-1', 'a', { status: 'done', result: { jobId: 'i-1' } });
+    expect(finishedMock.mock.calls.map(([{ id, plan }]) => [id, plan.steps[0].result.jobId])).toEqual([['cd-1', 'i-1']]);
   });
 
   it.each([

@@ -413,8 +413,8 @@ describe('Film stills batch', () => {
     const res = await request(app).get(`/api/writers-room/works/${workId}/film/stills`);
     expect(res.body.jobs.map((job) => job.jobId)).toEqual(['retry']);
     expect(res.body.failed).toEqual([
-      { jobId: 'new-fail', shotId: 'A2', draftId: snapshot.draftVersionId, status: 'failed', error: 'x'.repeat(300) },
-      { jobId: 'cancelled', shotId: 'B1', draftId: snapshot.draftVersionId, status: 'canceled', error: null },
+      { jobId: 'new-fail', shotId: 'A2', draftId: snapshot.draftVersionId, status: 'failed', error: 'x'.repeat(300), retryCostUsd: 0 },
+      { jobId: 'cancelled', shotId: 'B1', draftId: snapshot.draftVersionId, status: 'canceled', error: null, retryCostUsd: 0 },
     ]);
   });
 
@@ -460,6 +460,20 @@ describe('Film stills batch', () => {
     const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills/retry-failed`);
     expect(res.body).toMatchObject({ retried: 1, skipped: 2, failed: 1, reason: 'provider cap' });
   });
+  it('does not send a failed still again while a newer one of the same shot renders', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.jobs = [
+      stillJob('fail-A2', 'failed', workId, snapshot, 'A2', { queuedAt: '2026-01-01T10:00:00.000Z', completedAt: '2026-01-01T10:05:00.000Z' }),
+      // Queued while the first one still ran, so its time is before that failure.
+      stillJob('live-A2', 'running', workId, snapshot, 'A2', { queuedAt: '2026-01-01T10:02:00.000Z', completedAt: null }),
+    ];
+    const listed = (await request(app).get(`/api/writers-room/works/${workId}/film/stills`)).body;
+    expect([listed.jobs.map((job) => job.jobId), listed.failed]).toEqual([['live-A2'], []]);
+    const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills/retry-failed`);
+    expect(res.body).toMatchObject({ retried: 0, failed: 0 });
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
   describe('Retry failed after the shot changed (#24979)', () => {
     async function failedStill(workId, snapshot, shotId) {
       await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send({ ...snapshot, shotIds: [shotId] });

@@ -320,6 +320,9 @@ export async function updateStorySession(id, patch = {}) {
       ...('title' in patch ? { title: patch.title } : {}),
       ...('seedIdea' in patch ? { seedIdea: patch.seedIdea } : {}),
       ...('currentStep' in patch ? { currentStep: patch.currentStep } : {}),
+      // A merge moves the link; the route takes no ids.
+      ...('universeId' in patch ? { universeId: patch.universeId } : {}),
+      ...('seriesId' in patch ? { seriesId: patch.seriesId } : {}),
       ...('llm' in patch ? { llm: { ...(cur.llm || {}), ...(patch.llm || {}) } } : {}),
       updatedAt: nowIso(),
     });

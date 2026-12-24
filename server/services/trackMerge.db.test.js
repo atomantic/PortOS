@@ -21,7 +21,7 @@ vi.mock('../lib/pgFileFacade.js', async (importOriginal) => {
 const health = await checkHealth();
 const runDb = requireDbOrSkip('trackMerge.db.test', health.connected, health.error);
 const jobId = `job-${randomUUID()}`;
-const made = { tracks: [], albums: [], sessions: [] };
+const made = { tracks: [], albums: [], sessions: [], sketches: [] };
 
 describe.skipIf(!runDb)('mergeTracks on PostgreSQL', () => {
   let tracks;
@@ -46,6 +46,7 @@ describe.skipIf(!runDb)('mergeTracks on PostgreSQL', () => {
   afterAll(async () => {
     try {
       await query('DELETE FROM code_animation_jobs WHERE id = $1', [jobId]);
+      await query('DELETE FROM creative_sketches WHERE id = ANY($1::uuid[])', [made.sketches]);
       await query('DELETE FROM daw_sessions WHERE id = ANY($1::text[])', [made.sessions]);
       await query('DELETE FROM albums WHERE id = ANY($1::text[])', [made.albums]);
       await query('DELETE FROM tracks WHERE id = ANY($1::text[])', [made.tracks]);
@@ -69,6 +70,10 @@ describe.skipIf(!runDb)('mergeTracks on PostgreSQL', () => {
     made.albums.push(albumId);
     const session = await daw.createDawSession({ title: 'Example merge mix', trackId: extra.id });
     made.sessions.push(session.id);
+    const sketchId = randomUUID();
+    await query(`INSERT INTO creative_sketches (id, instance_id, version, kind, source, title, status, request, media_key)
+      VALUES ($1, 'fixture-instance', 1, 'synth', 'commission', 'Example tune', 'ready', '{}'::jsonb, $2)`, [sketchId, `track:${extra.id}`]);
+    made.sketches.push(sketchId);
     const row = (trackId, audioFilename, fields) => ({ trackId, audioFilename, audioSha256: 'a'.repeat(64), audioAnalysis: null, lyricCues: null, ...fields });
     await intel.save(row(extra.id, 'extra.wav', { lyricCues: { cues: [] } }));
     // An earlier attempt left a partial copy: its own values stay, its nulls are filled.
@@ -85,6 +90,7 @@ describe.skipIf(!runDb)('mergeTracks on PostgreSQL', () => {
     expect(await tracks.getTrack(extra.id)).toBeNull();
     expect((await albums.getAlbum(albumId)).trackIds).toEqual([kept.id]);
     expect((await daw.getDawSession(session.id)).trackId).toBe(kept.id);
+    expect((await query('SELECT media_key FROM creative_sketches WHERE id = $1', [sketchId])).rows).toEqual([{ media_key: `track:${kept.id}` }]);
     expect(await intel.read(kept.id, 'extra.wav')).toMatchObject({ audioAnalysis: { bpm: 90 }, lyricCues: { cues: [] } });
   });
 });

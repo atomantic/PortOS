@@ -17,7 +17,36 @@ const CHUNK = 64 * 1024;
 const ENTRY_LIMIT = 50 * 1024 ** 3;
 const TOTAL_LIMIT = 100 * 1024 ** 3;
 const fail = (message, status = 409) => new ServerError(message, { status, code: 'BUNDLE_EXPORT_FAILED' });
+const MISSING_LISTED = 10;
 const unchanged = (a, b) => a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+
+/** The refusal for media that is gone; `missing` holds `{ filename, uses }`. */
+function missingMedia(missing, status) {
+  const listed = missing.slice(0, MISSING_LISTED).map(({ filename, uses = [] }) => (uses.length ? `${filename} (${uses.slice(0, 3).join(', ')})` : filename));
+  const more = missing.length - listed.length;
+  return fail(`${missing.length === 1 ? 'A media file of this project is' : `${missing.length} media files of this project are`} missing: ${listed.join('; ')}${more ? `; and ${more} more` : ''}. `
+    + 'Put them back or remove them from the project, then export again.', status);
+}
+
+/**
+ * Refuse the export when referenced media is gone, naming every file at once. `references` hold
+ * `{ path, filename, use }`, where `use` says what in the project needs the file; one without a `path` is known to be gone.
+ * `status` is 500 for a download link: the page shows a server failure by itself, but not a 4xx.
+ */
+export async function assertBundleMedia(references, { status = 500 } = {}) {
+  const missing = new Map(), present = new Set();
+  for (const { path, filename, use } of references) {
+    const key = path ?? filename;
+    if (present.has(key)) continue;
+    if (!missing.has(key)) {
+      if (path && await lstat(path).catch(error => { if (error.code === 'ENOENT') return null; throw error; })) { present.add(key); continue; }
+      missing.set(key, { filename, uses: [] });
+    }
+    const { uses } = missing.get(key);
+    if (use && !uses.includes(use)) uses.push(use);
+  }
+  if (missing.size) throw missingMedia([...missing.values()], status);
+}
 
 /**
  * Snapshot callback receives { snapshot(path), signal }; all staged files disappear afterward.
@@ -30,7 +59,7 @@ export async function withStagedBundleExport(operation, { signal, omitLocations 
   try {
     const stage = async path => {
       signal?.throwIfAborted();
-      const before = await lstat(path).catch(error => { if (error.code === 'ENOENT') throw fail('A referenced media file is missing'); throw error; });
+      const before = await lstat(path).catch(error => { if (error.code === 'ENOENT') throw missingMedia([{ filename: basename(path) }], 500); throw error; });
       if (!before.isFile() || !Number.isSafeInteger(before.size) || before.size > ENTRY_LIMIT || total + before.size > TOTAL_LIMIT) throw fail('A media file is unsafe or exceeds export limits', 413);
       await assertBundleSpace(directory, before.size, 'Insufficient temporary space for bundle export');
       const input = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -71,7 +100,7 @@ export async function withStagedBundleExport(operation, { signal, omitLocations 
       await assertBundleSpace(directory, staged.size, 'Insufficient temporary space for bundle export');
       const shared = await withoutLocation(staged.path, join(directory, `${randomUUID()}${extname(path)}`), { kind, signal }).catch(error => {
         signal?.throwIfAborted();
-        // A download link cannot show a refusal. The page shows a server failure by itself, but not a 4xx.
+        // A 500 for the same reason as assertBundleMedia.
         throw new ServerError(`${basename(path)}: ${error.message}`, { status: 500, code: error.code || 'BUNDLE_EXPORT_FAILED' });
       });
       if (shared === staged.path) return staged;

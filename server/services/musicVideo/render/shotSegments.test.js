@@ -41,6 +41,7 @@ const { buildRenderPreview } = await import('./shotRenderPreview.js');
 const { getShotRenderStatus, startShotRender, cancelShotRender } = await import('./shotRenderJobs.js');
 const { assertSegmentCleanupIdle } = await import('./shotSegmentActivity.js');
 const { buildMusicVideoFfmpegArgs } = await import('./renderFfmpegArgs.js');
+const { projectRenders } = await import('./renderActivityState.js');
 const { assertRenderCleanupIdle } = await import('./renderCleanupActivity.js');
 const { musicVideoEvents } = await import('../events.js');
 const { applyFilmLookFinish } = await import('../filmLookFinish.js');
@@ -174,6 +175,19 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
     expect(clean.segments[2].path).toBe(clean.segments[2].basePath);
   }, 60000);
 
+  it('renders a shot again after its clip file was replaced under the same name', async () => {
+    const saved = fixture.clips;
+    const path = join(media, 'replaced.mp4');
+    writeFileSync(path, 'first upload');
+    fixture.clips = [saved[0], saved[1], { ...saved[2], videoPath: path }];
+    try {
+      const before = await planShotSegments(project());
+      writeFileSync(path, 'a second upload');
+      const after = await planShotSegments(project());
+      expect(after.segments.map((s, i) => s.path === before.segments[i].path)).toEqual([true, true, false]);
+    } finally { fixture.clips = saved; }
+  });
+
   // Protects both stage placement and selective invalidation through the public plan/render boundary.
   it('draws steady cards only in overlapping song look stages, or after a frame hold', async () => {
     const titleCard = { title: 'Song', style: 'mtv', startSec: 0, endSec: 0.75 };
@@ -232,6 +246,15 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
     const listed = await listFilmLooks(fixture.project.id);
     expect(listed.total).toBe(3);
     expect(listed.looks.map((l) => [l.look.preset, l.current, l.rendered])).toEqual([['super8', true, 3], ['vhs', false, 3]]);
+
+    // The final render reads these files.
+    projectRenders.set(fixture.project.id, 'job-1');
+    await expect(deleteFilmLook(fixture.project.id, listed.looks[1].id)).rejects.toMatchObject({ code: 'RENDER_IN_PROGRESS' });
+    projectRenders.delete(fixture.project.id);
+    expect(planA.segments.every((s) => existsSync(s.path))).toBe(true);
+    // An unknown look is not the look in use.
+    await deleteFilmLook(fixture.project.id, '0'.repeat(32));
+    expect(planB.segments.every((s) => existsSync(s.path))).toBe(true);
 
     const left = await deleteFilmLook(fixture.project.id, listed.looks[1].id);
     expect(left.looks.map((l) => l.look.preset)).toEqual(['super8']);
@@ -753,6 +776,26 @@ describe('renderSegment after a cancel', () => {
     second.release(true);
     await expect(retry).resolves.toBe(segment.path);
     expect(segmentRendering(segment)).toBe(false);
+  });
+
+  it('goes on for the final render when the shot card that shares it is canceled', async () => {
+    const dir = join(ROOT(), 'cancel-shared');
+    mkdirSync(dir, { recursive: true });
+    const segment = { sceneId: 'scene-shared', startSec: 0, look: { id: 'look' }, ownLook: true, basePath: join(dir, 'base.mp4'), path: join(dir, 'final.mp4') };
+    writeFileSync(segment.basePath, 'base');
+    const plan = { dir, project: { id: 'p' } };
+    const look = deferred();
+    applyFilmLookFinish.mockReset();
+    applyFilmLookFinish.mockReturnValueOnce(look.promise);
+    const card = new AbortController();
+    const canceled = renderSegment(plan, segment, { signal: card.signal });
+    const final = renderSegment(plan, segment);
+    await vi.waitFor(() => expect(applyFilmLookFinish).toHaveBeenCalledOnce());
+    card.abort();
+    await expect(canceled).rejects.toMatchObject({ code: 'CANCELED' });
+    expect(applyFilmLookFinish.mock.calls[0][0].signal.aborted).toBe(false);
+    look.release(true);
+    await expect(final).resolves.toBe(segment.path);
   });
 
   it.skipIf(!hasFfmpeg)('stamps every rendering event of one attempt with the same startedAt', async () => {

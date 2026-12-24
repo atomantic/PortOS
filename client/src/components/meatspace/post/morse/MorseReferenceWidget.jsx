@@ -39,9 +39,9 @@ function TreeNodeLabel({ x, depth, node, currentPath }) {
         fontSize={11}
         fontWeight={matched ? 700 : 400}
         className={`font-mono ${
-          matched ? 'fill-white' :
+          matched ? 'fill-port-on-accent' :
           onPath ? 'fill-port-accent' :
-          display ? 'fill-gray-300' : 'fill-gray-700'
+          display ? 'fill-port-text' : 'fill-port-text-muted'
         }`}
       >
         {label}
@@ -149,7 +149,7 @@ export function KeyPad({ keying }) {
         <div className="text-xs font-medium text-gray-400 uppercase tracking-wide">Practice Key</div>
         <button
           onClick={keying.clear}
-          className="flex items-center gap-1 text-[11px] text-gray-500 hover:text-port-error transition-colors"
+          className="flex items-center gap-1 text-[11px] text-gray-500 hover:text-port-error transition-colors pointer-coarse:min-h-11 pointer-coarse:px-2"
         >
           <Eraser size={11} /> Clear
         </button>

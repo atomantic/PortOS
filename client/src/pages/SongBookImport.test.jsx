@@ -43,6 +43,15 @@ describe('SongBookImport', () => {
     toast.error.mockReset();
   });
 
+  it('asks before a pasted song that is not saved is left behind, and never replaces it with the sample', async () => {
+    await renderPage();
+    fireEvent.change(screen.getByLabelText('Pasted tab content'), { target: { value: 'C   G   Am' } });
+    expect(screen.getByRole('button', { name: 'Sample' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('link', { name: 'SongBook' }));
+    expect(await screen.findByText('Discard this song? It is not saved yet.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Pasted tab content')).toHaveValue('C   G   Am');
+  });
+
   it('paste button stores the RAW clipboard text — normalization runs exactly once', async () => {
     // Pre-normalizing before setPasted would double entity-decode:
     // &amp;lt; → &lt; (first pass) → < (memo's second pass), turning

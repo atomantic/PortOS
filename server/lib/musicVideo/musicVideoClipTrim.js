@@ -25,16 +25,12 @@ import { selectedPerformanceInstruction } from './musicVideoShotTiming.js';
 import { isContinuingScene, resolveSourceTake } from './musicVideoSourceTake.js';
 import { round3 } from '../primitives/roundNumber.js';
 
-// The render's shortest authored span (renderPlan.js beatSnapClips minClipSec); a word cut plays exactly its own.
-const MIN_SPAN_SEC = 0.4;
 // A trimmed clip shorter than this is not a usable clip (videoGen/trim.js).
 const MIN_KEPT_FRAMES = 2;
 const EPS = 1e-6;
 
 /** The seconds of song a shot plays, as the render times it. */
-export const shotPlayedSpanSec = (scene) => (scene.wordCut
-  ? scene.endSec - scene.startSec
-  : Math.max(MIN_SPAN_SEC, scene.endSec - scene.startSec));
+export const shotPlayedSpanSec = (scene) => scene.endSec - scene.startSec;
 
 /**
  * The source seconds of its clip a shot plays: `{ startSec, endSec?, fromEnd }` (no `endSec`: to the clip's end), or
@@ -139,5 +135,5 @@ export function shotClipTrimPlan(project, scene, { fps, totalFrames }) {
 /** The shot fields a trim plan reads: a trim lands selected only while these are unchanged. */
 export const shotClipTrimBasis = (scene) => JSON.stringify([
   scene?.videoHistoryId ?? null, scene?.offsetFrames ?? null, scene?.speedFps ?? null, scene?.reverse ?? null,
-  scene?.loop ?? null, scene?.startSec ?? null, scene?.endSec ?? null, scene?.wordCut ?? null,
+  scene?.loop ?? null, scene?.startSec ?? null, scene?.endSec ?? null,
 ]);

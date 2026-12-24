@@ -35,7 +35,6 @@ const MEATSPACE_DIR = PATHS.meatspace;
 const CONFIG_FILE = join(MEATSPACE_DIR, 'config.json');
 
 // Digital Twin paths (read-only)
-const LONGEVITY_FILE = join(PATHS.digitalTwin, 'longevity.json');
 const GOALS_FILE = join(PATHS.digitalTwin, 'goals.json');
 
 const SSA_BASELINE = 78.5;
@@ -376,7 +375,7 @@ export async function getBirthDateStrict() {
 
 export async function updateBirthDate(birthDate, { syncGoals = true } = {}) {
   // Verify the compatibility mirror before committing the canonical config.
-  const goals = syncGoals ? await readJSONFile(GOALS_FILE, null, { strict: true }) : null;
+  if (syncGoals) await readJSONFile(GOALS_FILE, null, { strict: true });
   await queueConfigWrite(async () => {
     const config = await loadConfig();
     config.birthDate = birthDate;
@@ -384,8 +383,8 @@ export async function updateBirthDate(birthDate, { syncGoals = true } = {}) {
     await saveConfig(config);
   });
 
-  // Keep goals.json in sync for backward compatibility
-  if (goals) {
+  // Goals and Longevity plan from the date in goals.json
+  if (syncGoals) {
     const { mutateGoals } = await import('../identity/store.js');
     await mutateGoals(fresh => {
       fresh.birthDate = birthDate;
@@ -399,8 +398,7 @@ export async function updateBirthDate(birthDate, { syncGoals = true } = {}) {
   return { birthDate };
 }
 
-// Read-only longevity input; this service never persists the projection.
-const readLongevity = () => readJSONFile(LONGEVITY_FILE, null);
+const readLongevity = async () => (await import('../identity/longevity.js')).readStoredLongevity();
 
 const isDateString = value => typeof value === 'string' && !Number.isNaN(Date.parse(value));
 

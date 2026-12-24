@@ -1,5 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
+import { initialPlaybackPhase } from '../../../lib/fableLoom/fableLoomClips.js';
+import { fableLoomExportAssetRequests, projectFableLoomExportNode } from '../../../lib/fableLoom/fableLoomExport.js';
 import { FABLELOOM_STATIC_PLAYER_FILES } from '../staticPlayerFiles.js';
 import { createKeywordResolver, createSession, liveInputAllowed, mediaUrl } from './runtime.js';
 
@@ -262,6 +264,7 @@ describe('static reference player runtime', () => {
 
   it('refuses live text for an onscreen protagonist or occupied hold audio', async () => {
     const onscreen = story();
+    onscreen.loom.participationMode = 'helper';
     gateOf(onscreen).protagonistPresence = 'onscreen';
     const present = atGate(onscreen);
     expect(present.snapshot().choices).toHaveLength(2);
@@ -286,6 +289,25 @@ describe('static reference player runtime', () => {
     expect(await atGate(blocked).submit('open the gate')).toMatchObject({ reason: 'HOLD_ASSET_OCCUPIED_BY_DIALOGUE' });
   });
 
+  it.each([
+    ['whose only clip came from a scene button', { videoHistoryId: 'main' }, 'hold'],
+    ['with a production main clip and no loop', { videoHistoryId: 'main', playbackAssets: { entryVideoHistoryId: 'main' } }, 'entry'],
+    ['with a main clip and a loop', { videoHistoryId: 'main', playbackAssets: { holdLoopVideoHistoryIds: ['loop'] } }, 'entry'],
+  ])('opens an exported decision scene %s in the same phase as PortOS', (_label, clips, phase) => {
+    const scene = { ...gateOf(story()), ...clips };
+    const assets = fableLoomExportAssetRequests(scene).map((request) => ({
+      ...request, playback: clip(request.sourceId === 'loop' ? 'b' : 'a'),
+    }));
+    const manifest = story();
+    const { nodes } = manifest.loom.episodes[0];
+    nodes[nodes.findIndex(({ id }) => id === scene.id)] = projectFableLoomExportNode(scene, manifest.loom, assets);
+    manifest.loom.episodes[0].startNodeId = scene.id;
+    const opened = createSession(manifest).snapshot();
+    expect(initialPlaybackPhase(scene)).toBe(phase);
+    expect(opened).toMatchObject({ phase, turnPhase: phase === 'hold' ? 'listening' : 'idle' });
+    expect(opened.media.url).toBe(mediaUrl(clip().file));
+  });
+
   it('rotates several holds and reloads when an entry becomes a hold', () => {
     const manifest = story();
     const gate = gateOf(manifest);
@@ -305,21 +327,21 @@ describe('static reference player runtime', () => {
     expect(session.snapshot().media.url).not.toBe(first);
   });
 
-  it('makes every hold reachable when shuffle has seventeen assets', () => {
+  it('plays every hold in order, also for a story saved with the removed shuffle setting', () => {
     const manifest = story();
     const gate = gateOf(manifest);
     gate.interactionWindow = { enabled: true, holdLoopRotation: 'shuffle' };
-    gate.playbackAssets.holds = Array.from({ length: 17 }, (_, index) => ({
+    gate.playbackAssets.holds = Array.from({ length: 3 }, (_, index) => ({
       ...clip(), file: `media/${index.toString(16).padStart(64, '0')}.mp4`,
     }));
     const session = atGate(manifest);
-    const visited = new Set();
-    for (let index = 0; index < 17; index++) {
+    const played = Array.from({ length: 4 }, () => {
       const { media } = session.snapshot();
-      visited.add(media.url);
       session.onMediaEnded(media.generation);
-    }
-    expect(visited.size).toBe(17);
+      return media.url;
+    });
+    const inOrder = gate.playbackAssets.holds.map(({ file }) => `../${file}`);
+    expect(played).toEqual([...inOrder, inOrder[0]]);
   });
 
   it('rejects an unsupported package and an unsafe media path', () => {

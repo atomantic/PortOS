@@ -217,6 +217,8 @@ for (const [domainKey, domain] of Object.entries(DOMAINS)) {
     DRILL_TO_DOMAIN[dt] = domainKey;
   }
 }
+// Practice of a memorized text only, never a session drill.
+DRILL_TO_DOMAIN['memory-spaced'] = 'memory';
 
 // Coarse module → the config block that carries its per-drill `enabled` flags.
 // Mirrors the server's MODULE_CONFIG_KEY (meatspacePost.js), extended with

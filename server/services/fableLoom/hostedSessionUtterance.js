@@ -11,6 +11,7 @@ import { synthesize } from '../voice/tts.js';
 import { transcribe } from '../voice/stt.js';
 import { isEchoOfRecentTts, rememberTtsSentence } from '../voice/echo.js';
 import { pcmToFloat } from '../voice/callEndpointing.js';
+import { liveCharacterId } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { findLoomUniverse } from './linkedRecords.js';
 import { parseVoiceId } from '../pipeline/audio.js';
 import { getLoom } from './records.js';
@@ -18,11 +19,13 @@ import { publicNode, playTurn } from './weave.js';
 import { activeSessions, takePendingSpeech } from './hostedSessionRegistry.js';
 import { armPendingSpeech, commitHostedMove, releaseHostedStay } from './hostedSessionPlayback.js';
 
-// Explicit casting wins over array order; legacy looms without a selection keep
-// their first-character fallback. A deleted selection never becomes another actor.
-export const protagonistVoiceCharacter = (loom, universe) => loom.protagonistCharacterId
-  ? universe?.characters?.find(character => character.id === loom.protagonistCharacterId) || null
-  : universe?.characters?.[0] || null;
+// Stories without a chosen character keep their first-character fallback. A deleted choice never becomes another actor.
+export const protagonistVoiceCharacter = (loom, universe, scene) => {
+  const chosenId = liveCharacterId(scene, loom);
+  return (chosenId
+    ? universe?.characters?.find((character) => character.id === chosenId)
+    : universe?.characters?.[0]) || null;
+};
 
 const HOSTED_TRANSCRIPT_LIMIT = 50;
 const sentenceSegmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
@@ -85,9 +88,9 @@ async function playStoryTurn(session, { loom, node, message, signal, isLive }) {
   }
 }
 
-async function resolveProtagonistVoice(loom) {
+async function resolveProtagonistVoice(loom, scene) {
   const universe = await findLoomUniverse(loom);
-  const char = protagonistVoiceCharacter(loom, universe);
+  const char = protagonistVoiceCharacter(loom, universe, scene);
   return resolveCharacterVoice({
     universeId: universe?.id,
     characterId: char?.id,
@@ -207,7 +210,7 @@ export async function processHostedUtterance(sessionId, {
 
     let ttsAudio = null;
     try {
-      const resolved = await resolveProtagonistVoice(loom);
+      const resolved = await resolveProtagonistVoice(loom, node);
       if (!isLive()) return abandonTurn('voice resolution');
       ttsAudio = await synthesizeNarration(narration, resolved, signal);
     } catch (err) {

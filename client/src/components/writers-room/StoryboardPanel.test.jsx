@@ -7,8 +7,12 @@ vi.mock('../Drawer', () => ({ default: () => null }));
 vi.mock('../settings/MediaSettingsDrawer', () => ({ default: () => null }));
 vi.mock('./StoryboardBibleTab', () => ({ default: () => null }));
 vi.mock('./StoryboardScenesTab', () => ({ default: () => null }));
+const generate = vi.fn();
 vi.mock('./StoryboardBoardsTab', () => ({
-  default: ({ scenes }) => <div data-testid="boards-tab">{scenes.length} scenes</div>,
+  default: ({ scenes, sceneRefs, latestFailure }) => {
+    for (const scene of scenes) sceneRefs.current[scene.id] = { canGenerate: () => true, generate };
+    return <div data-testid="boards-tab">{scenes.length} scenes {latestFailure?.error}</div>;
+  },
 }));
 vi.mock('./StagePromptModelPicker', () => ({ default: () => null }));
 
@@ -76,4 +80,23 @@ describe('StoryboardPanel failed reads', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load style presets');
   });
+});
+
+it('keeps the earlier storyboard after a failed Adapt, names the failure and renders none of its missing pictures', async () => {
+  const saved = { id: 'script', kind: 'script', status: 'succeeded', createdAt: '2026-01-01T00:00:00Z', result: { scenes: [{ id: 's1' }] } };
+  listWritersRoomAnalyses.mockResolvedValue([saved]);
+  getWritersRoomAnalysis.mockResolvedValue(saved);
+  const panel = (runningAdapt) => (
+    <MemoryRouter><StoryboardPanel work={work} tab={STORYBOARD_TAB.BOARDS} onTabChange={() => {}} runningAdapt={runningAdapt} /></MemoryRouter>
+  );
+  const { rerender } = render(panel(true));
+  await act(async () => {});
+
+  const failed = { ...saved, attempt: { status: 'failed', error: 'out of quota' } };
+  listWritersRoomAnalyses.mockResolvedValue([failed]);
+  getWritersRoomAnalysis.mockResolvedValue(failed);
+  rerender(panel(false));
+  await act(async () => { await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
+  expect(screen.getByTestId('boards-tab')).toHaveTextContent('1 scenes out of quota');
+  expect(generate).not.toHaveBeenCalled();
 });

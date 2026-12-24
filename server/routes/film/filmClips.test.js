@@ -30,7 +30,8 @@ vi.mock('../../lib/mediaModels.js', async (original) => ({
   ...await original(), getVideoModels: () => [{ id: 'ltx23_unified', name: 'Example local model', supportedModes: ['text', 'image'] }],
 }));
 vi.mock('../../services/mediaJobQueue/index.js', async (original) => ({
-  ...await original(), assertMediaQueueRoom: state.room, enqueueJob: async () => ({ jobId: 'retry-job' }), listJobs: ({ kind } = {}) => state.jobs.filter(job => !kind || job.kind === kind),
+  ...await original(), assertMediaQueueRoom: state.room, enqueueJob: async () => ({ jobId: 'retry-job' }),
+  checkRemoteRequestAgain: async (jobId) => ({ jobId }), listJobs: ({ kind } = {}) => state.jobs.filter(job => !kind || job.kind === kind),
   cancelQueuedJobs: async ({ kind, match }) => {
     const waiting = state.jobs.filter(job => job.status === 'queued' && (!kind || job.kind === kind) && (!match || match(job)));
     waiting.forEach((job) => { job.status = 'canceled'; });
@@ -251,11 +252,19 @@ describe('Film clips batch', () => {
     ];
     const list = (await request(app).get(url(workId))).body;
     expect(list.jobs.map((job) => job.jobId)).toEqual(['run', 'wait']);
-    expect(list.failed).toEqual([{ jobId: 'fail', shotId: 'A5', draftId: snapshot.draftVersionId, status: 'failed', error: 'x'.repeat(300) }]);
+    expect(list.failed).toEqual([{ jobId: 'fail', shotId: 'A5', draftId: snapshot.draftVersionId, status: 'failed', error: 'x'.repeat(300), retryCostUsd: 0 }]);
 
     const canceled = await request(app).post(url(workId, '/cancel-queued'));
     expect(canceled.body).toEqual({ canceled: 1 });
     expect(state.jobs.map((job) => job.status)).toEqual(['running', 'canceled', 'failed', 'queued', 'queued']);
+  });
+
+  it('leaves the queued clips of another version of the film alone when it cancels, as the board does not show them', async () => {
+    const { workId, snapshot } = await screenplay();
+    const other = videoJob('other-version', 'queued', workId, { draftVersionId: 'draft-of-a-sibling-version' }, 'A1');
+    state.jobs = [videoJob('wait', 'queued', workId, snapshot, 'A2'), other];
+    expect((await request(app).post(url(workId, '/cancel-queued'))).body).toEqual({ canceled: 1 });
+    expect(other.status).toBe('queued');
   });
 
   it('skips retrying a failed clip for a shot that has a clip take now', async () => {
@@ -276,6 +285,69 @@ describe('Film clips batch', () => {
     expect(res.body).toMatchObject({ retried: 1, skipped: 0, failed: 0 });
     expect(res.body.jobs).toEqual([{ jobId: 'retry-job', shotId: 'D1', retriedFrom: 'fail' }]);
   });
+
+  it('collects an accepted clip instead of paying for a newer failure of the same shot, unless the shot changed since', async () => {
+    const { workId, snapshot } = await screenplay();
+    const accepted = videoJob('accepted', 'failed', workId, snapshot, 'A1', { completedAt: '2026-12-01T09:10:00.000Z', remoteRequest: { request: { requestId: 'req-1' }, meta: {} } });
+    const newer = videoJob('newer', 'failed', workId, snapshot, 'A1');
+    newer.params.modelId = LOCAL;
+    state.jobs = [newer, accepted];
+    const retry = async () => (await request(app).post(url(workId, '/retry-failed'))).body;
+    expect(await retry()).toMatchObject({ retried: 1, skipped: 1, failed: 0, jobs: [{ jobId: 'accepted', retriedFrom: 'accepted' }] });
+
+    accepted.params.filmShot.expected = { seconds: 9 };
+    expect(await retry()).toMatchObject({ retried: 1, skipped: 0, jobs: [{ jobId: 'retry-job', retriedFrom: 'newer' }] });
+  });
+
+  it('collects the paid clip of an unchanged shot, prices only the others and pays again for a changed shot (#26730)', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.settings = { videoGen: { fal: { apiKey: 'example-key' } } };
+    const input = { ...snapshot, lane: 'fal', model: 'fal-ai/minimax/hailuo-02/standard/image-to-video' };
+    const full = (await request(app).post(url(workId, '/preview')).send(input)).body;
+    await request(app).post(url(workId)).send(input);
+    const tagOf = (shotId) => state.submit.mock.calls.find(([body]) => body.filmShot.shotId === shotId)[0].filmShot;
+    const accepted = (id, shotId, expected = {}) => videoJob(id, 'failed', workId, snapshot, shotId, {
+      remoteRequest: { request: { requestId: id }, meta: {} },
+      params: { mode: 'fal', prompt: 'a lantern', filmShot: { ...tagOf(shotId), expected: { ...tagOf(shotId).expected, ...expected } } },
+    });
+    state.jobs = [accepted('paid', 'A1'), accepted('old-length', 'A2', { seconds: 9 }),
+      // A later render of the shot that the user canceled does not hide the paid one.
+      videoJob('canceled', 'canceled', workId, snapshot, 'A1')];
+    state.submit.mockClear();
+
+    const list = (await request(app).get(url(workId))).body.failed;
+    expect(list.map(({ jobId, status, collectable }) => [jobId, status, collectable]).sort()).toEqual([['old-length', 'failed', undefined], ['paid', 'failed', true]]);
+    const preview = (await request(app).post(url(workId, '/preview')).send(input)).body;
+    expect(preview.collect).toEqual([{ shotId: 'A1', heading: 'INT. LIGHTHOUSE - NIGHT', direction: 'Wide on the lamp room' }]);
+    expect(preview.shots.map((shot) => shot.shotId)).toEqual(['A2', 'A5']);
+    expect(preview.estimateUsd).toBeCloseTo(full.estimateUsd - full.shots[0].costUsd);
+
+    const queued = (await request(app).post(url(workId)).send(input)).body;
+    expect(queued).toMatchObject({ collected: 1, jobs: [{ jobId: 'paid', shotId: 'A1' }, { shotId: 'A2' }, { shotId: 'A5' }] });
+    expect(state.submit.mock.calls.map(([body]) => body.filmShot.shotId)).toEqual(['A2', 'A5']);
+
+    // The button of a single shot asks for a new clip.
+    const single = (await request(app).post(url(workId, '/preview')).send({ ...input, shotIds: ['A1'] })).body;
+    expect(single).toMatchObject({ count: 1, collect: [] });
+  });
+
+  it('says what a retry of each failed clip costs (#26763)', async () => {
+    const { workId, snapshot } = await screenplay();
+    const model = 'fal-ai/minimax/hailuo-02/standard/image-to-video';
+    const failed = (id, shotId, { params, tag, ...over } = {}) => videoJob(id, 'failed', workId, snapshot, shotId, {
+      params: { mode: 'fal', modelId: model, duration: 6, prompt: 'a lantern', filmShot: { workId, draftId: snapshot.draftVersionId, shotId, ...tag }, ...params }, ...over,
+    });
+    state.jobs = [
+      failed('older', 'A1', { completedAt: '2026-12-01T09:10:00.000Z' }), failed('priced', 'A1'),
+      failed('unpriced', 'A2', { params: { modelId: 'fal-ai/provider-model' } }),
+      failed('changed', 'A5', { tag: { expected: { seconds: 9 } } }),
+      failed('collected', 'B1', { remoteRequest: { request: { requestId: 'req-1' }, meta: {} } }),
+      failed('local', 'A4', { params: { mode: 'local', modelId: LOCAL } }),
+    ];
+    const list = (await request(app).get(url(workId))).body.failed;
+    expect(Object.fromEntries(list.map((row) => [row.jobId, row.retryCostUsd]))).toEqual({ priced: 0.27, unpriced: null, changed: 0, collected: 0, local: 0 });
+  });
+
   describe('Retry failed after the shot changed (#24979)', () => {
     const expectedJob = (id, workId, snapshot, shotId, expected, draftId = snapshot.draftVersionId) => {
       const job = videoJob(id, 'failed', workId, snapshot, shotId);

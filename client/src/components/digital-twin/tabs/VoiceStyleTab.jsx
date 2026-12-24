@@ -118,7 +118,7 @@ export default function VoiceStyleTab({ onRefresh }) {
 
   const handleApply = async () => {
     const suggested = result?.suggestedCommunicationProfile;
-    if (!suggested) return;
+    if (!suggested || applied) return;
 
     setApplying(true);
     // Forward only the fields the communicationProfile schema accepts.
@@ -274,9 +274,11 @@ export default function VoiceStyleTab({ onRefresh }) {
                   <span><span className="text-gray-500">Tone:</span> {result.suggestedCommunicationProfile.preferredTone}</span>
                 )}
               </div>
+              {/* aria-disabled: the press leaves nothing to do, and `disabled` would drop the keyboard focus. */}
               <button
                 onClick={handleApply}
-                disabled={applying || applied}
+                disabled={applying}
+                aria-disabled={applied || undefined}
                 className="port-btn port-btn-primary flex gap-2 min-h-[44px]"
               >
                 {applied ? (
@@ -291,7 +293,7 @@ export default function VoiceStyleTab({ onRefresh }) {
           )}
 
           {result.rawResponse && !result.summary && (
-            <div className="flex items-center gap-3 text-sm text-gray-400">
+            <div role="alert" className="flex items-center gap-3 text-sm text-gray-400">
               <AlertCircle size={16} className="text-port-warning" />
               The model response could not be parsed as structured data.
             </div>

@@ -110,18 +110,41 @@ export async function releaseRevisionSection(projectId, revisionId, sceneId) {
 }
 
 /**
+ * Check an accepted clip of a section again instead of paying for a second one. False when the section has none, or
+ * when its prompt, frame, timing or video backend changed since: that asks for a new clip.
+ */
+async function collectAcceptedClip(project, revisionId, { sceneId, kind }, queue) {
+  if (kind !== 'video') return false;
+  const job = queue.listJobs({ kind }).findLast((entry) => entry.params?.musicVideo?.projectId === project.id
+    && entry.params.musicVideo.sceneId === sceneId && entry.params.musicVideo.revisionId === revisionId && queue.canCheckAgain(entry));
+  if (!job) return false;
+  const backend = !job.params.musicVideo.productionRunId && project.videoSettings?.backend;
+  const { isCollectableClip } = await import('./collectableClips.js');
+  if ((backend && backend !== job.params.mode) || !isCollectableClip(project, job)) return false;
+  await queue.checkRemoteRequestAgain(job.id);
+  return true;
+}
+
+/**
  * Continue a revision from its checkpoint. Returns
- * `{ project, revision, needsGeneration, generating, render }` — `render` is the
+ * `{ project, revision, needsGeneration, generating, render }`. A clip that its
+ * provider accepted is checked again and counts as `generating`. `render` is the
  * draft re-render's `{ jobId, excerptId }` when every rejected section already
  * holds a take, otherwise null.
  */
 export async function resumeRevision(projectId, revisionId) {
   // Deferred: the queue module's closure is large and only this path needs it.
-  const { listJobs } = await import('../mediaJobQueue/index.js');
-  const jobs = [...listJobs({ kind: 'video' }), ...listJobs({ kind: 'image' })];
+  const queue = await import('../mediaJobQueue/index.js');
+  const jobs = [...queue.listJobs({ kind: 'video' }), ...queue.listJobs({ kind: 'image' })];
   // Derive + claim under the record's write serialization, so two overlapping
   // resumes can never both hand the same section out for (paid) generation.
   const claim = await mutateProjectRecord(projectId, (current) => claimRevisionGeneration(current, revisionId, jobs));
+  const collected = [];
+  for (const section of claim.needsGeneration) {
+    if (await collectAcceptedClip(claim.project, revisionId, section, queue)) collected.push(section);
+  }
+  claim.needsGeneration = claim.needsGeneration.filter((section) => !collected.includes(section));
+  claim.generating = [...claim.generating, ...collected];
   if (claim.needsGeneration.length || claim.generating.length || claim.revision.sections.some((s) => s.state === 'review-needed')) return { ...claim, render: null };
   // Every rejected section holds a take: re-render the draft window. The
   // excerpt render links itself to the revision in its creation write (and

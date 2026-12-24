@@ -1,6 +1,7 @@
 import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Check, X } from '../../../icons';
+import useSwapFocus from '../../../../hooks/useSwapFocus.js';
 import { shouldIgnoreGlobalKey } from '../../../../lib/a11yKeyboard.js';
 import { buildCognitiveResult, scoreMentalRotationTrial } from '../cognitiveScoring';
 import DrillHeader from './DrillHeader';
@@ -31,6 +32,7 @@ export default function MentalRotationRunner({ drill, drillIndex, drillCount, on
 
   const [trialIdx, setTrialIdx] = useState(0);
   const [feedback, setFeedback] = useState(null); // { correct, expected, isLast } training reveal
+  const swapRef = useSwapFocus(Boolean(feedback));
   const answersRef = useRef([]);
   const trialStartRef = useRef(Date.now());
   const startedAtRef = useRef(Date.now());
@@ -102,7 +104,7 @@ export default function MentalRotationRunner({ drill, drillIndex, drillCount, on
 
           {feedback ? (
             <div className="space-y-4">
-              <div className={`flex items-center justify-center gap-2 ${feedback.correct ? 'text-port-success' : 'text-port-error'}`}>
+              <div ref={swapRef} role="status" className={`flex items-center justify-center gap-2 ${feedback.correct ? 'text-port-success' : 'text-port-error'}`}>
                 {feedback.correct ? <Check size={24} /> : <X size={24} />}
                 <span className="text-sm">{feedback.correct ? 'Correct' : `Option ${feedback.expected + 1} was the match`}</span>
               </div>
@@ -115,7 +117,7 @@ export default function MentalRotationRunner({ drill, drillIndex, drillCount, on
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
+            <div ref={swapRef} role="group" aria-label="Answers" className="grid grid-cols-2 gap-3">
               {trial.options.map((cells, i) => (
                 <button
                   type="button"

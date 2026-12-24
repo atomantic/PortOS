@@ -37,9 +37,10 @@ export function startLightboxFixture(chrome) {
             document.documentElement.dataset.portThemeFamily = theme.family;
             document.documentElement.dataset.portThemeMode = theme.mode;
             const canvas = document.createElement('canvas');
-            canvas.width = 640; canvas.height = 360;
+            const portrait = new URLSearchParams(location.search).has('portrait');
+            canvas.width = portrait ? 360 : 640; canvas.height = portrait ? 640 : 360;
             const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#547fa2'; ctx.fillRect(0, 0, 640, 360);
+            ctx.fillStyle = '#547fa2'; ctx.fillRect(0, 0, canvas.width, canvas.height);
             const image = canvas.toDataURL();
             function Fixture() {
               const [item, setItem] = useState(null);

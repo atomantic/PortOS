@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useRef } from 'react';
-import useBoardUndoShortcut, { isTypingTarget } from '../../../hooks/useBoardUndoShortcut.js';
+import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
+import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import { Plus, Image as ImageIcon, Film, Code2, Type, FlagTriangleRight, CheckCircle2, Undo2, X } from '../../icons';
 import Drawer from '../../Drawer';
@@ -156,7 +157,7 @@ export default function BoardStage({ board }) {
   useEffect(() => {
     const ids = visibleIds ? visibleIds.split('\n') : [];
     const onKey = (e) => {
-      if ((e.key !== 'j' && e.key !== 'k') || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target) || !ids.length) return;
+      if ((e.key !== 'j' && e.key !== 'k') || !ids.length || shouldIgnoreGlobalKey(e, { enabledInDialog: !!activeScene })) return;
       const at = ids.indexOf(activeSceneId);
       const next = e.key === 'j' ? Math.min(at + 1, ids.length - 1) : Math.max(at === -1 ? 0 : at - 1, 0);
       if (ids[next] !== activeSceneId) {
@@ -167,7 +168,7 @@ export default function BoardStage({ board }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [visibleIds, activeSceneId, onToggleSceneExpand]);
+  }, [visibleIds, activeSceneId, activeScene, onToggleSceneExpand]);
   // Cmd/Ctrl+Z undoes the last structural/timing board edit when focus is not inside a text field.
   const boardUndo = board.boardUndo ?? project.boardUndo ?? null;
   useBoardUndoShortcut({ locked, boardUndo, undoing: board.undoingBoard, onUndo: board.onUndoBoardEdit });
@@ -227,7 +228,7 @@ export default function BoardStage({ board }) {
       {scenes.length > 1 && <SequenceTakePanel key={`sequence-take-${project.id}`} project={project} shotName={shotName} disabled={locked} />}
       {scenes.length > 0 && board.approveFinal && (
         <FinalUpgradePanel key={`final-upgrade-${project.id}`} project={project} shotName={shotName} disabled={locked || videoSettings.saving} onApprove={board.approveFinal}
-          onUpscaleQueued={sceneMedia.trackShotUpscale}
+          renderingScenes={sceneMedia.genVideoScenes} onUpscaleQueued={sceneMedia.trackShotUpscale}
           onOpenShot={(sceneId) => onToggleSceneExpand?.(sceneId, true)} />
       )}
       {scenes.length > 0 && (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   GitBranch,
   Camera,
@@ -37,9 +37,13 @@ import {
 import { getSocialAccountOrgLinks, createPrivacyOrg } from '../../../services/apiPrivacy.js';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import { focusGroup } from '../../../lib/a11yKeyboard.js';
 import { isSafeHref } from '../../../lib/isSafeHref.js';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useListResource from '../../../hooks/useListResource';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
+import useDraftExit from '../../../hooks/useDraftExit.js';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 
 // Platform icon mapping
@@ -117,7 +121,7 @@ const SYNC_EVENT = 'digital-twin:changed';
 
 export default function AccountsTab() {
   const accountsResource = useListResource(fetchAccounts, { retainOnRetry: true });
-  const platformsResource = useListResource(fetchPlatforms);
+  const platformsResource = useListResource(fetchPlatforms, { retainOnRetry: true });
   const orgLinksResource = useListResource(fetchOrgLinks, { retainOnRetry: true });
   const { items: accounts, setItems: setAccounts, retry: retryAccounts } = accountsResource;
   const { items: platforms, retry: retryPlatforms } = platformsResource;
@@ -127,14 +131,37 @@ export default function AccountsTab() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  // The form as it was opened.
+  const [formOriginal, setFormOriginal] = useState(EMPTY_FORM);
+  const draft = useDraftExit(showForm && !saving && JSON.stringify(form) !== JSON.stringify(formOriginal));
   const [deleting, setDeleting] = useState(null);
   // Map socialAccountId → { orgId, orgName } for the "in org registry" badge (#2147).
   const orgLinks = useMemo(() => Object.fromEntries(orgLinkRows.map(l => [l.socialAccountId, l])), [orgLinkRows]);
   // Without the link list an account that IS in the registry would offer "Add to
   // org registry" and create a duplicate org, so the action waits for a good read.
+  // During a later read it stays in place, disabled.
   const orgLinksReady = orgLinksResource.state === 'ready';
+  const orgLinksRead = useRef(false);
+  if (orgLinksReady) orgLinksRead.current = true;
   const [linkingId, setLinkingId] = useState(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+
+  // The account whose Edit opened the form, null for Add Account: closing the form returns there.
+  const [openerId, setOpenerId] = useState(null);
+  const openerRef = useSwapFocus(showForm);
+  const listRef = useSwapFocus(`${deleting} ${accounts.length}`);
+  const [lastLinkedId, setLastLinkedId] = useState(null);
+  const linkedRef = useSwapFocus(lastLinkedId);
+  const platformRef = useRef(null);
+  const openedByKey = useRef(false);
+  const loaded = useRef(false);
+
+  // The form opens above the pressed button, maybe off screen.
+  useEffect(() => {
+    if (!showForm) return;
+    if (openedByKey.current) focusGroup(platformRef.current);
+    platformRef.current.scrollIntoView({ block: 'nearest' });
+  }, [showForm, openerId]);
 
   const loadStats = useCallback(async () => {
     const next = await getSocialAccountStats({ silent: true }).catch(() => null);
@@ -153,6 +180,20 @@ export default function AccountsTab() {
     loadStats();
   }, [retryAccounts, retryOrgLinks, loadStats]);
   useSocketEvent(SYNC_EVENT, handleSynced, { reconcile: handleSynced });
+
+  // Refresh was pressed and its lists are still on the way.
+  const refreshing = useRef(false);
+  const resources = [accountsResource, platformsResource, orgLinksResource];
+  const reading = resources.some(({ state }) => state === 'loading');
+  useEffect(() => {
+    if (reading || !refreshing.current) return;
+    refreshing.current = false;
+    if (resources.every(({ state }) => state === 'ready')) toast.success('Social accounts refreshed');
+  }, [reading]);
+  const refresh = () => {
+    refreshing.current = true;
+    reloadAll();
+  };
 
   const reloadAll = () => {
     retryAccounts();
@@ -174,6 +215,7 @@ export default function AccountsTab() {
     if (created) {
       // Reactive update — no full refetch.
       setOrgLinkRows(prev => [...prev, { socialAccountId: account.id, orgId: created.id, orgName: created.name }]);
+      setLastLinkedId(account.id);
       toast.success(`Added ${created.name} to org registry`);
     }
     setLinkingId(null);
@@ -213,18 +255,22 @@ export default function AccountsTab() {
     loadStats();
   };
 
-  const handleEdit = (account) => {
-    setForm({
+  const openForm = (event, account = null) => draft.leave(() => {
+    openedByKey.current = event.detail === 0;
+    const opened = account ? {
       platform: account.platform,
       username: account.username,
       displayName: account.displayName || '',
       url: account.url || '',
       bio: account.bio || '',
       notes: account.notes || ''
-    });
-    setEditingId(account.id);
+    } : EMPTY_FORM;
+    setForm(opened);
+    setFormOriginal(opened);
+    setEditingId(account?.id ?? null);
+    setOpenerId(account?.id ?? null);
     setShowForm(true);
-  };
+  });
 
   const handleDelete = async (id) => {
     setDeleting(id);
@@ -254,8 +300,9 @@ export default function AccountsTab() {
     groupedAccounts[category].push(account);
   }
 
-  // A reload that fails or is in flight keeps the rows already held on screen (retainOnRetry).
-  const loadError = [accountsResource, platformsResource].find((resource) => resource.state === 'error' && resource.items.length === 0);
+  // Only the first read takes the page: a later one keeps the rows, or the empty list, and an open form.
+  if (accountsResource.state === 'ready' && platformsResource.state === 'ready') loaded.current = true;
+  const loadError = !loaded.current && [accountsResource, platformsResource].find((resource) => resource.state === 'error' && resource.items.length === 0);
   if (loadError) {
     return (
       <div className="p-4">
@@ -264,7 +311,7 @@ export default function AccountsTab() {
     );
   }
 
-  if ((accountsResource.state === 'loading' && accounts.length === 0) || (platformsResource.state === 'loading' && platforms.length === 0)) {
+  if (!loaded.current && ((accountsResource.state === 'loading' && accounts.length === 0) || (platformsResource.state === 'loading' && platforms.length === 0))) {
     return (
       <div className="flex items-center justify-center py-12">
         <BrailleSpinner text="Loading" />
@@ -284,14 +331,15 @@ export default function AccountsTab() {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={reloadAll}
+            onClick={refresh}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white border border-port-border rounded-lg hover:bg-port-card transition-colors min-h-[40px] min-w-[40px] flex items-center justify-center"
             title="Refresh" aria-label="Refresh"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className={`w-4 h-4 ${reading ? 'animate-spin' : ''}`} />
           </button>
           <button
-            onClick={() => { setShowForm(true); setEditingId(null); setForm(EMPTY_FORM); }}
+            ref={openerId === null ? openerRef : undefined}
+            onClick={openForm}
             className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
           >
             <Plus className="w-4 h-4" />
@@ -302,6 +350,9 @@ export default function AccountsTab() {
 
       {accountsResource.state === 'error' && (
         <ListLoadError what="social accounts" error={accountsResource.error} onRetry={retryAccounts} />
+      )}
+      {platformsResource.state === 'error' && (
+        <ListLoadError what="social platforms" error={platformsResource.error} onRetry={retryPlatforms} />
       )}
       {orgLinksResource.state === 'error' && (
         <ListLoadError what="org registry links" error={orgLinksResource.error} onRetry={retryOrgLinks} />
@@ -343,8 +394,8 @@ export default function AccountsTab() {
 
           {/* Platform selector */}
           <div>
-            <span className="block text-xs text-gray-500 mb-1">Platform</span>
-            <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+            <span id="account-platform-label" className="block text-xs text-gray-500 mb-1">Platform</span>
+            <div ref={platformRef} role="group" aria-labelledby="account-platform-label" className="grid grid-cols-4 sm:grid-cols-7 gap-2">
               {platforms.filter(p => p.id !== 'other').map(platform => {
                 const Icon = PLATFORM_ICONS[platform.id] || Link;
                 const isSelected = form.platform === platform.id;
@@ -352,6 +403,7 @@ export default function AccountsTab() {
                   <button
                     key={platform.id}
                     onClick={() => setForm(prev => ({ ...prev, platform: platform.id }))}
+                    aria-pressed={isSelected}
                     className={`flex flex-col items-center gap-1 p-2 rounded-lg border transition-colors min-h-[40px] ${
                       isSelected
                         ? `${PLATFORM_COLORS[platform.id]} border-current`
@@ -367,6 +419,7 @@ export default function AccountsTab() {
               {/* Other option */}
               <button
                 onClick={() => setForm(prev => ({ ...prev, platform: 'other' }))}
+                aria-pressed={form.platform === 'other'}
                 className={`flex flex-col items-center gap-1 p-2 rounded-lg border transition-colors min-h-[40px] ${
                   form.platform === 'other'
                     ? 'border-gray-400 text-gray-300 bg-gray-500/20'
@@ -458,9 +511,11 @@ export default function AccountsTab() {
               Cancel
             </button>
           </div>
+          <UnsavedChangesConfirm guard={draft.exit} question="Discard what you typed about this account?" label="Discard the account form" onDiscard={draft.discard} variant="box" />
         </div>
       )}
 
+      <div ref={listRef} role="group" aria-label="Social accounts" className="space-y-6 empty:hidden">
       {/* Empty state */}
       {accounts.length === 0 && !showForm && (
         <div className="bg-port-card border border-port-border rounded-lg p-8 text-center">
@@ -471,7 +526,7 @@ export default function AccountsTab() {
             and reference your profiles across platforms.
           </p>
           <button
-            onClick={() => setShowForm(true)}
+            onClick={openForm}
             className="port-btn port-btn-primary gap-2"
           >
             <Plus className="w-4 h-4" />
@@ -489,6 +544,7 @@ export default function AccountsTab() {
           <div className="space-y-2">
             {categoryAccounts.map(account => {
               const Icon = PLATFORM_ICONS[account.platform] || Link;
+              const accountName = `${platforms.find(p => p.id === account.platform)?.label ?? account.platform} @${account.username}`;
               const colorClass = PLATFORM_COLORS[account.platform] || PLATFORM_COLORS.other;
               return (
                 <div
@@ -531,17 +587,19 @@ export default function AccountsTab() {
                     <div className="mt-1">
                       {orgLinks[account.id] ? (
                         <span
+                          ref={account.id === lastLinkedId ? linkedRef : undefined}
                           className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 bg-port-success/15 text-port-success rounded border border-port-success/30"
                           title={`In org registry as "${orgLinks[account.id].orgName}"`}
                         >
                           <Building2 className="w-3 h-3" />
                           In org registry
                         </span>
-                      ) : orgLinksReady && (
+                      ) : orgLinksRead.current && (
                         <button
                           onClick={() => handleAddToOrgRegistry(account)}
-                          disabled={linkingId === account.id}
+                          disabled={linkingId === account.id || !orgLinksReady}
                           className="inline-flex items-center gap-1 text-[10px] pointer-coarse:min-h-11 px-1.5 py-0.5 text-gray-400 hover:text-white border border-port-border rounded hover:bg-port-bg transition-colors disabled:opacity-50"
+                          aria-label={`Add to org registry: ${accountName}`}
                           title="Track this account in the Privacy Center org registry"
                         >
                           {linkingId === account.id ? <BrailleSpinner /> : <Building2 className="w-3 h-3" />}
@@ -554,9 +612,10 @@ export default function AccountsTab() {
                   {/* Actions */}
                   <div className="flex items-center gap-1 opacity-100 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                     <button
-                      onClick={() => handleEdit(account)}
+                      ref={openerId === account.id ? openerRef : undefined}
+                      onClick={(event) => openForm(event, account)}
                       className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1.5 text-gray-400 hover:text-white rounded transition-colors"
-                      title="Edit" aria-label="Edit"
+                      title="Edit" aria-label={`Edit ${accountName}`}
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
@@ -564,7 +623,7 @@ export default function AccountsTab() {
                       onClick={() => requestDelete(account.id)}
                       disabled={deleting === account.id}
                       className="p-1.5 text-gray-400 hover:text-red-400 rounded transition-colors min-h-[40px] min-w-[40px] pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center justify-center"
-                      title="Remove" aria-label="Remove"
+                      title="Remove" aria-label={`Remove ${accountName}`}
                     >
                       {deleting === account.id ? (
                         <BrailleSpinner />
@@ -591,6 +650,7 @@ export default function AccountsTab() {
           </div>
         </div>
       ))}
+      </div>
     </div>
   );
 }

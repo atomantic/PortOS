@@ -4,8 +4,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
-  claimNightlyDraft, decideSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listSeedHistory, listSketches, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
-  readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, updateRunningPrompt,
+  claimNightlyDraft, decideSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listEarlierSketches, listLatestRatings, listSeedHistory, listSketches, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
+  readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, takeMediaRating, updateRunningPrompt,
 } from './store.js';
 
 const identity = vi.hoisted(() => ({ id: 'fixture-instance' }));
@@ -13,7 +13,7 @@ vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => identity.i
 const spread = vi.hoisted(() => ({ annotate: vi.fn(async () => ({})), feedback: vi.fn(async () => ({})), clear: vi.fn(async () => {}), mind: vi.fn(async () => ({ appended: true })), emit: vi.fn() }));
 vi.mock('../mediaAnnotations.js', () => ({ setAnnotation: spread.annotate }));
 vi.mock('../creativeCommissions/store.js', () => ({
-  submitCommissionFeedback: spread.feedback, clearCommissionFeedback: spread.clear, ERR_NOT_FOUND: 'NOT_FOUND', ERR_VALIDATION: 'VALIDATION_ERROR',
+  submitCommissionFeedback: spread.feedback, clearCommissionFeedback: spread.clear, ERR_NOT_FOUND: 'NOT_FOUND',
 }));
 vi.mock('../persistent/persistentMindContext.js', () => ({ appendPersistentMindAnnotation: spread.mind }));
 vi.mock('../socketIo.js', () => ({ emitToOperators: spread.emit }));
@@ -46,6 +46,24 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect.objectContaining({ seed, rating: 'good', ratedAt: expect.any(Date), createdAt: expect.any(Date) }),
       expect.objectContaining({ seed: { type: 'idea', refs: [{ kind: 'brain.idea', id: idea.id }] }, rating: null }),
     ]));
+  });
+
+  it('keeps the last reactions of a commission beside its last 40 sketches, however old they are', async () => {
+    const day = (n) => new Date(Date.UTC(2026, 0, n)).toISOString();
+    const base = { kind: 'image', source: 'commission', sourceId: 'commission-1', status: 'ready' };
+    const made = await insertSketches(Array.from({ length: 45 }, (_, i) => ({ ...base, title: `S${i}`, runId: `run-${i >> 1}` })));
+    for (const [i, { id }] of made.entries()) await query('UPDATE creative_sketches SET created_at = $2 WHERE id = $1', [id, day(i + 1)]);
+    // S0 to S4 are older than the last 40.
+    for (const [i, words] of [[0, { rating: 'bad' }], [1, { rating: 'good' }], [3, { note: 'More fog.' }], [30, { rating: 'good' }]]) await rateSketch(made[i].id, words);
+    for (const [i, at] of [[0, 50], [1, 51], [3, 52], [30, 53]]) await query('UPDATE creative_sketches SET rated_at = $2 WHERE id = $1', [made[i].id, day(at)]);
+
+    const titles = async (window) => (await listEarlierSketches('commission-1', window)).map(({ title }) => title);
+    const last40 = Array.from({ length: 40 }, (_, i) => `S${44 - i}`);
+    expect(await titles(0)).toEqual(last40);
+    expect(await titles(3)).toEqual([...last40, 'S3', 'S1']);
+    expect(await titles(50)).toEqual([...last40, 'S3', 'S1', 'S0']);
+    // S3 came with S2, which is not in the list.
+    expect((await listEarlierSketches('commission-1', 3)).find(({ title }) => title === 'S3')).toMatchObject({ note: 'More fog.', run_size: 2 });
   });
 
   it('retains exact source, only claims one draft per day and revises without overwriting', async () => {
@@ -84,6 +102,10 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect(await decideSketch(second.id, { action: 'restore' })).toMatchObject({ status: 'ready' });
     }
     await decideSketch(second.id, { action: 'park' });
+    const other = await queueIdeaDraft(source(), config);
+    await settleSketch(other.id, { status: 'failed', failureReason: 'The model was off.' });
+    await decideSketch(other.id, { action: 'park' });
+    expect(await decideSketch(other.id, { action: 'restore' })).toMatchObject({ status: 'failed', failure_reason: 'The model was off.' });
     await queueIdeaDraft(idea, config);
     await expect(decideSketch(second.id, { action: 'restore' })).rejects.toMatchObject({ code: 'IDEA_DRAFT_CONFLICT' });
   });
@@ -232,15 +254,35 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       const [sketch] = await insertSketches([image({ status: 'ready', mediaKey: 'image:a.png' })]);
       expect(await rateSketch(sketch.id, { rating: 'good' })).toMatchObject({ rating: 'good', note: null, rated_at: expect.any(Date) });
       expect(await rateSketch(sketch.id, { note: 'The wet light.' })).toMatchObject({ rating: 'good', note: 'The wet light.' });
-      expect(spread.annotate.mock.calls).toEqual([['image:a.png', { rating: 'good' }], ['image:a.png', { note: 'The wet light.' }]]);
+      expect(spread.annotate.mock.calls).toEqual([['image:a.png', { rating: 'good' }, { quiet: true }], ['image:a.png', { note: 'The wet light.' }, { quiet: true }]]);
       expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', { runId: 'run-1', sketchId: sketch.id, rating: 'up', note: 'The wet light.' });
       await rateSketch(sketch.id, { rating: 'good', tags: ['keep-anchors'] });
       expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', expect.objectContaining({ sketchId: sketch.id, tags: ['keep-anchors'] }));
-      expect(spread.annotate).toHaveBeenLastCalledWith('image:a.png', { rating: 'good' });
-      expect(await rateSketch(sketch.id, { rating: null })).toMatchObject({ rating: null, rated_at: null });
+      expect(spread.annotate).toHaveBeenLastCalledWith('image:a.png', { rating: 'good' }, { quiet: true });
+      expect(await rateSketch(sketch.id, { rating: null, note: '' })).toMatchObject({ rating: null, note: null, rated_at: null });
       expect(spread.clear).toHaveBeenCalledExactlyOnceWith('commission-1', sketch.id);
       expect(spread.mind).not.toHaveBeenCalled();
       expect(spread.emit).toHaveBeenLastCalledWith('creative-sketch:changed', { ids: [sketch.id] });
+    });
+
+    it('takes a rating given on the media item, and the last word counts', async () => {
+      const [sketch] = await insertSketches([image({ status: 'ready', mediaKey: 'image:a.png' })]);
+      const at = (seconds) => new Date(Date.UTC(2026, 0, 5, 12, 0, seconds)).toISOString();
+      const take = (rating, seconds, before = null, note = '') => takeMediaRating({ key: 'image:a.png', rating, note, before, at: at(seconds) });
+      await take('good', 10, null, 'The wet light.');
+      expect(await readSketch(sketch.id)).toMatchObject({ rating: 'good', note: 'The wet light.', rated_at: new Date(at(10)) });
+      expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', expect.objectContaining({ sketchId: sketch.id, rating: 'up' }));
+      expect(spread.annotate).not.toHaveBeenCalled();
+      await take('bad', 5);
+      expect((await readSketch(sketch.id)).rating).toBe('good');
+      await take('bad', 20, 'good');
+      expect(await readSketch(sketch.id)).toMatchObject({ rating: 'bad', rated_at: new Date(at(20)) });
+      await take(null, 30, 'good');
+      expect((await readSketch(sketch.id)).rating).toBe('bad');
+      await take(null, 40, 'bad');
+      expect((await readSketch(sketch.id)).rating).toBeNull();
+      await takeMediaRating({ key: 'image:other.png', rating: 'good', note: '', before: null, at: at(50) });
+      expect((await readSketch(sketch.id)).rating).toBeNull();
     });
 
     it('ends with the last word in every store when the user changes their mind at once', async () => {
@@ -253,12 +295,36 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect((await readSketch(sketch.id)).rating).toBeNull();
     });
 
+    it('dates a note without a rating and gives it to the next run', async () => {
+      const [sketch] = await insertSketches([image({ status: 'ready' })]);
+      expect(await rateSketch(sketch.id, { note: 'More at night.' })).toMatchObject({ rating: null, note: 'More at night.', rated_at: expect.any(Date) });
+      expect(await listLatestRatings(5)).toEqual([expect.objectContaining({ title: 'Low tide', rating: null, note: 'More at night.' })]);
+      expect(await listSketches({ unrated: true })).toEqual([]);
+      expect(await rateSketch(sketch.id, { note: '' })).toMatchObject({ rating: null, note: null, rated_at: null });
+      expect(await listLatestRatings(5)).toEqual([]);
+    });
+
     it('still saves the rating when the commission or its run is gone', async () => {
       const [sketch] = await insertSketches([image({ status: 'ready' })]);
       spread.feedback.mockRejectedValueOnce(Object.assign(new Error('gone'), { code: 'NOT_FOUND' }));
       expect(await rateSketch(sketch.id, { rating: 'bad' })).toMatchObject({ rating: 'bad' });
-      spread.feedback.mockRejectedValueOnce(new Error('database down'));
-      await expect(rateSketch(sketch.id, { rating: 'good' })).rejects.toThrow('database down');
+    });
+
+    it('keeps the reaction and makes the other copies when one copy fails, and names the failed one in the log', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const [own, made] = await insertSketches([
+        image({ source: 'mind', sourceId: null, runId: null, status: 'ready', mediaKey: 'video:v1' }), image({ status: 'ready', mediaKey: 'image:a.png' }),
+      ]);
+      spread.mind.mockResolvedValueOnce({ error: 'The Mind is busy' });
+      expect(await rateSketch(own.id, { rating: 'good' })).toMatchObject({ rating: 'good' });
+      expect(spread.annotate).toHaveBeenCalledWith('video:v1', { rating: 'good' }, { quiet: true });
+      expect(logged.mock.calls).toEqual([[expect.stringMatching(/the Mind: The Mind is busy/)]]);
+      spread.annotate.mockRejectedValueOnce(new Error('disk full'));
+      expect(await rateSketch(made.id, { rating: 'bad' })).toMatchObject({ rating: 'bad' });
+      expect(spread.feedback).toHaveBeenCalledWith('commission-1', expect.objectContaining({ sketchId: made.id, rating: 'down' }));
+      expect(logged).toHaveBeenLastCalledWith(expect.stringMatching(/its media item: disk full/));
+      logged.mockRestore();
+      await expect(rateSketch(randomUUID(), { rating: 'good' })).rejects.toMatchObject({ status: 404 });
     });
 
     it('tells the Mind about each rating of its own sketch, also when the user takes it back', async () => {
@@ -273,7 +339,7 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
         'Owner took back the rating of your sketch "Low tide".',
       ]);
       expect(new Set(spread.mind.mock.calls.map(([event]) => event.id)).size).toBe(3);
-      expect(spread.annotate).toHaveBeenCalledWith('video:v1', { rating: 'bad', note: 'Too busy.' });
+      expect(spread.annotate).toHaveBeenCalledWith('video:v1', { rating: 'bad', note: 'Too busy.' }, { quiet: true });
       expect(spread.feedback).not.toHaveBeenCalled();
     });
   });

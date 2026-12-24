@@ -9,6 +9,7 @@ import * as digitalTwinService from '../../services/digitalTwin/digital-twin.js'
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { importDataInputSchema } from '../../lib/digitalTwinValidation.js';
+import { refreshEstimate } from './shared.js';
 import * as spotifyBrowserImport from '../../services/spotifyBrowserImport.js';
 
 const router = Router();
@@ -71,6 +72,7 @@ router.post('/import/save', asyncHandler(async (req, res) => {
     createOnly: suggestedDoc.replaces !== true,
   });
   res.json({ document, message: 'Document saved successfully' });
+  await refreshEstimate();
 }));
 
 export default router;

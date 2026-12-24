@@ -26,7 +26,7 @@ import { MAX_PENDING_MEDIA_JOBS, MEDIA_QUEUE_PERSIST_FAILED, mediaQueueFullError
 import { jobLane, jobSwimlane, laneLimits, laneTotalLimits, refreshCodexParallelLimit, resetLimitsForTests } from './limits.js';
 import {
   queue, cloudRunning, remoteRunning, archive, videoHolds, mediaJobEvents, terminalOperations,
-  getRunningJob, findJob, runningJobs, listJobs, isTopazUpscale, resetQueueStateForTests,
+  getRunningJob, findJob, runningJobs, listJobs, isTopazUpscale, continuesRemoteRequest, resetQueueStateForTests,
   dispatchOperations, laneOperations, recoveryState, testLifecycleDisposals,
 } from './state.js';
 import { getSettings } from '../settings.js';
@@ -66,7 +66,7 @@ export {
 } from './limits.js';
 export { mediaJobEvents, getRunningJob, listJobs } from './state.js';
 export {
-  updateJobResult, resumeMediaJobCompletions, removeArchivedJob, removeFailedCanceledJobs,
+  updateJobResult, resumeMediaJobCompletions, canCheckAgain, removeArchivedJob, removeFailedCanceledJobs,
   MEDIA_QUEUE_FLUSH_TIMEOUT_MS, flushMediaJobQueue,
 } from './persistence.js';
 export { attachSseClient } from './sse.js';
@@ -75,7 +75,7 @@ export { moveJobToFront } from './queueOrder.js';
 export { JOB_KINDS, JOB_STATUSES } from '../../lib/mediaRecoveryActivity.js';
 export { getMediaJobEmitter, recordVideoExecution, recordVideoExecutionDiagnostics } from './execution.js';
 export { VISUAL_PROFILE_FINISH_TIMEOUT_MS } from './jobLifecycle.js';
-export { MEDIA_QUEUE_SHUTTING_DOWN, laneConcurrencyFor, quiesceMediaJobQueue } from './scheduler.js';
+export { checkRemoteRequestAgain, MEDIA_QUEUE_SHUTTING_DOWN, laneConcurrencyFor, quiesceMediaJobQueue } from './scheduler.js';
 // `transientRetryHoldUntil(job)` is the instant (ms) a parked busy-provider retry waits until, or 0.
 export { setTransientRetryDelaysForTests, transientRetryHoldUntil };
 
@@ -507,7 +507,7 @@ export async function cancelJob(jobId) {
   const queueIdx = queue.findIndex((j) => j.id === jobId);
   if (queueIdx >= 0) {
     const job = queue[queueIdx];
-    if (isTopazUpscale(job) && job.params?.topazRecovery) {
+    if ((isTopazUpscale(job) && job.params?.topazRecovery) || continuesRemoteRequest(job)) {
       job.cancelRequested = true;
       await persist();
       return { ok: true, status: 'canceling' };
@@ -548,7 +548,8 @@ export async function cancelJob(jobId) {
       runningJob.verifyingImage.abort(new Error('Canceled during image verification'));
       return { ok: true, status: 'canceling' };
     }
-    if (isRemoteMediaJob(runningJob) || isTopazUpscale(runningJob)) {
+    const cancelOutlivesRestart = isRemoteMediaJob(runningJob) || isTopazUpscale(runningJob) || continuesRemoteRequest(runningJob);
+    if (cancelOutlivesRestart) {
       // Durable intent precedes the adapter call so boot recovery resumes
       // cancellation rather than silently resurrecting the remote render.
       await persist();
@@ -562,7 +563,7 @@ export async function cancelJob(jobId) {
       // its completed event reaches the queue. Refusal must not turn a later
       // finalization failure into a cancellation or leave retry markers set.
       restoreCancellationIntent(runningJob, previousIntent);
-      if (isRemoteMediaJob(runningJob) || isTopazUpscale(runningJob)) await persist();
+      if (cancelOutlivesRestart) await persist();
       return { ok: false, code: 'ALREADY_TERMINAL', status: runningJob.status, error: 'Job is already finishing' };
     }
     if (runningJob.params?.videoProduction && CLOUD_VIDEO_GEN_MODES.includes(runningJob.params.mode)) {

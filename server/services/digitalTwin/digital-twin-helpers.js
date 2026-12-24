@@ -58,8 +58,10 @@ export function parseScorerVerdict(response, verdicts) {
     ? allowed.find((v) => v === parsed.result.trim().toLowerCase())
     : allowed.find((v) => new RegExp(`(?:^|[\\n{,])[\\s*_-]*"?result"?\\s*:\\s*"?${v}(?![\\w-])`, 'i').test(response));
   if (!result) return unscored("The scorer's reply had no readable verdict.");
-  const reasoningMatch = response.match(/"reasoning":\s*"([^"]+)"/);
-  return { result, reasoning: reasoningMatch ? reasoningMatch[1] : response.substring(0, 200) };
+  const reasoning = typeof parsed?.reasoning === 'string' && parsed.reasoning.trim()
+    ? parsed.reasoning
+    : response.match(/"reasoning":\s*"([^"]+)"/)?.[1];
+  return { result, reasoning: reasoning ?? response.substring(0, 200) };
 }
 
 /**
@@ -106,7 +108,10 @@ export function resolveTestPersona(personas, personaId) {
 export function ensureDocumentInMeta(meta, filename, title, category, { enabled = true, priority = 30 } = {}) {
   const deletedAt = tombstoneTimestamp(meta.deletedDocuments, filename, 'filename');
   const existing = meta.documents.find(d => d.filename === filename);
-  if (existing) existing.updatedAt = now();
+  if (existing) {
+    existing.updatedAt = now();
+    delete existing.contentUpdatedAt;
+  }
   if (existing && deletedAt === null) return;
   // An entry that already exists but is still covered by a tombstone would be
   // reaped on the next sync even though the caller just wrote the file — so

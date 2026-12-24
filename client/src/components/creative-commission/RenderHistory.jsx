@@ -22,6 +22,7 @@ import { ExternalLink, Film, Trash2 } from '../icons';
 import ProjectPreview from '../creative-director/ProjectPreview.jsx';
 import VideoGifExport from '../media/VideoGifExport.jsx';
 import { previewAspectClass, selectProjectPreview } from '../../lib/creativeDirectorPreview.js';
+import { stepResultLink } from '../../lib/creativeDirectorPlan.js';
 import { timeAgo } from '../../lib/formatters';
 
 import { canRemoveCommissionRun } from '../../../../server/lib/creative/creativeCommissionSpec.js';
@@ -50,6 +51,9 @@ export const PROJECT_STATE = {
   failed: ['Failed', 'text-port-error'],
 };
 
+// A project that ended or waits says why: it stopped, or its finished video lacks something.
+const SAYS_WHY = ['paused', 'failed', 'complete'];
+
 // How long the finished clip or track of a commission plays, and why it is that long. Null for other work.
 function lengthNote(project) {
   const isTrack = project?.directive?.constraints?.targetAbility === 'music';
@@ -62,11 +66,20 @@ function lengthNote(project) {
   return `${played} seconds. You set ${set}, but the ${isTrack ? 'music engine made a shorter track' : 'renderer made a shorter clip'}.`;
 }
 
-function renderState(run, project, projectsLoading) {
+// The series a finished series run made. Its project has no picture or video of its own to show.
+function seriesLink(project) {
+  if (project?.status !== 'complete' || project.directive?.constraints?.targetAbility !== 'series') return null;
+  return (project.plan?.steps || []).map(stepResultLink).find((link) => link?.label === 'Open series') || null;
+}
+
+// A reaction from while the run was made still steers the next one, so it stays on the card until the finished work has its own.
+const hasOnlyRunReaction = (run, { rating, note }, reaction) => !rating && !note && reaction?.id === `cfeedback-${run.id}`;
+
+function renderState(run, project, projectsLoading, hasSketches) {
   if (run.synthTrackId) return PROJECT_STATE.complete;
   if (project) return PROJECT_STATE[project.status] || (project.status ? [project.status, 'text-port-text-muted'] : null);
   if (!run.projectId) return null;
-  return projectsLoading ? ['Loading…', 'text-port-text-muted'] : ['Render removed', 'text-port-text-muted'];
+  return [projectsLoading ? 'Loading…' : hasSketches ? 'Project deleted' : 'Render removed', 'text-port-text-muted'];
 }
 
 /**
@@ -119,7 +132,9 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
   }
 
   const gridClass = 'grid grid-cols-1 sm:grid-cols-2 gap-3';
-  const isRemoved = (r) => !!r.projectId && !projectsLoading && !projectsById.get(r.projectId);
+  const isDeleted = (r) => !!r.projectId && !projectsLoading && !projectsById.get(r.projectId);
+  // What the run made stays in the Ideas feed when its project is deleted, so the run still shows it.
+  const isRemoved = (r) => isDeleted(r) && !sketchesByRun?.get(r.id)?.length;
   const liveRuns = orderedRuns.filter((r) => !isRemoved(r));
   const removedRuns = orderedRuns.filter(isRemoved);
   const focusIsRemoved = removedRuns.some((r) => r.id === focusRunId);
@@ -133,9 +148,9 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
       projectsLoading={projectsLoading}
       current={feedbackByRun[r.id]}
       onRate={onRate}
-      onlySketch={!r.sketchIds && made?.length === 1 ? made[0] : null}
+      onlySketch={!r.sketchIds && made?.length === 1 && !hasOnlyRunReaction(r, made[0], feedbackByRun[r.id]) ? made[0] : null}
       onRateSketch={onRateSketch}
-      sketches={(r.sketchIds || made?.length > 1) && (sketchesByRun ? (
+      sketches={(r.sketchIds || made?.length > 1 || (made?.length && isDeleted(r))) && (sketchesByRun ? (
         <SketchSetRun run={r} sketches={made} onRateSketch={onRateSketch} onSketchesLoaded={onSketchesLoaded} />
       ) : <p role="status" className="text-xs text-port-text-muted">Loading sketches…</p>)}
       removeControl={onRemoveRun && canRemoveCommissionRun(r) ? (
@@ -181,10 +196,12 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
 }
 
 function RunCard({ run: r, project, focused, projectsLoading, current, onRate, onlySketch, onRateSketch, sketches, removeControl }) {
-  const state = renderState(r, project, projectsLoading);
+  const state = renderState(r, project, projectsLoading, !!sketches);
   const preview = selectProjectPreview(project);
   const launchProblem = LAUNCH_PROBLEM_CLASS[r.status];
   const length = lengthNote(project);
+  const series = preview.kind === 'none' ? seriesLink(project) : null;
+  const reason = (launchProblem && (r.reason || r.error)) || (SAYS_WHY.includes(project?.status) && project.failureReason);
   return (
     <div
       id={`commission-run-${r.id}`}
@@ -206,6 +223,8 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
           >
             Open Synth draft
           </Link>
+        ) : series ? (
+          <Link to={series.to} className="port-btn port-btn-secondary my-4 inline-flex min-h-11">{series.label}</Link>
         ) : project ? (
           <ProjectPreview project={project} to={`/creative-director/${encodeURIComponent(r.projectId)}`} />
         ) : (
@@ -240,9 +259,8 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
           </span>
         </div>
 
-        {launchProblem && (r.reason || r.error) && (
-          <p className="text-xs text-port-text break-words"><RunReason reason={r.reason || r.error} /></p>
-        )}
+        {reason && <p className="text-xs text-port-text break-words"><RunReason reason={reason} /></p>}
+        {r.note && <p className="text-xs text-port-warning break-words">{r.note}</p>}
 
         {sketches}
 

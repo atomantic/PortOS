@@ -147,6 +147,11 @@ export async function repointProjectCollections(fromIds, toId) {
   return projects.length;
 }
 
+async function showCommissionWork(project) {
+  const { fileFinishedCommissionProject } = await loadLateBoundService('commissionFinishedRun');
+  await fileFinishedCommissionProject(project);
+}
+
 /** `userStop` marks a write the user asked for, which a commission does not announce. */
 export async function updateProject(id, patch, { userStop = false } = {}) {
   const backend = await selectBackend();
@@ -160,8 +165,7 @@ export async function updateProject(id, patch, { userStop = false } = {}) {
   if (blocks && next.commissionId && changed) await surfaceCommissionProjectBlocked(next);
   if (finishes && next.status === 'complete' && next.commissionId
     && (changed || before.finalVideoId !== next.finalVideoId || before.musicBed?.filename !== next.musicBed?.filename)) {
-    const { fileFinishedCommissionProject } = await loadLateBoundService('commissionFinishedRun');
-    await fileFinishedCommissionProject(next);
+    await showCommissionWork(next);
   }
   // A standalone project reaches peers only via its per-record subscription —
   // without this emit a structural edit never propagates after the initial
@@ -207,7 +211,13 @@ export async function setPlan(id, planInput) {
 }
 
 export async function updatePlanStep(id, stepId, patch) {
-  const result = await (await selectBackend()).updatePlanStep(id, stepId, patch);
+  const backend = await selectBackend();
+  const result = await backend.updatePlanStep(id, stepId, patch);
+  // A run can pause or fail after some of its images, so each goes to the Ideas feed when it is done.
+  if (patch.status === 'done' && result?.toolName === 'media_enqueueImageJob') {
+    const project = await backend.getProject(id);
+    if (project?.commissionId) await showCommissionWork(project);
+  }
   emitRecordUpdated('creativeDirectorProject', id);
   return result;
 }

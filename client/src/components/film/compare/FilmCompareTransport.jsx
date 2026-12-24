@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { clipSpeedRate } from '../../../lib/musicVideoLayers.js';
+import { CaptionedVideo } from '../../media/CaptionedMedia.jsx';
 
 const clamp = (time, start, end) => Math.max(start, Math.min(end, time));
 
@@ -154,11 +155,20 @@ export function FilmCompareVideo({ shot, settings, clock, muted, onDuration, sou
   };
   return (
     <>
-      <video {...props} ref={ref} muted={muted} playsInline preload="auto"
-        onLoadedMetadata={measure} onDurationChange={measure} onLoadedData={sync}
-        onCanPlay={sync} onWaiting={sync} onSeeking={sync} onSeeked={sync}>
-        <track kind="captions" />
-      </video>
+      <CaptionedVideo
+        {...props}
+        ref={ref}
+        muted={muted}
+        playsInline
+        preload="auto"
+        onLoadedMetadata={measure}
+        onDurationChange={measure}
+        onLoadedData={sync}
+        onCanPlay={sync}
+        onWaiting={sync}
+        onSeeking={sync}
+        onSeeked={sync}
+      />
       <FilmCompareCutStatus shot={shot} clock={clock} message={message} />
     </>
   );

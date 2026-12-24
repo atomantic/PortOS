@@ -223,15 +223,26 @@ export function createChromeLauncher(deps, {
       await closeBrowserViaCdp().catch(() => {});
       if (isShuttingDown() || (chromeProcess && !chromeProcess.killed)) return;
       child = deps.spawn('/usr/bin/open', ['-na', macAppBundle, '--args', ...args], { stdio: 'ignore' });
-      child.on('exit', () => {
-        // `open` returns ~immediately once Chrome is handed off to launchd; that
-        // exit is not Chrome's death. Chrome-exit detection happens via the
-        // liveness keep-alive WS close event instead.
-        if (chromeProcess === child) chromeProcess = null;
+      child.on('exit', (code, signal) => {
+        // `open` returns ~immediately once Chrome is handed off to launchd; a
+        // zero exit is not Chrome's death. Chrome-exit detection happens via the
+        // liveness keep-alive WS close event instead. A non-zero exit or a signal
+        // means `open` refused the app path, so this launch attempt failed.
+        // A late exit from an older `open` child must not touch a newer launch,
+        // and nothing is reported while shutting down.
+        const current = chromeProcess === child;
+        if (current) chromeProcess = null;
+        if (code === 0 || !current || isShuttingDown()) return;
+        const how = code === null ? `signal ${signal ?? 'unknown'}` : `code ${code}`;
+        // Only the exit code or signal is named: `open`'s output and the app
+        // path are local paths and stay out of the log and /health.
+        spawnError = `Chrome could not be opened (open exited with ${how}). Check the app path in Browser Config.`;
+        console.error(`❌ ${spawnError}`);
       });
-      // A bad macAppBundle (user-editable via the Browser settings UI) emits
-      // 'error'; with no listener that becomes an uncaughtException → PM2
-      // restart-loop. Log and null out so the supervise loop relaunches.
+      // `error` means /usr/bin/open itself could not be started (it is always
+      // installed on macOS, so this is rare). A bad app path is reported by the
+      // exit handler above. With no listener, this becomes an uncaughtException
+      // and a PM2 restart-loop, so log and null out so the supervise loop relaunches.
       child.on('error', (err) => {
         spawnError = `Failed to spawn Chrome via open (code=${systemErrorCode(err)})`;
         console.error(`❌ ${spawnError}`);
@@ -277,6 +288,9 @@ export function createChromeLauncher(deps, {
         await ensureKeepAlive();
         return;
       }
+      // A failed spawn will not start Chrome, so the rest of the window is wasted.
+      // CDP still wins above; the caller reports spawnError as the reason.
+      if (spawnError) return;
     }
 
     console.error('❌ Chrome launched but CDP not reachable after 10s');

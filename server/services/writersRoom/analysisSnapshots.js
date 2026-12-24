@@ -4,10 +4,11 @@ import { PATHS, atomicWrite, ensureDir, safeJSONParse, tryReadFile, rmGuarded } 
 import { ANALYSIS_KINDS } from '../../lib/writersRoomPresets.js';
 import { createRevisionCache, fileRevision } from '../../lib/fileRevisionCache.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
+import { writersRoomEvents } from '../writersRoomEvents.js';
 import { assertValidWorkId, nowIso } from './_shared.js';
 
 // Analysis id == kind. Each work keeps at most one snapshot per kind on disk
-// (re-running a kind overwrites the previous snapshot via atomicWrite).
+// (a successful re-run overwrites the previous snapshot via atomicWrite).
 export const isValidAnalysisId = (id) => typeof id === 'string' && ANALYSIS_KINDS.includes(id);
 const LEGACY_ANALYSIS_ID_RE = /^wr-analysis-[0-9a-f-]+$/i;
 
@@ -26,7 +27,11 @@ const analysisPath = (workId, id) => join(analysisDir(workId), `${id}.json`);
 export async function listAnalysisIds(workId) {
   const dir = analysisDir(workId);
   await ensureDir(dir);
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  // A directory that cannot be listed must not read as "no analyses": media cleanup deletes on that answer.
+  const entries = await readdir(dir, { withFileTypes: true }).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
   return entries
     .filter((e) => e.isFile() && e.name.endsWith('.json'))
     .map((e) => e.name.replace(/\.json$/, ''))
@@ -68,6 +73,8 @@ export const withAnalysisLock = createRecordWriteQueue();
 export async function saveAnalysis(workId, snapshot) {
   await ensureDir(analysisDir(workId));
   await atomicWrite(analysisPath(workId, snapshot.id), snapshot);
+  // Analysis files move no database row, so this is how the media usage index hears of a new scene picture.
+  writersRoomEvents.emit('work-changed', { workId, draftId: snapshot.draftVersionId ?? null, part: 'analysis' });
 }
 
 // ---------- startup recovery ----------
@@ -113,8 +120,8 @@ async function migrateLegacyAnalyses(workId) {
  * Boot-time housekeeping for analyses:
  *   1. Migrate any legacy wr-analysis-<uuid>.json snapshots into the per-kind
  *      layout (one snapshot per kind, file named <kind>.json).
- *   2. Mark any `running` snapshots as `failed` — a server restart kills
- *      in-flight LLM calls but the pre-call snapshot is already on disk, so
+ *   2. Mark any `running` snapshot or `attempt` as `failed` — a server restart
+ *      kills in-flight LLM calls but the pre-call record is already on disk, so
  *      without this the UI would spin forever on a phantom row.
  * Idempotent; called fire-and-forget at boot.
  */
@@ -129,17 +136,15 @@ export async function recoverStuckAnalyses() {
       .map(async (entry) => {
         migrated += await migrateLegacyAnalyses(entry.name).catch(() => 0);
         const ids = await listAnalysisIds(entry.name).catch(() => []);
-        await Promise.all(ids.map(async (id) => {
+        await Promise.all(ids.map((id) => withAnalysisLock(`${entry.name}:${id}`, async () => {
           const a = await loadAnalysis(entry.name, id);
-          if (a?.status !== 'running') return;
-          await saveAnalysis(entry.name, {
-            ...a,
-            status: 'failed',
-            error: 'Server restarted while this analysis was running',
-            completedAt: nowIso(),
-          });
+          const failed = { status: 'failed', error: 'Server restarted while this analysis was running', completedAt: nowIso() };
+          if (a?.status === 'running') await saveAnalysis(entry.name, { ...a, ...failed });
+          else if (a?.attempt?.status === 'running') {
+            await saveAnalysis(entry.name, { ...a, attempt: { ...failed, createdAt: a.attempt.createdAt } });
+          } else return;
           recovered += 1;
-        }));
+        })));
       })
   );
   if (migrated > 0) console.log(`📝 wr: migrated ${migrated} legacy analysis file(s) to per-kind layout`);

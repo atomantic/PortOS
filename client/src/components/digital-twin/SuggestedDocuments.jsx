@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { FileText, Save, RefreshCw } from '../icons';
 import { saveDigitalTwinImport } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // The documents left after `saved` was written: a second suggestion under the
 // same filename now replaces it.
@@ -21,9 +23,23 @@ const withKeys = (documents) => {
   });
 };
 
+/** The question before suggested documents are lost. `draft` is the tab's `useDraftExit`, dirty while any is left. */
+export function SuggestedDocumentsExit({ draft }) {
+  return (
+    <UnsavedChangesConfirm
+      guard={draft.exit}
+      question="Discard the suggested documents that you did not save?"
+      cancelText="Keep them"
+      label="Discard the suggested documents"
+      onDiscard={draft.discard}
+    />
+  );
+}
+
 // `onChange` receives an updater for the parent's document list.
 export default function SuggestedDocuments({ source, documents, onChange }) {
   const [saving, setSaving] = useState(false);
+  const listRef = useSwapFocus(documents.length);
 
   const handleSave = async (doc) => {
     setSaving(true);
@@ -43,7 +59,7 @@ export default function SuggestedDocuments({ source, documents, onChange }) {
   };
 
   return (
-    <div className="space-y-3">
+    <div ref={listRef} role="group" aria-label="Suggested documents" className="space-y-3">
       {withKeys(documents).map(({ doc, key }) => {
         const Icon = doc.replaces ? RefreshCw : Save;
         return (
@@ -60,6 +76,7 @@ export default function SuggestedDocuments({ source, documents, onChange }) {
                 type="button"
                 onClick={() => handleSave(doc)}
                 disabled={saving}
+                aria-label={`${doc.replaces ? 'Replace' : 'Save'} ${doc.title || doc.filename}`}
                 className="port-btn port-btn-tint flex gap-1"
               >
                 <Icon className="w-4 h-4" />

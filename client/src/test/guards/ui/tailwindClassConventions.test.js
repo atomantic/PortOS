@@ -401,6 +401,52 @@ describe('Tailwind class conventions', () => {
 const DEAD_FOCUS_OFFSET = /[\w[\]&-]*focus(?:-visible\]?)?:-?outline-offset-[^\s'"`}]+(?<!!)(?=[\s'"`}]|$)/g;
 const PEER_VARIANT = /^(?:peer|group)-/;
 
+// Tailwind 4 writes an arbitrary track list into CSS as typed. A comma outside parentheses
+// (`grid-cols-[auto,1fr]`) is not a track separator, so the browser drops the whole rule.
+// A comma inside `minmax(…)` or `repeat(…)` is fine. Returns the offset of each bad value.
+function gridTrackCommas(source) {
+  const found = [];
+  for (const match of source.matchAll(/(?<![\w-])grid-(?:cols|rows)-\[/g)) {
+    let depth = 0;
+    for (let i = match.index + match[0].length; i < source.length; i += 1) {
+      const ch = source[i];
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth -= 1;
+      else if (ch === ']' && depth === 0) break;
+      else if (ch === ',' && depth === 0) {
+        found.push(match.index);
+        break;
+      } else if (/[\s'"`]/.test(ch)) break;
+    }
+  }
+  return found;
+}
+
+describe('arbitrary grid track lists', () => {
+  it('refuses a comma outside brackets in grid-cols and grid-rows, and allows commas inside a function', () => {
+    const flagged = (markup) => gridTrackCommas(markup).length;
+    expect(flagged('grid grid-cols-[auto,1fr] gap-3')).toBe(1);
+    expect(flagged('<dl className="grid-rows-[auto,1fr]">')).toBe(1);
+    expect(flagged('md:grid-cols-[auto,1fr,auto]')).toBe(1);
+    expect(flagged('sm:grid-cols-[auto,minmax(0,1fr)]')).toBe(1);
+    expect(flagged('grid-cols-[auto_minmax(0,1fr)]')).toBe(0);
+    expect(flagged('grid-cols-[repeat(2,minmax(0,1fr))]')).toBe(0);
+    expect(flagged('sm:grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),24rem))]')).toBe(0);
+    expect(flagged('grid-cols-[minmax(0,16rem)_minmax(0,1fr)] grid-cols-1')).toBe(0);
+    // Not a grid track utility: the prefix must start a class token.
+    expect(flagged('nogrid-cols-[auto,1fr]')).toBe(0);
+  });
+
+  it('keeps every arbitrary grid track list in client source free of stray commas', () => {
+    const offenders = trackedSourceFiles(CLIENT_ROOT).flatMap((file) => {
+      const source = maskComments(readText(join(CLIENT_ROOT, file)));
+      return gridTrackCommas(source).map((offset) => `${file}:${lineOf(source, offset)}`);
+    });
+
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe('focus outline offset utilities', () => {
   it('carry `!`, or they do nothing on the focused control', () => {
     const offenders = trackedSourceFiles(CLIENT_ROOT)

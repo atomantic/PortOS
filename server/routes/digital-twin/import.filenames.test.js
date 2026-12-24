@@ -25,7 +25,7 @@ vi.mock('../../services/digitalTwin/digital-twin-helpers.js', async original => 
 vi.mock('../../services/digitalTwin/digital-twin-analysis.js', async original => ({
   ...await original(),
   getTwinContext: async () => ({ text: '' }),
-  calculateConfidence: async () => ({}),
+  refreshLocalConfidence: async () => ({}),
   getGapRecommendations: async () => [],
 }));
 vi.mock('../../services/spotifyBrowserImport.js', () => ({}));
@@ -33,6 +33,7 @@ vi.mock('../../services/spotifyBrowserImport.js', () => ({}));
 vi.mock('../../services/digitalTwin/digital-twin.js', async () => ({
   saveImportAsDocument: (await import('../../services/digitalTwin/digital-twin-import.js')).saveImportAsDocument,
   createDocument: (await import('../../services/digitalTwin/digital-twin-documents.js')).createDocument,
+  refreshLocalConfidence: async () => ({}),
 }));
 
 const { default: importRouter } = await import('./import.js');

@@ -13,6 +13,9 @@ import {
 import socket from '../../../services/socket';
 import toast from '../../ui/Toast';
 import useProviderList from '../../../hooks/useProviderList';
+import useDraftExit from '../../../hooks/useDraftExit.js';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { startingSelection } from '../../../lib/providers/providerModels.js';
 import { isApiProvider } from '../../../lib/providers/providerTypes';
 import TasteOverview from './TasteOverview';
@@ -97,6 +100,23 @@ export default function TasteTab({ onRefresh }) {
   // Expanded summaries
   const [expandedSummary, setExpandedSummary] = useState(null);
 
+  // The section whose card gets focus back on the overview.
+  const [lastSection, setLastSection] = useState(null);
+  // A closed review goes back to its Review button, or where there is none to the view's own target.
+  const reviewButtonRef = useSwapFocus(!!reviewSection);
+  let view = 'overview';
+  if (reviewSection) view = `review ${loadingReview}`;
+  else if (activeSection) view = loadingQuestion || loadingPersonalized ? 'loading' : currentQuestion?.questionId ?? 'done';
+  const viewRef = useSwapFocus(view);
+
+  // The answers in the review, or the entries of the taste memory, whose open editor holds changed text.
+  const [changedTexts, setChangedTexts] = useState([]);
+  const handleTextChanged = useCallback((textId, changed) => {
+    setChangedTexts(prev => changed ? [...prev, textId] : prev.filter(id => id !== textId));
+  }, []);
+
+  const draft = useDraftExit(changedTexts.length > 0 || (!!activeSection && !submitting && answer.trim() !== ''));
+
   const loadProfile = useCallback(async () => {
     setProfileError(null);
     try {
@@ -121,6 +141,7 @@ export default function TasteTab({ onRefresh }) {
 
   const startSection = async (sectionId) => {
     const request = ++questionRequestRef.current;
+    setLastSection(sectionId);
     setActiveSection(sectionId);
     setCurrentQuestion(null);
     setAnswer('');
@@ -248,6 +269,7 @@ export default function TasteTab({ onRefresh }) {
     const request = ++reviewRequestRef.current;
     setConfirmingReset(null);
     setReviewSection(sectionId);
+    setLastSection(sectionId);
     setLoadingReview(true);
     setReviewError(null);
     setReviewResponses([]);
@@ -258,6 +280,21 @@ export default function TasteTab({ onRefresh }) {
     setReviewResponses(outcome.responses);
     setReviewError(outcome.error);
     setLoadingReview(false);
+  };
+
+  // Rejects with the server's message, which the editor shows beside the typed text.
+  const saveReviewAnswer = async (questionId, text) => {
+    const request = reviewRequestRef.current;
+    const session = questionRequestRef.current;
+    const { nextQuestion } = await submitTasteAnswer(reviewSection, questionId, text, {}, { silent: true });
+    toast.success('Response saved');
+    if (reviewRequestRef.current === request) {
+      setReviewResponses(prev => prev.map(r => r.questionId === questionId ? { ...r, answer: text } : r));
+    }
+    // A correction can open a follow-up in the session that Back returns to.
+    if (reviewSection === activeSection && questionRequestRef.current === session) setCurrentQuestion(nextQuestion ?? null);
+    await loadProfile();
+    onRefresh?.();
   };
 
   const handleResetSection = async (sectionId) => {
@@ -305,15 +342,25 @@ export default function TasteTab({ onRefresh }) {
     );
   }
 
+  // A review keeps the typed answer, so leaving the tab from there asks too.
+  const exitConfirm = <UnsavedChangesConfirm guard={draft.exit} question="Discard the answer you typed?" label="Discard the typed answer" onDiscard={draft.discard} className="mt-4" variant="box" />;
+
+  const memoryExitConfirm = <UnsavedChangesConfirm guard={draft.exit} question="Discard the text you typed?" label="Discard the typed text" onDiscard={draft.discard} className="mt-4" variant="box" />;
+
   if (reviewSection) {
     const section = profile?.sections?.find(s => s.id === reviewSection);
     return (
       <TasteReviewView
+        ref={viewRef}
+        exitConfirm={exitConfirm}
         section={section}
         reviewResponses={reviewResponses}
         loadingReview={loadingReview}
         reviewError={reviewError}
-        onBack={exitReview}
+        // A typed answer to the session's question is still there after Back; an open edit is not.
+        onBack={() => changedTexts.length > 0 ? draft.leave(exitReview) : exitReview()}
+        onSaveAnswer={saveReviewAnswer}
+        onAnswerChanged={handleTextChanged}
         onRetry={() => handleReviewSection(reviewSection)}
         providersResource={providersResource}
         selectedProvider={selectedProvider}
@@ -332,6 +379,9 @@ export default function TasteTab({ onRefresh }) {
     const section = profile?.sections?.find(s => s.id === activeSection);
     return (
       <TasteQuestionSession
+        ref={viewRef}
+        reviewButtonRef={reviewButtonRef}
+        exitConfirm={exitConfirm}
         section={section}
         currentQuestion={currentQuestion}
         answer={answer}
@@ -342,17 +392,17 @@ export default function TasteTab({ onRefresh }) {
         providersResource={providersResource}
         selectedProvider={selectedProvider}
         generatingSummary={generatingSummary}
-        onBack={exitSection}
+        onBack={() => draft.leave(exitSection)}
         onRetry={() => startSection(activeSection)}
         onReview={() => handleReviewSection(activeSection)}
         onGoDeeper={handleGoDeeper}
         onGenerateSummary={() => handleGenerateSummary(activeSection)}
         onAnswerChange={setAnswer}
-        onDoneExploring={() => {
+        onDoneExploring={() => draft.leave(() => {
           setCurrentQuestion(null);
           setAnswer('');
-        }}
-        onSkip={skipQuestion}
+        })}
+        onSkip={() => draft.leave(skipQuestion)}
         onSubmit={submitAnswer}
       />
     );
@@ -360,6 +410,9 @@ export default function TasteTab({ onRefresh }) {
 
   return (
     <TasteOverview
+      lastSection={lastSection}
+      cardRef={viewRef}
+      reviewButtonRef={reviewButtonRef}
       profile={profile}
       profileError={profileError}
       providersResource={providersResource}
@@ -368,8 +421,12 @@ export default function TasteTab({ onRefresh }) {
       expandedSummary={expandedSummary}
       onToggleSummary={(sectionId) => setExpandedSummary(prev => prev === sectionId ? null : sectionId)}
       onRetry={loadProfile}
-      onStartSection={startSection}
-      onReviewSection={handleReviewSection}
+      onStartSection={(sectionId) => draft.leave(() => startSection(sectionId))}
+      onReviewSection={(sectionId) => draft.leave(() => handleReviewSection(sectionId))}
+      changedTexts={changedTexts}
+      onTextChanged={handleTextChanged}
+      onLeave={draft.leave}
+      exitConfirm={memoryExitConfirm}
       onProviderChange={setSelectedProvider}
     />
   );

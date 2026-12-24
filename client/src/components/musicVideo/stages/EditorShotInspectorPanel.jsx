@@ -9,6 +9,7 @@ import { sceneTakeList, takeClipUrl, takeImageUrl, takeProvenance, takeThumbUrl,
 import useSceneClipPlayback from '../scene/useSceneClipPlayback.js';
 import ShotTakeBin from '../../shotStudio/ShotTakeBin.jsx';
 import ShotClipTimingBar from '../../shotStudio/ShotClipTimingBar.jsx';
+import { CaptionedVideo } from '../../media/CaptionedMedia.jsx';
 
 const aspectRatio = (aspect) => {
   if (typeof aspect !== 'string') return 16 / 9;
@@ -99,7 +100,7 @@ export default function EditorShotInspectorPanel({
       </div>
 
       {clipPlayback.clipSrc && (
-        <video
+        <CaptionedVideo
           key={clipPlayback.clipSrc}
           src={clipPlayback.clipSrc}
           preload="metadata"
@@ -107,18 +108,22 @@ export default function EditorShotInspectorPanel({
           tabIndex={-1}
           className="hidden"
           onLoadedMetadata={clipPlayback.onLoadedMetadata}
-        >
-          <track kind="captions" />
-        </video>
+        />
       )}
 
       {auditioningAlternate && (
         <div role="status" className="space-y-1.5 rounded border border-port-accent/40 bg-port-accent/10 p-2 text-xs">
           <div className="overflow-hidden rounded bg-black/80" style={{ aspectRatio: String(ratio) }}>
             {auditionItem.video ? (
-              <video key={auditionItem.src} src={auditionItem.src} controls muted playsInline aria-label={auditionItem.name} className="h-full w-full object-contain">
-                <track kind="captions" />
-              </video>
+              <CaptionedVideo
+                key={auditionItem.src}
+                src={auditionItem.src}
+                controls
+                muted
+                playsInline
+                aria-label={auditionItem.name}
+                className="h-full w-full object-contain"
+              />
             ) : (
               <img src={auditionItem.src} alt={auditionItem.name} className="h-full w-full object-contain" />
             )}

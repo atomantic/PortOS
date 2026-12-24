@@ -14,7 +14,7 @@ import { Router } from '../lib/http/index.js';
 import { reviewEvents } from '../services/review.js';
 import { asyncHandler, createServiceErrorMapper } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { creativeCommissionCreateSchema, creativeCommissionUpdateSchema, commissionFeedbackSchema } from '../lib/creative/creativeCommissionValidation.js';
+import { creativeCommissionCreateSchema, creativeCommissionUpdateSchema, commissionFeedbackSchema, commissionMusicMoodQuerySchema } from '../lib/creative/creativeCommissionValidation.js';
 import { BOUNDED_PAGE_DEFAULT_LIMIT, boundedPaginationQuerySchema, isPaginationRequested, pageEnvelope } from '../lib/queryValidation.js';
 import * as svc from '../services/creativeCommissions/store.js';
 
@@ -44,6 +44,14 @@ router.post('/', asyncHandler(async (req, res) => {
 router.get('/sketch-writer', asyncHandler(async (_req, res) => {
   const { describeLocalWriter } = await import('../services/creativeSketches/sketchWriter.js');
   res.json(await describeLocalWriter());
+}));
+
+// The mood words a taste-aware music run would add for a style source.
+router.get('/music-mood', asyncHandler(async (req, res) => {
+  const constraints = validateRequest(commissionMusicMoodQuerySchema, req.query);
+  const { resolveCommissionStyleSource } = await import('../services/creativeCommissions/styleSource.js');
+  const source = await resolveCommissionStyleSource({ brief: { constraints } }, { lookOnly: true });
+  res.json({ mood: source?.mood || '' });
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {

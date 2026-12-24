@@ -1,11 +1,10 @@
 /**
  * The test files each Vitest workspace collects, enumerated without Vitest.
  *
- * `scripts/run-ci-tests.js` needs the explicit set a `full` plan runs and the
- * candidate set a `related` plan selects from, before Vitest starts. The
- * globs live here and the workspace configs import them, so the runner and
- * the config cannot disagree; `workspaceTests.test.js` pins the enumeration
- * against `vitest list` as well.
+ * `scripts/run-ci-tests.js` needs the explicit set a `full` plan runs before
+ * Vitest starts. The globs live here and the workspace configs import them, so
+ * the runner and the config cannot disagree; `workspaceTests.test.js` pins the
+ * enumeration against `vitest list` as well.
  *
  * Paths are workspace-relative posix (`lib/x.test.js`, `../scripts/x.test.js`),
  * the form the configs and the runner selection file use. `toRepoPath` /
@@ -75,20 +74,13 @@ export function browserOwnerExcludes({ env = process.env } = {}) {
 }
 
 /**
- * Real-Chromium client suites (`src/**\/*.browser.test.{js,jsx}`) run on
- * scheduled, release and local runs. Ordinary PR and push runs set
- * `PORTOS_CI_SKIP_CLIENT_BROWSER=1` so the client matrix stays on fast
- * happy-dom shards (docs/TESTING_STRATEGY.md).
+ * A pull request that runs the complete client suite leaves the real-Chromium ones
+ * (`src/**\/*.browser.test.{js,jsx}`) to `main`, because they take minutes
+ * (`PORTOS_CI_SKIP_CLIENT_BROWSER=1`, docs/TESTING_STRATEGY.md).
  */
 export function clientBrowserExcludes({ env = process.env } = {}) {
   return env.PORTOS_CI_SKIP_CLIENT_BROWSER === '1'
     ? ['src/**/*.browser.test.{js,jsx}'] : [];
-}
-
-/** Explicit client selectors must respect the same browser exclusion as workspace discovery. */
-export function clientTestSelectors(files, env = process.env) {
-  if (env.PORTOS_CI_SKIP_CLIENT_BROWSER !== '1') return files;
-  return files.filter((path) => !/\.browser\.test\.[cm]?[jt]sx?$/i.test(path));
 }
 
 /** Native contracts are collected only on the hosts where their launcher runs. */

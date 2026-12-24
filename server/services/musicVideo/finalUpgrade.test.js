@@ -44,6 +44,7 @@ const ltxPlan = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  listInFlightSceneJobs.mockReturnValue([]);
   state.project = { id: 'p1', videoSettings: { backend: 'local', upscaleMethod: 'lanczos' }, scenes: [draftShot('a', true), draftShot('b', false)] };
 });
 
@@ -101,6 +102,46 @@ describe('final upgrade', () => {
       musicVideo: { projectId: 'p1', sceneId: 'a', tier: 'final', selectOnComplete: true },
     });
     expect(appendSceneTakes).not.toHaveBeenCalled();
+  });
+
+  describe('a paid upscale', () => {
+    beforeEach(() => {
+      state.project.videoSettings = { upscaleMethod: 'fal-seedvr2', upscaleTargetResolution: '1080p' };
+      planUpscaleHistoryItem.mockResolvedValue({ method: 'fal-seedvr2', runtime: { installed: true }, estimatedCostUsd: 0.4 });
+    });
+    const upscale = async () => (await upgradeApproved('p1', { method: 'upscale' })).results;
+    const pending = [{ sceneId: 'a', ok: false, error: 'An upscale is already in progress for this shot.', code: 'UPSCALE_PENDING' }];
+
+    it('is bought once for two clicks, and not while an earlier one of the shot still runs', async () => {
+      let accept;
+      enqueueFalSeedvr2Upscale.mockReturnValue(new Promise((resolve) => { accept = resolve; }));
+      const first = upscale();
+      await vi.waitFor(() => expect(enqueueFalSeedvr2Upscale).toHaveBeenCalledOnce());
+      // A second purchase would wait for the queue here, as the first one does.
+      const second = await Promise.race([upscale(), new Promise((resolve) => { setTimeout(resolve, 200, 'bought again'); })]);
+      accept({ jobId: 'upscale-a', status: 'queued' });
+      expect(second).toEqual(pending);
+      expect(await first).toMatchObject([{ ok: true, jobId: 'upscale-a' }]);
+
+      listInFlightSceneJobs.mockReturnValueOnce([{ jobId: 'upscale-a', lane: 'upscale', sceneId: 'a', status: 'running' }]);
+      expect(await upscale()).toEqual(pending);
+      expect(enqueueFalSeedvr2Upscale).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['another clip was selected and approved', () => {
+        const scene = { sceneId: 'a', prompt: 'prompt a', videoHistoryId: 'vid-new', takes: [{ takeId: 't-new', kind: 'video', assetId: 'vid-new', tier: 'draft' }] };
+        return { ...scene, ...finalApprovalPatch(scene, true).patch };
+      }],
+      ['the approval was cleared', () => draftShot('a', false)],
+    ])('is not bought when %s after the price was read', async (_label, changed) => {
+      planUpscaleHistoryItem.mockImplementationOnce(async () => {
+        state.project = { ...state.project, scenes: [changed()] };
+        return { method: 'fal-seedvr2', runtime: { installed: true }, estimatedCostUsd: 0.4 };
+      });
+      expect(await upscale()).toMatchObject([{ sceneId: 'a', ok: false, code: 'UPSCALE_SHOT_CHANGED' }]);
+      expect(enqueueFalSeedvr2Upscale).not.toHaveBeenCalled();
+    });
   });
 
   it('requires a Topaz quote per shot before submitting a paid upgrade', async () => {
@@ -213,5 +254,38 @@ describe('final upgrade', () => {
     expect(renderSceneClips).toHaveBeenCalledWith(expect.anything(), { sceneId: 'a', tier: 'final' });
     expect(appendSceneTakes).not.toHaveBeenCalled();
     expect(out.results[0].ok).toBe(true);
+  });
+
+  describe('a paid re-render', () => {
+    const rerender = (options = {}) => upgradeApproved('p1', { method: 'rerender', ...options });
+    beforeEach(() => { state.project.videoSettings = { backend: 'fal' }; });
+
+    it('is bought once while the first one is queued or running, and again when that has ended', async () => {
+      renderSceneClips.mockResolvedValue({ jobId: 'j1' });
+      expect((await rerender({ dryRun: true })).totalCostUsd).toBeGreaterThan(0);
+
+      listInFlightSceneJobs.mockReturnValue([{ jobId: 'j1', lane: 'video', sceneId: 'a', status: 'queued', tier: 'final' }]);
+      expect(await rerender({ dryRun: true })).toMatchObject({ totalCostUsd: 0, shots: [{ sceneId: 'a', status: 'rendering' }] });
+      expect((await rerender()).results).toEqual([{ sceneId: 'a', ok: false, status: 'rendering' }]);
+      expect(renderSceneClips).not.toHaveBeenCalled();
+
+      // A draft of the shot, and a final clip of another one, are no reason to wait.
+      listInFlightSceneJobs.mockReturnValue([
+        { jobId: 'd', lane: 'video', sceneId: 'a', status: 'running', tier: 'draft' }, { jobId: 'b', lane: 'video', sceneId: 'b', status: 'running', tier: 'final' },
+      ]);
+      expect((await rerender()).results).toMatchObject([{ ok: true, jobId: 'j1' }]);
+      expect(renderSceneClips).toHaveBeenCalledOnce();
+    });
+
+    it('is bought once for two requests at the same time', async () => {
+      let accept;
+      renderSceneClips.mockReturnValueOnce(new Promise((resolve) => { accept = resolve; })).mockResolvedValue({ jobId: 'j2' });
+      const first = rerender();
+      await vi.waitFor(() => expect(renderSceneClips).toHaveBeenCalledOnce());
+      expect((await rerender()).results).toEqual([{ sceneId: 'a', ok: false, status: 'rendering' }]);
+      accept({ jobId: 'j1' });
+      expect((await first).results).toMatchObject([{ ok: true, jobId: 'j1' }]);
+      expect(renderSceneClips).toHaveBeenCalledOnce();
+    });
   });
 });

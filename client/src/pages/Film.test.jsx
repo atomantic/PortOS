@@ -15,7 +15,7 @@ import { developIdea } from '../services/apiBrainThreads.js';
 import { getIdeaSuggestions } from '../services/apiBrainIdeas.js';
 import toast from '../components/ui/Toast';
 import { downloadBlob } from '../lib/downloadBlob.js';
-import { listImageStylePresets, uploadGalleryVideo } from '../services/apiImageVideo.js';
+import { listImageStylePresets, renderTimelineProject, uploadGalleryVideo } from '../services/apiImageVideo.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 
 describe('Film', () => {
@@ -520,7 +520,7 @@ describe('Film', () => {
 
   it('updates a stale cut in place with its list timestamp, clears the chip and warns about overlays past the end', async () => {
     const row = { projectId: 'old', name: 'Old cut', chapterId: null, createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
-      draftId: 'wr-draft-1', contentHash: 'hash-before', soundtrackRevision: 's1', finishingRevision: 'f1' };
+      draftId: 'wr-draft-1', contentHash: 'hash-before', soundtrackRevision: 's1', finishingRevision: 'f1', lastRender: { historyId: 'h1', at: '2026-01-03T00:00:00.000Z' } };
     listFilmCuts.mockResolvedValueOnce([row, { ...row, projectId: 'fresh', name: 'Fresh cut', contentHash: 'hash-now' }]);
     updateFilmCut.mockResolvedValueOnce({
       overlaysPastEnd: [{ assetFile: 'logo.png' }, { assetFile: 'title.png' }],
@@ -537,6 +537,14 @@ describe('Film', () => {
     }, { silent: true }));
     await waitFor(() => expect(staleBadges()).toHaveLength(0));
     expect(toastInfo).toHaveBeenCalledWith('2 overlays now run past the end');
+    // The updated cut's render is from before the update; the other cut's render is not marked.
+    expect(screen.getByRole('link', { name: 'Open older render of Old cut' })).toHaveTextContent('Open older render');
+    expect(screen.getByRole('link', { name: 'Open render of Fresh cut' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Render Fresh cut' })).not.toBeInTheDocument();
+    renderTimelineProject.mockRejectedValueOnce(new Error('ffmpeg is missing'));
+    fireEvent.click(screen.getByRole('button', { name: 'Render Old cut' }));
+    await waitFor(() => expect(errorAlert()).toHaveTextContent('ffmpeg is missing'));
+    expect(renderTimelineProject).toHaveBeenCalledWith('old', {}, { silent: true });
     expect(screen.getAllByRole('link', { name: /^Open (Old|Fresh) cut$/ })).toHaveLength(2);
     toastInfo.mockRestore();
   });

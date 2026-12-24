@@ -172,7 +172,8 @@ export async function queueDueInstallWideImprovementTasks({
       const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
       const outcome = await runScheduledHandler({ taskType: qualityBatch, params: config.taskMetadata,
         job: { providerId: config.providerId, model: config.model, effort: config.effort, executionOptions: config.executionOptions } });
-      emitLog(outcome.dispatched ? 'info' : 'debug', `${qualityBatch}: ${outcome.summary || outcome.reason}`);
+      // A skipped run has already used its clock slot, so its reason must be visible.
+      emitLog('info', `${qualityBatch}: ${outcome.summary || outcome.reason}`);
     }
   }
 

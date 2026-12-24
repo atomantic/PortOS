@@ -224,7 +224,7 @@ export function MortalLoomTab() {
             href="https://apps.apple.com/app/id6760883701"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-sm text-port-accent hover:underline mt-2"
+            className="inline-flex items-center gap-1 text-sm text-port-accent hover:underline mt-2 pointer-coarse:min-h-11"
           >
             Get MortalLoom on the App Store <ExternalLink size={12} />
           </a>
@@ -236,7 +236,7 @@ export function MortalLoomTab() {
             enabled={enabled}
             onChange={() => set('enabled', !enabled)}
             size="sm"
-            ariaLabel={enabled ? 'Disable MortalLoom sync' : 'Enable MortalLoom sync'}
+            ariaLabel="MortalLoom sync"
           />
           <span className="basis-full sm:basis-auto text-xs text-gray-500">
             When enabled, Goals and Meatspace views surface MortalLoom data.

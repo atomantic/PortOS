@@ -39,6 +39,8 @@ export const runDigitalTwinMultiTests = (providers, testIds = null, personaId = 
   body: JSON.stringify({ providers, testIds, personaId, requestId })
 });
 export const getDigitalTwinTestHistory = (limit = 10, options) => request(`/digital-twin/tests/history?${new URLSearchParams({ limit })}`, options);
+// `{ tests }` of one run in any suite; `tests` is null when this machine kept none.
+export const getDigitalTwinRunDetails = (runId, options) => request(`/digital-twin/test-runs/${encodeURIComponent(runId)}`, options);
 
 // Digital Twin - Values-Alignment Testing (M34 P6)
 export const getValuesAlignmentTests = (options = {}) => request('/digital-twin/values-tests', options);
@@ -67,9 +69,10 @@ export const runMultiTurnTests = (providerId, model, testIds = null, personaId =
 });
 export const getMultiTurnTestHistory = (limit = 10, options = {}) => request(`/digital-twin/multi-turn-tests/history?${new URLSearchParams({ limit })}`, options);
 export const getDigitalTwinEnrichProgress = (options) => request('/digital-twin/enrich/progress', options);
-export const getDigitalTwinEnrichQuestion = (category, providerOverride, modelOverride, skipIndices, { structuredOnly, dimension, ...options } = {}) => request('/digital-twin/enrich/question', {
+// `skippedQuestions`: texts of generated questions, oldest first; the server takes at most 10.
+export const getDigitalTwinEnrichQuestion = (category, providerOverride, modelOverride, skipIndices, { structuredOnly, dimension, skippedQuestions, ...options } = {}) => request('/digital-twin/enrich/question', {
   method: 'POST',
-  body: JSON.stringify({ category, providerOverride, modelOverride, ...(skipIndices?.length ? { skipIndices } : {}), ...(structuredOnly ? { structuredOnly: true } : {}), ...(dimension ? { dimension } : {}) }),
+  body: JSON.stringify({ category, providerOverride, modelOverride, ...(skipIndices?.length ? { skipIndices } : {}), ...(structuredOnly ? { structuredOnly: true } : {}), ...(dimension ? { dimension } : {}), ...(skippedQuestions?.length ? { skippedQuestions: skippedQuestions.slice(-10) } : {}) }),
   ...options
 });
 export const submitDigitalTwinEnrichAnswer = (data, options = {}) => request('/digital-twin/enrich/answer', {
@@ -348,6 +351,10 @@ export const createTimeCapsuleSnapshot = (label, description = '') => request('/
   body: JSON.stringify({ label, description })
 });
 export const getTimeCapsuleSnapshot = (id, options) => request(`/digital-twin/snapshots/${encodeURIComponent(id)}`, options);
+export const updateTimeCapsuleSnapshot = (id, details) => request(`/digital-twin/snapshots/${encodeURIComponent(id)}`, {
+  method: 'PUT',
+  body: JSON.stringify(details)
+});
 export const deleteTimeCapsuleSnapshot = (id) => request(`/digital-twin/snapshots/${encodeURIComponent(id)}`, {
   method: 'DELETE'
 });

@@ -26,7 +26,7 @@ vi.mock('./digital-twin-helpers.js', async () => {
 
 const { saveMeta, loadMeta } = await import('./digital-twin-meta.js');
 const { invalidateDigitalTwinCaches } = await import('./digital-twin-cache.js');
-const { analyzeTraits, calculateConfidence, updateTraits, mergeTraits, applyConfidenceDimensions, getGapRecommendations } = await import('./digital-twin-analysis.js');
+const { analyzeTraits, calculateConfidence, refreshLocalConfidence, updateTraits, mergeTraits, applyConfidenceDimensions, getGapRecommendations } = await import('./digital-twin-analysis.js');
 const { SCALE_QUESTIONS } = await import('../../lib/digitalTwin/enrichmentQuestions.js');
 
 const STORED_TRAITS = {
@@ -105,8 +105,30 @@ describe('analyzeTraits keeps stored traits the model answer omits or gets wrong
     expect((await analyzeTraits('example-provider', 'example-model', true)).traits.valuesHierarchy).toEqual([]);
 
     await seedMeta();
-    answer({ valuesHierarchy: [{ value: 7 }, 'x'] });
+    answer({ bigFive: { O: 0.6 }, valuesHierarchy: [{ value: 7 }, 'x'] });
     expect((await analyzeTraits('example-provider', 'example-model', true)).traits.valuesHierarchy).toEqual(STORED_TRAITS.valuesHierarchy);
+  });
+});
+
+describe('analyzeTraits with a reply that holds no usable trait (#26618)', () => {
+  it.each([
+    ['percentages', { bigFive: { O: 72, C: 55 } }],
+    ['scores one level too deep', { traits: { bigFive: { O: 0.7 } } }],
+    ['nothing', {}],
+  ])('is an error for %s and keeps the stored traits and their date', async (_name, reply) => {
+    await seedMeta();
+    answer(reply);
+    expect(await analyzeTraits('example-provider', 'example-model', true)).toEqual({ error: expect.stringContaining('could not be read') });
+    invalidateDigitalTwinCaches();
+    expect((await loadMeta()).traits).toEqual(STORED_TRAITS);
+  });
+
+  it('saves a reply with one usable value', async () => {
+    await seedMeta();
+    answer({ bigFive: { O: 72, C: 0.9 } });
+    const { traits } = await analyzeTraits('example-provider', 'example-model', true);
+    expect(traits.bigFive).toEqual({ ...STORED_TRAITS.bigFive, C: 0.9 });
+    expect(traits.lastAnalyzed).not.toBe(STORED_TRAITS.lastAnalyzed);
   });
 });
 
@@ -180,6 +202,64 @@ describe('confidence writes', () => {
     await seedMeta();
     expect((await calculateConfidence()).method).toBe('local');
     expect(mocks.callProviderAI).not.toHaveBeenCalled();
+  });
+
+  it('keeps a model\'s scores through Analyze Traits and an enrichment answer, until Recalculate (#26667)', async () => {
+    await seedMeta();
+    answer({ dimensions: { openness: 0.9, values: 0.8 } });
+    const { confidence } = await calculateConfidence('example-provider', 'example-model');
+    expect(confidence.source).toBe('model');
+
+    answer({ bigFive: { O: 0.2 } });
+    await analyzeTraits('example-provider', 'example-model', true);
+    invalidateDigitalTwinCaches();
+    const meta = structuredClone(await loadMeta());
+    expect(meta.confidence).toEqual(confidence);
+    expect(await refreshLocalConfidence()).toEqual({ confidence });
+    expect(confidence.scoredAt).toEqual(expect.any(String));
+    expect(applyConfidenceDimensions(meta, { values: 0.95 })).toMatchObject({ source: 'model', scoredAt: confidence.scoredAt });
+
+    expect((await calculateConfidence()).confidence).not.toHaveProperty('source');
+    invalidateDigitalTwinCaches();
+    expect((await loadMeta()).confidence).not.toHaveProperty('source');
+  });
+
+  it('keeps the questions a model wrote for the gaps until Recalculate (#26713)', async () => {
+    await seedMeta({ confidence: undefined });
+    const questionsFor = async (dimension) => (await getGapRecommendations()).find((gap) => gap.dimension === dimension);
+    const fixed = (await questionsFor('openness')).suggestedQuestions;
+    answer({
+      dimensions: { openness: 0.2, values: 0.3, boundaries: 0.1, identity: 0.2 },
+      gaps: [
+        { dimension: 'values', suggestedQuestions: ['What would you give up for it?', 7, '', 'x'.repeat(501), 'Two?', 'Three?', 'Four?'], suggestedCategory: 'music_taste' },
+        { dimension: 'openness', suggestedQuestions: 'not a list' },
+        { dimension: 'boundaries', suggestedQuestions: [null] },
+        { dimension: 'charm', suggestedQuestions: ['Unknown?'] },
+        null,
+      ],
+    });
+    const { confidence } = await calculateConfidence('example-provider', 'example-model');
+    invalidateDigitalTwinCaches();
+
+    const written = ['What would you give up for it?', 'Two?', 'Three?'];
+    expect(await questionsFor('values')).toMatchObject({ suggestedQuestions: written, suggestedCategory: 'values' });
+    expect((await questionsFor('openness')).suggestedQuestions).toEqual(fixed);
+    expect((await questionsFor('boundaries')).suggestedQuestions).toHaveLength(3);
+
+    // An Enrich answer re-derives the stored gaps.
+    const answered = applyConfidenceDimensions({ confidence }, { values: 0.45 });
+    expect(answered.gaps.find((gap) => gap.dimension === 'values')).toMatchObject({ confidence: 0.45, suggestedQuestions: written });
+
+    await calculateConfidence();
+    expect((await questionsFor('openness')).suggestedQuestions).toEqual(fixed);
+    expect((await questionsFor('values'))?.suggestedQuestions).not.toEqual(written);
+  });
+
+  it('still renews the local estimate after Analyze Traits', async () => {
+    await seedMeta();
+    answer({ bigFive: { O: 0.2 } });
+    await analyzeTraits('example-provider', 'example-model', true);
+    expect((await loadMeta()).confidence.lastCalculated).not.toBe(STORED_CONFIDENCE.lastCalculated);
   });
 
   it('applyConfidenceDimensions leaves meta untouched when nothing valid is supplied', () => {

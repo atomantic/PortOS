@@ -28,8 +28,8 @@ uncovered path and runs the test again when selected.
 
 Always-run guards execute when the plan requires them. Use
 `// test-memo: never` near the input boundary for tests that require live
-inputs the detector cannot capture. Smoke/full and browser project entries
-preserve their own context and verdict-strength rules. A browser profile can
+inputs the detector cannot capture. An entry of one browser profile (smoke,
+full) or browser project never skips a file in another. A browser profile can
 record a verdict when every skipped case falls outside its name filter.
 
 ## Git fixtures
@@ -64,9 +64,9 @@ store. A missing, corrupt, incompatible or untrusted record executes the
 suite. The report combines matching memo hits and executed verdicts for
 the selected head.
 
-## Related selection
+## Selection and shards
 
-[CI selection](GITHUB_ACTIONS.md#test-selection) finds affected suites.
-Shards partition the planned files. Memo reuse applies within that set
-while preserving shard or browser-project identity where it affects the
-run. Its absence cannot reduce required coverage.
+[CI selection](GITHUB_ACTIONS.md#test-selection) picks the test files and
+shards partition them. The memo only skips files within that set while
+preserving shard or browser-project identity where it affects the run. Its
+absence cannot reduce required coverage.

@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Plus, Trash2, Pencil, Check, X, Settings } from '../../icons';
 import { pluralize } from '../../../lib/textUtils';
-import { localDateKey } from '../../../lib/formatters';
+import { todayKeyInTimezone } from '../../../lib/timezone';
+import useUserTimezone from '../../../hooks/useUserTimezone';
 import BrailleSpinner from '../../BrailleSpinner';
 import LoadFailureNotice from '../LoadFailureNotice';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
@@ -37,8 +38,13 @@ export default function SubstanceLogTabShell({
     isConfirming, requestDelete, cancelDelete, confirmDelete
   } = log;
 
-  const today = useMemo(() => localDateKey(), []);
-  const [date, setDate] = useState(today);
+  // The server's "today" for the summary, read at each use: a tab left open
+  // overnight must not log this morning's entry on yesterday.
+  const timezone = useUserTimezone();
+  const today = todayKeyInTimezone(timezone);
+  const [pickedDate, setPickedDate] = useState(null);
+  const date = pickedDate ?? today;
+  const logDate = () => pickedDate ?? todayKeyInTimezone(timezone);
 
   if (loading) {
     return (
@@ -95,7 +101,7 @@ export default function SubstanceLogTabShell({
               <button
                 key={`${btn.name}-${idx}`}
                 type="button"
-                onClick={() => handleQuickAdd(btn, date)}
+                onClick={() => handleQuickAdd(btn, logDate())}
                 disabled={logging}
                 className="flex items-center gap-1 px-3 py-2 min-h-[40px] pointer-coarse:min-h-11 text-xs bg-port-border/50 text-gray-300 rounded-lg hover:bg-port-accent/10 hover:text-port-accent transition-colors disabled:opacity-50"
               >
@@ -164,15 +170,15 @@ export default function SubstanceLogTabShell({
         )}
 
         {!(hideCustomFormWhenManaging && isManaging) && (
-          <form onSubmit={e => handleCustomAdd(e, date, customAddExtraFields)} className={customFormClassName}>
+          <form onSubmit={e => handleCustomAdd(e, logDate(), customAddExtraFields)} className={customFormClassName}>
             {renderCustomEntryFields()}
             <FormField className={dateFieldClassName} label="Date" labelClassName={dateLabelClassName}>
-              <input type="date" value={date} onChange={e => setDate(e.target.value)} className={dateInputClassName} />
+              <input type="date" value={date} onChange={e => setPickedDate(e.target.value === today ? null : e.target.value || null)} className={dateInputClassName} />
             </FormField>
             {showDateReset && date !== today && (
               <button
                 type="button"
-                onClick={() => setDate(today)}
+                onClick={() => setPickedDate(null)}
                 className="px-2.5 py-1.5 min-h-[40px] border border-port-accent/40 rounded-lg text-xs text-port-accent hover:bg-port-accent/10 pointer-coarse:min-h-11"
               >
                 Reset
@@ -193,7 +199,7 @@ export default function SubstanceLogTabShell({
           <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider mb-3">
             {historyTitle} ({pluralize(totalDays, 'day')})
           </h2>
-          <div className="max-h-dvh-cap [--dvh-cap:70dvh] overflow-x-auto overflow-y-auto rounded-lg border border-port-border">
+          <div className="max-h-dvh-cap [--dvh-cap:70dvh] overflow-x-auto overflow-y-auto rounded-lg border border-port-border [--port-sticky-top-offset:2.5rem]">
             <table className={`w-full text-sm ${tableMinWidthClass}`}>
               <thead className="sticky top-0 bg-port-card z-10">
                 <tr className="border-b border-port-border text-left text-xs text-gray-500 uppercase">

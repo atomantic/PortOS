@@ -1,7 +1,7 @@
 import CollectionPrimaryControl from '../components/media/CollectionPrimaryControl';
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, Link } from '../lib/router/index.js';
+import { useParams, BackLink, Link } from '../lib/router/index.js';
 import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDrive, HardDriveDownload, ImageUp, Inbox, LayoutGrid, Lock, Pencil, Search } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
@@ -101,6 +101,7 @@ function MediaCollectionDetailContent() {
   const { id } = useParams();
   const isUnsorted = id === UNSORTED_ID;
   const [collection, setCollection] = useState(null);
+  const applyUpdate = useCallback(updated => setCollection(previous => keepLocations(previous, updated)), []);
   useRecordTitle(collection?.name);
   // Full collections list — fetched once for the bulk move/copy picker so it
   // doesn't pay a per-mount listMediaCollectionSummaries() round-trip when opened.
@@ -163,8 +164,9 @@ function MediaCollectionDetailContent() {
       .map(item => ({ kind: 'image', data: { filename: item.ref, prompt: '', createdAt: item.addedAt, pendingDelete: item.pendingDelete } }));
     return remoteStubs.length ? [...page.items, ...remoteStubs] : page.items;
   }, [page.items, collection, isUnsorted]);
-  const items = useMemo(() => galleryRows.filter(row => isUnsorted || locationByKey.has(galleryRowKey(row)))
-    .map(normalizeMediaRow), [galleryRows, locationByKey, isUnsorted]);
+  const isMember = useCallback(row => isUnsorted || locationByKey.has(galleryRowKey(row)), [isUnsorted, locationByKey]);
+  const items = useMemo(() => galleryRows.filter(isMember).map(normalizeMediaRow), [galleryRows, isMember]);
+  const lastPagedRow = page.items.findLast(isMember);
   const remoteKeys = useMemo(() => (collection?.items || []).filter(item => item.location === 'remote').map(item => `${item.kind}:${item.ref}`), [collection]);
   const [runLocalize, localizing] = useAsyncAction(async () => {
     const result = await localizeMediaCollection(id, remoteKeys, { silent: true });
@@ -195,6 +197,8 @@ function MediaCollectionDetailContent() {
   }, [id, isUnsorted, rereadCollection]);
   const resolvePreview = useGalleryPreviewResolver({ collectionId: id });
   const [preview, setPreview] = useHydratedPreviewRoute(items, { resolveItem: resolvePreview });
+  const [reveal, setReveal] = useState(null);
+  const revealCard = useCallback(key => setReveal({ key }), []);
 
   // Unsorted-only action: pull gen-params sidecars for bare images from peers.
   const unsortedImageFilenames = useMemo(() => isUnsorted ? items.filter(item => item.kind === 'image').map(item => item.filename) : [], [items, isUnsorted]);
@@ -219,7 +223,7 @@ function MediaCollectionDetailContent() {
       return null;
     });
     if (updated) {
-      setCollection(updated);
+      applyUpdate(updated);
       setEditingName(false);
     }
   };
@@ -231,7 +235,7 @@ function MediaCollectionDetailContent() {
       return null;
     });
     if (updated) {
-      setCollection(updated);
+      applyUpdate(updated);
       toast.success(next ? 'Cover updated' : 'Cover reset to newest');
     }
   };
@@ -285,7 +289,7 @@ function MediaCollectionDetailContent() {
   );
 
   const { bulkBusy, ...bulkActions } = useCollectionBulkActions({
-    collection, setCollection, selectedItems, setSelected, updateAnnotationsBulk, isUnsorted,
+    collection, setCollection: applyUpdate, selectedItems, setSelected, updateAnnotationsBulk, isUnsorted,
     pickerMode, setPickerMode, returningBulkFocus, exitSelectMode, refresh, refreshPage: page.refresh,
   });
 
@@ -317,7 +321,7 @@ function MediaCollectionDetailContent() {
       {loadError?.status === 404
         ? <LoadFailedState title="This collection no longer exists." />
         : <LoadFailedState title="Could not load the collection" hint={loadError?.message} onRetry={refresh} />}
-      <Link to="/media/collections" className="inline-flex items-center text-port-accent hover:underline pointer-coarse:min-h-11">← Back to collections</Link>
+      <BackLink to="/media/collections" className="inline-flex items-center text-port-accent hover:underline pointer-coarse:min-h-11">← Back to collections</BackLink>
     </div>
   );
 
@@ -337,8 +341,8 @@ function MediaCollectionDetailContent() {
       const lockMsg = 'Linked to a Universe — rename the universe to rename this collection.';
       return (
         <span className="inline-flex items-center gap-2" title={lockMsg}>
-          {collection.name}
-          <Lock className="w-4 h-4 text-gray-500" aria-hidden="true" />
+          <span className="min-w-0 wrap-anywhere">{collection.name}</span>
+          <Lock className="w-4 h-4 shrink-0 text-gray-500" aria-hidden="true" />
           <span className="sr-only">{lockMsg}</span>
         </span>
       );
@@ -360,9 +364,9 @@ function MediaCollectionDetailContent() {
       />
     );
     return (
-      <button ref={renameRef} type="button" onClick={() => { setNameDraft(collection.name); setEditingName(true); }} className="hover:text-port-accent inline-flex items-center gap-2 pointer-coarse:min-h-11">
-        {collection.name}
-        <Pencil className="w-4 h-4 text-gray-500" />
+      <button ref={renameRef} type="button" onClick={() => { setNameDraft(collection.name); setEditingName(true); }} className="hover:text-port-accent max-w-full inline-flex items-center gap-2 pointer-coarse:min-h-11">
+        <span className="min-w-0 wrap-anywhere">{collection.name}</span>
+        <Pencil className="w-4 h-4 shrink-0 text-gray-500" />
       </button>
     );
   };
@@ -371,9 +375,9 @@ function MediaCollectionDetailContent() {
     <div ref={pageFocusRef} tabIndex={-1} role="region" aria-label="Media collection" className="space-y-4">
       <PageHeader
         leading={
-          <Link to="/media/collections" className="text-gray-400 hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center" title="Back" aria-label="Back">
+          <BackLink to="/media/collections" className="text-gray-400 hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center" title="Back" aria-label="Back">
             <ArrowLeft className="w-5 h-5" />
-          </Link>
+          </BackLink>
         }
         icon={isUnsorted ? Inbox : undefined}
         title={renderTitle()}
@@ -438,15 +442,13 @@ function MediaCollectionDetailContent() {
                 >
                   <CheckSquare className="w-3.5 h-3.5" /> Select
                 </button>
-                {!isUnsorted && (
-                  <Link
-                    to={`/media/history?collection=${encodeURIComponent(id)}`}
-                    className="min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-white rounded flex items-center gap-1.5"
-                    title="Search this collection in Media History"
-                  >
-                    <Search className="w-3.5 h-3.5" /> Search
-                  </Link>
-                )}
+                <Link
+                  to={`/media/history?collection=${encodeURIComponent(id)}`}
+                  className="min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-white rounded flex items-center gap-1.5"
+                  title="Search this collection in Media History"
+                >
+                  <Search className="w-3.5 h-3.5" /> Search
+                </Link>
               </>
             )}
             <OverflowMenu
@@ -507,6 +509,7 @@ function MediaCollectionDetailContent() {
           galleryView={galleryView}
           density={GALLERY_DENSITY}
           selecting={selectMode}
+          reveal={reveal}
           onPreview={setPreview}
           getCardProps={getCardProps}
           onToggleStar={toggleStar}
@@ -552,6 +555,8 @@ function MediaCollectionDetailContent() {
         preview={preview}
         setPreview={setPreview}
         items={items}
+        paging={{ ...page, lastPagedKey: lastPagedRow && galleryRowKey(lastPagedRow) }}
+        onClosedAt={revealCard}
         annotations={annotations}
         updateAnnotation={updateAnnotation}
         {...actions.previewActions}

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
+import { BackLink, Link, useParams, useSearchParams } from '../lib/router/index.js';
 import { ArrowLeft, Loader2, Save, Settings as SettingsIcon, Undo2 } from '../components/icons';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import ListLoadError from '../components/ui/ListLoadError';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
@@ -31,15 +32,14 @@ export default function VideoTimelineEditor() {
 }
 
 function TimelineProjectEditor({ projectId }) {
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const settingsOpen = searchParams.get('settings') === '1';
-  const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; });
-  const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; });
+  const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; }, { preserveScroll: true });
+  const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; }, { replace: true, stepBack: true });
   const {
-    project, loading, error, refresh, lanes, selection, selected, metaFor, library,
-    setSelection, updateLanes, patchLane, moveSegment, removeFromLane, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
-    isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save,
+    project, loading, error, refresh, lanes, selection, selected, metaFor, imageFor, library,
+    setSelection, updateLanes, patchLane, moveSegment, cutSegment, removeFromLane, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
+    clipsStatus, retryClips, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save,
   } = useTimelineProjectData(projectId);
   useRecordTitle(project && project.id === projectId ? project.name : undefined);
   const filmWorkId = project?.source?.kind === 'film' ? project.source.workId : null;
@@ -71,6 +71,8 @@ function TimelineProjectEditor({ projectId }) {
   // Placement callbacks in the library read the live playhead without
   // subscribing the whole editor to the preview's animation-frame state.
   const playheadRef = useRef(0);
+  // Lets the cut and the library stop each other.
+  const playersRef = useRef({ stopCut: null, stopLibrary: null });
   // Real lengths the browser measured for the beds' audio files, keyed by asset
   // identity (`music/<file>`). The preview resolves each placement against its
   // file's length exactly as the export's probe does; an asset with no entry
@@ -91,8 +93,8 @@ function TimelineProjectEditor({ projectId }) {
 
   const total = useMemo(() => timelineDuration(playSegments), [playSegments]);
   const canvasAspect = useMemo(
-    () => canvasAspectRatio(segments, metaFor),
-    [segments, metaFor],
+    () => canvasAspectRatio(segments, metaFor, project?.canvas),
+    [segments, metaFor, project?.canvas],
   );
 
   // BedAudio reports a file's measured length here. Identical reports bail out
@@ -155,16 +157,21 @@ function TimelineProjectEditor({ projectId }) {
           {error?.status === 404
             ? <LoadFailedState title="This timeline no longer exists." />
             : <LoadFailedState title="Could not load the timeline" hint={error?.message} onRetry={refresh} />}
-          <button
-            type="button"
-            onClick={() => navigate('/media/timeline')}
-            className="port-btn port-btn-primary"
-          >
-            Back to projects
-          </button>
+          <BackLink to="/media/timeline" className="port-btn port-btn-primary">Back to projects</BackLink>
         </div>
       )}
       <div className={ready ? '@container/timeline space-y-3' : 'hidden'} {...passPointerFocusProps}>
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          aria-label="Timeline undo status"
+          className="sr-only"
+        >
+          {undoList.announcement.message ? (
+            <span key={undoList.announcement.id}>{undoList.announcement.message}</span>
+          ) : null}
+        </div>
         {ready && (
           <>
             {(saveError || routeGuard.blocked) && (
@@ -195,14 +202,13 @@ function TimelineProjectEditor({ projectId }) {
             />
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-port-border">
               <div className="flex flex-wrap items-center gap-2 flex-1 basis-full sm:basis-96 min-w-[120px]">
-                <button
-                  type="button"
-                  onClick={() => navigate('/media/timeline')}
+                <BackLink
+                  to="/media/timeline"
                   className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white"
                   title="Back to projects" aria-label="Back to projects"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                </button>
+                </BackLink>
                 <div role="group" aria-label="Project name" className="flex-1 min-w-0 sm:basis-80">
                   <input
                     type="text"
@@ -303,6 +309,9 @@ function TimelineProjectEditor({ projectId }) {
                 )}
               </div>
             </div>
+            {clipsStatus.error && (
+              <ListLoadError what="the clips of this timeline" error={clipsStatus.error} onRetry={retryClips} retrying={clipsStatus.retrying} />
+            )}
             {unchanged && (
               <InlineConfirmRow
                 autoFocus
@@ -330,16 +339,20 @@ function TimelineProjectEditor({ projectId }) {
             total={total}
             canvasAspect={canvasAspect}
             playheadRef={playheadRef}
+            playersRef={playersRef}
             reportBedDuration={reportBedDuration}
             metaFor={metaFor}
             selection={selection}
             setSelection={setSelection}
+            patchLane={patchLane}
             removeFromLane={removeFromLane}
             moveSegment={moveSegment}
+            cutSegment={cutSegment}
             isSegmentMissing={isSegmentMissing}
             isOverlayMissing={isOverlayMissing}
             isBedMissing={isBedMissing}
             bedName={bedName}
+            imageFor={imageFor}
           />
 
           {ready && (
@@ -352,8 +365,10 @@ function TimelineProjectEditor({ projectId }) {
               onMove={moveClip}
               clipVolume={audio.clipVolume}
               metaFor={metaFor}
+              imageFor={imageFor}
               bedName={bedName}
               isSegmentMissing={isSegmentMissing}
+              playheadRef={playheadRef}
               patchLane={patchLane}
               removeFromLane={removeFromLane}
               updateLanes={updateLanes}
@@ -362,7 +377,7 @@ function TimelineProjectEditor({ projectId }) {
           {/* The library follows the settings when stacked and moves into
               the left rail once all three columns fit. */}
           {ready && showLibrary && (
-            <VideoTimelineLibrary library={library} playheadRef={playheadRef} total={total} />
+            <VideoTimelineLibrary library={library} playheadRef={playheadRef} playersRef={playersRef} total={total} />
           )}
         </div>
       </div>

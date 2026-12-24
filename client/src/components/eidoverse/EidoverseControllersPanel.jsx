@@ -3,6 +3,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { useSearchParams } from '../../lib/router/index.js';
 import { AlertTriangle, Pause, Play, Radio, Trash2, Zap } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
+import FormAlert from '../ui/FormAlert';
 import {
   getEidoverseControllerInstall,
   installEidoverseController,
@@ -405,7 +406,7 @@ export default function EidoverseControllersPanel() {
 
       <details className="rounded-xl border border-port-border bg-port-card p-4" open={installs.length === 0}>
         <summary className="cursor-pointer font-medium text-white">Install a controller</summary>
-        <form className="mt-4 space-y-3" onSubmit={submitDraft}>
+        <form className="mt-4 space-y-3" aria-describedby={formError ? `${fieldId}-error` : undefined} onSubmit={submitDraft}>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor={`${fieldId}-id`} className="text-sm text-gray-300">Install id (lowercase slug)</label>
@@ -452,7 +453,7 @@ export default function EidoverseControllersPanel() {
               </span>
             </span>
           </label>
-          {formError && <p className="text-sm text-port-error" role="alert">{formError}</p>}
+          <FormAlert id={`${fieldId}-error`} as="p" className="text-sm text-port-error">{formError}</FormAlert>
           <Verdict verdict={installVerdict} />
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className={secondaryButton} onClick={() => { setDraft(EMPTY_DRAFT); setFormError(''); setInstallVerdict(null); }}>Clear</button>

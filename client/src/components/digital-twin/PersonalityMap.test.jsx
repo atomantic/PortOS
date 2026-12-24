@@ -31,7 +31,8 @@ describe('PersonalityMap provider picker', () => {
   it('Reanalyze uses the default provider when providers arrive after mount', async () => {
     const { rerender } = render(<PersonalityMap traits={TRAITS} confidence={null} providers={[]} />);
     rerender(<PersonalityMap traits={TRAITS} confidence={null} providers={PROVIDERS} />);
-    fireEvent.click(screen.getByText('Show Details'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show Details', expanded: false }));
+    expect(screen.getByRole('button', { name: 'Hide Details', expanded: true })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'AI Provider & Model' })).toBeTruthy();
     fireEvent.click(screen.getByText('Reanalyze Traits'));
     await waitFor(() => expect(analyzeDigitalTwinTraits).toHaveBeenCalled());
@@ -84,6 +85,19 @@ describe('PersonalityMap ranked values', () => {
     render(<PersonalityMap traits={{ valuesHierarchy }} confidence={null} providers={PROVIDERS} />);
     fireEvent.click(screen.getByRole('button', { name: 'Show Details' }));
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Honesty: Say what is true', 'Curiosity']);
+  });
+});
+
+describe('PersonalityMap analysis note', () => {
+  it.each([
+    ['The documents say little about Neuroticism.', 'The documents say little about Neuroticism.'],
+    [{ weak: ['N'] }, ''],
+  ])('shows %s after a run as "%s"', async (analysisNotes, shown) => {
+    analyzeDigitalTwinTraits.mockResolvedValueOnce({ traits: TRAITS, analysisNotes });
+    render(<PersonalityMap traits={null} confidence={null} providers={PROVIDERS} />);
+    fireEvent.click(screen.getByText('Analyze Traits'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(screen.getByRole('status').textContent).toBe(shown);
   });
 });
 

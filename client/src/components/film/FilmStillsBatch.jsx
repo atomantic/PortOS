@@ -65,6 +65,7 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
   const [pin, setPin] = useState(NO_PIN);
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
   const [submitting, setSubmitting] = useState(false);
+  const [refusal, setRefusal] = useState(null);
   const [rulesOn, setRulesOn] = useState(true);
   const rulesRevision = useHouseRulesRevision();
   const eligible = useMemo(() => scenes.filter((shot) => stableIds.has(shot.sceneId)), [scenes, stableIds]);
@@ -78,6 +79,7 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
     ...(pin.imageMode ? { mode: pin.imageMode, model: pin.imageModelId } : {}),
     ...(rulesOn ? {} : { houseRules: false }),
   } : null), [revision?.id, revision?.contentHash, shotKey, pin.imageMode, pin.imageModelId, rulesOn]);
+  const renderingKey = [...rendering].sort().join('\n');
   const wantsPreview = Boolean(open && !blocked && input && (open === 'missing' || shotKey));
 
   useEffect(() => {
@@ -91,12 +93,16 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
       .then((data) => { if (current) setPreview({ status: 'ready', data, error: null }); })
       .catch((error) => { if (current) setPreview({ status: 'error', data: null, error: error.message || 'Could not prepare the stills' }); });
     return () => { current = false; };
-  }, [wantsPreview, workId, input, rulesRevision]);
+    // A render that starts or ends changes which shots the batch takes, and so its price.
+  }, [wantsPreview, workId, input, rulesRevision, renderingKey]);
+  useEffect(() => setRefusal(null), [input]);
+  const problem = refusal || preview.error;
 
-  const close = () => { setOpen(null); setPicked(new Set()); setRulesOn(true); };
+  const close = () => { setOpen(null); setPicked(new Set()); setRulesOn(true); setRefusal(null); };
   const submit = async () => {
     if (submitting || preview.status !== 'ready' || !preview.data.count) return;
     setSubmitting(true);
+    setRefusal(null);
     try {
       const result = await queueFilmStills(workId, input, { silent: true });
       onQueued(result.jobs);
@@ -105,7 +111,7 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
     } catch (error) {
       // A batch the queue only partly admitted keeps rendering what it admitted: show those spinners with the refusal.
       if (error.context?.jobs?.length) onQueued(error.context.jobs);
-      setPreview((previous) => ({ ...previous, error: error.message || 'Could not queue the stills' }));
+      setRefusal(error.message || 'Could not queue the stills');
     } finally {
       setSubmitting(false);
     }
@@ -138,7 +144,7 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
         </button>
       </div>
       {loadError && <p role="alert" className="mt-1 text-[11px] text-port-error">Could not read the stills in the render queue: {loadError}</p>}
-      <BatchQueueStrip noun="still" rendering={rendering} failedCount={failedShots.size} queue={queue} practiceOffer={practiceOffer} />
+      <BatchQueueStrip noun="still" rendering={rendering} waitingCount={waiting.length} failed={failedShots} queue={queue} practiceOffer={practiceOffer} />
       <BatchWaitingList noun="still" waiting={waiting} scenes={scenes} />
       {blocked && <p className="mt-1 text-[11px] text-port-text-muted">{blocked}</p>}
       {open && !blocked && (
@@ -176,8 +182,8 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
               Skipped: {data.skipped.map((item) => `${item.shotId} (${item.reason})`).join(', ')}.
             </p>
           )}
-          {preview.error && <p role="alert" className="text-xs text-port-error">{preview.error}</p>}
-          <HouseRulesToggle on={rulesOn} onChange={setRulesOn} perShot refused={Boolean(preview.error)}
+          {problem && <p role="alert" className="text-xs text-port-error">{problem}</p>}
+          <HouseRulesToggle on={rulesOn} onChange={setRulesOn} perShot refused={Boolean(problem)}
             additions={data ? data.shots.flatMap((shot) => shot.promptAdditions ?? []) : null} />
           <div className="flex flex-wrap gap-1.5">
             <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={!data?.count || submitting} onClick={submit}>

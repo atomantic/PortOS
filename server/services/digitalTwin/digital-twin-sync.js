@@ -16,11 +16,11 @@
  *   - longevity.json       — signal-aware LWW on derivedAt
  *   - taste-profile.json   — per-section union of responses; a section reset drops older answers
  *   - meta.json            — union of documents/histories/personas, deep-union
- *                            enrichment, fill-missing settings, and analyzed
- *                            personality traits with max-per-dimension confidence
+ *                            enrichment, fill-missing settings, and the newer
+ *                            confidence scores
  *   - *.md documents       — content shipped by filename; a missing file is
  *                            added, an existing body is replaced only when the
- *                            peer's live stamp is strictly newer (#14160) MINUS
+ *                            peer's text is strictly newer (#14160) MINUS
  *                            anything either side tombstoned (see below)
  *   - autobiography/        — stories union by id (LWW) MINUS anything either
  *                            side tombstoned (see below); config (the prompt
@@ -65,7 +65,7 @@ import { normalizeTombstones } from '../../lib/tombstones.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import {
   mergeChronotype, mergeLongevity, mergeObjectLWW, mergeTaste, mergeTasteObserved, mergeChronotypeObserved,
-  mergeMeta, mergeSocialAccounts, mergeAutobiographyStories, newerStamp, recordLiveStamp, safeMdName, withoutDocumentAttestation,
+  mergeMeta, mergeSocialAccounts, mergeAutobiographyStories, newerStamp, documentContentStamp, safeMdName, withoutDocumentAttestation,
 } from '../../lib/digitalTwin/syncMerge.js';
 import { meatspaceEvents } from '../meatspace/meatspaceEvents.js';
 import { basename, join } from 'node:path';
@@ -222,20 +222,20 @@ async function reapTombstonedDocuments(suppressed) {
   return count;
 }
 
-/** The newest live stamp per document filename in a meta object. */
+/** The newest time of the text per document filename in a meta object. */
 function documentStamps(meta) {
   const stamps = new Map();
   const docs = isPlainObject(meta) && Array.isArray(meta.documents) ? meta.documents : [];
   for (const doc of docs) {
     if (!isPlainObject(doc) || !safeMdName(doc.filename)) continue;
-    stamps.set(doc.filename, newerStamp(recordLiveStamp(doc), stamps.get(doc.filename)));
+    stamps.set(doc.filename, newerStamp(documentContentStamp(doc), stamps.get(doc.filename)));
   }
   return stamps;
 }
 
 // A document the receiver is missing is written verbatim; an existing body is
-// replaced only when the peer's live stamp (the same one the tombstone merge
-// uses) is strictly newer than the local one — last writer wins on the text,
+// replaced only when the peer's text (`documentContentStamp`) is strictly newer
+// than the local one — last writer wins on the text,
 // while title/priority/weight stay add-only in mergeDocumentsWithTombstones.
 // Equal or older stamps keep the local file. A tombstoned filename is skipped:
 // the user deleted it and the peer is simply behind. An empty remote body never

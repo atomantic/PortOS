@@ -241,6 +241,60 @@ describe('assertValidSchedule', () => {
   });
 });
 
+describe('resuming a commission synced from another machine (#26656)', () => {
+  // The schedule belongs to each machine, so a synced commission arrives with no time and switched off.
+  const syncedIn = () => {
+    const { next } = mergeCommissionRecord(null, {
+      id: 'commission-synced', name: 'From laptop', targetAbility: 'video',
+      brief: { intent: 'surreal', styleSpec: 'flat', constraints: {}, seedRefs: [] },
+      createdAt: '2026-06-01T00:00:00.000Z', updatedAt: '2026-06-06T00:00:00.000Z', briefUpdatedAt: '2026-06-06T00:00:00.000Z',
+    });
+    records.set(next.id, next);
+    return next;
+  };
+
+  it('refuses to resume it without a time and saves nothing', async () => {
+    const before = syncedIn();
+    await expect(updateCommission(before.id, { enabled: true })).rejects.toMatchObject({
+      code: ERR_VALIDATION, message: 'Set when this commission runs first.',
+    });
+    expect(await getCommission(before.id)).toMatchObject({ enabled: false, schedule: { atLocalTime: null } });
+    expect(records.get(before.id).updatedAt).toBe(before.updatedAt);
+  });
+
+  it.each([true, false])('refuses a patch with an unrunnable schedule (enabled: %s)', async (enabled) => {
+    const before = syncedIn();
+    await expect(updateCommission(before.id, { schedule: { kind: 'DAILY' }, enabled })).rejects.toMatchObject({ code: ERR_VALIDATION });
+    expect(await getCommission(before.id)).toMatchObject({ enabled: false, schedule: { atLocalTime: null } });
+  });
+
+  it('resumes once a time is saved, in a single patch with the schedule', async () => {
+    const before = syncedIn();
+    const resumed = await updateCommission(before.id, { schedule: { kind: 'DAILY', atLocalTime: '03:00' }, enabled: true });
+    expect(resumed).toMatchObject({ enabled: true, schedule: { kind: 'DAILY', atLocalTime: '03:00' } });
+    expect(await getCommission(before.id)).toMatchObject({ enabled: true, schedule: { atLocalTime: '03:00' } });
+  });
+
+  it('resumes a CUSTOM cron or RECURRENCE schedule without an atLocalTime', async () => {
+    const custom = syncedIn();
+    await expect(updateCommission(custom.id, { schedule: { kind: 'CUSTOM', cron: '0 4 * * *' }, enabled: true }))
+      .resolves.toMatchObject({ enabled: true });
+    const rule = { frequency: 'weekly', interval: 1, weekdays: [1], time: '05:00', anchorDate: '2026-08-31' };
+    records.clear();
+    const recurring = syncedIn();
+    await expect(updateCommission(recurring.id, { schedule: { kind: 'RECURRENCE', recurrence: rule }, enabled: true }))
+      .resolves.toMatchObject({ enabled: true, schedule: { kind: 'RECURRENCE' } });
+  });
+
+  it('lets a commission without a time be paused and edited while paused', async () => {
+    const before = syncedIn();
+    await expect(updateCommission(before.id, { enabled: false }))
+      .resolves.toMatchObject({ enabled: false });
+    await expect(updateCommission(before.id, { name: 'Renamed while paused' }))
+      .resolves.toMatchObject({ enabled: false, name: 'Renamed while paused' });
+  });
+});
+
 describe('createCommission', () => {
   it('mints an id, sanitizes, and persists', async () => {
     const rec = await createCommission(validInput());
@@ -434,6 +488,14 @@ describe('recordCommissionRun', () => {
     expect(next.skippedCount).toBe(1);
   });
 
+  it('keeps what a finished run went without, and its reason in the list', async () => {
+    const created = await createCommission(validInput());
+    await recordCommissionRun(created.id, { status: 'completed', sketchIds: ['s-1'], reason: 'The model wrote 1 of 2 sketches.', note: 'No look.' });
+    const [listed] = await listCommissions();
+    expect(listed.runs[0]).toMatchObject({ reason: 'The model wrote 1 of 2 sketches.', note: 'No look.' });
+    expect(listed.lastOutcome).toMatchObject({ state: 'completed', reason: 'The model wrote 1 of 2 sketches.' });
+  });
+
   it('announces a streak that began before skips were counted', async () => {
     const created = await createCommission(validInput());
     const legacy = { id: 'run-old', status: 'skipped', reason: 'budget', trigger: 'schedule', ranAt: '2026-01-01T00:00:00.000Z' };
@@ -547,6 +609,10 @@ describe('recordCommissionRun', () => {
     expect(ctx.prompt).toContain('Example Artist');
     expect(ctx.prompt).toContain('do not reproduce source tracks');
     expect(ctx.prompt.length).toBeLessThanOrEqual(MAX_RUN_PROMPT_LEN);
+
+    // A run under way keeps its recipe when the commission makes something else from now on.
+    await updateCommission(created.id, { targetAbility: 'video' });
+    expect(await getCommissionMusicContextForProject('cd-long')).toEqual(ctx);
 
     // A run that stored its engine prompt sends that, not the planner's goal.
     await recordCommissionRun(created.id, {
@@ -802,18 +868,18 @@ describe('commission BRIEF federation (#2686)', () => {
       expect(current.generation).toMatchObject({ imageCount: 4, imageMode: 'auto', imageModelId: null });
     });
 
-    it.each([{}, { imageMode: 'auto' }])('keeps a Google pin across a v8 brief edit (%j) and applies a v9 clear', (generation) => {
+    it.each([{}, { videoMode: 'auto' }])('keeps a Google pin across a v8 brief edit (%j) and applies a v9 clear', (generation) => {
       const local = localRecord({
         targetAbility: 'music-video',
-        generation: { imageMode: 'google', imageModelId: 'still-a', videoMode: 'grok', videoModelId: 'clip-a' },
+        generation: { videoMode: 'google', videoModelId: 'clip-a' },
       });
-      const remote = { targetAbility: 'music-video', generation: { ...generation, videoMode: 'auto' } };
+      const remote = { targetAbility: 'music-video', generation };
       expect(merge(local, remote, 8).next).toMatchObject({
         name: 'Renamed on peer',
-        generation: { imageMode: 'google', imageModelId: 'still-a', videoMode: 'auto', videoModelId: null },
+        generation: { videoMode: 'google', videoModelId: 'clip-a' },
       });
-      expect(merge(local, { ...remote, generation: { imageMode: 'auto' } }, 9).next.generation)
-        .toMatchObject({ imageMode: 'auto', imageModelId: null });
+      expect(merge(local, { ...remote, generation: { videoMode: 'auto' } }, 9).next.generation)
+        .toMatchObject({ videoMode: 'auto', videoModelId: null });
     });
   });
 
@@ -837,6 +903,18 @@ describe('commission BRIEF federation (#2686)', () => {
     expect(got.enabled).toBe(false);
   });
 
+  it('hands the local brief to the conflict journal before a newer one from another machine replaces it', async () => {
+    const local = sanitizeCommission({ id: 'commission-journal', name: 'Written here', brief: { intent: 'Mine' }, updatedAt: '2026-01-01T00:00:00.000Z' });
+    records.set(local.id, local);
+    conflictJournalMock.maybeJournalBeforeOverwrite.mockImplementationOnce(async (entry) => {
+      expect(entry).toMatchObject({ kind: 'creativeCommission', local: { name: 'Written here' }, remote: { name: 'Written there' } });
+      expect(records.get(local.id)).toBe(local);
+    });
+    await mergeCommissionsFromSync([{ ...local, name: 'Written there', briefUpdatedAt: '2026-02-01T00:00:00.000Z' }]);
+    expect(conflictJournalMock.maybeJournalBeforeOverwrite).toHaveBeenCalledOnce();
+    expect(records.get(local.id).name).toBe('Written there');
+  });
+
   it('a schedule-only edit does NOT advance the brief clock; a brief edit does', async () => {
     const created = await createCommission(validInput());
     const briefClock0 = records.get(created.id).briefUpdatedAt;
@@ -845,6 +923,10 @@ describe('commission BRIEF federation (#2686)', () => {
     // Machine-local edit → brief clock preserved, so a peer's brief edit isn't
     // beaten by it (deterministic: the schedule path copies current.briefUpdatedAt).
     expect(afterSched.briefUpdatedAt).toBe(briefClock0);
+    // The editor saves its whole form, so the unchanged brief comes along with a new time.
+    const { name, targetAbility, brief, generation, feedbackWindow } = afterSched;
+    const afterForm = await updateCommission(created.id, { name, targetAbility, brief, generation, feedbackWindow, schedule: { kind: 'DAILY', atLocalTime: '09:15' } });
+    expect(afterForm.briefUpdatedAt).toBe(briefClock0);
     await updateCommission(created.id, { name: 'Renamed' });
     const afterName = records.get(created.id);
     // Federated edit → brief clock advances to the update moment (== updatedAt).
@@ -974,6 +1056,12 @@ describe('submitCommissionFeedback', () => {
     expect(directive.goal).not.toContain('first take');
   });
 
+  it('steers by a reaction to an idea whose run has left the history', async () => {
+    const created = await createCommission(validInput());
+    await submitCommissionFeedback(created.id, { runId: 'run-old', sketchId: 'sketch-old', rating: 'down', note: 'less horror' });
+    expect(buildCommissionDirective(await getCommission(created.id)).goal).toContain('Recent dislikes: less horror.');
+  });
+
   it('rejects a reaction referencing a run not on the commission (VALIDATION)', async () => {
     const created = await createCommission(validInput());
     await expect(
@@ -1095,13 +1183,24 @@ describe('a sketch set on another machine', () => {
     records.set('commission-sketches', origin());
     const restored = await restoreCommission('commission-sketches', { sketchSet: { counts: { text: 2 }, sources: [], explorePercent: 0 } });
     expect(restored.sketchSet).toEqual({ ...sketchSet, counts: { image: 0, clip: 0, synth: 0, text: 2 }, sources: [], explorePercent: 0 });
+    expect(records.get('commission-sketches')).toEqual(restored);
   });
 
   it('advances the brief clock only when the synced part of the set changes', async () => {
-    records.set('commission-sketches', origin());
+    // Enabled, so it needs a time to run; a sketch edit on an enabled commission with no time is refused.
+    records.set('commission-sketches', { ...origin(), schedule: { kind: 'DAILY', atLocalTime: '02:00' } });
     const local = await updateCommission('commission-sketches', { sketchSet: { ...sketchSet, notes: ['another'] } });
     expect(local.briefUpdatedAt).toBe('2026-01-01T00:00:00.000Z');
     const synced = await updateCommission('commission-sketches', { sketchSet: { ...sketchSet, explorePercent: 10 } });
     expect(synced.briefUpdatedAt).not.toBe('2026-01-01T00:00:00.000Z');
   });
+});
+
+it('takes the reaction to a run back, and a new one can follow', async () => {
+  const { id } = await createCommission(validInput());
+  await recordCommissionRun(id, { id: 'run-A' });
+  await submitCommissionFeedback(id, { runId: 'run-A', rating: 'up', note: 'by mistake' });
+  expect((await submitCommissionFeedback(id, { runId: 'run-A', rating: null })).feedback).toEqual([]);
+  expect((await getCommission(id)).feedback).toEqual([]);
+  expect((await submitCommissionFeedback(id, { runId: 'run-A', rating: 'down' })).feedback).toMatchObject([{ runId: 'run-A', rating: 'down' }]);
 });

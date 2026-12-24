@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render as renderView, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 vi.mock('../../services/apiDigitalTwin.js', () => ({
   getEnrichmentListItems: vi.fn(),
@@ -10,7 +11,12 @@ vi.mock('../../services/apiDigitalTwin.js', () => ({
 vi.mock('../ui/Toast');
 
 import { getEnrichmentListItems, analyzeEnrichmentList, saveEnrichmentList } from '../../services/apiDigitalTwin.js';
+import toast from '../ui/Toast';
 import ListEnrichment from './ListEnrichment';
+import { pressControl } from '../../test/pressControl.js';
+import { MemoryRouter } from '../../lib/router/index.js';
+
+const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
 const ANALYSIS = {
   itemAnalysis: [{ title: 'Example Book', insights: 'Example insight' }],
@@ -188,8 +194,66 @@ describe('ListEnrichment failed analysis', () => {
     expect(screen.getByDisplayValue('Example Book')).toBeInTheDocument();
     expect(screen.getByText('Example document body')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await pressControl(userEvent.setup(), screen.getByRole('button', { name: 'Run again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Analyze & Generate/i })).toHaveFocus());
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(analyzeEnrichmentList).toHaveBeenCalledTimes(3);
   });
+});
+
+it('moves keyboard focus to the next Remove, then to the title when one item is left', async () => {
+  getEnrichmentListItems.mockResolvedValue(['One', 'Two', 'Three'].map((title) => ({ title, note: '' })));
+  const user = userEvent.setup();
+  render(<ListEnrichment categoryId="favorite_books" onBack={() => {}} onRefresh={() => {}} providers={[]} selectedProvider={null} setSelectedProvider={() => {}} />);
+  await pressControl(user, (await screen.findAllByRole('button', { name: /^Remove/ }))[1]);
+  expect(screen.queryByDisplayValue('Two')).toBeNull();
+  expect(screen.getAllByRole('button', { name: /^Remove/ })[1]).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(screen.getByDisplayValue('One')).toHaveFocus();
+});
+
+it('saves the list without a model, and asks before Back drops what is not saved', async () => {
+  vi.clearAllMocks();
+  getEnrichmentListItems.mockResolvedValue([]);
+  saveEnrichmentList.mockResolvedValue({ targetDoc: null });
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  render(<ListEnrichment categoryId="favorite_books" onBack={onBack} onRefresh={() => {}} providers={[]} selectedProvider={null} setSelectedProvider={() => {}} />);
+  await user.type(await screen.findByLabelText(/ 1$/), 'Example Book');
+  const back = screen.getByRole('button', { name: 'Back to categories' });
+  await pressControl(user, back);
+  expect(onBack).not.toHaveBeenCalled();
+  expect(screen.getByRole('group', { name: 'Discard unsaved changes' })).toHaveFocus();
+  await pressControl(user, screen.getByRole('button', { name: 'Keep editing' }));
+  expect(back).toHaveFocus();
+  expect(screen.getByDisplayValue('Example Book')).toBeInTheDocument();
+
+  await pressControl(user, screen.getByRole('button', { name: 'Save list' }));
+  expect(saveEnrichmentList).toHaveBeenCalledExactlyOnceWith('favorite_books', undefined, [{ title: 'Example Book', note: '' }], { silent: true });
+  expect(analyzeEnrichmentList).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save list' })).toHaveAttribute('aria-disabled', 'true'));
+  await user.click(back);
+  expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+it('does not say "List saved" while notes have no title, and asks before Back drops them', async () => {
+  vi.clearAllMocks();
+  getEnrichmentListItems.mockResolvedValue([{ title: 'Example Book', note: '' }]);
+  saveEnrichmentList.mockResolvedValue({ targetDoc: null });
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  render(<ListEnrichment categoryId="favorite_books" onBack={onBack} onRefresh={() => {}} providers={[]} selectedProvider={null} setSelectedProvider={() => {}} />);
+  await user.type(await screen.findByLabelText(/ 1$/), ' Two');
+  await user.click(screen.getByRole('button', { name: /^Add/ }));
+  await user.type(screen.getAllByLabelText('Notes (optional)')[1], 'It changed how I plan');
+  await user.click(screen.getByRole('button', { name: 'Save list' }));
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/ 2 has notes but no title/));
+  expect(saveEnrichmentList).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Back to categories' }));
+  expect(onBack).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+  await user.type(screen.getByLabelText(/ 2$/, { selector: 'input' }), 'Another Book');
+  await user.click(screen.getByRole('button', { name: 'Save list' }));
+  expect(saveEnrichmentList.mock.lastCall[2]).toEqual([{ title: 'Example Book Two', note: '' }, { title: 'Another Book', note: 'It changed how I plan' }]);
 });

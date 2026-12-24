@@ -20,7 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { isMaintenanceHold, maintenance, refusedByHold } from '../../../lib/maintenanceAdmission.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
-import { PRODUCTION_TRANSIENT_RETRIES, transientProductionRetry } from '../production/productionPlan.js';
+import { possiblyBilledFailures, PRODUCTION_TRANSIENT_RETRIES, transientProductionRetry } from '../production/productionPlan.js';
 import { acceptProductionPilot } from '../production/productionRun.js';
 import { currentPilotPass, pilotInputBasis, pilotRepair } from '../production/productionPilot.js';
 import {
@@ -962,6 +962,17 @@ async function approvePilotProof(projectId, run, production) {
   return true;
 }
 
+/** Whether resuming would pay again for a render that may be billed and can no longer be collected. Only a click does that. */
+export async function resumePaysAgain(project, production) {
+  const billed = possiblyBilledFailures(project, production);
+  if (!billed.length) return false;
+  const { canCheckAgain, getJob } = await deps.mediaQueue();
+  return billed.some(({ jobId }) => {
+    const job = getJob(jobId);
+    return !job || !canCheckAgain(job);
+  });
+}
+
 /**
  * Production stopped (`blocked`, or `stopped` by its draft review) on something
  * the run can settle itself. Returns true when it settled it and production
@@ -973,7 +984,7 @@ export async function settleBlockedProduction(projectId, run, productionRunId, a
   try {
     let project = await getProject(projectId);
     const production = (project.productionRuns || []).find((r) => r.id === productionRunId);
-    if (!production) return false;
+    if (!production || await resumePaysAgain(project, production)) return false;
     const orchestrated = isOrchestratedRun(run);
     const readiness = productionReadiness(project);
     const retry = production.status === 'blocked' && orchestrated ? transientProductionRetry(production) : null;

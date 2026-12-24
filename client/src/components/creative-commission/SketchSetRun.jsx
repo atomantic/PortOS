@@ -10,7 +10,7 @@ import MediaPreview from '../media/MediaPreview';
 import { normalizeImage } from '../media/normalize';
 import SentPromptPanel from '../media/SentPromptPanel';
 import CollapsibleText from '../ui/CollapsibleText';
-import { mediaRef, sketchReaction } from '../ideas/ideaRows';
+import { canTryAgain, mediaRef, sketchReaction } from '../ideas/ideaRows';
 import { RunFeedback } from './RunFeedback.jsx';
 import SketchSeed from './SketchSeed.jsx';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
@@ -66,6 +66,10 @@ function SketchTile({ sketch, onOpen, onRate }) {
         {sketch.premise && <p className="text-port-text-muted">{sketch.premise}</p>}
         <SketchSeed sketch={sketch} />
         <SentPrompt id={sketch.id} />
+        {canTryAgain(sketch) && (
+          <Link to={`/creative-commission?sketch=${encodeURIComponent(sketch.id)}`} aria-label={`Open to try again: ${sketch.title}`}
+            className="self-start text-port-accent hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">Open to try again</Link>
+        )}
         {sketch.status !== 'failed' && !WAITING[sketch.status] && (
           <div className="mt-auto pt-1">
             <RunFeedback sketch runId={sketch.id} name={sketch.title} onRate={onRate} current={sketchReaction(sketch)} />
@@ -76,17 +80,21 @@ function SketchTile({ sketch, onOpen, onRate }) {
   );
 }
 
-/** `sketches` is undefined for a run older than the page's list, which loads on request. */
+/** `sketches` lacks some or all of a run that is older than the page's list, which loads the rest on request. */
 export default function SketchSetRun({ run, sketches, onRateSketch, onSketchesLoaded }) {
   const [preview, setPreview] = useState(null);
-  const sketchesRef = useSwapFocus(!!sketches);
+  const [asked, setAsked] = useState(false);
+  const missing = !asked && !!run.sketchIds && !run.sketchIds.every((id) => sketches?.some((sketch) => sketch.id === id));
+  const sketchesRef = useSwapFocus(!missing);
   const [load, loading] = useAsyncAction(
-    async () => onSketchesLoaded(await listSketches({ source: 'commission', runId: run.id, limit: 100 }, { silent: true })),
+    async () => {
+      onSketchesLoaded(await listSketches({ source: 'commission', runId: run.id, limit: 100 }, { silent: true }));
+      setAsked(true);
+    },
     { errorMessage: 'The sketches could not be loaded' },
   );
-  if (!sketches) {
-    return <button ref={sketchesRef} type="button" disabled={loading} onClick={load} className="port-btn port-btn-secondary self-start">Show {run.sketchIds.length} sketches</button>;
-  }
+  const showAll = missing && <button ref={sketchesRef} type="button" disabled={loading} onClick={load} className="port-btn port-btn-secondary self-start">Show {sketches && 'all '}{run.sketchIds.length} sketches</button>;
+  if (!sketches) return showAll;
   // The set's own order, not the order the renders finished in. A finished project's pictures were saved together, in order.
   const byId = new Map(sketches.map((sketch) => [sketch.id, sketch]));
   const ordered = run.sketchIds ? run.sketchIds.map((id) => byId.get(id)).filter(Boolean) : sketches;
@@ -95,11 +103,12 @@ export default function SketchSetRun({ run, sketches, onRateSketch, onSketchesLo
   return (
     <>
       {run.status === 'completed' && run.reason && <p className="text-xs text-port-warning">{run.reason}</p>}
-      <ul ref={sketchesRef} aria-label="Sketches" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <ul ref={missing ? null : sketchesRef} aria-label="Sketches" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {ordered.map((sketch) => (
           <SketchTile key={sketch.id} sketch={sketch} onRate={onRateSketch} onOpen={(filename) => setPreview(images.find((item) => item.filename === filename))} />
         ))}
       </ul>
+      {showAll}
       <MediaPreview preview={preview} setPreview={setPreview} items={images} />
     </>
   );

@@ -293,7 +293,8 @@ export default function PrevizCanvas({ frame, modelSrc = null, labelPortal, orbi
     return (
       <ErrorBoundary fallback={<p role="alert" className="p-4 text-sm text-port-text">The world could not be drawn.</p>}>
         <ThreeCanvas camera={{ position: camera.position, fov: fovFromFocalLength(camera.focalLengthMm), near: 0.1, far: 20000 }}
-          gl={{ antialias: true, preserveDrawingBuffer: true }} dpr={[1, 2]} frameloop="demand" style={{ aspectRatio: aspectRatio(camera.aspect) }}>
+          gl={{ antialias: true, preserveDrawingBuffer: true }} dpr={[1, 2]} frameloop="demand" style={{ aspectRatio: aspectRatio(camera.aspect) }}
+          ariaLabel="3D world previsualization">
           <WorldScene world={frame.world} places={frame.worldPlaces || {}} clockMinutes={frame.clockMinutes} labelPortal={labelPortal} />
           {frame.actors.filter((actor) => actor.visible).map((actor) => <ActorProxy key={actor.subjectId} actor={actor} labelPortal={labelPortal} />)}
           <CameraRig camera={camera} />
@@ -313,6 +314,7 @@ export default function PrevizCanvas({ frame, modelSrc = null, labelPortal, orbi
         dpr={[1, 2]}
         frameloop="demand"
         style={{ aspectRatio: aspectRatio(camera.aspect) }}
+        ariaLabel={orbit ? 'Interactive 3D set previsualization orbit view' : '3D set previsualization'}
       >
         <SetLights clockMinutes={frame.clockMinutes} />
         {greybox.source === 'glb' && modelSrc && <Suspense fallback={null}><GreyboxModel src={modelSrc} onReady={noop} /></Suspense>}

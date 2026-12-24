@@ -26,7 +26,7 @@ const scoreColor = (n) => {
   return 'text-port-error';
 };
 
-export default function SongAiPanel({ songId, onApplyGenerated }) {
+export default function SongAiPanel({ songId, draft, dirty = false, onApplyGenerated }) {
   const [brief, setBrief] = useState('');
   const [mood, setMood] = useState('');
   const [busy, setBusy] = useState(null); // 'generate' | 'expand' | 'evaluate' | null
@@ -34,6 +34,7 @@ export default function SongAiPanel({ songId, onApplyGenerated }) {
   const [sent, setSent] = useState(null); // { prompt, sentPrompt, additions } of the last generate run
 
   const runGenerate = async (expandExisting) => {
+    const startedFrom = draft;
     setBusy(expandExisting ? 'expand' : 'generate');
     const data = await generateRoundFor(
       songId,
@@ -49,8 +50,9 @@ export default function SongAiPanel({ songId, onApplyGenerated }) {
     });
     // The server already folded the prior draft in when expandExisting was set,
     // so the parent just applies the returned fields either way.
-    onApplyGenerated(data.song);
-    toast.success(expandExisting ? 'Draft expanded — review and Save' : 'Draft generated — review and Save');
+    const kept = onApplyGenerated(data.song, startedFrom) || [];
+    const done = expandExisting ? 'Draft expanded' : 'Draft generated';
+    toast.success(kept.length ? `${done}. Kept what you typed meanwhile: ${kept.join(', ')}` : `${done} — review and Save`);
   };
 
   const runEvaluate = async () => {
@@ -87,7 +89,7 @@ export default function SongAiPanel({ songId, onApplyGenerated }) {
           {busy === 'generate' ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
           Generate draft
         </button>
-        <button type="button" onClick={() => runGenerate(true)} disabled={anyBusy} className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-port-border text-gray-300 hover:text-white hover:bg-port-border/50 disabled:opacity-50">
+        <button type="button" onClick={() => runGenerate(true)} disabled={anyBusy || dirty} title={dirty ? 'Save first. Expand builds on the saved round.' : undefined} className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-port-border text-gray-300 hover:text-white hover:bg-port-border/50 disabled:opacity-50">
           {busy === 'expand' ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
           Expand current
         </button>
@@ -99,6 +101,7 @@ export default function SongAiPanel({ songId, onApplyGenerated }) {
       <p className="text-xs text-gray-500">
         Generate writes a full draft into the editor; Expand builds on what you have. Both replace the
         draft below — review and <strong>Save</strong> to keep. Evaluation is read-only.
+        {dirty ? ' Save first to use Expand: it builds on the saved round.' : ''}
       </p>
 
       {sent && (

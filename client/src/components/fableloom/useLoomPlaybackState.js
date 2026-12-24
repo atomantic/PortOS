@@ -374,13 +374,17 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     setActiveHoldIndex(0);
   };
 
+  // Without the video there is no main clip whose end opens the scene for answers.
+  useEffect(() => {
+    if (playbackPhase === 'entry' && !automaticCut && activePreviewMode !== 'video') enterHold();
+  }, [playbackPhase, automaticCut, activePreviewMode]);
+
   const handleVideoEnded = () => {
-    if (playbackPhase === 'entry') {
-      if (automaticCut) {
-        advanceCut();
-      } else {
-        enterHold();
-      }
+    if (automaticCut && !arrival) {
+      // Also from a hold: a decision that the audience cannot answer has its only clip there.
+      advanceCut();
+    } else if (playbackPhase === 'entry') {
+      enterHold();
     } else if (playbackPhase === 'hold') {
       if (clips.holds.length > 1) {
         setActiveHoldIndex((prev) => (prev + 1) % clips.holds.length);

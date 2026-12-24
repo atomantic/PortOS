@@ -14,7 +14,6 @@ import {
   readVitestDependencies,
   seedVitestDependencies,
   vitestDependenciesPath,
-  vitestShardSlice,
 } from './testMemoRunner.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
 import { createDiskFs } from './testMemo.js';
@@ -33,7 +32,7 @@ describe('planTestMemo and recordTestMemo', () => {
   afterEach(() => { for (const dir of [root, memoDir]) if (dir) rmSync(dir, { recursive: true, force: true }); });
 
   const plan = (overrides = {}) => planTestMemo({
-    scope: 'server', mode: 'files', repoFiles: TESTS.map((t) => `server/${t}`), repoSources: [], memoDir, repoRoot: root,
+    scope: 'server', mode: 'files', repoFiles: TESTS.map((t) => `server/${t}`), memoDir, repoRoot: root,
     env: { NODE_ENV: 'test' }, platform: 'linux', arch: 'x64', nodeVersion: '24.1.0', listTests: () => TESTS, ...overrides,
   });
 
@@ -44,10 +43,9 @@ describe('planTestMemo and recordTestMemo', () => {
     env: { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_TEST_MEMO: 'off' },
   });
 
-  // The #16424 probe: real Vitest records what each test loaded, the record
-  // narrows related selection, and a deliberately broken lazily imported
-  // module is still caught by the tests the narrowed plan selects.
-  it('catches a broken lazily imported module through record-narrowed selection, from a real Vitest depfile', () => {
+  // Real Vitest records what each test loaded. Breaking a lazily imported module then reruns the
+  // test that loaded it, and the memo still skips the one that only imports its importer (#16424).
+  it('reruns the test that loaded a broken lazy module and skips the one that never did, from a real Vitest depfile', () => {
     // realpath: Vitest reports resolved paths, and macOS tmpdir is a symlink.
     root = realpathSync(mkdtempSync(join(tmpdir(), 'portos-memo-probe-')));
     memoDir = mkdtempSync(join(tmpdir(), 'portos-memo-probe-store-'));
@@ -58,55 +56,28 @@ describe('planTestMemo and recordTestMemo', () => {
       'server/lib/user.test.js': "import { load } from './probeHub.js';\nit('reads the lazy answer', async () => { expect((await load()).answer()).toBe(42); });\n",
       'server/lib/bystander.test.js': "import { hub } from './probeHub.js';\nit('never loads the lazy module', () => { expect(hub).toBe(1); });\n",
     });
-    const tests = ['lib/a.test.js', 'lib/b.test.js', 'lib/bystander.test.js', 'lib/c.test.js', 'lib/user.test.js'];
     const user = 'server/lib/user.test.js';
     const bystander = 'server/lib/bystander.test.js';
     const report = join(root, 'report.json');
     const reporting = ['--reporter=json', `--outputFile=${report}`];
 
-    // A trusted green full run records both suites (v2 records, with digests).
-    const full = plan({ listTests: () => tests, repoFiles: [user, bystander] });
-    const green = vitest(full.run, ...reporting, '--experimental.recordDependencies');
+    // A trusted green run records both suites.
+    const cold = plan({ repoFiles: [user, bystander] });
+    const green = vitest(cold.run, ...reporting, '--experimental.recordDependencies');
     expect(green.status, green.stderr).toBe(0);
     const dependencies = readVitestDependencies(findVitestDependenciesFile(root, 'server'), 'server');
     expect(dependencies?.get(user)).toContain('server/lib/probeLazy.js');
     expect(dependencies.get(bystander)).not.toContain('server/lib/probeLazy.js');
     const passed = passedTestFiles(fileResultsFromReport(report), { repoRoot: root, status: 0, runReport: { reason: 'passed', errorCount: 0 } });
     expect(passed).toEqual(expect.arrayContaining([user, bystander]));
-    recordTestMemo({ scope: 'server', repoRoot: root, memoDir, plan: full, passed, dependencies, source: 'ci', commit: 'abc' });
-    expect(readMemoRecord(memoDir, 'server', bystander).digests).toHaveLength(dependencies.get(bystander).length);
+    recordTestMemo({ scope: 'server', repoRoot: root, memoDir, plan: cold, passed, dependencies, source: 'ci', commit: 'abc' });
+    expect(plan({ repoFiles: [user, bystander] }).run).toEqual([]);
 
-    // Break the lazy module. Before #16424 the hub's lazy edge selected every importer.
     writeFileSync(join(root, 'server/lib/probeLazy.js'), 'export const answer = () => 41;\n');
-    const related = (overrides = {}) => plan({ mode: 'related', listTests: () => tests, repoFiles: [], repoSources: ['server/lib/probeLazy.js'], ...overrides });
-    const unnarrowed = related({ readRecord: (dir, scope, test) => ({ modules: readMemoRecord(dir, scope, test)?.modules ?? null, digests: null }) });
-    expect(unnarrowed.selected).toEqual([bystander, user]);
-    const narrowed = related();
-    expect(narrowed.narrowed).toBeGreaterThanOrEqual(2);
-    expect(narrowed.selected).toEqual([user]);
-    expect(narrowed.run).toEqual([user]);
-
-    // A restored narrowing record exists only on the bystander's shard.
-    // Its absence on siblings cannot change ownership or drop an explicit file.
-    const candidates = tests.map((test) => `server/${test}`);
-    const count = candidates.length;
-    const siblingPlans = (repoFiles) => Array.from({ length: count }, (_, i) => {
-      const shard = { index: i + 1, count };
-      const owned = vitestShardSlice(candidates, { ...shard, repoRoot: root, scope: 'server' });
-      const reads = [];
-      const result = related({ repoFiles, shard, readRecord: (dir, scope, test) => {
-        reads.push(test);
-        return owned.includes(bystander) ? readMemoRecord(dir, scope, test) : null;
-      } });
-      expect(reads).toEqual(owned);
-      return { owned, result };
-    });
-    expect(siblingPlans([]).flatMap(({ result }) => result.run)).toEqual([user]);
-    for (const { owned, result } of siblingPlans([bystander])) {
-      expect(result.slice).toEqual(owned.filter((test) => test === user || test === bystander));
-    }
-
-    const red = vitest(narrowed.run, ...reporting);
+    const warm = plan({ repoFiles: [user, bystander] });
+    expect(warm.skipped).toEqual([{ test: bystander, via: 'recorded' }]);
+    expect(warm.run).toEqual([user]);
+    const red = vitest(warm.run, ...reporting);
     expect(red.status).toBe(1);
     expect(fileResultsFromReport(report)).toEqual([expect.objectContaining({ file: join(root, user), status: 'failed' })]);
   }, 120000);
@@ -227,8 +198,7 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(dependencies.get(capabilityGated)).toEqual([capabilityGated]);
     expect(dependencies.has(idle)).toBe(false);
     expect(record(seeded)).toEqual({ written: 2, unrecorded: [] });
-    // Stored without digests: a filtered record must never narrow related selection for a run that skips nothing.
-    expect(readMemoRecord(memoDir, 'server', filtered)).toEqual({ modules: ['server/lib/filtered.test.js', 'server/lib/onlyFast.js'], digests: null, served: null });
+    expect(readMemoRecord(memoDir, 'server', filtered)).toEqual({ modules: ['server/lib/filtered.test.js', 'server/lib/onlyFast.js'], served: null });
     expect(filteredPlan().skipped).toEqual([{ test: filtered, via: 'recorded' }]);
     expect(filteredPlan().run).toEqual([capabilityGated]);
 

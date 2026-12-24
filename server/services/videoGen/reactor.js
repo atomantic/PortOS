@@ -9,6 +9,7 @@ import { basename, join } from 'node:path';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
+import { withAccountHint } from '../../lib/provider/remoteMediaJobPoll.js';
 import { attachSseClient as attachSse, closeJobAfterDelay, createJobFailureFinalizer } from '../../lib/sseUtils.js';
 import { videoGenEvents } from './events.js';
 import { finalizeGeneratedVideo, emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
@@ -34,6 +35,16 @@ const REACTOR_RENDER_TIMEOUT_MS = (() => {
   const n = Number(process.env.REACTOR_VIDEO_TIMEOUT_MS);
   return Number.isFinite(n) && n > 0 ? n : 20 * 60 * 1000;
 })();
+
+// reactor-render.py's phases on each side of `enqueue`, the paid submit.
+const PHASES_BEFORE_SUBMIT = ['connecting', 'canvas', 'uploading'];
+const PHASES_AFTER_SUBMIT = ['generating', 'playing', 'capture', 'encoding'];
+
+/** True once Reactor took the clip, so it may be billed. A clip that Reactor then rejected was not rendered. */
+function isClipAccepted(message) {
+  if (message.type === 'error') return message.code !== 'CLIP_REJECTED' && PHASES_AFTER_SUBMIT.includes(message.phase);
+  return message.type === 'complete' || (message.type === 'status' && message.message === 'Rendering clip');
+}
 
 // Per-job state uses the common cloud-lane SSE contract.
 const jobs = new Map();
@@ -182,10 +193,16 @@ function captureClip(entry, input, pythonPath, job, jobId) {
         if (!line.trim()) continue;
         try {
           const message = JSON.parse(line);
+          if (isClipAccepted(message)) entry.clipAccepted = true;
+          if (message.type === 'error' && message.code === 'CLIP_REJECTED') {
+            entry.clipAccepted = false;
+            failure = new Error('Reactor rejected the clip');
+          }
           if (message.type === 'complete' && typeof message.clipId === 'string' && Number.isFinite(message.seconds)) complete = message;
           if (message.type === 'error' && message.code === 'INVALID_FRAME_BUFFER') failure = new Error('Reactor supplied an invalid video frame buffer; expected width × height × 4 bytes');
-          if (message.type === 'error' && message.phase === 'connecting' && message.errorType === 'TimeoutError') {
-            failure = new Error('Reactor connection timed out before any clip was submitted; check provider availability and network access, then retry');
+          if (message.type === 'error' && PHASES_BEFORE_SUBMIT.includes(message.phase) && /timeout/i.test(message.errorType)) {
+            // Worded so that isUncertainRenderError does not take it for a render that may be billed.
+            failure = new Error(`Reactor did not ${message.phase === 'connecting' ? 'connect' : 'answer'} in time, before any clip was submitted; check provider availability and network access, then retry`);
           }
           if (message.type === 'error' && message.httpStatus === 402) {
             failure = new Error('Reactor requires payment or additional credits (HTTP 402). Check the Reactor account balance before resuming.');
@@ -254,6 +271,7 @@ async function generateVideoPrepared({
     modelId: `reactor:${REACTOR_MODEL_ID}`,
     ...(continueFromClipId ? { continueFromClipId } : {}),
     ...(seconds ? { seconds } : {}),
+    ...(request.seed != null ? { seed: request.seed } : {}),
     filename,
     createdAt: new Date().toISOString(),
     mode: sourceImagePath ? 'image' : 'text',
@@ -283,7 +301,7 @@ async function generateVideoPrepared({
 async function runReactorVideo(job, jobId, {
   apiKey, prompt, seconds, seed, aspect, continueFromClipId, sourceImagePath, uploadedTempPath = null, uploadedTempPaths = [], filename, meta,
 }) {
-  const entry = { aborted: false, finalizing: false, stop: null };
+  const entry = { aborted: false, finalizing: false, clipAccepted: false, stop: null };
   entry.aborted = preparations.take(jobId);
   activeRequests.set(jobId, entry);
   // Declared outside the try so the finally can still delete a fitted frame
@@ -338,10 +356,11 @@ async function runReactorVideo(job, jobId, {
     // A continuation names a clip reactor rendered in an EARLIER session, and
     // reactor decides whether it still holds it. Say so on the failure rather
     // than leaving the user re-reading a prompt that was never the problem.
-    const continuationHint = continueFromClipId
+    const continuationHint = continueFromClipId && !entry.clipAccepted
       ? ' — reactor may no longer hold that clip; clear "Continue from clip" and render fresh, or start from an image'
       : '';
-    finalizeJobFailure(job, jobId, null, entry.aborted ? 'Canceled' : `Reactor video generation failed: ${err?.message || 'unknown error'}${continuationHint}`, { force: true });
+    const reason = `Reactor video generation failed: ${err?.message || 'unknown error'}${continuationHint}`;
+    finalizeJobFailure(job, jobId, null, entry.aborted ? 'Canceled' : entry.clipAccepted ? withAccountHint(reason, {}, 'Reactor') : reason, { force: true });
   } finally {
     if (stage) await rm(`${stage.path}.capture`, { recursive: true, force: true }).catch((err) => { console.log(`⚠️ Reactor cleanup: could not remove capture dir ${basename(`${stage.path}.capture`)} (${err.code})`); });
     if (frame.fittedPath) await rm(frame.fittedPath, { force: true }).catch((err) => { console.log(`⚠️ Reactor cleanup: could not remove fitted frame ${basename(frame.fittedPath)} (${err.code})`); });

@@ -395,16 +395,26 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
    * Returns a promise that always resolves to `{ ok }` — see generateFrame's
    * doc comment. `revisionId` (optional) is the revision hook's kickoff tag (#9011).
    */
-  const generateSceneVideo = (scene, { revisionId, target = null, card = null, tier = null } = {}) => {
+  const sendSceneClip = (scene, body, label) => {
+    const renderKey = videoLane.startScene(scene.sceneId, { label });
+    return afterShotSaves(scene.sceneId, () => renderMusicVideoSceneClip(project.id, scene.sceneId, body, { silent: true }))
+      .then((res) => trackVideoJob(res, scene.sceneId, renderKey))
+      .catch((err) => handleVideoError(err, scene.sceneId, renderKey, 'Scene video generation failed'));
+  };
+
+  // `collectFirst` is the batch's: the server fetches the shot's paid clip when it finds one the page did not know of.
+  const generateSceneVideo = (scene, { revisionId, target = null, card = null, tier = null, collectFirst = false } = {}) => {
     // `card` is the shot card's Render text and toggles. `target` renders this
     // shot elsewhere without changing the saved pin. `tier` is draft or final.
     const built = buildSceneClipRequest({ scene, project, card, target, tier, revisionId, videoSettings, castMedia });
     if (built.error) { toast.error(built.error); return Promise.resolve({ ok: false }); }
-    const renderKey = videoLane.startScene(scene.sceneId, { label: built.label });
-    return afterShotSaves(scene.sceneId, () => renderMusicVideoSceneClip(project.id, scene.sceneId, built.body, { silent: true }))
-      .then((res) => trackVideoJob(res, scene.sceneId, renderKey))
-      .catch((err) => handleVideoError(err, scene.sceneId, renderKey, 'Scene video generation failed'));
+    return sendSceneClip(scene, { ...built.body, ...(collectFirst ? { collect: 'first' } : {}) }, built.label);
   };
+
+  // Shots whose failed clip its provider accepted and that can still be fetched for no new charge (#26730).
+  const paidClipScenes = new Set((renders?.failed || []).filter((job) => job.collectable).map((job) => job.sceneId));
+  /** Fetch the shot's paid clip. The server refuses instead of rendering at a new charge. */
+  const collectSceneVideo = (scene) => sendSceneClip(scene, { collect: 'only' }, null);
 
   /**
    * Selective native continuation for ltx2 models. It replaces only this
@@ -448,14 +458,16 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
   // The clips a Videos batch would submit: a footage scene with a frame, no clip
   // and nothing in flight. A scene still waiting for its frame never blocks the
   // others (#10153). Performance shots the current lane cannot lip-sync are
-  // dropped here and reported once (#8977).
+  // dropped here and reported once (#8977). `collectable` shots have a paid clip to fetch, so they are not rendered.
   const planMissingVideos = (isInFlight = (id) => genVideoScenes[id]) => {
-    const candidates = footageScenes.filter((scene) =>
+    const missing = footageScenes.filter((scene) =>
       scene.referenceImageId && !scene.videoHistoryId && !isInFlight(scene.sceneId) && authoredShotPrompt(scene));
+    const collectable = missing.filter((scene) => paidClipScenes.has(scene.sceneId));
+    const candidates = missing.filter((scene) => !paidClipScenes.has(scene.sceneId));
     const { settings, audioReactiveSelected } = videoSettings;
     const lipSyncBlocked = performanceBlockedReason(audioReactiveSelected ? 'local' : settings.backend);
     const pending = lipSyncBlocked ? candidates.filter((scene) => !isPerformanceScene(scene)) : candidates;
-    return { pending, skipped: candidates.length - pending.length, lipSyncBlocked };
+    return { pending, collectable, skipped: candidates.length - pending.length, lipSyncBlocked };
   };
 
   // Fire every scene at once. The batch only counts the requests still on their way
@@ -475,9 +487,9 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
   });
 
   const generateMissingVideos = useSingleFlight(() => {
-    const { pending, skipped, lipSyncBlocked } = planMissingVideos(videoLane.isSceneInFlight);
+    const { pending, collectable, skipped, lipSyncBlocked } = planMissingVideos(videoLane.isSceneInFlight);
     if (skipped > 0) toast.info(`Skipped ${skipped} performance shot${skipped === 1 ? '' : 's'}: ${lipSyncBlocked}`);
-    if (pending.length === 0) {
+    if (pending.length + collectable.length === 0) {
       if (skipped > 0) return;
       toast.info(footageScenes.some((scene) => !scene.referenceImageId && !scene.videoHistoryId)
         ? 'Generate a reference frame first — no waiting scene has one yet'
@@ -486,7 +498,8 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     }
     // #16136: a batch renders drafts on a model with resolution tiers; an untiered lane renders as before.
     const draftTier = (scene) => (sceneRenderTierPlan(videoSettings.settings.backend, { scene, scenes: project?.scenes, videoSettings: videoSettings.settings }) ? { tier: 'draft' } : {});
-    return runBatch(videoBatch, pending, (scene) => generateSceneVideo(scene, draftTier(scene)));
+    return runBatch(videoBatch, [...collectable, ...pending], (scene) => (paidClipScenes.has(scene.sceneId)
+      ? collectSceneVideo(scene) : generateSceneVideo(scene, { ...draftTier(scene), collectFirst: true })));
   });
 
   return {
@@ -509,6 +522,8 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     generateFrame,
     generateEndFrame,
     generateSceneVideo,
+    paidClipScenes,
+    collectSceneVideo,
     continueSceneVideo,
     planMissingFrames,
     planMissingVideos,

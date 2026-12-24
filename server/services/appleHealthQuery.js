@@ -5,9 +5,7 @@
  * at data/health/YYYY-MM-DD.json.
  */
 
-import { readdir } from 'node:fs/promises';
-import { PATHS } from '../lib/fileUtils.js';
-import { readDayFile } from './appleHealthIngest.js';
+import { listDayFiles, readDayFile } from './appleHealthIngest.js';
 import { healthPointOrigin } from '../lib/appleHealthPoints.js';
 import { getDailyAlcohol } from './meatspace/meatspaceAlcohol.js';
 import { getDailyNicotine } from './meatspace/meatspaceNicotine.js';
@@ -15,10 +13,15 @@ import { getBloodTests } from './meatspace/meatspaceHealth.js';
 import { ymdShift } from '../lib/post/postStreak.js';
 import { userLocalToday } from './userTimezone.js';
 
-// Fallback aliases for metrics stored under old names (e.g. JSON ingest before normalization)
+// Other names a metric can be stored under: from JSON ingest, which keeps the exporter's name, and XML imports that did not map HRV.
 const METRIC_ALIASES = {
-  'heart_rate_variability_sdnn': 'heart_rate_variability',
+  'heart_rate_variability_sdnn': ['heart_rate_variability', 'hkquantitytypeidentifierheartratevariabilitysdnn'],
+  'body_mass': ['weight_body_mass'],
 };
+
+const storedPoints = (metrics, name) => [name, ...(METRIC_ALIASES[name] ?? [])]
+  .map(key => metrics?.[key])
+  .find(points => points?.length > 0) ?? [];
 
 // Metrics that should be summed per day rather than averaged
 const SUM_METRICS = new Set([
@@ -26,21 +29,6 @@ const SUM_METRICS = new Set([
   'apple_exercise_time', 'apple_stand_time', 'walking_running_distance',
   'distance_cycling', 'time_in_daylight'
 ]);
-
-// === Directory Listing ===
-
-/**
- * List all available day files in the health data directory.
- *
- * @returns {Promise<string[]>} Sorted array of date strings (YYYY-MM-DD)
- */
-export async function listDayFiles() {
-  const files = await readdir(PATHS.health).catch(() => []);
-  return files
-    .filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
-    .map(f => f.replace('.json', ''))
-    .sort();
-}
 
 // === Aggregation Helpers ===
 
@@ -95,6 +83,14 @@ export function pickDaySumPoints(points, getValue) {
   return bySrc.get(bestSrc);
 }
 
+// A summed metric's total for one day, over the day's chosen source of truth and not every stored
+// point: multiple devices/importers would otherwise double-count (#8450).
+const daySum = (points) => pickDaySumPoints(points, (p) => p.qty ?? 0).reduce((sum, p) => sum + (p.qty ?? 0), 0);
+
+// Hours slept, also for a night recorded without stages. XML imports before
+// unstaged sleep counted stored `totalSleep: 0` beside the `asleep` hours.
+const sleepHours = (p) => p.totalSleep || p.asleep || 0;
+
 // === Metric Queries ===
 
 /**
@@ -128,7 +124,7 @@ export async function getMetrics(metricName, from, to) {
 
   for (const dateStr of filtered) {
     const dayData = await readDayFile(dateStr);
-    const points = dayData.metrics?.[metricName] || dayData.metrics?.[METRIC_ALIASES[metricName]] || [];
+    const points = storedPoints(dayData.metrics, metricName);
     allPoints.push(...points);
   }
 
@@ -185,7 +181,7 @@ export async function getDailyAggregates(metricName, from, to) {
 
   for (const dateStr of filtered) {
     const dayData = await readDayFile(dateStr);
-    const points = dayData.metrics?.[metricName] || dayData.metrics?.[METRIC_ALIASES[metricName]] || [];
+    const points = storedPoints(dayData.metrics, metricName);
     if (points.length === 0) continue;
 
     let value;
@@ -195,23 +191,20 @@ export async function getDailyAggregates(metricName, from, to) {
       // *sources* the same night must not be summed together — #8450).
       const sleepPoints = points.filter(p => p.totalSleep !== undefined);
       if (sleepPoints.length > 0) {
-        const chosen = pickDaySumPoints(sleepPoints, (p) => (p.deep ?? 0) + (p.rem ?? 0) + (p.core ?? 0));
+        const chosen = pickDaySumPoints(sleepPoints, sleepHours);
         const deep = chosen.reduce((s, p) => s + (p.deep ?? 0), 0);
         const rem = chosen.reduce((s, p) => s + (p.rem ?? 0), 0);
         const core = chosen.reduce((s, p) => s + (p.core ?? 0), 0);
         const awake = chosen.reduce((s, p) => s + (p.awake ?? 0), 0);
         results.push({
           date: dateStr,
-          value: Math.round((deep + rem + core) * 100) / 100,
+          value: Math.round(chosen.reduce((s, p) => s + sleepHours(p), 0) * 100) / 100,
           deep, rem, core, awake
         });
       }
       continue;
     } else if (SUM_METRICS.has(metricName)) {
-      // Sum qty for the day's chosen source of truth, not every stored
-      // point — multiple devices/importers would otherwise double-count (#8450).
-      const chosen = pickDaySumPoints(points, (p) => p.qty ?? 0);
-      value = chosen.reduce((sum, p) => sum + (p.qty ?? 0), 0);
+      value = daySum(points);
     } else if (metricName === 'heart_rate') {
       // Average of Avg values (JSON ingest) or qty values (XML ingest)
       const avgPoints = points.filter(p => p.Avg !== undefined);
@@ -267,13 +260,9 @@ export async function getAvailableMetrics() {
   }
 
   // Also check aliases (e.g. heart_rate_variability → heart_rate_variability_sdnn)
-  const reverseAliases = Object.fromEntries(
-    Object.entries(METRIC_ALIASES).map(([alias, original]) => [original, alias])
-  );
-  for (const [original, alias] of Object.entries(reverseAliases)) {
-    if (metricCounts.has(original) && !metricCounts.has(alias)) {
-      metricCounts.set(alias, metricCounts.get(original));
-    }
+  for (const [name, aliases] of Object.entries(METRIC_ALIASES)) {
+    const alias = aliases.find(key => metricCounts.has(key));
+    if (alias && !metricCounts.has(name)) metricCounts.set(name, metricCounts.get(alias));
   }
 
   return Array.from(metricCounts.entries())
@@ -284,7 +273,7 @@ export async function getAvailableMetrics() {
 // === Latest Values ===
 
 /**
- * Get the most recent recorded value for each requested metric.
+ * Get the most recent recorded value for each requested metric: the day's total for a summed metric.
  * Scans backward from the newest day file until a value is found for each metric.
  *
  * @param {string[]} metricNames - Metric names to look up
@@ -301,12 +290,11 @@ export async function getLatestMetricValues(metricNames) {
     const metrics = dayData.metrics ?? {};
 
     for (const name of [...remaining]) {
-      const points = metrics[name] || metrics[METRIC_ALIASES[name]] || [];
+      const points = storedPoints(metrics, name);
       if (points.length === 0) continue;
 
-      // Use the last point's qty as the value
       const lastPoint = points[points.length - 1];
-      const value = lastPoint.qty ?? lastPoint.Avg ?? lastPoint.value ?? null;
+      const value = SUM_METRICS.has(name) ? daySum(points) : lastPoint.qty ?? lastPoint.Avg ?? lastPoint.value ?? null;
       if (value != null) {
         result[name] = { date: dateStr, value: Math.round(value * 100) / 100 };
         remaining.delete(name);

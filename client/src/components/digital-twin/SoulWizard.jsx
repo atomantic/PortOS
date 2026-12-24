@@ -15,6 +15,8 @@ import {
 import { createDigitalTwinDocument } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useDraftExit from '../../hooks/useDraftExit.js';
 
 const WIZARD_STEPS = [
   {
@@ -107,6 +109,13 @@ export default function SoulWizard({ onComplete, onCancel }) {
   // A step counts as filled in (and may be left via Next) once any of its fields has text.
   const isStepFilled = (s) => s.fields.some(f => formData[s.id]?.[f.id]?.trim());
   const canProceed = () => isStepFilled(step);
+  const draft = useDraftExit(!saving && WIZARD_STEPS.some(isStepFilled));
+
+  const filledLines = (fields, format) => fields
+    .filter(([, value]) => value?.trim())
+    .map(([label, value]) => format(label, value))
+    .join('\n');
+  const listItem = (label, value) => `- **${label}**: ${value}`;
 
   const generateSoulDocument = () => {
     const { identity = {}, values = {}, communication = {}, decisions = {}, boundaries = {} } = formData;
@@ -115,10 +124,7 @@ export default function SoulWizard({ onComplete, onCancel }) {
 
 ## Identity
 
-${[['Name', identity.name], ['Role', identity.role], ['One-liner', identity.oneLiner]]
-    .filter(([, value]) => value?.trim())
-    .map(([label, value]) => `**${label}:** ${value}`)
-    .join('\n')}
+${filledLines([['Name', identity.name], ['Role', identity.role], ['One-liner', identity.oneLiner]], (label, value) => `**${label}:** ${value}`)}
 
 ## Core Values
 
@@ -128,15 +134,11 @@ ${values.value3 ? `3. **${values.value3}**` : ''}
 
 ## Communication Style
 
-- **Preferred Tone**: ${communication.tone || 'Not specified'}
-- **Feedback Preference**: ${communication.feedback || 'Not specified'}
-- **Verbosity**: ${communication.verbosity || 'Not specified'}
+${filledLines([['Preferred Tone', communication.tone], ['Feedback Preference', communication.feedback], ['Verbosity', communication.verbosity]], listItem)}
 
 ## Decision Making
 
-- **Decision Speed**: ${decisions.speed || 'Not specified'}
-- **Approach**: ${decisions.approach || 'Not specified'}
-- **Risk Tolerance**: ${decisions.risk || 'Not specified'}
+${filledLines([['Decision Speed', decisions.speed], ['Approach', decisions.approach], ['Risk Tolerance', decisions.risk]], listItem)}
 
 ## Non-Negotiables
 
@@ -163,8 +165,8 @@ ${boundaries.irritant ? `- **Pet Peeve**: ${boundaries.irritant}` : ''}
 
       toast.success('Soul document created!');
       onComplete();
-    } catch {
-      toast.error('Failed to create soul document. Please try again.');
+    } catch (err) {
+      toast.error(`Could not create the soul document: ${err.message}`);
     } finally {
       setSaving(false);
     }
@@ -179,12 +181,14 @@ ${boundaries.irritant ? `- **Pet Peeve**: ${boundaries.irritant}` : ''}
           <h2 className="text-lg sm:text-xl font-bold text-white">Create Your Soul</h2>
         </div>
         <button
-          onClick={onCancel}
+          onClick={() => draft.leave(onCancel)}
           className="text-gray-400 hover:text-white py-2 min-h-[40px]"
         >
           Skip for now
         </button>
       </div>
+
+      <UnsavedChangesConfirm guard={draft.exit} question="Discard the answers you typed?" label="Discard the typed answers" onDiscard={draft.discard} className="mb-6" variant="box" />
 
       {/* Progress Bar */}
       <div className="mb-6">

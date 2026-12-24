@@ -319,6 +319,16 @@ describe('goalCalendarScheduler write serialization (#8755)', () => {
     expect(written.goals[0].scheduledEvents).toEqual([]);
   });
 
+  it('takes out only the events of one milestone when it is named', async () => {
+    const goal = baseGoal();
+    const block = (id, milestoneId) => ({ id, googleEventId: `evt-${id}`, calendarId: 'primary', milestoneId, date: '2026-06-01' });
+    goal.scheduledEvents = [block('a', 'ms1'), block('b', 'ms2')];
+    writeFileSync(goalsFile(), JSON.stringify({ goals: [goal] }));
+
+    expect(await removeScheduledEvents('g1', { milestoneId: 'ms1' })).toEqual({ deleted: 1 });
+    expect(JSON.parse(readFileSync(goalsFile(), 'utf8')).goals[0].scheduledEvents.map(({ id }) => id)).toEqual(['b']);
+  });
+
   describe('user timezone and milestone boundary scheduling (#12611)', () => {
     it('schedules events in the user timezone with local wall-clock times and correct local weekdays under TZ=UTC', async () => {
       getUserTimezone.mockResolvedValue('America/Los_Angeles');
@@ -405,6 +415,57 @@ describe('goalCalendarScheduler write serialization (#8755)', () => {
       const phase2Events = insertedEvents.filter(e => e.requestBody.summary.includes('Phase 2'));
       expect(phase2Events).toHaveLength(1);
       expect(phase2Events[0].requestBody.start.dateTime).toBe('2026-10-28T09:00:00');
+    });
+
+    it('does not let a milestone completed early push back the open milestones after it', async () => {
+      getUserTimezone.mockResolvedValue('America/Los_Angeles');
+      vi.setSystemTime(new Date('2026-10-19T12:00:00Z'));
+
+      const goal = {
+        id: 'g-early',
+        title: 'Replanned Goal',
+        status: 'active',
+        targetDate: '2026-10-28',
+        milestones: [
+          { id: 'ms1', title: 'Done early', order: 0, targetDate: '2026-10-28', completedAt: '2026-10-19T00:00:00.000Z' },
+          { id: 'ms2', title: 'New phase', order: 1, targetDate: '2026-10-21', completedAt: null },
+        ],
+        timeBlockConfig: { preferredDays: ['wed'], timeSlot: 'morning', sessionDurationMinutes: 60 },
+        scheduledEvents: [],
+      };
+      writeFileSync(goalsFile(), JSON.stringify({ goals: [goal] }));
+
+      const result = await scheduleTimeBlocks('g-early');
+
+      expect(result.events.map(e => [e.milestoneId, e.date])).toEqual([['ms2', '2026-10-21']]);
+    });
+
+    it('schedules a milestone added by hand after the plan it was added to', async () => {
+      getUserTimezone.mockResolvedValue('America/Los_Angeles');
+      vi.setSystemTime(new Date('2026-10-19T12:00:00Z')); // Monday
+      const goal = {
+        id: 'g-manual',
+        title: 'Milestone Goal',
+        status: 'active',
+        createdAt: '2026-10-19T00:00:00.000Z',
+        targetDate: '2026-11-04',
+        milestones: [
+          { id: 'ms1', title: 'Phase 1', order: 0, targetDate: '2026-10-21', completedAt: null },
+          { id: 'ms2', title: 'Phase 2', order: 1, targetDate: '2026-10-28', completedAt: null },
+          { id: 'ms3', title: 'Added by hand', targetDate: '2026-11-04', completedAt: null },
+        ],
+        timeBlockConfig: { preferredDays: ['wed'], timeSlot: 'morning', sessionDurationMinutes: 60 },
+        scheduledEvents: [],
+      };
+      writeFileSync(goalsFile(), JSON.stringify({ goals: [goal] }));
+
+      await scheduleTimeBlocks('g-manual');
+
+      expect(insertedEvents.map(e => [e.requestBody.start.dateTime.slice(0, 10), e.requestBody.summary])).toEqual([
+        ['2026-10-21', 'Milestone Goal - Phase 1'],
+        ['2026-10-28', 'Milestone Goal - Phase 2'],
+        ['2026-11-04', 'Milestone Goal - Added by hand'],
+      ]);
     });
 
     it('continues scheduling sessions for a milestone following one with targetDate: null', async () => {

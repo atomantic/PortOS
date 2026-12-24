@@ -16,7 +16,7 @@ import { REMOTE_MEDIA_MODULES, isRemoteMediaJob } from './remoteMediaJob.js';
 import { canRequestCancellation, claimTerminalOutcome, createJobHandlers } from './jobLifecycle.js';
 import { isCloudImageJob, isLocalFinishReplay, jobLane } from './limits.js';
 import {
-  dispatchOperations, findJob, isRemoteReconcile, isTopazUpscale, mustDispatchToCancel, testLifecycleDisposals,
+  continuesRemoteRequest, dispatchOperations, findJob, isRemoteReconcile, isTopazUpscale, mustDispatchToCancel, testLifecycleDisposals,
   trackOperation, trackTerminalOperation,
 } from './state.js';
 import { wakeWorker, workerState } from './workerSignal.js';
@@ -641,13 +641,15 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
       // already-recorded cancellation, even after its project narrows or is deleted.
       const recoveringRemoteCancellation = isRemoteMediaJob(job) && job.cancelRequested
         && job.params?.remoteMedia?.reconcile === true && job.params.remoteMedia.cancelRequested === true;
-      if (!recoveringRemoteCancellation) await assertMusicVideoJobPolicy(job.kind, job.params);
+      // The provider already has this render: the checks below decide whether to submit, so they no longer apply.
+      const continuing = continuesRemoteRequest(job);
+      if (!recoveringRemoteCancellation && !continuing) await assertMusicVideoJobPolicy(job.kind, job.params);
       const mod = await getGenModuleForJob(job);
-      if (job.params?.videoProduction) {
+      if (job.params?.videoProduction && !continuing) {
         const { assertVideoAttemptDispatch } = await loadMediaRuntimeModule('creativeDirectorVideoExecution');
         await assertVideoAttemptDispatch(job.params.videoProduction.projectId, job.params.videoProduction.attemptId, { jobId: job.id });
       }
-      if (job.params?.shotInstruction?.repair && job.params?.musicVideo) {
+      if (job.params?.shotInstruction?.repair && job.params?.musicVideo && !continuing) {
         const { assertPerformanceRepairDispatch } = await loadMediaRuntimeModule('musicVideoRevisionService');
         await assertPerformanceRepairDispatch(job.params.musicVideo);
       }
@@ -663,7 +665,7 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
           cancelRequested: job.params?.remoteMedia?.cancelRequested === true,
         };
       }
-      if (job.params?.musicVideo?.sceneId && !(job.cancelRequested && isRemoteMediaJob(job))) {
+      if (job.params?.musicVideo?.sceneId && !continuing && !(job.cancelRequested && isRemoteMediaJob(job))) {
         const { assertMusicVideoSceneReview } = await loadMediaRuntimeModule('musicVideoProductionReview');
         await assertMusicVideoSceneReview(job.params.musicVideo, job.kind);
       }
@@ -676,7 +678,7 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
         await assertFableLoomDispatchInputs(safeParams);
       }
       await assertReviewedReferenceDispatch(job, safeParams);
-      if (safeParams.mindResearch === true && !isLocalFinishReplay(job)) {
+      if (safeParams.mindResearch === true && !continuing && !isLocalFinishReplay(job)) {
         const { assertMindMediaDispatch } = await loadMediaRuntimeModule('mindMediaDrafts');
         await assertMindMediaDispatch(job, safeParams);
       }
@@ -696,6 +698,7 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
         job.providerInvoked = true;
         const request = { ...safeParams, jobId: job.id,
           ...(isTopazUpscale(job) ? { topazCancelRequested: job.cancelRequested === true } : {}),
+          ...(continuing ? { remoteRequest: job.remoteRequest, cancelRequested: job.cancelRequested === true } : {}),
           ...(job.kind === 'video' && jobLane(job) === 'gpu' && Number(safeParams.chunks) > 1 ? { executionQueueJobId: job.id } : {}) };
         const kickoff = (runtime?.invoke ?? MEDIA_JOB_RUNTIME.image.invoke)(mod, request, safeParams);
         markDispatched();
@@ -729,7 +732,7 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
       // the dispatch window close cannot miss this failure (#9029).
       await trackTerminalOperation((async () => {
         if (!isRemoteReconcile(job)) await releaseStagedUploads(job.params);
-        handlers.failed({ error: err.message, code: err.code, ...providerFailureEvidence(err),
+        handlers.failed({ error: err.message, code: err.code, ...providerFailureEvidence(err), remoteRequestOpen: continuesRemoteRequest(job),
           remoteInputsDisposable: isRemoteMediaJob(job) && job.providerInvoked !== true && job.params?.remoteMedia?.reconcile !== true });
       })());
     }

@@ -111,9 +111,8 @@ async function spriteItems(record) {
 const WALKED_SOURCES = new Set(['deck', 'moodBoard', 'musicVideo', 'storyboard', 'fableLoom', 'creativeDirector', 'sprite', 'universe', 'series']);
 
 async function writerImages(work) {
-  const { listAnalysisIds, loadAnalysis } = await import('./writersRoom/analysisSnapshots.js');
-  const analyses = await Promise.all((await listAnalysisIds(work.id)).map(id => loadAnalysis(work.id, id)));
-  return analyses.flatMap(analysis => Object.values(analysis?.sceneImages || {}).map(image => imageItem(image.filename)));
+  const { readSceneImages } = await import('./writersRoom/sceneImageUsage.js');
+  return (await readSceneImages(work.id)).scenes.map(scene => imageItem(scene.image));
 }
 
 const recordItems = { moodBoard: boardImages, musicVideo: musicVideoItems, writersRoom: writerImages, sprite: spriteItems };

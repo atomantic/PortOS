@@ -8,6 +8,8 @@ import { sha256Text } from '../../lib/fileCore.js';
 import { documentFilenameSchema } from '../../lib/digitalTwinSchemas.js';
 import { isPathInsideDir } from '../../lib/pathSafety.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { documentContentStamp } from '../../lib/digitalTwin/syncMerge.js';
+import { enrichCategoryOf, withoutTextAnswers } from '../../lib/digitalTwin/enrichmentQuestions.js';
 import { extractVersion } from './digital-twin-meta.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { recordTombstone, clearTombstone, tombstoneTimestamp, supersedingTimestamp } from '../../lib/tombstones.js';
@@ -47,9 +49,11 @@ export async function getDocumentById(id) {
     stat(filePath).catch((err) => { if (err.code === 'ENOENT') return null; throw err; }),
   ]);
   if (content === null || !stats) return null;
+  const enrichCategory = enrichCategoryOf(docMeta.filename);
 
   return {
     ...docMeta,
+    ...(enrichCategory && { enrichCategory }),
     content,
     lastModified: stats.mtime.toISOString(),
     size: stats.size
@@ -170,6 +174,10 @@ async function updateDocumentLeased(id, updates, operatorAuthored) {
   // than that stamp would reap the edit (#3530, #14158).
   let previousContent = null;
   let wroteContent = false;
+  // `updatedAt` moves on every change below. Sync decides on the text by its own time, or switching a document
+  // off here would put this machine's old text over a later edit made on another one.
+  if (updates.content) delete docMeta.contentUpdatedAt;
+  else docMeta.contentUpdatedAt = documentContentStamp(docMeta) ?? new Date(0).toISOString();
   if (updates.content) {
     previousContent = await readFile(filePath, 'utf-8')
       .catch((err) => { if (err.code === 'ENOENT') return null; throw err; });
@@ -183,6 +191,7 @@ async function updateDocumentLeased(id, updates, operatorAuthored) {
 
   // Update metadata
   if (updates.title) docMeta.title = updates.title;
+  if (updates.category) docMeta.category = updates.category;
   if (updates.enabled !== undefined) docMeta.enabled = updates.enabled;
   if (updates.priority !== undefined) {
     docMeta.priority = updates.priority;
@@ -228,6 +237,8 @@ async function deleteDocumentLeased(id) {
   // longer lists it, and reapTombstonedDocuments can remove it later (#14158).
   meta.documents.splice(docIndex, 1);
   meta.deletedDocuments = recordTombstone(meta.deletedDocuments, docMeta.filename, { keyField: 'filename' });
+  const enrichCategory = enrichCategoryOf(docMeta.filename);
+  if (enrichCategory && meta.enrichment) meta.enrichment = withoutTextAnswers(meta.enrichment, enrichCategory);
   await saveMeta(meta);
 
   await unlink(filePath).catch((err) => {

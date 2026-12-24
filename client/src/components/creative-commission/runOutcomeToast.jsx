@@ -41,7 +41,13 @@ function toastProblem(result) {
   toast.error((t) => <span><RunReason reason={summary} onFollow={() => toast.dismiss(t.id)} /></span>, { duration: WARNING_DURATION_MS, copyText: summary });
 }
 
-const sketchSummary = (count) => `${count} new ${count === 1 ? 'sketch' : 'sketches'}. Renders finish on their own`;
+/** `reason` says why a finished set is not all it should be, such as a pause. */
+function toastSketches({ sketchIds: { length: count }, rendering, reason }) {
+  const summary = [
+    `${count} new ${count === 1 ? 'sketch' : 'sketches'}`, rendering && 'Renders finish on their own', reason,
+  ].filter(Boolean).join('. ');
+  (reason ? toast.warning : toast.success)(summary);
+}
 
 function HistoryWarningToast({ t, projectId, outcome }) {
   const link = projectId ? `/creative-director/${encodeURIComponent(projectId)}` : null;
@@ -88,13 +94,14 @@ function HistoryWarningToast({ t, projectId, outcome }) {
 export function toastRunOutcome(result, startedMessage) {
   const warning = result?.historyWarning;
   if (!warning) {
-    if (result?.status === 'completed') toast.success(sketchSummary(result.sketchIds.length));
+    if (result?.status === 'completed') toastSketches(result);
     else if (result?.status === 'started') toast.success(startedMessage);
     else toastProblem(result);
     return;
   }
   // The reason a skip/fail happened is not what the ledger lost — keep it.
-  if (result?.status !== 'started' && result?.status !== 'completed') toastProblem(result);
+  if (result?.status === 'completed') { if (result.reason) toastSketches(result); }
+  else if (result?.status !== 'started') toastProblem(result);
   toast((t) => (
     <HistoryWarningToast
       t={t}

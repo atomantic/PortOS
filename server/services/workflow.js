@@ -25,6 +25,7 @@ import { getScheduleStatus } from './taskSchedule.js';
 import { TASK_READINESS_REASON } from '../lib/taskReadinessReasons.js';
 import { DEFAULT_PERPETUAL_RECHECK_MS } from './taskScheduleConstants.js';
 import { AUDIT_TASK_TYPE_LIST } from '../lib/auditCatalog.js';
+import { requiresModelChoice } from '../lib/taskTargetScope.js';
 import { dedupeByKey } from '../lib/arrayUtils.js';
 import * as autonomousJobs from './autonomousJobs.js';
 import { checkJobGate, hasGate, getRegisteredGates } from './jobGates.js';
@@ -181,6 +182,8 @@ export async function getWorkflowGraph({ horizonHours = 24, from = new Date(), c
       lastRun: info.lastRun || null,
       runCount: info.runCount || 0,
       runAfter,
+      // Scheduled runs do not start without the user's own provider and model.
+      modelChoiceMissing: requiresModelChoice(taskType) && !(info.providerId && info.model),
       gate: null,
       // Only true gating reasons (waiting on hard prerequisites) are surfaced as `blocked`
       // — that field drives warning styling in the UI. Other shouldRun=false states (cooldown,

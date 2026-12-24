@@ -191,7 +191,7 @@ const ABILITY_TOOL_NAMES = Object.freeze({
   video: new Set(['media_enqueueVideoJob']),
   image: new Set(['media_enqueueImageJob']),
   music: new Set(['media_enqueueAudioJob']),
-  'music-video': new Set(['media_enqueueAudioJob', 'media_enqueueImageJob', 'media_enqueueVideoJob']),
+  'music-video': new Set(['media_enqueueAudioJob', 'media_enqueueVideoJob']),
 });
 
 export const filterForTargetAbility = (tools, targetAbility) => {

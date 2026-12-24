@@ -13,33 +13,15 @@ import { ArrowRight, ChevronRight, Flag, Play, Waypoints } from '../icons';
 import LoomReferenceReview from './LoomReferenceReview';
 import { sceneProseClass } from './fieldStyles';
 import { asArray } from '../../../../server/lib/arrayUtils.js';
+import { computeGraphLayers } from '../../../../server/lib/fableLoom/fableLoomGraph.js';
 
 const orderEpisodeNodes = (episode) => {
   const nodes = asArray(episode?.nodes);
   const byId = new Map(nodes.map((node) => [node.id, node]));
-  const ordered = [];
-  const visited = new Set();
-  const queue = byId.has(episode?.startNodeId) ? [episode.startNodeId] : [];
-  let queueIndex = 0;
-
-  while (queueIndex < queue.length) {
-    const nodeId = queue[queueIndex];
-    queueIndex += 1;
-    if (visited.has(nodeId)) continue;
-    visited.add(nodeId);
-    const node = byId.get(nodeId);
-    if (!node) continue;
-    ordered.push(node);
-    for (const transition of asArray(node.transitions)) {
-      if (byId.has(transition?.targetNodeId) && !visited.has(transition.targetNodeId)) {
-        queue.push(transition.targetNodeId);
-      }
-    }
-  }
-
+  const { layers, depthById } = computeGraphLayers(episode);
   return {
-    reachable: ordered,
-    unreachable: nodes.filter((node) => !visited.has(node.id)),
+    reachable: layers.flat().map((id) => byId.get(id)),
+    unreachable: nodes.filter((node) => !depthById.has(node.id)),
     byId,
   };
 };
@@ -155,7 +137,7 @@ function BeatOutline({ outline }) {
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-port-accent/15 text-[10px] font-semibold text-port-accent">{index + 1}</span>
             <span className="min-w-0">
               <span className="font-medium">{scene.title || 'Untitled beat'}</span>
-              <span className="block whitespace-pre-wrap text-xs text-port-text-muted">{scene.summary || 'No log-line yet.'}</span>
+              <span className={`block whitespace-pre-wrap text-xs text-port-text-muted ${scene.summary ? '' : 'italic'}`}>{scene.summary || 'No log-line yet.'}</span>
               {scene.protagonistPresence && (
                 <span className="mt-1 block text-[11px] text-port-accent">
                   Protagonist {scene.protagonistPresence === 'offscreen' ? 'off-screen · side-device' : 'on-screen'}

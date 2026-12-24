@@ -1,6 +1,7 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import ConfirmButtonPair from '../../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { useState, useRef } from 'react';
 import { Calendar, Pencil, Trash2 } from '../../icons';
 import { Link } from '../../../lib/router/index.js';
@@ -63,6 +64,7 @@ export default function CalendarTab() {
   const removingRef = useRef(new Set());
   // Identity key (see activityKey) of the activity whose edit form is open.
   const [editingKey, setEditingKey] = useState(null);
+  const activitiesRef = useSwapFocus(`${editingKey} ${data?.budgets?.length}`);
 
   const handleAddActivity = useSingleFlight(async (activity) => {
     const result = await addActivity(activity).catch(() => null);
@@ -271,7 +273,7 @@ export default function CalendarTab() {
           <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Activity Budget</h2>
           <AddActivityForm onAdd={handleAddActivity} />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+        <div ref={activitiesRef} role="group" aria-label="Activities" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
           {budgets.map((b, i) => {
             // Legacy rows only retain confirmation while the same row object is present.
             const confirmationTarget = isKey(b.id) ? b.id : b;
@@ -322,7 +324,7 @@ export default function CalendarTab() {
                     onClick={() => requestDelete(confirmationTarget)}
                     disabled={removingKeys.includes(activityKey(b, i))}
                     className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center opacity-40 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-gray-600 hover:text-port-error p-0.5 disabled:opacity-30 disabled:cursor-progress"
-                    title="Remove activity" aria-label="Remove activity"
+                    title="Remove activity" aria-label={`Remove ${b.name}`}
                   >
                     <Trash2 size={12} />
                   </button>

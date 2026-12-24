@@ -80,9 +80,8 @@ describe.skipIf(!chrome)('MediaLightbox reachability across themes and viewports
           const prompt = aside.locator('#media-prompt');
           await phases.run('fill', () => prompt.fill('Synthetic multiline prompt\nSecond invented line\nThird invented line'));
           await phases.run('reach', async () => {
-            const scroll = aside.locator('header + div');
-            const roomy = width >= 640 && height >= 800;
-            const body = roomy ? scroll.locator(':scope > div') : scroll;
+            // Every matrix window is above `short-viewport`, so the rows are pinned.
+            const body = aside.locator('header + div > div');
             const bounds = await body.boundingBox();
             expect(bounds.height, `${width}x${height} editing region`).toBeGreaterThan(120);
             const header = await aside.locator('header').boundingBox();
@@ -90,8 +89,8 @@ describe.skipIf(!chrome)('MediaLightbox reachability across themes and viewports
               await locator.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
               const rect = await locator.boundingBox();
               const viewport = await body.boundingBox();
-              // Roomy footers sit outside the body scroller by design.
-              if (!(roomy && await locator.evaluate(el => !!el.closest('footer')))) {
+              // Pinned footers sit outside the field scroller by design.
+              if (!await locator.evaluate(el => !!el.closest('footer'))) {
                 expect(rect.y).toBeGreaterThanOrEqual(viewport.y - 1);
                 expect(rect.y + rect.height).toBeLessThanOrEqual(viewport.y + viewport.height + 1);
               }
@@ -122,7 +121,6 @@ describe.skipIf(!chrome)('MediaLightbox reachability across themes and viewports
             }
             await assertReachable(aside.getByRole('textbox', { name: 'Note' }));
             for (const control of await aside.locator('footer button, footer a').all()) await assertReachable(control);
-            if (!roomy) expect(await scroll.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
           });
           // Pointer overlap from gallery arrows is tracked independently in #10690.
           await phases.run('dismiss', async () => {
@@ -134,4 +132,66 @@ describe.skipIf(!chrome)('MediaLightbox reachability across themes and viewports
         await phases.run('teardown', () => page.close());
       }
     }, 60000);
+
+  // Layout on open: nothing here scrolls before the rows are measured. The
+  // portrait picture is taller than the space a 60% pane leaves on a phone.
+  const OPEN_VIEWPORTS = [[390, 844], [360, 640], [1280, 720], [1440, 780], [1512, 860], [820, 1180], [844, 390]];
+
+  it('opens with both action rows in the window and the picture inside its space', async () => {
+    await Promise.all(OPEN_VIEWPORTS.flatMap(([width, height]) => ['#gallery', '#opener'].map(async opener => {
+      const label = `${opener === '#opener' ? 'video' : 'image'} ${width}x${height}`;
+      const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+      try {
+        await page.route('**/api/**', route => route.fulfill({ json: { providers: [], items: [] } }));
+        await page.goto(`${origin}lightbox-test?portrait`);
+        await page.locator(opener).click();
+        const dialog = page.getByRole('dialog');
+        const aside = dialog.locator('aside');
+        const media = dialog.locator(opener === '#opener' ? 'video' : 'img');
+        // The video clip is landscape; without it the poster sets the size.
+        if (opener === '#opener') await media.evaluate(v => { v.removeAttribute('src'); v.load(); });
+        await media.evaluate(el => (el.tagName === 'IMG' ? el.decode() : new Promise(resolve => {
+          const poster = new Image();
+          poster.onload = () => requestAnimationFrame(resolve);
+          poster.src = el.poster;
+        })));
+        const space = await media.locator('..').boundingBox();
+        const picture = await media.boundingBox();
+        expect(picture.height, `${label} picture height`).toBeGreaterThan(0);
+        expect(picture.y, `${label} picture top`).toBeGreaterThanOrEqual(space.y - 1);
+        expect(picture.y + picture.height, `${label} picture bottom`).toBeLessThanOrEqual(space.y + space.height + 1);
+
+        // Each detail's label and value share a line (#26628).
+        const details = await aside.locator('dl dt').evaluateAll(labels => labels.map(dt => {
+          const [name, value] = [dt, dt.nextElementSibling].map(el => el.getBoundingClientRect());
+          return value.left >= name.right && value.top < name.bottom;
+        }));
+        // The fixture's video has no details to list.
+        if (opener === '#gallery') expect(details.length, `${label} details`).toBeGreaterThan(0);
+        expect(details, `${label} details on one line`).not.toContain(false);
+
+        const rows = aside.locator('footer > div');
+        await expect.poll(() => rows.count(), { message: `${label} action rows` }).toBe(2);
+        const close = aside.getByRole('button', { name: 'Close', exact: true });
+        // `short-viewport`: the rows share the fields' scroller.
+        const short = height <= 560;
+        if (!short) {
+          const fields = await aside.locator('header + div > div').boundingBox();
+          expect(fields.height, `${label} field area`).toBeGreaterThan(120);
+        }
+        for (const control of await aside.locator('footer button, footer a').all()) {
+          if (short) await control.scrollIntoViewIfNeeded();
+          const rect = await control.boundingBox();
+          const pane = await aside.boundingBox();
+          expect(rect.y, `${label} control top`).toBeGreaterThanOrEqual(pane.y);
+          expect(rect.y + rect.height, `${label} control bottom`).toBeLessThanOrEqual(Math.min(height, pane.y + pane.height));
+          const closeRect = await close.boundingBox();
+          expect(closeRect.y, `${label} Close top`).toBeGreaterThanOrEqual(0);
+          expect(closeRect.y + closeRect.height, `${label} Close bottom`).toBeLessThanOrEqual(height);
+        }
+      } finally {
+        await page.close();
+      }
+    })));
+  }, 60000);
 });

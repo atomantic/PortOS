@@ -141,11 +141,14 @@ describe('Music Video cuts', () => {
     const { id } = await seed();
     const cut = await save(id, 'Song A');
     const saved = await getCut(id, cut.id);
-    const { audioAnalysis: _analysis, audioTimingRevisions: _revisions, ...data } = saved.data;
+    const { audioAnalysis: _analysis, audioTimingRevisions: _revisions, timed: _timed, ...data } = saved.data;
+    const titleCard = { enabled: true, title: 'Example' };
     await removeCut(id, cut.id);
     await insertCut({ ...saved, data });
-    await store.updateProject(id, { uploadedAudioFilename: 'song-b.m4a' });
-    expect((await restore(id, cut.id)).project.audioAnalysis.durationSec).toBe(30);
+    await store.updateProject(id, { uploadedAudioFilename: 'song-b.m4a', titleCard });
+    const old = (await restore(id, cut.id)).project;
+    expect(old.audioAnalysis.durationSec).toBe(30);
+    expect(old.titleCard, 'such a cut did not keep the title card, so the current one stays').toMatchObject(titleCard);
     expect(analyzeAudioFile).toHaveBeenCalledWith(expect.stringContaining('song-a.m4a'));
 
     await store.updateProject(id, { uploadedAudioFilename: 'song-b.m4a' });

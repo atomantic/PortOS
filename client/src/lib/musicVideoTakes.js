@@ -133,6 +133,7 @@ export const takeControl = {
   mark: (take) => `mark:${take.kind === 'video' ? 'video' : 'image'}:${take.assetId}`,
   rejectUnused: (scene) => `reject-unused:${scene.sceneId}`,
   move: (scene, take) => `move:${scene.sceneId}:${take.takeId}`,
+  remove: (scene, take) => `remove:${scene.sceneId}:${take.takeId}`,
 };
 /** The control a review waits on, or null for a note or reasons alone. */
 export const reviewTakeControl = (scene, take, review) => (review.acknowledgeRenderQuality ? takeControl.acknowledge(scene, take)

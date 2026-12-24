@@ -103,7 +103,10 @@ export async function scheduleTimeBlocks(goalId) {
   if (!goal.timeBlockConfig) throw new ServerError('Time block config not set', { status: 400, code: 'NO_CONFIG' });
   if (!goal.targetDate) throw new ServerError('Target date not set', { status: 400, code: 'NO_TARGET_DATE' });
 
-  const milestones = [...(goal.milestones || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  // A milestone added by hand has no `order`; its place in the list is its place in the plan.
+  const milestones = (goal.milestones || [])
+    .map((ms, idx) => ({ ...ms, order: ms.order ?? idx }))
+    .sort((a, b) => a.order - b.order);
   if (!milestones.length) throw new ServerError('No milestones/phases to schedule', { status: 400, code: 'NO_MILESTONES' });
 
   const cal = createCalendarApi(auth);
@@ -115,17 +118,19 @@ export async function scheduleTimeBlocks(goalId) {
   const tz = await getUserTimezone();
   const today = todayInTimezone(tz);
 
+  // Completed milestones get no blocks and do not bound the next one's start: a
+  // re-plan lists them first, even ones finished ahead of their target date.
+  const openMilestones = milestones.filter(ms => !ms.completedAt);
+
   // Collect all events to create
   const eventDefs = [];
   let prevRangeStart = today;
-  for (let i = 0; i < milestones.length; i++) {
-    const ms = milestones[i];
+  for (let i = 0; i < openMilestones.length; i++) {
+    const ms = openMilestones[i];
     const rangeStart = i === 0
       ? today
-      : (milestones[i - 1]?.targetDate ? addDays(milestones[i - 1].targetDate, 1) : prevRangeStart);
+      : (openMilestones[i - 1].targetDate ? addDays(openMilestones[i - 1].targetDate, 1) : prevRangeStart);
     prevRangeStart = rangeStart;
-
-    if (ms.completedAt) continue;
 
     const rangeEnd = ms.targetDate || goal.targetDate;
 
@@ -204,7 +209,8 @@ export async function scheduleTimeBlocks(goalId) {
   return { count: scheduledEvents.length, events: scheduledEvents };
 }
 
-export async function removeScheduledEvents(goalId) {
+/** Delete a goal's time blocks from Google Calendar, or only those of `milestoneId`. */
+export async function removeScheduledEvents(goalId, { milestoneId } = {}) {
   const auth = await getAuthenticatedClient();
   if (!auth) throw new ServerError('Google OAuth not configured', { status: 401, code: 'NO_AUTH' });
 
@@ -215,7 +221,7 @@ export async function removeScheduledEvents(goalId) {
   if (!goal) throw new ServerError('Goal not found', { status: 404, code: 'NOT_FOUND' });
 
   const cal = createCalendarApi(auth);
-  const events = goal.scheduledEvents || [];
+  const events = (goal.scheduledEvents || []).filter(evt => !milestoneId || evt.milestoneId === milestoneId);
 
   const survivors = await deleteCalendarEvents(cal, events);
   const removedIds = new Set(events.filter(evt => !survivors.includes(evt)).map(eventKey));

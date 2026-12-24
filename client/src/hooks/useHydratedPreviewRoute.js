@@ -42,7 +42,7 @@ import { fetchMediaRecord, mediaRecordRef, mergeMediaRecord } from '../component
  * the fallback while that lookup is in flight or after it fails (#7346).
  *
  * The record wins on every field it carries; the host's item is the fallback,
- * and its `key` is kept outright — prev/next nav (`getAdjacentMedia`) and the
+ * and its `key` is kept outright — prev/next nav (`usePreviewNavigation`) and the
  * annotation lookup both match on it, so a key that drifted from the list would
  * silently disable both.
  *

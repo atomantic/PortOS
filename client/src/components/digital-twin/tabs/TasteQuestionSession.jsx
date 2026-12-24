@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import { ArrowLeft, Check, Eye, Send, SkipForward, Sparkles, Telescope } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -7,19 +8,22 @@ import { iconBadgeClasses } from '../constants';
 import TasteProviderNotice, { NO_API_PROVIDER_TITLE } from './TasteProviderNotice';
 import TasteContextSources from './TasteContextSources';
 import { tasteSectionAppearance } from './tasteSectionAppearance';
+import TasteSummaryOutdated from './TasteSummaryOutdated';
 
 export default function TasteQuestionSession({
   section, currentQuestion, answer, submitting, loadingQuestion, questionError,
   loadingPersonalized, providersResource, selectedProvider, generatingSummary,
   onBack, onRetry, onReview, onGoDeeper, onGenerateSummary, onAnswerChange,
-  onDoneExploring, onSkip, onSubmit,
+  onDoneExploring, onSkip, onSubmit, exitConfirm, ref, reviewButtonRef,
 }) {
+  const headingId = useId();
+  const questionId = useId();
   const { Icon, color } = tasteSectionAppearance(section?.id);
 
   // Section complete
   if (!currentQuestion && !loadingQuestion && !loadingPersonalized) {
     return (
-      <div className="max-w-2xl mx-auto px-1">
+      <div ref={ref} role="group" aria-labelledby={headingId} className="max-w-2xl mx-auto px-1">
         <div className="mb-6">
           <button
             onClick={onBack}
@@ -32,7 +36,7 @@ export default function TasteQuestionSession({
             <div className={`p-2.5 rounded-lg ${iconBadgeClasses(color).bg}`}>
               <Icon className={`w-5 h-5 ${iconBadgeClasses(color).text}`} />
             </div>
-            <h2 className="text-xl font-semibold text-white">{section?.label}</h2>
+            <h2 id={headingId} className="text-xl font-semibold text-white">{section?.label}</h2>
           </div>
         </div>
         {questionError ? (
@@ -51,6 +55,7 @@ export default function TasteQuestionSession({
               <Sparkles size={14} />
               AI Summary
             </h3>
+            {section.summaryOutdated && <TasteSummaryOutdated />}
             <div className="text-sm"><MarkdownOutput content={section.summary} /></div>
           </div>
         )}
@@ -70,6 +75,7 @@ export default function TasteQuestionSession({
             Go Deeper
           </button>
           <button
+            ref={reviewButtonRef}
             onClick={onReview}
             className="flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] bg-port-card border border-port-border text-white rounded-lg text-sm hover:border-port-accent"
           >
@@ -92,7 +98,7 @@ export default function TasteQuestionSession({
 
   // Active question
   return (
-    <div className="max-w-2xl mx-auto px-1">
+    <div ref={ref} role="group" aria-labelledby={headingId} className="max-w-2xl mx-auto px-1">
       <div className="mb-6 sm:mb-8">
         <button
           onClick={onBack}
@@ -107,7 +113,7 @@ export default function TasteQuestionSession({
             <Icon className={`w-5 h-5 sm:w-6 sm:h-6 ${iconBadgeClasses(color).text}`} />
           </div>
           <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold text-white">{section?.label}</h2>
+            <h2 id={headingId} className="text-lg sm:text-xl font-bold text-white">{section?.label}</h2>
             <p className="text-sm sm:text-base text-gray-400 truncate">{section?.description}</p>
           </div>
         </div>
@@ -149,13 +155,16 @@ export default function TasteQuestionSession({
                 {currentQuestion?.isFollowUp ? 'Follow-up — based on your previous answer' : 'Core Question'}
               </span>
             )}
-            <h3 className="text-xl text-white mt-2">{currentQuestion?.text}</h3>
+            <h3 id={questionId} className="text-xl text-white mt-2">{currentQuestion?.text}</h3>
             <TasteContextSources sources={currentQuestion?.identityContextUsed} />
           </div>
 
           <div className="mb-6">
             <textarea
+              // Remount per question so autoFocus returns to the answer box.
+              key={currentQuestion?.questionId}
               aria-label="Your answer"
+              aria-describedby={questionId}
               value={answer}
               onChange={(e) => onAnswerChange(e.target.value)}
               placeholder="Share your thoughts... be as specific as possible."
@@ -207,6 +216,7 @@ export default function TasteQuestionSession({
               )}
             </button>
           </div>
+          {exitConfirm}
         </div>
       )}
     </div>

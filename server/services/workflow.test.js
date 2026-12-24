@@ -159,6 +159,19 @@ describe('getWorkflowGraph', () => {
     expect(replan.managedAgentOptions).toEqual(['worktree']);
   });
 
+  it('marks a task whose scheduled runs wait for a provider and a model', async () => {
+    const batch = { type: 'cron', cronExpression: '0 7 * * *', enabled: true, runAfter: [], status: { shouldRun: true } };
+    getAllJobs.mockResolvedValue([]);
+    const flagOf = async (type, info) => {
+      getScheduleStatus.mockResolvedValue({ tasks: { [type]: { ...batch, ...info } } });
+      return (await getWorkflowGraph()).nodes.find(n => n.id === `task:${type}`).modelChoiceMissing;
+    };
+    expect(await flagOf('quality-audit-batch', {})).toBe(true);
+    expect(await flagOf('quality-audit-batch', { providerId: 'example' })).toBe(true);
+    expect(await flagOf('quality-audit-batch', { providerId: 'example', model: 'example-model' })).toBe(false);
+    expect(await flagOf('feature-ideas', {})).toBe(false);
+  });
+
   it('defaults per-app override fields when absent', async () => {
     getScheduleStatus.mockResolvedValue({
       tasks: {

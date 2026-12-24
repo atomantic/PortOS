@@ -6,6 +6,7 @@ import { Layers, Code, Server, Globe, Smartphone, MonitorSmartphone } from '../c
 import { getTemplates, createFromTemplate } from '../services/apiScaffold.js';
 import FolderPicker from '../components/FolderPicker';
 import { FormField } from '../components/ui/FormField';
+import FormAlert from '../components/ui/FormAlert';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import useListResource from '../hooks/useListResource.js';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -139,7 +140,7 @@ function TemplatesContent() {
             </div>
           </div>
 
-          <form onSubmit={handleCreate} className="space-y-4">
+          <form onSubmit={handleCreate} aria-describedby={error ? 'template-create-error' : undefined} className="space-y-4">
             <FormField label="App Name *">
               <input
                 type="text"
@@ -195,11 +196,9 @@ function TemplatesContent() {
               </FormField>
             )}
 
-            {error && (
-              <div role="alert" className="p-3 bg-port-error/20 border border-port-error rounded-lg text-port-error text-sm">
-                {error}
-              </div>
-            )}
+            <FormAlert id="template-create-error" className="p-3 bg-port-error/20 border border-port-error rounded-lg text-port-error text-sm">
+              {error}
+            </FormAlert>
 
             <div className="flex justify-between pt-4">
               <button

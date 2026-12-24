@@ -33,6 +33,9 @@ const visualPromptForCharacter = (character, appearance, triggerWords) => {
 
 // One labeled block of the composed prompt (#11317), or null when it adds nothing.
 const block = (id, label, value) => promptAddition(id, label, value || '');
+
+/** What tells a clip to be a scene's hold loop. Every hold loop gets it, with or without a universe or a video prompt. */
+export const HOLD_LOOP_ADDITION = block('hold-loop', 'Hold loop', 'Hold loop: quiet, repeatable motion while the viewer decides. Nobody speaks. The last frame leads back into the first.');
 const joinBlocks = (blocks, separator) => blocks.filter(Boolean).map((item) => item.text).join(separator);
 
 /**
@@ -40,11 +43,12 @@ const joinBlocks = (blocks, separator) => blocks.filter(Boolean).map((item) => i
  * Returns `{ prompt, negativePrompt, promptAdditions }`: the scene's own text plus each
  * block the compiler adds around it, listed so the render shows what was added (#11317).
  * `clipSeconds` is the length the provider makes, which can differ from the planned shot.
+ * `clipRole` is the video's place in the scene: only the entry clip (the default) plays the script.
  */
 export function buildFableLoomVisualPrompts({
   node, universe, series, bindings, references, temporalSourceNode,
   adapterTriggerWords, kind, capability, authoredPrompt, authoredNegativePrompt, supportsNegativePrompt = true,
-  clipSeconds = null,
+  clipSeconds = null, clipRole = 'entry',
 }) {
   const characterPrompts = bindings.boundCharacters.map(({ character, appearance }) => visualPromptForCharacter(
     character, appearance, adapterTriggerWords.get(character.id) || [],
@@ -72,7 +76,11 @@ export function buildFableLoomVisualPrompts({
       ? `Framing constraint: keep ${protagonistName} off-screen. Show the explicitly bound cast (${visibleCast.join(', ')}) in the authored composition. Their close-ups remain visible even while the protagonist speaks off-screen; do not replace them with an empty environment. Do not show ${protagonistName} or a standalone communicator.`
       : `Framing constraint: ${protagonistName}, the canonical protagonist, is speaking through the communicator off-screen. The camera is the remote witness: show the obstacle or environment the protagonist cannot see around a corner, beyond a bend, at a distance, or otherwise outside their sightline. The communicator stays on the protagonist's person and completely out of frame; never use a standalone comms device as the subject. Do not show their face, body, silhouette, or duplicate presence in this storyboard image.`
     : '';
-  const authored = text(authoredBody) || text(kind === 'video' ? node.videoPrompt || node.prose : node.imagePrompt);
+  const playsScript = clipRole !== 'hold' && clipRole !== 'exit';
+  const authored = text(authoredBody) || text(kind === 'video' ? node.videoPrompt || (playsScript && node.prose) : node.imagePrompt);
+  const shotDuration = node.shot && `Shot duration: ${Math.round((clipSeconds ?? node.shot.durationSeconds) * 10) / 10} seconds.`;
+  const shotLength = block('shot-length', 'Shot length', shotDuration);
+  const holdLoop = clipRole === 'hold' && HOLD_LOOP_ADDITION;
   const blocks = [
     block('universe-style', 'Universe style', universeStyle && `Universe style: ${universeStyle}`),
     block('environment', 'Environment', placePrompt),
@@ -91,7 +99,10 @@ export function buildFableLoomVisualPrompts({
       return `Character reference ${asset.filename}: preserve ${character?.name || 'the bound character'} identity, face, hair or fur, clothing and accessories. Use the authored shot for staging; do not copy reference scene events or other figures.`;
     }).join('\n')),
     authored ? { authored: true, text: authored } : null,
-    block('shot-script', 'Shot length and script', kind === 'video' && node.shot && `Shot duration: ${Math.round((clipSeconds ?? node.shot.durationSeconds) * 10) / 10} seconds. Play only this shot's current script, preserving each named speaker's voice: ${node.prose}`),
+    kind === 'video' && (playsScript
+      ? block('shot-script', 'Shot length and script', shotDuration && `${shotDuration} Play only this shot's current script, preserving each named speaker's voice: ${node.prose}`)
+      : shotLength),
+    kind === 'video' && holdLoop,
     block('shot-continuity', 'Shot continuity', node.visualCanon?.shotNotes && `Shot continuity: ${node.visualCanon.shotNotes}`),
   ];
   if (kind === 'video' && capability.backend === 'reactor') {
@@ -101,7 +112,8 @@ export function buildFableLoomVisualPrompts({
       block('reactor-animate', 'Animate the storyboard', 'Animate this reference as one continuous shot. Preserve its cast, room, props, lighting and screen direction. No subtitles, captions, speech balloons or text overlays. Dialogue is audio only.'),
       block('camera-framing', 'Camera framing', node.shot?.framing),
       reactorAuthored ? { authored: true, text: reactorAuthored } : null,
-      block('shot-script', 'Script', node.prose && `Script: ${node.prose}`),
+      playsScript ? block('shot-script', 'Script', node.prose && `Script: ${node.prose}`) : shotLength,
+      holdLoop,
       block('shot-continuity', 'Shot continuity', node.visualCanon?.shotNotes),
       block('framing-constraint', 'Off-screen protagonist', bindings.protagonistPresence === 'offscreen' && `Keep ${protagonistName} off-screen.`),
     ];

@@ -213,8 +213,6 @@ async function verifyFalRefinementImages(paths, model) {
   }
 }
 
-export const generateVideo = (params) => runner.prepare(params, generateVideoPrepared);
-
 async function validateFalRenderInputs({
   modelId: requestedModelId, sourceImagePath, sourceVideoPath, extension, refinement,
   castReferences = [], prompt, audioFilePath,
@@ -460,11 +458,11 @@ async function runFalVideo(job, jobId, {
   audioFilePath = null, uploadedTempPath = null, uploadedTempPaths = [], enableTranscription = false, requestSpec = null,
   frameAspect = null, guidanceImages = [], sourceVideoPath = null, editSource = null,
 }) {
-  const { entry, stageOutput, finishFailure, publish, fail, markSubmitted } = runner.begin(job, createFalRequestEntry(apiKey), {
+  const run = runner.begin(job, createFalRequestEntry(apiKey), {
     inputs: [uploadedTempPath, audioFilePath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
   });
+  const { entry, finishFailure, fail, markSubmitted } = run;
   const { signal } = entry.controller;
-  const deadline = Date.now() + FAL_RENDER_TIMEOUT_MS;
   try {
     // Canceled while preparing: read, strip and upload nothing.
     if (entry.aborted) return finishFailure('Canceled');
@@ -511,58 +509,68 @@ async function runFalVideo(job, jobId, {
     // there is nothing to pay for or cancel remotely.
     if (entry.aborted) return finishFailure('Canceled');
     const submitted = await submitFalRequest({ apiKey, modelId, body, signal });
-    markSubmitted();
-    entry.cancelUrl = submitted.cancel_url;
-    entry.requestId = submitted.request_id;
     meta.falRequestId = submitted.request_id;
-    const responseUrl = submitted.response_url;
-
-    const polled = await awaitFalCompletion({
-      entry, statusUrl: submitted.status_url, apiKey, deadline, timeoutMs: FAL_RENDER_TIMEOUT_MS,
-      onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
-      // fal's own queue maps to SUBMIT rather than to the queued step: the
-      // ladder's `queued` is PortOS's local queue, and stepping back to it
-      // after the handover would read as the render having lost its place.
-      onStatus: (status) => (status === 'IN_PROGRESS'
-        ? emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering…')
-        : emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, 'Queued at fal.ai…')),
-    });
-    if (polled.outcome === 'canceled') return finishFailure('Canceled');
-    if (polled.outcome === 'failed') return finishFailure(polled.reason);
-
-    const result = await readCompletedFalResult(responseUrl, { apiKey, signal, timeoutMs: FAL_DOWNLOAD_TIMEOUT_MS });
-    const outputUrl = result?.video?.url || result?.video_url || result?.output?.video?.url;
-    if (typeof outputUrl !== 'string' || !outputUrl.trim()) {
-      throw new Error('fal.ai completed but returned no video URL');
-    }
-    emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
-    const buffer = Buffer.from(await readCompletedFalResult(outputUrl, {
-      signal, timeoutMs: FAL_DOWNLOAD_TIMEOUT_MS, binary: true, label: 'video download',
-    }));
-    if (entry.aborted) return finishFailure('Canceled');
-    // fal reports no frame count, so the measured length is also what a
-    // performance take's edit points index.
-    if (requestSpec?.extensionDirection) {
-      const outputPath = await stageOutput();
-      await writeFile(outputPath, buffer);
-      await prepareFalExtensionOutput(outputPath, { source: editSource, seconds: meta.duration, direction: requestSpec.extensionDirection });
-    }
-    const published = await publish({
-      buffer: requestSpec?.extensionDirection ? null : buffer, meta,
-      onMeasured: (measured) => {
-        const expectedSec = meta.audioWindow?.durationSec;
-        if (expectedSec && measured.durationSec && measured.durationSec + 0.1 < expectedSec) {
-          console.warn(`⚠️ fal source-audio take [${jobId.slice(0, 8)}] delivered ${measured.durationSec.toFixed(2)}s for a ${expectedSec.toFixed(2)}s audio window`);
-        }
-      },
-    });
-    if (published) void autoDeleteHostedCopy('fal', 'video', jobId, { apiKey });
+    const finish = requestSpec?.extensionDirection ? { extension: { source: editSource, direction: requestSpec.extensionDirection } } : {};
+    markSubmitted({
+      requestId: submitted.request_id, cancelUrl: submitted.cancel_url, statusUrl: submitted.status_url, responseUrl: submitted.response_url,
+    }, { meta, finish });
+    await collectFalVideo(job, run, { meta, finish });
   } catch (err) {
     // cancelFalRequest no-ops once fal reported COMPLETED/ERROR or before
     // anything was submitted, so this never sends a stray cancel (#8340).
     return fail(err);
   }
 }
+
+/** Wait for an accepted request, then download and publish its clip. */
+async function collectFalVideo(job, { entry, stageOutput, finishFailure, publish }, { meta, finish: { extension } }) {
+  const { id: jobId } = job;
+  const { apiKey, controller: { signal } } = entry;
+  const polled = await awaitFalCompletion({
+    entry, statusUrl: entry.statusUrl, apiKey, deadline: Date.now() + FAL_RENDER_TIMEOUT_MS, timeoutMs: FAL_RENDER_TIMEOUT_MS,
+    onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
+    // fal's own queue maps to SUBMIT rather than to the queued step: the
+    // ladder's `queued` is PortOS's local queue, and stepping back to it
+    // after the handover would read as the render having lost its place.
+    onStatus: (status) => (status === 'IN_PROGRESS'
+      ? emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering…')
+      : emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, 'Queued at fal.ai…')),
+  });
+  if (polled.outcome === 'canceled') return finishFailure('Canceled');
+  if (polled.outcome === 'failed') return finishFailure(polled.reason);
+
+  const result = await readCompletedFalResult(entry.responseUrl, { apiKey, signal, timeoutMs: FAL_DOWNLOAD_TIMEOUT_MS });
+  const outputUrl = result?.video?.url || result?.video_url || result?.output?.video?.url;
+  if (typeof outputUrl !== 'string' || !outputUrl.trim()) {
+    throw Object.assign(new Error('fal.ai completed but returned no video URL'), { noResult: true });
+  }
+  emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
+  const buffer = Buffer.from(await readCompletedFalResult(outputUrl, {
+    signal, timeoutMs: FAL_DOWNLOAD_TIMEOUT_MS, binary: true, label: 'video download',
+  }));
+  if (entry.aborted) return finishFailure('Canceled');
+  // fal reports no frame count, so the measured length is also what a
+  // performance take's edit points index.
+  if (extension) {
+    const outputPath = await stageOutput();
+    await writeFile(outputPath, buffer);
+    await prepareFalExtensionOutput(outputPath, { source: extension.source, seconds: meta.duration, direction: extension.direction });
+  }
+  const published = await publish({
+    buffer: extension ? null : buffer, meta,
+    onMeasured: (measured) => {
+      const expectedSec = meta.audioWindow?.durationSec;
+      if (expectedSec && measured.durationSec && measured.durationSec + 0.1 < expectedSec) {
+        console.warn(`⚠️ fal source-audio take [${jobId.slice(0, 8)}] delivered ${measured.durationSec.toFixed(2)}s for a ${expectedSec.toFixed(2)}s audio window`);
+      }
+    },
+  });
+  if (published) void autoDeleteHostedCopy('fal', 'video', jobId, { apiKey });
+}
+
+export const generateVideo = runner.createGenerate({
+  prepare: generateVideoPrepared, collect: collectFalVideo, openEntry: async (params) => createFalRequestEntry(await requireFalApiKey(params)),
+});
 
 // Test-only handles.
 export const _internals = {

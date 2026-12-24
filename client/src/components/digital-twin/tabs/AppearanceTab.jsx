@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Camera,
   RefreshCw,
@@ -12,6 +12,9 @@ import { analyzeIdentityImage, saveIdentityImageDocument } from '../../../servic
 import toast from '../../ui/Toast';
 import VisionProviderPicker from '../../universe/VisionProviderPicker';
 import FilePickerButton from '../../ui/FilePickerButton';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import useDraftExit from '../../../hooks/useDraftExit.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../../../lib/fileUpload';
 
 // Cap the uploaded image so the base64 data URL stays well under the server's
@@ -33,11 +36,14 @@ const DETAIL_FIELDS = [
 export default function AppearanceTab({ onRefresh }) {
   const [vision, setVision] = useState(null);
   const [imageDataUrl, setImageDataUrl] = useState('');
+  const photoRef = useSwapFocus(Boolean(imageDataUrl));
+  const photoLabelId = useId();
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState(null);
   const [docDraft, setDocDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const draft = useDraftExit(docDraft.trim() !== '' && !saved && !saving);
 
   const handleFile = (file) => {
     if (!file) return;
@@ -95,7 +101,7 @@ export default function AppearanceTab({ onRefresh }) {
 
   const handleSave = async () => {
     const content = docDraft.trim();
-    if (!content) return;
+    if (!content || saved) return;
 
     setSaving(true);
     const res = await saveIdentityImageDocument(
@@ -107,6 +113,8 @@ export default function AppearanceTab({ onRefresh }) {
       toast.error(res.error);
     } else {
       setSaved(true);
+      // The next save overwrites the document that this one wrote.
+      setResult((prev) => (prev?.suggestedDocument ? { ...prev, suggestedDocument: { ...prev.suggestedDocument, replaces: true } } : prev));
       toast.success('Saved to Appearance & Presentation document');
       onRefresh?.();
     }
@@ -115,6 +123,13 @@ export default function AppearanceTab({ onRefresh }) {
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
+      <UnsavedChangesConfirm
+        guard={draft.exit}
+        question="Discard the identity document that you did not save?"
+        cancelText="Keep it"
+        label="Discard the unsaved identity document"
+        onDiscard={draft.discard}
+      />
       {/* Inputs */}
       <div className="bg-port-card rounded-lg border border-port-border p-6">
         <div className="flex items-start gap-3 mb-4">
@@ -138,28 +153,32 @@ export default function AppearanceTab({ onRefresh }) {
             {/* A <span>, not a <label>: the file input only exists in the
                 no-photo branch below, so a second `htmlFor` would dangle once a
                 photo is chosen. */}
-            <span className="block text-sm font-medium text-gray-300 mb-1">
+            <span id={photoLabelId} className="block text-sm font-medium text-gray-300 mb-1">
               Photo
             </span>
             {!imageDataUrl ? (
-              <FilePickerButton
-                accept={ACCEPT_ATTR}
-                onChange={(e) => handleFile(e.target.files?.[0])}
-                disabled={analyzing}
-                className="flex items-center gap-2 px-4 py-3 min-h-[48px] w-full justify-center border border-dashed border-port-border rounded-lg text-gray-400 hover:border-port-accent hover:text-white transition-colors"
-              >
-                <Upload size={18} /> Choose a photo (max 10MB)
-              </FilePickerButton>
+              <div ref={photoRef} role="group" aria-labelledby={photoLabelId}>
+                <FilePickerButton
+                  accept={ACCEPT_ATTR}
+                  onChange={(e) => handleFile(e.target.files?.[0])}
+                  disabled={analyzing}
+                  className="flex items-center gap-2 px-4 py-3 min-h-[48px] w-full justify-center border border-dashed border-port-border rounded-lg text-gray-400 hover:border-port-accent hover:text-white transition-colors"
+                >
+                  <Upload size={18} /> Choose a photo (max 10MB)
+                </FilePickerButton>
+              </div>
             ) : (
-              <div className="relative inline-block">
+              // Keyed, or React turns the group above into this box.
+              <div key="chosen" className="relative inline-block">
                 <img
                   src={imageDataUrl}
                   alt="Selected"
                   className="max-h-64 rounded-lg border border-port-border"
                 />
                 <button
+                  ref={photoRef}
                   type="button"
-                  onClick={clearImage}
+                  onClick={() => draft.leave(clearImage)}
                   disabled={analyzing}
                   aria-label="Remove photo"
                   className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute top-2 right-2 p-1.5 bg-port-bg/90 border border-port-border rounded-full text-gray-300 hover:text-white disabled:opacity-50"
@@ -172,7 +191,7 @@ export default function AppearanceTab({ onRefresh }) {
 
           <div className="flex justify-end">
             <button
-              onClick={handleAnalyze}
+              onClick={() => draft.leave(handleAnalyze)}
               disabled={analyzing || !imageDataUrl || !vision?.providerId || !vision.model || vision.loading}
               className="port-btn port-btn-primary flex gap-2 min-h-[48px] px-6 py-3"
             >
@@ -226,7 +245,9 @@ export default function AppearanceTab({ onRefresh }) {
                   Identity document
                 </label>
                 <p className="text-xs text-gray-500 mb-2">
-                  Edit if needed, then save. This updates your <span className="text-gray-300">Appearance &amp; Presentation</span> core document.
+                  {result.suggestedDocument.replaces
+                    ? `Edit if needed. ${result.suggestedDocument.filename} already exists. Replace overwrites its whole text.`
+                    : 'Edit if needed, then save.'}
                 </p>
                 <textarea
                   id="appearance-doc"
@@ -236,15 +257,19 @@ export default function AppearanceTab({ onRefresh }) {
                   className="w-full px-4 py-3 bg-port-card border border-port-border rounded-lg text-white text-sm font-mono resize-y focus:outline-hidden focus:border-port-accent"
                 />
               </div>
+              {/* aria-disabled: the press leaves nothing to do, and `disabled` would drop the keyboard focus. */}
               <button
                 onClick={handleSave}
-                disabled={saving || saved || !docDraft.trim()}
+                disabled={saving || !docDraft.trim()}
+                aria-disabled={saved || undefined}
                 className="port-btn port-btn-primary flex gap-2 min-h-[44px]"
               >
                 {saved ? (
                   <><Check size={16} /> Saved</>
                 ) : saving ? (
                   <><RefreshCw size={16} className="animate-spin" /> Saving...</>
+                ) : result.suggestedDocument.replaces ? (
+                  'Replace'
                 ) : (
                   'Save as identity document'
                 )}
@@ -253,7 +278,7 @@ export default function AppearanceTab({ onRefresh }) {
           )}
 
           {result.rawResponse && !result.summary && (
-            <div className="flex items-center gap-3 text-sm text-gray-400">
+            <div role="alert" className="flex items-center gap-3 text-sm text-gray-400">
               <AlertCircle size={16} className="text-port-warning" />
               The model response could not be parsed as structured data.
             </div>

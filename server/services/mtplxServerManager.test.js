@@ -22,7 +22,8 @@ import { localServerKeyForUrl, readLocalServerKey } from '../lib/localServerKeys
 
 const originalTools = PATHS.tools;
 const originalData = PATHS.data;
-const BINARY = '/opt/homebrew/bin/mtplx';
+// On no machine: the launch asks an installed one for its options.
+const BINARY = '/nonexistent/bin/mtplx';
 const cachedModel = (repoId, extra = {}) => ({ repo_id: repoId, validation: { ok: true }, ...extra });
 const createManagedEntry = async () => {
   const binary = mtplxRuntime.mtplxManagedBinary();

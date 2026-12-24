@@ -46,7 +46,7 @@ export default function PageLayout({
     <div className={`flex h-full min-h-0 min-w-0 flex-col ${className}`}>
       {header}
       {navigation}
-      <div key={bodyKey} {...bodyProps} className={`flex-1 min-h-0 min-w-0 ${bodyClassName}`}>
+      <div key={bodyKey} data-page-layout-body="" {...bodyProps} className={`flex-1 min-h-0 min-w-0 ${bodyClassName}`}>
         {bodyContent}
       </div>
     </div>

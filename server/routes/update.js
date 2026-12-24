@@ -56,11 +56,10 @@ router.get('/status', asyncHandler(async (req, res) => {
 
 // GET /api/update/auto — everything the Update tab needs to explain what the
 // unattended updater is doing: the effective config, its own runtime record,
-// whether the checkout is in a state it may run against, and the live idle
-// verdict (the SAME `activity` object the dashboard's Live activity widget
-// renders, from lib/systemIdle.js).
+// whether the checkout is in a state it may run against, and the running work
+// that holds it back (the scheduler's own `updateHoldingActivity` verdict).
 //
-// Its OWN route rather than a block on /status, and the three service imports
+// Its OWN route rather than a block on /status, and the four imports
 // are deferred: activity invalidations of /status must not drag a git status
 // walk into the cheaper update status read,
 // and a static import of the activity/readiness graph would pull the whole CoS
@@ -68,10 +67,11 @@ router.get('/status', asyncHandler(async (req, res) => {
 // in server/AGENTS.md). `sharedSchemas` is already in this module's static
 // closure through the validation modules it imports, so it stays a plain import.
 router.get('/auto', asyncHandler(async (req, res) => {
-  const [{ getSettings }, { checkUpdateRepoReadiness }, { getSystemActivity }] = await Promise.all([
+  const [{ getSettings }, { checkUpdateRepoReadiness }, { getSystemActivity }, { updateHoldingActivity }] = await Promise.all([
     import('../services/settings.js'),
     import('../services/updateRepoReadiness.js'),
     import('../services/activeProcessing.js'),
+    import('../lib/systemIdle.js'),
   ]);
   const [settings, runtime] = await Promise.all([
     getSettings().catch(() => null),
@@ -97,7 +97,7 @@ router.get('/auto', asyncHandler(async (req, res) => {
     bounds: { minIntervalHours: { min: AUTO_UPDATE_MIN_INTERVAL_HOURS_MIN, max: AUTO_UPDATE_MIN_INTERVAL_HOURS_MAX } },
     runtime,
     repo,
-    activity: processing?.activity ?? null,
+    activity: updateHoldingActivity(processing?.activity),
   });
 }));
 

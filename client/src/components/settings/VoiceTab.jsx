@@ -18,6 +18,7 @@ import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
 import useMounted from '../../hooks/useMounted';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
 import VoiceFaceTimeSection from './voice/VoiceFaceTimeSection';
 import VoiceSpeechSection from './voice/VoiceSpeechSection';
@@ -77,6 +78,7 @@ function reconciliationOutcome(rec, enable) {
 export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall, onCloseGuide } = {}) {
   const { isFeatureEnabled } = useInstanceFeatures();
   const [guided, setGuided] = useState(startGuided);
+  const guideRef = useSwapFocus(guided);
   const [guideDraft, setGuideDraft] = useState(null);
   const guideChanges = useRef(new Map());
   const [setupError, setSetupError] = useState('');
@@ -275,9 +277,9 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
 
   if (guided) {
     if (!ready) return <PageSkeleton header="none" label="Loading voice settings" cards={3} sidebar={false} />;
-    return <>{unsavedConfirm}<VoiceSetupGuide cfg={shownCfg} installPiper={piperNeedsInstall} patch={patchGuide} saving={saving} speech={speech} brain={brain}
+    return <>{unsavedConfirm}<div ref={guideRef} role="group" aria-label="Voice setup"><VoiceSetupGuide cfg={shownCfg} installPiper={piperNeedsInstall} patch={patchGuide} saving={saving} speech={speech} brain={brain}
       error={setupError} testing={testing} onTest={handleTest} ttsDirty={ttsDirty} onOpenCall={onOpenCall}
-      onClose={() => { clearGuideDraft(); (onCloseGuide || (() => setGuided(false)))(); }} onSave={() => saveVoice({ enable: true })} /></>;
+      onClose={() => { clearGuideDraft(); (onCloseGuide || (() => setGuided(false)))(); }} onSave={() => saveVoice({ enable: true })} /></div></>;
   }
 
   return (
@@ -308,7 +310,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
               <p className="text-sm text-port-text-muted">
                 {piperNeedsInstall ? 'Piper or its selected voice needs setup.' : 'Choose a brain and voice, and decide whether to use realtime audio or an avatar.'}
               </p>
-              <button onClick={openGuide} disabled={saving} className="min-h-11 text-sm font-medium text-port-accent-text">{piperNeedsInstall ? 'Set up Piper' : 'Open guided setup'}</button>
+              <button ref={guideRef} onClick={openGuide} disabled={saving} className="min-h-11 text-sm font-medium text-port-accent-text">{piperNeedsInstall ? 'Set up Piper' : 'Open guided setup'}</button>
             </section>
 
             <label className="flex items-start gap-3 cursor-pointer">

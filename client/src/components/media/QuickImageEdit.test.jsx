@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const copyToClipboard = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/clipboard', () => ({ copyToClipboard }));
@@ -36,14 +36,14 @@ describe('QuickImageEdit', () => {
     const onDone = vi.fn();
     render(<QuickImageEdit item={{ filename: 'a.png', width: 1024, height: 768 }} onDone={onDone} />);
     fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: 'make the jacket red' } });
-    await waitFor(() => expect(screen.getByRole('button', { name: /edit/i })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create edit' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '+ Preserve the rest' }));
     expect(screen.getByText('Keep everything else.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
     expect(screen.getByText('Edit the reference image: make the jacket red. Keep everything else.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Copy full prompt' }));
     expect(copyToClipboard).toHaveBeenCalledWith('Edit the reference image: make the jacket red. Keep everything else.', 'Full prompt copied');
-    fireEvent.click(screen.getByRole('button', { name: /^edit$/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create edit' }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(screen.getByRole('img', { name: 'Reference for this edit' })).toHaveAttribute('src', 'data:image/png;base64,eA==');
     const body = generateImage.mock.calls[0][0];
@@ -72,8 +72,8 @@ describe('QuickImageEdit', () => {
     expect(screen.getByRole('img', { name: 'Reference image 3' })).toHaveAttribute('src', '/data/images/gallery.png');
     await waitFor(() => expect(previewImagePrompt).toHaveBeenLastCalledWith(expect.objectContaining({ referenceImageFiles: ['a.png', 'rink.png', 'gallery.png'] }), expect.anything()));
     fireEvent.click(screen.getByRole('button', { name: 'Remove reference image 3' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: /^edit$/i })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: /^edit$/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create edit' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create edit' }));
     await waitFor(() => expect(generateImage).toHaveBeenCalled());
     expect(generateImage.mock.calls[0][0].referenceImageFiles).toEqual(['a.png', 'rink.png']);
   });
@@ -98,8 +98,8 @@ describe('QuickImageEdit', () => {
     generateImage.mockResolvedValue({ position: 1 });
     render(<QuickImageEdit item={{ filename: 'a.png' }} />);
     fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: '  red coat  ' } });
-    await waitFor(() => expect(screen.getByRole('button', { name: /edit/i })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create edit' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create edit' }));
     await waitFor(() => expect(generateImage).toHaveBeenCalledWith(expect.objectContaining({
       prompt: '  red coat  ',
       quickEdit: true,
@@ -110,11 +110,11 @@ describe('QuickImageEdit', () => {
     render(<QuickImageEdit item={{ filename: 'a.png' }} />);
     const input = screen.getByLabelText('What should change?');
     fireEvent.change(input, { target: { value: 'red' } });
-    await waitFor(() => expect(screen.getByRole('button', { name: /^edit$/i })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create edit' })).toBeEnabled());
     previewImagePrompt.mockRejectedValue(new Error('Complete edit prompt is 32001/32000 characters.'));
     const authored = '  long instruction  ';
     fireEvent.change(input, { target: { value: authored } });
-    expect(screen.getByRole('button', { name: /^edit$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Create edit' })).toBeDisabled();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('32001/32000 characters'));
     expect(input).toHaveValue(authored);
     expect(generateImage).not.toHaveBeenCalled();
@@ -125,8 +125,8 @@ describe('QuickImageEdit', () => {
     const onDone = vi.fn();
     render(<QuickImageEdit item={{ filename: 'a.png' }} onDone={onDone} />);
     fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: 'x' } });
-    await waitFor(() => expect(screen.getByRole('button', { name: /edit/i })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create edit' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create edit' }));
     await waitFor(() => expect(generateImage).toHaveBeenCalled());
     expect(onDone).not.toHaveBeenCalled();
   });
@@ -140,8 +140,8 @@ describe('QuickImageEdit', () => {
     expect(values).toContain('fal::fal-ai/nano-banana-pro/edit');
     expect(screen.getByRole('group', { name: 'fal.ai' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: 'red coat' } });
-    await waitFor(() => expect(screen.getByRole('button', { name: /^edit$/i })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: /^edit$/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create edit' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create edit' }));
     await waitFor(() => expect(generateImage).toHaveBeenCalled());
     expect(generateImage.mock.calls[0][0].mode).toBeUndefined();
     expect(generateImage.mock.calls[0][0].cloudModel).toBeUndefined();
@@ -149,8 +149,8 @@ describe('QuickImageEdit', () => {
     await waitFor(() => expect(previewImagePrompt).toHaveBeenLastCalledWith(expect.objectContaining({
       mode: 'fal', cloudModel: 'fal-ai/nano-banana-pro/edit',
     }), expect.anything()));
-    await waitFor(() => expect(screen.getByRole('button', { name: /^edit$/i })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: /^edit$/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create edit' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create edit' }));
     await waitFor(() => expect(generateImage).toHaveBeenLastCalledWith(expect.objectContaining({
       mode: 'fal',
       cloudModel: 'fal-ai/nano-banana-pro/edit',
@@ -175,8 +175,8 @@ describe('QuickImageEdit', () => {
       />
     );
     fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: 'make the jacket red' } });
-    await waitFor(() => expect(screen.getByRole('button', { name: /edit/i })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create edit' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create edit' }));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith(result, { instruction: 'make the jacket red', item }));
     expect(generateImage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -186,5 +186,32 @@ describe('QuickImageEdit', () => {
       }),
       { silent: true }
     );
+  });
+
+  it('sends on Enter only when ready, leaving Shift+Enter and IME Enter to the field', async () => {
+    generateImage.mockResolvedValue({ position: 1 });
+    render(<QuickImageEdit item={{ filename: 'a.png' }} />);
+    const input = screen.getByRole('textbox', { name: 'What should change?' });
+    expect(input.tagName).toBe('TEXTAREA');
+    expect(input).toHaveAttribute('rows', '2');
+    fireEvent.change(input, { target: { value: 'red coat' } });
+    // Not ready yet: no send, and no stray newline in the prompt.
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+    expect(generateImage).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create edit' })).toBeEnabled());
+    expect(fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'Enter', isComposing: true })).toBe(true);
+    expect(generateImage).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(generateImage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ prompt: 'red coat' }), { silent: true }));
+  });
+
+  it('requests no prompt preview while the instruction is empty', async () => {
+    vi.useFakeTimers();
+    render(<QuickImageEdit item={{ filename: 'a.png' }} />);
+    fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: '   ' } });
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    vi.useRealTimers();
+    expect(previewImagePrompt).not.toHaveBeenCalled();
   });
 });

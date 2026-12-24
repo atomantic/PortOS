@@ -79,6 +79,46 @@ const clipIds = ({ videoHistoryId, playbackAssets }) => [
   ...Object.values(playbackAssets?.exitByTransition || {}),
 ].filter(Boolean);
 
+const ASSET_ID_SUFFIX = Object.freeze({ image: 'still', entry: 'video-entry', hold: 'video-hold-0', exit: 'video-exit' });
+
+/** The plan's id for one image or clip of a scene. A media job that makes it gives the same id from its tag. */
+export const productionAssetId = ({ nodeId, role, transitionId = null }) => (
+  `asset-${nodeId}-${ASSET_ID_SUFFIX[role]}${transitionId ? `-${transitionId}` : ''}`
+);
+
+/**
+ * `node` with its latest render record also filed under the image or clip it describes, so the next render
+ * can take the `visualConditioning` slot. A clip record with an `assetId` is from a batch, which filed it
+ * already and may have made a hold loop or an exit clip. So may any clip record once the main clip has its own.
+ */
+export function withFiledRenderRecord(node) {
+  const record = node.visualConditioning;
+  const filed = node.playbackAssets?.visualConditioningByAsset || {};
+  const kind = record?.capability?.kind;
+  let key = null;
+  if (kind === 'image') key = record.assetId || productionAssetId({ nodeId: node.id, role: 'image' });
+  else if (kind === 'video' && !record.assetId) key = resolveSceneClips(node).entry;
+  if (!key || (kind === 'video' && filed[key])) return node;
+  return { ...node, playbackAssets: { ...node.playbackAssets, visualConditioningByAsset: { ...filed, [key]: record } } };
+}
+
+/** `next` without the records of clips that `node` played and `next` does not. */
+function withoutReplacedClipRecords(node, next) {
+  const playing = new Set(clipIds(next));
+  const replaced = new Set(clipIds(node).filter((id) => !playing.has(id)));
+  if (!next.playbackAssets || !replaced.size) return next;
+  const kept = (records) => Object.fromEntries(Object.entries(records || {}).filter(([id]) => !replaced.has(id)));
+  const { audioOccupancy, visualConditioningByAsset } = next.playbackAssets;
+  return {
+    ...next,
+    playbackAssets: {
+      ...next.playbackAssets,
+      audioOccupancy: kept(audioOccupancy),
+      visualConditioningByAsset: kept(visualConditioningByAsset),
+    },
+  };
+}
+
 /**
  * `node` with one production clip in its slot. A clip that no slot plays any more takes its records with it.
  * A hold loop goes where `replaces`, the loop it was planned from, is now, or else after the other loops.
@@ -86,7 +126,8 @@ const clipIds = ({ videoHistoryId, playbackAssets }) => [
 export function withPlaybackClip(node, {
   role, videoHistoryId, transitionId = null, replaces = null, audioOccupancy = null, visualConditioning = null,
 }) {
-  const current = node.playbackAssets || {};
+  const filed = withFiledRenderRecord(node);
+  const current = filed.playbackAssets || {};
   const assets = {
     ...current,
     entryVideoHistoryId: current.entryVideoHistoryId || null,
@@ -95,7 +136,9 @@ export function withPlaybackClip(node, {
     audioOccupancy: { ...current.audioOccupancy },
     visualConditioningByAsset: { ...current.visualConditioningByAsset },
   };
-  const next = { ...node, playbackAssets: assets, ...(visualConditioning ? { visualConditioning } : {}) };
+  const next = { ...filed, playbackAssets: assets };
+  // A new main clip without a record must not leave the old clip's record in the slot.
+  if (visualConditioning || role === 'entry') next.visualConditioning = visualConditioning;
   if (role === 'entry') {
     next.videoHistoryId = videoHistoryId;
     assets.entryVideoHistoryId = videoHistoryId;
@@ -108,20 +151,16 @@ export function withPlaybackClip(node, {
   }
   if (audioOccupancy) assets.audioOccupancy[videoHistoryId] = audioOccupancy;
   if (visualConditioning) assets.visualConditioningByAsset[videoHistoryId] = visualConditioning;
-  const playing = new Set(clipIds(next));
-  for (const id of clipIds(node).filter((clipId) => !playing.has(clipId))) {
-    delete assets.audioOccupancy[id];
-    delete assets.visualConditioningByAsset[id];
-  }
-  return next;
+  return withoutReplacedClipRecords(node, next);
 }
 
 /** `node` with `videoHistoryId` as its main clip, or with none when it is null. */
 export function withMainClip(node, videoHistoryId, visualConditioning = null) {
-  const next = { ...node, videoHistoryId, visualConditioning };
   const { entryVideoHistoryId, holdLoopVideoHistoryIds } = node.playbackAssets || {};
-  if (!entryVideoHistoryId && !holdLoopVideoHistoryIds?.length) return next;
-  return { ...withPlaybackClip(node, { role: 'entry', videoHistoryId, visualConditioning }), visualConditioning };
+  if (entryVideoHistoryId || holdLoopVideoHistoryIds?.length) {
+    return withPlaybackClip(node, { role: 'entry', videoHistoryId, visualConditioning });
+  }
+  return withoutReplacedClipRecords(node, { ...withFiledRenderRecord(node), videoHistoryId, visualConditioning });
 }
 
 /**

@@ -17,12 +17,13 @@
  * while anything is selected and on touch, where there is no hover.
  */
 
-import { Link } from '../../lib/router/index.js';
+import { Link, useLocation } from '../../lib/router/index.js';
 import { Check, Sparkles, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import CatalogImageAction from './CatalogImageAction';
 import CardCover, { useCardCover } from './CardCover';
 import OwnershipNote from './OwnershipNote';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { payloadSnippet } from '../../lib/catalogTypes';
 import { ingredientPath, libraryForType, usageSummary } from '../../lib/creativeLibraries';
 
@@ -48,6 +49,12 @@ export default function CatalogCard({
   onConfirmDelete,
 }) {
   const name = it.name || '(untitled)';
+  const deleteRef = useSwapFocus(armed);
+  // Back on the record returns to this card in its filtered list, also from a record that opens in Casting.
+  const { pathname, search } = useLocation();
+  const list = new URLSearchParams(search);
+  list.set('at', it.id);
+  const to = `${ingredientPath(it)}?${new URLSearchParams({ returnTo: `${pathname}?${list}` })}`;
   const [cover, onCover] = useCardCover(it);
   const isPicture = !!cover || !!libraryForType(it.type);
   const role = typeof it.payload?.role === 'string' ? it.payload.role : '';
@@ -57,6 +64,7 @@ export default function CatalogCard({
   const showCheck = selected || selectionActive;
   return (
     <li
+      data-ingredient-id={it.id}
       className={`group relative min-w-0 bg-port-card border rounded-lg overflow-hidden transition-colors ${
         isPicture ? 'flex flex-col' : 'col-span-2 self-start'
       } ${
@@ -104,7 +112,7 @@ export default function CatalogCard({
         />
       )}
       {isPicture ? <>
-        <Link to={ingredientPath(it)} className="block flex-1 min-w-0">
+        <Link to={to} className="block flex-1 min-w-0">
           <CardCover src={cover} alt={name} />
           <span className="flex flex-col gap-0.5 px-2.5 py-2 min-w-0">
             <span className="text-sm text-port-text font-medium truncate">{name}</span>
@@ -118,7 +126,7 @@ export default function CatalogCard({
           <CatalogImageAction ingredient={it} getType={getType} onCover={onCover} />
         </div>}
       </> : <>
-        <Link to={ingredientPath(it)} className="flex gap-3 p-3 pb-1 pr-10">
+        <Link to={to} className="flex gap-3 p-3 pb-1 pr-10">
           <span className="w-[72px] h-[72px] shrink-0 rounded-md bg-port-bg flex items-center justify-center">
             <Sparkles size={18} className="text-port-text-muted" aria-hidden="true" />
           </span>
@@ -143,6 +151,7 @@ export default function CatalogCard({
           above once armed, so the card never shows two delete affordances. */}
       {!armed && (
         <button
+          ref={deleteRef}
           type="button"
           onClick={() => onArm(it.id)}
           className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute top-1.5 right-1.5 flex items-center justify-center p-2 rounded hover:text-port-error opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity ${

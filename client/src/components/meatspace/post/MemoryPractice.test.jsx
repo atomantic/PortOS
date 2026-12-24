@@ -432,6 +432,28 @@ describe('MemoryPractice daily routine actions', () => {
     expect(await answerOnce({ status: 'learning' })).toEqual(['Hint level: Full', true]);
   });
 
+  it('times each saved chunk on its own, so a spaced run is not counted more than once', async () => {
+    const chunks = [
+      { id: 'chunk-a', label: 'Chunk A', lineRange: [0, 0] },
+      { id: 'chunk-b', label: 'Chunk B', lineRange: [1, 1] },
+    ];
+    getChunkMastery.mockResolvedValue(chunks.map(chunk => ({ ...chunk, accuracy: 100, hintLevel: 3 })));
+    const item = { id: 'example-memory', title: 'Example Memory', content: { lines: [{ text: 'First line.' }, { text: 'Second line.' }], chunks } };
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    submitMemoryPractice.mockClear();
+    render(<MemoryPractice itemId={item.id} item={item} mode="spaced" onSelectMode={() => {}} onExitMode={() => {}} onBack={() => {}} onContinue={() => {}} />);
+
+    for (const [text, at] of [['First line.', 1_060_000], ['Second line.', 1_120_000]]) {
+      fireEvent.change(await screen.findByPlaceholderText('Type the line...'), { target: { value: text } });
+      fireEvent.click(screen.getByText('Check'));
+      now.mockReturnValue(at);
+      fireEvent.click(screen.getByText('Next'));
+    }
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(2));
+    now.mockRestore();
+    expect(submitMemoryPractice.mock.calls.map(([, payload]) => payload.totalMs)).toEqual([60_000, 60_000]);
+  });
+
   it('scores a due multi-chunk spot check only after the whole spaced run is finished', async () => {
     getChunkMastery.mockResolvedValue([
       { id: 'chunk-a', label: 'Chunk A', lineRange: [0, 0], accuracy: 100, hintLevel: 3 },

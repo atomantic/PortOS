@@ -1,7 +1,7 @@
 /** Unit tests for the shared Digital Twin evaluation suite runner factory. */
 
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
@@ -27,6 +27,7 @@ vi.mock('../promptService.js', () => ({ buildPrompt }));
 
 const { saveMeta, loadMeta, cache, CACHE_TTL_MS } = await import('./digital-twin-meta.js');
 const { createEvaluationSuiteRunner, scoreWithTemplateFallback, EVALUATION_HISTORY_LIMIT } = await import('./digital-twin-suite-runner.js');
+const { getRunDetails } = await import('./digital-twin-run-details.js');
 const { getTestHistory, runTests } = await import('./digital-twin-testing.js');
 const { runValuesAlignmentTests } = await import('./digital-twin-values-testing.js');
 const { runAdversarialTests } = await import('./digital-twin-adversarial-testing.js');
@@ -293,7 +294,7 @@ describe('scoreWithTemplateFallback', () => {
   });
 });
 
-describe('a test whose scorer gave no verdict', () => {
+describe('a test that could not be scored', () => {
   const block = (heading, fields) => `### ${heading} 1: Example\n\n${fields.map(([name, text]) => `**${name}**\n${text}`).join('\n\n')}\n`;
   const SUITES = [
     ['behavioral', runTests, 'testHistory', 'BEHAVIORAL_TEST_SUITE.md',
@@ -327,6 +328,66 @@ describe('a test whose scorer gave no verdict', () => {
       expect(result).toMatchObject({ score: null, total: 0, partial: 0, notScored: 1 });
       expect(result.results[0].result).toBe('unscored');
       expect(result.results[0].reasoning).toMatch(why);
+      expect((await loadMeta())[historyKey]).toEqual([]);
+    });
+
+    const twoTests = `${content}\n---\n\n${content.replace(' 1: Example', ' 2: Second')}`;
+
+    it('keeps the other results when one answer call fails', async () => {
+      writeFileSync(join(twinDir, filename), twoTests);
+      buildPrompt.mockResolvedValue('SCORER');
+      let answers = 0;
+      callProviderAI.mockImplementation(async (_provider, _model, prompt) => {
+        if (prompt.startsWith('SCORER')) return { text: 'result: partial' };
+        answers += 1;
+        return answers === 1 ? { error: 'Provider timeout' } : { text: 'An example answer' };
+      });
+
+      const result = await run(REMOTE_PROVIDER.id, 'example-model', null, null, { concurrency: 1 });
+      const [parsed] = result.results;
+
+      expect(parsed).toMatchObject({ testId: 1, testName: 'Example', result: 'unscored', reasoning: 'The answer call failed: Provider timeout' });
+      expect(parsed.prompt ?? parsed.scenario ?? parsed.setup ?? parsed.turns).toBeTruthy();
+      expect(result.results[1]).toMatchObject({ testId: 2, result: 'partial' });
+      expect(result).toMatchObject({ score: 0.5, total: 1, notScored: 1 });
+      expect((await loadMeta())[historyKey]).toHaveLength(1);
+    });
+
+    it('keeps the verdict and reason of each test for the newest 10 runs, on this machine only (#26791)', async () => {
+      writeFileSync(join(twinDir, filename), content);
+      buildPrompt.mockResolvedValue('SCORER');
+      callProviderAI.mockImplementation(async (_provider, _model, prompt) => (
+        { text: prompt.startsWith('SCORER') ? `{"result":"partial","reasoning":"${'Why. '.repeat(200)}"}` : 'An example answer' }
+      ));
+      const runs = await Promise.all(Array.from({ length: 11 }, () => run(REMOTE_PROVIDER.id, 'example-model')));
+      const kept = await Promise.all(runs.map(({ runId }) => getRunDetails(runId)));
+
+      expect(kept.filter(tests => tests === null)).toHaveLength(1);
+      const [{ reasoning, ...test }] = kept.find(Boolean);
+      expect(test).toEqual({ testId: 1, testName: 'Example', result: 'partial' });
+      expect(reasoning).toHaveLength(500);
+      const file = join(twinDir, 'test-run-details.json');
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(readFileSync(file, 'utf8')).not.toContain('An example answer');
+      expect(readFileSync(join(twinDir, 'meta.json'), 'utf8')).not.toContain('Why.');
+    });
+
+    it('gives the scorer the end of a long answer', async () => {
+      writeFileSync(join(twinDir, filename), content);
+      buildPrompt.mockImplementation(async (_name, data) => JSON.stringify(data));
+      callProviderAI.mockResolvedValue({ text: `${'I see why you ask. '.repeat(150)}The final answer is no.` });
+      await run(REMOTE_PROVIDER.id, 'example-model');
+      expect(callProviderAI.mock.lastCall[2]).toContain('The final answer is no.');
+    });
+
+    it('returns the reason and records nothing when every answer call fails', async () => {
+      writeFileSync(join(twinDir, filename), twoTests);
+      callProviderAI.mockResolvedValue({ error: 'Quota used up' });
+
+      const result = await run(REMOTE_PROVIDER.id, 'example-model');
+
+      expect(result).toMatchObject({ score: null, total: 0, notScored: 2 });
+      expect(result.results.map(r => r.reasoning)).toEqual(Array(2).fill('The answer call failed: Quota used up'));
       expect((await loadMeta())[historyKey]).toEqual([]);
     });
   });

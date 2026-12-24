@@ -279,3 +279,13 @@ describe('In and Out refuse a trim past the other end, and say why', () => {
     expect(out).toHaveValue(8);
   });
 });
+
+it.each([['overlay', 'overlay-start'], ['audio', 'bed-start']])('starts the selected %s at the playhead', (lane, id) => {
+  const entry = { _key: 'e1', assetKind: 'images', assetFile: 'logo.png', startSec: 2, durationSec: 3 };
+  const patchLane = vi.fn();
+  render(<VideoTimelineInspector selected={entry} lane={lane} position={{ index: -1, count: 1 }} metaFor={() => null} imageFor={() => null} bedName={() => 'Song'} isSegmentMissing={() => false} playheadRef={{ current: 83.45 }} patchLane={patchLane} removeFromLane={vi.fn()} updateLanes={vi.fn()} />);
+  expect(document.getElementById(id)).toHaveValue(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Start at playhead' }));
+  expect(patchLane).toHaveBeenCalledExactlyOnceWith(lane, 'e1', expect.any(Function), 'start change');
+  expect(patchLane.mock.calls[0][2](entry)).toEqual({ startSec: 83.45 });
+});

@@ -9,7 +9,7 @@
 import { emitToOperatorsOn } from './socketIo.js';
 import { createReadStream } from 'node:fs';
 import { unlink } from 'node:fs/promises';
-import { extractDateStr, readDayFile, writeDayFile, upsertPoints, queueHealthDayMutation } from './appleHealthIngest.js';
+import { extractDateStr, listDayFiles, readDayFile, writeDayFile, upsertPoints, queueHealthDayMutation } from './appleHealthIngest.js';
 import { createAppleHealthRecordStream } from './appleHealthXmlParser.js';
 import { bucketFor } from '../lib/objects.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
@@ -20,7 +20,7 @@ import { healthPointOrigin } from '../lib/appleHealthPoints.js';
 const XML_TO_METRIC_NAME = {
   // Core vitals
   'hkquantitytypeidentifierheartrate': 'heart_rate',
-  'hkquantitytypeidentifierheartratevariancessdnn': 'heart_rate_variability_sdnn',
+  'hkquantitytypeidentifierheartratevariabilitysdnn': 'heart_rate_variability_sdnn',
   'hkquantitytypeidentifierrestingheartrate': 'resting_heart_rate',
   'hkquantitytypeidentifierwalkingheartrateaverage': 'walking_heart_rate_average',
   'hkquantitytypeidentifierheartraterecoveryoneminute': 'heart_rate_recovery',
@@ -90,16 +90,15 @@ const XML_TO_METRIC_NAME = {
   'hkcategorytypeidentifiermindfulsession': 'mindful_session',
 };
 
-// HKQuantityTypeIdentifierHeartRateVariabilitySDNN mapped by direct lowercase below
-// Using the exact HK identifier (already lowercase) as fallback for unknowns
-
 const SLEEP_STAGE_MAP = {
   'hkcategoryvaluesleepanalysisasleepdeep': 'deep',
   'hkcategoryvaluesleepanalysisasleeprem': 'rem',
   'hkcategoryvaluesleepanalysisasleepcore': 'core',
   'hkcategoryvaluesleepanalysisawake': 'awake',
   'hkcategoryvaluesleepanalysisinbed': 'inBed',
-  'hkcategoryvaluesleepanalysisasleep': 'asleep',  // Legacy pre-iOS 16
+  // Sleep without stages: the current name, and the one from before iOS 16.
+  'hkcategoryvaluesleepanalysisasleepunspecified': 'asleep',
+  'hkcategoryvaluesleepanalysisasleep': 'asleep',
 };
 
 // === Pure Functions ===
@@ -135,7 +134,7 @@ export function normalizeXmlRecord(node) {
       : 0;
     const valueLower = value?.toLowerCase() ?? '';
     const stage = SLEEP_STAGE_MAP[valueLower] ?? value ?? 'unknown';
-    const dataPoint = { date: startdate, stage, durationHours, src: sourcename ?? null, origin: 'xml' };
+    const dataPoint = { date: startdate, end: enddate ?? startdate, stage, durationHours, src: sourcename ?? null, origin: 'xml' };
     return { metricName, dateStr, dataPoint };
   }
 
@@ -181,7 +180,6 @@ export function normalizeXmlRecord(node) {
 // aggregate mid-day would key it by whichever record happened to sit at a flush
 // boundary; a newer export moves the boundary, so the old partial would survive
 // next to the new total and inflate it (#17312).
-const AGGREGATED_METRICS = new Set(['step_count', 'sleep_analysis']);
 const SLEEP_STAGES = ['deep', 'rem', 'core', 'awake', 'inBed', 'asleep'];
 
 function newAggregate(metricName, point) {
@@ -192,6 +190,41 @@ function newAggregate(metricName, point) {
     date: point.date, totalSleep: 0, deep: 0, rem: 0, core: 0, awake: 0, inBed: 0, asleep: 0,
     src: point.src ?? null, origin: 'xml',
   };
+}
+
+// Samples of one source with a shorter pause between them are one night.
+const SLEEP_SESSION_GAP_MS = 3 * 60 * 60 * 1000;
+
+/**
+ * Sum the sleep samples of the whole file per source on the day the person wakes up, as Apple's Health app does.
+ * That is the local day of the last end time of the session, in the offset of the sample itself.
+ *
+ * @returns {Map<string, Map<string, Map<string|null, Object>>>} the same shape as the other aggregates
+ */
+function aggregateSleep(samples) {
+  const aggregates = new Map();
+  for (const ofSource of Map.groupBy(samples, (sample) => sample.src).values()) {
+    const timed = ofSource.map((sample) => ({ sample, start: Date.parse(sample.date), end: Date.parse(sample.end) }))
+      .filter(({ start, end }) => Number.isFinite(start) && Number.isFinite(end))
+      .sort((a, b) => a.start - b.start);
+    let session = [];
+    let last = null;
+    const close = () => {
+      const dateStr = extractDateStr(last.sample.end);
+      for (const { sample } of session) accumulateAggregate(aggregates, dateStr, 'sleep_analysis', sample);
+    };
+    for (const entry of timed) {
+      if (last && entry.start - last.end >= SLEEP_SESSION_GAP_MS) {
+        close();
+        session = [];
+        last = null;
+      }
+      session.push(entry);
+      if (!last || entry.end > last.end) last = entry;
+    }
+    if (last) close();
+  }
+  return aggregates;
 }
 
 /** Fold one record into its day/metric/source aggregate; `date` tracks the earliest startdate. */
@@ -210,8 +243,7 @@ function accumulateAggregate(aggregates, dateStr, metricName, point) {
     return;
   }
   if (SLEEP_STAGES.includes(point.stage)) agg[point.stage] += point.durationHours || 0;
-  // totalSleep = meaningful sleep stages (deep + rem + core)
-  agg.totalSleep = agg.deep + agg.rem + agg.core;
+  agg.totalSleep = agg.deep + agg.rem + agg.core + agg.asleep;
 }
 
 // === Main Export ===
@@ -326,7 +358,7 @@ async function flushDayBuckets(dayBuckets, writtenMetrics) {
 }
 
 /**
- * Write the whole-file step/sleep aggregates. For each day, metric and source the
+ * Write the whole-file step aggregates. For each day, metric and source the
  * single new aggregate REPLACES every existing XML point of that source (not just
  * the one with an equal timestamp), so partials stranded by an earlier import
  * are repaired. HAE points and other sources are untouched.
@@ -344,6 +376,29 @@ async function flushAggregates(aggregates) {
         dayData.metrics[metricName] = [...kept, ...bySrc.values()];
       }
       await writeDayFile(dateStr, dayData, [...byMetric.keys()]);
+    });
+  }
+}
+
+/**
+ * Replace the XML sleep points of every day between the first and the last sample, so a part of a night that an
+ * earlier import filed under its evening goes too. The latest day is written first: a night is stored on the day
+ * of waking before its old part disappears.
+ */
+async function flushSleep(aggregates, firstDay) {
+  const lastDay = [...aggregates.keys()].sort().at(-1);
+  if (!lastDay) return;
+  const stored = (await listDayFiles()).filter((dateStr) => dateStr >= firstDay && dateStr <= lastDay);
+  for (const dateStr of [...new Set([...stored, ...aggregates.keys()])].sort().reverse()) {
+    await queueHealthDayMutation(dateStr, async () => {
+      const dayData = await readDayFile(dateStr);
+      const existing = dayData.metrics.sleep_analysis ?? [];
+      const kept = existing.filter((point) => healthPointOrigin(point) !== 'xml');
+      const nights = [...(aggregates.get(dateStr)?.get('sleep_analysis').values() ?? [])];
+      if (!nights.length && kept.length === existing.length) return;
+      if (kept.length || nights.length) dayData.metrics.sleep_analysis = [...kept, ...nights];
+      else delete dayData.metrics.sleep_analysis;
+      await writeDayFile(dateStr, dayData, ['sleep_analysis']);
     });
   }
 }
@@ -367,6 +422,8 @@ async function runXmlImport(filePath, io, flushInterval) {
   let dayBuckets = {};
   const writtenMetrics = new Set();
   const aggregates = new Map();
+  const sleepSamples = [];
+  let firstSleepDay = null;
   let processedRecords = 0;
   let lastFlush = 0;
   const allDays = new Set();
@@ -383,7 +440,10 @@ async function runXmlImport(filePath, io, flushInterval) {
 
           const { metricName, dateStr, dataPoint } = normalized;
 
-          if (AGGREGATED_METRICS.has(metricName)) {
+          if (metricName === 'sleep_analysis') {
+            sleepSamples.push(dataPoint);
+            if (!firstSleepDay || dateStr < firstSleepDay) firstSleepDay = dateStr;
+          } else if (metricName === 'step_count') {
             accumulateAggregate(aggregates, dateStr, metricName, dataPoint);
           } else {
             // dateStr and metricName both come from the uploaded export.
@@ -392,7 +452,8 @@ async function runXmlImport(filePath, io, flushInterval) {
             if (!points) return;
             points.push(dataPoint);
           }
-          allDays.add(dateStr);
+          // The day of a sleep sample is known once its night is complete.
+          if (metricName !== 'sleep_analysis') allDays.add(dateStr);
 
           processedRecords++;
 
@@ -434,6 +495,9 @@ async function runXmlImport(filePath, io, flushInterval) {
     // Final flush for remaining records
     await flushDayBuckets(dayBuckets, writtenMetrics);
     await flushAggregates(aggregates);
+    const sleep = aggregateSleep(sleepSamples);
+    for (const dateStr of sleep.keys()) allDays.add(dateStr);
+    await flushSleep(sleep, firstSleepDay);
   } finally {
     // Runs on success AND on every rejection route (parser error, input-stream
     // error, rejected batch flush). Destroy before unlink: a batch-flush

@@ -6,7 +6,6 @@ const apiMocks = vi.hoisted(() => ({
   expandUniverse: vi.fn(),
   getUniverse: vi.fn(),
   refineWorldPrompts: vi.fn(),
-  updateUniverse: vi.fn(),
   WORLD_CATEGORY_KEY_MAX: 64,
   WORLD_CATEGORIES: ['characters', 'places', 'objects'],
   WORLD_LOCKABLE_FIELDS: [
@@ -53,6 +52,7 @@ const buildProps = (draft) => ({
   goToWorld: vi.fn(),
   activeProviderId: null,
   markDraftSaved: vi.fn(),
+  saveChangedFields: vi.fn(),
   setCanonDirty: vi.fn(),
   pendingCanonAdditionsRef: { current: { characters: [], places: [], objects: [] } },
   clearPendingCanonAdditions: vi.fn(),
@@ -136,6 +136,36 @@ describe('useUniverseExpand', () => {
     ...extra,
   });
 
+  it.each([
+    ['handleExpand', 'expandUniverse'],
+    ['refine', 'refineWorldPrompts'],
+  ])('%s keeps text and buckets edited while the AI answered', async (action, request) => {
+    const started = namedDraft({ premise: 'Old premise', categories: { ships: { variations: [] }, towns: { variations: [] } } });
+    const props = { ...buildProps(started), selectedId: 'u2', selectedIdRef: { current: 'u2' } };
+    props.saveChangedFields.mockResolvedValue({ id: 'u2', updatedAt: 't2' });
+    apiMocks.getUniverse.mockResolvedValue({});
+    apiMocks[request].mockImplementation(async () => {
+      props.draftRef.current = {
+        ...started, premise: 'Typed meanwhile', categories: { ...started.categories, ships: { variations: [{ label: 'Mine', prompt: 'p' }] } },
+      };
+      return {
+        starterPrompt: 'A test world', logline: 'AI logline', premise: 'AI premise', styleNotes: '',
+        categories: { ships: { variations: [{ label: 'AI ship', prompt: 'p' }] }, towns: { variations: [{ label: 'AI town', prompt: 'p' }] } },
+      };
+    });
+    const { result } = renderHook(() => useUniverseExpand(props));
+    if (action === 'refine') {
+      act(() => result.current.refine.setFeedback('Darker'));
+      await act(async () => { await result.current.refine.run(); });
+    } else await act(async () => { await result.current.handleExpand(); });
+
+    const next = props.setDraft.mock.calls[0][0];
+    expect(next).toMatchObject({ logline: 'AI logline', premise: 'Typed meanwhile' });
+    expect(next.categories.ships.variations.map((v) => v.label)).toEqual(['Mine']);
+    expect(next.categories.towns.variations.map((v) => v.label)).toEqual(['AI town']);
+    expect(toastMock.success).toHaveBeenCalledWith(expect.stringContaining('Kept what you edited meanwhile: premise, Ships'));
+  });
+
   it('create-path auto-save after expand ships factual, visualProfile and render pins', async () => {
     const props = buildProps(namedDraft());
     apiMocks.createUniverse.mockResolvedValue({ id: 'u1', updatedAt: 't1' });
@@ -156,13 +186,13 @@ describe('useUniverseExpand', () => {
   it('existing-universe auto-save after expand syncs the baseline with id and updatedAt', async () => {
     const props = { ...buildProps(namedDraft()), selectedId: 'u2', selectedIdRef: { current: 'u2' } };
     apiMocks.getUniverse.mockResolvedValue({ characters: [], places: [], objects: [] });
-    apiMocks.updateUniverse.mockResolvedValue({ id: 'u2', updatedAt: 't2' });
+    props.saveChangedFields.mockResolvedValue({ id: 'u2', updatedAt: 't2' });
     const { result } = renderHook(() => useUniverseExpand(props));
     await act(async () => { await result.current.handleExpand(); });
 
-    expect(apiMocks.updateUniverse).toHaveBeenCalledWith('u2', expect.objectContaining({
+    expect(props.saveChangedFields).toHaveBeenCalledWith('u2', expect.objectContaining({
       factual: true, visualProfile: { palette: 'teal' },
-    }), { silent: true });
+    }));
     expect(props.markDraftSaved).toHaveBeenCalledWith(expect.objectContaining({
       id: 'u2', updatedAt: 't2', factual: true, visualProfile: { palette: 'teal' },
     }));

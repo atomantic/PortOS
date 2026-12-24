@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
+import toast from '../../ui/Toast';
 import DawTrackDetailsPanel from './DawTrackDetailsPanel.jsx';
 import {
   createTrack, deleteTrack, deleteTrackRender, getTrack, getTrackUsage, listMusicLibrary, listTrackStems, separateTrackStems, updateTrack, updateTrackRender,
@@ -148,6 +149,39 @@ describe('DawTrackDetailsPanel takes of one idea', () => {
   });
 });
 
+describe('DawTrackDetailsPanel Open in DAW', () => {
+  const take = { id: 'r1', audioFilename: 'one.mp3' };
+  beforeEach(() => {
+    getTrack.mockResolvedValue({ ...track, renders: [take] });
+    getTrackUsage.mockResolvedValue(noUsage);
+  });
+
+  it('says which track opened in the DAW', async () => {
+    const onImportTake = vi.fn(async () => ({ id: 'session-1', lanes: [] }));
+    renderPanel({ onImportTake });
+    fireEvent.click(await screen.findByRole('button', { name: /Open in DAW/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Opened "Example Song" in the DAW'));
+    expect(onImportTake).toHaveBeenCalledWith({ trackId: 'track-1', renderId: 'r1' });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('names the server reason when the take cannot be opened', async () => {
+    const onImportTake = vi.fn(async () => { throw new Error('Take audio is missing on disk'); });
+    renderPanel({ onImportTake });
+    fireEvent.click(await screen.findByRole('button', { name: /Open in DAW/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Take audio is missing on disk'));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('does not report success when no session comes back', async () => {
+    const onImportTake = vi.fn(async () => null);
+    renderPanel({ onImportTake });
+    fireEvent.click(await screen.findByRole('button', { name: /Open in DAW/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('No DAW session is open to put the take in'));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
 describe('DawTrackDetailsPanel keyboard focus', () => {
   const take = { id: 'r1', audioFilename: 'one.mp3' };
   const withAudio = { ...track, audioFilename: 'one.mp3', renders: [take] };
@@ -228,6 +262,21 @@ describe('DawTrackDetailsPanel keyboard focus', () => {
     expect(createTrack).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('button', { name: 'Save instrumental as a track' })).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Save track' }));
-    expect(updateTrack).toHaveBeenCalledWith('track-1', expect.objectContaining({ title: 'Example Song', audioFilename: 'one.mp3' }), { silent: true });
+    // Nothing was edited, and the server refuses an empty patch.
+    expect(toast.success).toHaveBeenLastCalledWith('Saved');
+    expect(updateTrack).not.toHaveBeenCalled();
+  });
+
+  it('saves only the edited field, so a take, album or lyric changed elsewhere stays', async () => {
+    getTrackUsage.mockResolvedValue(noUsage);
+    getTrack.mockResolvedValue({ ...track, audioFilename: 'one.mp3', lyrics: 'Old words' });
+    updateTrack.mockImplementation(async (id, patch) => ({
+      ...track, audioFilename: 'two.mp3', lyrics: 'Words from the other tab', albumId: 'album-2', ...patch, id,
+    }));
+    renderPanel();
+    fireEvent.change(await screen.findByDisplayValue('Example Song'), { target: { value: 'New name' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save track' })); });
+    expect(updateTrack).toHaveBeenCalledWith('track-1', { title: 'New name' }, { silent: true });
+    expect(screen.getByDisplayValue('Words from the other tab')).toBeInTheDocument();
   });
 });

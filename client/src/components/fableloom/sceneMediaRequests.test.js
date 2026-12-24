@@ -12,8 +12,10 @@ describe('FableLoom scene media request composition', () => {
     expect(buildFableLoomImageRequest({
       loom,
       episodeId: 'ep-1',
+      backend: 'codex',
       node: { id: 'node-1', imagePrompt: 'a scout wakes in alien grass' },
     })).toEqual({
+      mode: 'codex',
       prompt: 'a scout wakes in alien grass\n\nStyle: cool rim light',
       promptAdditions: [{ id: 'loom-style', label: 'Loom style', text: 'Style: cool rim light' }],
       width: 1024,
@@ -80,7 +82,6 @@ describe('FableLoom scene media request composition', () => {
       backend: 'local',
       mode: 'image',
       sourceImageFile: 'scene.png',
-      disableAudio: true,
       width: 1024,
       height: 576,
       fableLoom: JSON.stringify({ loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1' }),
@@ -97,14 +98,15 @@ describe('FableLoom scene media request composition', () => {
       .toMatchObject({ width: 576, height: 1024 });
   });
 
-  it('carries the saved image renderer and Codex effort into a scene request', () => {
+  it('carries the named image provider and the saved Codex effort into a scene request', () => {
     const preferredLoom = {
       ...loom,
-      renderSettings: { formatId: 'landscape-16-9', imageMode: 'codex', effort: 'high' },
+      renderSettings: { formatId: 'landscape-16-9', effort: 'high' },
     };
     expect(buildFableLoomImageRequest({
       loom: preferredLoom,
       episodeId: 'ep-1',
+      backend: 'codex',
       node: { id: 'node-1', imagePrompt: 'a lantern in the fog' },
     })).toMatchObject({ mode: 'codex', effort: 'high' });
   });
@@ -127,6 +129,14 @@ describe('FableLoom scene media request composition', () => {
       backend: 'grok',
       node: { id: 'node-1', videoPrompt: 'A lantern flickers.' },
     })).toMatchObject({ backend: 'grok' });
+  });
+
+  it('makes the image of a scene without an image prompt from its prose, as an episode batch does', () => {
+    const node = { id: 'node-1', imagePrompt: '', prose: 'A lantern sways in the fog.', isEnding: true, transitions: [] };
+    const [planned] = buildEpisodeProductionPlan({ loom, episode: { id: 'ep-1', startNodeId: 'node-1', nodes: [node] } }).plannedAssets;
+    const { prompt, promptAdditions } = buildFableLoomImageRequest({ loom, episodeId: 'ep-1', node });
+    expect({ prompt, promptAdditions }).toEqual({ prompt: planned.prompt, promptAdditions: planned.promptAdditions });
+    expect(prompt).toContain('A lantern sways in the fog.');
   });
 
   // A batch used to leave out the style notes and the camera direction (#26262).

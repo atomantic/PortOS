@@ -217,3 +217,82 @@ export function answeredQuestionIndexes(enrichment, category) {
   const answered = Math.max(0, (enrichment.questionsAnswered?.[category] ?? 0) - rated);
   return (ENRICHMENT_CATEGORIES[category]?.questions ?? []).slice(0, answered).map((_, index) => index);
 }
+
+/** The category whose answers are written to `filename`, or undefined. */
+export const enrichCategoryOf = (filename) =>
+  Object.keys(ENRICHMENT_CATEGORIES).find((category) => ENRICHMENT_CATEGORIES[category].targetDoc === filename);
+
+/**
+ * `enrichment` without the text answers of a category whose document is deleted, so Enrich asks them again.
+ * The ratings stay, because they live on in the traits, and `questionsAnswered` goes on counting them.
+ */
+export function withoutTextAnswers(enrichment, category) {
+  const without = (map) => {
+    const { [category]: _removed, ...rest } = map;
+    return rest;
+  };
+  const next = { ...enrichment };
+  for (const key of ['questionsAnswered', 'answeredQuestions', 'redirectedAnswers']) {
+    if (next[key]) next[key] = without(next[key]);
+  }
+  const ratings = enrichment.scaleQuestionsAnswered ?? {};
+  const rated = SCALE_QUESTIONS.filter(q => q.category === category && q.id in ratings).length;
+  if (rated) next.questionsAnswered = { ...next.questionsAnswered, [category]: rated };
+  if (Array.isArray(next.completedCategories)) next.completedCategories = next.completedCategories.filter((name) => name !== category);
+  return next;
+}
+
+// The confidence dimensions, as the pages and the prompts name them.
+export const DIMENSION_LABELS = {
+  openness: 'Openness',
+  conscientiousness: 'Conscientiousness',
+  extraversion: 'Extraversion',
+  agreeableness: 'Agreeableness',
+  neuroticism: 'Neuroticism',
+  values: 'Values',
+  communication: 'Communication',
+  decision_making: 'Decision Making',
+  boundaries: 'Boundaries',
+  identity: 'Identity'
+};
+
+// The confidence dimension each category's text answers raise. List-based categories raise none.
+export const CATEGORY_DIMENSIONS = {
+  personality_assessments: 'openness',
+  daily_routines: 'conscientiousness',
+  communication: 'communication',
+  values: 'values',
+  non_negotiables: 'boundaries',
+  decision_making: 'decision_making',
+  decision_heuristics: 'decision_making',
+  error_intolerance: 'boundaries',
+  core_memories: 'identity',
+  career_skills: 'conscientiousness'
+};
+
+/**
+ * Answered questions per confidence dimension. `questionsAnswered` counts ratings too, so they
+ * are taken out of their category's count; `redirectedAnswers` holds the text answers that
+ * raised a dimension other than the category's own.
+ */
+export function answerCountsByDimension(enrichment = {}) {
+  const ratings = enrichment.scaleQuestionsAnswered ?? {};
+  const counts = {};
+  const add = (dimension, n) => { if (n > 0) counts[dimension] = (counts[dimension] ?? 0) + n; };
+  const rated = {};
+  for (const { id, category, dimension } of SCALE_QUESTIONS) {
+    if (!(id in ratings)) continue;
+    add(dimension, 1);
+    rated[category] = (rated[category] ?? 0) + 1;
+  }
+  for (const [category, ownDimension] of Object.entries(CATEGORY_DIMENSIONS)) {
+    let text = Math.max(0, (enrichment.questionsAnswered?.[category] ?? 0) - (rated[category] ?? 0));
+    for (const [dimension, n] of Object.entries(enrichment.redirectedAnswers?.[category] ?? {})) {
+      const moved = Math.min(n, text);
+      add(dimension, moved);
+      text -= moved;
+    }
+    add(ownDimension, text);
+  }
+  return counts;
+}

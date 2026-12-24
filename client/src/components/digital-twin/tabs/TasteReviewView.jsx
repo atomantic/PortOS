@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { ArrowLeft, RotateCcw, Sparkles } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import MarkdownOutput from '../../cos/MarkdownOutput';
@@ -5,34 +6,37 @@ import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import ListLoadError from '../../ui/ListLoadError';
 import { iconBadgeClasses } from '../constants';
 import TasteProviderNotice, { NO_API_PROVIDER_TITLE } from './TasteProviderNotice';
-import TasteContextSources from './TasteContextSources';
+import TasteReviewAnswer from './TasteReviewAnswer';
+import TasteSummaryOutdated from './TasteSummaryOutdated';
 import { tasteSectionAppearance } from './tasteSectionAppearance';
 
 export default function TasteReviewView({
   section, reviewResponses, loadingReview, reviewError, onBack, onRetry,
-  providersResource, selectedProvider,
+  providersResource, selectedProvider, onSaveAnswer, onAnswerChanged,
   generatingSummary, onGenerateSummary, resetting, confirmingReset,
-  onRequestReset, onConfirmReset, onCancelReset,
+  onRequestReset, onConfirmReset, onCancelReset, exitConfirm, ref,
 }) {
+  const headingId = useId();
   const { Icon, color } = tasteSectionAppearance(section?.id);
   return (
-    <div className="max-w-2xl mx-auto px-1">
+    <div ref={ref} role="group" aria-labelledby={headingId} className="max-w-2xl mx-auto px-1">
       <div className="mb-6">
         <button
           onClick={onBack}
-          className="flex items-center gap-2 text-gray-400 hover:text-white mb-4 py-2 min-h-[44px]"
+          className="flex items-center gap-2 text-port-text-muted hover:text-port-text mb-4 py-2 min-h-[44px]"
         >
           <ArrowLeft size={18} />
           Back to sections
         </button>
+        {exitConfirm}
         <div className="flex items-center gap-3">
           <div className={`p-2.5 rounded-lg ${iconBadgeClasses(color).bg}`}>
             <Icon className={`w-5 h-5 ${iconBadgeClasses(color).text}`} />
           </div>
           <div>
-            <h2 className="text-xl font-semibold text-white">{section?.label} — Responses</h2>
+            <h2 id={headingId} className="text-xl font-semibold text-port-text">{section?.label} — Responses</h2>
             {!loadingReview && !reviewError && (
-              <p className="text-sm text-gray-400">{reviewResponses.length} responses recorded</p>
+              <p className="text-sm text-port-text-muted">{reviewResponses.length} responses recorded</p>
             )}
           </div>
         </div>
@@ -48,19 +52,8 @@ export default function TasteReviewView({
         <ListLoadError what="your responses" error={reviewError} onRetry={onRetry} />
       ) : (
         <div className="space-y-4">
-          {reviewResponses.map((r, i) => (
-            <div key={i} className={`bg-port-card rounded-lg border ${r.isPersonalized ? 'border-port-accent-2/30' : 'border-port-border'} p-4`}>
-              <div className="flex items-start gap-2 mb-2">
-                {r.isPersonalized ? (
-                  <span className="text-xs px-2 py-0.5 bg-port-accent-2/20 text-port-accent-2 rounded">personalized</span>
-                ) : r.isFollowUp ? (
-                  <span className="text-xs px-2 py-0.5 bg-port-accent/20 text-port-accent rounded">follow-up</span>
-                ) : null}
-                <p className="text-sm text-gray-400">{r.questionText}</p>
-              </div>
-              <p className="text-white whitespace-pre-wrap">{r.answer}</p>
-              <TasteContextSources sources={r.identityContextUsed} />
-            </div>
+          {reviewResponses.map((r) => (
+            <TasteReviewAnswer key={r.questionId} response={r} onSave={onSaveAnswer} onChanged={onAnswerChanged} />
           ))}
 
           {section?.summary && (
@@ -69,6 +62,7 @@ export default function TasteReviewView({
                 <Sparkles size={14} />
                 AI Summary
               </h3>
+              {section.summaryOutdated && <TasteSummaryOutdated />}
               <div className="text-sm mb-3"><MarkdownOutput content={section.summary} /></div>
             </div>
           )}

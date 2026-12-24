@@ -72,7 +72,7 @@ describe('remapSongTimeline', () => {
     const revision = { baseline, cueStatus: diff.cueStatus };
     const result = remapSongTimeline(project, revision);
     const byId = Object.fromEntries(result.scenes.map((s) => [s.sceneId, s]));
-    expect(byId.intro).toMatchObject({ startSec: 0, endSec: 12 });
+    expect(byId.intro).toMatchObject({ startSec: 0, endSec: 12, pacingCut: true });
     expect(result.sceneReview.intro.status).toBe('kept');
     expect(byId.ab).toMatchObject({ startSec: 12, endSec: 20, lyricText: 'line a / line b changed' });
     expect(result.sceneReview.ab.status).toBe('changed');
@@ -94,6 +94,20 @@ describe('remapSongTimeline', () => {
     ], { scenes: result.scenes, cues: project.lyricCues, map: result.map });
     expect(storyboard[0]).toMatchObject({ startSec: 34, endSec: 38, lyricCueIds: ['C'] });
     expect(storyboard[1]).toMatchObject({ startSec: 0, endSec: 12, lyricCueIds: [] });
+  });
+
+  it('leaves a shot the part with its own lines, whether the new lines come after or before them', () => {
+    const old = { audioAnalysis: { durationSec: 30 }, lyricCues: [cue('A', 'line a', 5, 9), cue('B', 'line b', 21, 25)],
+      scenes: [{ sceneId: 'first', startSec: 0, endSec: 15, lyricText: 'line a' }, { sceneId: 'last', startSec: 15, endSec: 30, lyricText: 'line b' }] };
+    // The new song holds ten seconds more between the two lines, with a new line in it.
+    const remapWith = (startSec, endSec) => remapSongTimeline({
+      audioAnalysis: { durationSec: 40 }, scenes: old.scenes, pacing: { maxShotSec: 60 },
+      lyricCues: [cue('A', 'line a', 5, 9), cue('N', 'new line', startSec, endSec), cue('B', 'line b', 31, 35)],
+    }, { baseline: songBaseline(old), cueStatus: { A: 'kept', B: 'kept', N: 'added' } });
+    const spans = ({ scenes, newScenes }) => [...scenes, ...newScenes].map(({ startSec, endSec, lyricText }) => [startSec, endSec, lyricText]);
+
+    expect(spans(remapWith(11, 15))).toEqual([[0, 11, 'line a'], [20, 40, 'line b'], [11, 20, 'new line']]);
+    expect(spans(remapWith(24, 28))).toEqual([[0, 20, 'line a'], [28, 40, 'line b'], [20, 28, 'new line']]);
   });
 
   it('rewrites a replaced verse into the shots that sang it instead of adding new ones', () => {

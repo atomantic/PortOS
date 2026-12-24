@@ -34,15 +34,17 @@ const SECTION_META = [
   { key: 'whatIKnow', title: 'What I Know', icon: BookOpen, accent: 'text-emerald-400' }
 ];
 
-function CopyButton({ getText, label = 'Copy' }) {
+function CopyButton({ getText, label = 'Copy', ariaLabel, disabled = false }) {
   const [copied, copy] = useCopied();
   // The success toast is what announces the copy, so no separate live region.
   const onCopy = () => copy(getText(), true, 'Copied to clipboard');
   return (
     <button
       onClick={onCopy}
-      className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-xs text-gray-400 hover:text-white rounded-md border border-port-border hover:border-gray-500 transition-colors"
+      disabled={disabled}
+      className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-xs text-gray-400 hover:text-white rounded-md border border-port-border hover:border-gray-500 transition-colors disabled:cursor-not-allowed"
       title={label}
+      aria-label={ariaLabel}
     >
       {copied ? <Check size={14} className="text-port-success" /> : <Copy size={14} />}
       {copied ? 'Copied' : label}
@@ -74,7 +76,6 @@ export default function AvatarBioTab() {
 
   const loadBio = useCallback(async (len, gen) => {
     setLoading(true);
-    setBioError(null);
     // The deterministic build owns its own error UI here; silence the helper toast.
     const outcome = await getAvatarBio(len, { silent: true }).then(
       (data) => ({ data }),
@@ -86,6 +87,7 @@ export default function AvatarBioTab() {
       setBioError(outcome.err);
     } else {
       setBio(outcome.data);
+      setBioError(null);
     }
     setLoading(false);
   }, []);
@@ -117,7 +119,8 @@ export default function AvatarBioTab() {
     setPolishing(false);
   };
 
-  if (loading) {
+  // Another length keeps the buttons and the old draft on screen, dimmed, until the new one arrives.
+  if (loading && !bio && !bioError) {
     return (
       <div className="flex items-center justify-center h-64">
         <BrailleSpinner text="Loading" />
@@ -147,6 +150,7 @@ export default function AvatarBioTab() {
             <button
               key={id}
               onClick={() => setLength(id)}
+              aria-pressed={length === id}
               title={hint}
               className={`px-3 py-1.5 min-h-[36px] rounded-md text-sm border transition-colors ${
                 length === id
@@ -157,7 +161,7 @@ export default function AvatarBioTab() {
               {label}
             </button>
           ))}
-          {bio && (
+          {bio && !loading && (
             <span className="text-xs text-gray-500 ml-auto">~{formatCount(bio.tokenEstimate)} tokens</span>
           )}
         </div>
@@ -192,15 +196,15 @@ export default function AvatarBioTab() {
       )}
 
       {bioError && !bio && (
-        <ListLoadError what="avatar bio draft" error={bioError} onRetry={() => loadBio(length, ++genRef.current)} />
+        <ListLoadError what="avatar bio draft" error={bioError} onRetry={() => loadBio(length, ++genRef.current)} retrying={loading} />
       )}
 
       {/* Section cards */}
       {bio && (
-        <div className="space-y-4">
+        <div aria-busy={loading} className={`space-y-4 ${loading ? 'opacity-50' : ''}`}>
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wide">Draft</h3>
-            <CopyButton getText={() => bio.combined} label="Copy all" />
+            <CopyButton getText={() => bio.combined} label="Copy all" disabled={loading} />
           </div>
 
           {SECTION_META.map(({ key, title, icon: Icon, accent }) => (
@@ -209,7 +213,7 @@ export default function AvatarBioTab() {
                 <h4 className={`flex items-center gap-2 text-sm font-semibold ${accent}`}>
                   <Icon size={16} /> {title}
                 </h4>
-                <CopyButton getText={() => bio.sections[key]} />
+                <CopyButton ariaLabel={`Copy ${title}`} getText={() => bio.sections[key]} disabled={loading} />
               </div>
               <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">
                 {bio.sections[key]}
@@ -263,7 +267,7 @@ export default function AvatarBioTab() {
         )}
 
         {polished && polished.error && polished.rawResponse && (
-          <div className="flex items-center gap-3 text-sm text-gray-400">
+          <div role="alert" className="flex items-center gap-3 text-sm text-gray-400">
             <AlertCircle size={16} className="text-port-warning" />
             The model response could not be parsed as an avatar bio.
           </div>

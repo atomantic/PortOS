@@ -66,17 +66,18 @@ export function createHostedJobRunner({ name, label, events, cancelRemote = null
     /**
      * The provider accepted `job`'s request, so one that bills on submit charges for it from now on, however
      * the job ends (#24697). The queue saves the time at once; a failed or canceled event repeats it.
+     * `remoteRequest` is what the adapter needs to collect the render after a restart; it is saved with the time.
      */
-    markSubmitted: (job) => {
+    markSubmitted: (job, remoteRequest) => {
       job.remoteSubmittedAt = new Date().toISOString();
-      events.emit('submitted', { generationId: job.id, remoteSubmittedAt: job.remoteSubmittedAt });
+      events.emit('submitted', { generationId: job.id, remoteSubmittedAt: job.remoteSubmittedAt, ...(remoteRequest ? { remoteRequest } : {}) });
     },
     /** A finished render's bytes. A dropped transfer starts over; `timeoutMs` bounds all attempts, and the job's cancel ends them. */
     download: (entry, url, { timeoutMs, label: what }) => readHostedResult(async (remainingMs) => {
       const response = await fetchWithTimeout(url, { signal: entry.controller.signal }, remainingMs);
       if (!response.ok) {
         await response.body?.cancel?.().catch(() => {});
-        throw Object.assign(new Error(`${what} download failed: HTTP ${response.status}`), { transientRead: isTransientReadStatus(response.status) });
+        throw Object.assign(new Error(`${what} download failed: HTTP ${response.status}`), { transientRead: isTransientReadStatus(response.status), resultStatus: response.status });
       }
       return Buffer.from(await response.arrayBuffer());
     }, { signal: entry.controller.signal, timeoutMs, label: `${what} download` }),

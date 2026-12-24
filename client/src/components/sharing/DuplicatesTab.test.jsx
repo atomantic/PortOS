@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from '../../lib/router/index.js';
 import { retypeSettled } from '../../test/settledInput';
 
 vi.mock('../../services/apiSyncReview.js', () => ({
@@ -86,6 +87,13 @@ describe('DuplicatesTab', () => {
     expect(screen.queryByText(/No duplicates found/)).not.toBeInTheDocument();
   });
 
+  it('sends the user to give a series without a universe one, also beside other duplicates', async () => {
+    listSeriesDuplicates.mockResolvedValue({ series: [], orphanCount: 2 });
+    render(<MemoryRouter><DuplicatesTab /></MemoryRouter>);
+    expect(await screen.findByText(/2 series have no universe, so they cannot be merged/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the series' })).toHaveAttribute('href', '/pipeline');
+  });
+
   it('lists a universe duplicate group with both records', async () => {
     render(<DuplicatesTab />);
     await waitFor(() => expect(screen.getByText(/2 copies/)).toBeInTheDocument());
@@ -95,7 +103,10 @@ describe('DuplicatesTab', () => {
   it('opens the merge modal, shows the conflict, and executes with field choices', async () => {
     previewUniverseMerge.mockResolvedValue({
       conflicts: [{ field: 'starterPrompt', survivorValue: 'A', loserValue: 'B' }],
-      cascade: { seriesToRepoint: [{ id: 's1' }], loserCollectionItemCount: 3 },
+      cascade: {
+        seriesToRepoint: [{ id: 's1' }], loserCollectionItemCount: 3,
+        linkedRecords: [{ label: 'card deck', count: 2 }, { label: 'continuity entry', plural: 'continuity entries', count: 2 }],
+      },
     });
     mergeUniverses.mockResolvedValue({ merged: true });
     const user = userEvent.setup();
@@ -106,7 +117,7 @@ describe('DuplicatesTab', () => {
     await waitFor(() => expect(previewUniverseMerge).toHaveBeenCalledWith({ survivorId: 'u-new', loserId: 'u-old' }, expect.anything()));
     // Conflict surfaced.
     await waitFor(() => expect(screen.getByText('starterPrompt')).toBeInTheDocument());
-    expect(screen.getByText(/child series re-pointed/)).toBeInTheDocument();
+    expect(screen.getByText(/child series re-pointed · 2 card decks re-pointed · 2 continuity entries re-pointed · 3 media items folded/)).toBeInTheDocument();
 
     // Execute — default choice is survivor.
     await user.click(screen.getByRole('button', { name: /^Merge$/ }));

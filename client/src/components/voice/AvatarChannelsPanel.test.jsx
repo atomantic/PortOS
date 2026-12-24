@@ -267,7 +267,7 @@ it('opens the standard editor from the avatar gallery and files the edited image
   fireEvent.keyDown(menu, { key: 'Escape' });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Edit', exact: true }));
   const instruction = within(dialog).getByLabelText('What should change?');
-  const submit = within(instruction.closest('form')).getByRole('button', { name: 'Edit', exact: true });
+  const submit = within(instruction.closest('form')).getByRole('button', { name: 'Create edit', exact: true });
   fireEvent.change(instruction, { target: { value: 'Change the jacket' } });
   await waitFor(() => expect(submit).toBeEnabled());
   fireEvent.click(submit);

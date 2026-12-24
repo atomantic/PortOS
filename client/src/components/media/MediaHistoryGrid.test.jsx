@@ -6,10 +6,11 @@ let columns;
 let width;
 let observers;
 let measureCard;
+let cardHeight;
 const items = Array.from({ length: 1200 }, (_, n) => ({ key: `image:${n}` }));
 const rect = (top, height, rectWidth) => ({ top, bottom: top + height, left: 0, right: rectWidth, width: rectWidth, height, x: 0, y: top });
 beforeEach(() => {
-  columns = 5; width = 1000; observers = [];
+  columns = 5; width = 1000; observers = []; cardHeight = () => 200;
   measureCard = vi.fn(() => rect(0, 200, width));
   const computed = window.getComputedStyle.bind(window);
   vi.spyOn(window, 'getComputedStyle').mockImplementation(element => element.hasAttribute('data-media-history-grid')
@@ -25,7 +26,7 @@ beforeEach(() => {
     this.unobserve = element => targets.delete(element);
     this.disconnect = vi.fn(() => targets.clear());
     observers.push({ observer: this, targets, notify: () => callback([...targets].map(target => ({
-      target, borderBoxSize: [{ blockSize: 200 }], contentRect: { height: 180 },
+      target, borderBoxSize: [{ blockSize: cardHeight(target.dataset.mediaKey) }], contentRect: { height: 180 },
     }))) });
   }));
 });
@@ -95,4 +96,61 @@ it('retains a focused boundary card across a prepend and does not reclaim delibe
   act(() => screen.getByText('Outside').focus());
   rerender(view(items));
   expect(document.activeElement).toHaveTextContent('Outside');
+});
+
+it('scrolls to a revealed card that is not mounted and focuses it, once', async () => {
+  const view = reveal => <main style={{ overflowY: 'auto' }}><MediaHistoryGrid items={items} reveal={reveal}>{card}</MediaHistoryGrid></main>;
+  const { container, rerender } = render(view(null));
+  const main = container.firstChild;
+  Object.defineProperty(main, 'clientHeight', { configurable: true, value: 600 });
+  main.scrollBy = (_x, y) => { main.scrollTop += y; main.dispatchEvent(new Event('scroll')); };
+  const frame = () => act(async () => { await new Promise(requestAnimationFrame); });
+  fireEvent(window, new Event('resize'));
+  await frame();
+  notify();
+  expect(screen.queryByText('image:700')).toBeNull();
+  const reveal = { key: 'image:700' };
+  rerender(view(reveal));
+  await frame();
+  expect(screen.getByText('image:700')).toHaveFocus();
+  // The grid starts 100px down the page, and the row is 200px high in a 600px view.
+  const top = 100 + Number.parseFloat(container.querySelector('[data-media-key="image:700"]').style.top);
+  expect(main.scrollTop).toBeGreaterThan(top - 400);
+  expect(main.scrollTop).toBeLessThan(top);
+  act(() => screen.getByText('image:700').blur());
+  rerender(view(reveal));
+  expect(document.body).toHaveFocus();
+});
+
+it('keeps the measured heights of a layout while it is unmounted, and only of that layout', () => {
+  const mount = () => render(<main style={{ overflowY: 'auto' }}><MediaHistoryGrid items={items} gridClassName="grid-cols-5 remount-example">{card}</MediaHistoryGrid></main>);
+  const rowTop = (container, row) => container.querySelector(`[data-media-row="${row}"]`).style.top;
+  cardHeight = key => (key === 'image:0' ? 350 : 150);
+  const first = mount();
+  notify();
+  expect(rowTop(first.container, 1)).toBe('362px');
+  expect(rowTop(first.container, 2)).toBe('524px');
+  first.unmount();
+
+  // Before anything is measured again, the rows are where they were.
+  const again = mount();
+  expect(rowTop(again.container, 1)).toBe('362px');
+  expect(rowTop(again.container, 2)).toBe('524px');
+  // A card that changed meanwhile is measured again.
+  cardHeight = () => 150;
+  notify();
+  expect(rowTop(again.container, 1)).toBe('162px');
+  again.unmount();
+
+  columns = 2;
+  const other = mount();
+  // (1000 - 12) / 2 wide, plus the first estimate of 270, plus the gap.
+  expect(rowTop(other.container, 1)).toBe('776px');
+});
+
+it('estimates cards it has not drawn by the average of the measured ones', () => {
+  const { container } = render(<main style={{ overflowY: 'auto' }}><MediaHistoryGrid items={items} gridClassName="grid-cols-5 estimate-example">{card}</MediaHistoryGrid></main>);
+  notify();
+  // 240 rows of 200, each with a gap of 12 but the last.
+  expect(container.querySelector('[data-media-history-grid]').style.height).toBe('50868px');
 });

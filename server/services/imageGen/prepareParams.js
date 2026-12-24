@@ -56,6 +56,7 @@ import { CLOUD_IMAGE_GEN_MODES } from '../../lib/generationModes.js';
 import { getProject as getMusicVideoProject } from '../musicVideo/projects/projects.js';
 import { withFilmHouseRules, withMusicVideoHouseRules } from '../productionRules/houseRules.js';
 import { getUniverseRenderPin, getUniverseVisualProfile } from '../universeBuilder/crud.js';
+import { fableLoomImageMode } from '../../lib/fableLoom/fableLoomImageMode.js';
 import { getImageModels, isEditOnly } from '../../lib/mediaModels.js';
 import { hardwareUnavailableReason, isHardwareCompatible } from '../../lib/systemCapabilities.js';
 import { usesTorchVenv } from '../../lib/image/imageRuntimeRemedies.js';
@@ -137,6 +138,18 @@ export function selectLocalImageModel(modelId, allModels = getImageModels(), pin
  */
 export function selectLocalImageModelFromSettings(settings, modelId, allModels = getImageModels(), recordModelId = null) {
   return selectLocalImageModel(modelId, allModels, [recordModelId, settings?.imageGen?.local?.modelId].flat().filter(Boolean));
+}
+
+/**
+ * The first of `preferredIds`, then the install-wide pin, that this host can run and `accepts`
+ * takes; null when none qualifies. For a caller that must leave a render alone when nobody
+ * chose a model, where `selectLocalImageModelFromSettings` would name the shipped default.
+ */
+export function preferredLocalImageModel(settings, preferredIds, accepts) {
+  const allModels = getImageModels();
+  return [...preferredIds, settings?.imageGen?.local?.modelId]
+    .map((id) => allModels.find((model) => model.id === id))
+    .find((model) => model && isHardwareCompatible(model.hardwareCompatibility) && accepts(model)) ?? null;
 }
 
 // A compose-time preview (#11317) names uploads it never stages: each stands in
@@ -355,7 +368,8 @@ async function resolveRecordRenderPin(data, settings, { needsInputImages }) {
   // An unset `settings.imageGen.mode` resolves the same way every other
   // surface resolves it (#21639): `resolveDefaultImageMode` — not a flat
   // `external` default — so preparation and execution agree on the backend.
-  let mode = data.mode || resolveDefaultImageMode(settings);
+  let mode = data.mode || (data.fableLoom
+    ? fableLoomImageMode(settings, { imageModel: data.modelId }) : resolveDefaultImageMode(settings));
   let musicVideoProject;
   // #3231 Phase 4 — a render tagged with the record that owns it resolves
   // through the render-target ladder: that record's pin

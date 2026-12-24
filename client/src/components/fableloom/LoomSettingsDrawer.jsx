@@ -1,4 +1,3 @@
-import { listSheetPointers } from '../../lib/sheetPointers.js';
 /**
  * FableLoom story settings — the loom-level choices that steer every AI lane.
  *
@@ -27,6 +26,7 @@ import BackendChipStrip from '../media/BackendChipStrip';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { FormField } from '../ui/FormField.jsx';
 import ListLoadError from '../ui/ListLoadError';
+import characterReferenceInfo from './characterReferenceInfo';
 import { modelOptions } from './loomModelOptions';
 import useLoomImageBackends from './useLoomImageBackends';
 import useLoomVideoBackends from './useLoomVideoBackends';
@@ -182,13 +182,7 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
   const universeCharacters = Array.isArray(universe?.characters) ? universe.characters : [];
   const protagonist = universeCharacters.find((character) => character.id === protagonistCharacterId) || null;
   const protagonistWardrobes = Array.isArray(protagonist?.wardrobes) ? protagonist.wardrobes : [];
-  const protagonistSheets = listSheetPointers(protagonist).map(({ filename }) => filename);
-  const approvedIdentityRoles = new Set(
-    (Array.isArray(protagonist?.identityPack?.assets) ? protagonist.identityPack.assets : [])
-      .filter((asset) => asset?.approved === true)
-      .map((asset) => asset.role),
-  );
-  const missingIdentityRoles = ['neutral', 'profile', 'full-body'].filter((role) => !approvedIdentityRoles.has(role));
+  const { sheetCount, identityPackIssue } = characterReferenceInfo(protagonist);
   const linkedUniverseId = universe?.id || loom.universeId || null;
 
   const saveProtagonist = (changes) => patch(changes);
@@ -422,15 +416,15 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
               {protagonist && (
                 <div className="rounded border border-port-border/70 bg-port-bg/40 p-2.5 text-xs" role="status">
                   <div className="flex items-center gap-1.5 font-medium">
-                    {protagonistSheets.length > 0 ? <CheckCircle2 size={13} className="text-port-success" /> : null}
+                    {sheetCount > 0 ? <CheckCircle2 size={13} className="text-port-success" /> : null}
                     {protagonist.name || protagonist.id}
                   </div>
                   <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
-                    <span className={protagonistSheets.length ? 'text-port-success' : 'text-port-warning'}>
-                      {protagonistSheets.length ? `${protagonistSheets.length} character sheet${protagonistSheets.length === 1 ? '' : 's'}` : 'Needs character sheet'}
+                    <span className={sheetCount ? 'text-port-success' : 'text-port-warning'}>
+                      {sheetCount ? `${sheetCount} character sheet${sheetCount === 1 ? '' : 's'}` : 'Needs character sheet'}
                     </span>
-                    <span className={missingIdentityRoles.length ? 'text-port-warning' : 'text-port-success'}>
-                      {missingIdentityRoles.length ? `Identity pack missing ${missingIdentityRoles.join(', ')}` : 'Identity pack ready'}
+                    <span className={identityPackIssue ? 'text-port-warning' : 'text-port-success'}>
+                      {identityPackIssue || 'Identity pack ready'}
                     </span>
                   </div>
                   {linkedUniverseId && (
@@ -521,6 +515,9 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
                 titlePrefix="Use for story images"
               />
             </div>
+            {!imageMode && !imageModel && imageBackends.autoLabel && (
+              <p className="text-[11px] text-port-text-muted">Auto renders on {imageBackends.autoLabel}, as set up in Media Gen Settings.</p>
+            )}
             {imageBackends.error && (
               <ListLoadError what="image providers" error={imageBackends.error} onRetry={imageBackends.retry} />
             )}

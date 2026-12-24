@@ -34,6 +34,14 @@ describe('fableLoomBoardPath', () => {
     expect(path.end).toBe('ending');
   });
 
+  it('shows no way on from an ending that still has old paths, as play takes none', () => {
+    const left = { startNodeId: 'd', nodes: [scene('d', [['t-da', 'a'], ['t-dd', 'd']], { isEnding: true }), scene('a')] };
+    const path = fableLoomBoardPath(left);
+    expect(path.end).toBe('ending');
+    expect(path.beats[0].panels[0]).toMatchObject({ choices: [], loopsTo: null });
+    expect(fableLoomBoardPath(left, ['t-dd']).beats[0].panels[0]).toMatchObject({ choices: [], loopsTo: null });
+  });
+
   it('reports an episode with no start scene as empty', () => {
     expect(fableLoomBoardPath({ nodes: [] })).toMatchObject({ beats: [], end: 'empty' });
   });

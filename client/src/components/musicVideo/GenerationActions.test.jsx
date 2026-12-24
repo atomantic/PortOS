@@ -1,20 +1,21 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { videoBatchPreview } from '../../lib/musicVideoBatchPlan.js';
 import { GenerationActions } from './ProjectActionGroups.jsx';
 
 const scene = (order, extra = {}) => ({ sceneId: `s${order}`, order, startSec: order * 5, endSec: order * 5 + 5, prompt: 'p', ...extra });
-const setup = ({ scenes, backend = 'fal', pending, renders = null, submittingRenders = 0 } = {}) => {
+const setup = ({ scenes, backend = 'fal', pending, collectable = [], renders = null, submittingRenders = 0, genScenes = {}, genVideoScenes = {} } = {}) => {
   const sceneMedia = {
-    genScenes: {}, genVideoScenes: {},
+    genScenes, genVideoScenes,
     renders, submittingRenders, setRenders: vi.fn(),
     planMissingFrames: () => scenes.filter((s) => !s.referenceImageId),
-    planMissingVideos: () => ({ pending: pending ?? scenes.filter((s) => s.referenceImageId && !s.videoHistoryId), skipped: 0 }),
+    planMissingVideos: () => ({ pending: pending ?? scenes.filter((s) => s.referenceImageId && !s.videoHistoryId), collectable, skipped: 0 }),
     generateMissingFrames: vi.fn(),
     generateMissingVideos: vi.fn(),
   };
   const videoSettings = { settings: { backend }, saving: false, framePinSaving: false, videoBlockedReason: '', audioReactiveSelected: false };
-  render(<GenerationActions project={{ id: 'p', scenes, audioAnalysis: { durationSec: 60 } }} videoSettings={videoSettings} sceneMedia={sceneMedia} />);
-  return sceneMedia;
+  const { unmount } = render(<GenerationActions project={{ id: 'p', scenes, audioAnalysis: { durationSec: 60 } }} videoSettings={videoSettings} sceneMedia={sceneMedia} />);
+  return { ...sceneMedia, unmount };
 };
 
 describe('GenerationActions batch confirm (#10153)', () => {
@@ -27,10 +28,51 @@ describe('GenerationActions batch confirm (#10153)', () => {
     expect(media.generateMissingVideos).toHaveBeenCalledTimes(1);
   });
 
+  it('prices only the new clips and names the paid ones it fetches (#26730)', () => {
+    const [paid, fresh] = [scene(0, { referenceImageId: 'a.png' }), scene(1, { referenceImageId: 'b.png' })];
+    const media = setup({ scenes: [paid, fresh], pending: [fresh], collectable: [paid] });
+    const line = () => screen.getByRole('group', { name: 'Confirm clip batch' }).textContent;
+    fireEvent.click(screen.getByRole('button', { name: /^Videos 0\/2/ }));
+    const one = videoBatchPreview({ scenes: [fresh], backend: 'fal', videoSettings: { backend: 'fal' } });
+    expect(line()).toContain(`${one.text}. 1 clip is already paid for and is fetched at no new charge.`);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    expect(media.generateMissingVideos).toHaveBeenCalledOnce();
+  });
+
+  it('offers only to fetch when every missing clip is paid for', () => {
+    const scenes = [scene(0, { referenceImageId: 'a.png' }), scene(1, { referenceImageId: 'b.png' })];
+    setup({ scenes, pending: [], collectable: scenes });
+    fireEvent.click(screen.getByRole('button', { name: /^Videos 0\/2/ }));
+    expect(screen.getByRole('group', { name: 'Confirm clip batch' }).textContent).toMatch(/^2 clips are already paid for and are fetched at no new charge\./);
+    expect(screen.getByRole('button', { name: 'Fetch' })).toBeInTheDocument();
+  });
+
   it('enables Videos with a partial set of frames and names the scene still waiting', () => {
     setup({ scenes: [scene(0, { referenceImageId: 'a.png' }), scene(1, { sectionLabel: 'Bridge' })] });
     const videos = screen.getByRole('button', { name: /Videos 0\/2 \(1 waiting for a frame: Bridge\)/ });
     expect(videos.disabled).toBe(false);
+  });
+
+  it('offers the missing clips and frames while another shot renders, and nothing once every missing one is in flight', () => {
+    const scenes = [scene(0, { referenceImageId: 'a.png' }), scene(1, { referenceImageId: 'b.png' }), scene(2), scene(3)];
+    const { unmount } = setup({ scenes, genVideoScenes: { s0: true }, genScenes: { s2: true } });
+    expect(screen.getByRole('button', { name: /^Videos/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^Frames/ })).toBeEnabled();
+    unmount();
+    setup({ scenes, genVideoScenes: { s0: true, s1: true }, genScenes: { s2: true, s3: true } });
+    expect(screen.getByRole('button', { name: /^Videos/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Frames/ })).toBeDisabled();
+  });
+
+  // The background of the plain buttons hid the white label of the primary one in light themes.
+  it('gives the button that starts a batch one background', () => {
+    setup({ scenes: [scene(0, { referenceImageId: 'a.png' }), scene(1)] });
+    for (const batch of [/^Videos/, /^Frames/]) {
+      fireEvent.click(screen.getByRole('button', { name: batch }));
+      const { classList } = screen.getByRole('button', { name: 'Generate' });
+      expect([...classList]).toContain('port-btn-primary');
+      expect([...classList]).not.toContain('bg-port-bg');
+    }
   });
 
   it('keeps Videos disabled when no scene has a frame yet', () => {

@@ -77,4 +77,27 @@ describe('PipelineReverseOutline scene selection', () => {
     renderAt('/pipeline/series/ser-1/reverse-outline?scene=sc-gone');
     expect(await screen.findByText(/Click a scene marker/)).toBeInTheDocument();
   });
+
+  it('exposes PlotlineGrid row headers, button names, pressed states, and minimum hit targets', async () => {
+    const user = userEvent.setup();
+    renderAt();
+
+    const table = await screen.findByRole('table', { name: 'Plotline scene grid' });
+    expect(table.querySelector('caption')).toHaveClass('sr-only');
+    expect(screen.getByRole('rowheader', { name: 'Main thread' })).toHaveAttribute('scope', 'row');
+    expect(screen.getByRole('columnheader', { name: 'Plotline' })).toHaveAttribute('scope', 'col');
+
+    const openingButton = screen.getByRole('button', { name: 'Main thread: Opening scene' });
+    const secondButton = screen.getByRole('button', { name: 'Main thread: Second scene' });
+    expect(openingButton).toHaveAttribute('aria-pressed', 'false');
+    expect(secondButton).toHaveAttribute('aria-pressed', 'false');
+    expect(openingButton.className).toContain('min-w-6');
+    expect(openingButton.className).toContain('min-h-6');
+    expect(openingButton.className).toContain('pointer-coarse:min-h-11');
+    expect(openingButton.className).toContain('pointer-coarse:min-w-11');
+
+    await user.click(openingButton);
+    await waitFor(() => expect(openingButton).toHaveAttribute('aria-pressed', 'true'));
+    expect(secondButton).toHaveAttribute('aria-pressed', 'false');
+  });
 });

@@ -5,7 +5,9 @@
  * has captured into the catalog. Type chips + Universe/Series/Tag dropdowns
  * filter the set (#1762); all filter state lives in the URL (`?type=&universe=
  * &series=&tag=&q=&view=`) so a filtered catalog is shareable + back-button-
- * safe. The flat Grid view paginates past the old 200-item cap with "Load more";
+ * safe. The flat Grid view paginates past the old 200-item cap with "Load more"
+ * and keeps the number of loaded entries in `?loaded=`; a card's Back link adds
+ * `?at=` so the list opens at that entry again.
  * the Albums view groups ingredients by universe with pinned "Unsorted / Raw"
  * and "Orphaned" albums. The "+ New" inline form mirrors the Pipeline
  * series-create pattern; "Ingest" links to the paste-and-extract page, and
@@ -64,6 +66,8 @@ import { formatCount } from '../lib/formatters';
 // paint light while still filling a 3-column grid several rows deep; the old
 // fixed `limit: 200` silently truncated installs with more ingredients.
 const PAGE_SIZE = 60;
+// The most entries the API returns in one request.
+const MAX_REQUEST = 200;
 
 const fetchPlaceUniverses = () => listUniverseNames({ silent: true });
 
@@ -106,6 +110,8 @@ export default function Catalog() {
   // `updateParams` merges a patch and drops keys set to '' so a cleared filter
   // leaves the URL clean; `replace` avoids history spam while typing.
   const [searchParams, updateParams] = useUrlParams();
+  // Another filter is another list, which starts at the top.
+  const changeFilter = (patch) => updateParams({ ...patch, loaded: '', at: '' });
   const selectedType = searchParams.get('type') || '';
   const selectedUniverse = searchParams.get('universe') || '';
   const selectedSeries = searchParams.get('series') || '';
@@ -168,11 +174,14 @@ export default function Catalog() {
   // a page that later navigates away can drop a still-pending mirror write
   // instead of letting it fire after the fact and clobber the new route.
   const [scheduleQMirror, cancelQMirror] = useCancelableDebounce();
+  const urlQ = searchParams.get('q') || '';
+  const mirroredQ = useRef(urlQ);
+  mirroredQ.current = urlQ;
   useEffect(() => {
     scheduleQMirror(() => {
       const trimmed = searchInput.trim();
       setQ(trimmed);
-      updateParams({ q: trimmed }, { replace: true });
+      if (trimmed !== mirroredQ.current) updateParams({ q: trimmed, loaded: '', at: '' }, { replace: true });
     }, 300);
   }, [searchInput, updateParams, scheduleQMirror]);
 
@@ -180,7 +189,6 @@ export default function Catalog() {
   // different query while this page stays mounted) so the box + fetch never lag
   // the URL. Our own debounced write lands urlQ === q, so this is a no-op for
   // typing and only fires on a real external change.
-  const urlQ = searchParams.get('q') || '';
   useEffect(() => {
     if (urlQ !== q) {
       setSearchInput(urlQ);
@@ -226,13 +234,17 @@ export default function Catalog() {
     setActivePopover(null);
   }, []);
 
-  const fetchListPage = useCallback((offset) =>
-    listCatalogIngredients({ ...buildListParams(), limit: PAGE_SIZE, offset, silent: true })
+  const fetchListPage = useCallback((offset, limit = PAGE_SIZE) =>
+    listCatalogIngredients({ ...buildListParams(), limit, offset, silent: true })
       .then((data) => {
         if (!Array.isArray(data?.items)) throw new Error('Unexpected catalog response');
         return data.items;
       }),
   [buildListParams]);
+
+  // A new query can reach this list before the URL has dropped the count of the old one.
+  const wantedCount = useRef(PAGE_SIZE);
+  wantedCount.current = q === urlQ ? Math.max(PAGE_SIZE, Number.parseInt(searchParams.get('loaded'), 10) || 0) : PAGE_SIZE;
 
   const loadFirstPage = () => setListVersion((version) => version + 1);
 
@@ -243,10 +255,21 @@ export default function Catalog() {
     const generation = ++pageGeneration.current;
     setLoading(true);
     setLoadingMore(false);
-    fetchListPage(0).then((list) => {
+    const loadList = async () => {
+      const list = [];
+      const count = wantedCount.current;
+      for (;;) {
+        const limit = Math.min(MAX_REQUEST, count - list.length);
+        const page = await fetchListPage(list.length, limit);
+        list.push(...page);
+        const more = page.length === limit;
+        if (!more || list.length >= count || generation !== pageGeneration.current) return { list, more };
+      }
+    };
+    loadList().then(({ list, more }) => {
       if (generation !== pageGeneration.current) return;
       setItems(list);
-      setHasMore(list.length === PAGE_SIZE);
+      setHasMore(more);
       setListError(null);
       setLoading(false);
     }).catch((error) => {
@@ -275,6 +298,7 @@ export default function Catalog() {
         return [...prev, ...list.filter((item) => !loadedIds.has(item.id))];
       });
       setHasMore(list.length === PAGE_SIZE);
+      updateParams({ loaded: items.length + list.length }, { replace: true });
     }).catch((error) => {
       if (generation !== pageGeneration.current) return;
       toast.error(error?.message || 'Failed to load more ingredients');
@@ -282,6 +306,15 @@ export default function Catalog() {
       if (generation === pageGeneration.current) setLoadingMore(false);
     });
   };
+
+  const returnedTo = searchParams.get('at');
+  useEffect(() => {
+    if (!returnedTo || (view === 'grid' && (loading || listError))) return undefined;
+    document.querySelector(`[data-ingredient-id="${CSS.escape(returnedTo)}"]`)?.scrollIntoView({ block: 'center' });
+    // One frame later, so that the router has recorded the position for this history entry.
+    const frame = requestAnimationFrame(() => updateParams({ at: '' }, { replace: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [returnedTo, view, loading, listError, updateParams]);
 
   const totalCount = stats?.total;
   const countForType = (id) => stats?.byType ? (stats.byType[id] ?? 0) : null;
@@ -320,7 +353,7 @@ export default function Catalog() {
   const clearFilters = () => {
     setSearchInput('');
     setQ('');
-    updateParams({ type: '', universe: '', series: '', tag: '', q: '', scrap: '' });
+    changeFilter({ type: '', universe: '', series: '', tag: '', q: '', scrap: '' });
   };
 
   const handleCreate = async (e) => {
@@ -475,11 +508,12 @@ export default function Catalog() {
   };
 
   const openForm = () => {
-    setForm((previous) => ({ ...previous, universeId: selectedUniverse }));
+    setForm((previous) => ({ ...previous, universeId: selectedUniverse || previous.universeId }));
     setShowForm(true);
   };
 
-  // Single reset path used by Cancel + toolbar toggle + post-submit.
+  // Cancel and the toolbar toggle only hide the form; a created entry empties it.
+  const hideForm = () => setShowForm(false);
   const closeForm = () => {
     setForm((f) => ({ type: f.type, name: '', content: '', universeId: '' }));
     setShowForm(false);
@@ -684,7 +718,7 @@ export default function Catalog() {
           </Link>
           <button
             type="button"
-            onClick={showForm ? closeForm : openForm}
+            onClick={showForm ? hideForm : openForm}
             className="port-btn port-btn-primary flex-1 sm:flex-none gap-2 min-h-[40px]"
           >
             <Plus size={16} className="shrink-0" aria-hidden="true" />
@@ -708,7 +742,7 @@ export default function Catalog() {
       <div className="flex items-center gap-2 mb-4 -mx-4 px-4 overflow-x-auto scrollbar-hide touch-pan-x sm:mx-0 sm:px-0 sm:flex-wrap">
         <button
           type="button"
-          onClick={() => updateParams({ type: '' })}
+          onClick={() => changeFilter({ type: '' })}
           className={`pointer-coarse:min-h-11 inline-flex items-center shrink-0 whitespace-nowrap text-xs px-3 py-2 sm:py-1.5 rounded-full border ${
             selectedType === ''
               ? 'bg-port-accent border-port-accent text-port-on-accent'
@@ -721,7 +755,7 @@ export default function Catalog() {
           <button
             key={t.id}
             type="button"
-            onClick={() => updateParams({ type: selectedType === t.id ? '' : t.id })}
+            onClick={() => changeFilter({ type: selectedType === t.id ? '' : t.id })}
             className={`pointer-coarse:min-h-11 inline-flex items-center shrink-0 whitespace-nowrap text-xs px-3 py-2 sm:py-1.5 rounded-full border ${
               selectedType === t.id
                 ? 'bg-port-accent border-port-accent text-port-on-accent'
@@ -743,7 +777,7 @@ export default function Catalog() {
           <span className="truncate">
             Filtered by source{scrapTitle ? <>: <span className="text-white font-medium">{scrapTitle}</span></> : ' scrap'}
           </span>
-          <button type="button" onClick={() => updateParams({ scrap: '' })}
+          <button type="button" onClick={() => changeFilter({ scrap: '' })}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center gap-1 -mr-1.5 p-1.5 text-xs text-gray-400 hover:text-white shrink-0">
             <X size={12} aria-hidden="true" /> Clear
           </button>
@@ -760,7 +794,7 @@ export default function Catalog() {
             id="catalog-filter-universe"
             value={selectedUniverse}
             // Changing universe clears a now-out-of-scope series selection.
-            onChange={(e) => updateParams({ universe: e.target.value, series: '' })}
+            onChange={(e) => changeFilter({ universe: e.target.value, series: '' })}
             className="w-full sm:w-auto px-3 py-2 bg-port-card border border-port-border rounded text-white text-sm sm:min-w-[160px]"
           >
             <option value="">All universes</option>
@@ -774,7 +808,7 @@ export default function Catalog() {
           <select
             id="catalog-filter-series"
             value={selectedSeries}
-            onChange={(e) => updateParams({ series: e.target.value })}
+            onChange={(e) => changeFilter({ series: e.target.value })}
             className="w-full sm:w-auto px-3 py-2 bg-port-card border border-port-border rounded text-white text-sm sm:min-w-[160px]"
           >
             <option value="">All series</option>
@@ -788,7 +822,7 @@ export default function Catalog() {
           <select
             id="catalog-filter-tag"
             value={selectedTag}
-            onChange={(e) => updateParams({ tag: e.target.value })}
+            onChange={(e) => changeFilter({ tag: e.target.value })}
             className="w-full sm:w-auto px-3 py-2 bg-port-card border border-port-border rounded text-white text-sm sm:min-w-[140px]"
           >
             <option value="">All tags</option>
@@ -817,7 +851,7 @@ export default function Catalog() {
           universesResource={placeUniversesResource}
           creating={creating}
           onCreate={handleCreate}
-          onCancel={closeForm}
+          onCancel={hideForm}
           onBabble={cancelQMirror}
         />
       )}

@@ -46,8 +46,8 @@ async function recoverPaidScene(project, scene) {
     return paidClip ? {} : null;
   }
   const isPaidJob = isMeteredBackend(job?.params?.mode);
-  // A queued job of a paused project is canceled below, as before: it was never submitted.
-  if (isPaidJob && (job.status === 'running' || (job.status === 'queued' && project.status !== 'paused'))) {
+  // A queued job of a paused project is canceled below, unless its provider accepted it before the restart.
+  if (isPaidJob && (job.status === 'running' || (job.status === 'queued' && (project.status !== 'paused' || job.remoteSubmittedAt)))) {
     const { adoptSceneRender } = await import('./sceneRunner.js');
     adoptSceneRender(project, scene, job.id);
     console.log(`🔄 CD recovery: ${project.id} scene ${scene.sceneId} keeps its live render ${job.id.slice(0, 8)}`);
@@ -59,11 +59,36 @@ async function recoverPaidScene(project, scene) {
   return { holdReason: patch.renderHold?.reason ?? null };
 }
 
-/** The same rule for a plan step: its media job is found by owner and start time. */
-async function interruptedPlanStepPatch(step, jobs, projectId) {
+/** A plan step's metered media job, found by owner and start time. */
+function planStepJob(step, projectId) {
   const startedAt = Date.parse(step.startedAt ?? '') || 0;
-  const job = jobs.find((j) => j.owner === `creative-director:${projectId}` && isMeteredBackend(j.params?.mode)
+  return listJobs().find((j) => j.owner === `creative-director:${projectId}` && isMeteredBackend(j.params?.mode)
     && startedAt > 0 && (Date.parse(j.queuedAt ?? '') || 0) >= startedAt);
+}
+
+// Its provider accepted it before the restart, and the media queue goes on collecting it.
+const isContinuedRender = (job) => Boolean(job?.remoteSubmittedAt) && ['queued', 'running'].includes(job.status);
+
+/** Give the plan steps whose accepted render continues their listener back. Returns the ids they own. */
+async function adoptPlanStepRenders(project) {
+  const adopted = { stepIds: new Set(), jobIds: new Set(), runIds: new Set() };
+  for (const step of (project.plan?.steps || []).filter((s) => s.status === 'running')) {
+    const job = planStepJob(step, project.id);
+    if (!isContinuedRender(job)) continue;
+    const runId = project.runs?.findLast((run) => run.kind === 'plan-step' && run.stepId === step.stepId)?.runId;
+    const { adoptPlanStepJob } = await import('./planAdvance.js');
+    adoptPlanStepJob(project, step.stepId, job.id, runId);
+    adopted.stepIds.add(step.stepId);
+    adopted.jobIds.add(job.id);
+    if (runId) adopted.runIds.add(runId);
+    console.log(`🔄 CD recovery: ${project.id} step ${step.stepId} keeps its live render ${job.id.slice(0, 8)}`);
+  }
+  return adopted;
+}
+
+/** The same rule for a plan step without a live render. */
+async function interruptedPlanStepPatch(step, projectId) {
+  const job = planStepJob(step, projectId);
   if (!job || job.status === 'queued') return { status: 'pending' };
   if (job.status === 'completed') return { status: 'done', result: await finishedJobResult(job) };
   const hold = failedJobHold({ job, subject: 'This step', error: job.error || 'PortOS restarted while it was running' });
@@ -74,9 +99,10 @@ async function recoverLegacyProject(project, { recoveryStartedAt, completedAt, a
   // CDO Phase 2 (#2184): plan steps stuck in `running` lost their listener; reset to
   // `pending` for re-dispatch (their `plan-step` run rows are reaped by staleRuns below).
   const planSteps = Array.isArray(project.plan?.steps) ? project.plan.steps : [];
-  const stuckPlanSteps = planSteps.filter((s) => s.status === 'running');
+  const adoptedSteps = await adoptPlanStepRenders(project);
+  const stuckPlanSteps = planSteps.filter((s) => s.status === 'running' && !adoptedSteps.stepIds.has(s.stepId));
   for (const step of stuckPlanSteps) {
-    await updatePlanStep(project.id, step.stepId, await interruptedPlanStepPatch(step, listJobs(), project.id))
+    await updatePlanStep(project.id, step.stepId, await interruptedPlanStepPatch(step, project.id))
       .catch((e) => console.log(`⚠️ CD recovery: reset plan step ${step.stepId} of ${project.id} failed: ${e.message}`));
   }
   if (stuckPlanSteps.length) {
@@ -86,7 +112,7 @@ async function recoverLegacyProject(project, { recoveryStartedAt, completedAt, a
   const scenes = project.treatment?.scenes || [];
   const stuckScenes = scenes.filter((s) => STUCK_SCENE_STATUSES.has(s.status));
   const stuck = [];
-  const adoptedJobs = new Set();
+  const adoptedJobs = new Set(adoptedSteps.jobIds);
   let holdReason = null;
   for (const scene of stuckScenes) {
     const paid = await recoverPaidScene(project, scene);
@@ -109,7 +135,7 @@ async function recoverLegacyProject(project, { recoveryStartedAt, completedAt, a
   // Reap stale `running` runs AND retire their CoS tasks: resetOrphanedTasks would
   // otherwise respawn them, racing the fresh task recovery enqueues. `retireRuns` owns
   // that contract; nothing can be alive to kill, since this runs at boot.
-  const staleRuns = inflightRuns(project).filter((r) => r.status === 'running');
+  const staleRuns = inflightRuns(project).filter((r) => r.status === 'running' && !adoptedSteps.runIds.has(r.runId));
   if (staleRuns.length) {
     await retireRuns(project.id, {
       runs: staleRuns,
@@ -188,8 +214,15 @@ export async function recoverInFlightProjects() {
           if (project.videoOwnerInstanceId !== await localInstanceIdPromise) continue;
 
           const { reconcileVideoExecution } = await import('./videoExecution.js');
-          await retireRuns(project.id, { runs: inflightRuns(project), reason: 'Video production paused after restart', taskMetadata: { interruptedByRestart: 'true' } });
+          const { runIds } = await adoptPlanStepRenders(project);
+          await retireRuns(project.id, { runs: inflightRuns(project).filter((run) => !runIds.has(run.runId)), reason: 'Video production paused after restart', taskMetadata: { interruptedByRestart: 'true' } });
           await reconcileVideoExecution(project.id, { restarting: true });
+          for (const scene of (project.treatment?.scenes || []).filter((s) => s.status === 'rendering')) {
+            const job = findSceneRenderJob(listJobs(), project.id, scene);
+            if (!isContinuedRender(job)) continue;
+            const { adoptSceneRender } = await import('./sceneRunner.js');
+            adoptSceneRender(project, scene, job.id);
+          }
           continue;
         }
         // A peer replica carries another install's run state.

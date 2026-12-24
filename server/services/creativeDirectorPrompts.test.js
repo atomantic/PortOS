@@ -345,6 +345,10 @@ describe('negative prompts on a backend that takes none', () => {
     expect(prompt).not.toContain('You may also set `negativePrompt`');
   });
 
+  it('tells the planner how long a Reactor prompt may be', async () => {
+    expect(await buildPlanPrompt({ ...baseProject, aspectRatio: '9:16' }, { toolSpecs: [], videoBackend: 'reactor' })).toContain('"promptMaxChars":800');
+  });
+
   it('keeps the option in local plan prompts', async () => {
     expect(await buildPlanPrompt({ ...baseProject, aspectRatio: '9:16' }, { toolSpecs: [] })).toContain('You may also set `negativePrompt`');
   });

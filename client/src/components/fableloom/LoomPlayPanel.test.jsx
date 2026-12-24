@@ -63,6 +63,23 @@ describe('LoomPlayPanel', () => {
     }));
   });
 
+  it('goes on after the clip of a decision that a disconnected audience cannot answer', async () => {
+    const nodes = [
+      { ...episode.nodes[0], playbackMode: 'decision', audienceConnection: 'disconnected', videoHistoryId: 'gate-clip' },
+      episode.nodes[1],
+    ];
+    playLoomTurn.mockResolvedValue({ action: 'move', transitionId: 't1', narration: '', node: { ...episode.nodes[1], choices: [] } });
+    render(<LoomPlayPanel
+      loom={{ ...loom, participationMode: 'helper', audienceCommunicationMedium: 'radio' }}
+      episode={{ ...episode, nodes }}
+    />);
+
+    expect(screen.getByRole('button', { name: 'Video advances automatically' })).toBeDisabled();
+    fireEvent.ended(screen.getByLabelText('The Gate'));
+    expect((await screen.findAllByText('Inside')).length).toBeGreaterThan(0);
+    expect(playLoomTurn).toHaveBeenCalledWith('loom-1', 'ep-1', expect.objectContaining({ transitionId: 't1' }), { silent: true });
+  });
+
   it('presents produced media as the main stage with the teleplay beside it', () => {
     const onClose = vi.fn();
     const producedEpisode = {
@@ -703,6 +720,7 @@ describe('LoomPlayPanel', () => {
       id: 'ep-prod', number: 1, title: 'Production Pilot', startNodeId: 'node-prod',
       nodes: [{
         id: 'node-prod',
+        audienceConnection: 'connected',
         title: 'Courtyard',
         prose: 'You arrive at the courtyard.',
         playbackAssets: {
@@ -915,6 +933,7 @@ describe('LoomPlayPanel', () => {
       ...episode,
       nodes: [{
         ...episode.nodes[0],
+        audienceConnection: 'connected',
         playbackAssets: {
           entryVideoHistoryId: 'missing-entry',
           holdLoopVideoHistoryIds: ['hold-video'],
@@ -936,6 +955,63 @@ describe('LoomPlayPanel', () => {
     expect(screen.getByLabelText('The Gate')).toHaveAttribute('src', expect.stringContaining('hold-video'));
     expect(screen.getByText('Off-screen voice window open')).toBeInTheDocument();
     expect(playLoomTurn).not.toHaveBeenCalled();
+  });
+
+  // The badge had its own rule and said open where hosted play refuses an answer (#26705).
+  it.each([
+    ['open for a scene that takes live answers', 'helper', {}, true],
+    ['closed while the protagonist is on screen', 'helper', { interactionWindow: { enabled: true, protagonistPresence: 'onscreen' } }, false],
+    ['closed when live answers are off and the viewer is the protagonist', 'protagonist', { audienceConnection: 'disconnected' }, false],
+  ])('shows the voice window as %s', (_label, participationMode, changes, open) => {
+    const scene = {
+      ...episode.nodes[0], playbackMode: 'decision', audienceConnection: 'connected',
+      interactionWindow: { enabled: true, protagonistPresence: 'offscreen' }, ...changes,
+    };
+    render(<LoomPlayPanel loom={{ ...loom, participationMode }} episode={{ ...episode, nodes: [scene, episode.nodes[1]] }} />);
+    expect(screen.queryAllByText('Off-screen voice window open')).toHaveLength(open ? 1 : 0);
+  });
+
+  // The audience could never answer without the video whose end opened the scene (#26704).
+  describe('answers without the main clip on stage', () => {
+    const clipEpisode = {
+      ...episode,
+      nodes: [{
+        ...episode.nodes[0], playbackMode: 'decision', audienceConnection: 'connected', image: 'gate-still.png',
+        playbackAssets: { entryVideoHistoryId: 'entry-video', holdLoopVideoHistoryIds: ['hold-video'] },
+      }, episode.nodes[1]],
+    };
+    const host = async (user, played) => {
+      render(<LoomPlayPanel loom={{ ...loom, participationMode: 'helper' }} episode={played} />);
+      await user.click(screen.getByRole('button', { name: 'Host (QR)' }));
+      await user.click(screen.getByRole('button', { name: 'Start hosted session' }));
+      const { emit } = io.mock.results[0].value;
+      return () => emit.mock.calls.filter(([event]) => event === 'hosted:playback:update').at(-1)[1].phase;
+    };
+
+    it.each(['text', 'image'])('takes answers when the stage changes to %s', async (stage) => {
+      const user = userEvent.setup();
+      const reportedPhase = await host(user, clipEpisode);
+      expect(reportedPhase()).toBe('entry');
+      await user.selectOptions(screen.getByLabelText('Preview stage'), stage);
+      expect(reportedPhase()).toBe('hold');
+    });
+
+    it('takes answers after the main clip ends on video', async () => {
+      const user = userEvent.setup();
+      const reportedPhase = await host(user, clipEpisode);
+      expect(reportedPhase()).toBe('entry');
+      fireEvent.ended(screen.getByLabelText('The Gate'));
+      expect(reportedPhase()).toBe('hold');
+    });
+
+    it('keeps an automatic cut waiting for "Next cut"', async () => {
+      const user = userEvent.setup();
+      const cut = { ...clipEpisode, nodes: [{ ...clipEpisode.nodes[0], playbackMode: 'cut' }, clipEpisode.nodes[1]] };
+      const reportedPhase = await host(user, cut);
+      await user.selectOptions(screen.getByLabelText('Preview stage'), 'text');
+      expect(reportedPhase()).toBe('entry');
+      expect(screen.getByRole('button', { name: 'Next cut' })).toBeEnabled();
+    });
   });
 
   it('shows rehearsal details with inspector drawer', async () => {

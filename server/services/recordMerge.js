@@ -10,10 +10,13 @@
  * List-shaped fields are UNIONED (no data loss):
  *   - universe.categories  — variations deduped by id OR normalizeLabelKey(label)
  *   - universe.compositeSheets — by id OR label
- *   - universe.characters/places/objects — via storyBible.mergeExtractedBible
- *     (dedupes by name + aliases, the same identity the importer uses)
+ *   - universe.characters/places/objects — by name + aliases (the identity the
+ *     importer uses); a matched entry fills its blanks from the loser's and
+ *     unions imageRefs, aliases and reference sheets
  *   - universe.influences.{embrace,avoid} — case-insensitive dedupe
+ *   - universe.styleReferences — by id; styleImageRefs — by filename
  *   - series.seasons — by season `number`
+ *   - series.characterArcs — by character
  *   - imageRefs[] on matched variations/sheets — unioned so render history survives
  *
  * `dryRun: true` returns the proposed unioned record + the conflicting-field
@@ -29,8 +32,12 @@ import {
   normalizeLabelKey,
   VARIATIONS_PER_CATEGORY_MAX, COMPOSITE_SHEETS_MAX, INFLUENCES_PER_LIST_MAX, IMAGE_REFS_PER_ENTRY_MAX,
 } from './universeBuilder.js';
-import { mergeExtractedBible, BIBLE_KIND } from '../lib/story/storyBible.js';
-import { canonicalStringify, isEmptyScalar } from '../lib/objects.js';
+import { BIBLE_KIND, sortKey } from '../lib/story/storyBible.js';
+import { characterIdentityKey } from '../lib/characterEvolution.js';
+import { findSameBibleEntry } from '../lib/story/storyBibleMerge.js';
+import { BIBLE_LIMITS } from '../lib/bibleLimits.js';
+import { STYLE_REFERENCES_MAX } from '../lib/universe/universeBibleLimits.js';
+import { canonicalStringify, isEmptyScalar, isPlainObject } from '../lib/objects.js';
 import { getSeries, updateSeries, deleteSeries, listSeries } from './pipeline/series.js';
 import { reassignIssuesToSeries, recomputeIssueNumbersForSeries, listIssues } from './pipeline/issues.js';
 import {
@@ -40,6 +47,7 @@ import {
 } from './mediaCollections.js';
 import { isStr } from '../lib/textUtils.js';
 import { codedError } from '../lib/codedError.js';
+import { countLinks, findLinks, moveLinks, moveSeriesToUniverse, replaceIds } from './recordMergeLinks.js';
 
 // Own error code (both the universe-builder and pipeline routers map it to
 // 400). get*() NOT_FOUND errors propagate with their own per-record codes,
@@ -177,6 +185,53 @@ export const unionInfluences = (survivor = {}, loser = {}) => {
   };
 };
 
+const isBlank = (v) => isEmptyScalar(v) || (isPlainObject(v) && Object.values(v).every(isBlank));
+
+// A lock and a render in flight belong to the entry they were set on.
+const NOT_CARRIED = new Set(['locked', 'referenceSheetRequests']);
+
+// A FableLoom scene names the outfit it shows, so each one stays, or its id leads to the same-named one that does.
+const unionWardrobes = (survivor, loser, ids) => {
+  const out = [...survivor];
+  for (const outfit of loser) {
+    const same = out.find(({ id, name }) => id === outfit.id || lc(name) === lc(outfit.name));
+    if (!same) out.push(outfit);
+    else if (same.id !== outfit.id) ids.set(outfit.id, same.id);
+  }
+  return out.slice(0, BIBLE_LIMITS.WARDROBES_PER_CHARACTER_MAX);
+};
+
+/**
+ * Union two canon lists of one `kind`. Both sides are the user's work, so unlike the prose extractor's
+ * merge every blank field of a matched survivor entry is filled, also on a locked one, and pictures,
+ * sheets, outfits and names of both are kept. Where both hold a different text the survivor's stays.
+ * `ids` receives the id of each folded entry and outfit with the id of the one that stands for it now.
+ */
+const unionCanon = (survivor, loser, kind, ids) => {
+  const out = (Array.isArray(survivor) ? survivor : []).map((entry) => ({ ...entry }));
+  for (const entry of Array.isArray(loser) ? loser : []) {
+    const match = findSameBibleEntry(out, entry, kind);
+    if (!match) {
+      if (out.length < BIBLE_LIMITS.ENTRIES_PER_BIBLE_MAX) out.push({ ...entry });
+      continue;
+    }
+    if (entry.id && !out.some(({ id }) => id === entry.id)) ids.set(entry.id, match.id);
+    if (entry.wardrobes?.length && match.wardrobes?.length) match.wardrobes = unionWardrobes(match.wardrobes, entry.wardrobes, ids);
+    for (const [key, value] of Object.entries(entry)) {
+      if (!NOT_CARRIED.has(key) && isBlank(match[key]) && !isBlank(value)) match[key] = value;
+    }
+    if (entry.imageRefs?.length) match.imageRefs = unionImageRefs(entry.imageRefs, match.imageRefs);
+    if (entry.referenceSheets) match.referenceSheets = { ...entry.referenceSheets, ...match.referenceSheets };
+    if (kind !== BIBLE_KIND.PLACE) {
+      const known = new Set([lc(match.name)]);
+      match.aliases = [...(match.aliases || []), entry.name, ...(entry.aliases || [])]
+        .filter((name) => lc(name) && !known.has(lc(name)) && known.add(lc(name)));
+    }
+  }
+  const keyOf = sortKey(kind);
+  return out.sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
+};
+
 // Union series seasons by `number`: survivor seasons first; loser seasons whose
 // number isn't already present get appended. On a number collision the loser
 // season is NOT dropped — its non-empty fields gap-fill the survivor season (the
@@ -206,6 +261,17 @@ const unionSeasons = (survivor = [], loser = []) => {
     if (Number.isFinite(l?.number)) byNumber.set(l.number, l);
   }
   return out;
+};
+
+// Union the arcs of the characters: a character with one on both sides keeps the survivor's, with its blanks filled.
+const unionCharacterArcs = (survivor = [], loser = []) => {
+  const keyOf = (arc) => characterIdentityKey(arc.characterId, arc.characterName);
+  const own = new Map((survivor || []).map((arc) => [keyOf(arc), arc]));
+  for (const arc of loser || []) {
+    const kept = own.get(keyOf(arc));
+    own.set(keyOf(arc), kept ? { ...kept, ...Object.fromEntries(Object.entries(arc).filter(([key]) => isEmptyScalar(kept[key]))) } : arc);
+  }
+  return [...own.values()];
 };
 
 /**
@@ -257,7 +323,7 @@ const resolveScalars = (fields, survivor, loser, fieldChoices = {}, fieldOverrid
   return { values, conflicts, autoResolved };
 };
 
-const UNIVERSE_SCALARS = ['name', 'starterPrompt', 'logline', 'premise', 'styleNotes'];
+const UNIVERSE_SCALARS = ['name', 'starterPrompt', 'logline', 'premise', 'styleNotes', 'visualProfile'];
 const SERIES_SCALARS = [
   'name', 'logline', 'premise', 'styleNotes', 'styleGuide', 'titleLogo', 'author',
   'stylePromptOverride', 'stylePromptOverrideMode', 'targetFormat', 'issueCountTarget', 'arc',
@@ -266,6 +332,9 @@ const SERIES_SCALARS = [
   // tombstoned); if both are linked differently it's surfaced as a conflict.
   'writersRoomWorkId',
 ];
+
+// Maps of settings: the survivor's own entries win, the loser's fill the gaps.
+const SERIES_SETTINGS = ['exportSettings', 'editorialCheckConfig', 'severityWeights', 'blockingSeverities'];
 
 // ---- union summary (preview only) ----
 //
@@ -299,28 +368,44 @@ export const summarizeUniverseUnion = (survivor, record) => [
   listRow('Negative prompt (avoid)', survivor.influences?.avoid, record.influences?.avoid),
   summaryRow('Categories', categoryVariationCount(survivor.categories), categoryVariationCount(record.categories)),
   listRow('Composite sheets', survivor.compositeSheets, record.compositeSheets),
+  listRow('Art references', survivor.styleReferences, record.styleReferences),
   listRow('Characters', survivor.characters, record.characters),
   listRow('Places', survivor.places, record.places),
   listRow('Objects', survivor.objects, record.objects),
 ].filter((r) => r.merged > 0);
 
 /** Per-list-field combine summary for a series merge preview. */
-export const summarizeSeriesUnion = (survivor, record) =>
-  [listRow('Seasons', survivor.seasons, record.seasons)].filter((r) => r.merged > 0);
+export const summarizeSeriesUnion = (survivor, record) => [
+  listRow('Seasons', survivor.seasons, record.seasons),
+  listRow('Character arcs', survivor.characterArcs, record.characterArcs),
+].filter((r) => r.merged > 0);
 
-/** Build the unioned universe patch + conflict report from survivor + loser. */
+/**
+ * Build the unioned universe patch + conflict report from survivor + loser. `canonIds` maps the id of
+ * every folded canon entry to the kept one, for the records that name it.
+ */
 export const buildUniverseUnion = (survivor, loser, fieldChoices = {}, fieldOverrides = {}) => {
   const { values, conflicts, autoResolved } = resolveScalars(UNIVERSE_SCALARS, survivor, loser, fieldChoices, fieldOverrides);
+  const canonIds = new Map();
+  const canon = {
+    characters: unionCanon(survivor.characters, loser.characters, BIBLE_KIND.CHARACTER, canonIds),
+    places: unionCanon(survivor.places, loser.places, BIBLE_KIND.PLACE, canonIds),
+    objects: unionCanon(survivor.objects, loser.objects, BIBLE_KIND.OBJECT, canonIds),
+  };
   const record = {
     ...values,
     categories: unionCategories(survivor.categories, loser.categories),
     compositeSheets: unionEntryList(survivor.compositeSheets, loser.compositeSheets, COMPOSITE_SHEETS_MAX),
     influences: unionInfluences(survivor.influences, loser.influences),
-    characters: mergeExtractedBible(survivor.characters, loser.characters, BIBLE_KIND.CHARACTER),
-    places: mergeExtractedBible(survivor.places, loser.places, BIBLE_KIND.PLACE),
-    objects: mergeExtractedBible(survivor.objects, loser.objects, BIBLE_KIND.OBJECT),
+    // A link, not text: the survivor's board stays, and only a survivor without one takes the loser's.
+    moodBoardId: survivor.moodBoardId || loser.moodBoardId,
+    styleReferences: unionEntryList(survivor.styleReferences, loser.styleReferences, STYLE_REFERENCES_MAX),
+    // The last one is the universe's current picture, so the survivor's come last.
+    styleImageRefs: unionImageRefs(loser.styleImageRefs, survivor.styleImageRefs),
+    // The entries name each other: relationships, and objects with their owner.
+    ...replaceIds(canon, canonIds),
   };
-  return { record, conflicts, autoResolved, unionSummary: summarizeUniverseUnion(survivor, record) };
+  return { record, conflicts, autoResolved, unionSummary: summarizeUniverseUnion(survivor, record), canonIds };
 };
 
 /** Build the unioned series patch + conflict report from survivor + loser. */
@@ -329,6 +414,13 @@ export const buildSeriesUnion = (survivor, loser, fieldChoices = {}, fieldOverri
   const record = {
     ...values,
     seasons: unionSeasons(survivor.seasons, loser.seasons),
+    characterArcs: unionCharacterArcs(survivor.characterArcs, loser.characterArcs),
+    // The author record goes with the byline.
+    authorId: [survivor, loser].find((side) => side.author === values.author && side.authorId)?.authorId ?? null,
+    // The check runs against the reference it was switched on for.
+    ...(survivor.factReference ? {} : { factReference: loser.factReference, factCritical: survivor.factCritical === true || loser.factCritical === true }),
+    primaryManuscriptType: survivor.primaryManuscriptType || loser.primaryManuscriptType,
+    ...Object.fromEntries(SERIES_SETTINGS.map((field) => [field, { ...loser[field], ...survivor[field] }])),
   };
   return { record, conflicts, autoResolved, unionSummary: summarizeSeriesUnion(survivor, record) };
 };
@@ -346,8 +438,10 @@ const requireResolved = (conflicts) => {
 
 /**
  * Merge two duplicate universes. `dryRun` returns a preview without writing.
- * On execute: writes the unioned survivor, re-points the loser's child series
- * + media collection, then tombstones the loser.
+ * On execute: writes the unioned survivor, re-points the loser's child series, the
+ * other records that name it or its canon entries (recordMergeLinks.js), its media
+ * collection and its catalog links, then tombstones the loser. A loser whose
+ * deletion would be refused is refused before the first write.
  */
 export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { dryRun = false, fieldOverrides = {} } = {}) {
   if (!survivorId || !loserId || survivorId === loserId) {
@@ -356,13 +450,15 @@ export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { d
   const survivor = await getUniverse(survivorId);
   const loser = await getUniverse(loserId);
 
-  const { record, conflicts, autoResolved, unionSummary } = buildUniverseUnion(survivor, loser, fieldChoices, fieldOverrides);
+  const { record, conflicts, autoResolved, unionSummary, canonIds } = buildUniverseUnion(survivor, loser, fieldChoices, fieldOverrides);
 
-  // Cascade preview: which series re-point, how many collection items fold.
+  // Cascade preview: which series and other records re-point, how many collection items fold.
   const childSeries = (await listSeries()).filter((s) => s.universeId === loserId);
   const loserCollection = await findCollectionByUniverseId(loserId);
+  const links = await findLinks('universe', loserId);
   const cascade = {
     seriesToRepoint: childSeries.map((s) => ({ id: s.id, name: s.name })),
+    linkedRecords: countLinks(links),
     loserCollectionItemCount: loserCollection ? (loserCollection.items || []).length : 0,
   };
 
@@ -370,6 +466,10 @@ export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { d
     return { survivorId, loserId, preview: { ...survivor, ...record }, conflicts, autoResolved, unionSummary, cascade };
   }
   requireResolved(conflicts);
+
+  // Whatever would refuse the loser's deletion refuses here, while nothing is written yet.
+  const { moveUniversePrimitives } = await import('./catalog/catalogPrimitives.js');
+  await moveUniversePrimitives(loserId, survivorId, { rehearse: true });
 
   // 1. Write the unioned survivor (mutator form bypasses the literal-patch
   //    imageRef / reference-sheet preservation guards — our union already has
@@ -388,9 +488,11 @@ export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { d
   //    tombstones). Best-effort-tombstoning instead would orphan those children.
   const repointFailed = [];
   for (const s of childSeries) {
-    await updateSeries(s.id, { universeId: survivorId })
+    await moveSeriesToUniverse(s.id, survivorId, canonIds)
       .catch((err) => repointFailed.push({ id: s.id, name: s.name, error: err?.message || String(err) }));
   }
+  // The other records that name the universe: a link to the tombstone would be lost.
+  repointFailed.push(...await moveLinks(links, survivorId, canonIds));
   if (repointFailed.length > 0) {
     throw cascadeError('Universe', survivorId, loserId, repointFailed);
   }
@@ -410,10 +512,11 @@ export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { d
     });
   }
 
-  // 4. Tombstone the loser (children re-pointed → guard passes).
+  // 4. Move the catalog links, then tombstone the loser (children re-pointed → guard passes).
+  await moveUniversePrimitives(loserId, survivorId);
   await deleteUniverse(loserId);
 
-  console.log(`🧬 mergeUniverses: folded ${loserId} into ${survivorId} (${cascade.seriesToRepoint.length} series re-pointed, ${cascade.loserCollectionItemCount} collection items)`);
+  console.log(`🧬 mergeUniverses: folded ${loserId} into ${survivorId} (${cascade.seriesToRepoint.length} series and ${links.length} other records re-pointed, ${cascade.loserCollectionItemCount} collection items)`);
   return { survivorId, loserId, merged: true, cascade };
 }
 
@@ -422,8 +525,8 @@ export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { d
 /**
  * Merge two duplicate series (must be in the same universe — the caller scopes
  * candidates that way). `dryRun` returns a preview without writing. On execute:
- * writes the unioned survivor, re-points the loser's issues + media collection,
- * then tombstones the loser.
+ * writes the unioned survivor, re-points the loser's issues, the other records
+ * that name it (recordMergeLinks.js) + media collection, then tombstones the loser.
  */
 export async function mergeSeries(survivorId, loserId, fieldChoices = {}, { dryRun = false, fieldOverrides = {} } = {}) {
   if (!survivorId || !loserId || survivorId === loserId) {
@@ -450,8 +553,10 @@ export async function mergeSeries(survivorId, loserId, fieldChoices = {}, { dryR
   // the loser's season maps to a survivor season of the same number; count for
   // the preview.
   const loserIssues = await listIssues({ seriesId: loserId });
+  const links = await findLinks('series', loserId);
   const cascade = {
     issuesToRepoint: loserIssues.length,
+    linkedRecords: countLinks(links),
     loserCollectionItemCount: loserCollection ? (loserCollection.items || []).length : 0,
   };
 
@@ -508,6 +613,16 @@ export async function mergeSeries(survivorId, loserId, fieldChoices = {}, { dryR
   //      and closes that resumability gap.
   await recomputeIssueNumbersForSeries(survivorId);
 
+  // 2.6. The other records that name the series: a link to the tombstone would be lost.
+  const repointFailed = await moveLinks(links, survivorId);
+  // Canon that the folded series introduced is the kept one's now, so its Autopilot may still unlock it.
+  await updateUniverse(survivorUniverseId, ({ characters, places, objects }) => {
+    const canon = { characters, places, objects };
+    const moved = replaceIds(canon, new Map([[loserId, survivorId]]));
+    return moved === canon ? null : moved;
+  }).catch((err) => err?.code !== 'NOT_FOUND' && repointFailed.push({ id: survivorUniverseId, name: 'Canon of the universe', error: err?.message || String(err) }));
+  if (repointFailed.length > 0) throw cascadeError('Series', survivorId, loserId, repointFailed);
+
   // 3. Fold the loser's series-collection into the survivor's, then tombstone it.
   if (loserCollection && (loserCollection.items || []).length > 0) {
     const survivorCollection = await findOrCreateSeriesCollection({ seriesId: survivorId, seriesName: record.name || survivor.name });
@@ -524,6 +639,6 @@ export async function mergeSeries(survivorId, loserId, fieldChoices = {}, { dryR
   // 4. Tombstone the loser.
   await deleteSeries(loserId);
 
-  console.log(`🧬 mergeSeries: folded ${loserId} into ${survivorId} (${cascade.issuesToRepoint} issues re-pointed, ${cascade.loserCollectionItemCount} collection items)`);
+  console.log(`🧬 mergeSeries: folded ${loserId} into ${survivorId} (${cascade.issuesToRepoint} issues and ${links.length} other records re-pointed, ${cascade.loserCollectionItemCount} collection items)`);
   return { survivorId, loserId, merged: true, cascade };
 }

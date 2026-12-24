@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { ChevronLeft, ChevronRight, X, Search, Eye, BarChart3, Gauge, ShieldCheck } from '../../../icons';
+import useSwapFocus from '../../../../hooks/useSwapFocus.js';
 import { RapidReaderModal } from '../../../RapidReader';
 import { ELEMENTS_PRACTICE_MODES as PRACTICE_MODES } from '../trainerModes';
 import { PERIODIC_TABLE, ELEMENT_CATEGORIES, ROW_LABELS, getCategory, elementMasteryProgress, recommendedElementsMode } from './elementsData';
@@ -51,6 +52,7 @@ export function ElementsSongMain({ item, mastery, onSelectMode, onBack, onAttest
   // isHighlighted so selecting an element still auto-opens its verses.
   const [openVerses, setOpenVerses] = useState({});
   const [attestConfirming, setAttestConfirming] = useState(false);
+  const attestRef = useSwapFocus(attestConfirming);
   const [attesting, setAttesting] = useState(false);
   const [attestError, setAttestError] = useState('');
   const retention = mastery.retention || { status: 'learning' };
@@ -139,13 +141,13 @@ export function ElementsSongMain({ item, mastery, onSelectMode, onBack, onAttest
         {retention.status === 'learning' && (
           attestConfirming ? (
             <div className="flex items-center gap-2">
-              <button onClick={() => setAttestConfirming(false)} disabled={attesting} className="min-h-11 px-3 text-sm text-gray-400 hover:text-white">Cancel</button>
+              <button ref={attestRef} onClick={() => setAttestConfirming(false)} disabled={attesting} className="min-h-11 px-3 text-sm text-gray-400 hover:text-white">Cancel</button>
               <button onClick={confirmAttestation} disabled={attesting} className="min-h-11 px-3 text-sm bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg">
                 {attesting ? 'Saving...' : 'Yes, I know these'}
               </button>
             </div>
           ) : (
-            <button onClick={() => setAttestConfirming(true)} className="shrink-0 min-h-11 px-3 text-sm border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 rounded-lg">
+            <button ref={attestRef} onClick={() => setAttestConfirming(true)} className="shrink-0 min-h-11 px-3 text-sm border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 rounded-lg">
               I already know this
             </button>
           )
@@ -324,7 +326,7 @@ export function ElementsSongMain({ item, mastery, onSelectMode, onBack, onAttest
                 <div className="flex items-center gap-2">
                   <button type="button" onClick={() => setOpenVerses(prev => ({ ...prev, [chunk.id]: !isOpen }))}
                     aria-expanded={isOpen}
-                    className={`flex-1 min-w-0 flex items-center justify-between gap-2 cursor-pointer text-sm py-1 hover:text-white transition-colors ${isHighlighted ? 'text-port-accent font-medium' : 'text-gray-300'}`}>
+                    className={`flex-1 min-w-0 flex items-center justify-between gap-2 pointer-coarse:min-h-11 cursor-pointer text-sm py-1 hover:text-white transition-colors ${isHighlighted ? 'text-port-accent font-medium' : 'text-gray-300'}`}>
                     <span className="min-w-0 flex items-center gap-1.5">
                       <ChevronRight size={14} className={`shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
                       <span className="truncate">{chunk.label}{isHighlighted && <span className="text-xs text-port-accent/60 ml-2">contains {selectedElement}</span>}</span>

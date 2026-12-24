@@ -178,7 +178,7 @@ it('exposes category toggle states and updates the goal picker with filters', as
   await user.click(screen.getByRole('button', { name: 'Creative' }));
   expect(screen.getByRole('button', { name: 'Creative', pressed: false })).toBeVisible();
   expect(picker.queryByRole('button', { name: /restore the boat/i })).not.toBeInTheDocument();
-  await user.type(screen.getByRole('textbox', { name: 'Search goals' }), 'celestial');
+  await user.type(screen.getByRole('searchbox', { name: 'Search goals' }), 'celestial');
   expect(picker.getByRole('button', { name: /learn celestial navigation/i })).toBeVisible();
   expect(picker.queryByRole('button', { name: /sail across an ocean/i })).not.toBeInTheDocument();
 });
@@ -246,7 +246,7 @@ describe('filtered-empty state', () => {
   it('distinguishes filtered-out goals from a first-run empty tree and recovers', async () => {
     const user = userEvent.setup();
     await renderTree();
-    await user.type(screen.getByRole('textbox'), 'zzz-no-match');
+    await user.type(screen.getByRole('searchbox'), 'zzz-no-match');
     expect(screen.getByText(/no goals match/i)).toBeInTheDocument();
     expect(screen.queryByText(/no goals to display/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /reset filters/i }));
@@ -323,4 +323,14 @@ it('organizes with the global default model only after submission, and omits pro
   expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Organize' }));
   expect(organizeGoals).toHaveBeenCalledWith({}, { silent: true });
+});
+
+it('returns the keyboard to Add after a goal is created', async () => {
+  createGoal.mockResolvedValue({ id: 'g-new' });
+  const user = userEvent.setup();
+  await renderTree();
+  await user.click(screen.getByRole('button', { name: 'Add' }));
+  await user.type(screen.getByLabelText('New goal title'), 'Example{Enter}');
+  expect(screen.queryByLabelText('New goal title')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Add' })).toHaveFocus();
 });

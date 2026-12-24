@@ -12,7 +12,7 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector';
 import IngredientPicker from '../IngredientPicker';
 import ListLoadError from '../ui/ListLoadError';
@@ -21,7 +21,7 @@ import { Plus, X } from '../icons';
 import { getCatalogIngredientCards } from '../../services/apiCatalog.js';
 import { isProcessProvider } from '../../lib/providers/providerTypes';
 import { supportsToolFreeOneShot } from '../../lib/providers/providerSelection.js';
-import { getSketchWriter } from '../../services/apiCreativeCommission.js';
+import { getCommissionMusicMood, getSketchWriter } from '../../services/apiCreativeCommission.js';
 import { isCompositeProviderId } from '../../lib/providers/providerRef';
 import { getProviders } from '../../services/apiProviders.js';
 import { Link } from '../../lib/router/index.js';
@@ -30,6 +30,8 @@ import { HOSTED_CHOSEN_SECONDS_MAX } from '../../../../server/lib/creative/creat
 import { videoFormatIssue } from '../../../../server/lib/video/videoFormats.js';
 import UniverseMoodBoardPicker, { useStyleSourceLists } from '../media/UniverseMoodBoardPicker';
 import CronSchedulePicker from '../CronSchedulePicker';
+import useListResource from '../../hooks/useListResource.js';
+import { boardIdFromChoice } from '../../lib/styleSourceChoice.js';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
 import {
   inputCls, labelCls,
@@ -50,7 +52,7 @@ const INTENT_PLACEHOLDER = `something surreal, dreamlike, unsettlingly beautiful
 Describe the cause, not the effect: physics and emotion, not adjectives.
 One causal beat per shot, in order. Diegetic audio only, no music.`;
 
-export default function CommissionConfigForm({ form, patchForm, saving, onSave, onCancel, saveLabel = 'Save' }) {
+export default function CommissionConfigForm({ form, patchForm, saving, onSave, onCancel, saveLabel = 'Save', showEnabled = false }) {
   const userTimezone = useUserTimezone();
   const { generation } = form;
   const models = useBackendModels(form.sketchSet ? [] : backendFieldsForAbility(form.targetAbility));
@@ -112,14 +114,17 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
             placeholder="Nightly Surreal"
           />
         </div>
-        <label className="flex items-center gap-2 text-sm text-gray-300">
-          <input
-            type="checkbox"
-            checked={form.enabled}
-            onChange={(e) => patchForm(['enabled'], e.target.checked)}
-          />
-          Enabled (fires on schedule)
-        </label>
+        {/* A saved commission has Pause and Resume for this. */}
+        {showEnabled && (
+          <label className="flex items-center gap-2 text-sm text-port-text">
+            <input
+              type="checkbox"
+              checked={form.enabled}
+              onChange={(e) => patchForm(['enabled'], e.target.checked)}
+            />
+            Enabled (fires on schedule)
+          </label>
+        )}
       </section>
 
       {/* Everything a set needs comes first; what follows is optional. */}
@@ -210,7 +215,7 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
       </section>
 
       {/* Style source — a universe / mood board as the art-direction base */}
-      <StyleSourceSection styleSource={form.styleSource} sketchSet={!!form.sketchSet} patchForm={patchForm} />
+      <StyleSourceSection styleSource={form.styleSource} sketchSet={!!form.sketchSet} tasteOn={tasteOn && !form.sketchSet} patchForm={patchForm} />
 
 
       {!form.sketchSet && schedule}
@@ -344,7 +349,7 @@ function SeedEntriesField({ seedRefs, universeId, onChange }) {
 // notes, and style images plus the board's through-line and pins become the
 // art-direction base the Creative Director works from; the Style notes above
 // refine it.
-function StyleSourceSection({ styleSource, sketchSet, patchForm }) {
+function StyleSourceSection({ styleSource, sketchSet, tasteOn, patchForm }) {
   const lists = useStyleSourceLists();
   return (
     <section className="space-y-3 border-t border-port-border pt-4">
@@ -364,8 +369,25 @@ function StyleSourceSection({ styleSource, sketchSet, patchForm }) {
         onUniverseChange={(value) => patchForm(['styleSource', 'universeId'], value)}
         onBoardChoiceChange={(value) => patchForm(['styleSource', 'moodBoardChoice'], value)}
       />
+      {tasteOn && <MusicMoodNote universeId={styleSource.universeId} moodBoardId={boardIdFromChoice(styleSource.moodBoardChoice)} />}
     </section>
   );
+}
+
+// A taste run's music engine reads only the look's mood words, so say which they are.
+function MusicMoodNote({ universeId, moodBoardId }) {
+  const picked = !!(universeId || moodBoardId);
+  const fetchMood = useCallback(
+    () => getCommissionMusicMood({ universeId, moodBoardId }, { silent: true }).then(({ mood }) => [mood]),
+    [universeId, moodBoardId],
+  );
+  const { items: [mood], state, error, retry } = useListResource(fetchMood, { enabled: picked });
+  if (!picked) return null;
+  if (state === 'error') return <ListLoadError what="the mood words" error={error} onRetry={retry} />;
+  if (state !== 'ready') return null;
+  return mood
+    ? <p className="text-xs text-port-text-muted break-words">The music prompt adds: “Mood: {mood}.”</p>
+    : <p className="text-xs text-port-warning">This look has no text, so it has no effect on the music.</p>;
 }
 
 // Generation params for the selected output type (#2769). Renders the ability's
@@ -430,6 +452,12 @@ function GenerationSection({ ability, generation, limits, warning, patchForm }) 
       {warning && <p className="text-xs text-port-warning">{warning}</p>}
     </section>
   );
+}
+
+// A stored choice that is not in the list, so the select never shows the default in its place.
+function MissingOption({ id, list = [] }) {
+  if (!id || list.some((entry) => entry.id === id)) return null;
+  return <option value={id}>{id}{list.length > 0 && ' (not on this machine)'}</option>;
 }
 
 function MusicTasteSection({ musicTaste, music, patchForm }) {
@@ -506,6 +534,7 @@ function MusicTasteSection({ musicTaste, music, patchForm }) {
               }}
             >
               <option value="">Automatic</option>
+              <MissingOption id={pickedEngineId} list={catalog?.engines} />
               {(catalog?.engines || []).map((engine) => <option key={engine.id} value={engine.id}>{engine.name}</option>)}
             </select>
           </div>
@@ -522,6 +551,7 @@ function MusicTasteSection({ musicTaste, music, patchForm }) {
               }}
             >
               <option value="">{pickedEngineId ? `Default model${selectedEngine ? ` (${selectedEngine.defaultModelId})` : ''}` : 'Automatic'}</option>
+              <MissingOption id={musicTaste.musicModelId} list={selectedEngine?.models} />
               {(selectedEngine?.models || []).map((model) => <option key={model.id} value={model.id}>{model.name || model.id}</option>)}
             </select>
           </div>
@@ -624,6 +654,7 @@ function RenderBackendSection({ ability, generation, models, patchForm }) {
                     onChange={(e) => patchForm(['generation', field.modelKey], e.target.value || null)}
                   >
                     <option value="">Default ({list.find((m) => m.default)?.name || list[0]?.name || 'install default'})</option>
+                    <MissingOption id={generation?.[field.modelKey]} list={list} />
                     {list.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
                   </select>
                 </div>

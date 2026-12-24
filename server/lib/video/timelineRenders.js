@@ -13,10 +13,13 @@ export function latestTimelineRenders(history) {
   return latest;
 }
 
-/** What the editor and the film's cut list say about a finished render. */
+/** What the editor says about a finished render. */
 export const lastRenderOf = (entry) => (entry ? { lastRender: { historyId: entry.id, at: entry.createdAt } } : {});
 
 /** Identity of everything a render shows and plays. The project's name and its tracks' names are not part of it. */
 export const timelineCutHash = ({ segments, overlays, audio, finishing = null, canvas = null }) => sha256Text(JSON.stringify([
   segments, overlays, audio.clipVolume, audio.tracks.map(({ label: _label, ...track }) => track), finishing, canvas,
 ]));
+
+/** Whether the cut changed since `entry` was rendered; a render from before the hash was recorded cannot say. */
+export const renderShowsOlderCut = (entry, project) => !!entry.timelineCutHash && entry.timelineCutHash !== timelineCutHash(project);

@@ -2,7 +2,7 @@
  * Time Capsule Service
  *
  * Creates versioned snapshots of digital twin data for historical preservation.
- * Supports creating, listing, viewing, comparing, and deleting snapshots.
+ * Supports creating, listing, viewing, relabeling, comparing, and deleting snapshots.
  */
 
 import { unlink, readdir } from 'node:fs/promises';
@@ -16,6 +16,8 @@ import { chronotypeBehavioralInputSchema } from '../lib/identityValidation.js';
 import { traitRows } from '../lib/digitalTwin/identityPortraitMarkdown.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { isMortalLoomEnabled } from './mortalLoomStore.js';
+import { DEFAULT_GOALS, GOALS_FILE, loadJSON } from './identity/store.js';
 
 const DIGITAL_TWIN_DIR = PATHS.digitalTwin;
 const SNAPSHOTS_DIR = join(DIGITAL_TWIN_DIR, 'snapshots');
@@ -78,20 +80,6 @@ async function saveIndex(index) {
 }
 
 /**
- * Count saved markers across both legacy snapshot shapes (`savedMarkers` map,
- * `markers` array) and the aggregate snapshot summary (`markerCount`).
- */
-function countGenomeMarkers(genome) {
-  if (!isPlainObject(genome)) return 0;
-  if (isPlainObject(genome.savedMarkers)) return Object.keys(genome.savedMarkers).length;
-  if (Array.isArray(genome.markers)) return genome.markers.length;
-  if (typeof genome.markerCount === 'number' && Number.isFinite(genome.markerCount)) {
-    return genome.markerCount;
-  }
-  return 0;
-}
-
-/**
  * Project live genome metadata into aggregate summary counts only so newly
  * created snapshots never retain raw `savedMarkers`, genotypes, notes, or upload `filename`.
  */
@@ -111,7 +99,8 @@ function summarizeGenomeForSnapshot(genome) {
     uploadedAt: genome.uploadedAt ?? null,
     snpCount: typeof genome.snpCount === 'number' ? genome.snpCount : 0,
     build: genome.build ?? null,
-    markerCount: countGenomeMarkers(genome),
+    // Without the curated markers that the genome file does not contain.
+    markerCount: markerList.filter(marker => marker?.status !== 'not_found').length,
     statusCounts,
     lastScanAt: genome.lastScanAt ?? null
   };
@@ -134,6 +123,18 @@ function omitGeneticMarkerMaps(key, parsed) {
 }
 
 /**
+ * The goals document the Goals page shows while MortalLoom sync is on; `goals.json` can lag
+ * behind that store. Null when sync is off or the store cannot be read.
+ */
+async function readSyncedGoals() {
+  if (!(await isMortalLoomEnabled())) return null;
+  return loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true }).catch((err) => {
+    console.warn(`⚠️ Time capsule used the local goals file: ${err.message}`);
+    return null;
+  });
+}
+
+/**
  * Collect all digital twin data files into a single snapshot payload
  */
 async function collectTwinData() {
@@ -149,9 +150,16 @@ async function collectTwinData() {
     { key: 'genome.json', path: join(PATHS.meatspace, 'genome.json') },
     { key: 'autobiography/stories.json', path: join(DIGITAL_TWIN_DIR, 'autobiography', 'stories.json') }
   ];
+  // Its read corrects a record that an earlier version derived.
+  await (await import('./identity/chronotype.js')).readChronotype();
   await Promise.all(jsonTargets.map(async ({ key, path }) => {
     const { ok, value: parsed } = await readJSONFileStrict(path, null, { logError: false });
     if (!ok) console.warn(`⚠️ Time capsule skipped unreadable input: ${key}`);
+    const synced = key === 'goals.json' ? await readSyncedGoals() : null;
+    if (synced && (parsed || synced.goals.length > 0)) {
+      files[key] = synced;
+      return;
+    }
     if (parsed == null) return;
     if (key === 'genome.json') {
       const summary = summarizeGenomeForSnapshot(parsed);
@@ -184,11 +192,13 @@ async function collectTwinData() {
   return files;
 }
 
-// The stories file is `{ version, stories, ... }`; a bare array is the old shape.
-function countStories(stories) {
-  if (Array.isArray(stories)) return stories.length;
-  return Array.isArray(stories?.stories) ? stories.stories.length : 0;
+// The stories file is `{ version, stories, ... }`; a bare array is the old shape. Null without a list.
+function storyList(stories) {
+  const list = Array.isArray(stories) ? stories : stories?.stories;
+  return Array.isArray(list) ? list : null;
 }
+
+const goalList = (goals) => (Array.isArray(goals?.goals) ? goals.goals : null);
 
 /**
  * Build summary metadata from collected data
@@ -206,9 +216,9 @@ function buildSummary(data) {
     documentCount: docs.length,
     enabledDocuments: docs.filter(d => d.enabled).length,
     markdownFiles: Object.keys(mdDocs).length,
-    goalsCount: Array.isArray(goals?.goals) ? goals.goals.length : 0,
-    storiesCount: countStories(stories),
-    genomeMarkers: countGenomeMarkers(genome),
+    goalsCount: goalList(goals)?.length ?? 0,
+    storiesCount: storyList(stories)?.length ?? 0,
+    genomeMarkers: genome?.markerCount ?? 0,
     hasIdentity: !!identity,
     testHistoryCount: Array.isArray(meta.testHistory) ? meta.testHistory.length : 0,
     traits: meta.traits || null
@@ -295,7 +305,7 @@ async function stripGenomeFromSnapshot(snapshot) {
         ...baseline,
         geneticMarkers: {},
         caffeineMarkers: {},
-        recommendations: computeRecommendations(baseline.type, {}, null)
+        recommendations: computeRecommendations(baseline.type, {}, null, behavioralData)
       })) changed = true;
     }
 
@@ -456,6 +466,20 @@ export async function getSnapshot(id) {
   return readSnapshotFile(snapshotFile);
 }
 
+/** Change the label and notes of a snapshot. Resolves its listing, or null when it is gone. */
+export async function updateSnapshot(id, { label, description }) {
+  return withBackupAssetPublication(() => queueIndexWrite(async () => {
+    const index = await loadIndex();
+    const entry = index.snapshots.find(s => s.id === id);
+    const snapshot = entry && await getSnapshot(id);
+    if (!snapshot) return null;
+    await atomicWrite(join(SNAPSHOTS_DIR, `${id}.json`), { ...snapshot, label, description }, { mode: 0o600, dirMode: 0o700 });
+    Object.assign(entry, { label, description });
+    await saveIndex(index);
+    return entry;
+  }));
+}
+
 /**
  * Delete a snapshot
  */
@@ -483,12 +507,39 @@ export async function deleteSnapshot(id) {
   }));
 }
 
+// The fields of a goal that only the user changes.
+const GOAL_FIELDS = ['title', 'description', 'status', 'horizon', 'category', 'targetDate'];
+
+function storyName({ promptText, content }) {
+  if (promptText) return promptText;
+  const text = String(content ?? '').trim();
+  return text.length > 60 ? `${text.slice(0, 60).trimEnd()}…` : text;
+}
+
+/** Added, removed and changed records by id, as rows of names. No rows when a snapshot does not hold the list. */
+function compareRecords(label, before, after, { fields, name }) {
+  if (!before || !after) return [];
+  const old = new Map(before.map(record => [record.id, record]));
+  const kept = new Set(after.map(record => record.id));
+  const differs = (record) => old.has(record.id)
+    && fields.some(field => (old.get(record.id)[field] ?? null) !== (record[field] ?? null));
+  return [
+    [`${label} added`, after.filter(record => !old.has(record.id))],
+    [`${label} removed`, before.filter(record => !kept.has(record.id))],
+    [`${label} changed`, after.filter(differs)],
+  ].filter(([, records]) => records.length > 0)
+    .map(([field, records]) => ({ field, value: records.map(name) }));
+}
+
 /**
  * Compare two snapshots and return differences
  */
 export async function compareSnapshots(id1, id2) {
-  const [snap1, snap2] = await Promise.all([getSnapshot(id1), getSnapshot(id2)]);
-  if (!snap1 || !snap2) return null;
+  const loaded = await Promise.all([getSnapshot(id1), getSnapshot(id2)]);
+  if (!loaded[0] || !loaded[1]) return null;
+  // Oldest first, so "before" is the earlier capsule whatever order the caller ticked them in
+  const [snap1, snap2] = loaded.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+    || String(a.id).localeCompare(String(b.id)));
 
   const diff = {
     snapshot1: { id: snap1.id, label: snap1.label, createdAt: snap1.createdAt },
@@ -526,6 +577,13 @@ export async function compareSnapshots(id1, id2) {
   if (added.length > 0) diff.changes.push({ field: 'Documents added', value: added });
   if (removed.length > 0) diff.changes.push({ field: 'Documents removed', value: removed });
   if (modified.length > 0) diff.changes.push({ field: 'Documents modified', value: modified });
+
+  const [goals1, goals2] = [snap1, snap2].map(snap => goalList(snap.data?.['goals.json']));
+  const [stories1, stories2] = [snap1, snap2].map(snap => storyList(snap.data?.['autobiography/stories.json']));
+  diff.changes.push(
+    ...compareRecords('Goals', goals1, goals2, { fields: GOAL_FIELDS, name: goal => goal.title }),
+    ...compareRecords('Stories', stories1, stories2, { fields: ['content'], name: storyName }),
+  );
 
   // One change per trait; null on the side that does not have it
   const traits1 = new Map(traitRows(s1.traits));

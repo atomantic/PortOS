@@ -42,6 +42,25 @@ describe('mediaJobQueue', () => {
     );
   });
 
+  it('deletes the prepared video of a Topaz upscale that is canceled while it waits', async () => {
+    const { registerStaging, topazPreparedPath } = await import('../videoGen/topazStaging.js');
+    const preparedId = '00000000-0000-4000-8000-0000000000c1';
+    await registerStaging(preparedId);
+    const prepared = topazPreparedPath(preparedId);
+    writeFileSync(prepared, 'prepared video');
+    const { hold } = currentAdmission.begin({ reason: 'Keep the upscale waiting', owner: 'Operator' });
+    try {
+      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video-upscale', params: { mode: 'topaz', preparedId } });
+      expect(prepared.startsWith(tempDataDir) && existsSync(prepared)).toBe(true);
+      await expect(mediaJobQueue.cancelJob(jobId)).resolves.toEqual({ ok: true, status: 'canceled' });
+      await flush();
+      expect(existsSync(prepared)).toBe(false);
+      expect(stubs.runTopazUpscale).not.toHaveBeenCalled();
+    } finally {
+      currentAdmission.resume({ id: hold.id, revision: hold.revision });
+    }
+  });
+
   it.each(['image', 'video', 'video-upscale'])('clears the full %s failure archive while retaining protected, completed, active and other-kind jobs', async (kind) => {
     const otherKind = kind === 'image' ? 'video' : 'image';
     const now = new Date().toISOString();
@@ -499,6 +518,17 @@ describe('mediaJobQueue', () => {
     expect(mediaJobQueue.listJobs()).toHaveLength(3);
   });
 
+  it('rerolls a render that named no seed with a seed every backend accepts', async () => {
+    stubs.generateImage.mockResolvedValue({});
+    stubs.verifyImage.mockResolvedValueOnce({ verdict: 'fail', summary: 'Extra fingers' }).mockResolvedValue({ verdict: 'pass' });
+    const first = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'A hand', verifyImage: true, maxRerolls: 1 } });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+    imageGenEvents.emit('completed', { generationId: first.jobId, filename: 'first.png' });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 2);
+    const { seed } = mediaJobQueue.listJobs().find(job => job.params.parentJobId === first.jobId).params;
+    expect(Number.isInteger(seed) && seed >= 0 && seed <= 2_147_483_647).toBe(true);
+  });
+
   it('keeps a published image completed while slow verification outlasts the idle watchdog', async () => {
     process.env.MEDIA_JOB_WATCHDOG_IMAGE_MS = '50';
     await importFresh();
@@ -588,9 +618,12 @@ describe('mediaJobQueue', () => {
     await waitFor(() => typeof finish === 'function');
     expect(mediaJobQueue.getJob(jobId).status).toBe('running');
     expect(mediaJobQueue.getJob(jobId).params.visualProfileSource.filename).toBe('example-source.png');
+    const [saved] = JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs;
     finish();
     await waitFor(() => mediaJobQueue.getJob(jobId).status === 'completed');
     expect(mediaJobQueue.getJob(jobId).result).toMatchObject({ filename: 'example-source.png', finishedVariant: { filename: 'example-finished.png' } });
+    // Saved before the finish starts: after a restart, Retry finishes this image instead of buying another.
+    expect(saved).toMatchObject({ id: jobId, params: { visualProfileSource: { filename: 'example-source.png' } } });
   });
 
   it.each([{}, { catalogAttach: { ingredientId: 'example', kind: 'reference' } }, { characterSheet: { entryId: 'example' } }])(

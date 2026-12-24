@@ -115,14 +115,28 @@ beforeEach(async () => {
   getTraits.mockResolvedValue(null);
   getGoals.mockResolvedValue({
     goals: [
-      { title: 'Build a Useful Tool', status: 'active', priority: 'high' },
-      { title: 'Learn the Cello', status: 'active', priority: 'low' },
-      { title: 'Old Finished Thing', status: 'completed', priority: 'low' },
+      { title: 'Build a Useful Tool', status: 'active' },
+      { title: 'Learn the Cello', status: 'active' },
+      { title: 'Old Finished Thing', status: 'completed' },
     ],
   });
 });
 
 describe('buildAvatarBio', () => {
+  it('names the most urgent goals first, then those without an urgency in their order (#26671)', async () => {
+    getGoals.mockResolvedValue({
+      goals: [
+        { title: 'Someday A', status: 'active' },
+        { title: 'Someday B', status: 'active', urgency: null },
+        { title: 'Later', status: 'active', urgency: 0 },
+        { title: 'Soon', status: 'active', urgency: 0.4 },
+        { title: 'Now', status: 'active', urgency: 0.9 },
+      ],
+    });
+    expect((await buildAvatarBio({ length: 'blurb' })).sections.whoIAm).toContain('Current goals: Now; Soon; Later.');
+    expect((await buildAvatarBio()).sections.whoIAm).toContain('Current goals: Now; Soon; Later; Someday A; Someday B.');
+  });
+
   it('assembles three grounded sections from twin documents', async () => {
     const bio = await buildAvatarBio();
 
@@ -172,6 +186,14 @@ describe('buildAvatarBio', () => {
     expect(sections.whoIAm).toContain('Example Person — Bridge engineer.\n\nI make heavy things light.\n\nCore values: Honesty, Patience.\n\nI keep my word.\n\nBoundaries: Flattery.');
     expect(sections.howISpeak).toBe('Tone: Dry.\n\nI say it at once.\n\nVerbosity: Concise.');
     expect(sections.whatIKnow).toBe('I design footbridges.');
+  });
+
+  it('names the tone of the stored profile when SOUL.md states none', async () => {
+    getTraits.mockResolvedValue({ communicationProfile: { preferredTone: 'Dry and direct' } });
+    expect((await buildAvatarBio()).sections.howISpeak).toContain('Tone: Peer collaborator with sharp edges.');
+
+    for (const name of Object.keys(DOCS)) delete DOCS[name];
+    expect((await buildAvatarBio()).sections.howISpeak).toBe('Tone: Dry and direct.');
   });
 
   it('flags hasVoiceTraits false when no communication profile is stored', async () => {

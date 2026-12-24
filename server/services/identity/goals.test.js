@@ -52,6 +52,7 @@ const {
   createGoal, linkActivity, linkCalendarToGoal, checkInGoal
 } = await import('./goals.js');
 const { callProviderAISimple } = await import('../aiProvider.js');
+const { getActivities } = await import('../meatspace/meatspaceCalendar.js');
 const { setBirthDate, reconcileCalendarProgress, unlinkActivity } = await import('./goals.js');
 const { addTodo } = await import('./todos.js');
 
@@ -109,9 +110,10 @@ describe('goal check-in', () => {
     h.goalsData = { goals: [{
       id: 'goal-1', title: 'Example goal', progress: 40, createdDate: '2026-01-01', targetDate: '2027-01-01',
       checkIns: [{ date: '2026-03-01', progressPct: 40 }, { date: '2026-02-01', progressPct: 10 }],
-      linkedActivities: [{ requiredFrequency: 2 }],
+      linkedActivities: [{ activityName: 'Example walk', requiredFrequency: 2 }],
       progressLog: [{ date: '2026-06-20', note: 'Example' }, { date: '2026-06-25', note: 'Example' }],
     }] };
+    getActivities.mockResolvedValueOnce([{ name: 'Example walk', cadence: 'week', frequency: 1 }]);
     h.aiText = JSON.stringify({ status: 'at-risk', assessment: 'Example', recommendations: ['Example'] });
     const checkIn = await checkInGoal('goal-1');
     vi.useRealTimers();
@@ -125,8 +127,35 @@ describe('goal check-in', () => {
   });
 
   it.each([
+    ['daily activity done on each of the last 28 days', { cadence: 'day', frequency: 1 }, 28, 100],
+    ['daily activity done on half of them', { cadence: 'day', frequency: 1 }, 14, 50],
+    ['monthly activity done once', { cadence: 'month', frequency: 1 }, 1, 100],
+  ])('measures the attendance of a %s by its cadence', async (_name, activity, sessions, attendanceRate) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-30T20:00:00Z'));
+    getActivities.mockResolvedValueOnce([{ name: 'Example habit', ...activity }]);
+    h.goalsData = { goals: [{
+      id: 'goal-1', title: 'Example goal', linkedActivities: [{ activityName: 'Example habit', requiredFrequency: null }],
+      progressLog: Array.from({ length: sessions }, (_, i) => ({ date: `2026-07-${String(30 - i).padStart(2, '0')}`, note: 'Example' })),
+    }] };
+    h.aiText = JSON.stringify({ status: 'on-track', assessment: 'Example' });
+    const checkIn = await checkInGoal('goal-1');
+    vi.useRealTimers();
+    expect(checkIn.attendanceRate).toBe(attendanceRate);
+  });
+
+  it('stores only text the panel can show, and reads a status however it is written', async () => {
+    h.goalsData = { goals: [{ id: 'goal-1', title: 'Example goal' }] };
+    h.aiText = JSON.stringify({
+      status: 'At Risk', assessment: { summary: 'nested' }, recommendations: ['Walk', { step: 'Run' }, '', 7], encouragement: ['a'],
+    });
+    expect(await checkInGoal('goal-1')).toMatchObject({ status: 'at-risk', assessment: '', recommendations: ['Walk'], encouragement: '' });
+  });
+
+  it.each([
     [{ text: 'not JSON' }, 'AI_PARSE_ERROR'],
     [{ text: '[]' }, 'AI_PARSE_ERROR'],
+    [{ text: '{"assessment":"No verdict."}' }, 'AI_PARSE_ERROR'],
     [{ error: 'Example provider failure' }, 'AI_ERROR'],
   ])('saves nothing when the model answers %j', async (reply, code) => {
     h.goalsData = { goals: [{ id: 'goal-1', title: 'Example goal' }] };
@@ -361,6 +390,39 @@ describe('proposal validation (raw LLM output)', () => {
     ]);
     const proposal = await decomposeGoal('goal-1', {});
     expect(proposal[0].targetDate).toBe('next quarter');
+  });
+});
+
+describe('re-plan keeps completed milestones', () => {
+  const doneTask = { id: 'ms-task-1', title: 'Beat sheet', status: 'done', completedAt: '2026-02-01T00:00:00.000Z' };
+  // `ms-added` mirrors addMilestone, which stores no `order`; it must keep its
+  // place after `ms-done` rather than sorting to the front.
+  const stored = () => [
+    { id: 'ms-done', title: 'Outline', order: 2, completedAt: '2026-02-01T00:00:00.000Z', tasks: [doneTask] },
+    { id: 'ms-open', title: 'Draft', order: 3, completedAt: null, tasks: [] },
+    { id: 'ms-added', title: 'Research', completedAt: '2026-03-01T00:00:00.000Z', tasks: [] }
+  ];
+  const proposal = [
+    { title: 'Second', targetDate: '2026-10-01', order: 1 },
+    { title: 'First', targetDate: '2026-09-01', order: 0 }
+  ];
+
+  beforeEach(() => {
+    h.goalsData = { goals: [{ id: 'goal-1', title: 'Write a novel', milestones: stored() }], birthDate: null };
+  });
+
+  it.each([
+    ['acceptGoalPhases', acceptGoalPhases],
+    ['acceptGoalDecomposition', acceptGoalDecomposition]
+  ])('%s keeps completed ones first, replaces open ones and renumbers order', async (_name, accept) => {
+    const goal = await accept('goal-1', proposal);
+    const [outline, , research] = stored();
+
+    expect(goal.milestones.map(m => m.title)).toEqual(['Outline', 'Research', 'First', 'Second']);
+    expect(goal.milestones.map(m => m.order)).toEqual([0, 1, 2, 3]);
+    expect(goal.milestones[0]).toEqual({ ...outline, order: 0 });
+    expect(goal.milestones[1]).toEqual({ ...research, order: 1 });
+    expect(h.goalsData.goals[0].milestones).toEqual(goal.milestones);
   });
 });
 

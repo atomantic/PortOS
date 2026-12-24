@@ -1,7 +1,6 @@
 /** Builds FableLoom image and video jobs for the shared media queue. */
 
 import { randomInt } from 'node:crypto';
-import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { applyImageVisualProfile } from '../imageGen/visualProfile.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveImageInputPath } from '../../lib/fileUtils.js';
@@ -9,7 +8,7 @@ import { getImageModels, isEditOnly } from '../../lib/mediaModels.js';
 import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
 import { imageJob, resolveQueueableImage } from '../imageGen/queueableParams.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
-import { maxInputImages } from '../imageGen/cloudProviderConfig.js';
+import { fableLoomImageBackend } from '../imageGen/fableLoomParams.js';
 import { hostedVideoConditioningModel } from '../../lib/generationModes.js';
 import { localClipFps, shotClipLength } from '../../lib/video/shotClipLength.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
@@ -18,9 +17,10 @@ import { DEFAULT_NUM_FRAMES, resolveVideoModel } from '../videoGen/local.js';
 import { videoBackendJobParams } from '../videoGen/backendPin.js';
 import { REACTOR_MODEL_ID, validateReactorRequest } from '../videoGen/reactor.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
-import { fableLoomImageCapabilities, fableLoomVideoCapabilities } from './visualConditioning.js';
+import { fableLoomVideoCapabilities } from './visualConditioning.js';
 import { sceneRender, sceneRenderChanged } from '../../lib/fableLoom/fableLoomClips.js';
-import { LOCKED_STORYBOARD_APPROVAL_BLOCKER, needsStoryboardApproval } from '../../lib/fableLoom/fableLoomProduction.js';
+import { LOCKED_STORYBOARD_APPROVAL_BLOCKER, needsStoryboardApproval, plannedAssetPrompt } from '../../lib/fableLoom/fableLoomProduction.js';
+import { HOLD_LOOP_ADDITION } from '../../lib/fableLoom/fableLoomVisualPrompts.js';
 import { findEpisode } from './records.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
@@ -56,13 +56,7 @@ async function prepareImageJob(run, asset) {
     savedCleaners: false,
   }, { what: 'FableLoom frames', status: 400, code: 'IMAGE_PROVIDER_DISABLED' });
   const { cloud, localModel } = target;
-  const capability = fableLoomImageCapabilities({
-    mode,
-    model: mode === IMAGE_GEN_MODE.LOCAL ? localModel : { id: cloud?.modelId || null },
-    // A local model's declared cap can be below the default canon budget.
-    inputBudget: mode === IMAGE_GEN_MODE.LOCAL
-      ? Math.min(4, localImageInputLimits(localModel).maxReferences) : maxInputImages(mode, cloud?.modelId) || 4,
-  });
+  const { capability } = fableLoomImageBackend({ mode, localModel, cloudModel: cloud?.modelId });
   const conditioned = await conditionRequest(run, asset, 'image', capability);
   const shared = buildSharedImageParams(run, asset, conditioned);
   const common = mode === IMAGE_GEN_MODE.LOCAL
@@ -119,6 +113,13 @@ function localImageFields({ settings, localModel, shared }) {
     referenceImageStrengths: shared.referenceImageStrengths.slice(selectedIsEditOnly ? 1 : 0),
   };
 }
+
+// The compiler adds this itself, but it does not run for a story without a universe.
+const withHoldLoop = (asset) => ({
+  ...asset,
+  prompt: [asset.prompt, HOLD_LOOP_ADDITION.text].filter(Boolean).join('\n\n'),
+  promptAdditions: [...(asset.promptAdditions || []), HOLD_LOOP_ADDITION],
+});
 
 function videoPromptFields(conditioned, asset) {
   return {
@@ -198,9 +199,17 @@ function localVideoModel(settings, render) {
   return model;
 }
 
-const sceneNow = async (run, asset) => (
-  findEpisode(await loadRunLoom(run), run.episodeId)?.nodes.find((node) => node.id === asset.nodeId)
-);
+/** Puts the text the scene has now on the asset, or fails the asset when that text was removed. */
+function refreshPrompt(loom, node, asset) {
+  const transition = asset.transitionId ? node.transitions.find(({ id }) => id === asset.transitionId) : null;
+  const { prompt, promptAdditions, missing } = plannedAssetPrompt(loom, node, { role: asset.role, transition });
+  if (missing) {
+    asset.status = 'failed';
+    asset.error = missing;
+    throw new ServerError(missing, { status: 409, code: 'PRODUCTION_NOT_READY' });
+  }
+  Object.assign(asset, { prompt, promptAdditions });
+}
 
 /** Why the scene, as it is now, needs nothing for this asset any more, or null. */
 function skipReasonNow(node, asset) {
@@ -225,7 +234,7 @@ async function prepareVideoJob(run, asset, node) {
   });
   const job = {
     run,
-    asset,
+    asset: !conditioned && asset.role === 'hold' ? withHoldLoop(asset) : asset,
     settings,
     conditioned,
     sourceImagePath: conditioned ? conditioned.sourceImagePath : requestedSourceImagePath,
@@ -238,8 +247,10 @@ async function prepareVideoJob(run, asset, node) {
 /** The queue job for one asset, or null when there is nothing to render for it. */
 export async function prepareJob(run, asset) {
   if (asset.type === 'dialogue') return null;
-  const node = await sceneNow(run, asset);
+  const loom = await loadRunLoom(run);
+  const node = findEpisode(loom, run.episodeId)?.nodes.find(({ id }) => id === asset.nodeId);
   asset.skipReason = skipReasonNow(node, asset);
   if (asset.skipReason) return null;
+  refreshPrompt(loom, node, asset);
   return asset.type === 'image' ? prepareImageJob(run, asset) : prepareVideoJob(run, asset, node);
 }

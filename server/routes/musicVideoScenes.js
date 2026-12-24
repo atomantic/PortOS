@@ -41,6 +41,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
+import { mediaDeleteQuerySchema } from '../lib/mediaGenerationValidation.js';
 import { greyboxMotionRequestSchema } from '../lib/musicVideo/routeValidation/greyboxMotion.js';
 import { clipRefinementBodySchema, clipRefinementSourceIdSchema } from '../lib/musicVideo/routeValidation/clipRefinement.js';
 import { addProjectScene, updateScene, deleteScene, reorderProjectScenes, varyProjectWipes, splitProjectScene, cutProjectScenesOnLyrics, mergeProjectNextScene, mergeProjectPreviousScene, moveProjectSceneStart, moveProjectSceneEnd, undoProjectBoardEdit, appendSceneTakes, selectSceneTake, placeMediaPoolItem, reviewSceneTake, checkSceneTakePlate, rejectUnusedSceneTakes, swapProjectSceneFrames, moveSceneTake } from '../services/musicVideo/projects/projectBoardEdits.js';
@@ -373,6 +374,13 @@ router.post('/:id/scenes/:sceneId/takes/:takeId/select', asyncHandler(async (req
 router.post('/:id/scenes/:sceneId/takes/:takeId/move', asyncHandler(async (req, res) => {
   const { toSceneId } = validateRequest(musicVideoTakeMoveSchema, req.body ?? {});
   res.json(await moveSceneTake(req.params.id, req.params.sceneId, req.params.takeId, { toSceneId }));
+}));
+
+// Delete the take's file from the media library → the delete status, with { scene, edit } once the take is off the shot.
+router.delete('/:id/scenes/:sceneId/takes/:takeId', asyncHandler(async (req, res) => {
+  const { force } = validateRequest(mediaDeleteQuerySchema, req.query ?? {});
+  const { deleteSceneTakeMedia } = await import('../services/musicVideo/mediaPoolDelete.js');
+  res.json(await deleteSceneTakeMedia(req.params.id, req.params.sceneId, req.params.takeId, { force: force === '1' }));
 }));
 
 // No body: marks the shot's unselected takes rejected, keeping their files.

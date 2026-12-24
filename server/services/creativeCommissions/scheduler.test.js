@@ -165,6 +165,17 @@ describe('activeCommissions', () => {
     expect(active.map((e) => e.id)).toEqual(['c']);
   });
 
+  it('arms a commission once its time is saved, and a CUSTOM cron needs no time', () => {
+    const active = activeCommissions([
+      videoCommission({ id: 'resumed', schedule: { kind: 'DAILY', atLocalTime: '03:00' } }),
+      videoCommission({ id: 'custom', schedule: { kind: 'CUSTOM', cron: '0 4 * * *' } }),
+    ]);
+    expect(active).toEqual([
+      { id: 'resumed', cron: '0 3 * * *', timezone: null },
+      { id: 'custom', cron: '0 4 * * *', timezone: null },
+    ]);
+  });
+
   it('keeps rich recurrence for the event scheduler instead of flattening intervals', () => {
     const recurrence = { frequency: 'weekly', interval: 2, weekdays: [1], time: '02:00', anchorDate: '2026-08-31' };
     expect(activeCommissions([videoCommission({ schedule: { kind: 'RECURRENCE', recurrence } })])).toEqual([{
@@ -386,6 +397,13 @@ describe('runScheduledCommission gates', () => {
     expect(params.styleSpec.endsWith('flat')).toBe(true);
   });
 
+  it('runs on without a universe that was deleted, and records that on the run', async () => {
+    resolveUniverseStyleMock.mockRejectedValueOnce(Object.assign(new Error('Universe not found'), { code: 'NOT_FOUND' }));
+    getCommissionMock.mockResolvedValue(videoCommission({ brief: { intent: 'surreal', constraints: { universeId: 'gone' } } }));
+    await runScheduledCommission('commission-1');
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'started', note: expect.stringMatching(/^The universe of this commission no longer exists/) }));
+  });
+
   it('hands the mood board pinned images to the project as structured style references (#8724)', async () => {
     resolveMoodBoardStyleMock.mockResolvedValueOnce({
       board: { name: 'Example Board', items: [] },
@@ -437,6 +455,7 @@ describe('runScheduledCommission gates', () => {
     const { goal } = createProjectMock.mock.calls[0][0].directive;
     expect(goal).toContain('Example Lighthouse');
     expect(goal).toContain('A keeper who never sleeps');
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'started', note: '1 catalog entry of this commission no longer exists, so this run was made without it.' }));
   });
 
   it('caps the derived project name so createCollection (80-char limit) never fails', async () => {
@@ -565,6 +584,50 @@ describe('runScheduledCommission gates', () => {
     const { goal } = createProjectMock.mock.calls.at(-1)[0].directive;
     expect(goal).toContain('Recent likes: "A paper boat crosses a flooded library."');
     expect(goal).toContain('Recent dislikes: "A neon city in the rain.": too dark');
+  });
+
+  it('takes the last word on a run that made one thing, and every reaction to one that made several', async () => {
+    earlierSketchesMock.mockResolvedValueOnce([
+      { id: 'sketch-a', run_id: 'run-a', run_size: 1, premise: 'A paper boat.' },
+      { id: 'sketch-b', run_id: 'run-b', run_size: 2, premise: 'A neon city.' },
+      { id: 'sketch-c', run_id: 'run-b', run_size: 2, premise: 'A quiet harbour.' },
+    ]);
+    getCommissionMock.mockResolvedValue(videoCommission({ feedback: [
+      { id: 'cfeedback-run-a', runId: 'run-a', rating: 'down', note: 'rated while it was made' },
+      { id: 'cfeedback-sketch-a', runId: 'run-a', rating: 'up', note: '' },
+      { id: 'cfeedback-sketch-b', runId: 'run-b', rating: 'down', note: '' },
+      { id: 'cfeedback-sketch-c', runId: 'run-b', rating: 'up', note: '' },
+    ] }));
+    await runScheduledCommission('commission-1');
+    const { goal } = createProjectMock.mock.calls.at(-1)[0].directive;
+    expect(goal).toContain('Recent likes: "A quiet harbour."; "A paper boat.".');
+    expect(goal).toContain('Recent dislikes: "A neon city.".');
+  });
+
+  it('gives the planner a note left without a like or dislike, with no stored feedback', async () => {
+    earlierSketchesMock.mockResolvedValueOnce([
+      { id: 'sketch-a', run_id: 'run-a', premise: 'A paper boat.', rating: null, note: 'Make it darker.', rated_at: new Date('2026-08-02T00:00:00Z') },
+    ]);
+    getCommissionMock.mockResolvedValue(videoCommission());
+    await runScheduledCommission('commission-1');
+    expect(createProjectMock.mock.calls.at(-1)[0].directive.goal).toContain('Recent remarks: "A paper boat.": Make it darker.');
+  });
+
+  it.each([
+    [3, ['newest like', 'the remark', 'oldest like']],
+    [2, ['newest like', 'the remark']],
+    [0, []],
+  ])('places a remark between two rated results by date, in a window of %s', async (feedbackWindow, included) => {
+    earlierSketchesMock.mockResolvedValueOnce([
+      { id: 'sketch-b', run_id: 'run-b', premise: '', rating: null, note: 'the remark', rated_at: new Date('2026-08-02T00:00:00Z') },
+    ]);
+    getCommissionMock.mockResolvedValue(videoCommission({ feedbackWindow, feedback: [
+      { id: 'cfeedback-run-a', rating: 'up', note: 'oldest like', at: '2026-08-01T00:00:00.000Z' },
+      { id: 'cfeedback-run-c', rating: 'up', note: 'newest like', at: '2026-08-03T00:00:00.000Z' },
+    ] }));
+    await runScheduledCommission('commission-1');
+    const { goal } = createProjectMock.mock.calls.at(-1)[0].directive;
+    for (const note of ['newest like', 'the remark', 'oldest like']) expect(goal.includes(note)).toBe(included.includes(note));
   });
 
   it.each([[0, 25], [1, 35]])('steers a music recipe by the last %s reactions', async (feedbackWindow, explorationPercent) => {

@@ -480,7 +480,7 @@ describe('videoGen/fal — generateVideo', () => {
       await waitForTerminal(current.jobId);
       expect(failed).toHaveBeenCalledTimes(1);
       expect(failed).toHaveBeenLastCalledWith({
-        generationId: current.jobId, error: expect.stringContaining('current finalization failed'), remoteSubmittedAt: expect.any(String),
+        generationId: current.jobId, error: expect.stringContaining('current finalization failed'), remoteSubmittedAt: expect.any(String), remoteRequestOpen: true,
       });
       expect(teardownReady).not.toHaveBeenCalled();
 
@@ -524,7 +524,7 @@ describe('videoGen/fal — generateVideo', () => {
 
     await waitForTerminal(job.jobId);
     expect(failed).toHaveBeenCalledTimes(1);
-    expect(failed).toHaveBeenCalledWith({ generationId: job.jobId, error: expect.stringContaining('faststart remux failed'), remoteSubmittedAt: expect.any(String) });
+    expect(failed).toHaveBeenCalledWith({ generationId: job.jobId, error: expect.stringContaining('faststart remux failed'), remoteSubmittedAt: expect.any(String), remoteRequestOpen: true });
     const frames = client.write.mock.calls.map(([msg]) => JSON.parse(msg.replace(/^data: /, '')));
     expect(frames.at(-1)).toEqual({ type: 'error', error: expect.stringContaining('faststart remux failed') });
   }, 10000);
@@ -583,7 +583,7 @@ describe('videoGen/fal — cancel abandoned renders (#8340)', () => {
     expect(fetchMock.mock.calls.some(([url]) => url === cancelUrl)).toBe(false);
   });
 
-  it('cancels the remote render once fal.ai keeps refusing the status check', async () => {
+  it('keeps the paid render, and says so, once fal.ai keeps refusing the status check', async () => {
     vi.useFakeTimers();
     const requestId = 'req-exhausted';
     const statusUrl = `https://queue.fal.run/fal-ai/x/requests/${requestId}/status`;
@@ -622,10 +622,11 @@ describe('videoGen/fal — cancel abandoned renders (#8340)', () => {
 
     expect(submitCalls).toBe(1);
     expect(statusCalls).toBe(3);
-    expect(cancelCalls).toBe(1);
+    expect(cancelCalls).toBe(0);
     expect(failed).toHaveBeenCalledWith(expect.objectContaining({
       generationId: job.jobId,
-      error: expect.stringContaining('status checks failed'),
+      remoteRequestOpen: true,
+      error: expect.stringMatching(/status checks failed.*look for req-exhausted.*does not pay for a new one/),
     }));
   });
 

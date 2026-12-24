@@ -7,10 +7,12 @@
  */
 
 import { EventEmitter } from 'node:events';
-import { isRemoteMediaJob } from './remoteMediaJob.js';
+import { continuesRemoteRequest, isRemoteMediaJob } from './remoteMediaJob.js';
 import { createVideoHolds } from './videoHolds.js';
 import { jobSwimlane } from './limits.js';
 import { jobMatchesOrigin } from './jobOrigin.js';
+
+export { continuesRemoteRequest };
 
 // A restored remote submission reconnecting to peer work it already admitted.
 export const isRemoteReconcile = (job) => isRemoteMediaJob(job) && job.params?.remoteMedia?.reconcile === true;
@@ -18,9 +20,9 @@ export const isRemoteReconcile = (job) => isRemoteMediaJob(job) && job.params?.r
 export const isTopazUpscale = (job) => job.kind === 'video-upscale' && job.params?.mode === 'topaz';
 
 // A cancel on these jobs must still reach the provider adapter: a remote peer
-// or a recovered Topaz request owns a render that only the adapter can stop.
+// or an accepted Topaz or hosted request owns a render that only the adapter can stop.
 export const mustDispatchToCancel = (job) => isRemoteMediaJob(job)
-  || (isTopazUpscale(job) && job.params?.topazRecovery === true);
+  || (isTopazUpscale(job) && job.params?.topazRecovery === true) || continuesRemoteRequest(job);
 
 export const mediaJobEvents = new EventEmitter();
 // Boot already wires 11 permanent `completed` hooks (universe-builder, catalog

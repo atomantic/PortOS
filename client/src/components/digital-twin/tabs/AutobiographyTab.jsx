@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import {BookOpen,
   PenLine,
@@ -22,6 +22,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import Pill from '../../ui/Pill';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import useDraftExit from '../../../hooks/useDraftExit.js';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StoryCraftPanel from '../StoryCraftPanel';
 import {
@@ -51,6 +52,7 @@ import { isValidTimeString } from '../../../lib/timeWindow';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { pickedSelection } from '../../../lib/providers/providerModels';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 
 // Mirrors the server's reminder default (server/services/autobiography.js
@@ -72,6 +74,7 @@ const SYNC_EVENT = 'digital-twin:changed';
 const predatesEdit = (story, madeAt) => Date.parse(story.updatedAt) > Date.parse(madeAt);
 
 export default function AutobiographyTab({ onRefresh }) {
+  const questionId = useId();
   const [searchParams, setSearchParams] = useSearchParams();
   const selection = pickedSelection(defaultModelSelection(useDefaultModel()));
   const [stats, setStats] = useState(null);
@@ -104,10 +107,13 @@ export default function AutobiographyTab({ onRefresh }) {
   // Edit state
   const [editingStory, setEditingStory] = useState(null);
   const [editContent, setEditContent] = useState('');
+  // The text the editor opened with, and the story whose Edit waits for an answer about the typed text of another one.
+  const [editOriginal, setEditOriginal] = useState('');
+  const [pendingEditId, setPendingEditId] = useState(null);
   const [updatingStoryId, setUpdatingStoryId] = useState(null);
   const [confirmingEditCancel, setConfirmingEditCancel] = useState(false);
   const writingDirty = writing && storyContent.trim().length > 0;
-  const editDirty = editingStory !== null && editContent !== (stories.find(s => s.id === editingStory)?.content ?? editContent);
+  const editDirty = editingStory !== null && editContent !== editOriginal;
   const leaveGuard = useUnsavedChangesGuard(writingDirty || editDirty);
 
   // Expanded story
@@ -119,8 +125,20 @@ export default function AutobiographyTab({ onRefresh }) {
   const [parentStoryId, setParentStoryId] = useState(null); // when writing a follow-up
 
   // Woven-narrative state
-  const [narrative, setNarrative] = useState(null); // { storyId, text, storyCount }
+  const [narrative, setNarrative] = useState(null); // { storyId, text, storyCount, copied }
+  // The narrative is stored nowhere: only a copy keeps it.
+  const narrativeDraft = useDraftExit(narrative !== null && !narrative.copied);
   const [weavingStoryId, setWeavingStoryId] = useState(null);
+
+  // Where the keyboard goes when the control it is on goes away. After a save the first of two equally near targets
+  // gets it: the new follow-up panel, not the list that grew.
+  const writeRef = useSwapFocus(writing ? 'writing' : followUps);
+  const listRef = useSwapFocus(stories.length);
+  const followUpsRef = useSwapFocus(followUps);
+  const [lastEditedId, setLastEditedId] = useState(null);
+  const editRef = useSwapFocus(editingStory);
+  const [lastWovenId, setLastWovenId] = useState(null);
+  const weaveRef = useSwapFocus(narrative);
 
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
@@ -308,12 +326,18 @@ export default function AutobiographyTab({ onRefresh }) {
 
   const handleWeaveNarrative = async (storyId) => {
     setWeavingStoryId(storyId);
+    setLastWovenId(storyId);
     const result = await weaveAutobiographyNarrative(storyId, selection, { silent: true })
       .catch((err) => { toast.error(err.message); return null; });
     if (result?.narrative) {
       setNarrative({ storyId, text: result.narrative, storyCount: result.storyCount });
+      toast.success(`Narrative woven from ${result.storyCount} stories`);
     }
     setWeavingStoryId(null);
+  };
+
+  const copyNarrative = async () => {
+    if (await copyToClipboard(narrative.text, 'Narrative copied')) setNarrative(prev => prev && { ...prev, copied: true });
   };
 
   // A story's chain is "weavable" once it links to at least one other story
@@ -330,6 +354,15 @@ export default function AutobiographyTab({ onRefresh }) {
       );
       setFollowUps(null);
     });
+  };
+
+  const startEdit = (story) => {
+    setPendingEditId(null);
+    setEditingStory(story.id);
+    setLastEditedId(story.id);
+    setEditContent(story.content);
+    setEditOriginal(story.content);
+    setConfirmingEditCancel(false);
   };
 
   const handleUpdateStory = async (storyId) => {
@@ -428,6 +461,13 @@ export default function AutobiographyTab({ onRefresh }) {
         label="Discard unsaved story"
         onDiscard={discardAndLeave}
       />
+      <UnsavedChangesConfirm
+        guard={narrativeDraft.exit}
+        question="The woven narrative is not saved. Copy it first, or discard it."
+        cancelText="Keep it"
+        label="Discard the woven narrative"
+        onDiscard={narrativeDraft.discard}
+      />
       {/* Header Stats */}
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex items-center gap-2">
@@ -453,6 +493,7 @@ export default function AutobiographyTab({ onRefresh }) {
             <Settings size={16} />
           </button>
           <button
+            ref={followUps && !writing ? undefined : writeRef}
             onClick={startWriting}
             className="port-btn port-btn-primary flex gap-2"
           >
@@ -591,7 +632,7 @@ export default function AutobiographyTab({ onRefresh }) {
 
       {/* Follow-up Suggestions (shown after saving a story) */}
       {followUps && !writing && (
-        <div className="bg-port-card border border-amber-500/30 rounded-lg p-5 space-y-3">
+        <div ref={writeRef} role="group" aria-label="Go Deeper" className="bg-port-card border border-amber-500/30 rounded-lg p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-400" />
@@ -661,7 +702,8 @@ export default function AutobiographyTab({ onRefresh }) {
               <span className="text-xs font-medium text-port-accent uppercase tracking-wide">
                 {currentPrompt.themeLabel}
               </span>
-              <p className="text-white text-lg mt-1">{currentPrompt.text}</p>
+              {/* A status: Skip keeps the keyboard and changes this text. */}
+              <p id={questionId} role="status" className="text-white text-lg mt-1">{currentPrompt.text}</p>
             </div>
             <button
               type="button"
@@ -675,6 +717,7 @@ export default function AutobiographyTab({ onRefresh }) {
 
           <textarea
             aria-label="Your story"
+            aria-describedby={questionId}
             value={storyContent}
             onChange={(e) => setStoryContent(e.target.value)}
             placeholder="Start writing your story... Take about 5 minutes."
@@ -767,6 +810,7 @@ export default function AutobiographyTab({ onRefresh }) {
       )}
 
       {/* Stories List */}
+      <div ref={listRef} role="group" aria-label="Stories" className="space-y-6">
       {storiesState === 'loading' && (
         <div className="flex items-center justify-center py-8">
           <BrailleSpinner text="Loading stories" />
@@ -823,6 +867,7 @@ export default function AutobiographyTab({ onRefresh }) {
                 {isEditing ? (
                   <>
                     <textarea
+                      ref={editRef}
                       aria-label="Edit story"
                       value={editContent}
                       onChange={(e) => setEditContent(e.target.value)}
@@ -832,7 +877,7 @@ export default function AutobiographyTab({ onRefresh }) {
                       <button
                         type="button"
                         onClick={() => {
-                          if (editContent !== story.content) setConfirmingEditCancel(true);
+                          if (editDirty) setConfirmingEditCancel(true);
                           else { setEditingStory(null); setEditContent(''); }
                         }}
                         className="min-h-9 pointer-coarse:min-h-11 px-3 py-1.5 text-sm text-gray-400 hover:text-white"
@@ -870,7 +915,7 @@ export default function AutobiographyTab({ onRefresh }) {
 
                     {/* Follow-up prompts inline */}
                     {story.followUpPrompts?.length > 0 && (
-                      <div className="mt-3 space-y-1.5">
+                      <div ref={story.id === followUps?.storyId ? followUpsRef : undefined} role="group" aria-label="Follow-up questions" className="mt-3 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="text-xs text-amber-400 flex items-center gap-1">
                             <Sparkles size={12} />
@@ -919,7 +964,7 @@ export default function AutobiographyTab({ onRefresh }) {
                           </span>
                           <div className="flex items-center gap-2">
                             <button
-                              onClick={() => copyToClipboard(narrative.text, 'Narrative copied')}
+                              onClick={copyNarrative}
                               className="text-xs text-gray-400 hover:text-white transition-colors"
                             >
                               Copy
@@ -953,8 +998,9 @@ export default function AutobiographyTab({ onRefresh }) {
                       </button>
                       {isChainable(story) && (
                         <button
+                          ref={story.id === lastWovenId ? weaveRef : undefined}
                           type="button"
-                          onClick={() => handleWeaveNarrative(story.id)}
+                          onClick={() => narrativeDraft.leave(() => handleWeaveNarrative(story.id))}
                           disabled={weavingStoryId === story.id}
                           className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-amber-400/70 hover:text-amber-400 transition-colors disabled:opacity-50"
                           title="Weave this chain of stories into one cohesive narrative"
@@ -975,8 +1021,9 @@ export default function AutobiographyTab({ onRefresh }) {
                         </button>
                       )}
                       <button
+                        ref={story.id === lastEditedId ? editRef : undefined}
                         type="button"
-                        onClick={() => { setEditingStory(story.id); setEditContent(story.content); setConfirmingEditCancel(false); }}
+                        onClick={() => (editDirty ? setPendingEditId(story.id) : startEdit(story))}
                         className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-gray-400 hover:text-white transition-colors"
                       >
                         <PenLine size={12} />
@@ -991,6 +1038,18 @@ export default function AutobiographyTab({ onRefresh }) {
                         Delete
                       </button>
                     </div>
+                    {pendingEditId === story.id && editDirty && (
+                      <InlineConfirmRow
+                        question="You have unsaved edits to another story. Discard them?"
+                        confirmText="Discard"
+                        confirmTitle="Discard edits"
+                        cancelText="Keep them"
+                        cancelTitle="Keep edits"
+                        dismissOnEscape
+                        onConfirm={() => startEdit(story)}
+                        onCancel={() => setPendingEditId(null)}
+                      />
+                    )}
                     {isConfirming(story.id) && (
                       <InlineConfirmRow
                         question="Delete this story? This cannot be undone."
@@ -1007,6 +1066,7 @@ export default function AutobiographyTab({ onRefresh }) {
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

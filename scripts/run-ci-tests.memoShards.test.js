@@ -46,7 +46,7 @@ it('keeps the passed files of a failed shard, so the rerun runs only the file th
     const run = (index, fail = '') => spawnSync(process.execPath, [join(root, 'scripts/run-ci-tests.js'), 'server'], {
       cwd: root, encoding: 'utf8', timeout: 120000,
       env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`,
-        CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: '[]', CI_SHARD: `${index}/2`,
+        CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_SHARD: `${index}/2`,
         PORTOS_TEST_MEMO: '', PORTOS_TEST_MEMO_DIR: memoDir, PORTOS_FAKE_FAIL: fail,
         GITHUB_EVENT_NAME: 'push', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
     });
@@ -123,7 +123,7 @@ it('publishes and times a flaky or red run, and stores nothing after an error ou
       const result = spawnSync(process.execPath, [join(root, 'scripts/run-ci-tests.js'), 'server'], {
         cwd: root, encoding: 'utf8', timeout: 120000,
         env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, CI: 'true', CI_BASE_SHA: '',
-          CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: '[]', CI_SHARD: '',
+          CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_SHARD: '',
           PORTOS_TEST_MEMO: '', PORTOS_TEST_MEMO_DIR: join(fixture, memo), PORTOS_CI_TIMINGS_FILE: timings,
           GITHUB_EVENT_NAME: 'push', GITHUB_ACTIONS: 'true', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '', GITHUB_OUTPUT: output, ...env },
       });
@@ -171,7 +171,7 @@ it('publishes and times a flaky or red run, and stores nothing after an error ou
   }
 }, 240_000);
 
-it('partitions complete browser profiles before per-shard memo reuse and preserves scoped owners', async () => {
+it('partitions the browser suites before per-shard memo reuse and preserves scoped owners', async () => {
   const sandbox = await createRunnerSandbox(BROWSER_SUITES);
   const { scratch: fixture, repo: root } = sandbox;
   try {
@@ -205,12 +205,12 @@ it('partitions complete browser profiles before per-shard memo reuse and preserv
       '  files: Object.fromEntries(selection.include.map((file, index) => [file, { at: 1, deps: [index] }])) } } }));',
       'process.stdout.write(JSON.stringify({ args, selection, seeded }) + "\\n");',
     ].join('\n'));
-    const run = (index, { profile = 'full', files = BROWSER_SUITES, memo = null, event = 'push' } = {}) => {
+    const run = (index, { files = BROWSER_SUITES, memo = null, event = 'push' } = {}) => {
       const result = spawnSync(process.execPath, [join(root, 'scripts/run-ci-tests.js'), 'server'], {
         cwd: root, encoding: 'utf8', timeout: 120000,
         env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`,
           CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_SHARD: `${index}/2`,
-          PORTOS_CI_BROWSER_OWNER: 'browser', PORTOS_BROWSER_TEST_PROFILE: profile,
+          PORTOS_CI_BROWSER_OWNER: 'browser', PORTOS_BROWSER_TEST_PROFILE: 'full',
           PORTOS_TEST_MEMO: memo ? '' : 'off', PORTOS_TEST_MEMO_DIR: memo || '',
           GITHUB_EVENT_NAME: event, GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
       });
@@ -228,46 +228,24 @@ it('partitions complete browser profiles before per-shard memo reuse and preserv
     expect(listed).not.toContain('ignored.log');
     expect(listed.some(file => file.startsWith('server/.cache/') || file.includes('node_modules/'))).toBe(false);
     expect(listRepositoryFiles(fixture)).toBeNull();
-    const selections = {};
-    for (const profile of ['full', 'smoke']) {
-      const runs = [1, 2].map(index => run(index, { profile }));
-      for (const result of runs) {
-        expect(result.status, result.stderr).toBe(0);
-        expect(result.reported.args.some(arg => arg.startsWith('--shard'))).toBe(false);
-      }
-      const slices = runs.map(result => result.reported.selection.include);
-      const expected = BROWSER_SUITES.filter(file => profile !== 'smoke' || !file.endsWith('/musicVideoRichAuthoring.browser.test.js'))
-        .map(file => toWorkspacePath('server', file)).sort();
-      expect(slices.flat().sort()).toEqual(expected);
-      expect(new Set(slices.flat()).size).toBe(expected.length);
-      selections[profile] = slices;
-    }
-    const firstCount = selections.full[0].length;
-    const owner = file => selections.full.findIndex(files => files.includes(file));
-    expect(owner('services/musicVideo/composition/documentRender.browser.test.js')).not.toBe(owner('services/htmlComposition/index.test.js'));
-    expect(owner('services/musicVideo/composition/documentRenderAudioTimeline.browser.test.js')).not.toBe(owner('services/musicVideo/composition/documentRender.browser.test.js'));
-    // The serial capture and parallel parity suite share an owner so the other
-    // runner can absorb the rich authoring and catalog capture workload.
-    const animaticOwner = owner('services/musicVideo/animaticCapture.browser.test.js');
-    expect(animaticOwner).toBe(owner('services/musicVideo/composition/documentTemplateParity.browser.test.js'));
-    expect(animaticOwner).not.toBe(owner('routes/musicVideoRichAuthoring.browser.test.js'));
-    const gpu = 'lib/film/filmLookGpu.browser.test.js';
-    expect(owner(gpu)).toBe(0);
-    expect(selections.smoke[1]).toContain(gpu);
-    expect(selections.smoke[0]).toContain('services/musicVideo/animaticCapture.browser.test.js');
+    const slices = [1, 2].map(index => {
+      const result = run(index);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.reported.args.some(arg => arg.startsWith('--shard'))).toBe(false);
+      return result.reported.selection.include;
+    });
+    expect(slices.flat().sort()).toEqual(BROWSER_SUITES.map(file => toWorkspacePath('server', file)).sort());
+    const firstCount = slices[0].length;
     // A scoped list must retain the canonical owners rather than re-numbering
     // its entries. Memo entries in only one shard must not move another file.
     const subset = BROWSER_SUITES.filter(file => /documentRender|filmLookGpu|htmlComposition|RichAuthoring/.test(file));
-    for (const [profile, slices] of Object.entries(selections)) {
-      for (const index of [1, 2]) {
-        const scoped = run(index, { files: subset, profile });
-        expect(scoped.status, scoped.stderr).toBe(0);
-        expect(scoped.reported.selection.include).toEqual(slices[index - 1].filter(file => subset.includes(`server/${file}`)));
-      }
+    for (const index of [1, 2]) {
+      const scoped = run(index, { files: subset });
+      expect(scoped.status, scoped.stderr).toBe(0);
+      expect(scoped.reported.selection.include).toEqual(slices[index - 1].filter(file => subset.includes(`server/${file}`)));
     }
     // Vitest records nothing for a name-filtered run unless each file has a record to merge
     // into (#16545): a recording run seeds one per file and project, and no other run does.
-    for (const result of Object.values(selections).flat()) expect(result).not.toBeNull();
     const depfile = vitestDependenciesPath(root, 'server');
     const staleDepfile = JSON.stringify({ version: 2, projects: { '': { modules: [], files: { 'stale.test.js': { deps: [] } } } } });
     mkdirSync(dirname(depfile), { recursive: true });
@@ -286,10 +264,10 @@ it('partitions complete browser profiles before per-shard memo reuse and preserv
     expect(existsSync(otherDepfile)).toBe(false);
     expect(seed.stdout).toMatch(/recorded \d+ green entries/);
     expect(seed.reported.args).toEqual(expect.arrayContaining(['--experimental.recordDependencies', '--testNamePattern=^(?!.*\\[local-performance\\]).*$']));
-    expect(seed.reported.seeded).toEqual(Object.fromEntries(VITEST_PROJECT_NAMES.map(name => [name, [...selections.full[0]].sort()])));
-    // The filtered run's records feed its own recorded key and carry no digests, so they never narrow another profile's selection.
+    expect(seed.reported.seeded).toEqual(Object.fromEntries(VITEST_PROJECT_NAMES.map(name => [name, [...slices[0]].sort()])));
+    // Each record names what the run loaded; it feeds the recorded key of the same case filter only.
     const records = readdirSync(join(memo, 'records', 'server')).map(name => JSON.parse(readFileSync(join(memo, 'records', 'server', name), 'utf8')));
-    expect(records.map(record => record.test).sort()).toEqual(selections.full[0].map(file => `server/${file}`).sort());
+    expect(records.map(record => record.test).sort()).toEqual(slices[0].map(file => `server/${file}`).sort());
     for (const record of records) expect(record).toEqual({ test: record.test, modules: [record.test], recordedAt: expect.any(String) });
     const recordedDepfile = readFileSync(depfile, 'utf8');
     const reused = run(1, { memo });
@@ -300,25 +278,22 @@ it('partitions complete browser profiles before per-shard memo reuse and preserv
     const secondMemo = join(fixture, 'second-shard-memo');
     const fresh = run(2, { memo: secondMemo });
     expect(fresh.status, fresh.stderr).toBe(0);
-    expect(fresh.reported.selection.include).toEqual(selections.full[1]);
-    const smoke = { profile: 'smoke', event: 'pull_request' };
-    const withoutFormerOwner = run(2, { ...smoke, memo: secondMemo });
-    expect(withoutFormerOwner.status, withoutFormerOwner.stderr).toBe(0);
-    expect(withoutFormerOwner.reported.selection.include).toEqual([gpu]);
-    expect(withoutFormerOwner.reported.args).not.toContain('--experimental.recordDependencies');
+    expect(fresh.reported.selection.include).toEqual(slices[1]);
 
+    // A pull request reads the merged memo, runs only what changed since and records nothing.
     const mergedMemo = join(fixture, 'merged-memo');
     expect(mergeTestMemoDirs(mergedMemo, [memo, secondMemo]).sources).toBe(2);
-    const withFormerOwner = run(2, { ...smoke, memo: mergedMemo });
-    expect(withFormerOwner.status, withFormerOwner.stderr).toBe(0);
-    const smokeCount = selections.smoke[1].length;
-    expect(withFormerOwner.stdout).toContain(`skipped ${smokeCount} of ${smokeCount} selected files`);
-    expect(withFormerOwner.reported).toBeNull();
-
-    writeFileSync(join(root, 'server', gpu), 'export const changed = true;\n');
-    const changedInputs = run(2, { ...smoke, memo: mergedMemo });
+    const pullRequest = () => run(2, { memo: mergedMemo, event: 'pull_request' });
+    const covered = pullRequest();
+    expect(covered.status, covered.stderr).toBe(0);
+    expect(covered.stdout).toContain(`skipped ${slices[1].length} of ${slices[1].length} selected files`);
+    expect(covered.reported).toBeNull();
+    const [edited] = slices[1];
+    writeFileSync(join(root, 'server', edited), 'export const changed = true;\n');
+    const changedInputs = pullRequest();
     expect(changedInputs.status, changedInputs.stderr).toBe(0);
-    expect(changedInputs.reported.selection.include).toEqual([gpu]);
+    expect(changedInputs.reported.selection.include).toEqual([edited]);
+    expect(changedInputs.reported.args).not.toContain('--experimental.recordDependencies');
     const mixed = run(1, { files: [...BROWSER_SUITES, 'server/lib/example.test.js'] });
     expect(mixed.status).not.toBe(0);
     expect(mixed.stderr).toContain('Unregistered browser shard inputs');

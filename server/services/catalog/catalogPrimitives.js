@@ -10,9 +10,11 @@ import { CATALOG_REDESIGN_FIELDS } from '../../lib/catalog/catalogRedesign.js';
 import { normalizeLibrary } from '../../lib/catalog/catalogMediaLibrary.js';
 import { createIngredient, getIngredient, getIngredientIdentityIds } from '../catalogDB/ingredients.js';
 import { assertCatalogIdentityWritable, assertCatalogAssociationRemovable, getCatalogIdentityAccess } from '../catalogDB/identityAccess.js';
-import { linkIngredientRelation, linkIngredientToRef, unlinkIngredientFromRef } from '../catalogDB/refs.js';
+import { linkIngredientRelation, linkIngredientsToRefsBatch, linkIngredientToRef, unlinkIngredientFromRef } from '../catalogDB/refs.js';
 import { describeCatalogRefs } from './catalogRefResolver.js';
 import { catalogEvents } from './catalogEvents.js';
+import { announceRefsChanged } from '../catalogDB/shared.js';
+import { isFileBackend } from '../../lib/pgFileFacade.js';
 
 const fail = (message, code = 'CATALOG_UNIVERSE_CONFLICT', status = 409) => {
   throw new ServerError(message, { status, code });
@@ -87,6 +89,29 @@ export async function setPrimitiveOwner(id, universeId) {
   // The assignment is committed; a failed derived-usage lookup must not make
   // it look as if the assignment failed. The panel can retry detailed usage.
   return getPrimitiveContext(id).catch(() => getPrimitiveContext(id, { includeDerived: false }));
+}
+
+const REHEARSED = new Error('Rehearsal rolled back');
+
+/**
+ * Move every catalog link of a universe that is merged away, ownership included, to the universe
+ * that is kept. Refuses when something that cannot move still uses the old one, so its deletion
+ * would be refused. `rehearse` runs the same move and rolls it back; its check leaves out the FableLoom
+ * stories and voice profiles, which the merge moves between the two calls.
+ */
+export async function moveUniversePrimitives(fromId, toId, { rehearse = false } = {}) {
+  if (isFileBackend()) return;
+  const { assertUniversePrimitivesRemovable } = await import('./catalogPrimitiveUsage.js');
+  await withTransaction(async (client) => {
+    const { rows } = await client.query(`SELECT ingredient_id AS "ingredientId", role FROM catalog_ingredient_refs
+      WHERE ref_kind = 'universe' AND ref_id = $1 AND deleted = false FOR UPDATE`, [fromId]);
+    await linkIngredientsToRefsBatch(rows.map((row) => ({ ...row, refKind: 'universe', refId: toId })), { client });
+    await client.query(`UPDATE catalog_ingredient_refs SET deleted = true, deleted_at = NOW()
+      WHERE ref_kind = 'universe' AND ref_id = $1 AND deleted = false`, [fromId]);
+    announceRefsChanged('universe', fromId, client);
+    await assertUniversePrimitivesRemovable(fromId, { client, ownedOnly: rehearse });
+    if (rehearse) throw REHEARSED;
+  }).catch((error) => { if (error !== REHEARSED) throw error; });
 }
 
 const CANON_FIELD = Object.freeze(Object.assign(Object.create(null), { character: 'characters', place: 'places', object: 'objects' }));

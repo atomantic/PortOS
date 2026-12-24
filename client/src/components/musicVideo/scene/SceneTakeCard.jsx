@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import TakeMediaImage from '../TakeMediaImage.jsx';
-import { ArrowRightLeft, Ban, Bookmark, Check, Clapperboard, Copy, Loader2, RotateCcw, Eye, X, MessageSquare, PencilLine } from '../../icons';
+import { ArrowRightLeft, Ban, Bookmark, Check, Clapperboard, Copy, Loader2, RotateCcw, Trash2, Eye, X, MessageSquare, PencilLine } from '../../icons';
 import { findCapturedMakingOfItem, useMakingOfCapture } from '../MakingOfCaptureContext.js';
 import { musicVideoRenderTierLabel } from '../../../../../server/lib/musicVideo/musicVideoRenderTier.js';
 import { sequenceTakeLabel, sequenceTakeSummary } from '../../../../../server/lib/musicVideo/musicVideoSequenceTake.js';
@@ -61,10 +61,11 @@ export function buildTakeActions({
   movable, savingMove, actions, openNote, makingOf, captured, bad,
   takeChecking, extendModel, onOpenExtend, onToggleMove, refCopy,
 }) {
-  const { onSelect, onReview, onMark, onCheck, onRefine, refineDisabled } = actions;
+  const { onSelect, onReview, onMark, onCheck, onRefine, refineDisabled, deleteFor, onAskDelete } = actions;
   const savingSelect = Boolean(take.takeId && saving?.has(takeControl.select(scene, take)));
   const savingReject = Boolean(take.takeId && saving?.has(takeControl.status(scene, take, 'rejected')));
   const savingRestore = Boolean(take.takeId && saving?.has(takeControl.status(scene, take, 'candidate')));
+  const savingDelete = Boolean(take.takeId && saving?.has(takeControl.remove(scene, take)));
   const savingMark = Boolean(take.takeId && saving?.has(takeControl.mark(take)));
 
   return [
@@ -90,6 +91,14 @@ export function buildTakeActions({
         ? 'Not for this shot: clears the selection so the next render fills it. Other shots can still use it.'
         : 'Not for this shot. Other shots can still use it.',
       onClick: () => { onReview?.(take, { status: 'rejected' }); openNote(take); },
+    },
+    take.takeId && onAskDelete && {
+      key: 'delete', placement: 'card', icon: savingDelete ? Loader2 : Trash2, label: savingDelete ? 'Deleting…' : 'Delete', iconOnly: true,
+      className: 'bg-port-border text-port-error',
+      disabled: busy || savingDelete,
+      expanded: deleteFor === take.takeId,
+      title: 'Delete this file: it moves to the Trash',
+      onClick: () => onAskDelete(take),
     },
     onRefine && {
       key: 'refine', placement: 'menu', group: 'Create', icon: PencilLine,
@@ -177,16 +186,18 @@ function TakeActionBar({ cardActions, menuItems, savingDecision, menuOpen, onMen
         </p>
       )}
       <div className="flex flex-wrap items-center gap-1">
-        {cardActions.map(({ key, icon: Icon, label, className, disabled, title, onClick }) => (
+        {cardActions.map(({ key, icon: Icon, label, iconOnly, expanded, className, disabled, title, onClick }) => (
           <button
             key={key}
             type="button"
             disabled={disabled}
             onClick={onClick}
-            className={`inline-flex items-center justify-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50 ${className}`}
+            className={`inline-flex items-center justify-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50 ${iconOnly ? 'pointer-coarse:min-w-11' : ''} ${className}`}
             title={title}
+            aria-label={iconOnly ? label : undefined}
+            aria-expanded={expanded}
           >
-            <Icon size={11} aria-hidden="true" /> {label}
+            <Icon size={11} className={Icon === Loader2 ? 'animate-spin' : undefined} aria-hidden="true" />{!iconOnly && <> {label}</>}
           </button>
         ))}
         {menuItems.length > 0 && (
@@ -288,7 +299,7 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
   const outdated = revision && revision !== guide.placeRevision;
 
   return (
-    <li className={`${thumbClass} space-y-1 ${editingNote ? 'rounded outline outline-offset-2 outline-port-warning' : ''}`}
+    <li className={`${thumbClass} space-y-1 ${editingNote ? 'rounded outline outline-offset-2 outline-port-warning' : actions.deleteFor && actions.deleteFor === take.takeId ? 'rounded outline outline-offset-2 outline-port-error' : ''}`}
       onPointerDownCapture={(event) => { copyPointer.current = Boolean(event.target.closest('[data-asset-copy-trigger], [aria-haspopup="menu"]')); }}
       onPointerUpCapture={() => { if (copyPointer.current) setTimeout(() => { copyPointer.current = false; }, 0); }}
       onPointerCancelCapture={() => { copyPointer.current = false; }}

@@ -1,14 +1,20 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { prepareFableLoomImageParams } from '../imageGen/fableLoomParams.js';
 import { initFableLoomSceneImageHook, __testing as sceneImageHookTesting } from '../fableLoomSceneImageHook.js';
 import { initFableLoomSceneVideoHook, __testing as sceneVideoHookTesting } from '../fableLoomSceneVideoHook.js';
 import { withPlaybackClip } from '../../lib/fableLoom/fableLoomClips.js';
+import { HOLD_LOOP_ADDITION } from '../../lib/fableLoom/fableLoomVisualPrompts.js';
 import { fableLoomRunEvents } from './runEvents.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { VIDEO_GEN_MODES } from '../../lib/generationModes.js';
+import { CLOUD_IMAGE_GEN_MODES, VIDEO_GEN_MODES } from '../../lib/generationModes.js';
+import { RUNWAY_IMAGE_MODEL_IDS } from '../../lib/runwayImageModels.js';
+import { FAL_IMAGE_MODEL_IDS } from '../../lib/falImageModels.js';
+import { HIGGSFIELD_IMAGE_MODEL_IDS } from '../../lib/higgsfieldImageModels.js';
+import { GOOGLE_IMAGE_MODEL_IDS } from '../../lib/googleImageModels.js';
+import { DEFAULT_REGISTRY } from '../../lib/mediaModels/catalogDefaults.js';
 import {
   _resetProductionBatchRuns,
   cancelEpisodeProductionBatch,
@@ -42,7 +48,8 @@ const queueMocks = vi.hoisted(() => {
       for (const handler of listeners.get(event) || []) handler(payload);
     },
   };
-  return { enqueueJob: vi.fn(), cancelJob: vi.fn(), listQueueJobs: () => [], mediaJobEvents };
+  return { enqueueJob: vi.fn(), cancelJob: vi.fn(), listQueueJobs: () => [], mediaJobEvents,
+    listJobs: vi.fn(() => []), checkRemoteRequestAgain: vi.fn(), canCheckAgain: (job) => job.status === 'failed' && Boolean(job.remoteRequest) };
 });
 const settingsMocks = vi.hoisted(() => ({ getSettings: vi.fn() }));
 const mediaModelMocks = vi.hoisted(() => ({
@@ -208,6 +215,7 @@ describe('fableLoom production service', () => {
     });
     imageSidecarMocks.readImageSidecar.mockReset();
     imageSidecarMocks.readImageSidecar.mockResolvedValue({ metadata: {} });
+    queueMocks.listJobs.mockReturnValue([]);
     let nextJobId = 1;
     queueMocks.enqueueJob.mockImplementation(() => ({ jobId: `job-${nextJobId++}`, position: 1, status: 'queued' }));
     queueMocks.cancelJob.mockResolvedValue({ ok: true, status: 'canceled' });
@@ -384,6 +392,171 @@ describe('fableLoom production service', () => {
     expect(snapshots.every(snapshot => !('tail' in snapshot) && !('runtime' in snapshot))).toBe(true);
   });
 
+  it.each([
+    ['a provider that keeps characters apart', true, 'ready'],
+    ['any other provider', false, 'blocked'],
+  ])('plans a new locked image of two characters on %s', async (_label, multiCharacterPreservation, status) => {
+    const loom = structuredClone(sampleLoom);
+    loom.episodes[0].nodes[0].visualCanon = {
+      mode: 'locked', characterAppearances: [{ characterId: 'char-1' }, { characterId: 'char-2' }], objectIds: [],
+    };
+    records.getLoom.mockResolvedValue(loom);
+    const identityPack = { assets: ['neutral', 'profile', 'full-body'].map((role) => ({ role, imageRef: `${role}.png`, approved: true })) };
+    universeBuilder.getUniverse.mockResolvedValue({
+      ...sampleUniverse, characters: [{ id: 'char-1', name: 'Hero', identityPack }, { id: 'char-2', name: 'Guide', identityPack }],
+    });
+    visualConditioningMocks.fableLoomImageCapabilities.mockReturnValue({ kind: 'image', multiCharacterPreservation, referenceBudget: 4 });
+    const image = (await planEpisodeProduction('loom-1', 'ep-1')).plannedAssets.find(({ id }) => id === 'asset-node-1-still');
+    expect(image.status).toBe(status);
+    if (status === 'ready') return;
+    expect(image.readiness.reasons).toEqual([expect.stringContaining('cannot keep several characters apart')]);
+    await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { assetTypes: ['image'] })).rejects.toMatchObject({ code: 'PRODUCTION_NOT_READY' });
+    expect(queueMocks.enqueueJob).not.toHaveBeenCalled();
+  });
+
+  describe('a local image model that cannot render here', () => {
+    beforeEach(async () => {
+      const actual = await vi.importActual('../imageGen/prepareParams.js');
+      imagePrepareMocks.resolveLocalImageModel.mockImplementation(actual.resolveLocalImageModel);
+      imagePrepareMocks.selectLocalImageModelFromSettings.mockImplementation(actual.selectLocalImageModelFromSettings);
+      mediaModelMocks.isEditOnly.mockImplementation((model) => model?.editOnly === true);
+      mediaModelMocks.getImageModels.mockReturnValue([
+        { id: 'dev', runner: 'mflux' },
+        { id: 'edit', name: 'Example Edit', runner: 'qwen', editOnly: true },
+        { id: 'big', runner: 'qwen', hardwareCompatibility: { state: 'unavailable', reasons: ['needs 64 GB'] } },
+      ]);
+    });
+
+    it.each([
+      ['no Python is set', { imageModel: 'dev' }, /pythonPath is missing/],
+      ['nothing is configured at all', {}, /pythonPath is missing/],
+      ['the model only edits pictures', { imageModel: 'edit' }, /requires a source image/],
+      ['the machine is too small', { imageModel: 'big' }, /needs 64 GB/],
+    ])('is named by the plan when %s, and the batch does not start', async (_label, options, issue) => {
+      const plan = await planEpisodeProduction('loom-1', 'ep-1', options);
+      expect(plan.imageIssues).toEqual([expect.stringMatching(issue)]);
+      expect(plan.isFullyReady).toBe(false);
+      await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { ...options, assetTypes: ['image'] })).rejects.toThrow(issue);
+    });
+
+    it('does not matter to a story that has all its images', async () => {
+      const loom = structuredClone(sampleLoom);
+      loom.episodes[0].nodes.forEach((node) => { node.image = 'example-frame.png'; });
+      records.getLoom.mockResolvedValue(loom);
+      expect((await planEpisodeProduction('loom-1', 'ep-1', { imageModel: 'dev' })).imageIssues).toEqual([]);
+    });
+  });
+
+  describe('canon pictures of a scene', () => {
+    const PICTURES = ['node-1', 'neutral', 'profile', 'full-body', 'hall', 'compass'].map((name) => `${name}.png`);
+    const modelsOf = {
+      runway: RUNWAY_IMAGE_MODEL_IDS, fal: FAL_IMAGE_MODEL_IDS, higgsfield: HIGGSFIELD_IMAGE_MODEL_IDS, google: GOOGLE_IMAGE_MODEL_IDS,
+    };
+    const localModels = Object.values(DEFAULT_REGISTRY.image).flat();
+    const providers = [
+      ...CLOUD_IMAGE_GEN_MODES.flatMap((mode) => (modelsOf[mode] || [null]).map((model) => [mode, model])),
+      ...localModels.map((model) => ['local', model.id]),
+    ];
+    const scene = { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-2' };
+    const button = async (mode, params = {}) => prepareFableLoomImageParams({
+      settings: await settingsMocks.getSettings(), mode, params: { prompt: 'Visual prompt 2', fableLoom: scene, ...params },
+    });
+    const batch = (mode) => startEpisodeProductionBatch('loom-1', 'ep-1', { imageMode: mode, assetTypes: ['image'], nodeIds: ['node-2'] });
+    const names = (paths) => paths.map((path) => basename(path));
+
+    // node-2 follows node-1 and has a cast, a location and a prop.
+    function useScene({ mode, model, cast = 1, canon = 'draft' }) {
+      const identityPack = { assets: ['neutral', 'profile', 'full-body'].map((role) => ({ role, imageRef: `${role}.png`, approved: true })) };
+      const characters = Array.from({ length: cast }, (_, index) => ({ id: `char-${index + 1}`, name: `Person ${index + 1}`, identityPack }));
+      universeBuilder.getUniverse.mockResolvedValue({
+        id: 'univ-1', characters,
+        places: [{ id: 'place-1', name: 'Hall', primaryImageRef: 'hall.png' }],
+        objects: [{ id: 'object-1', name: 'Compass', primaryImageRef: 'compass.png' }],
+      });
+      const loom = structuredClone(sampleLoom);
+      const [first, second] = loom.episodes[0].nodes;
+      first.image = 'node-1.png';
+      second.visualCanon = {
+        mode: canon, characterAppearances: characters.map(({ id }) => ({ characterId: id })), placeId: 'place-1', objectIds: ['object-1'],
+      };
+      records.getLoom.mockResolvedValue(loom);
+      const local = localModels.find(({ id }) => mode === 'local' && id === model);
+      settingsMocks.getSettings.mockResolvedValue({
+        videoGen: {}, imageGen: { local: {}, ...(local ? {} : { [mode]: { enabled: true, ...(model ? { model } : {}) } }) },
+      });
+      if (local) mediaModelMocks.getImageModels.mockReturnValue([local]);
+      imagePrepareMocks.selectLocalImageModelFromSettings.mockReturnValue(local);
+      imagePrepareMocks.resolveLocalImageModel.mockReturnValue({ pythonPath: null, selectedModel: local });
+    }
+    beforeEach(async () => {
+      const actual = await vi.importActual('./visualConditioning.js');
+      visualConditioningMocks.compileFableLoomVisualRequest.mockImplementation(actual.compileFableLoomVisualRequest);
+      visualConditioningMocks.fableLoomImageCapabilities.mockImplementation(actual.fableLoomImageCapabilities);
+      loras.readTriggerWordsByFilename.mockResolvedValue({});
+      await Promise.all(PICTURES.map((name) => writeFile(join(imagesDir, name), `synthetic ${name}`)));
+    });
+
+    it.each(providers)('are the same from a batch and from the scene button on %s %s', async (mode, model) => {
+      useScene({ mode, model });
+      const fromButton = names((await button(mode)).referenceImagePaths);
+      await batch(mode);
+      await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalled());
+      expect(names(queueMocks.enqueueJob.mock.calls[0][0].params.referenceImagePaths)).toEqual(fromButton);
+      expect(fromButton).toEqual(PICTURES.slice(0, fromButton.length));
+      if (model === 'qwen-image-2.1' || mode === 'gemini' || model === 'gemini-3-pro-image') {
+        expect(fromButton).toEqual(PICTURES);
+      }
+    });
+
+    it('go with the character adapters of the selected model only, from a batch too', async () => {
+      useScene({ mode: 'local', model: 'flux2-klein-9b-bf16' });
+      const adapter = (key) => ({ filename: `${key}.safetensors`, source: 'trained', character: { entryId: 'char-1' }, loraCompatKey: key });
+      loras.listLoras.mockResolvedValue([adapter('flux2-4b'), adapter('mflux')]);
+      expect((await button('local')).loraFilenames).toEqual([]);
+      await batch('local');
+      await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalledOnce());
+      expect(queueMocks.enqueueJob.mock.calls[0][0].params.loraFilenames).toEqual([]);
+    });
+
+    it('leave room for the init image and the references of a scene button request', async () => {
+      useScene({ mode: 'codex' });
+      const own = { referenceImagePaths: [libraryFrame], initImagePath: join(imagesDir, 'hall.png') };
+      expect(names((await button('codex')).referenceImagePaths)).toEqual(PICTURES.slice(0, 5));
+      expect(names((await button('codex', own)).referenceImagePaths)).toEqual([...PICTURES.slice(0, 3), 'example-frame.png']);
+    });
+
+    it.each([
+      ['a character', 'draft', ({ visualCanon }) => { visualCanon.characterAppearances[0].characterId = 'gone'; }, /character "gone"/],
+      ['a location', 'draft', ({ visualCanon }) => { visualCanon.placeId = 'gone'; }, /place "gone"/],
+      ['a prop', 'draft', ({ visualCanon }) => { visualCanon.objectIds = ['gone']; }, /object "gone"/],
+      ['an outfit', 'locked', ({ visualCanon }) => { visualCanon.characterAppearances[0].wardrobeId = 'gone'; }, /wardrobe "gone"/],
+      ['the protagonist', 'draft', (scene, loom) => { scene.visualCanon = null; loom.protagonistCharacterId = 'gone'; }, /protagonist "gone"/],
+    ])('are refused by the plan and the scene button alike when %s was deleted (%s)', async (_what, canon, change, reason) => {
+      useScene({ mode: 'codex', canon });
+      const loom = await records.getLoom();
+      change(loom.episodes[0].nodes[1], loom);
+      const plan = await planEpisodeProduction('loom-1', 'ep-1', { imageMode: 'codex' });
+      const { reasons } = plan.plannedAssets.find(({ type, nodeId }) => type === 'image' && nodeId === 'node-2').readiness;
+      expect(reasons).toEqual([expect.stringMatching(reason)]);
+      await expect(button('codex')).rejects.toMatchObject({ status: 409, message: reasons.join(' ') });
+    });
+
+    it('block the plan when a locked scene needs more of them than the provider takes', async () => {
+      useScene({ mode: 'runway', model: 'gen4_image', cast: 3, canon: 'locked' });
+      const still = async () => (await planEpisodeProduction('loom-1', 'ep-1', { imageMode: 'runway' }))
+        .plannedAssets.find(({ id }) => id === 'asset-node-2-still');
+      expect((await still()).readiness.reasons).toEqual([expect.stringMatching(/needs 4 reference pictures.*Runway takes 3/)]);
+      await expect(batch('runway')).rejects.toMatchObject({ code: 'PRODUCTION_NOT_READY' });
+      await expect(button('runway')).rejects.toThrow('needs 4 canon pictures, but the runway backend has room for 3');
+
+      useScene({ mode: 'runway', model: 'gen4_image', cast: 2, canon: 'locked' });
+      expect((await still()).status).toBe('ready');
+      await batch('runway');
+      await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalledOnce());
+      expect(queueMocks.enqueueJob.mock.calls[0][0].params.referenceImagePaths).toHaveLength(3);
+    });
+  });
+
   describe('video backend choice', () => {
     const usable = (mode) => ({
       imageGen: { local: {}, grok: { enabled: true } },
@@ -442,6 +615,17 @@ describe('fableLoom production service', () => {
       queueMocks.mediaJobEvents.emit('completed', { id: 'job-1', result: { filename: 'example-frame.png' } });
       await vi.waitFor(() => expect(clipJob()).toBeTruthy());
       expect(clipJob().params.mode).toBe('vivix');
+    });
+
+    it('replaces the choices saved with the story by null, and keeps them when the request names none', async () => {
+      const saved = { imageMode: 'gemini', imageModel: null, videoMode: 'runway', videoModel: null, effort: 'high' };
+      (await records.getLoom()).renderSettings = saved;
+      settingsMocks.getSettings.mockResolvedValue(usable('vivix'));
+      const noChoice = { imageMode: null, imageModel: null, videoMode: null, videoModel: null, effort: null };
+      expect((await planEpisodeProduction('loom-1', 'ep-1')).renderOptions).toMatchObject(saved);
+      expect((await planEpisodeProduction('loom-1', 'ep-1', noChoice)).renderOptions).toMatchObject({ ...noChoice, imageMode: 'grok', videoMode: 'vivix' });
+      expect((await planEpisodeProduction('loom-1', 'ep-1', { ...noChoice, imageModel: 'image-model' })).renderOptions)
+        .toMatchObject({ imageMode: 'local', imageModel: 'image-model' });
     });
 
     it('renders locally when the run names a local model but no provider', async () => {
@@ -611,6 +795,36 @@ describe('fableLoom production service', () => {
     expect(imagePrepareMocks.resolveLocalImageModel.mock.calls.at(-1)[1]).not.toHaveProperty('initImagePath');
   });
 
+  // The clips start from images that the same batch makes, so a late refusal costs every one of them.
+  it.each([
+    ['a story without a Universe', 'text', (loom) => { loom.universeId = null; }, true],
+    ['a locked scene', 'text', (loom) => { loom.episodes[0].nodes[1].visualCanon = { mode: 'locked' }; }, true],
+    ['draft scenes, which can do without the image', 'text', () => {}, false],
+    ['a model that starts from an image', 'image', (loom) => { loom.universeId = null; }, false],
+  ])('names a local video model that cannot make the clips before any image is made: %s', async (_label, mode, change, refused) => {
+    const actual = await vi.importActual('./visualConditioning.js');
+    visualConditioningMocks.compileFableLoomVisualRequest.mockImplementation(actual.compileFableLoomVisualRequest);
+    visualConditioningMocks.fableLoomVideoCapabilities.mockImplementation(actual.fableLoomVideoCapabilities);
+    universeBuilder.getUniverse.mockResolvedValue({ id: 'univ-1', characters: [], places: [], objects: [] });
+    const model = { id: 'video-model', name: 'Example Video', supportedModes: [mode], defaultFrames: 16 };
+    videoModelMocks.listVideoModels.mockReturnValue([model]);
+    videoModelMocks.resolveVideoModel.mockReturnValue(model);
+    const loom = structuredClone(sampleLoom);
+    loom.episodes[0].nodes.forEach((node) => { node.image = 'example-frame.png'; });
+    change(loom);
+    if (loom.episodes[0].nodes[1].visualCanon) loom.episodes[0].nodes[1].visualCanon.storyboardImageApproved = true;
+    records.getLoom.mockResolvedValue(loom);
+
+    const { videoIssues } = await planEpisodeProduction('loom-1', 'ep-1');
+    expect(videoIssues).toEqual(refused ? [expect.stringMatching(/Example Video cannot start a clip from an image/)] : []);
+    const started = startEpisodeProductionBatch('loom-1', 'ep-1');
+    if (refused) await expect(started).rejects.toMatchObject({ code: 'PRODUCTION_NOT_READY' });
+    else {
+      await started;
+      await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalled());
+    }
+  });
+
   it('fails a local video render whose model cannot take the resolved input mode', async () => {
     const loom = structuredClone(sampleLoom);
     loom.episodes[0].nodes.forEach(node => { node.image = 'example-frame.png'; });
@@ -659,8 +873,10 @@ describe('fableLoom production service', () => {
   it('renders a live conversation scene that has no clips yet', async () => {
     const loom = decisionLoom();
     loom.episodes[0].nodes[0].interactionWindow = { enabled: true, protagonistCharacterId: 'char-1' };
-    loom.defaultVoiceId = 'example-voice';
     records.getLoom.mockResolvedValue(loom);
+    const universe = structuredClone(sampleUniverse);
+    universe.characters[0].voiceId = 'example-voice';
+    universeBuilder.getUniverse.mockResolvedValue(universe);
 
     const plan = await planEpisodeProduction('loom-1', 'ep-1');
     expect(plan.isFullyReady).toBe(true);
@@ -919,6 +1135,102 @@ describe('fableLoom production service', () => {
     expect(queueMocks.enqueueJob).toHaveBeenCalled();
   });
 
+  it('resumes a refused image with the prompt the author wrote since, on the recorded backend', async () => {
+    const loom = structuredClone(sampleLoom);
+    records.getLoom.mockResolvedValue(loom);
+    settingsMocks.getSettings.mockResolvedValue({ imageGen: { local: {}, grok: { enabled: true } }, videoGen: {} });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { imageMode: 'local', assetTypes: ['image'] });
+    await vi.waitFor(() => expect(run.summary.queued).toBe(1));
+    queueMocks.mediaJobEvents.emit('failed', { id: 'job-1', error: 'The provider refused the prompt.' });
+    await vi.waitFor(() => expect(run.status).toBe('failed'));
+
+    loom.episodes[0].nodes[0].imagePrompt = 'A calmer view';
+    loom.renderSettings = { formatId: 'square-1-1', imageMode: 'grok' };
+    resumeEpisodeProductionBatch(run.id);
+    await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalledTimes(2));
+    const [[refused], [resumed]] = queueMocks.enqueueJob.mock.calls;
+    expect(refused.params.prompt).toBe('Visual prompt 1');
+    expect(resumed.params).toMatchObject({ prompt: 'A calmer view', modelId: 'image-model', width: 1024, height: 576 });
+    expect(visualConditioningMocks.compileFableLoomVisualRequest).toHaveBeenLastCalledWith(expect.objectContaining({ authoredPrompt: 'A calmer view' }));
+    expect(run.assets.find(({ jobId }) => jobId === 'job-2')).toMatchObject({ prompt: 'A calmer view', provider: 'local' });
+  });
+
+  it('renders later stages from the text the scene has when they start', async () => {
+    const loom = { ...decisionLoom(), styleNotes: 'Old style.' };
+    const [node] = loom.episodes[0].nodes;
+    node.cameraMovement = 'old drift';
+    records.getLoom.mockResolvedValue(loom);
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { nodeIds: ['node-1'] });
+    await vi.waitFor(() => expect(run.summary.queued).toBe(1));
+
+    Object.assign(node, { videoPrompt: 'The gate opens', cameraMovement: '' });
+    node.transitions[0].description = 'She walks on';
+    loom.styleNotes = '';
+    await finishBatch(run);
+    const clips = queueMocks.enqueueJob.mock.calls.map(([job]) => job).filter(({ kind }) => kind === 'video');
+    expect(Object.fromEntries(clips.map(({ params }) => [params.fableLoom.transitionId || params.fableLoom.role, params.prompt])))
+      .toEqual({ entry: 'The gate opens', hold: `The gate opens\n\n${HOLD_LOOP_ADDITION.text}`, 'tr-1': 'She walks on', 'tr-2': 'The gate opens' });
+    expect(clips.flatMap(({ params }) => params.promptAdditions || [])).toEqual([HOLD_LOOP_ADDITION]);
+  });
+
+  it('fails a scene whose text was removed and queues nothing for it', async () => {
+    const loom = structuredClone(sampleLoom);
+    records.getLoom.mockResolvedValue(loom);
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { assetTypes: ['image'] });
+    await vi.waitFor(() => expect(run.summary.queued).toBe(1));
+    Object.assign(loom.episodes[0].nodes[1], { imagePrompt: '', prose: '' });
+    queueMocks.mediaJobEvents.emit('completed', { id: 'job-1', result: { filename: 'node-1.png' } });
+    await vi.waitFor(() => expect(run.status).toBe('failed'));
+
+    const message = 'Scene has neither imagePrompt nor prose.';
+    expect(run.error).toBe(message);
+    expect(run.assets.find(({ nodeId }) => nodeId === 'node-2')).toMatchObject({ status: 'failed', error: message });
+    expect(queueMocks.enqueueJob).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a clip that its provider accepted and that never arrived', () => {
+    const clipBatch = { videoMode: 'runway', assetTypes: ['video_entry'], nodeIds: ['node-1'] };
+    const queuedClips = () => queueMocks.enqueueJob.mock.calls.filter(([job]) => job.kind === 'video');
+    let loom;
+    async function failClip({ accepted = true } = {}) {
+      loom = structuredClone(sampleLoom);
+      loom.episodes[0].nodes.forEach((node) => { node.image = 'example-frame.png'; });
+      loom.episodes[0].nodes[0].shot = { durationSeconds: 5 };
+      records.getLoom.mockImplementation(async () => structuredClone(loom));
+      settingsMocks.getSettings.mockResolvedValue({ videoGen: { runway: { apiKey: 'example-key' } } });
+      const run = await startEpisodeProductionBatch('loom-1', 'ep-1', clipBatch);
+      await vi.waitFor(() => expect(queuedClips()).toHaveLength(1));
+      const job = { id: 'job-1', status: 'failed', ...queuedClips()[0][0], ...(accepted ? { remoteRequest: { request: {}, meta: {} } } : {}) };
+      queueMocks.listJobs.mockReturnValue([job]);
+      queueMocks.checkRemoteRequestAgain.mockImplementation(async (id) => ({ jobId: id, status: 'queued' }));
+      queueMocks.mediaJobEvents.emit('failed', { ...job, error: 'This render may be billed' });
+      await vi.waitFor(() => expect(run.status).toBe('failed'));
+      return run;
+    }
+
+    it.each(['Resume', 'a new batch'])('is checked again by %s without a new request', async (action) => {
+      const failed = await failClip();
+      const run = action === 'Resume' ? resumeEpisodeProductionBatch(failed.id) : await startEpisodeProductionBatch('loom-1', 'ep-1', clipBatch);
+      await vi.waitFor(() => expect(run.summary.queued).toBe(1));
+      expect(queueMocks.checkRemoteRequestAgain).toHaveBeenCalledExactlyOnceWith('job-1');
+      await finishBatch(run);
+      expect(queuedClips()).toHaveLength(1);
+    });
+
+    it.each(['the prompt changed', 'the start image changed', 'the shot got another length', 'the job has no open request'])('is rendered again when %s', async (reason) => {
+      const run = await failClip({ accepted: reason !== 'the job has no open request' });
+      if (reason === 'the prompt changed') loom.episodes[0].nodes[0].videoPrompt = 'A calmer clip';
+      if (reason === 'the start image changed') {
+        await writeFile(join(imagesDir, 'other-frame.png'), 'synthetic image fixture');
+        loom.episodes[0].nodes[0].image = 'other-frame.png';
+      }
+      if (reason === 'the shot got another length') loom.episodes[0].nodes[0].shot.durationSeconds = 10;
+      resumeEpisodeProductionBatch(run.id);
+      await vi.waitFor(() => expect(queuedClips()).toHaveLength(2));
+      expect(queueMocks.checkRemoteRequestAgain).not.toHaveBeenCalled();
+    });
+  });
+
   it('advances to the next dependency stage only after queue jobs complete', async () => {
     const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1016,6 +1328,22 @@ describe('fableLoom production service', () => {
     expect(await loopsWhenDone).toEqual(['landscape-loop', 'other-loop']);
     expect(node.playbackAssets.audioOccupancy).toEqual({});
     expect(await hold()).toMatchObject({ existingAssetId: 'landscape-loop', status: 'already_rendered' });
+  });
+
+  it.each([
+    ['without a video prompt, and never sends it the prose', ''],
+    ['with a video prompt', 'Aria asks: left or right?'],
+  ])('tells a hold loop what to do in a story without a universe: %s', async (_case, videoPrompt) => {
+    const loom = decisionLoom();
+    Object.assign(loom.episodes[0].nodes[0], { videoPrompt, image: 'example-frame.png' });
+    records.getLoom.mockResolvedValue(loom);
+    await startEpisodeProductionBatch('loom-1', 'ep-1', { videoMode: 'local', assetTypes: ['video_hold'] });
+    await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalled());
+    const { prompt, promptAdditions, fableLoom } = queueMocks.enqueueJob.mock.calls[0][0].params;
+    expect(fableLoom.role).toBe('hold');
+    const [addition] = promptAdditions;
+    expect(promptAdditions).toEqual([{ id: 'hold-loop', label: 'Hold loop', text: expect.stringMatching(/^Hold loop: .*Nobody speaks/) }]);
+    expect(prompt).toBe([videoPrompt, addition.text].filter(Boolean).join('\n\n'));
   });
 
   it('starts each clip of a draft or unbound scene from the image the same batch made', async () => {

@@ -35,7 +35,7 @@ export default function LinkChip({ link, onRemove, dragHandleProps, reorderContr
       )}
       <LinkLabel
         {...(hasSafeUrl ? { href: link.url, target: '_blank', rel: 'noopener noreferrer', draggable: false } : {})}
-        className="flex items-center gap-1.5 min-w-0 flex-1 text-sm text-gray-200 hover:text-white"
+        className="flex items-center gap-1.5 min-w-0 flex-1 text-sm text-gray-200 hover:text-white pointer-coarse:min-h-11"
         title={link.url}
       >
         {favicon && !iconFailed ? (
@@ -59,7 +59,7 @@ export default function LinkChip({ link, onRemove, dragHandleProps, reorderContr
         <button
           onClick={() => onRemove(link)}
           className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center shrink-0 p-0.5 text-gray-600 hover:text-port-error opacity-40 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-          title="Remove from bucket" aria-label="Remove from bucket"
+          title="Remove from bucket" aria-label={`Remove ${link.title} from bucket`}
         >
           <X size={13} />
         </button>

@@ -1,16 +1,17 @@
 /** Resolves FableLoom render backends and compiles each asset's visual conditioning. */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES, resolveQueueImageMode } from '../imageGen/modes.js';
+import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../imageGen/modes.js';
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { assertVideoBackendUsable } from '../videoGen/backendPin.js';
 import { defaultVideoModelId } from '../videoGen/local.js';
 import { VIDEO_GEN_MODE, VIDEO_GEN_MODES, defaultVideoMode } from '../videoGen/modes.js';
-import { listQueueJobs } from '../mediaJobQueue/index.js';
+import { canCheckAgain, listJobs, listQueueJobs } from '../mediaJobQueue/index.js';
 import { fableLoomSceneImagesAttached } from '../fableLoomSceneImageHook.js';
 import { fableLoomSceneVideosAttached } from '../fableLoomSceneVideoHook.js';
-import { productionAssetId } from '../../lib/fableLoom/fableLoomProduction.js';
+import { fableLoomImageMode } from '../../lib/fableLoom/fableLoomImageMode.js';
+import { productionAssetId } from '../../lib/fableLoom/fableLoomClips.js';
 import { compileFableLoomVisualRequest } from './visualConditioning.js';
 import { getLoom } from './records.js';
 
@@ -85,18 +86,42 @@ export function productionTag(run, asset) {
 }
 
 /**
- * The images and clips of an episode that a queued or running media job already makes, as
- * `Map(asset id → job id)`. The queue outlives a restart and the batch records do not, and scene buttons
- * use the same queue, so this is the only full list of what must not be queued again. A job that is being
- * canceled makes nothing. `listJobs` would also list jobs a restart cut off, which never end.
+ * The queued and running media jobs that make an image or clip of an episode, from batches and scene
+ * buttons alike. A job that is being canceled makes nothing. `listJobs` would also list jobs a restart cut
+ * off, which never end.
  */
-export const liveProductionJobs = ({ loomId, episodeId }) => new Map(listQueueJobs({ limit: 0 })
+const liveEpisodeJobs = ({ loomId, episodeId }) => listQueueJobs({ limit: 0 })
   .filter(({ kind, status, cancelRequested, params }) => ['image', 'video'].includes(kind)
     && ['queued', 'running'].includes(status) && !cancelRequested
-    && params?.fableLoom?.loomId === loomId && params.fableLoom.episodeId === episodeId)
-  .map(({ id, kind, params: { fableLoom: tag } }) => [
-    productionAssetId({ ...tag, role: kind === 'image' ? 'image' : tag.role || 'entry' }), id,
-  ]));
+    && params?.fableLoom?.loomId === loomId && params.fableLoom.episodeId === episodeId);
+
+const jobAssetId = ({ kind, params: { fableLoom: tag } }) => productionAssetId({ ...tag, role: kind === 'image' ? 'image' : tag.role || 'entry' });
+
+/**
+ * What those jobs make, as `Map(asset id → job id)`. The queue outlives a restart and the batch records do
+ * not, so this is the only full list of what must not be queued again.
+ */
+export const liveProductionJobs = (target) => new Map(liveEpisodeJobs(target).map((job) => [jobAssetId(job), job.id]));
+
+/**
+ * The id of the newest failed job whose provider accepted the same clip as `params` asks for and that can still be
+ * collected, so the clip is not paid for twice. Null when there is none: a changed scene or provider is a new render.
+ */
+export function collectableClipJobId({ loomId, episodeId }, assetId, params) {
+  const job = listJobs({ kind: 'video', status: 'failed' }).findLast((entry) => {
+    const tag = entry.params?.fableLoom;
+    return tag?.loomId === loomId && tag.episodeId === episodeId && canCheckAgain(entry) && jobAssetId(entry) === assetId;
+  });
+  // The length and the frame size are part of what was asked for, and the prompt names neither without a universe.
+  const same = job && ['prompt', 'sourceImagePath', 'mode', 'duration', 'width', 'height'].every((key) => (job.params[key] || null) === (params[key] || null));
+  return same ? job.id : null;
+}
+
+/** The same jobs for the story page. Only a batch names a `role`; a scene button's job has null. */
+export const listEpisodeMediaJobs = (loomId, episodeId) => liveEpisodeJobs({ loomId, episodeId })
+  .map(({ id, kind, status, params: { fableLoom: tag } }) => ({
+    jobId: id, nodeId: tag.nodeId, kind, role: tag.role || null, status,
+  }));
 
 /** Resolves once every finished render is on its scene, so a story read next has them all. */
 export const finishedRendersSaved = () => Promise.all([fableLoomSceneImagesAttached(), fableLoomSceneVideosAttached()]);
@@ -121,17 +146,13 @@ export async function loadRunLoom(run) {
   };
 }
 
-/** The image backend for one FableLoom render: the requested one, else the install ladder. */
+/** The image backend for one FableLoom render, or a refusal when it is switched off. */
 export function resolveImageBackend(settings, render) {
-  const queueOptions = { needsInputImages: RENDER_NEEDS_INPUT_IMAGES };
-  const requested = render.imageMode || (render.imageModel ? IMAGE_GEN_MODE.LOCAL : null);
-  const mode = resolveQueueImageMode(requested || null, settings, queueOptions);
-  if (requested && mode !== requested) {
-    const requestedCloud = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
-      mode: requested, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
-    }).cloud;
-    if (requestedCloud?.disabledError) throw requestedCloud.disabledError;
-  }
+  const mode = fableLoomImageMode(settings, render);
+  const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
+    mode, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
+  });
+  if (cloud && !cloud.enabled) throw cloud.disabledError;
   return mode;
 }
 

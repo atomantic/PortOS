@@ -11,6 +11,7 @@ import {
   updateLoomNode,
   updateLoomTransition,
 } from '../../services/apiFableLoom.js';
+import { liveCharacterId } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
 
 const toRow = (t) => ({ ...t, triggersText: (t.triggers || []).join('; ') });
 const rowToPatch = ({ targetNodeId, intent, triggersText, description }) => ({
@@ -184,17 +185,17 @@ export default function useLoomNodeMutations({
   }, { errorMessage: 'Branching failed' });
 
   const runGenerateImage = async () => {
-    const prompt = form.imagePrompt.trim();
-    if (!prompt) {
-      toast.error('Write an image prompt first');
+    const imagePrompt = form.imagePrompt.trim();
+    if (!imagePrompt && !form.prose.trim()) {
+      toast.error('Write the scene first');
       return;
     }
     // Persist the prompt if the blur hasn't already, then queue the render
     // with the fableLoom destination tag — the server-side completion hook
     // files the finished image onto this node even if the page unmounts
     // mid-render.
-    await saveField('imagePrompt', prompt);
-    await onGenerateImage?.({ ...node, imagePrompt: prompt });
+    await saveField('imagePrompt', imagePrompt);
+    await onGenerateImage?.({ ...node, prose: form.prose, imagePrompt });
   };
 
   const runGenerateVideo = async () => {
@@ -253,9 +254,8 @@ export default function useLoomNodeMutations({
 
   const setScenePresence = (value, recommendedPresence) => {
     const canonicalProtagonistId = loom.protagonistCharacterId;
-    const interactionProtagonistId = form.interactionWindow?.protagonistCharacterId;
     const nextPresence = value || null;
-    const protagonistIds = new Set([canonicalProtagonistId, interactionProtagonistId].filter(Boolean));
+    const protagonistIds = new Set([canonicalProtagonistId, liveCharacterId(form, loom)].filter(Boolean));
     let nextVisualCanon = form.visualCanon;
     if (form.visualCanon && value === 'offscreen') {
       nextVisualCanon = {

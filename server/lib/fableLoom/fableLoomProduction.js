@@ -9,8 +9,9 @@
 import { analyzeEpisodeShots } from './fableLoomShots.js';
 import { computeGraphLayers, computeIncomingScenes, resolveContinuitySources } from './fableLoomGraph.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
-import { isAssetSafeForLiveVoice } from './fableLoomPlayback.js';
-import { resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
+import { castWithoutIdentity, resolveSceneCast } from './fableLoomCast.js';
+import { isAssetSafeForLiveVoice, liveCharacterId, selectLiveVoice } from './fableLoomPlayback.js';
+import { productionAssetId, resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
 import { composeFableLoomPrompt } from './fableLoomPromptAdditions.js';
 import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../generationModes.js';
 import { isNonBlankStr } from '../textUtils.js';
@@ -103,7 +104,7 @@ export const FABLELOOM_ASSET_TYPES = Object.freeze([
   'dialogue',
 ]);
 
-const isLockedCanon = (node) => Boolean(node?.visualCanon && node.visualCanon.mode !== 'draft');
+export const isLockedCanon = (node) => Boolean(node?.visualCanon && node.visualCanon.mode !== 'draft');
 
 /**
  * Compute the topological ordering of reachable nodes in an episode graph,
@@ -255,12 +256,39 @@ export function holdClipsForApproval(plannedAssets, nodes) {
   }
 }
 
-const ASSET_ID_SUFFIX = Object.freeze({ image: 'still', entry: 'video-entry', hold: 'video-hold-0', exit: 'video-exit' });
-
-/** The plan's id for one image or clip of a scene. A media job that makes it gives the same id from its tag. */
-export const productionAssetId = ({ nodeId, role, transitionId = null }) => (
-  `asset-${nodeId}-${ASSET_ID_SUFFIX[role]}${transitionId ? `-${transitionId}` : ''}`
-);
+/**
+ * Blocks each new image of a locked scene that the render would refuse: a character in the picture has no
+ * complete identity images, or the provider cannot keep several characters apart, or it takes fewer pictures
+ * than the compiler requires (one for each character, and the scene before). An image that exists stays usable.
+ * `provider` is `{ name, capability }`, known only once the run's provider is.
+ */
+export function blockUnrenderableImages(plannedAssets, { loom, nodes, universe, provider = null }) {
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const characterById = new Map((universe?.characters || []).map((character) => [character.id, character]));
+  for (const image of plannedAssets) {
+    const node = nodeById.get(image.nodeId);
+    if (image.type !== 'image' || image.status !== 'ready' || !isLockedCanon(node)) continue;
+    const { appearances } = resolveSceneCast(node.visualCanon.characterAppearances || [], { node, loom, characterById });
+    const reasons = castWithoutIdentity(appearances, characterById).map((character) => (
+      `${character.name || character.id} needs one approved neutral, profile and full-body image in the Universe before a locked scene can show them.`
+    ));
+    if (provider) {
+      const { name, capability: { multiCharacterPreservation, referenceBudget } } = provider;
+      const characterCount = appearances.filter(({ characterId }) => characterById.has(characterId)).length;
+      const pictureCount = characterCount + (image.temporalSourceNodeId ? 1 : 0);
+      if (characterCount > 1 && !multiCharacterPreservation) {
+        reasons.push(`${name} cannot keep several characters apart in a locked scene. Choose Runway or a local FLUX.2 model for images, or allow a degraded draft in the scene.`);
+      }
+      if (pictureCount > referenceBudget) {
+        const needs = [characterCount && 'one for each character', image.temporalSourceNodeId && 'one of the scene before it'].filter(Boolean);
+        reasons.push(`This locked scene needs ${pictureCount} reference picture${pictureCount === 1 ? '' : 's'} (${needs.join(' and ')}), but ${name} takes ${referenceBudget}. Choose an image model that takes more, or allow a degraded draft in the scene.`);
+      }
+    }
+    if (!reasons.length) continue;
+    image.status = 'blocked';
+    image.readiness = { ready: false, reasons };
+  }
+}
 
 // Episode-invariant: the Universe lookup table and the canonical protagonist /
 // wardrobe blockers are identical for every node, so resolve them once.
@@ -286,15 +314,17 @@ function resolveEpisodeProtagonistContext(loom, universe) {
   return { characterById, canonicalProtagonistId, canonicalProtagonistBlockers };
 }
 
-function collectBoundVisualCanonBlockers(visualCanon, universe, characterById) {
+function collectBoundVisualCanonBlockers({ loom, node, universe, characterById }) {
+  const { visualCanon } = node;
   const blockers = [];
-  for (const appearance of (Array.isArray(visualCanon.characterAppearances)
-    ? visualCanon.characterAppearances
-    : [])) {
+  const { appearances } = resolveSceneCast(visualCanon.characterAppearances || [], { node, loom, characterById });
+  for (const appearance of appearances) {
     const character = characterById.get(appearance.characterId);
     if (!character) {
       blockers.push(`Bound character "${appearance.characterId}" is not present in the linked Universe.`);
     } else if (appearance.wardrobeId
+      // canonicalProtagonistBlockers already names a missing outfit of the story.
+      && appearance.wardrobeId !== loom?.protagonistWardrobeId
       && !character.wardrobes?.some((wardrobe) => wardrobe.id === appearance.wardrobeId)) {
       blockers.push(`Bound wardrobe "${appearance.wardrobeId}" is not present on character "${appearance.characterId}".`);
     }
@@ -308,6 +338,16 @@ function collectBoundVisualCanonBlockers(visualCanon, universe, characterById) {
     }
   }
   return blockers;
+}
+
+/** Why no picture of a scene can be made from the canon it names, for the plan, a batch and the scene buttons. */
+export function sceneCanonBlockers({ loom, node, universe, protagonist = resolveEpisodeProtagonistContext(loom, universe) }) {
+  const { characterById, canonicalProtagonistBlockers } = protagonist;
+  return [
+    ...(node.visualCanon && !universe ? ['The scene is bound to Universe canon, but its Universe is unavailable.'] : []),
+    ...canonicalProtagonistBlockers,
+    ...(node.visualCanon && universe ? collectBoundVisualCanonBlockers({ loom, node, universe, characterById }) : []),
+  ];
 }
 
 // Convergent scenes never inherit an arbitrary predecessor. Drafts may still
@@ -328,18 +368,12 @@ const CONTINUITY_PROBLEMS = Object.freeze({
   },
 });
 
-function evaluateNodeVisualAndConvergence({
-  node, continuity, universe, characterById, canonicalProtagonistBlockers,
-}) {
-  const nodeBlockers = analyzeEpisodeShots({ nodes: [node] }).issues.map((issue) => issue.message);
+function evaluateNodeVisualAndConvergence({ loom, node, continuity, universe, protagonist }) {
+  const nodeBlockers = [
+    ...analyzeEpisodeShots({ nodes: [node] }).issues.map((issue) => issue.message),
+    ...sceneCanonBlockers({ loom, node, universe, protagonist }),
+  ];
   const lockedCanon = isLockedCanon(node);
-  if (lockedCanon && !universe) {
-    nodeBlockers.push('Locked visual canon cannot be resolved because its Universe is unavailable.');
-  }
-  nodeBlockers.push(...canonicalProtagonistBlockers);
-  if (node.visualCanon && universe) {
-    nodeBlockers.push(...collectBoundVisualCanonBlockers(node.visualCanon, universe, characterById));
-  }
   const { source, reason, incomingCount } = continuity;
   const problem = CONTINUITY_PROBLEMS[reason];
   if (problem && lockedCanon) nodeBlockers.push(problem.lockedBlocker);
@@ -353,10 +387,10 @@ function evaluateNodeVisualAndConvergence({
 }
 
 function collectLiveInteractionBlockers({
-  node, loom, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
+  loom, node, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
 }) {
   const blockers = [];
-  const interactionCharacterId = node.interactionWindow.protagonistCharacterId;
+  const interactionCharacterId = liveCharacterId(node, loom);
   const interactionCharacter = characterById.get(interactionCharacterId);
   if (!interactionCharacterId) {
     blockers.push('Live interaction is enabled without a protagonist character binding.');
@@ -367,14 +401,13 @@ function collectLiveInteractionBlockers({
     blockers.push(`Live interaction protagonist "${interactionCharacterId}" differs from the loom's canonical protagonist "${canonicalProtagonistId}".`);
   }
 
-  const approvedProfile = localVoiceProfiles?.find((profile) => (
-    profile.binding?.characterId === interactionCharacterId
-    && (!universe?.id || profile.binding?.universeId === universe.id)
-    && profile.approval?.status === 'approved'
-    && profile.routes?.interactive?.enabled === true
-  ));
-  if (!approvedProfile && !interactionCharacter?.voiceId && !loom?.defaultVoiceId) {
-    blockers.push(`Live interaction protagonist "${interactionCharacterId || 'unknown'}" has no approved voice binding.`);
+  const voice = selectLiveVoice(localVoiceProfiles, {
+    characterId: interactionCharacterId, universeId: universe?.id, voiceId: interactionCharacter?.voiceId,
+  });
+  if (voice.status !== 'ready') {
+    blockers.push(`Live interaction protagonist "${interactionCharacterId || 'unknown'}" ${voice.status === 'live-use-off'
+      ? 'has an approved voice, but live use is off for it. Qualify its interactive route in Voice Lab.'
+      : 'has no approved voice binding.'}`);
   }
 
   // A missing hold loop is a clip to render, not a blocker. One that exists has to leave room for the voice.
@@ -384,6 +417,30 @@ function collectLiveInteractionBlockers({
     }
   }
   return blockers;
+}
+
+/**
+ * The text of one image or clip, from the scene as it is given. The plan shows it, the scene buttons send it,
+ * and a batch asks again just before each job, so an edit in between is rendered. `missing` says why there is nothing to render.
+ */
+export function plannedAssetPrompt(loom, node, { role, transition = null }) {
+  // The prose is the script of the entry clip. A path without a text shows its choice, and a hold loop
+  // without one holds the start image.
+  const [imagePrompt, videoPrompt, prose] = [node.imagePrompt, node.videoPrompt, node.prose].map((value) => (value || '').trim());
+  const authored = (role === 'image' ? imagePrompt || prose
+    : transition ? transition.description || videoPrompt || transition.intent
+      : videoPrompt || (role !== 'hold' && prose)) || '';
+  // Readiness reads the scene's own text: style notes alone never make an empty scene ready.
+  const isReady = authored || (role === 'hold' && prose);
+  const missing = role === 'image'
+    ? 'Scene has neither imagePrompt nor prose.'
+    : transition
+      ? 'Transition has no description or scene video prompt.'
+      : 'Scene has neither videoPrompt nor prose for video.';
+  const { prompt, promptAdditions = [] } = composeFableLoomPrompt(authored, {
+    loom, cameraMovement: role === 'image' || transition ? null : node.cameraMovement,
+  });
+  return { prompt, promptAdditions, missing: isReady ? null : missing };
 }
 
 function buildNodePlannedAssets({
@@ -396,12 +453,9 @@ function buildNodePlannedAssets({
   // 1. Image still asset
   const imageAssetId = productionAssetId({ nodeId: node.id, role: 'image' });
   const imageDependencies = temporalSourceNodeId ? [productionAssetId({ nodeId: temporalSourceNodeId, role: 'image' })] : [];
-  // Readiness reads the authored text: style notes alone never make an empty scene ready.
-  const imagePrompt = node.imagePrompt || node.prose || '';
-  const imageHasPrompt = Boolean(imagePrompt);
-  const imageReady = imageHasPrompt && nodeBlockers.length === 0;
-  const imageBlockers = [...nodeBlockers];
-  if (!imageHasPrompt) imageBlockers.push('Scene has neither imagePrompt nor prose.');
+  const { missing: imageMissing, ...imageText } = plannedAssetPrompt(loom, node, { role: 'image' });
+  const imageBlockers = [...nodeBlockers, ...(imageMissing ? [imageMissing] : [])];
+  const imageReady = imageBlockers.length === 0;
 
   planned.push({
     id: imageAssetId,
@@ -409,7 +463,7 @@ function buildNodePlannedAssets({
     depth,
     type: 'image',
     role: 'image',
-    ...composeFableLoomPrompt(imagePrompt, { loom }),
+    ...imageText,
     temporalSourceNodeId,
     dependencies: imageDependencies,
     existingAssetId: existingStill,
@@ -425,15 +479,9 @@ function buildNodePlannedAssets({
   });
 
   // 2. The clips this scene plays: an entry clip, and for a decision scene a hold loop and one exit per choice
-  const scenePrompt = node.videoPrompt || node.prose || '';
   for (const { role, transition, videoHistoryId } of sceneClipSlots(node)) {
-    const prompt = transition?.description || scenePrompt;
-    const clipBlockers = [...nodeBlockers];
-    if (!prompt) {
-      clipBlockers.push(transition
-        ? 'Transition has no description or scene video prompt.'
-        : 'Scene has neither videoPrompt nor prose for video.');
-    }
+    const { missing, ...clipText } = plannedAssetPrompt(loom, node, { role, transition });
+    const clipBlockers = [...nodeBlockers, ...(missing ? [missing] : [])];
     const clipReady = clipBlockers.length === 0;
     planned.push({
       id: productionAssetId({ nodeId: node.id, role, transitionId: transition?.id }),
@@ -442,7 +490,7 @@ function buildNodePlannedAssets({
       depth,
       type: `video_${role}`,
       role,
-      ...composeFableLoomPrompt(prompt, { loom, cameraMovement: transition ? null : node.cameraMovement }),
+      ...clipText,
       dependencies: [imageAssetId],
       existingAssetId: videoHistoryId,
       status: plannedMediaAssetStatus({
@@ -458,8 +506,8 @@ function buildNodePlannedAssets({
   }
 
   // 3. Dialogue assets if character interaction is configured
-  if (node.interactionWindow?.enabled && node.interactionWindow?.protagonistCharacterId) {
-    const charId = node.interactionWindow.protagonistCharacterId;
+  const charId = node.interactionWindow?.enabled && liveCharacterId(node, loom);
+  if (charId) {
     // Protagonist and voice-binding blockers are already in nodeBlockers.
     const dialogueBlocked = nodeBlockers.length > 0;
     planned.push({
@@ -542,22 +590,23 @@ export function buildEpisodeProductionPlan({
     planningIssues.push('Episode has no reachable scenes from a valid start node.');
   }
 
-  const { characterById, canonicalProtagonistId, canonicalProtagonistBlockers } = resolveEpisodeProtagonistContext(loom, universe);
+  const protagonist = resolveEpisodeProtagonistContext(loom, universe);
+  const { characterById, canonicalProtagonistId } = protagonist;
   for (const node of orderedNodes) {
     const {
       nodeBlockers, temporalSourceNodeId, convergenceDetail,
     } = evaluateNodeVisualAndConvergence({
+      loom,
       node,
       continuity: continuityByNodeId.get(node.id),
       universe,
-      characterById,
-      canonicalProtagonistBlockers,
+      protagonist,
     });
     if (convergenceDetail) convergenceDetails.push(convergenceDetail);
 
     if (node.interactionWindow?.enabled) {
       nodeBlockers.push(...collectLiveInteractionBlockers({
-        node, loom, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
+        loom, node, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
       }));
     }
 
@@ -569,6 +618,7 @@ export function buildEpisodeProductionPlan({
       nodeBlockers,
     }));
   }
+  blockUnrenderableImages(plannedAssets, { loom, nodes: orderedNodes, universe });
   holdClipsForApproval(plannedAssets, orderedNodes);
 
   const executionStages = buildExecutionStages(plannedAssets);

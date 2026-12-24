@@ -41,13 +41,15 @@ export default function CheckpointApprovalBox({ awaiting, editable, draft, missi
           <span className="block text-xs text-port-text-muted mb-1">Listen on Suno, then pick the render to download. Approving downloads only that one (it uses one Suno download).</span>
           <div className="flex flex-col gap-1">
             {song.renders.map((id, i) => (
-              <label key={id} className="flex items-center gap-2 text-sm min-w-0">
-                <input type="radio" name="mv-run-song-pick" checked={song.pickedRender === id} onChange={() => song.pickRender(id)} />
-                <span>Render {i + 1}</span>
+              <div key={id} className="flex items-center gap-2 text-sm min-w-0">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="radio" name="mv-run-song-pick" checked={song.pickedRender === id} onChange={() => song.pickRender(id)} />
+                  <span>Render {i + 1}</span>
+                </label>
                 <a href={`https://suno.com/song/${id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-port-accent text-xs">
                   Listen <ExternalLink size={12} aria-hidden="true" />
                 </a>
-              </label>
+              </div>
             ))}
           </div>
           <div className="mt-2"><SongLinkField song={song} /></div>
@@ -70,7 +72,7 @@ export default function CheckpointApprovalBox({ awaiting, editable, draft, missi
             </div>
           </fieldset>
         )}
-        <button type="button" disabled={busy || needsVideoTool || song.invalidLink} title={needsVideoTool ? 'Choose a video tool to make the clips' : undefined} onClick={approveCheckpoint} className={`port-btn port-btn-primary ${buttonClass}`}>
+        <button type="button" disabled={busy || needsVideoTool || song.invalidLink} title={needsVideoTool ? 'Choose a video tool to make the clips' : undefined} onClick={approveCheckpoint} className="port-btn port-btn-primary">
           <Play size={14} aria-hidden="true" /> {changed ? 'Save edit & approve' : song.pickedRender ? 'Approve & download this render' : 'Approve & continue'}
         </button>
         {awaiting === 'song' && (

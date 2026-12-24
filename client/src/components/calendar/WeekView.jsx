@@ -8,6 +8,7 @@ import ChronotypeOverlay from './ChronotypeOverlay';
 import { buildSubcalendarColorMap, eventChipStyle, eventOccursOnDay, calendarDateFromParam } from './calendarUtils';
 import { HOURS, PX_PER_HOUR, PX_PER_15MIN, START_HOUR, eventKey, getEventPosition, layoutEvents } from './calendarTimeGrid';
 import BrailleSpinner from '../BrailleSpinner';
+import { useOpeningHour } from './useOpeningHour';
 import EmptyState from '../EmptyState';
 import { useThemeContext } from '../ThemeContext';
 import { formatMonthDay, formatWeekdayShort, formatDateShort, formatHourOfDay, formatDateFull, localDateKey } from '../../lib/formatters';
@@ -44,7 +45,7 @@ export default function WeekView({ accounts }) {
   const weekEndIso = weekEnd.toISOString();
 
   const windowEvents = useCalendarWindowEvents(weekStartIso, weekEndIso);
-  const { events, loading } = windowEvents;
+  const { events, loading, complete, error } = windowEvents;
 
   const navigate = (weeks) => {
     const d = new Date(weekStart);
@@ -57,6 +58,8 @@ export default function WeekView({ accounts }) {
   const selectedDay = weekDays.find(day => localDateKey(day) === searchParams.get('day'));
 
   const colorMap = useMemo(() => buildSubcalendarColorMap(accounts), [accounts]);
+  const headerRef = useRef(null);
+  const gridRef = useOpeningHour({ rangeKey: weekKey, days: weekDays, events, ready: complete || Boolean(error), headerRef });
   const selectedEventKey = searchParams.get('event');
   const selectedEvent = events.find((event) => `${event.accountId}:${event.id}` === selectedEventKey) || null;
 
@@ -115,11 +118,11 @@ export default function WeekView({ accounts }) {
           actionLabel="Add a calendar account"
         />
       ) : (
-        <div className="-mx-2 sm:mx-0 border border-port-border rounded-lg overflow-auto bg-port-card">
+        <div className="-mx-2 sm:mx-0 border border-port-border rounded-lg max-[24rem]:overflow-auto bg-port-card">
           {/* Keep every row aligned even when seven touch targets need horizontal scrolling. */}
           <div className="min-w-[324px] sm:min-w-[364px]">
-          {/* Day headers */}
-          <div className="flex border-b border-port-border sticky top-0 bg-port-card z-10">
+          {/* Day headers; the negative inset reaches over the padding of the page's scroll area */}
+          <div ref={headerRef} className="flex border-b border-port-border rounded-t-lg sticky -top-4 bg-port-card z-20">
             <div className="w-4 sm:w-14 shrink-0" />
             {weekDays.map((day, i) => {
               const isToday = day.toDateString() === todayStr;
@@ -168,7 +171,7 @@ export default function WeekView({ accounts }) {
           )}
 
           {/* Time grid */}
-          <div className="relative">
+          <div ref={gridRef} className="relative">
             {HOURS.map(hour => (
               <div key={hour} className="flex border-b border-port-border/50 last:border-b-0" style={{ height: PX_PER_HOUR }}>
                 <div className="w-4 sm:w-14 shrink-0 text-[10px] text-gray-500 text-right pr-1 -mt-1.5">

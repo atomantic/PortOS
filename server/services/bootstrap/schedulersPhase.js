@@ -12,7 +12,8 @@ import { startProjectReviewListener } from '../projectReview/projectReviewServic
 import { startReferenceWatchCompletionListener } from '../cos/referenceWatchCompletion.js';
 import { startSeriesAutopilotScheduler } from '../seriesAutopilotScheduler.js';
 import { startCommissionScheduler } from '../creativeCommissions/scheduler.js';
-import { failInterruptedSketches } from '../creativeSketches/store.js';
+import { failInterruptedSketches, takeMediaRating } from '../creativeSketches/store.js';
+import { onMediaRating } from '../mediaAnnotations.js';
 import { startEidoverseControllerSupervisor } from '../eidoverse/eidoverseControllerRuntime.js';
 import { startImessageScheduler } from '../imessageScheduler.js';
 import { startSignalScheduler } from '../signalScheduler.js';
@@ -133,6 +134,7 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
     backfillProjectCommissionIds,
     startCommissionScheduler
   });
+  onMediaRating(takeMediaRating);
   failInterruptedSketches().catch(err => logBootstrapFailure('❌ Interrupted sketches could not be settled', err));
   // Executable Eidoverse world controllers (#7456) — arm the supervisor only
   // when this install has at least one ARMED controller, so a world nobody has

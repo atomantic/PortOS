@@ -14,6 +14,7 @@ import {
   saveListDocumentInputSchema,
   getListItemsInputSchema,
 } from '../../lib/digitalTwinValidation.js';
+import { refreshEstimate } from './shared.js';
 
 const router = Router();
 
@@ -31,8 +32,8 @@ router.get('/enrich/progress', asyncHandler(async (req, res) => {
  * Get next question for a category
  */
 router.post('/enrich/question', asyncHandler(async (req, res) => {
-  const { category, providerOverride, modelOverride, skipIndices, structuredOnly, dimension } = validateRequest(enrichmentQuestionInputSchema, req.body);
-  const question = await digitalTwinService.generateEnrichmentQuestion(category, providerOverride, modelOverride, skipIndices, { structuredOnly, dimension });
+  const { category, providerOverride, modelOverride, skipIndices, structuredOnly, dimension, skippedQuestions } = validateRequest(enrichmentQuestionInputSchema, req.body);
+  const question = await digitalTwinService.generateEnrichmentQuestion(category, providerOverride, modelOverride, skipIndices, { structuredOnly, dimension, skippedQuestions });
   res.json(question);
 }));
 
@@ -58,12 +59,13 @@ router.post('/enrich/analyze-list', asyncHandler(async (req, res) => {
 
 /**
  * POST /api/digital-twin/enrich/save-list
- * Save analyzed list content to document
+ * Save a list, and with `content` its analyzed document
  */
 router.post('/enrich/save-list', asyncHandler(async (req, res) => {
   const { category, content, items } = validateRequest(saveListDocumentInputSchema, req.body);
   const result = await digitalTwinService.saveEnrichmentListDocument(category, content, items);
   res.json(result);
+  await refreshEstimate();
 }));
 
 /**

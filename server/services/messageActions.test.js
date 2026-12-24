@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./messageAccounts.js', () => ({ getAccount: mocks.account }));
 vi.mock('./messageSync.js', () => ({ getMessage: mocks.message, removeMessageFromCache: mocks.write }));
 vi.mock('./messagePlaywrightSync.js', () => ({
-  findOrOpenPage: (...args) => mocks.findOrOpenPage(...args),
+  openProviderPage: (_type, url) => mocks.findOrOpenPage(url),
   getPages: (...args) => mocks.getPages(...args),
   isAuthPage: (...args) => mocks.isAuthPage(...args),
   evaluateOnPage: mocks.evaluate,
@@ -218,6 +218,24 @@ describe('message action availability errors', () => {
       await result;
       expect(mocks.evaluate).not.toHaveBeenCalled();
       expect(mocks.write).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps waiting for sign-in when only an embedded frame matches the provider', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.account.mockResolvedValue({ type: 'outlook' });
+      mocks.findOrOpenPage.mockResolvedValue({ id: 'auth', type: 'page', url: 'https://login.live.com/' });
+      mocks.isAuthPage.mockImplementation(p => p.id === 'auth');
+      mocks.getPages.mockResolvedValue([{ id: 'frame', type: 'iframe', url: 'https://outlook.office.com/mail/' }]);
+      const result = expect(executeAction(accountId, message.id, 'archive')).rejects.toMatchObject({
+        status: 504, code: 'PROVIDER_LOGIN_TIMEOUT',
+      });
+      await vi.advanceTimersByTimeAsync(120_000);
+      await result;
+      expect(mocks.evaluate).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

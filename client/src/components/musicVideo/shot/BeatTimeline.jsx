@@ -14,7 +14,7 @@ import { lyricSpans } from '../../../lib/musicVideoTimeline.js';
 // handle would promise behavior the render can't deliver.
 // On drag release, `onCommit(sceneId, { startSec, endSec, beatAligned })`
 // persists the result via the existing scene PATCH endpoint — the server's
-// `beatSnapClips` honors a `beatAligned` scene's saved boundaries exactly at
+// `beatSnapClips` honors a `beatAligned` (or `pacingCut`) scene's saved boundaries exactly at
 // render time instead of re-deriving them from the live beat grid.
 
 const PX_PER_SEC = 80;
@@ -27,6 +27,12 @@ const OVERVIEW_PAGE_STEP_SEC = 30;
 
 // Timed lyric lines (#8964) render as a read-only strip under the scene
 // blocks, so the director can see which words each cut spans.
+
+// A length the director set plays exactly in the final render, on a beat (`beatAligned`) or off it (`pacingCut`).
+const spanFlags = ({ kind, snapped, wasPersisted }) => ({
+  beatAligned: shouldMarkBeatAligned({ kind, snapped, wasPersisted }),
+  ...(!snapped && shouldMarkBeatAligned({ kind, snapped: true, wasPersisted }) ? { pacingCut: true } : {}),
+});
 
 export default function BeatTimeline({ audioAnalysis, scenes, lyricCues, narrativeEvents = [], onCommit }) {
   const narrative = useMemo(() => resolveNarrativeEvents({ audioAnalysis, lyricCues, composition: { narrativeEvents } }, []), [audioAnalysis, lyricCues, narrativeEvents]);
@@ -83,8 +89,7 @@ export default function BeatTimeline({ audioAnalysis, scenes, lyricCues, narrati
     window.removeEventListener('pointerup', onPointerUp);
     setLiveSpan((current) => {
       if (drag && current && current.sceneId === drag.sceneId) {
-        const beatAligned = shouldMarkBeatAligned({ kind: drag.kind, snapped: current.snapped, wasPersisted: drag.wasPersisted });
-        onCommit?.(drag.sceneId, { startSec: current.startSec, endSec: current.endSec, beatAligned });
+        onCommit?.(drag.sceneId, { startSec: current.startSec, endSec: current.endSec, ...spanFlags({ kind: drag.kind, snapped: current.snapped, wasPersisted: drag.wasPersisted }) });
       }
       return null;
     });
@@ -126,8 +131,7 @@ export default function BeatTimeline({ audioAnalysis, scenes, lyricCues, narrati
     const startSpan = { startSec: span.startSec, endSec: span.endSec };
     const result = computeDragSpan({ kind, startSpan, deltaSec, gridPoints, toleranceSec: SNAP_TOLERANCE_SEC });
     if (result.startSec === span.startSec && result.endSec === span.endSec) return;
-    const beatAligned = shouldMarkBeatAligned({ kind, snapped: result.snapped, wasPersisted: !!span.persisted });
-    onCommit?.(sceneId, { startSec: result.startSec, endSec: result.endSec, beatAligned });
+    onCommit?.(sceneId, { startSec: result.startSec, endSec: result.endSec, ...spanFlags({ kind, snapped: result.snapped, wasPersisted: !!span.persisted }) });
   };
 
   const scrollOverviewTo = (timeSec) => {

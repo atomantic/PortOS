@@ -60,6 +60,7 @@ const defaults = {
   assertReviewerEligible: async (reviewer) => (await import('../production/productionService.js')).assertReviewerEligible(reviewer),
   findFallbackReviewer: async () => (await import('../production/productionService.js')).findFallbackReviewer(),
   startProduction: async (...args) => (await import('../production/productionService.js')).startProduction(...args),
+  mediaQueue: async () => import('../../mediaJobQueue/index.js'),
   resumeProduction: async (...args) => (await import('../production/productionService.js')).resumeProduction(...args),
   stopProduction: async (...args) => (await import('../production/productionService.js')).stopProduction(...args),
   cancelProduction: async (...args) => (await import('../production/productionService.js')).cancelProduction(...args),

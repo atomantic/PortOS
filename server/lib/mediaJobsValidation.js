@@ -153,7 +153,7 @@ export const IMAGE_RETRY_BOUNDS_SCHEMA = z.object({
   height: imageEdgeSchema,
 }).passthrough();
 
-export const retryBodySchema = z.object({ params: RETRY_OVERRIDE_SCHEMA.optional() });
+export const retryBodySchema = z.object({ params: RETRY_OVERRIDE_SCHEMA.optional(), collectOnly: z.boolean().optional() });
 
 export const clearFailedCanceledSchema = z.object({
   kind: z.enum(['image', 'video', 'video-upscale', 'video-erase']),

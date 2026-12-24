@@ -11,6 +11,7 @@ import { findImageEditChoice } from '../../lib/imageEditChoices.js';
 import useImageEditChoices from '../../hooks/useImageEditChoices.js';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import MediaImage from '../MediaImage';
+import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 
 // Extra pictures to draw from (a place, a prop, a face) beside the edited image.
 export const QUICK_EDIT_MAX_REFERENCES = 3;
@@ -19,7 +20,7 @@ const thumbUrl = (filename) => `/data/images/${encodeURIComponent(filename)}`;
 /**
  * One-step "change this about the image" action: sends the image as the
  * reference plus a short instruction through the default image render, no
- * prompt rewriting or form detour. The wrapper text is shown beside the input.
+ * prompt rewriting or form detour. The wrapper text is shown below the instruction.
  * Further gallery, catalog or mood board images can ride along as visual references;
  * `referenceChoices` are the viewer's other items, offered first.
  */
@@ -78,24 +79,29 @@ export default function QuickImageEdit({ item, onDone, generateParams, reference
   return (
     <form onSubmit={submit} className="w-full mt-1 p-2.5 rounded border border-port-border bg-port-bg/60 space-y-2">
       <label htmlFor="quick-edit-instruction" className="block text-[11px] uppercase tracking-wide text-port-text-muted">What should change?</label>
-      <div className="flex gap-2">
-        <input
-          id="quick-edit-instruction"
-          type="text"
-          value={instruction}
-          onChange={(e) => setInstruction(e.target.value)}
-          disabled={busy}
-          placeholder="e.g. make the jacket red"
-          className="flex-1 min-w-0 px-2 py-1 text-xs rounded bg-port-card border border-port-border text-port-text selection:bg-port-accent/20 selection:text-port-text focus:outline-none focus:border-port-accent"
-        />
-        <button
-          type="submit"
-          disabled={!canSubmit}
-          className="port-btn port-btn-primary min-h-[36px] flex items-center gap-1.5 px-3 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <Pencil className="w-3.5 h-3.5" /> {busy ? 'Sending…' : 'Edit'}
-        </button>
-      </div>
+      <AutoSizeTextarea
+        id="quick-edit-instruction"
+        data-panel-focus
+        rows={2}
+        value={instruction}
+        onChange={(e) => setInstruction(e.target.value)}
+        onKeyDown={(e) => {
+          // Enter sends, Shift+Enter breaks the line; an IME's Enter only commits its text.
+          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          if (!e.repeat) e.currentTarget.form.requestSubmit();
+        }}
+        disabled={busy}
+        placeholder="e.g. make the jacket red"
+        className="block w-full min-h-[44px] px-2 py-1 text-xs rounded bg-port-card border border-port-border text-port-text selection:bg-port-accent/20 selection:text-port-text focus:outline-none focus:border-port-accent"
+      />
+      <button
+        type="submit"
+        disabled={!canSubmit}
+        className="port-btn port-btn-primary w-full min-h-[44px] flex items-center justify-center gap-1.5 px-3 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed"
+      >
+        <Pencil className="w-3.5 h-3.5" /> {busy ? 'Sending…' : 'Create edit'}
+      </button>
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor="quick-edit-model" className="text-[11px] uppercase tracking-wide text-port-text-muted">Edit with</label>
         <select

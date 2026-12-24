@@ -404,16 +404,16 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
 // returned unchanged.
 //
 // `scenes` (optional) is the project's scene list — when a clip's matching
-// scene has a pacing cut, planner section provenance or `beatAligned: true` and valid
+// scene has a hand-set or pacing cut, planner section provenance or `beatAligned: true` and valid
 // `startSec`/`endSec` (persisted by
 // the BeatTimeline drag-snap arranger, #1854), that scene's saved duration is
 // honored EXACTLY instead of being re-derived from the live beat grid: the
 // director already snapped and saved it, so the render shouldn't silently
 // recompute a different cut from whatever the grid says today. The ffmpeg
 // builder loops finite source clips, so a saved music-video span may exceed a
-// clip's native duration; it is still floored to `minClipSec`. The running
-// cursor advances by the honored duration so any later, non-aligned clips keep
-// snapping against the correct cumulative position.
+// clip's native duration. The running cursor advances by the honored duration
+// so any later, non-aligned clips keep snapping against the correct cumulative
+// position.
 export function beatSnapClips(clips, beats, { toleranceSec = 0.12, minClipSec = 0.4, scenes = null } = {}) {
   const grid = Array.isArray(beats) ? beats.filter((b) => typeof b === 'number' && b >= 0).sort((a, b) => a - b) : [];
   const scenesById = Array.isArray(scenes) ? new Map(scenes.map((s) => [s.sceneId, s])) : null;
@@ -437,8 +437,8 @@ export function beatSnapClips(clips, beats, { toleranceSec = 0.12, minClipSec = 
       // Insufficient coverage for a non-looping shot is refused before render
       // (#8964), using the preserved playable duration in sourceSec.
       const inSec = clip.inSec || 0;
-      // A cut on a sung word may be shorter than the floor; it plays exactly its span (#14820).
-      const spanSec = scene.wordCut ? scene.endSec - scene.startSec : Math.max(minClipSec, scene.endSec - scene.startSec);
+      // Exactly its span, however short: a longer one would push every later shot off the song.
+      const spanSec = scene.endSec - scene.startSec;
       running += spanSec;
       return { ...clip, inSec, outSec: inSec + spanSec, duration: spanSec };
     }

@@ -11,10 +11,11 @@ import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/Re
 import { updateGoal } from '../../services/apiGoals.js';
 import GoalEvidence from './GoalEvidence';
 import GoalDetailPanel, { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DEFAULT_NEW_GOAL } from './GoalDetailPanel';
-import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath } from './goalConstants';
+import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath, restingGoalLabel } from './goalConstants';
 import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
 import SearchField from '../ui/SearchField';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import useSearchQuery from '../../hooks/useSearchQuery';
 import EmptyState from '../EmptyState';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
@@ -81,6 +82,7 @@ function GoalRow({ goal, evidence, depth, expandedIds, onToggle, onSelect, selec
   const hasChildren = goal.children?.length > 0;
   const isSelected = selectedId === goal.id;
   const isDragging = draggedId === goal.id;
+  const restingLabel = restingGoalLabel(goal);
 
   const { attributes, listeners, setNodeRef: setDragRef } = useDraggable({
     id: `drag-${goal.id}`,
@@ -164,7 +166,11 @@ function GoalRow({ goal, evidence, depth, expandedIds, onToggle, onSelect, selec
               <CatIcon className={`w-3.5 h-3.5 ${cat.color}`} />
             </span>
 
-            <span className="text-sm text-white truncate flex-1 min-w-0">{goal.title}</span>
+            <span className={`text-sm truncate flex-1 min-w-0 ${restingLabel ? 'text-port-text-muted' : 'text-port-text'}`}>{goal.title}</span>
+
+            {restingLabel && (
+              <span className="shrink-0 text-xs text-port-text-muted px-1.5 py-0.5 rounded border border-port-border">{restingLabel}</span>
+            )}
 
             {goal.goalType && goal.goalType !== 'standard' && (
               <span className={`shrink-0 text-xs px-1.5 py-0.5 rounded ${GOAL_TYPE_CONFIG[goal.goalType]?.bg} ${GOAL_TYPE_CONFIG[goal.goalType]?.color}`}>
@@ -228,7 +234,7 @@ function GoalRow({ goal, evidence, depth, expandedIds, onToggle, onSelect, selec
 
           <button
             type="button"
-            onClick={() => onAddChild(goal.id)}
+            onClick={(e) => onAddChild(goal.id, e.currentTarget)}
             aria-label={`Add sub-goal under ${goal.title}`}
             className={`${parentDestinations.length <= 1 ? 'ml-auto @sm/goal-list:ml-0 ' : ''}min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-600 hover:text-port-accent shrink-0`}
             title="Add sub-goal"
@@ -286,6 +292,8 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
   const [searchQuery, setSearchQuery] = useSearchQuery();
   const [searchParams] = useSearchParams();
   const [showNewGoal, setShowNewGoal] = useState(() => searchParams.get(NEW_GOAL_PARAM) === '1');
+  const newGoalTriggerRef = useSwapFocus(showNewGoal);
+  const listRef = useSwapFocus(data?.flat?.length);
   const [newGoal, setNewGoal] = useState({ ...DEFAULT_NEW_GOAL });
   const [quickAdd, setQuickAdd] = useState('');
   const { isCreating, createGoal, quickAddGoal } = useGoalCreate(onRefresh);
@@ -354,7 +362,8 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
     navigate(goal.id === selectedGoalId ? GOALS_LIST_PATH : goalDetailPath(goal.id));
   };
 
-  const handleAddChild = (parentId) => {
+  const handleAddChild = (parentId, trigger) => {
+    newGoalTriggerRef.current = trigger;
     setNewGoal({ ...DEFAULT_NEW_GOAL, parentId });
     setShowNewGoal(true);
   };
@@ -461,7 +470,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
         {/* Toolbar */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 sm:py-3 border-b border-port-border bg-port-card/50">
           <div className="flex-1 min-w-[140px] max-w-xs">
-            <SearchField label="Search goals" value={searchQuery} onChange={setSearchQuery} placeholder="Search goals..." />
+            <SearchField label="Search goals" value={searchQuery} onChange={setSearchQuery} placeholder="Search goals..." results={filteredRoots.length} />
           </div>
           <div className="relative flex-1 min-w-[140px] max-w-xs">
             <Plus className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
@@ -575,7 +584,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
           onDragEnd={handleDragEnd}
           onDragCancel={handleDragCancel}
         >
-          <div className="flex-1 overflow-y-auto">
+          <div ref={listRef} role="group" aria-label="Goals" className="flex-1 overflow-y-auto">
             <RootDropZone />
             {filteredRoots.length === 0 ? (
               searchQuery ? (

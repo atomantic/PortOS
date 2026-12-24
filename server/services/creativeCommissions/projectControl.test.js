@@ -338,6 +338,15 @@ describe('reconcileCommissionProjects', () => {
     expect(retireRunsMock).toHaveBeenCalled();
   });
 
+  it('does not stop a manual run of a paused commission when only its provider changes', async () => {
+    readRawMock.mockResolvedValue(commission({ enabled: false }));
+    listProjectsByCommissionIdMock.mockResolvedValue([wedged()]);
+    expect(await reconcileCommissionProjects({ id: 'commission-1', action: 'update', fields: ['assignment', 'updatedAt'] })).toEqual({ action: 'restarted' });
+    expect(stopProjectMock).not.toHaveBeenCalled();
+    expect(stopSketchSetMock).not.toHaveBeenCalled();
+    expect(retireRunsMock).toHaveBeenCalled();
+  });
+
   it('skips the project lookup for an edit that cannot affect in-flight work', async () => {
     const result = await reconcileCommissionProjects({ id: 'commission-1', action: 'update', fields: ['brief', 'schedule'] });
     expect(result).toEqual({ action: 'noop' });

@@ -48,6 +48,7 @@ const { extractLastFrame } = await import('./frameExtraction.js');
 const { getHistoryItem } = await import('./history.js');
 const { stitchVideos } = await import('./stitchVideos.js');
 const { videoGenEvents } = await import('./events.js');
+const { CHECK_AGAIN } = await import('./hostedJobRunner.js');
 const { listActiveRenders } = await import('../renderActivity.js');
 const {
   generateContinuousVideoEpisode,
@@ -192,6 +193,45 @@ describe('generateContinuousVideoEpisode', () => {
     expect(result.clipIds).toHaveLength(2);
   });
 
+  it('completes a fal.ai episode whose second clip starts from the last frame of the first', async () => {
+    succeedOn(falGenerate);
+    const settings = { videoGen: { fal: { apiKey: 'example-key' } } };
+    const result = await generateContinuousVideoEpisode({
+      scenes, bible, framings: [null, 'medium shot'], backend: 'fal', renderOptions: { settings },
+    });
+    expect(result).toMatchObject({ ok: true, filename: `${result.jobId}.mp4` });
+    const requests = falGenerate.mock.calls.map(([request]) => request);
+    expect(requests).toHaveLength(2);
+    for (const request of requests) expect(request).toMatchObject({ settings, duration: expect.any(Number) });
+    expect(requests.map(({ sourceImagePath }) => sourceImagePath)).toEqual([null, '/fixture/images/frame-still.png']);
+  });
+
+  describe('a hosted clip that fails after the clip before it', () => {
+    const renderWithFailedSecondClip = (error) => {
+      succeedOn(falGenerate);
+      falGenerate.mockImplementationOnce(succeedOnce).mockImplementationOnce(({ jobId }) => {
+        queueMicrotask(() => videoGenEvents.emit('failed', { generationId: jobId, error }));
+        return Promise.resolve({ jobId });
+      });
+      return generateContinuousVideoEpisode({ scenes, bible, framings: [null, 'medium shot'], backend: 'fal' });
+    };
+
+    it('ends the episode without a second paid request when the clip may be billed', async () => {
+      const reason = 'fal.ai video generation failed: download failed: HTTP 403. This render may be billed: look for request-1 in your fal.ai account before you render it again';
+      const result = await renderWithFailedSecondClip(`${reason}. ${CHECK_AGAIN}`);
+      expect(falGenerate).toHaveBeenCalledTimes(2);
+      expect(result).toMatchObject({ ok: false, stage: 'generation', failedClipIndex: 1 });
+      expect(result.error).toBe(`Clip 2 of 2 may be billed, but it did not arrive: ${reason}. The finished clips are in Media History.`);
+    });
+
+    it('renders the clip again without the link when the provider reported it as failed', async () => {
+      const result = await renderWithFailedSecondClip('fal.ai video generation failed: invalid image');
+      expect(result.ok).toBe(true);
+      expect(falGenerate).toHaveBeenCalledTimes(3);
+      expect(falGenerate.mock.calls[2][0].sourceImagePath).toBeNull();
+    });
+  });
+
   it('aborts the episode when a fresh clip fails outright', async () => {
     failLocalQueueOnce('backend unavailable');
     const result = await generateContinuousVideoEpisode({
@@ -201,6 +241,21 @@ describe('generateContinuousVideoEpisode', () => {
     expect(result.stage).toBe('generation');
     expect(result.failedClipIndex).toBe(0);
     expect(stitchVideos).not.toHaveBeenCalled();
+  });
+
+  it('ends as failed, not completed, when its clips cannot be joined', async () => {
+    succeedLocalQueue();
+    stitchVideos.mockRejectedValueOnce(new Error('ffmpeg stopped'));
+    const events = [];
+    const listeners = ['completed', 'failed'].map((type) => [type, (event) => events.push({ type, ...event })]);
+    for (const [type, listener] of listeners) videoGenEvents.on(type, listener);
+    try {
+      const result = await generateContinuousVideoEpisode({ scenes, bible, framings: [null, 'medium shot'], backend: 'local', jobId: 'stitch-fails-ep' });
+      expect(result).toMatchObject({ ok: false, stage: 'stitch', error: 'ffmpeg stopped' });
+    } finally {
+      for (const [type, listener] of listeners) videoGenEvents.off(type, listener);
+    }
+    expect(events).toEqual([expect.objectContaining({ type: 'failed', generationId: 'stitch-fails-ep', error: expect.stringContaining('ffmpeg stopped') })]);
   });
 
   it('conditions a reactor continuation clip with continue_from_clip_id instead of a frame still', async () => {

@@ -9,6 +9,7 @@ import DevelopLook from './DevelopLook.jsx';
 import FilmLookControls from './FilmLookControls.jsx';
 import FilmLookPreview from './FilmLookPreview.jsx';
 import LookComparePanel from './LookComparePanel.jsx';
+import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 
 export default function FilmLookStudio({
   samples = [],
@@ -31,6 +32,7 @@ export default function FilmLookStudio({
 
   const pickedSample = pickedId ? samples.find((s) => s.id === pickedId) || null : null;
   const previewSrc = pickedSample ? pickedSample.src : (playheadSrc || samples[0]?.src || null);
+  const stickyPreviewRef = useStickyTopOffset(Boolean(previewSrc));
   const previewAlt = pickedSample
     ? pickedSample.label
     : (playheadLabel ? `Playhead · ${playheadLabel}` : 'Playhead frame');
@@ -38,7 +40,7 @@ export default function FilmLookStudio({
   return (
     <>
       {previewSrc && (
-        <div className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
+        <div ref={stickyPreviewRef} className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
           <div className="flex items-center gap-2 text-xs">
             <label htmlFor={selectId} className="shrink-0 text-port-text-muted">{selectLabel}</label>
             <select

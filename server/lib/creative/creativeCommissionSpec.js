@@ -80,13 +80,13 @@ export function resolvedDefault(def) {
 
 // Which keys each output type carries (the universal `model` is added separately
 // by the schema). Backend pins are scoped to abilities that enqueue that render
-// kind; `music-video` takes both, `music` and `series` neither (a series' renders
-// are pinned on the pipeline series/stage records).
+// kind; `music` and `series` have none (a series' renders are pinned on the
+// pipeline series/stage records).
 const ABILITY_GENERATION_KEYS = Object.freeze({
   video: ['quality', 'aspectRatio', 'targetDurationSeconds', 'durationMode', 'videoMode', 'videoModelId'],
   image: ['quality', 'aspectRatio', 'imageCount', 'imageMode', 'imageModelId'],
   music: ['lengthSeconds'],
-  'music-video': ['quality', 'aspectRatio', 'targetDurationSeconds', 'durationMode', 'videoMode', 'videoModelId', 'imageMode', 'imageModelId'],
+  'music-video': ['quality', 'aspectRatio', 'targetDurationSeconds', 'durationMode', 'videoMode', 'videoModelId'],
   series: ['episodeCount'],
 });
 

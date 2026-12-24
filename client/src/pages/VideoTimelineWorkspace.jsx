@@ -1,17 +1,52 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
+import toast from '../components/ui/Toast';
 import { formatTimecode } from '../lib/formatters';
-import { assetUrl, bedAssetId, fadeMultiplier, overlayOpacityAt, segmentDuration, segmentStarts } from '../lib/videoTimelineModel';
+import {
+  assetUrl, bedAssetId, clampOverlayPlace, cutClip, fadeMultiplier, historySourceDuration, overlayOpacityAt, segmentDuration, segmentStarts, timelineFps,
+} from '../lib/videoTimelineModel';
+import { MAX_SEGMENTS } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { fitPxPerSec } from '../lib/musicVideoTimeline.js';
 import useContainerWidth from '../hooks/useContainerWidth.js';
 import useKeyCapture from '../hooks/useKeyCapture.js';
+import usePointerDrag from '../hooks/usePointerDrag.js';
 import { useTimelinePlayback } from './useTimelinePlayback';
 
+// The three edits of the clip in the preview. `what` names the edit on the Undo button.
+const CUT_EDITS = [
+  { edit: 'start', label: 'Start here', what: 'start change', title: 'The clip begins at this picture' },
+  { edit: 'split', label: 'Split', what: 'split', title: 'Two clips that meet at this picture' },
+  { edit: 'end', label: 'End here', what: 'end change', title: 'The clip ends at this picture' },
+];
+
+// An overlay's picture over the preview. Only the selected one takes the pointer: a drag moves it.
+function OverlayPicture({ overlay, src, opacity, selected, onMove }) {
+  const { value, handlers } = usePointerDrag({
+    resolve: ({ dx, dy, frame }) => ({
+      x: clampOverlayPlace((overlay.x || 0) + dx / frame.width),
+      y: clampOverlayPlace((overlay.y || 0) + dy / frame.height),
+    }),
+    onDrop: onMove,
+  });
+  const { x, y } = value ?? overlay;
+  return (
+    <img
+      src={src}
+      alt=""
+      draggable={false}
+      data-testid="overlay-preview"
+      style={{ left: `${(x || 0) * 100}%`, top: `${(y || 0) * 100}%`, width: `${(overlay.width || 0.25) * 100}%`, opacity }}
+      className={`absolute max-w-none ${selected ? 'cursor-move touch-none outline-2 outline-dashed outline-port-accent' : 'pointer-events-none'}`}
+      {...(selected ? handlers : {})}
+    />
+  );
+}
+
 export default function VideoTimelineWorkspace({
-  visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, reportBedDuration,
-  metaFor, selection, setSelection, removeFromLane, moveSegment,
+  visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, playersRef, reportBedDuration,
+  metaFor, imageFor, selection, setSelection, patchLane, removeFromLane, moveSegment, cutSegment,
   isSegmentMissing, isOverlayMissing, isBedMissing, bedName,
 }) {
   const { segments, overlays, audio } = lanes;
@@ -23,10 +58,13 @@ export default function VideoTimelineWorkspace({
 
   const {
     t, playing, muted, seek, togglePlaying, toggleMuted,
-    videoRef, bedRegistry, activeSegment, activeWithin, activeStart,
+    videoRef, bedRegistry, activeSegment, playable, activeWithin, activeStart,
   } = useTimelinePlayback({
     playSegments, playTracks, clipVolume: audio.clipVolume, total, metaFor, playheadRef, visible,
   });
+
+  useEffect(() => { playersRef.current.stopCut = () => { if (playing) togglePlaying(); }; });
+  useEffect(() => { if (playing) playersRef.current.stopLibrary?.(); }, [playing, playersRef]);
 
   useKeyCapture({
     enabled: visible && segments.length > 0,
@@ -52,17 +90,6 @@ export default function VideoTimelineWorkspace({
     if (index >= 0) seek(segmentStarts(playSegments)[index]);
   }, [selection]);
 
-  // Everything about an overlay except its opacity is frame-invariant; only the
-  // opacity is recomputed as the playhead moves.
-  const overlayChrome = useMemo(() => overlays.map((ov) => ({
-    key: ov._key,
-    src: assetUrl(ov.assetKind, ov.assetFile),
-    left: `${(ov.x || 0) * 100}%`,
-    top: `${(ov.y || 0) * 100}%`,
-    width: `${(ov.width || 0.25) * 100}%`,
-    overlay: ov,
-  })), [overlays]);
-
   const activeStillSrc = activeSegment?.type === 'still'
     ? assetUrl(activeSegment.assetKind, activeSegment.assetFile)
     : null;
@@ -81,6 +108,31 @@ export default function VideoTimelineWorkspace({
 
   const playheadSec = Math.min(t, total);
 
+  const activeMeta = activeSegment?.type === 'clip' ? metaFor(activeSegment.clipId) : null;
+  const cutSource = {
+    fps: timelineFps(playSegments, metaFor),
+    sourceDur: historySourceDuration(activeMeta),
+    sourceFps: activeMeta?.fps,
+  };
+  const cuts = CUT_EDITS.map((entry) => {
+    if (!activeSegment) return { ...entry, reason: 'Add a clip first.' };
+    if (entry.edit === 'split' && segments.length >= MAX_SEGMENTS) {
+      return { ...entry, reason: `Video lane limit reached (${MAX_SEGMENTS}). Remove a clip first.` };
+    }
+    return { ...entry, ...cutClip(activeSegment, activeWithin, entry.edit, cutSource) };
+  });
+  const applyCut = ({ edit, what, clips, reason }) => {
+    // A touch screen shows no tooltip, so a press says why the button is off.
+    if (reason) {
+      toast(reason);
+      return;
+    }
+    // Stops playback. "Start here" follows the picture to the clip's new start; a split stays in the second part.
+    const splitAt = edit === 'split' ? activeStart + segmentDuration(clips[0]) : 0;
+    seek(edit === 'start' ? activeStart : Math.max(t, splitAt));
+    cutSegment(activeSegment._key, clips, what);
+  };
+
   return (
     <div className="space-y-3 min-w-0">
       {/* The preview adopts the CANONICAL render canvas, not a fixed 16:9
@@ -88,7 +140,7 @@ export default function VideoTimelineWorkspace({
           portrait or square project would otherwise place them somewhere
           the export does not. */}
       <div
-        className="mx-auto w-(--timeline-preview-width) bg-black rounded-lg overflow-hidden relative"
+        className="always-dark mx-auto w-(--timeline-preview-width) bg-black rounded-lg overflow-hidden relative"
         style={{
           aspectRatio: canvasAspect,
           '--timeline-preview-width': `min(100%, calc(max(180px, 40dvh) * ${canvasAspect}))`,
@@ -96,12 +148,17 @@ export default function VideoTimelineWorkspace({
       >
         <video
           ref={videoRef}
-          className={`absolute inset-0 w-full h-full ${activeStillSrc ? 'invisible' : ''} ${activeSegment?.mirror ? '-scale-x-100' : ''}`}
+          className={`absolute inset-0 w-full h-full ${playable ? '' : 'invisible'} ${activeSegment?.mirror ? '-scale-x-100' : ''}`}
           playsInline
           preload="auto"
         />
         {activeStillSrc && (
           <img src={activeStillSrc} alt="" className={`absolute inset-0 w-full h-full object-contain ${activeSegment.mirror ? '-scale-x-100' : ''}`} />
+        )}
+        {activeSegment && isSegmentMissing(activeSegment) && (
+          <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
+            Source missing
+          </div>
         )}
         {/* The segment fade scrim sits UNDER the overlay lane, matching the
             export: ffmpeg fades each segment before concat and composites
@@ -120,16 +177,20 @@ export default function VideoTimelineWorkspace({
             Every overlay stays MOUNTED and rides its opacity to zero —
             unmounting at the window edge would re-decode the image on each
             boundary crossing while scrubbing. */}
-        {overlayChrome.map(({ key, src, left, top, width, overlay }) => (src ? (
-          <img
-            key={key}
-            src={src}
-            alt=""
-            data-testid="overlay-preview"
-            style={{ left, top, width, opacity: overlayOpacityAt(overlay, t, total) }}
-            className="absolute pointer-events-none"
-          />
-        ) : null))}
+        {overlays.map((overlay) => {
+          const src = assetUrl(overlay.assetKind, overlay.assetFile);
+          const opacity = overlayOpacityAt(overlay, t, total);
+          return src && (
+            <OverlayPicture
+              key={overlay._key}
+              overlay={overlay}
+              src={src}
+              opacity={opacity}
+              selected={opacity > 0 && selection?.lane === 'overlay' && selection.key === overlay._key}
+              onMove={(place) => patchLane('overlay', overlay._key, () => place, 'position change')}
+            />
+          );
+        })}
         {segments.length === 0 && (
           <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
             Add clips to start
@@ -167,6 +228,18 @@ export default function VideoTimelineWorkspace({
         >
           {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
         </button>
+        {cuts.map((cut) => (
+          <button
+            key={cut.edit}
+            type="button"
+            onClick={() => applyCut(cut)}
+            aria-disabled={cut.reason ? true : undefined}
+            title={cut.reason || cut.title}
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-2 bg-port-card border border-port-border rounded-md text-port-text whitespace-nowrap hover:border-port-accent aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
+          >
+            {cut.label}
+          </button>
+        ))}
         <input
           type="range"
           aria-label="Playhead position"
@@ -203,9 +276,12 @@ export default function VideoTimelineWorkspace({
         playTracks={playTracks}
         selection={selection}
         setSelection={setSelection}
+        patchLane={patchLane}
+        playheadRef={playheadRef}
         removeFromLane={removeFromLane}
         moveSegment={moveSegment}
         metaFor={metaFor}
+        imageFor={imageFor}
         isSegmentMissing={isSegmentMissing}
         isOverlayMissing={isOverlayMissing}
         isBedMissing={isBedMissing}
@@ -217,6 +293,8 @@ export default function VideoTimelineWorkspace({
         activeStartSec={activeStart}
         activeDurationSec={segmentDuration(activeSegment)}
         laneRef={laneRef}
+        fps={cutSource.fps}
+        seek={seek}
       />
     </div>
   );

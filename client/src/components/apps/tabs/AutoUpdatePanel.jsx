@@ -12,7 +12,7 @@ import { formatDateTime, timeAgo } from '../../../lib/formatters';
 // free-form, and it is generated prose (counts and nouns), never record content.
 const SKIP_LABELS = {
   cooldown: 'Waiting out the minimum interval',
-  busy: 'Waiting for the system to go idle',
+  busy: 'Waiting for running work to finish',
   'repo-not-ready': 'Waiting on the checkout',
   'up-to-date': 'Nothing to update to',
   'waiting-for-ci': 'Waiting for CI',
@@ -83,8 +83,9 @@ export default function AutoUpdatePanel() {
             <Clock size={15} className="text-port-accent" /> Automatic updates
           </div>
           <div className="text-xs text-gray-400 mt-1">
-            Runs the update for you — but only once the install is completely idle: no render running or queued,
-            no LLM or pipeline run, no agent, no Persistent Mind turn, no app operation, no backup in progress.
+            Runs the update for you once no work is running: no render or Film batch, no LLM or pipeline run,
+            no agent, no Persistent Mind turn, no app operation and no backup. Queued renders, tasks and messages
+            do not hold it back. They stay queued and continue after the restart.
           </div>
         </div>
         <label className="flex items-center gap-2 text-xs text-gray-300 shrink-0" htmlFor="auto-update-enabled">
@@ -181,7 +182,7 @@ export default function AutoUpdatePanel() {
             {activity ? (
               <div className="flex items-start gap-2 text-xs">
                 {activity.idle
-                  ? <><Check size={13} className="mt-0.5 shrink-0 text-port-success" /><span className="text-gray-300">System is idle.</span></>
+                  ? <><Check size={13} className="mt-0.5 shrink-0 text-port-success" /><span className="text-gray-300">Nothing running holds back an update.</span></>
                   : <><Bot size={13} className="mt-0.5 shrink-0 text-port-accent" /><span className="text-gray-300">Busy: {blockers.map(b => b.label).join(', ')}.</span></>}
               </div>
             ) : null}

@@ -4,9 +4,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 vi.mock('../ui/Toast');
 
 const listWritersRoomAnalyses = vi.fn();
+const getWritersRoomAnalysis = vi.fn();
 vi.mock('../../services/apiWritersRoom', () => ({
   listWritersRoomAnalyses: (...a) => listWritersRoomAnalyses(...a),
-  getWritersRoomAnalysis: vi.fn(),
+  getWritersRoomAnalysis: (...a) => getWritersRoomAnalysis(...a),
 }));
 
 import AnalysisHistory from './AnalysisHistory';
@@ -38,5 +39,18 @@ describe('AnalysisHistory', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('Evaluate')).toBeInTheDocument();
+  });
+
+  it('shows why the last run failed next to the earlier report', async () => {
+    const saved = {
+      id: 'evaluate', kind: 'evaluate', status: 'succeeded', createdAt: '2026-01-01T00:00:00Z',
+      attempt: { status: 'failed', error: 'out of quota' }, result: { summary: 'She works the docks.' },
+    };
+    listWritersRoomAnalyses.mockResolvedValue([saved]);
+    getWritersRoomAnalysis.mockResolvedValue(saved);
+    await renderHistory();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Evaluate · last run failed/ })); });
+    expect(screen.getByRole('status')).toHaveTextContent('out of quota');
+    expect(screen.getByText('She works the docks.')).toBeInTheDocument();
   });
 });

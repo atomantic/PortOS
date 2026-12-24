@@ -15,6 +15,16 @@ export function getEventPosition(event, day) {
   return { top, height };
 }
 
+const OPENING_MINUTE = 7 * 60;
+
+/** Clock minute at the top of a grid that opens: 7:00, or the first timed event that starts on one of `days` before it. */
+export function openingMinute(events, days) {
+  const starts = days.flatMap(day => events
+    .filter(event => !event.isAllDay && new Date(event.startTime) >= day)
+    .map(event => getEventDayMinutes(event, day)?.startMin ?? OPENING_MINUTE));
+  return Math.min(OPENING_MINUTE, ...starts);
+}
+
 export function eventKey(event) {
   return `${event.accountId}-${event.id}`;
 }

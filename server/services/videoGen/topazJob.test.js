@@ -1148,11 +1148,11 @@ describe('Topaz job boundary', () => {
       expect(state.fetches).toEqual([estimateRequest]);
     });
 
-    it('cancels at Topaz after a restart when the request was already accepted', async () => {
+    it.each(['accepted', 'processing'])('cancels at Topaz after a restart when the request was already %s, without uploading the video', async phase => {
       const { params } = await queued();
-      state.result.topazPhase = 'processing';
+      state.result.topazPhase = phase;
       state.fetches = [];
-      answerStatus('processing', 'canceled');
+      answerStatus(phase, 'canceled');
       await expect(run({ ...params, topazCancelRequested: true })).resolves.toMatchObject({ error: 'Topaz confirmed cancellation.', remoteCancellationConfirmed: true });
       expect(state.fetches).toEqual([[`${requestUrl}/status`, 'GET'], [requestUrl, 'DELETE'], [`${requestUrl}/status`, 'GET']]);
     });
@@ -1178,6 +1178,9 @@ describe('Topaz job boundary', () => {
       state.key = 'a-different-account-key';
       await expect(run(params)).resolves.toMatchObject({ error: expect.stringContaining('credential changed since the estimate') });
       expect(state.fetches).toEqual([estimateRequest]);
+      // Nothing was bought, so the clip stays free for a new estimate.
+      state.related = [state.job];
+      expect(() => assertNoPendingTopaz(sourceId)).not.toThrow();
     });
 
     it('queues nothing and deletes the prepared copy when the source was replaced after the estimate', async () => {
@@ -1188,6 +1191,22 @@ describe('Topaz job boundary', () => {
       expect(enqueueJob).not.toHaveBeenCalled();
       expect(state.fetches).toEqual([estimateRequest]);
       expect(await readdir(stagingDir())).toEqual([]);
+    });
+
+    it('queues an estimate only once', async () => {
+      const { token } = await quoteTopaz(sourceId);
+      await enqueueTopazUpscale(sourceId, token);
+      // An estimate that stays listed also deletes the queued job's prepared copy when it expires.
+      await expect(enqueueTopazUpscale(sourceId, token)).rejects.toMatchObject({ status: 409, code: 'TOPAZ_QUOTE_EXPIRED' });
+      expect(enqueueJob).toHaveBeenCalledOnce();
+    });
+
+    it('queues nothing for an estimate older than 15 minutes', async () => {
+      const { token } = await quoteTopaz(sourceId);
+      const later = Date.now() + 16 * 60_000;
+      vi.spyOn(Date, 'now').mockReturnValue(later);
+      await expect(enqueueTopazUpscale(sourceId, token)).rejects.toMatchObject({ status: 409, code: 'TOPAZ_QUOTE_EXPIRED' });
+      expect(enqueueJob).not.toHaveBeenCalled();
     });
 
     it('deletes the prepared copy when the queue refuses the job', async () => {

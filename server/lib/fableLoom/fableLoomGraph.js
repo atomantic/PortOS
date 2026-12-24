@@ -41,6 +41,9 @@ export const GRAPH_ISSUE_CODES = Object.freeze({
   LATE_AUDIENCE_CONNECTION: 'LATE_AUDIENCE_CONNECTION',
 });
 
+/** The paths a viewer can take out of a scene or a beat. Paths left on an ending never fire. */
+export const pathsOut = (scene) => (scene?.isEnding ? [] : asArray(scene?.transitions));
+
 /**
  * Breadth-first layering from the episode's start node. Returns
  * `{ layers, depthById }` where `layers` is an array of node-id arrays
@@ -62,7 +65,7 @@ export function computeGraphLayers(episode) {
     layers.push(frontier);
     const next = [];
     for (const id of frontier) {
-      for (const tr of asArray(byId.get(id)?.transitions)) {
+      for (const tr of pathsOut(byId.get(id))) {
         const target = tr?.targetNodeId;
         if (byId.has(target) && !depthById.has(target)) {
           depthById.set(target, layers.length);
@@ -77,7 +80,7 @@ export function computeGraphLayers(episode) {
 
 /**
  * The scenes that lead into each scene, as `Map(sceneId → scenes)`. The opening
- * scene follows nothing, a scene does not lead into itself, two links from one
+ * scene follows nothing, an ending leads nowhere, a scene does not lead into itself, two links from one
  * scene count once, and a scene no path reaches does not lead into one that a
  * path does reach.
  */
@@ -85,7 +88,7 @@ export function computeIncomingScenes(episode, { depthById } = computeGraphLayer
   const nodes = asArray(episode?.nodes);
   const incoming = new Map(nodes.map((node) => [node.id, []]));
   for (const node of nodes) {
-    for (const targetId of new Set(asArray(node.transitions).map((tr) => tr?.targetNodeId))) {
+    for (const targetId of new Set(pathsOut(node).map((tr) => tr?.targetNodeId))) {
       if (targetId === node.id || targetId === episode.startNodeId) continue;
       if (depthById.has(targetId) !== depthById.has(node.id)) continue;
       incoming.get(targetId)?.push(node);
@@ -137,35 +140,31 @@ export function resolveContinuitySources(episode) {
 }
 
 /**
- * Depth measured in dramatic scenes: a transition between two shots of the same
- * `shot.dramaticSceneId` adds no depth, matching `fableLoomOutline.js`, so a
- * shot split never makes the audience introduction look narratively later.
+ * Depth of every scene reachable from `startId`, measured in dramatic scenes: a path between two shots of
+ * the same dramatic scene adds none, so a shot split never makes the audience introduction look narratively
+ * later. `nextIds(id)` lists the existing scenes a scene leads to, `sceneOf(id)` names its dramatic scene.
  */
-function computeDramaticDepths(episode, depthById) {
-  const nodes = asArray(episode?.nodes);
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const groupOf = (id) => byId.get(id)?.shot?.dramaticSceneId || id;
-  const dramatic = new Map();
-  if (!depthById.has(episode?.startNodeId)) return dramatic;
+export function computeDramaticDepths(startId, nextIds, sceneOf) {
   // 0-1 BFS: same-scene hops cost 0 (front of deque), scene changes cost 1 (back);
   // relax on pop so each node holds its true minimum, not its first-discovered cost.
-  dramatic.set(episode.startNodeId, 0);
-  const deque = [episode.startNodeId];
+  const depths = new Map([[startId, 0]]);
+  const deque = [startId];
   while (deque.length) {
     const id = deque.shift();
-    const base = dramatic.get(id);
-    for (const tr of asArray(byId.get(id)?.transitions)) {
-      const target = tr?.targetNodeId;
-      if (!byId.has(target)) continue;
-      const cost = groupOf(id) === groupOf(target) ? 0 : 1;
-      if (!dramatic.has(target) || base + cost < dramatic.get(target)) {
-        dramatic.set(target, base + cost);
-        if (cost === 0) deque.unshift(target); else deque.push(target);
-      }
+    for (const target of nextIds(id)) {
+      const cost = sceneOf(id) === sceneOf(target) ? 0 : 1;
+      const depth = depths.get(id) + cost;
+      if (depths.has(target) && depth >= depths.get(target)) continue;
+      depths.set(target, depth);
+      if (cost === 0) deque.unshift(target); else deque.push(target);
     }
   }
-  return dramatic;
+  return depths;
 }
+
+/** An automatic cut with its one path: the player takes it by itself, so no viewer reads its label. */
+export const isSinglePathCut = (scene) => !scene?.isEnding && scene?.playbackMode === 'cut'
+  && asArray(scene.transitions).length === 1;
 
 /**
  * Deterministic structural validation of one episode graph. Returns
@@ -209,7 +208,11 @@ export function analyzeEpisodeGraph(episode, {
         'The audience is never invited into the story through its communication medium.',
       );
     } else {
-      const dramaticDepth = computeDramaticDepths(episode, depthById);
+      const dramaticDepth = computeDramaticDepths(
+        episode.startNodeId,
+        (id) => pathsOut(byId.get(id)).map((tr) => tr?.targetNodeId).filter((target) => byId.has(target)),
+        (id) => byId.get(id).shot?.dramaticSceneId || id,
+      );
       const firstDepth = Math.min(...connected.map((node) => dramaticDepth.get(node.id)));
       if (firstDepth > 3) {
         push(
@@ -257,7 +260,7 @@ export function analyzeEpisodeGraph(episode, {
     for (const tr of transitions) {
       const intent = typeof tr?.intent === 'string' ? tr.intent.trim().toLowerCase() : '';
       if (!intent) {
-        push(GRAPH_ISSUE_CODES.EMPTY_INTENT, 'error', `A path out of "${label}" has no intent label.`, { nodeId: node.id, transitionId: tr?.id });
+        if (!isSinglePathCut(node)) push(GRAPH_ISSUE_CODES.EMPTY_INTENT, 'error', `A path out of "${label}" has no intent label.`, { nodeId: node.id, transitionId: tr?.id });
       } else if (seenIntents.has(intent)) {
         push(GRAPH_ISSUE_CODES.DUPLICATE_INTENT, 'warning', `"${label}" has two paths with the intent "${tr.intent}".`, { nodeId: node.id, transitionId: tr?.id });
       } else {

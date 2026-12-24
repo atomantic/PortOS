@@ -688,12 +688,14 @@ describe('mediaJobQueue', () => {
       expect(stubs.runTopazUpscale).toHaveBeenCalledWith(expect.objectContaining({ jobId: id, requestId: 'request-id', topazRecovery: true }));
       expect(mediaJobQueue.getJob(id).result).toMatchObject({ topazPhase: 'accepting', topazUncertain: true });
       await mediaJobQueue.cancelJob(id);
+      // A restart now must cancel at Topaz, not go on with the paid upscale.
+      expect(JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs[0]).toMatchObject({ id, cancelRequested: true });
       videoGenEvents.emit('failed', { generationId: id, error: 'Cancellation unconfirmed', remoteCancellationConfirmed: false });
       await waitFor(() => mediaJobQueue.getJob(id).status === 'failed');
       expect(mediaJobQueue.getJob(id).result.topazUncertain).toBe(true);
     });
 
-    it('retains an expired uncertain Topaz job when saving its terminal status fails', async () => {
+    it('retains an expired Topaz job while its request is uncertain or its paid result can be fetched', async () => {
       const id = '00000000-0000-4000-8000-000000000098';
       writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({ jobs: [{ id, kind: 'video-upscale',
         status: 'failed', queuedAt: '2020-01-01T00:00:00Z', completedAt: '2020-01-01T00:00:00Z',
@@ -710,7 +712,9 @@ describe('mediaJobQueue', () => {
         expect(mediaJobQueue.getJob(id)?.result.topazUncertain).toBe(true);
         expect(mediaJobQueue.getJob(id)?.result.topazPhase).toBe('checking');
         expect(JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs[0].result.topazUncertain).toBe(true);
-        await expect(mediaJobQueue.updateJobResult(id, { topazUncertain: false, topazProviderStatus: 'failed' })).resolves.toBe(true);
+        await expect(mediaJobQueue.updateJobResult(id, { topazUncertain: false, topazRecoveryAvailable: true })).resolves.toBe(true);
+        expect(JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs.map((job) => job.id)).toEqual([id]);
+        expect(mediaJobQueue.getJob(id)?.result.topazRecoveryAvailable).toBe(true);
       } finally { atomicWriteSpy.mockImplementation(realWrite); }
     });
   });

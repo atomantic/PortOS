@@ -44,3 +44,16 @@ it('adds an own rule and shows no rate for a model with too few takes', async ()
   expect(screen.getByRole('row', { name: 'model-b 19 19 too few' })).toBeInTheDocument();
   expect(screen.getByText('3 more takes with no recorded model.')).toBeInTheDocument();
 });
+
+it('says that an emptied rule was not saved, and keeps the rule', async () => {
+  updateProductionRule.mockClear();
+  render(<HouseRulesTab />);
+  const text = await screen.findByRole('textbox', { name: 'Rule text' });
+  fireEvent.change(text, { target: { value: ' ' } });
+  fireEvent.blur(text);
+  expect(updateProductionRule).not.toHaveBeenCalled();
+  expect(text).toHaveValue(rule.text);
+  expect(screen.getByRole('alert')).toHaveTextContent('A rule needs text, so the old text is back. To remove the rule, delete it.');
+  fireEvent.change(text, { target: { value: 'Nobody talks.' } });
+  expect(screen.queryByRole('alert')).toBeNull();
+});

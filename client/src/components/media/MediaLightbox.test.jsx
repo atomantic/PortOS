@@ -1,14 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { normalizeImage, normalizeVideo } from './normalize';
 import MediaLightbox from './MediaLightbox';
 import Modal from '../ui/Modal';
+import { SINGLE_CHAR_SHORTCUTS_KEY } from '../../lib/a11yKeyboard.js';
 
 const upscaleApi = vi.hoisted(() => ({ plan: vi.fn(), queue: vi.fn() }));
 vi.mock('../../services/apiImageVideo.js', async original => ({
   ...await original(),
   getImageUpscalePlan: upscaleApi.plan,
+  previewImagePrompt: () => Promise.resolve({ reviewedPromptDigest: 'digest', reviewedReferenceDigest: 'digest', reviewedReferenceImage: 'data:image/png;base64,eA==' }),
+  generateImage: () => Promise.resolve({ position: 1 }),
   queueImageUpscale: upscaleApi.queue,
 }));
 
@@ -25,6 +30,10 @@ function PromptDialog({ open, onClose, name }) {
   );
 }
 
+vi.mock('../../hooks/useImageEditChoices.js', async () => {
+  const { imageEditChoices } = await import('../../lib/imageEditChoices.js');
+  return { default: () => imageEditChoices({ backends: [{ id: 'codex' }] }) };
+});
 vi.mock('./AddToCollectionMenu', () => ({ default: () => null }));
 vi.mock('./PromptRefineModal', () => ({
   default: (props) => <PromptDialog {...props} name="Refine draft" />,
@@ -106,7 +115,7 @@ describe('MediaLightbox image upscale', () => {
       runtime: { supported: true, installed: true },
     } });
     upscaleApi.queue.mockResolvedValue({ jobId: 'job-1', status: 'queued' });
-    render(<MediaLightbox item={localImage} imageUpscale onClose={vi.fn()} />);
+    render(<MemoryRouter><MediaLightbox item={localImage} imageUpscale onClose={vi.fn()} /></MemoryRouter>);
 
     selectTool('Upscale 2×');
     expect(await screen.findByText('31 × 23 → 62 × 46')).toBeInTheDocument();
@@ -114,6 +123,7 @@ describe('MediaLightbox image upscale', () => {
     expect(upscaleApi.queue).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Queue 2× upscale' }));
     expect(await screen.findByText(/Upscale queued/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Render Queue' })).toHaveAttribute('href', '/system-resources/queues');
     expect(upscaleApi.queue).toHaveBeenCalledExactlyOnceWith('frame.png', { silent: true });
   });
 
@@ -257,12 +267,103 @@ describe('MediaLightbox video element (mobile playback)', () => {
     expect(playMock.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('keeps a video muted by the user muted on the next ones, but not one the autoplay rule muted', async () => {
+    const show = (key) => <MediaLightbox item={key && { ...videoItem, key, downloadUrl: `/data/videos/${key}.mp4` }} onClose={() => {}} />;
+    playMock.mockRejectedValueOnce(new Error('NotAllowedError'));
+    const { rerender } = render(show('a'));
+    await waitFor(() => expect(videoEl().muted).toBe(true));
+    fireEvent.volumeChange(videoEl());
+    rerender(show('b'));
+    expect(videoEl().muted).toBe(false);
+    fireEvent.volumeChange(videoEl());
+    videoEl().muted = true;
+    videoEl().volume = 0.4;
+    fireEvent.volumeChange(videoEl());
+    rerender(show(null));
+    rerender(show('c'));
+    expect(videoEl().muted).toBe(true);
+    expect(videoEl().volume).toBe(0.4);
+  });
+
   it('omits poster when the video has no thumbnail rather than rendering an empty poster', () => {
     render(
       <MediaLightbox item={{ ...videoItem, previewUrl: null }} onClose={() => {}} />
     );
     const video = videoEl();
     expect(video.hasAttribute('poster')).toBe(false);
+  });
+
+  it('skips autoplay and imperative play() under prefers-reduced-motion while allowing manual unmuted playback', () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn(() => ({
+      matches: true,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    try {
+      render(<MediaLightbox item={videoItem} onClose={() => {}} />);
+      const video = videoEl();
+      expect(video.hasAttribute('autoplay')).toBe(false);
+      expect(playMock).not.toHaveBeenCalled();
+      expect(video.muted).toBe(false);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it('does not retry muted playback when a pending play() rejects after prefers-reduced-motion activates', async () => {
+    const originalMatchMedia = window.matchMedia;
+    let matches = false;
+    const listeners = new Set();
+    window.matchMedia = vi.fn(() => ({
+      get matches() { return matches; },
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn((event, fn) => { if (event === 'change') listeners.add(fn); }),
+      removeEventListener: vi.fn((event, fn) => { if (event === 'change') listeners.delete(fn); }),
+    }));
+    const pauseMock = vi.fn();
+    HTMLMediaElement.prototype.pause = pauseMock;
+    let rejectPlay;
+    playMock.mockImplementation(() => new Promise((_, reject) => { rejectPlay = reject; }));
+    try {
+      render(<MediaLightbox item={videoItem} onClose={() => {}} />);
+      const video = videoEl();
+      expect(playMock).toHaveBeenCalledTimes(1);
+      expect(video.muted).toBe(false);
+
+      // Flip reduced motion on while initial unmuted play() is still pending.
+      act(() => {
+        matches = true;
+        for (const fn of [...listeners]) fn({ matches: true });
+      });
+      expect(pauseMock).toHaveBeenCalledTimes(1);
+
+      // Pending play() rejects with AbortError caused by AccessibleVideo's pause().
+      await act(async () => {
+        rejectPlay(new DOMException('The play() request was interrupted by a call to pause().', 'AbortError'));
+      });
+      expect(playMock).toHaveBeenCalledTimes(1);
+      expect(video.muted).toBe(false);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+      delete HTMLMediaElement.prototype.pause;
+    }
+  });
+
+  it('does not retry muted playback when a pending play() is interrupted by manual pause or AbortError', async () => {
+    let rejectPlay;
+    playMock.mockImplementation(() => new Promise((_, reject) => { rejectPlay = reject; }));
+    render(<MediaLightbox item={videoItem} onClose={() => {}} />);
+    const video = videoEl();
+    expect(playMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.pause(video);
+    await act(async () => {
+      rejectPlay(new DOMException('The play() request was interrupted by a call to pause().', 'AbortError'));
+    });
+    expect(playMock).toHaveBeenCalledTimes(1);
+    expect(video.muted).toBe(false);
   });
 });
 
@@ -425,7 +526,7 @@ describe('MediaLightbox Escape cascade', () => {
     selectTool('Film look');
     expect(screen.getByTestId('film-look-pane')).toBeTruthy();
     expect(screen.getByTestId('film-look-image')).toBeTruthy();
-    expect(screen.queryByText(/Image settings/)).toBeNull();
+    expect(screen.getByText(/Image settings/)).not.toBeVisible();
     // One dialog: the look is tuned inside the viewer, not a second modal.
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
 
@@ -436,7 +537,7 @@ describe('MediaLightbox Escape cascade', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.queryByTestId('film-look-pane')).toBeNull();
-    expect(screen.getByText(/Image settings/)).toBeTruthy();
+    expect(screen.getByText(/Image settings/)).toBeVisible();
   });
 
   it('hides the film look pane on a video so no filter runs over playback', () => {
@@ -474,6 +575,88 @@ describe('MediaLightbox Escape cascade', () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('MediaLightbox shortcuts after ordinary use', () => {
+  // Keys go to the element that has the focus, as they do in the browser.
+  const press = (key) => fireEvent.keyDown(document.activeElement, { key });
+  const renderViewer = (props = {}) => {
+    const calls = { onPrevious: vi.fn(), onNext: vi.fn(), onAnnotationChange: vi.fn() };
+    const element = (extra) => <MediaLightbox item={imageItem} onClose={() => {}} hasPrevious hasNext onPromptChange={vi.fn()} {...calls} {...props} {...extra} />;
+    const { rerender } = render(element());
+    return { ...calls, update: (extra) => rerender(element(extra)) };
+  };
+
+  it('enters and leaves full screen again and again, and keeps the arrows and the star working', () => {
+    const { onNext, onAnnotationChange } = renderViewer();
+    screen.getByRole('button', { name: 'Good' }).focus();
+    for (const name of ['Exit full screen', 'Full screen', 'Exit full screen', 'Full screen']) {
+      press('f');
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+      press('ArrowRight');
+      press('s');
+    }
+    expect(onNext).toHaveBeenCalledTimes(4);
+    expect(onAnnotationChange).toHaveBeenCalledTimes(4);
+    press('f');
+    press('Escape');
+    press('ArrowRight');
+    expect(onNext).toHaveBeenCalledTimes(5);
+  });
+
+  it('steps on after a rating, a click on the picture, and after Previous goes away at the first item', async () => {
+    const user = userEvent.setup();
+    const { onNext, onAnnotationChange, update } = renderViewer();
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    expect(onAnnotationChange).toHaveBeenLastCalledWith({ rating: 'good' });
+    press('ArrowRight');
+    await user.click(screen.getByRole('img', { name: imageItem.prompt }));
+    press('ArrowRight');
+    await user.click(screen.getByText('Image settings'));
+    press('ArrowRight');
+    screen.getAllByRole('button', { name: 'Previous media' }).forEach((button) => button.focus());
+    update({ hasPrevious: false });
+    press('ArrowRight');
+    expect(onNext).toHaveBeenCalledTimes(4);
+  });
+
+  it('leaves the keys to a text field, and Tab leads from the card to its controls in both directions', async () => {
+    const user = userEvent.setup();
+    const { onNext, onAnnotationChange } = renderViewer({ hasPrevious: false, hasNext: false });
+    for (const name of ['Note', 'Prompt']) {
+      screen.getByRole('textbox', { name }).focus();
+      ['s', 'f', 'ArrowRight'].forEach(press);
+    }
+    expect(onNext).not.toHaveBeenCalled();
+    expect(onAnnotationChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Exit full screen' })).toBeNull();
+    await user.click(screen.getByRole('img', { name: imageItem.prompt }));
+    await user.tab({ shift: true });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toContainElement(document.activeElement);
+    await user.tab();
+    expect(screen.getAllByRole('button', { name: 'Close' })[0]).toHaveFocus();
+  });
+});
+
+it('shows the star in full screen, where S and a click both change it, and only where the host has stars', () => {
+  function Host() {
+    const [annotation, setAnnotation] = useState(null);
+    return <MediaLightbox item={imageItem} onClose={() => {}} annotation={annotation} onAnnotationChange={(patch) => setAnnotation((prior) => ({ ...prior, ...patch }))} />;
+  }
+  const star = (name) => screen.getByRole('button', { name });
+  const { unmount } = render(<Host />);
+  expect(screen.getAllByRole('button', { name: 'Favorite' })).toHaveLength(1);
+  fireEvent.click(star('Full screen'));
+  expect(star('Favorite').querySelector('.fill-current')).toBeNull();
+  fireEvent.keyDown(document.activeElement, { key: 's' });
+  expect(star('Unfavorite').querySelector('.fill-current')).not.toBeNull();
+  fireEvent.click(star('Unfavorite'));
+  expect(star('Favorite')).toBeInTheDocument();
+  unmount();
+  render(<MediaLightbox item={imageItem} onClose={() => {}} />);
+  fireEvent.click(star('Full screen'));
+  expect(screen.queryByRole('button', { name: 'Favorite' })).toBeNull();
 });
 
 describe('MediaLightbox route-changing actions', () => {
@@ -727,5 +910,138 @@ describe('MediaLightbox video source and reference images', () => {
     expect(refImg).toHaveAttribute('src', '/data/images/character.png');
     expect(screen.getByText('Uploaded for render')).toBeTruthy();
     expect(screen.getByText('One-off upload')).toBeTruthy();
+  });
+});
+
+describe('MediaLightbox image edit draft', () => {
+  const field = () => screen.getByRole('textbox', { name: 'What should change?' });
+  const editButton = () => screen.getByRole('button', { name: 'Edit', exact: true });
+
+  it('drops a sent draft even when the viewer stays open', async () => {
+    const onClose = vi.fn();
+    render(<MediaLightbox item={imageItem} onClose={onClose} />);
+    fireEvent.click(editButton());
+    fireEvent.change(field(), { target: { value: 'red coat' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create edit' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create edit' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    fireEvent.click(editButton());
+    expect(field()).toHaveValue('');
+  });
+
+  it('keeps the draft through every way of leaving the panel, and starts the next item empty', () => {
+    const onClose = vi.fn();
+    const item = { ...imageItem, fileSizeBytes: 100 };
+    const referenceChoices = [{ kind: 'image', filename: 'rink.png' }];
+    const { rerender } = render(<MediaLightbox item={item} imageUpscale onClose={onClose} quickEditReferenceChoices={referenceChoices} />);
+    fireEvent.click(editButton());
+    expect(field()).toHaveFocus();
+    // Only the action row's button is named "Edit"; the form's sends by another name.
+    expect(screen.getAllByRole('button', { name: /^edit$/i })).toHaveLength(1);
+    fireEvent.change(field(), { target: { value: 'red coat' } });
+    fireEvent.change(screen.getByLabelText('Edit with'), { target: { value: 'codex' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Page image 1' }));
+
+    const leave = [
+      () => fireEvent.click(editButton()),
+      () => fireEvent.click(screen.getByRole('button', { name: 'Close edit image' })),
+      () => fireEvent.keyDown(field(), { key: 'Escape' }),
+      () => selectTool('Upscale 2×'),
+    ];
+    for (const close of leave) {
+      close();
+      expect(screen.queryByRole('textbox', { name: 'What should change?' })).not.toBeInTheDocument();
+      fireEvent.click(editButton());
+      expect(field()).toHaveValue('red coat');
+      expect(screen.getByLabelText('Edit with')).toHaveValue('codex');
+      expect(screen.getByRole('img', { name: 'Reference image 2' })).toBeInTheDocument();
+      expect(field()).toHaveFocus();
+    }
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Film look and full screen cover the pane: Escape closes them first, then the draft is back.
+    for (const [cover, uncovered] of [
+      [() => selectTool('Film look'), () => expect(screen.queryByTestId('film-look-pane')).not.toBeInTheDocument()],
+      [() => fireEvent.click(screen.getByRole('button', { name: 'Full screen' })), () => expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument()],
+    ]) {
+      cover();
+      expect(screen.queryByRole('textbox', { name: 'What should change?' })).not.toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      uncovered();
+      expect(field()).toHaveValue('red coat');
+      expect(onClose).not.toHaveBeenCalled();
+    }
+
+    rerender(<MediaLightbox item={{ ...item, key: 'image:next.png', filename: 'next.png' }} imageUpscale onClose={onClose} />);
+    fireEvent.click(editButton());
+    expect(field()).toHaveValue('');
+  });
+});
+
+describe('MediaLightbox keyboard shortcuts', () => {
+  afterEach(() => {
+    window.localStorage.removeItem(SINGLE_CHAR_SHORTCUTS_KEY);
+  });
+
+  it('ignores Cmd/Ctrl+S and Cmd/Ctrl+F chords so browser shortcuts pass through', () => {
+    const onAnnotationChange = vi.fn();
+    render(
+      <MediaLightbox
+        item={imageItem}
+        onClose={vi.fn()}
+        annotation={{ starred: false }}
+        onAnnotationChange={onAnnotationChange}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+
+    for (const chord of [
+      { key: 's', metaKey: true },
+      { key: 's', ctrlKey: true },
+      { key: 'f', metaKey: true },
+      { key: 'f', ctrlKey: true },
+    ]) {
+      fireEvent.keyDown(dialog, chord);
+    }
+
+    expect(onAnnotationChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument();
+  });
+
+  it('disables bare f and s when single-character shortcuts are off, while keeping arrows and Escape active', () => {
+    window.localStorage.setItem(SINGLE_CHAR_SHORTCUTS_KEY, '0');
+    const onAnnotationChange = vi.fn();
+    const onPrevious = vi.fn();
+    const onNext = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <MediaLightbox
+        item={imageItem}
+        onClose={onClose}
+        onPrevious={onPrevious}
+        onNext={onNext}
+        hasPrevious
+        hasNext
+        annotation={{ starred: false }}
+        onAnnotationChange={onAnnotationChange}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+
+    fireEvent.keyDown(dialog, { key: 's' });
+    fireEvent.keyDown(dialog, { key: 'S', shiftKey: true });
+    fireEvent.keyDown(dialog, { key: 'f' });
+    fireEvent.keyDown(dialog, { key: 'F', shiftKey: true });
+    expect(onAnnotationChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument();
+
+    fireEvent.keyDown(dialog, { key: 'ArrowLeft' });
+    fireEvent.keyDown(dialog, { key: 'ArrowRight' });
+    expect(onPrevious).toHaveBeenCalledTimes(1);
+    expect(onNext).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

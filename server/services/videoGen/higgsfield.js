@@ -72,7 +72,13 @@ export function higgsfieldVideoSentPrompt({
   return { planned, record };
 }
 
-export const generateVideo = (params) => runner.prepare(params, generateVideoPrepared);
+async function requireApiKey({ apiKey, settings }) {
+  const resolved = apiKey || resolveHiggsfieldApiKey(settings || await getSettings().catch(() => null));
+  if (!resolved) {
+    throw new ServerError('No Higgsfield credential configured — add it in Settings → Credentials or set HIGGSFIELD_API_KEY', { status: 400, code: 'HIGGSFIELD_NOT_CONFIGURED' });
+  }
+  return resolved;
+}
 
 async function generateVideoPrepared({
   apiKey: providedApiKey, settings, modelId: requestedModelId,
@@ -86,11 +92,7 @@ async function generateVideoPrepared({
   if (!getHiggsfieldVideoModel(modelId)) {
     throw new ServerError(`"${modelId}" is not a Higgsfield video model PortOS offers`, { status: 400, code: 'VALIDATION_ERROR' });
   }
-  const effectiveSettings = settings || (providedApiKey ? null : await getSettings().catch(() => null));
-  const apiKey = providedApiKey || resolveHiggsfieldApiKey(effectiveSettings);
-  if (!apiKey) {
-    throw new ServerError('No Higgsfield credential configured — add it in Settings → Credentials or set HIGGSFIELD_API_KEY', { status: 400, code: 'HIGGSFIELD_NOT_CONFIGURED' });
-  }
+  const apiKey = await requireApiKey({ apiKey: providedApiKey, settings });
   const spec = {
     modelId, prompt, negativePrompt, seconds: duration, resolution, width, height, aspectRatio: aspectRatio || frameAspect,
     generateAudio: generateAudio === true, seed,
@@ -151,10 +153,10 @@ async function runHiggsfieldVideo(job, jobId, {
   apiKey, spec, sourceImagePath, lastImagePath, referenceImagePaths, audioFilePath, meta,
   uploadedTempPath = null, uploadedTempPaths = [], frameAspect = null,
 }) {
-  const { entry, finishFailure, publish, fail, markSubmitted } = runner.begin(job, createHiggsfieldRequestEntry(apiKey), {
+  const run = runner.begin(job, createHiggsfieldRequestEntry(apiKey), {
     inputs: [uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
   });
-  const deadline = Date.now() + HIGGSFIELD_RENDER_TIMEOUT_MS;
+  const { entry, finishFailure, fail, markSubmitted } = run;
   try {
     const signal = entry.controller.signal;
     // Canceled while preparing: crop and upload nothing.
@@ -174,26 +176,35 @@ async function runHiggsfieldVideo(job, jobId, {
     meta.sentRequest = { endpoint: request.endpointId, body: structuredClone(request.body) };
     Object.assign(job, { sentRequest: meta.sentRequest });
     const submitted = await submitHiggsfieldRequest({ apiKey, endpoint: request.endpointId, body: request.body, signal });
-    markSubmitted();
-    entry.requestId = submitted.requestId;
-    entry.cancelUrl = submitted.cancelUrl;
     meta.higgsfieldRequestId = submitted.requestId;
-
-    const polled = await awaitHiggsfieldRequest({
-      entry, apiKey, statusUrl: submitted.statusUrl, kind: 'video', deadline, timeoutMs: HIGGSFIELD_RENDER_TIMEOUT_MS,
-      onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
-      onStatus: (status) => (status === 'in_progress'
-        ? emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering…')
-        : emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, 'Queued at Higgsfield…')),
-    });
-    if (polled.outcome === 'canceled') return finishFailure('Canceled');
-    if (polled.outcome === 'failed') return finishFailure(polled.reason);
-
-    emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
-    const buffer = await runner.download(entry, polled.outputUrl, { timeoutMs: HIGGSFIELD_DOWNLOAD_TIMEOUT_MS, label: 'Higgsfield video' });
-    if (entry.aborted) return finishFailure('Canceled');
-    if (await publish({ buffer, meta, actualSeed: request.body.seed ?? null })) void autoDeleteHostedCopy('higgsfield', 'video', jobId, { apiKey });
+    const finish = { seed: request.body.seed ?? null };
+    markSubmitted({ requestId: submitted.requestId, statusUrl: submitted.statusUrl, cancelUrl: submitted.cancelUrl }, { meta, finish });
+    await collectHiggsfieldVideo(job, run, { meta, finish });
   } catch (err) {
     return fail(err);
   }
 }
+
+/** Wait for an accepted request, then download and publish its clip. */
+async function collectHiggsfieldVideo(job, { entry, finishFailure, publish }, { meta, finish: { seed } }) {
+  const { id: jobId } = job;
+  const { apiKey } = entry;
+  const polled = await awaitHiggsfieldRequest({
+    entry, apiKey, statusUrl: entry.statusUrl, kind: 'video', deadline: Date.now() + HIGGSFIELD_RENDER_TIMEOUT_MS, timeoutMs: HIGGSFIELD_RENDER_TIMEOUT_MS,
+    onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
+    onStatus: (status) => (status === 'in_progress'
+      ? emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering…')
+      : emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, 'Queued at Higgsfield…')),
+  });
+  if (polled.outcome === 'canceled') return finishFailure('Canceled');
+  if (polled.outcome === 'failed') return finishFailure(polled.reason);
+
+  emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
+  const buffer = await runner.download(entry, polled.outputUrl, { timeoutMs: HIGGSFIELD_DOWNLOAD_TIMEOUT_MS, label: 'Higgsfield video' });
+  if (entry.aborted) return finishFailure('Canceled');
+  if (await publish({ buffer, meta, actualSeed: seed })) void autoDeleteHostedCopy('higgsfield', 'video', jobId, { apiKey });
+}
+
+export const generateVideo = runner.createGenerate({
+  prepare: generateVideoPrepared, collect: collectHiggsfieldVideo, openEntry: async (params) => createHiggsfieldRequestEntry(await requireApiKey(params)),
+});

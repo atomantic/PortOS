@@ -185,7 +185,7 @@ export default function PostStartCard({
             type="button"
             onClick={() => setShowConditions(v => !v)}
             aria-expanded={showConditions}
-            className="w-full flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-300 transition-colors"
+            className="w-full flex items-center gap-1.5 pointer-coarse:min-h-11 text-xs text-gray-500 hover:text-gray-300 transition-colors"
           >
             <ChevronRight size={14} className={`transition-transform ${showConditions ? 'rotate-90' : ''}`} />
             Conditions (optional)

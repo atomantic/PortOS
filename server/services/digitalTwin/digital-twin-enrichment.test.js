@@ -3,16 +3,18 @@ import { atomicWrite } from '../../lib/fileUtils.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS } from './digital-twin-constants.js';
 import { readFile } from 'node:fs/promises';
 import { analyzeEnrichmentList, generateEnrichmentQuestion, processEnrichmentAnswer } from './digital-twin-enrichment.js';
+import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta } from './digital-twin-meta.js';
 import { buildPrompt } from '../promptService.js';
+import { applyTemplate } from '../../lib/promptTemplate.js';
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 
 vi.mock('node:fs/promises', () => ({ readFile: vi.fn(async () => '# Existing content\n') }));
 vi.mock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: run => run() }));
 vi.mock('../../lib/fileUtils.js', () => ({ atomicWrite: vi.fn() }));
-vi.mock('./digital-twin-analysis.js', async (original) => ({ applyConfidenceDimensions: (await original()).applyConfidenceDimensions }));
-vi.mock('./digital-twin-context.js', () => ({ getDigitalTwinContextWithDocs: async () => ({ content: 'Sample context', truncated: false, chars: 14, limit: 8000, documentsUsed: [], documentsOmitted: 0 }) }));
+vi.mock('./digital-twin-analysis.js', async (original) => ({ applyConfidenceDimensions: (await original()).applyConfidenceDimensions, refreshLocalConfidence: vi.fn() }));
+vi.mock('./digital-twin-context.js', () => ({ getDigitalTwinContextWithDocs: vi.fn(async () => ({ content: 'Sample context', truncated: false, chars: 14, limit: 8000, documentsUsed: [], documentsOmitted: 0 })) }));
 vi.mock('./digital-twin-helpers.js', () => ({
   DIGITAL_TWIN_DIR: '/example/digital-twin',
   generateId: () => 'question-id',
@@ -79,6 +81,71 @@ describe('Digital Twin enrichment provider admission', () => {
       `/example/digital-twin/${targetDoc}`, `# Existing content\n\n${rawMarkdown}`, { mode: 0o600, dirMode: 0o700 }
     );
     expect(saveMeta).toHaveBeenCalledOnce();
+  });
+});
+
+it.each(['decision_making', 'decision_heuristics'])('raises Decision Making from an answer in %s', async (name) => {
+  expect(await processEnrichmentAnswer({ ...entry, category: name })).toMatchObject({ dimension: 'decision_making' });
+});
+
+describe('a generated follow-up question', () => {
+  const enabled = { ...disabledProvider, enabled: true };
+  const withAnswers = async (count) => {
+    const meta = await loadMeta();
+    meta.enrichment.answeredQuestions = { [category]: questions.map((_, i) => i) };
+    meta.enrichment.questionsAnswered[category] = count;
+    getActiveProvider.mockResolvedValue(enabled);
+  };
+
+  it.each([
+    ['before', questions.length],
+    ['after', questions.length + 1]
+  ])('rejects with the provider error %s the first follow-up answer', async (_name, count) => {
+    await withAnswers(count);
+    callProviderAI.mockResolvedValue({ error: 'Quota used up' });
+    await expect(generateEnrichmentQuestion(category)).rejects.toMatchObject({ status: 502, message: 'Quota used up' });
+  });
+
+  it('is written from a context that starts with the document of its category', async () => {
+    await withAnswers(questions.length);
+    await generateEnrichmentQuestion(category);
+    expect(getDigitalTwinContextWithDocs).toHaveBeenCalledWith(expect.objectContaining({ firstDocument: targetDoc }));
+  });
+
+  it('is about the named trait, with its suggested questions and without the skipped ones', async () => {
+    const { readFile: read } = await vi.importActual('node:fs/promises');
+    const template = await read(new URL('../../../data.reference/prompts/stages/soul-enrichment.md', import.meta.url), 'utf8');
+    buildPrompt.mockImplementation(async (_name, data) => applyTemplate(template, data));
+    const assessments = 'personality_assessments';
+    getActiveProvider.mockResolvedValue(enabled);
+    const meta = await loadMeta();
+    meta.enrichment.answeredQuestions = { [assessments]: [0, 1, 2] };
+    meta.confidence = { gaps: [
+      { dimension: 'openness', suggestedQuestions: ['What is new?'] },
+      { dimension: 'agreeableness', suggestedQuestions: ['When do you give in?', 'Whom do you help?'] },
+    ] };
+    const promptFor = async (options) => {
+      await generateEnrichmentQuestion(assessments, undefined, undefined, [], options);
+      return callProviderAI.mock.lastCall[2];
+    };
+
+    const plain = await promptFor();
+    const named = await promptFor({ dimension: 'agreeableness', skippedQuestions: ['Who upset you last?'] });
+    expect(named).toContain('**Agreeableness**');
+    expect(named).toContain('- When do you give in?\n- Whom do you help?\n');
+    expect(named).toContain('- Who upset you last?\n');
+    expect(named).not.toContain('What is new?');
+    // An answer here does not count for this dimension, so the prompt does not name it.
+    expect(await promptFor({ dimension: 'identity' })).toBe(plain);
+    expect(plain).toContain('"""\n\n## Rules');
+  });
+
+  it('turns an empty reply into the fixed question once, then into no question', async () => {
+    callProviderAI.mockResolvedValue({ text: ' ' });
+    await withAnswers(questions.length);
+    expect(await generateEnrichmentQuestion(category)).toMatchObject({ question: expect.stringContaining('What else should your digital twin know') });
+    await withAnswers(questions.length + 1);
+    expect(await generateEnrichmentQuestion(category)).toBeNull();
   });
 });
 

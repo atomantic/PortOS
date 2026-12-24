@@ -39,6 +39,13 @@ export const addGoalMilestone = (goalId, data) => request(`/digital-twin/identit
   method: 'POST',
   body: JSON.stringify(data)
 });
+export const updateGoalMilestone = (goalId, milestoneId, data) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(milestoneId)}`, {
+  method: 'PUT',
+  body: JSON.stringify(data)
+});
+// Resolves `{ goal, timeBlocksLeft }`.
+export const deleteGoalMilestone = (goalId, milestoneId) =>
+  request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(milestoneId)}`, { method: 'DELETE' });
 export const completeGoalMilestone = (goalId, milestoneId) =>
   request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(milestoneId)}/complete`, { method: 'PUT' });
 export const linkGoalActivity = (goalId, data) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/activities`, {
@@ -69,6 +76,7 @@ export const generateGoalPhases = (goalId, options = {}) => request(`/digital-tw
 export const acceptGoalPhases = (goalId, phases) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/accept-phases`, { method: 'POST', body: JSON.stringify({ phases }) });
 export const decomposeGoal = (goalId, options = {}) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/decompose`, { method: 'POST', body: JSON.stringify(options) });
 export const acceptGoalDecomposition = (goalId, milestones) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/accept-decomposition`, { method: 'POST', body: JSON.stringify({ milestones }) });
+export const updateMilestoneTask = (goalId, milestoneId, taskId, data) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(milestoneId)}/tasks/${encodeURIComponent(taskId)}`, { method: 'PUT', body: JSON.stringify(data) });
 export const completeMilestoneTask = (goalId, milestoneId, taskId) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(milestoneId)}/tasks/${encodeURIComponent(taskId)}/complete`, { method: 'PUT' });
 // `body` carries the AI provider selection ({ providerId, model }); the second
 // `options` arg passes request-level flags through (e.g. `{ silent: true }`) so

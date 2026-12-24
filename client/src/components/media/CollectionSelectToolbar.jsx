@@ -1,10 +1,13 @@
 import { useRef, useState } from 'react';
-import { Copy, FolderInput, ShieldCheck, Star, StarOff, Trash2, X } from '../icons';
+import { Copy, FolderInput, FolderPlus, ShieldCheck, Star, StarOff, Trash2, X } from '../icons';
 import ShareToButton from '../sharing/ShareToButton';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import JobProgress from '../ui/JobProgress.jsx';
 import BulkTargetPicker from './BulkTargetPicker';
+import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 
+// Without a `collectionId` (Media History) the selection spans searches, so the bar counts it as a whole
+// and offers no Move or Remove.
 export default function CollectionSelectToolbar({
   items, hasMore, selected, setSelected, selectedItems, isUnsorted, collectionId,
   pickerMode, setPickerMode, collections, collectionsError, retryCollections,
@@ -14,19 +17,21 @@ export default function CollectionSelectToolbar({
   const moveBtnRef = useRef(null);
   const copyBtnRef = useRef(null);
   const [removalSelection, setRemovalSelection] = useState(null);
+  const stickyBarRef = useStickyTopOffset();
+  const hasSource = Boolean(collectionId);
   const togglePicker = (mode) => {
     setRemovalSelection(null);
     setPickerMode(current => current === mode ? null : mode);
   };
 
   return (
-    <div className="bg-port-card border border-port-border rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 sticky top-0 z-30">
+    <div ref={stickyBarRef} className="bg-port-card border border-port-border rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 sticky top-0 z-30">
       <span className="text-xs text-gray-300">
-        <span className="text-white font-medium">{selected.size}</span> of {items.length} selected
+        <span className="text-white font-medium">{selected.size}</span> {hasSource && `of ${items.length} `}selected
       </span>
       <button
         type="button"
-        onClick={() => setSelected(new Map(items.map((it) => [it.key, it])))}
+        onClick={() => setSelected(new Map([...(hasSource ? [] : selected), ...items.map((it) => [it.key, it])]))}
         disabled={bulkBusy || items.every(item => selected.has(item.key))}
         className="px-2 py-1 text-[11px] pointer-coarse:min-h-11 bg-port-border hover:bg-port-border/70 text-white rounded disabled:opacity-40"
       >
@@ -61,19 +66,21 @@ export default function CollectionSelectToolbar({
         </button>
         <ShareToButton
           kind="media"
-          items={selectedItems.map((it) => ({ kind: it.kind, ref: it.ref }))}
+          items={selectedItems.map((it) => ({ kind: it.kind, ref: it.filename }))}
           label="Share…"
         />
-        <button
-          ref={moveBtnRef}
-          type="button"
-          onClick={() => togglePicker('move')}
-          disabled={bulkBusy || selected.size === 0}
-          className="port-studio-btn port-btn-tint px-2 py-1 text-[11px] pointer-coarse:min-h-11 rounded flex items-center gap-1 disabled:opacity-40"
-          title={isUnsorted ? 'File selected into a collection' : 'Move selected to another collection'}
-        >
-          <FolderInput className="w-3 h-3" /> {isUnsorted ? 'File…' : 'Move…'}
-        </button>
+        {hasSource && (
+          <button
+            ref={moveBtnRef}
+            type="button"
+            onClick={() => togglePicker('move')}
+            disabled={bulkBusy || selected.size === 0}
+            className="port-studio-btn port-btn-tint px-2 py-1 text-[11px] pointer-coarse:min-h-11 rounded flex items-center gap-1 disabled:opacity-40"
+            title={isUnsorted ? 'File selected into a collection' : 'Move selected to another collection'}
+          >
+            <FolderInput className="w-3 h-3" /> {isUnsorted ? 'File…' : 'Move…'}
+          </button>
+        )}
         {!isUnsorted && (
           <>
             <button
@@ -82,11 +89,11 @@ export default function CollectionSelectToolbar({
               onClick={() => togglePicker('copy')}
               disabled={bulkBusy || selected.size === 0}
               className="port-studio-btn port-btn-tint px-2 py-1 text-[11px] pointer-coarse:min-h-11 rounded flex items-center gap-1 disabled:opacity-40"
-              title="Copy selected to another collection"
+              title={hasSource ? 'Copy selected to another collection' : 'Add selected to a collection'}
             >
-              <Copy className="w-3 h-3" /> Copy…
+              {hasSource ? <><Copy className="w-3 h-3" /> Copy…</> : <><FolderPlus className="w-3 h-3" /> Add to…</>}
             </button>
-            {removalSelection === selected ? (
+            {hasSource && (removalSelection === selected ? (
               <ConfirmButtonPair
                 prompt={`Remove ${selected.size} selected?`}
                 confirmText="Remove"
@@ -108,7 +115,7 @@ export default function CollectionSelectToolbar({
               >
                 <Trash2 className="w-3 h-3" /> Remove
               </button>
-            )}
+            ))}
           </>
         )}
         {selectedItems.some((it) => it.kind === 'image') && (
@@ -147,7 +154,7 @@ export default function CollectionSelectToolbar({
           anchorRef={pickerMode === 'move' ? moveBtnRef : copyBtnRef}
           excludeId={collectionId}
           busy={bulkBusy}
-          title={`${pickerMode === 'move' ? 'Move' : 'Copy'} ${selected.size} to…`}
+          title={`${pickerMode === 'move' ? 'Move' : hasSource ? 'Copy' : 'Add'} ${selected.size} to…`}
           collections={collections}
           error={collectionsError}
           onRetry={retryCollections}

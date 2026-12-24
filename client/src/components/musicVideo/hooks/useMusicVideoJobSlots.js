@@ -7,6 +7,7 @@ import {
   getMusicVideoProject,
   prepareMusicVideoSong,
 } from '../../../services/apiMusicVideo.js';
+import { keepTypedFields } from '../typedProjectFields.js';
 import useMusicVideoYoutubeImport from './useMusicVideoYoutubeImport.js';
 import useMusicVideoMidiJob from './useMusicVideoMidiJob.js';
 import useMusicVideoLyricAlign from './useMusicVideoLyricAlign.js';
@@ -47,7 +48,7 @@ export default function useMusicVideoJobSlots({
   const reloadProject = (projectId) => getMusicVideoProject(projectId, { silent: true }).then(replaceProject).catch(() => {});
   const lyricAlign = useMusicVideoLyricAlign({
     onAligned: (projectId, project) => {
-      patchProject(projectId, { lyricCues: project.lyricCues, audioAnalysis: project.audioAnalysis, ...wordAnchoredShots(project), updatedAt: project.updatedAt });
+      patchProject(projectId, (current) => keepTypedFields(current, { ...current, lyricCues: project.lyricCues, audioAnalysis: project.audioAnalysis, ...wordAnchoredShots(project), updatedAt: project.updatedAt }));
       if (retimingAfterReplace.current.delete(projectId)) reloadProject(projectId);
     },
   });

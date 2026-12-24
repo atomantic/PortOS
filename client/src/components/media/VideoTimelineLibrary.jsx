@@ -15,7 +15,9 @@ const LIBRARY_TABS = [
 ];
 
 
-export default function VideoTimelineLibrary({ library, playheadRef, total }) {
+// One clip or song of the library plays at a time, and never together with the cut: `playersRef` holds the stop
+// function of each side ({ stopCut, stopLibrary }), so neither has to render the other.
+export default function VideoTimelineLibrary({ library, playheadRef, playersRef, total }) {
   const tabPrefix = useId();
   const {
     libraryTab, setLibraryTab, clipQuery, setClipQuery, clips, imageQuery, setImageQuery, stills,
@@ -25,7 +27,8 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
   const addOverlayAtPlayhead = useCallback((image) => addOverlay(image, playheadRef.current, total), [addOverlay, playheadRef, total]);
   const audioRef = useRef(null);
   const playRequestRef = useRef(null);
-  const [playingFilename, setPlayingFilename] = useState(null);
+  // `{ kind: 'clip' | 'song', id }` of what plays in the library.
+  const [playing, setPlaying] = useState(null);
   const [audioQuery, setAudioQuery] = useState('');
   const visibleTracks = useMemo(() => {
     const needle = audioQuery.trim().toLowerCase();
@@ -46,11 +49,29 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
   const stopAudition = useCallback(() => {
     playRequestRef.current = null;
     audioRef.current?.pause();
-    setPlayingFilename(null);
+    setPlaying(null);
   }, []);
+  useEffect(() => {
+    const players = playersRef.current;
+    players.stopLibrary = stopAudition;
+    return () => { players.stopLibrary = null; };
+  }, [playersRef, stopAudition]);
+
+  const playClip = useCallback((clip) => {
+    playersRef.current.stopCut?.();
+    setPlaying({ kind: 'clip', id: clip.id });
+  }, [playersRef]);
+  const reportClipError = useCallback(() => {
+    stopAudition();
+    toast.error('Could not play this video file.');
+  }, [stopAudition]);
+  const addLibraryClip = useCallback((clip) => {
+    stopAudition();
+    addClip(clip);
+  }, [addClip, stopAudition]);
 
   const toggleAudition = useCallback((track) => {
-    if (playingFilename === track.filename) {
+    if (playing?.kind === 'song' && playing.id === track.filename) {
       stopAudition();
       return;
     }
@@ -61,18 +82,19 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
       audio.pause();
       audio.src = src;
     }
+    playersRef.current.stopCut?.();
     const request = audio.play();
     playRequestRef.current = request;
-    setPlayingFilename(track.filename);
+    setPlaying({ kind: 'song', id: track.filename });
     request.catch(() => {
       if (playRequestRef.current !== request) return;
       stopAudition();
       toast.error('Could not play this audio file.');
     });
-  }, [playingFilename, stopAudition]);
+  }, [playing, playersRef, stopAudition]);
 
   const changeLibraryTab = (tab) => {
-    if (libraryTab === 'audio' && tab !== 'audio') stopAudition();
+    if (tab !== libraryTab) stopAudition();
     setLibraryTab(tab);
   };
   const mounted = useMounted();
@@ -130,7 +152,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
             <input
               id="timeline-clip-search"
               value={clipQuery}
-              onChange={event => setClipQuery(event.target.value)}
+              onChange={event => { stopAudition(); setClipQuery(event.target.value); }}
               placeholder="Search clips…"
               className="w-full p-2 mb-2 bg-port-bg border border-port-border rounded"
             />
@@ -139,7 +161,13 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
               <div className="grid grid-cols-1 gap-2">
                 {clips.items.map(({ data: clip }) => (
                   <div key={clip.id} className={usedClipIds.has(clip.id) ? 'ring-1 ring-port-accent/40 rounded-md' : ''}>
-                    <LibraryTile clip={clip} onAdd={addClip} />
+                    <LibraryTile
+                      clip={clip}
+                      isPlaying={playing?.kind === 'clip' && playing.id === clip.id}
+                      onPlay={playClip}
+                      onPlayError={reportClipError}
+                      onAdd={addLibraryClip}
+                    />
                   </div>
                 ))}
               </div>
@@ -185,7 +213,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
             <input
               id="timeline-audio-search"
               value={audioQuery}
-              onChange={event => setAudioQuery(event.target.value)}
+              onChange={event => { stopAudition(); setAudioQuery(event.target.value); }}
               placeholder="Search audio…"
               className="w-full p-2 mb-2 bg-port-bg border border-port-border rounded"
             />
@@ -200,7 +228,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
                   <AudioRow
                     key={track.filename}
                     track={track}
-                    isPlaying={playingFilename === track.filename}
+                    isPlaying={playing?.kind === 'song' && playing.id === track.filename}
                     onToggleAudition={toggleAudition}
                     onAdd={addBedAtPlayhead}
                   />

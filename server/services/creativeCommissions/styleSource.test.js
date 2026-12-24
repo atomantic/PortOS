@@ -7,7 +7,7 @@ vi.mock('../creativeStyleSources.js', () => ({
   resolveMoodBoardStyleSource: (...a) => resolveBoardMock(...a),
 }));
 
-const { resolveCommissionStyleSource, composeCommissionStyleSpec, COMMISSION_STYLE_REFERENCE_IMAGES_MAX } = await import('./styleSource.js');
+const { missingLookNote, resolveCommissionStyleSource, composeCommissionStyleSpec, COMMISSION_STYLE_MOOD_MAX, COMMISSION_STYLE_REFERENCE_IMAGES_MAX } = await import('./styleSource.js');
 const { MAX_STYLE_SOURCE_LEN } = await import('./directive.js');
 const { COMMISSION_STYLE_SPEC_MAX } = await import('../../lib/creative/creativeBriefLimits.js');
 
@@ -59,6 +59,20 @@ describe('resolveCommissionStyleSource', () => {
     expect(resolveBoardMock).toHaveBeenCalledWith('b2', expect.any(Object));
   });
 
+  it('gives the look’s own short words as mood, each source bounded and cut at a word', async () => {
+    const short = await resolveCommissionStyleSource(commission({ universeId: 'u1' }));
+    expect(short.mood).toBe('ink wash, muted teal');
+
+    resolveUniverseMock.mockResolvedValue(universe({ embrace: [], styleNotes: 'slow '.repeat(200) }));
+    resolveBoardMock.mockResolvedValue({ board: { name: 'B', stylePrompt: 'grey harbor light.', items: [] }, images: [] });
+    const { mood } = await resolveCommissionStyleSource(commission({ universeId: 'u1' }));
+    expect(mood.length).toBeLessThanOrEqual(COMMISSION_STYLE_MOOD_MAX);
+    expect(mood).toMatch(/^(slow )+slow; grey harbor light$/);
+
+    resolveBoardMock.mockResolvedValue(board);
+    expect((await resolveCommissionStyleSource(commission({ moodBoardId: 'b2' }))).mood).toBe('');
+  });
+
   it('works from a mood board alone', async () => {
     const source = await resolveCommissionStyleSource(commission({ moodBoardId: 'b2' }));
     expect(resolveUniverseMock).not.toHaveBeenCalled();
@@ -74,7 +88,10 @@ describe('resolveCommissionStyleSource', () => {
     resolveUniverseMock.mockRejectedValueOnce(notFound());
     resolveBoardMock.mockRejectedValueOnce(notFound());
     expect(await resolveCommissionStyleSource(commission({ universeId: 'gone', moodBoardId: 'gone' })))
-      .toMatchObject({ universeId: null, moodBoardId: null, universeMissing: true, text: '' });
+      .toMatchObject({ universeId: null, moodBoardId: null, universeMissing: true, text: '', missing: ['universe', 'mood board'] });
+
+    resolveBoardMock.mockRejectedValueOnce(notFound());
+    expect(missingLookNote(await resolveCommissionStyleSource(commission({ moodBoardId: 'gone' })))).toMatch(/^The mood board of this commission no longer exists/);
 
     resolveUniverseMock.mockRejectedValueOnce(new Error('connection refused'));
     await expect(resolveCommissionStyleSource(commission({ universeId: 'u1' }))).rejects.toThrow('connection refused');

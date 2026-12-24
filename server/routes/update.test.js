@@ -641,7 +641,7 @@ describe('GET /api/update/auto', () => {
 
   it('reports readiness without fetching and returns the activity verdict when enabled', async () => {
     const repo = { ready: true };
-    const activity = { idle: false, reason: 'Work in progress' };
+    const activity = { idle: false, blockers: [{ kind: 'render-queued:film', label: '3 film jobs queued', count: 3 }] };
     getSettings.mockResolvedValue({ autoUpdate: { enabled: true } });
     checkUpdateRepoReadiness.mockResolvedValue(repo);
     getSystemActivity.mockResolvedValueOnce({ activity, jobs: [] });
@@ -650,6 +650,18 @@ describe('GET /api/update/auto', () => {
     expect(res.body).toMatchObject({ config: { enabled: true }, runtime, repo, activity });
     expect(checkUpdateRepoReadiness).toHaveBeenCalledExactlyOnceWith({ fetch: false });
     expect(getSystemActivity).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it('does not call queued work that survives the restart busy', async () => {
+    getSettings.mockResolvedValue({ autoUpdate: { enabled: true } });
+    checkUpdateRepoReadiness.mockResolvedValue({ ready: true });
+    getSystemActivity.mockResolvedValueOnce({ activity: { idle: false, blockers: [
+      { kind: 'media-queued:video', label: '2 video renders queued', count: 2 },
+      { kind: 'agents-queued', label: '1 CoS task queued', count: 1 },
+      { kind: 'mind-queued', label: '1 Persistent Mind message queued', count: 1 },
+    ] } });
+    const res = await request(makeApp()).get('/api/update/auto');
+    expect(res.body.activity).toEqual({ idle: true, blockers: [] });
   });
 });
 

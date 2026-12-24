@@ -15,7 +15,7 @@ const fnMap = vi.hoisted(() => (names) => Object.fromEntries(names.map((n) => [n
 
 vi.mock('../../services/digitalTwin/digital-twin.js', () => fnMap([
   'getDigitalTwinStatus', 'getDocuments', 'getDocumentById', 'createDocument', 'updateDocument', 'deleteDocument',
-  'parseTestSuite', 'runTests', 'runMultiTests', 'getTestHistory', 'parseValuesAlignmentSuite', 'runValuesAlignmentTests',
+  'parseTestSuite', 'runTests', 'runMultiTests', 'getTestHistory', 'getRunDetails', 'parseValuesAlignmentSuite', 'runValuesAlignmentTests',
   'getValuesAlignmentHistory', 'parseAdversarialSuite', 'runAdversarialTests', 'getAdversarialTestHistory',
   'parseMultiTurnSuite', 'runMultiTurnTests', 'getMultiTurnTestHistory', 'getEnrichmentProgress',
   'generateEnrichmentQuestion', 'processEnrichmentAnswer', 'analyzeEnrichmentList', 'saveEnrichmentListDocument',
@@ -24,7 +24,7 @@ vi.mock('../../services/digitalTwin/digital-twin.js', () => fnMap([
   'validateCompleteness', 'detectContradictions', 'generateDynamicTests', 'analyzeWritingSamples', 'compareSpokenWrittenStyle',
   'analyzeIdentityImage', 'saveIdentityImageDocument', 'getTraits', 'analyzeTraits', 'updateTraits', 'getConfidence',
   'calculateConfidence', 'getGapRecommendations', 'analyzeAssessment', 'getImportSources', 'analyzeImportedData',
-  'saveImportAsDocument',
+  'saveImportAsDocument', 'refreshLocalConfidence',
 ]));
 vi.mock('../../services/taste-questionnaire.js', () => fnMap([
   'TASTE', 'getNextQuestion', 'skipFollowUp', 'submitAnswer', 'getTasteProfile', 'getSectionResponses', 'generateSectionSummary',
@@ -51,6 +51,7 @@ describe('Digital Twin Routes', () => {
     app.use(express.json());
     app.use('/api/digital-twin', digitalTwinRoutes);
     vi.clearAllMocks();
+    digitalTwinService.refreshLocalConfidence.mockResolvedValue({});
   });
 
   describe('GET / (status)', () => {
@@ -159,6 +160,17 @@ describe('Digital Twin Routes', () => {
       digitalTwinService.deleteDocument.mockResolvedValue(true);
       const res = await request(app).delete('/api/digital-twin/documents/doc-1');
       expect(res.status).toBe(204);
+    });
+
+    it('keeps a saved document saved when the confidence estimate fails (#26711)', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      digitalTwinService.createDocument.mockResolvedValue({ id: 'doc-1' });
+      digitalTwinService.refreshLocalConfidence.mockRejectedValue(new Error('disk full'));
+      const res = await request(app).post('/api/digital-twin/documents')
+        .send({ filename: 'bio.md', title: 'Bio', category: 'core', content: 'Hello world' });
+      expect(res.status).toBe(201);
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining('disk full'));
+      logged.mockRestore();
     });
 
     it('DELETE /documents/:id returns 404 when nothing was deleted', async () => {

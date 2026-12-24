@@ -76,6 +76,7 @@ function renderControls({ taskMetadata, onUpdate = vi.fn(() => new Promise(() =>
   return onUpdate;
 }
 
+const SCHEDULE_HINT = 'Scheduled runs do not start until you choose a provider and a model.';
 const prSelect = () => screen.queryByLabelText('After opening PR');
 
 afterEach(() => {
@@ -97,6 +98,25 @@ it('exposes quality batch defaults and preserves other settings when changing de
   expect(onUpdate).toHaveBeenCalledWith('quality-audit-batch', { taskMetadata: { qualityAuditBatch: {
     appId: 'all', selection: 'all', mode: 'fix', auditDepth: 'quick', prCompletion: 'draft',
   } } });
+});
+
+it.each([
+  ['quality-audit-batch', 'Choose a provider', 'Choose a model', true],
+  ['feature-ideas', 'Default (active provider)', 'Default model', false],
+])('names the empty pickers of %s and says whether a schedule can start without them', (taskType, emptyProvider, emptyModel, required) => {
+  renderControls({ taskType, config: { type: 'cron', cronExpression: '0 7 * * *' }, openSections: false });
+  expect(screen.getByRole('option', { name: emptyProvider })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: emptyModel })).toBeInTheDocument();
+  expect(Boolean(screen.queryByText(SCHEDULE_HINT))).toBe(required);
+});
+
+it.each([
+  ['no cadence is set', { type: 'on-demand', providerId: null }],
+  ['both are chosen', { type: 'cron', cronExpression: '0 7 * * *', providerId: 'example', model: 'example-model' }],
+])('omits the quality batch schedule message when %s', (_case, config) => {
+  const providers = [{ id: 'example', name: 'Example', type: 'cli', enabled: true, models: ['example-model'] }];
+  renderControls({ taskType: 'quality-audit-batch', config, providers, openSections: false });
+  expect(screen.queryByText(SCHEDULE_HINT)).not.toBeInTheDocument();
 });
 
 it('keeps secondary settings collapsed and shows active filter overrides', () => {

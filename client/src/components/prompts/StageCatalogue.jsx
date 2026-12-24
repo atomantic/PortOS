@@ -6,6 +6,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import Pill from '../ui/Pill';
 import CatalogueNotice from './CatalogueNotice';
 import { buildStageGroups, stageGroupKeyFor } from '../../lib/promptStageGroups';
+import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 
 const toggleInSet = (set, key) => {
   const next = new Set(set);
@@ -82,6 +83,7 @@ export function useStageCatalogueFilter({ stages, systemStageKeys, selectedStage
 export default function StageCatalogue({
   filter, catalogue, selectedStage, dirty, openLabel, isPending, onRequest, onConfirmSwitch, onCancelPending, onNew,
 }) {
+  const stickySearchRef = useStickyTopOffset();
   const unavailable = catalogue.failed && !catalogue.loaded;
   return (
     <>
@@ -97,7 +99,7 @@ export default function StageCatalogue({
       </div>
       {/* Search + SYSTEM filter, pinned above the list so it stays reachable
           while the grouped rows scroll. */}
-      <div className="sticky top-0 z-10 -mx-4 px-4 pb-3 bg-port-card">
+      <div ref={stickySearchRef} className="sticky top-0 z-10 -mx-4 px-4 pb-3 bg-port-card">
         <div className="relative">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none" />
           <input

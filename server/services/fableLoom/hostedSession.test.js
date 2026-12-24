@@ -288,10 +288,12 @@ describe('fableLoom hostedSession', () => {
       expect(revalidateLiveConversationGate({ session, node }).allowed).toBe(false);
     });
 
-    it('rejects if protagonist is onscreen', () => {
+    it('rejects an onscreen protagonist in a helper story only', () => {
       const session = { status: 'active', playbackPhase: 'hold' };
       const node = { audienceConnection: 'connected', playbackMode: 'decision', protagonistPresence: 'onscreen' };
-      expect(revalidateLiveConversationGate({ session, node }).allowed).toBe(false);
+      const gate = (participationMode) => revalidateLiveConversationGate({ session, node, participationMode });
+      expect(gate('helper')).toEqual({ allowed: false, reason: 'PROTAGONIST_ONSCREEN' });
+      expect(gate('protagonist')).toEqual({ allowed: true });
     });
 
     it('rejects if hold asset has blocking character dialogue', () => {
@@ -416,6 +418,28 @@ describe('fableLoom hostedSession', () => {
         signal: expect.any(AbortSignal),
         voice: 'character-1',
       });
+    });
+
+    it.each([
+      ['the character chosen for the scene', { enabled: true, protagonistCharacterId: 'mira' }, 'mira'],
+      ['the first Universe character when nobody is chosen', null, 'guard'],
+      ['the first Universe character when live conversation is off', { enabled: false, protagonistCharacterId: 'mira' }, 'guard'],
+      ['nobody in place of a deleted character', { enabled: true, protagonistCharacterId: 'gone' }, null],
+    ])('without a protagonist in Story settings, speaks as %s', async (_label, interactionWindow, characterId) => {
+      const loom = structuredClone(mockLoom);
+      loom.episodes[0].nodes[0].interactionWindow = interactionWindow;
+      vi.spyOn(records, 'getLoom').mockResolvedValue(loom);
+      vi.spyOn(universeBuilder, 'getUniverse').mockResolvedValue({ characters: [{ id: 'guard' }, { id: 'mira' }] });
+      const resolveVoice = vi.spyOn(voiceProfiles, 'resolveCharacterVoice')
+        .mockImplementation(async ({ characterId: id }) => ({ voiceId: 'piper:example', degraded: true, warning: `No voice for ${id}` }));
+      const { warnings } = await checkHostedSessionReadiness({ loomId: 'loom-1', episodeId: 'ep-1' });
+      expect(warnings.filter((warning) => warning.startsWith('No voice'))).toEqual(characterId ? [`No voice for ${characterId}`] : []);
+
+      const { session } = await createHostedSession('loom-1', 'ep-1');
+      await startHostedListening(session.id);
+      vi.spyOn(weave, 'playTurn').mockResolvedValue({ action: 'stay', narration: 'I hear you.', node: { id: 'node-start' } });
+      await processHostedUtterance(session.id, { textMessage: 'Hello?' });
+      expect(resolveVoice.mock.lastCall[0].characterId).toBe(characterId ?? undefined);
     });
 
     it('speaks with the protagonist of a story that has its universe through its series', async () => {

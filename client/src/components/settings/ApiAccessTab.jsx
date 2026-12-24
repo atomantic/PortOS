@@ -36,7 +36,7 @@ const exampleCurl = (card, baseUrl) => {
 };
 
 const Toggle = ({ id, checked, onChange, label, hint, disabled }) => (
-  <div className={`flex items-start gap-3 ${disabled ? 'opacity-50' : ''}`}>
+  <div className="flex items-start gap-3">
     <input
       id={id}
       aria-label={label}
@@ -44,10 +44,10 @@ const Toggle = ({ id, checked, onChange, label, hint, disabled }) => (
       checked={checked}
       disabled={disabled}
       onChange={(e) => onChange(e.target.checked)}
-      className="w-4 h-4 mt-0.5 shrink-0"
+      className="w-4 h-4 mt-0.5 shrink-0 disabled:opacity-50"
     />
     <label htmlFor={id} className={`flex flex-col min-w-0 flex-1 ${disabled ? '' : 'cursor-pointer'}`}>
-      <span className="text-sm text-white">{label}</span>
+      <span className={`text-sm ${disabled ? 'text-port-text-muted' : 'text-port-text'}`}>{label}</span>
       {hint && <span className="text-xs text-gray-500">{hint}</span>}
     </label>
   </div>
@@ -163,7 +163,7 @@ export function ApiAccessTab() {
           password while leaving the rest open. Only read/synthesis endpoints are public;
           config and control endpoints always require the password.
         </p>
-        <Link to="/api-reference/catalog" className="inline-flex items-center gap-1 text-xs font-medium text-port-accent hover:underline">
+        <Link to="/api-reference/catalog" className="inline-flex items-center gap-1 text-xs font-medium text-port-accent hover:underline pointer-coarse:min-h-11">
           Browse all APIs <ExternalLink size={11} />
         </Link>
       </div>
@@ -391,7 +391,7 @@ export function ApiAccessTab() {
           <button
             type="button"
             onClick={loadSpec}
-            className="inline-flex items-center gap-2 px-3 py-1.5 bg-port-border hover:bg-port-border/70 text-white text-xs rounded-lg"
+            className="inline-flex items-center gap-2 px-3 py-1.5 bg-port-border hover:bg-port-border/70 text-white text-xs rounded-lg pointer-coarse:min-h-11"
           >
             <RefreshCw size={12} /> Refresh
           </button>
@@ -400,7 +400,7 @@ export function ApiAccessTab() {
           Machine-readable description of every exposed API. Served at{' '}
           <code className="text-port-accent">/api/api-docs/openapi.json</code>.
         </p>
-        <Link to="/api-reference/rest" className="inline-flex items-center gap-1 text-xs text-port-accent hover:underline">
+        <Link to="/api-reference/rest" className="inline-flex items-center gap-1 text-xs text-port-accent hover:underline pointer-coarse:min-h-11">
           Open rendered reference <ExternalLink size={11} />
         </Link>
         {spec ? (

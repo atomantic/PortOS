@@ -16,7 +16,7 @@
  * tests alike.
  */
 
-import { clamp } from './formatters';
+import { clamp, formatDateTime } from './formatters';
 import { fitFades } from '../../../server/lib/video/videoTimelineFades.js';
 
 import {
@@ -25,6 +25,7 @@ import {
   resolveStillFades,
   resolveAudioSpan,
 } from '../../../server/lib/video/videoTimelineSourceSpans.js';
+import { validTimelineCanvas } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { clipSpeedRate } from '../../../server/lib/musicVideo/musicVideoLayers.js';
 
 export { historySourceDuration };
@@ -44,12 +45,36 @@ export const assetUrl = (assetKind, assetFile) => {
   return `${prefix}/${encodeURIComponent(assetFile)}`;
 };
 
-/** What a clip or a still is called: the start of its prompt or title, or its file. */
-export const segmentLabel = (segment, meta) => {
-  if (!segment) return 'clip';
-  if (segment.type === 'still') return segment.assetFile || 'still';
-  return meta?.prompt?.trim().slice(0, 40) || meta?.title?.trim().slice(0, 40) || 'clip';
+/**
+ * A picture's name: its prompt, else when it was made, else its file name, which is a random id.
+ * `image` is the gallery record; pass `filename` too where that record may not be loaded.
+ */
+export const imageLabel = (image, filename = image?.filename) => {
+  const prompt = image?.prompt?.trim();
+  if (prompt) return prompt;
+  const made = formatDateTime(image?.createdAt, '');
+  return made ? `Image from ${made}` : filename || 'image';
 };
+
+/**
+ * A clip's or a still's full name, for a timeline block. The block cuts it with CSS and its tooltip keeps all of it,
+ * so this never truncates. Use `segmentName` for a message or a button name.
+ */
+export const segmentLabel = (segment, meta, image) => {
+  if (!segment) return 'clip';
+  if (segment.type === 'still') return imageLabel(image, segment.assetFile);
+  return meta?.prompt?.trim() || meta?.title?.trim() || 'clip';
+};
+
+/** Cut `text` to at most `max` characters, at the last word that fits, with "…". Text without a space is cut mid-word. */
+export const shortName = (text, max = 40) => {
+  if (text.length <= max) return text;
+  const lastSpace = text.lastIndexOf(' ', max);
+  return `${text.slice(0, lastSpace > 0 ? lastSpace : max).trimEnd()}…`;
+};
+
+/** A clip's or a still's name in a message or a button label. */
+export const segmentName = (segment, meta, image) => shortName(segmentLabel(segment, meta, image));
 
 /** Project-time length a clip's trim plays for at its speed, without any held tail. */
 export const playedDuration = (segment) => Math.max(0, (segment.outSec || 0) - (segment.inSec || 0)) / clipSpeedRate(segment);
@@ -64,16 +89,20 @@ export const segmentDuration = (segment) => {
 // Seeking exactly to the trim's end would show the frame after it, which the export never plays.
 const REVERSE_SEEK_EPSILON_SEC = 0.001;
 
+/** The source time where `within` project-seconds of a clip's trim end and the rest begins. */
+const clipSourceBoundaryAt = (segment, within) => {
+  const span = Math.max(0, segment.outSec - segment.inSec);
+  const elapsed = Math.min(Math.max(0, within) * clipSpeedRate(segment), span);
+  return segment.reverse ? segment.outSec - elapsed : segment.inSec + elapsed;
+};
+
 /**
  * The source time a clip shows `within` project-seconds into its segment, matching the export's
  * trim → reverse → retime → hold order: a held tail rests on the last frame played.
  */
 export const clipSourceTimeAt = (segment, within) => {
-  const span = Math.max(0, segment.outSec - segment.inSec);
-  const elapsed = Math.min(Math.max(0, within) * clipSpeedRate(segment), span);
-  return segment.reverse
-    ? Math.max(segment.inSec, segment.outSec - REVERSE_SEEK_EPSILON_SEC - elapsed)
-    : segment.inSec + elapsed;
+  const at = clipSourceBoundaryAt(segment, within);
+  return segment.reverse ? Math.max(segment.inSec, at - REVERSE_SEEK_EPSILON_SEC) : at;
 };
 
 export const timelineDuration = (segments) => (segments || []).reduce((sum, s) => sum + segmentDuration(s), 0);
@@ -86,6 +115,12 @@ export const segmentStarts = (segments) => {
     start += segmentDuration(segment);
     return own;
   });
+};
+
+/** Where a dragged entry starts: the nearest of `targets` within `reachSec`, else the nearest frame. Never below 0. */
+export const snapStart = (sec, targets, reachSec, fps) => {
+  const nearest = targets.reduce((best, at) => (Math.abs(at - sec) < Math.abs(best - sec) ? at : best), targets[0]);
+  return Math.abs(nearest - sec) <= reachSec ? nearest : Math.max(0, Math.round(sec * fps) / fps);
 };
 
 // Film places a cue at a sum of shot lengths, so two that touch can overlap by a rounding error.
@@ -216,12 +251,13 @@ export const overlayOpacityAt = (overlay, t, limitSec = Infinity) => {
 };
 
 /**
- * Aspect ratio of the canonical render canvas — the first CLIP segment's
- * dimensions, mirroring resolveTimeline. The editor's preview must adopt it or
+ * Aspect ratio of the canonical render canvas — the project's own `canvas` (a
+ * Film cut's frame), else the first CLIP segment's dimensions, mirroring resolveTimeline. The editor's preview must adopt it or
  * an overlay placed against a 16:9 box lands somewhere else in a portrait or
  * square export. `dimsFor(clipId)` resolves a clip's `{ width, height }`.
  */
-export const canvasAspectRatio = (segments, dimsFor) => {
+export const canvasAspectRatio = (segments, dimsFor, canvas = null) => {
+  if (validTimelineCanvas(canvas)) return canvas.width / canvas.height;
   for (const segment of segments || []) {
     if (segment.type === 'still') continue;
     const dims = dimsFor(segment.clipId);
@@ -234,6 +270,10 @@ export const canvasAspectRatio = (segments, dimsFor) => {
 
 /** Mirrors DEFAULT_CANVAS in server/services/videoTimeline/local.js. */
 export const DEFAULT_CANVAS_ASPECT = 1280 / 720;
+
+/** The limits of an overlay's X and Y, in canvas fractions. */
+export const OVERLAY_PLACE = { min: -1, max: 2 };
+export const clampOverlayPlace = (at) => clamp(Math.round(at * 1000) / 1000, OVERLAY_PLACE.min, OVERLAY_PLACE.max);
 
 /** Mirrors MAX_FADE_SEC in server/services/videoTimeline/segments.js. */
 export const MAX_FADE_SEC = 30;
@@ -393,3 +433,67 @@ export const projectSummary = (project, thumbnailFor, sourceDurationFor = null) 
   }
   return { totalSec, blockCount: segments.length, firstThumb };
 };
+
+/** The export's frame rate: that of the first clip that reports one, else 24 (mirrors resolveTimeline). */
+export const timelineFps = (segments, metaFor) => segments
+  .map((segment) => (segment.type === 'still' ? 0 : metaFor(segment.clipId)?.fps))
+  .find((fps) => fps > 0) || 24;
+
+// Float slack when counting frames: a playhead on a frame boundary must count as on it.
+const FRAME_SLACK = 1e-6;
+const withoutHold = ({ holdSec, ...segment }) => segment;
+
+/**
+ * Cut a clip or still at the picture `within` seconds into it. `segment` is the clip as it plays
+ * (`resolvePlaybackSegment`), `edit` is `'start'` (begin at this picture), `'split'` (two clips that meet
+ * before it) or `'end'` (end with it). `fps` is the cut's frame rate; `sourceDur` and `sourceFps` describe
+ * a clip's source. Returns `{ clips }` in lane order, or `{ reason }` when the edit is not possible.
+ *
+ * Cuts fall a whole number of the cut's frames into the clip, so the parts of a split render as many
+ * frames as the whole did, also at a changed speed.
+ */
+export function cutClip(segment, within, edit, { fps, sourceDur, sourceFps }) {
+  const still = segment.type === 'still';
+  const duration = segmentDuration(segment);
+  const played = still ? duration : playedDuration(segment);
+  const held = !still && segment.holdSec > 0;
+  const at = within * fps;
+  if (at < 1 - FRAME_SLACK) return { reason: 'Move the playhead at least one frame past the start of the clip.' };
+  if (held && at >= played * fps - FRAME_SLACK) return { reason: 'The playhead is in the held last frame.' };
+  if (duration * fps - at < 1 - FRAME_SLACK) return { reason: 'Move the playhead at least one frame before the end of the clip.' };
+
+  // The picture on screen is the last one kept by "end" and the first one kept by the others.
+  const cut = (Math.floor(at + FRAME_SLACK) + (edit === 'end' ? 1 : 0)) / fps;
+  const reachesEnd = cut >= played - FRAME_SLACK / fps;
+  if (edit === 'end' && reachesEnd && !held) return { reason: 'The clip already ends at this picture.' };
+  // A part's trim must hold one source frame (clampTrim's floor): a slowed clip needs more than one cut frame for it.
+  const minSec = still ? 0 : (sourceFps > 0 ? 1 / sourceFps : 0.04) / clipSpeedRate(segment) - FRAME_SLACK / fps;
+  if (edit !== 'start' && cut < minSec) return { reason: 'Too close to the start of the clip.' };
+  if (edit !== 'end' && played - cut < minSec) return { reason: 'Too close to the end of the clip.' };
+
+  const part = (base, patch) => ({
+    ...base,
+    ...(still ? fitFadePatch(base, patch, patch.durationSec) : clampTrim(base, patch, sourceDur, sourceFps)),
+  });
+  // Played forwards, what comes before the cut ends at the boundary; reversed, it starts there.
+  const boundary = still ? 0 : clipSourceBoundaryAt(segment, cut);
+  const before = (base) => {
+    if (still) return part(base, { durationSec: cut });
+    if (edit === 'end' && reachesEnd) return part(base, {});
+    return part(base, segment.reverse ? { inSec: boundary } : { outSec: boundary });
+  };
+  const after = (base) => {
+    if (still) return part(base, { durationSec: duration - cut });
+    return part(base, segment.reverse ? { outSec: boundary } : { inSec: boundary });
+  };
+
+  if (edit === 'start') return { clips: [after(segment)] };
+  if (edit === 'end') return { clips: [before(withoutHold(segment))] };
+  // The join gets no fade, and the held frame stays at the end.
+  return {
+    clips: [
+      before({ ...withoutHold(segment), fadeOutSec: 0 }),
+      after({ ...segment, fadeInSec: 0, _key: laneKey('seg', 1) }),
+    ],
+  };
+}

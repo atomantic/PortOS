@@ -10,6 +10,7 @@ import {
   MAX_OVERLAYS,
   MAX_FADE_SEC,
   MAX_STILL_SEC,
+  MAX_AUDIO_TRACK_SEC,
   MAX_VOLUME,
   MAX_HOLD_SEC,
 } from './videoTimelineConstraints.js';
@@ -111,7 +112,7 @@ const audioTrackSchema = z.object({
   label: z.string().trim().max(TRACK_LABEL_MAX).optional(),
   startSec: z.number().min(0),
   offsetSec: z.number().min(0).optional(),
-  durationSec: z.number().gt(0).max(MAX_STILL_SEC),
+  durationSec: z.number().gt(0).max(MAX_AUDIO_TRACK_SEC),
   volume: z.number().min(0).max(MAX_VOLUME).optional(),
   ...fadeFields,
 });
@@ -137,6 +138,8 @@ export const timelineSourceSchema = z.object({
   finishingRevision: z.string().max(128).nullable().optional(),
   // Whether Film gave the cut its name: false once the user typed one, absent on cuts made before this was recorded.
   namedByFilm: z.boolean().optional(),
+  // The music files Film placed, so an update can take them out again; absent on cuts made before they were recorded.
+  audioFiles: z.array(z.string().max(255)).optional(),
 }).strict();
 
 export const timelineFinishingSchema = z.object({

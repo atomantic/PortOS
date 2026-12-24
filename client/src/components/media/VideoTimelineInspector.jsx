@@ -12,7 +12,8 @@ import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Music, Trash2 } from 
 import useFieldDraft, { REFUSED } from '../../hooks/useFieldDraft';
 import { clamp } from '../../lib/formatters';
 import { FILM_LOOK_PRESETS } from '../../lib/filmLook';
-import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, MAX_FADE_SEC, segmentDuration, trimRefusal } from '../../lib/videoTimelineModel';
+import { MAX_AUDIO_TRACK_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../../../server/lib/video/videoTimelineConstraints.js';
+import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, imageLabel, MAX_FADE_SEC, OVERLAY_PLACE, segmentDuration, trimRefusal } from '../../lib/videoTimelineModel';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { commitOnEnterToGroup } from '../../lib/a11yKeyboard';
 
@@ -189,12 +190,31 @@ function ClipStepper({ position, onStep }) {
   );
 }
 
-// Mirrors MAX_STILL_SEC / MIN_MEDIA_SEC on the server.
+// Mirrors MIN_MEDIA_SEC on the server.
 const MIN_ENTRY_SEC = 0.05;
-const MAX_ENTRY_SEC = 600;
-const MAX_VOLUME = 4;
 
-export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, bedName, isSegmentMissing, patchLane, removeFromLane, updateLanes }) {
+function PictureName({ image, file }) {
+  const name = imageLabel(image, file);
+  return <div className="text-[11px] text-gray-300 truncate" title={name === file ? file : `${name} · ${file}`}>{name}</div>;
+}
+
+// Where an overlay or audio track starts: typed, or taken from the clock over the lanes.
+function StartField({ id, value, playheadRef, onCommit }) {
+  return (
+    <div className="flex items-end gap-2">
+      <div className="min-w-0 flex-1"><NumberField id={id} label="Start (s)" value={value} onCommit={onCommit} /></div>
+      <button
+        type="button"
+        onClick={() => onCommit(playheadRef.current)}
+        className="shrink-0 rounded border border-port-border px-2 py-2 text-xs text-port-text hover:bg-port-border/50 pointer-coarse:min-h-11"
+      >
+        Start at playhead
+      </button>
+    </div>
+  );
+}
+
+export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, patchLane, removeFromLane, updateLanes }) {
   const selectedSegment = lane === 'segment' ? selected : null;
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
@@ -278,9 +298,9 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
       {selectedSegment && !isSegmentMissing(selectedSegment) && selectedSegment.type === 'still' && (
         <>
           <img src={assetUrl(selectedSegment.assetKind, selectedSegment.assetFile)} alt="" className="w-full aspect-video object-cover rounded" />
-          <div className="text-[11px] text-gray-300 truncate" title={selectedSegment.assetFile}>{selectedSegment.assetFile}</div>
+          <PictureName image={imageFor(selectedSegment.assetFile)} file={selectedSegment.assetFile} />
           <NumberField
-            id="still-duration" label="Hold (s)" value={selectedSegment.durationSec} min={MIN_ENTRY_SEC} max={MAX_ENTRY_SEC}
+            id="still-duration" label="Hold (s)" value={selectedSegment.durationSec} min={MIN_ENTRY_SEC} max={MAX_STILL_SEC}
             onCommit={(n) => commitDuration('segment', selectedSegment._key, n)}
           />
           <FadeFields
@@ -310,15 +330,15 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
       {selectedOverlay && (
         <>
           <img src={assetUrl(selectedOverlay.assetKind, selectedOverlay.assetFile)} alt="" className="w-full aspect-video object-contain rounded bg-port-bg" />
-          <div className="text-[11px] text-gray-300 truncate" title={selectedOverlay.assetFile}>{selectedOverlay.assetFile}</div>
-          <NumberField id="overlay-start" label="Start (s)" value={selectedOverlay.startSec}
+          <PictureName image={imageFor(selectedOverlay.assetFile)} file={selectedOverlay.assetFile} />
+          <StartField id="overlay-start" value={selectedOverlay.startSec} playheadRef={playheadRef}
             onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ startSec: n }), 'start change')} />
-          <NumberField id="overlay-duration" label="Duration (s)" value={selectedOverlay.durationSec} min={MIN_ENTRY_SEC} max={MAX_ENTRY_SEC}
+          <NumberField id="overlay-duration" label="Duration (s)" value={selectedOverlay.durationSec} min={MIN_ENTRY_SEC} max={MAX_STILL_SEC}
             onCommit={(n) => commitDuration('overlay', selectedOverlay._key, n)} />
           <div className="grid grid-cols-2 gap-2">
-            <NumberField id="overlay-x" label="X (0–1)" value={selectedOverlay.x ?? 0} step={0.01} min={-1} max={2}
+            <NumberField id="overlay-x" label="X (0–1)" value={selectedOverlay.x ?? 0} step={0.01} {...OVERLAY_PLACE}
               onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ x: n }), 'position change')} />
-            <NumberField id="overlay-y" label="Y (0–1)" value={selectedOverlay.y ?? 0} step={0.01} min={-1} max={2}
+            <NumberField id="overlay-y" label="Y (0–1)" value={selectedOverlay.y ?? 0} step={0.01} {...OVERLAY_PLACE}
               onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ y: n }), 'position change')} />
           </div>
           <NumberField id="overlay-width" label="Width (× canvas)" value={selectedOverlay.width ?? 0.25} step={0.01} min={0.01} max={4}
@@ -341,12 +361,12 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
             <Music className="w-3 h-3 shrink-0 text-gray-500" aria-hidden="true" />
             <span className="min-w-0 break-words" title={selectedBed.assetFile}>{bedName(selectedBed)}</span>
           </div>
-          <NumberField id="bed-start" label="Start (s)" value={selectedBed.startSec}
+          <StartField id="bed-start" value={selectedBed.startSec} playheadRef={playheadRef}
             onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ startSec: n }), 'start change')} />
           <NumberField id="bed-offset" label="Source offset (s)" value={selectedBed.offsetSec ?? 0}
             hint="Where playback starts inside the file"
             onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ offsetSec: n }), 'source offset change')} />
-          <NumberField id="bed-duration" label="Duration (s)" value={selectedBed.durationSec} min={MIN_ENTRY_SEC} max={MAX_ENTRY_SEC}
+          <NumberField id="bed-duration" label="Duration (s)" value={selectedBed.durationSec} min={MIN_ENTRY_SEC} max={MAX_AUDIO_TRACK_SEC}
             hint="Clamped to the file's real length at render"
             onCommit={(n) => commitDuration('audio', selectedBed._key, n)} />
           <NumberField id="bed-volume" label="Volume (×)" value={selectedBed.volume ?? 1} max={MAX_VOLUME}

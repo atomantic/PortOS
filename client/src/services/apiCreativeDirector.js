@@ -35,7 +35,7 @@ export const updateCreativeDirectorScene = (id, sceneId, patch, options = {}) =>
   body: JSON.stringify(patch),
   ...options,
 });
-// Answer a scene that waits for a decision: 'render-again' | 'skip' | 'use-clip'. Resolves to the project.
+// Answer a scene that waits for a decision: 'check-again' | 'render-again' | 'skip' | 'use-clip'. Resolves to the project.
 export const answerCreativeDirectorScene = (id, sceneId, action, options = {}) => request(`/creative-director/${encodeURIComponent(id)}/scene/${encodeURIComponent(sceneId)}/action`, {
   method: 'POST',
   body: JSON.stringify({ action }),

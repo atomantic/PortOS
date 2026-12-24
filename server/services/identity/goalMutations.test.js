@@ -5,7 +5,7 @@ const h = vi.hoisted(() => ({ document: null, readBarrier: null, aiBarrier: null
 // Detached snapshots reproduce real read/modify/write races without touching a
 // filesystem, database, provider, or the user's MortalLoom store.
 vi.mock('../../lib/fileUtils.js', () => ({
-  PATHS: { digitalTwin: '/isolated-test/digital-twin' },
+  PATHS: { digitalTwin: '/isolated-test/digital-twin', meatspace: '/isolated-test/meatspace' },
   ensureDir: async () => {},
   readJSONFileStrict: async path => {
     const value = path.endsWith('goals.json') ? structuredClone(h.document) : {};
@@ -157,6 +157,37 @@ describe('shared goal document writers', () => {
 
     const reopened = await todos.updateTodo('example', todo.id, { status: 'in-progress' });
     expect(reopened.completedAt).toBeNull();
+  });
+
+  it('changes and deletes one milestone and leaves the others', async () => {
+    h.document.goals[0].milestones = [
+      { id: 'm1', title: 'Drfat', description: '', targetDate: '2026-02-01', completedAt: null, tasks: [] },
+      { id: 'm2', title: 'Second', completedAt: '2026-01-01T00:00:00.000Z', tasks: [] },
+    ];
+    await goals.updateMilestone('example', 'm1', { title: 'Draft', description: 'Ten pages', targetDate: null });
+    expect(h.document.goals[0].milestones[0]).toMatchObject({ id: 'm1', title: 'Draft', description: 'Ten pages', targetDate: null });
+    await goals.deleteMilestone('example', 'm1');
+    expect(h.document.goals[0].milestones.map(({ id }) => id)).toEqual(['m2']);
+    expect(await goals.updateMilestone('example', 'm1', { title: 'Gone' })).toBeNull();
+    expect(await goals.deleteMilestone('missing', 'm2')).toBeNull();
+  });
+
+  it('changes one task of a milestone and keeps its state', async () => {
+    const task = { id: 't1', title: 'Mesure', priority: 'low', estimateMinutes: 30, status: 'done', completedAt: '2026-01-01T00:00:00.000Z' };
+    h.document.goals[0].milestones = [{ id: 'm1', title: 'Prepare', completedAt: null, tasks: [task, { id: 't2', title: 'Cut' }] }];
+    await goals.updateMilestoneTask('example', 'm1', 't1', { title: 'Measure', estimateMinutes: null });
+    expect(h.document.goals[0].milestones[0].tasks).toEqual([{ ...task, title: 'Measure', estimateMinutes: null }, { id: 't2', title: 'Cut' }]);
+    expect(await goals.updateMilestoneTask('example', 'm1', 'missing', { title: 'Gone' })).toBeNull();
+    expect(await goals.updateMilestoneTask('example', 'missing', 't1', { title: 'Gone' })).toBeNull();
+  });
+
+  it('keeps the day a goal was completed or given up until it is active again', async () => {
+    const day = ({ completedDate, abandonedDate }) => [completedDate ?? null, abandonedDate ?? null];
+    expect(day(await goals.updateGoal('example', { status: 'completed' }))).toEqual(['2026-01-01', null]);
+    h.document.goals[0].completedDate = '2025-12-24';
+    expect(day(await goals.updateGoal('example', { title: 'Renamed', status: 'completed' }))).toEqual(['2025-12-24', null]);
+    expect(day(await goals.updateGoal('example', { status: 'active' }))).toEqual([null, null]);
+    expect(day(await goals.updateGoal('example', { status: 'abandoned' }))).toEqual([null, '2026-01-01']);
   });
 
   it('returns null when updating or deleting a todo under an unknown goal', async () => {

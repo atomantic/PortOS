@@ -77,7 +77,7 @@ describe('useNotifications response contract', () => {
       expect(screen.getByTestId('notification-loading')).toHaveTextContent('false');
     });
 
-    expect(api.getNotifications).toHaveBeenCalledWith({ limit: 50 });
+    expect(api.getNotifications).toHaveBeenCalledWith({ limit: 200 });
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Notifications (no action items)' })).toBeInTheDocument();
@@ -220,6 +220,26 @@ describe('authoritative unread totals', () => {
     await act(async () => { await result.current[method](...args); });
     expect(result.current.unreadCount).toBe(count);
     expect(api.getNotificationCount).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks for unread notifications, so an old one is not pushed off the list by newer ones that were read', async () => {
+    await loadedHook();
+    expect(api.getNotificationSnapshot).toHaveBeenCalledWith(expect.objectContaining({ unreadOnly: true }));
+  });
+
+  it('adds a standing alert that became unread again, in its place by time', async () => {
+    const { result } = await loadedHook();
+    const older = { ...NOTIFICATION, id: 'older', timestamp: '2024-01-01T00:00:00.000Z' };
+    act(() => deliver('notifications:updated', { ...older, read: true }));
+    expect(result.current.notifications.map(({ id }) => id)).toEqual(['n1']);
+    act(() => deliver('notifications:updated', older));
+    expect(result.current.notifications.map(({ id }) => id)).toEqual(['n1', 'older']);
+  });
+
+  it('clears the unread rows when another window marked all of them read', async () => {
+    const { result } = await loadedHook();
+    act(() => deliver('notifications:count', 0));
+    expect(result.current.notifications.filter(({ read }) => !read)).toEqual([]);
   });
 
   it('retains a pushed record when the earlier bell snapshot resolves', async () => {

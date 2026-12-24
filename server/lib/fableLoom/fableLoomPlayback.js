@@ -5,14 +5,16 @@
  * shared live-input admission for connected decision holds, offscreen presence and safe audio, with
  * legacy playback defaults.
  *
- * Supports entry clips, deterministic hold loops, transition exit clips,
+ * Supports entry clips, hold loops in order, transition exit clips,
  * live interaction windows, audio-occupancy manifests, and production
  * readiness inspection. Legacy nodes default to decision mode and single
  * videoHistoryId playback.
  */
 
 import { LOOM_LIMITS } from './fableLoomLimits.js';
-import { resolveSceneClips } from './fableLoomClips.js';
+import { resolveSceneClips, sceneTakesChoice } from './fableLoomClips.js';
+import { computeGraphLayers } from './fableLoomGraph.js';
+import { liveAnswersOff } from './fableLoomParticipation.js';
 import { clamp } from '../vectorMath.js';
 import { isNonBlankStr, trimTo } from '../textUtils.js';
 import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESET_IDS } from '../film/filmLook.js';
@@ -43,16 +45,24 @@ export const resolveFableLoomProtagonistPresence = (node, loom = null) => {
     return node.protagonistPresence;
   }
   if (loom?.participationMode === 'helper'
-    && node?.playbackMode === 'decision'
+    && sceneTakesChoice(node)
     && node?.audienceConnection === 'connected') {
     return 'offscreen';
   }
   return loom?.protagonistCharacterId ? 'onscreen' : null;
 };
 
+/**
+ * The character who answers in a scene: the one chosen for its live conversation, else the protagonist from
+ * Story settings, or null.
+ */
+export const liveCharacterId = (node, loom = null) => (node?.interactionWindow?.enabled
+  && node.interactionWindow.protagonistCharacterId) || loom?.protagonistCharacterId || null;
+
 export const FABLELOOM_AUDIO_TARGETS = Object.freeze(['host', 'audience']);
 export const FABLELOOM_AUDIO_TARGET_DEFAULT = 'host';
 
+// Loops always play in order. The field stays readable for older installs and exported players.
 export const FABLELOOM_HOLD_ROTATION_MODES = Object.freeze(['deterministic', 'shuffle', 'sequential']);
 export const FABLELOOM_HOLD_ROTATION_MODE_DEFAULT = 'deterministic';
 
@@ -184,17 +194,17 @@ export function validateAudioOccupancy(raw) {
   const characterDialogue = (Array.isArray(raw.characterDialogue) ? raw.characterDialogue : [])
     .map(sanitizeAudioInterval)
     .filter(Boolean)
-    .slice(0, LOOM_LIMITS.AUDIO_INTERVALS_MAX || 50);
+    .slice(0, LOOM_LIMITS.AUDIO_INTERVALS_MAX);
 
   const music = (Array.isArray(raw.music) ? raw.music : [])
     .map(sanitizeAudioInterval)
     .filter(Boolean)
-    .slice(0, LOOM_LIMITS.AUDIO_INTERVALS_MAX || 50);
+    .slice(0, LOOM_LIMITS.AUDIO_INTERVALS_MAX);
 
   const effects = (Array.isArray(raw.effects) ? raw.effects : [])
     .map(sanitizeAudioInterval)
     .filter(Boolean)
-    .slice(0, LOOM_LIMITS.AUDIO_INTERVALS_MAX || 50);
+    .slice(0, LOOM_LIMITS.AUDIO_INTERVALS_MAX);
 
   const hasCharacterDialogue = characterDialogue.length > 0;
   const hasBlockingEffects = effects.some((e) => e.blocking === true);
@@ -365,11 +375,31 @@ export function isAssetSafeForLiveVoice(manifest) {
 }
 
 /**
+ * The voice a character speaks with in live conversation. `profiles` are the approved ones enabled for live
+ * use, and `voiceId` is the character's built-in voice, which counts when there is none. `status` is `ready`,
+ * `live-use-off` when a voice is approved but not enabled for live use, or `missing`.
+ */
+export function selectLiveVoice(profiles, { characterId, universeId = null, voiceId = null }) {
+  const approved = (Array.isArray(profiles) ? profiles : []).filter((profile) => (
+    profile?.approval?.status === 'approved'
+    && profile.binding?.characterId === characterId
+    && (universeId === null || profile.binding?.universeId === universeId)
+  ));
+  const live = approved.filter((profile) => profile.routes?.interactive?.enabled === true);
+  const status = live.length || voiceId ? 'ready' : approved.length ? 'live-use-off' : 'missing';
+  return { profiles: live, status };
+}
+
+/**
  * Transport-neutral live-input admission for runtime v1. A missing playback
  * mode retains the persisted legacy decision default; an explicit cut never
  * opens a conversation even if a stale player reports the hold phase.
+ *
+ * A scene's `protagonistPresence` says who is in the picture. It refuses input only in a helper story, where
+ * the viewer talks to that person. An enabled live window that says `onscreen` refuses in every story.
+ * `liveInputAllowed` in the exported player must give the same answers.
  */
-export function evaluateFableLoomLiveInput({ node, phase, asset } = {}) {
+export function evaluateFableLoomLiveInput({ node, phase, asset, participationMode } = {}) {
   if (!node) return { allowed: false, reason: 'NODE_NOT_FOUND' };
   if (node.isEnding) return { allowed: false, reason: 'STORY_ENDED' };
   if (node.audienceConnection !== 'connected') {
@@ -381,7 +411,8 @@ export function evaluateFableLoomLiveInput({ node, phase, asset } = {}) {
   if (phase !== 'hold') {
     return { allowed: false, reason: 'PLAYBACK_NOT_IN_HOLD_PHASE' };
   }
-  if (resolveFableLoomProtagonistPresence(node) === 'onscreen') {
+  const presenceSource = participationMode === 'helper' ? node : { interactionWindow: node.interactionWindow };
+  if (resolveFableLoomProtagonistPresence(presenceSource) === 'onscreen') {
     return { allowed: false, reason: 'PROTAGONIST_ONSCREEN' };
   }
   if (asset) {
@@ -406,7 +437,7 @@ export function sanitizePlaybackAssets(raw) {
 
   const holdLoopVideoHistoryIds = (Array.isArray(raw.holdLoopVideoHistoryIds) ? raw.holdLoopVideoHistoryIds : [])
     .filter(isSafeVideoHistoryId)
-    .slice(0, LOOM_LIMITS.HOLD_LOOPS_MAX || 8);
+    .slice(0, LOOM_LIMITS.HOLD_LOOPS_MAX);
 
   const exitByTransition = {};
   if (raw.exitByTransition && typeof raw.exitByTransition === 'object') {
@@ -461,7 +492,7 @@ export function sanitizeInteractionWindow(raw) {
 
   const enabled = raw.enabled === true;
   const protagonistCharacterId = isNonBlankStr(raw.protagonistCharacterId)
-    ? trimTo(raw.protagonistCharacterId, LOOM_LIMITS.REF_ID_MAX || 64)
+    ? trimTo(raw.protagonistCharacterId, LOOM_LIMITS.REF_ID_MAX)
     : null;
 
   const protagonistPresence = FABLELOOM_PROTAGONIST_PRESENCE.includes(raw.protagonistPresence)
@@ -475,10 +506,10 @@ export function sanitizeInteractionWindow(raw) {
   const ambientDuckDb = Number.isFinite(raw.ambientDuckDb)
     ? clamp(
       Math.round(raw.ambientDuckDb),
-      LOOM_LIMITS.AMBIENT_DUCK_DB_MIN || -60,
-      LOOM_LIMITS.AMBIENT_DUCK_DB_MAX || 0,
+      LOOM_LIMITS.AMBIENT_DUCK_DB_MIN,
+      LOOM_LIMITS.AMBIENT_DUCK_DB_MAX,
     )
-    : (LOOM_LIMITS.AMBIENT_DUCK_DB_DEFAULT || -8);
+    : LOOM_LIMITS.AMBIENT_DUCK_DB_DEFAULT;
 
   const holdLoopRotation = FABLELOOM_HOLD_ROTATION_MODES.includes(raw.holdLoopRotation)
     ? raw.holdLoopRotation
@@ -494,14 +525,17 @@ export function sanitizeInteractionWindow(raw) {
   };
 }
 
+/** True when a scene offers typed and spoken answers, but play refuses them because the protagonist is in the picture. */
+export const onscreenProtagonistRefusesAnswers = (loom, node) => evaluateFableLoomLiveInput({
+  node, phase: 'hold', participationMode: loom?.participationMode,
+}).reason === 'PROTAGONIST_ONSCREEN';
+
 /** Resolve which video asset should be active for a given playback phase and node. */
 export function resolvePlaybackPhaseAsset({
   node,
   phase = 'entry',
   activeHoldIndex = 0,
   transitionId = null,
-  seed = 0,
-  iteration = 0,
 } = {}) {
   if (!node) {
     return {
@@ -528,22 +562,7 @@ export function resolvePlaybackPhaseAsset({
     }
   } else if (effectivePhase === 'hold') {
     const holdIds = holds.length ? holds : [entry].filter(Boolean);
-
-    if (holdIds.length > 0) {
-      const rotationMode = node.interactionWindow?.holdLoopRotation || 'deterministic';
-      let index = 0;
-      if (rotationMode === 'sequential') {
-        index = Math.abs(activeHoldIndex) % holdIds.length;
-      } else if (rotationMode === 'shuffle') {
-        // deterministic pseudo-random from seed and iteration
-        const hash = Math.abs((Number(seed) || 0) * 31 + (Number(iteration) || 0) * 17 + Number(activeHoldIndex));
-        index = hash % holdIds.length;
-      } else {
-        // deterministic
-        index = (Math.abs(Number(seed) || 0) + Number(iteration) + Number(activeHoldIndex)) % holdIds.length;
-      }
-      selectedVideoId = holdIds[index] || holdIds[0];
-    }
+    if (holdIds.length) selectedVideoId = holdIds[activeHoldIndex % holdIds.length];
   } else if (effectivePhase === 'exit') {
     selectedVideoId = exits[transitionId] || null;
   }
@@ -563,6 +582,24 @@ export function resolvePlaybackPhaseAsset({
 }
 
 /**
+ * The clips that repeat while a scene waits for an answer, each with what its sound would talk over. Without a
+ * hold loop, a live scene waits on its main clip (`isMain`). A clip without a sound record has nothing to report.
+ */
+export function inspectWaitingClips(node) {
+  const { entry, holds } = resolveSceneClips(node);
+  const isMain = !holds.length && Boolean(node.interactionWindow?.enabled && sceneTakesChoice(node) && entry);
+  return (isMain ? [entry] : holds).flatMap((clipId) => {
+    const occupancy = node.playbackAssets?.audioOccupancy?.[clipId];
+    if (!occupancy) return [];
+    const { characterDialogue, effects, clipping, peakDb } = validateAudioOccupancy(occupancy);
+    return [{
+      clipId, isMain, peakDb, isClipped: clipping,
+      hasSpeech: characterDialogue.length > 0, hasBlockingEffects: effects.some((effect) => effect.blocking),
+    }];
+  });
+}
+
+/**
  * Inspect a scene node for production readiness and live voice safety.
  * Pure deterministic preflight check — NO AI / provider calls!
  */
@@ -579,29 +616,34 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
   const { entry, holds, exits } = resolveSceneClips(node);
   const interaction = node.interactionWindow;
 
-  // Check audio occupancy safety on hold loops
-  for (const holdId of holds) {
-    const occ = node.playbackAssets.audioOccupancy?.[holdId];
-    if (occ) {
-      const validated = validateAudioOccupancy(occ);
-      if (validated.characterDialogue.length > 0) {
-        push(
-          'HOLD_ASSET_HAS_DIALOGUE',
-          'error',
-          `Hold loop "${holdId}" contains rendered character dialogue and cannot open a live voice window.`,
-          'Render dialogue separately or remove speech lane from hold loop.',
-          { assetId: holdId },
-        );
-      }
-      if (validated.effects.some((e) => e.blocking)) {
-        push(
-          'HOLD_ASSET_HAS_BLOCKING_EFFECTS',
-          'warning',
-          `Hold loop "${holdId}" contains author-marked voice-blocking sound effects.`,
-          'Adjust effect intervals or unmark blocking flag.',
-          { assetId: holdId },
-        );
-      }
+  for (const { clipId, isMain, hasSpeech, hasBlockingEffects, isClipped } of inspectWaitingClips(node)) {
+    const clip = isMain ? 'Main clip' : 'Hold loop';
+    if (hasSpeech) {
+      push(
+        'HOLD_ASSET_HAS_DIALOGUE',
+        'error',
+        `${clip} "${clipId}" contains rendered character dialogue and cannot open a live voice window.`,
+        isMain ? 'Render a hold loop for this scene.' : 'Render dialogue separately or remove speech lane from hold loop.',
+        { assetId: clipId },
+      );
+    }
+    if (hasBlockingEffects) {
+      push(
+        'HOLD_ASSET_HAS_BLOCKING_EFFECTS',
+        interaction?.enabled ? 'error' : 'warning',
+        `${clip} "${clipId}" contains author-marked voice-blocking sound effects.`,
+        'Adjust effect intervals or unmark blocking flag.',
+        { assetId: clipId },
+      );
+    }
+    if (isClipped) {
+      push(
+        'HOLD_ASSET_HAS_CLIPPING',
+        'error',
+        `${clip} "${clipId}" contains clipped audio and cannot open a live voice window.`,
+        'Remaster the clip below digital full scale.',
+        { assetId: clipId },
+      );
     }
   }
 
@@ -619,22 +661,23 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
     if (node.playbackMode === 'cut') {
       push(
         'INTERACTION_ON_CUT',
-        'warning',
-        'Scene is an automatic cut; live voice interaction will be bypassed.',
-        'Change playback behavior to decision point or disable interaction.',
+        'error',
+        'Live conversation is on in an automatic cut, where it never opens.',
+        'Turn live conversation off in this scene, or make it a decision.',
       );
     }
 
     if (interaction.protagonistPresence === 'onscreen') {
       push(
         'PROTAGONIST_ONSCREEN',
-        'warning',
-        'Live voice currently requires off-screen protagonist presence to avoid lip-sync mismatch.',
-        'Set protagonist presence to off-screen.',
+        'error',
+        'Live conversation is on with the protagonist on screen, where it never opens.',
+        'Set the protagonist presence to off-screen, or turn live conversation off.',
       );
     }
 
-    if (!interaction.protagonistCharacterId) {
+    const characterId = liveCharacterId(node, loom);
+    if (!characterId) {
       push(
         'MISSING_PROTAGONIST_CHARACTER',
         'error',
@@ -642,23 +685,28 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
         'Select a protagonist character in scene settings.',
       );
     } else if (universe && Array.isArray(universe.characters)) {
-      const found = universe.characters.some((c) => c.id === interaction.protagonistCharacterId);
+      const found = universe.characters.some((c) => c.id === characterId);
       if (!found) {
         push(
           'PROTAGONIST_NOT_IN_UNIVERSE',
           'error',
-          `Bound protagonist character "${interaction.protagonistCharacterId}" does not exist in the linked Universe.`,
+          `Bound protagonist character "${characterId}" does not exist in the linked Universe.`,
           'Re-bind a valid character from the Universe.',
         );
       }
     }
 
-    if (loom?.participationMode === 'helper' && node.audienceConnection !== 'connected') {
+    if (liveAnswersOff(loom, node)) {
+      const helper = loom?.participationMode === 'helper';
       push(
         'DISCONNECTED_INTERACTION',
         'error',
-        'Live interaction is enabled while the audience communication channel is disconnected.',
-        'Set audience connection to connected or disable interaction.',
+        helper
+          ? 'Live interaction is enabled while the audience communication channel is disconnected.'
+          : 'Live conversation is on, but typed and spoken answers are off, so it never opens.',
+        helper
+          ? 'Set audience connection to connected or disable interaction.'
+          : 'Turn "Typed and spoken answers" on in this scene, or turn live conversation off.',
       );
     }
 
@@ -670,6 +718,15 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
         'Generate or attach a hold loop video asset.',
       );
     }
+  }
+
+  if (!interaction?.enabled && onscreenProtagonistRefusesAnswers(loom, node)) {
+    push(
+      'PROTAGONIST_ONSCREEN',
+      'warning',
+      'The protagonist is on screen, so hosted play and the exported player accept only the choice buttons here.',
+      'Set the visual protagonist presence to off-screen to accept typed and spoken answers.',
+    );
   }
 
   // Optional transition exit check
@@ -695,9 +752,10 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
   };
 }
 
-/** Inspect all scenes in an episode for production readiness. `findings` lists every scene's findings in scene order. */
+/** Inspect the scenes of an episode that a viewer can reach for production readiness. `findings` lists every scene's findings in scene order. */
 export function inspectEpisodeProductionReadiness(episode, { universe = null, loom = null } = {}) {
-  const nodes = Array.isArray(episode?.nodes) ? episode.nodes : [];
+  const { depthById } = computeGraphLayers(episode);
+  const nodes = (episode?.nodes || []).filter(({ id }) => depthById.has(id));
   const nodeResults = {};
   const findings = [];
   let totalErrors = 0;

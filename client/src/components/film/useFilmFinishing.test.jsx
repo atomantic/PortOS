@@ -63,6 +63,14 @@ describe('useFilmFinishing splitShot (#24977)', () => {
     expect(saved()['door-2']).toEqual({ transitionOut: 'fade', clipVolume: 0.5, prompt: 'Rain', motionMode: true, motionPrompt: 'The rain eases.', clipStartSec: 3, screenTravel: 'left', glitches: [{ atSec: 1.5, style: 'glitch' }] });
   });
 
+  it('moves the effect across the cut out of the shot to the second half', async () => {
+    const cutEffect = { style: 'dissolve', enabled: true, overlapSec: 0.5 };
+    const result = await setup({ transitionIn: 'glitch', cutEffect });
+    act(() => { result.current.splitShot('door', 'door-2', 2); });
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1));
+    expect(saved()).toEqual({ door: { transitionIn: 'glitch' }, 'door-2': { cutEffect } });
+  });
+
   it('leaves the clip start alone for a still take', async () => {
     const result = await setup({ transitionOut: 'fade' });
     act(() => { result.current.splitShot('door', 'door-2', 2); });

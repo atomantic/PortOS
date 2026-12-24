@@ -11,7 +11,7 @@ import { normalizeTombstones, mergeTombstones, isTombstoned, pruneTombstones, to
 import { compareNewerWins, parseTsMs } from '../lwwTimestamp.js';
 import { mergeTasteMemory } from './tasteMemory.js';
 import { answeredAfter, answerStamp } from './tasteSections.js';
-import { answeredQuestionIndexes } from './enrichmentQuestions.js';
+import { ENRICHMENT_CATEGORIES, answeredQuestionIndexes, withoutTextAnswers } from './enrichmentQuestions.js';
 
 /** LWW for single objects — remote wins when its timestamp is strictly newer. */
 export function mergeObjectLWW(local, remote, timestampField = 'updatedAt') {
@@ -116,13 +116,15 @@ function newestObservedClearedAt(local, remote) {
 }
 
 const hasEntries = (value) => isPlainObject(value) && Object.keys(value).length > 0;
+// An older version also stored the markers the genome file does not contain; they are no evidence.
+const hasFoundMarkers = (markers) => isPlainObject(markers) && Object.values(markers).some((marker) => marker?.status !== 'not_found');
 
 function chronotypeHasSignal({ geneticMarkers, caffeineMarkers, behavioralData }) {
-  return hasEntries(geneticMarkers) || hasEntries(caffeineMarkers) || hasEntries(behavioralData);
+  return hasFoundMarkers(geneticMarkers) || hasFoundMarkers(caffeineMarkers) || hasEntries(behavioralData);
 }
 
 function longevityHasSignal({ longevityMarkers, cardiovascularMarkers, lifeExpectancy, timeHorizons }, defaultBaseline) {
-  if (hasEntries(longevityMarkers) || hasEntries(cardiovascularMarkers)) return true;
+  if (hasFoundMarkers(longevityMarkers) || hasFoundMarkers(cardiovascularMarkers)) return true;
   const { adjusted, baseline = defaultBaseline, longevityAdjustment, cardiovascularAdjustment } = lifeExpectancy ?? {};
   const nonzero = (value) => Number.isFinite(value) && value !== 0;
   if (nonzero(longevityAdjustment) || nonzero(cardiovascularAdjustment)) return true;
@@ -213,14 +215,30 @@ function sinceReset(section, resetAt) {
   if (!compareNewerWins(resetAt, section.resetAt)) return section;
   const responses = (Array.isArray(section.responses) ? section.responses : [])
     .filter((response) => isPlainObject(response) && answeredAfter(response, resetAt));
-  return { ...section, resetAt, responses, status: responses.length ? 'in_progress' : 'pending', summary: null, skippedFollowUpIds: [] };
+  return { ...section, resetAt, responses, status: responses.length ? 'in_progress' : 'pending', summary: null, summaryAt: undefined, skippedFollowUpIds: [] };
+}
+
+// The newer of two summaries with a time, else the local one. The time goes with its text. Of two times
+// for one text, the earlier one converges and still flags the answers given after it.
+function pickSummary(local, remote) {
+  const localSummary = local.summary ?? null;
+  const remoteSummary = remote.summary ?? null;
+  if (localSummary === remoteSummary) {
+    return { summary: localSummary, summaryAt: [local.summaryAt, remote.summaryAt].filter(Boolean).sort()[0] };
+  }
+  const timed = local.summaryAt && remote.summaryAt;
+  const remoteWins = localSummary === null || (remoteSummary !== null && timed && (
+    compareNewerWins(remote.summaryAt, local.summaryAt)
+    || (!compareNewerWins(local.summaryAt, remote.summaryAt) && remoteSummary > localSummary)));
+  const winner = remoteWins ? remote : local;
+  return { summary: winner.summary, summaryAt: winner.summaryAt || undefined };
 }
 
 /**
  * Merge taste profiles. Within each section, responses union by questionId
  * (LWW on updatedAt||answeredAt) so answers given on either machine survive.
  * Skipped follow-up IDs also union. Section status takes the more-complete
- * value; a missing local summary is filled from remote. A section's `resetAt`
+ * value; the newer summary wins with its `summaryAt` (`pickSummary`). A section's `resetAt`
  * takes the newer of the two, and the side that had not seen it gives up its
  * older answers, status, summary and skips (`sinceReset`). The aesthetic memory
  * joins entry by entry (`mergeTasteMemory`). Top-level
@@ -262,7 +280,7 @@ export function mergeTaste(local, remote) {
       .sort((a, b) => (a.questionId < b.questionId ? -1 : a.questionId > b.questionId ? 1 : 0));
 
     const status = pickStatus(localSec.status, remoteSec.status);
-    const summary = localSec.summary ?? remoteSec.summary ?? null;
+    const { summary, summaryAt } = pickSummary(localSec, remoteSec);
     const localSkips = Array.isArray(localSec.skippedFollowUpIds) ? localSec.skippedFollowUpIds : [];
     const storedSkips = Array.isArray(ours.skippedFollowUpIds) ? ours.skippedFollowUpIds : [];
     const remoteSkips = Array.isArray(remoteSec.skippedFollowUpIds) ? remoteSec.skippedFollowUpIds : [];
@@ -270,12 +288,13 @@ export function mergeTaste(local, remote) {
     const skipsChanged = skippedFollowUpIds.length !== storedSkips.length ||
       skippedFollowUpIds.some((id, index) => id !== storedSkips[index]);
     // `localSec !== ours` when the peer's reset is news here.
-    if (secChanged || localSec !== ours || skipsChanged || status !== ours.status || summary !== ours.summary) {
+    if (secChanged || localSec !== ours || skipsChanged || status !== ours.status || summary !== ours.summary || summaryAt !== ours.summaryAt) {
       sections[secId] = {
         ...localSec,
         responses: mergedResponses,
         status,
         summary,
+        ...(summaryAt ? { summaryAt } : {}),
         ...(skippedFollowUpIds.length || storedSkips.length ? { skippedFollowUpIds } : {}),
       };
       changed = true;
@@ -311,6 +330,43 @@ function mergeAnsweredQuestions(l, r) {
   ]));
 }
 
+// Counts, so the higher side wins per dimension, as with questionsAnswered.
+function mergeRedirectedAnswers(local, remote) {
+  const merged = { ...local };
+  for (const [category, counts] of Object.entries(remote ?? {})) {
+    merged[category] = { ...merged[category] };
+    for (const [dimension, n] of Object.entries(counts ?? {})) {
+      merged[category][dimension] = Math.max(merged[category][dimension] || 0, n || 0);
+    }
+  }
+  return merged;
+}
+
+// The list saved last wins, by its own stamp: an answer to any other question moves `lastSession` too.
+// Without both stamps `lastSession` decides, and on a tie the list that has one. With a stamp the
+// count follows the list; two lists from older versions keep the higher count.
+function mergeLists(merged, l, r, remoteNewer) {
+  const lists = { ...l.listItems };
+  const stamps = { ...l.listItemsUpdatedAt };
+  for (const [category, items] of Object.entries(r.listItems)) {
+    const remoteStamp = r.listItemsUpdatedAt?.[category];
+    const localStamp = stamps[category];
+    const remoteWins = !(category in lists) || (remoteStamp && localStamp
+      ? compareNewerWins(remoteStamp, localStamp)
+      : remoteNewer || (!localStamp && remoteStamp && !compareNewerWins(l.lastSession, r.lastSession)));
+    if (remoteWins) {
+      lists[category] = items;
+      if (remoteStamp) stamps[category] = remoteStamp;
+      else delete stamps[category];
+    }
+    if (remoteStamp || localStamp) {
+      merged.questionsAnswered = { ...merged.questionsAnswered, [category]: lists[category].length };
+    }
+  }
+  merged.listItems = lists;
+  if (l.listItemsUpdatedAt || r.listItemsUpdatedAt) merged.listItemsUpdatedAt = stamps;
+}
+
 function mergeEnrichment(local, remote) {
   const l = isPlainObject(local) ? local : {};
   const r = isPlainObject(remote) ? remote : {};
@@ -331,11 +387,11 @@ function mergeEnrichment(local, remote) {
     merged.questionsAnswered = Object.fromEntries(questionsAnswered);
   }
   if (l.answeredQuestions || r.answeredQuestions) merged.answeredQuestions = mergeAnsweredQuestions(l, r);
-
-  if (isPlainObject(r.listItems)) {
-    const localLists = isPlainObject(l.listItems) ? l.listItems : {};
-    merged.listItems = remoteNewer ? { ...localLists, ...r.listItems } : { ...r.listItems, ...localLists };
+  if (l.redirectedAnswers || r.redirectedAnswers) {
+    merged.redirectedAnswers = mergeRedirectedAnswers(l.redirectedAnswers, r.redirectedAnswers);
   }
+
+  if (isPlainObject(r.listItems)) mergeLists(merged, l, r, remoteNewer);
   if (isPlainObject(r.scaleQuestionsAnswered)) {
     const answers = new Map(Object.entries(isPlainObject(l.scaleQuestionsAnswered) ? l.scaleQuestionsAnswered : {}));
     for (const [id, value] of Object.entries(r.scaleQuestionsAnswered)) {
@@ -347,8 +403,7 @@ function mergeEnrichment(local, remote) {
     merged.scaleQuestionsAnswered = Object.fromEntries(answers);
   }
 
-  const serialized = canonicalStringify(merged);
-  return { merged: JSON.parse(serialized), changed: serialized !== canonicalStringify(l) };
+  return JSON.parse(canonicalStringify(merged));
 }
 
 function mergeTraits(local, remote) {
@@ -364,19 +419,30 @@ function mergeTraits(local, remote) {
 }
 
 /**
- * Merge the analyzed personality-trait confidence block (meta.confidence). The
- * per-dimension scores accumulate monotonically as enrichment answers are
- * processed on a machine (digital-twin-enrichment.js boosts then clamps to 1),
- * so the union that loses no analysis is max-per-dimension — mirroring how
- * mergeEnrichment maxes questionsAnswered. `overall` is recomputed as the mean
- * of the merged dimensions (matching the enrichment formula), `lastCalculated`
- * takes the newer stamp, and `gaps` are carried from the more-recently-calculated
- * side (advisory only — a local enrichment answer regenerates them). Key-presence
- * guarded: a peer that sends no confidence can't blank the local analysis.
+ * Merge the analyzed personality-trait confidence block (meta.confidence).
+ * Key-presence guarded: a peer that sends no confidence can't blank the local
+ * analysis. The local estimate is counted again from the documents and answers
+ * after each change, so the newer one wins whole and a lowered score stays lower.
+ * A model's scores and the local estimate (`source`) are different measures, so
+ * those never mix: the newer block wins whole, and the model's wins a tie. The
+ * same holds for two model runs, told apart by `scoredAt`. A model block without
+ * that time comes from an older version and merges as one run, the higher score per
+ * dimension, which then has the time of the other side.
  */
 export function mergeConfidence(local, remote) {
   if (!isPlainObject(remote)) return { merged: local, changed: false };
   if (!isPlainObject(local)) return { merged: remote, changed: true };
+
+  if (local.source !== 'model' || remote.source !== 'model') {
+    const remoteWins = compareNewerWins(remote.lastCalculated, local.lastCalculated)
+      || (local.source !== 'model' && remote.source === 'model' && !compareNewerWins(local.lastCalculated, remote.lastCalculated));
+    return remoteWins ? { merged: remote, changed: true } : { merged: local, changed: false };
+  }
+
+  if (parseTsMs(local.scoredAt) !== null && parseTsMs(remote.scoredAt) !== null) {
+    if (compareNewerWins(remote.scoredAt, local.scoredAt)) return { merged: remote, changed: true };
+    if (compareNewerWins(local.scoredAt, remote.scoredAt)) return { merged: local, changed: false };
+  }
 
   const lDims = isPlainObject(local.dimensions) ? local.dimensions : {};
   const rDims = isPlainObject(remote.dimensions) ? remote.dimensions : {};
@@ -397,11 +463,13 @@ export function mergeConfidence(local, remote) {
     : Array.isArray(local.gaps) ? local.gaps : [];
   const lastCalculated = remoteNewer ? remoteStamp : localStamp;
 
-  const merged = { ...local, dimensions, overall, gaps, lastCalculated };
+  const scoredAt = local.scoredAt ?? remote.scoredAt;
+
+  const merged = { ...local, dimensions, overall, gaps, lastCalculated, ...(scoredAt && { scoredAt }) };
   // gaps are derived from dimensions, so the dimension/overall/stamp checks
   // already cover any real change — no separate gaps comparison needed.
   if (!changed) {
-    changed = overall !== local.overall || lastCalculated !== (local.lastCalculated || '');
+    changed = overall !== local.overall || lastCalculated !== (local.lastCalculated || '') || scoredAt !== local.scoredAt;
   }
   return { merged, changed };
 }
@@ -463,6 +531,11 @@ export function recordLiveStamp(record) {
   return newerStamp(record?.updatedAt, record?.createdAt);
 }
 
+/** When the text of a document last changed; a later change of its settings does not make old text newer. */
+export function documentContentStamp(doc) {
+  return doc?.contentUpdatedAt ?? recordLiveStamp(doc);
+}
+
 /**
  * The shared tombstone settle step for every collection with delete tombstones:
  * drop each `[key, record]` entry a surviving tombstone covers, then prune the
@@ -512,6 +585,7 @@ export function mergeDocumentsWithTombstones(local, remote) {
     remoteStamps.set(doc.filename, {
       createdAt: newerStamp(doc.createdAt, prev?.createdAt),
       updatedAt: newerStamp(doc.updatedAt, prev?.updatedAt),
+      content: newerStamp(documentContentStamp(doc), prev?.content),
     });
   }
 
@@ -521,8 +595,11 @@ export function mergeDocumentsWithTombstones(local, remote) {
     if (!peer) return doc;
     const createdAt = newerStamp(peer.createdAt, doc.createdAt);
     const updatedAt = newerStamp(peer.updatedAt, doc.updatedAt);
-    if (createdAt === doc.createdAt && updatedAt === doc.updatedAt) return doc;
-    return { ...doc, ...(createdAt ? { createdAt } : {}), ...(updatedAt ? { updatedAt } : {}) };
+    const content = newerStamp(peer.content, documentContentStamp(doc));
+    if (createdAt === doc.createdAt && updatedAt === doc.updatedAt && content === documentContentStamp(doc)) return doc;
+    const { contentUpdatedAt: _earlier, ...rest } = doc;
+    const merged = { ...rest, ...(createdAt ? { createdAt } : {}), ...(updatedAt ? { updatedAt } : {}) };
+    return content && content !== recordLiveStamp(merged) ? { ...merged, contentUpdatedAt: content } : merged;
   };
   const { survivors, pruned } = settleTombstones(
     unioned.map(withNewerPeerStamps).map((doc) => [doc.filename, doc]), tombstonesUnion, 'filename'
@@ -615,10 +692,13 @@ export function mergeMeta(local, remote) {
     merged.deletedPersonas = deletedPersonas; changed = true;
   }
 
-  if (isPlainObject(remote.enrichment)) {
-    const e = mergeEnrichment(local.enrichment, remote.enrichment);
-    merged.enrichment = e.merged;
-    changed ||= e.changed;
+  if (isPlainObject(remote.enrichment) || isPlainObject(local.enrichment)) {
+    const deleted = (filename) => isTombstoned(deletedDocuments, filename, null, 'filename') && !documents.some((doc) => doc.filename === filename);
+    // A peer that still has the answers of a deleted document would bring them back.
+    const enrichment = Object.keys(ENRICHMENT_CATEGORIES)
+      .filter((category) => deleted(ENRICHMENT_CATEGORIES[category].targetDoc))
+      .reduce(withoutTextAnswers, isPlainObject(remote.enrichment) ? mergeEnrichment(local.enrichment, remote.enrichment) : local.enrichment);
+    if (canonicalStringify(enrichment) !== canonicalStringify(local.enrichment)) { merged.enrichment = enrichment; changed = true; }
   }
 
   if (isPlainObject(remote.traits)) {

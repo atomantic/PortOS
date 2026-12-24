@@ -18,8 +18,8 @@ import { autoSubscribeRecordToAllPeers, emitRecordDeleted, emitRecordUpdated } f
 import { isValidLoomId, listRaw, listSummaries, queueLoomWrite, readRaw, writeRaw } from './store.js';
 import { LOOM_LIMITS } from './limits.js';
 import { isSafeVideoHistoryId } from '../../lib/fableLoom/fableLoomPlayback.js';
-import { resolveSceneClips, sceneRenderChanged, withMainClip, withPlaybackClip, withSettledMainClip } from '../../lib/fableLoom/fableLoomClips.js';
-import { FABLELOOM_LEGACY_PARTICIPATION_MODE, asFableLoomAudienceConnection, asFableLoomParticipationMode } from '../../lib/fableLoom/fableLoomParticipation.js';
+import { resolveSceneClips, sceneRenderChanged, sceneTakesChoice, withFiledRenderRecord, withMainClip, withPlaybackClip, withSettledMainClip } from '../../lib/fableLoom/fableLoomClips.js';
+import { FABLELOOM_LEGACY_PARTICIPATION_MODE, asFableLoomAudienceConnection, asFableLoomParticipationMode, opensLiveAnswers } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { matchingOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { mergeFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
@@ -352,6 +352,7 @@ export function addNode(loomId, episodeId, fields = {}) {
       && !('playbackMode' in fields)) {
       node.playbackMode = 'cut';
     }
+    if (opensLiveAnswers(loom, node, fields)) node.audienceConnection = 'connected';
     episode.nodes.push(node);
     if (!episode.startNodeId) episode.startNodeId = node.id;
     // Optionally wire the new node in as a branch of an existing one. The
@@ -372,9 +373,11 @@ export function updateNode(loomId, episodeId, nodeId, patch = {}) {
     const episode = findEpisode(loom, episodeId);
     const node = findNode(episode, nodeId);
     const previousClip = resolveSceneClips(node).entry;
+    const tookChoice = sceneTakesChoice(node);
     for (const key of NODE_PATCH_FIELDS) {
       if (key in patch) node[key] = patch[key];
     }
+    if (opensLiveAnswers(loom, node, patch, tookChoice)) node.audienceConnection = 'connected';
     const clip = patch.playbackAssets?.entryVideoHistoryId || patch.videoHistoryId;
     if (clip !== undefined && clip !== previousClip) Object.assign(node, withMainClip(node, clip));
     episode.updatedAt = new Date().toISOString();
@@ -461,7 +464,8 @@ export function deleteNodeTransition(loomId, episodeId, nodeId, transitionId) {
 
 /**
  * Puts one finished render on its scene. Null when the scene is gone, or when `slot.replaces` says what a
- * batch planned to replace and the scene has something else there by now: the user's choice stays.
+ * batch planned to replace and the scene has something else there by now: the user's choice stays. A failed
+ * save throws.
  */
 async function attachRender(loomId, episodeId, nodeId, slot, attach) {
   let attached = false;
@@ -473,7 +477,10 @@ async function attachRender(loomId, episodeId, nodeId, slot, attach) {
     attached = true;
     episode.updatedAt = new Date().toISOString();
     return loom;
-  }).catch(() => null);
+  }).catch((error) => {
+    if (error?.code === 'NOT_FOUND') return null;
+    throw error;
+  });
   if (!attached) return null;
   return updated?.episodes.find((e) => e.id === episodeId)?.nodes.find((n) => n.id === nodeId) ?? null;
 }
@@ -487,6 +494,7 @@ async function attachRender(loomId, episodeId, nodeId, slot, attach) {
 export async function attachNodeImage(loomId, episodeId, nodeId, { filename, jobId, visualConditioning = null, replaces }) {
   if (!isValidLoomId(loomId) || !isSafeImageFilename(filename)) return null;
   return attachRender(loomId, episodeId, nodeId, { role: 'image', replaces }, (node) => {
+    Object.assign(node, withFiledRenderRecord(node));
     node.image = filename;
     node.imageJobId = isStr(jobId) ? jobId : null;
     node.visualConditioning = visualConditioning;

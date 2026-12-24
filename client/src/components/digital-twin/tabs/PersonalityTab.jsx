@@ -1,4 +1,4 @@
-import { useState, useEffect, useId, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../../server/lib/navManifest.js';
 import {
@@ -27,11 +27,13 @@ import toast from '../../ui/Toast';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useChartColors from '../../../hooks/useChartColors.js';
-import { timeAgo, formatDateShort } from '../../../lib/formatters';
+import { timeAgo, formatDateShort, plural } from '../../../lib/formatters';
 import { modelOrProviderDefault, providerModelOptions } from '../../../lib/providers/providerModels.js';
 import ProviderModelSelector from '../../ProviderModelSelector';
+import TwinModelList from '../TwinModelList.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 // Pure helpers are exported for unit tests (PersonalityTab.test.jsx).
 
@@ -184,19 +186,22 @@ const optionsFrom = (s) => ({
 });
 
 export default function PersonalityTab() {
-  const providerGroupIdPrefix = useId();
   const providersResource = useProviderList();
   const providers = useMemo(() => providersResource.items.filter((p) => p.enabled), [providersResource.items]);
   const [deletingId, setDeletingId] = useState(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(true);
+  // Confirming closes the question at once, and the row goes when the server has deleted the run.
+  const historyRef = useSwapFocus(`${deletingId} ${history.length}`);
   const loading = historyLoading || providersResource.state === 'loading';
 
   // Run configuration
   const [selectedProviders, setSelectedProviders] = useState([]);
   const [includeAlignment, setIncludeAlignment] = useState(true);
   const [running, setRunning] = useState(null); // { current, total, model } | null
+
+  const [runStatus, setRunStatus] = useState('');
 
   // Results & views. The expanded run and compare selection live in the URL
   // (?run=<id>&compare=<id,id>) per the repo's deep-linking convention, so a
@@ -257,25 +262,19 @@ export default function PersonalityTab() {
     setHistoryLoading(false);
   };
 
-  const toggleProvider = (providerId, model) => {
-    const key = `${providerId}:${model}`;
-    setSelectedProviders((prev) =>
-      prev.some((p) => `${p.providerId}:${p.model}` === key)
-        ? prev.filter((p) => `${p.providerId}:${p.model}` !== key)
-        : [...prev, { providerId, model }]
-    );
-  };
-
   const runTest = async () => {
     setResults([]);
+    let finished = 0;
     // Sequential execution per model with progress; each result lands reactively.
     for (let i = 0; i < selectedProviders.length; i++) {
       const { providerId, model } = selectedProviders[i];
       setRunning({ current: i + 1, total: selectedProviders.length, model });
+      setRunStatus(`Testing ${modelOrProviderDefault(model)}, ${i + 1} of ${selectedProviders.length}`);
       // The api helper toasts the error; a failed model doesn't abort the rest.
       const record = await runModelPersonalityTest({ providerId, ...(model ? { model } : {}), includeAlignment })
         .catch(() => null);
       if (record) {
+        finished += 1;
         setResults((prev) => [...prev, record]);
         setHistory((prev) => [record, ...prev]);
         setExpandedRunId(record.runId);
@@ -287,6 +286,7 @@ export default function PersonalityTab() {
     const fresh = await getModelPersonalityHistory(undefined, { silent: true }).catch(() => null);
     if (Array.isArray(fresh)) setHistory(fresh);
     setRunning(null);
+    setRunStatus(`Personality test finished: ${finished} of ${plural(selectedProviders.length, 'model')}`);
   };
 
   const deleteRun = async (runId) => {
@@ -380,46 +380,24 @@ export default function PersonalityTab() {
       {/* Provider selection */}
       <div className="bg-port-card rounded-lg border border-port-border p-4">
         <h2 className="font-semibold text-white mb-4">Select Providers & Models</h2>
-        <div className="space-y-3 max-h-64 overflow-y-auto">
+        <div className="space-y-3">
           {providersResource.state === 'error' && (
             <ListLoadError what="AI providers" error={providersResource.error} onRetry={providersResource.retry} />
           )}
           {providersResource.state === 'ready' && providers.length === 0 && (
             <p className="text-sm text-gray-500">No enabled AI providers. Configure one in {PROVIDERS_PAGE_BREADCRUMB}.</p>
           )}
-          {providers.map((provider, providerIndex) => (
-            <div key={provider.id} className="space-y-2">
-              <div id={`${providerGroupIdPrefix}-${providerIndex}`} className="text-sm font-medium text-gray-400">{provider.name}</div>
-              <div role="group" aria-labelledby={`${providerGroupIdPrefix}-${providerIndex}`} className="flex flex-wrap gap-2">
-                {providerModelOptions(provider).map((model) => {
-                  const isSelected = selectedProviders.some(
-                    (p) => p.providerId === provider.id && p.model === model
-                  );
-                  return (
-                    <button
-                      type="button"
-                      key={model ?? '__default__'}
-                      aria-pressed={isSelected}
-                      onClick={() => toggleProvider(provider.id, model)}
-                      className={`px-3 py-2 min-h-[40px] text-sm rounded-lg border transition-colors ${
-                        isSelected
-                          ? 'bg-port-accent/20 border-port-accent text-port-accent'
-                          : 'border-port-border text-gray-400 hover:text-white hover:border-gray-500'
-                      }`}
-                    >
-                      {modelOrProviderDefault(model)}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+          {providers.length > 0 && (
+            <TwinModelList providers={providers} value={selectedProviders} onChange={setSelectedProviders} />
+          )}
         </div>
       </div>
 
       {/* Run controls */}
+      <p role="status" className="sr-only">{runStatus}</p>
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4">
         <button
+          ref={history.length === 0 ? historyRef : undefined}
           onClick={() => {
                 if (selectedProviders.length) runTest();
                 else toast.error('Select at least one provider/model');
@@ -532,9 +510,11 @@ export default function PersonalityTab() {
           >
             {savingSettings ? 'Saving...' : 'Save Options'}
           </button>
+          {/* aria-disabled: the press leaves nothing to do, and `disabled` would drop the keyboard focus. */}
           <button
             onClick={revertOptions}
-            disabled={!optionsDirty || savingSettings}
+            disabled={savingSettings}
+            aria-disabled={!optionsDirty || undefined}
             className="ml-2 px-4 py-2 min-h-[40px] text-sm text-gray-300 border border-port-border rounded-lg hover:text-white hover:border-gray-500 disabled:opacity-50"
           >
             Revert
@@ -619,7 +599,7 @@ export default function PersonalityTab() {
       {/* History */}
       {historyError && <ListLoadError what="run history (retry to see past runs)" onRetry={loadData} />}
       {history.length > 0 && (
-        <div className="bg-port-card rounded-lg border border-port-border p-4">
+        <div ref={historyRef} role="group" aria-label="Past runs" className="bg-port-card rounded-lg border border-port-border p-4">
           <div className="flex items-center justify-between mb-1">
             <h2 className="font-semibold text-white flex items-center gap-2">
               <History size={18} />

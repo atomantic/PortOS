@@ -499,9 +499,9 @@ function DrillCard({ type, meta, drillConfig, enabled, accent, onToggle, onUpdat
   const toggleBg = accent === 'accent-2' ? 'bg-port-accent-2' : 'bg-port-accent';
   return (
     <div className={`bg-port-card border rounded-lg p-4 transition-colors ${
-      enabled ? activeBorder : 'border-port-border/50 opacity-60'
+      enabled ? activeBorder : 'border-port-border/50'
     }`}>
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between gap-3 mb-3">
         <div>
           <h3 className="text-white font-medium">{label}</h3>
           <p className="text-gray-500 text-xs">{DRILL_DESCRIPTIONS[type]}</p>
@@ -931,7 +931,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
             key={preset.id}
             type="button"
             onClick={() => applyPreset(preset.id)}
-            className="px-3 py-1.5 text-xs font-medium text-white bg-port-bg border border-port-border rounded-full hover:border-port-accent transition-colors"
+            className="px-3 py-1.5 pointer-coarse:min-h-11 text-xs font-medium text-white bg-port-bg border border-port-border rounded-full hover:border-port-accent transition-colors"
           >
             {preset.label}
           </button>
@@ -1105,7 +1105,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
             onDisableAll={() => setAllCognitiveEnabled(false)}
           />
         </div>
-        <ToggleSwitch size="sm" enabled={cognitiveEnabled} onChange={() => setCognitiveEnabled(!cognitiveEnabled)} ariaLabel="Cognitive drills" activeColor={'bg-rose-400'} />
+        <ToggleSwitch size="sm" enabled={cognitiveEnabled} onChange={() => setCognitiveEnabled(!cognitiveEnabled)} ariaLabel="Cognitive drills" activeColor="bg-port-error" />
       </div>
 
       {cognitiveEnabled && (
@@ -1122,7 +1122,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
               enabled={executiveControlEnabled}
               onChange={toggleExecutiveControlPack}
               ariaLabel="Executive-control pack"
-              activeColor="bg-rose-400"
+              activeColor="bg-port-error"
             />
           </div>
           <div className={CARD_GRID}>

@@ -106,7 +106,7 @@ describe('extractSleepMarkers', () => {
     expect(Object.keys(result)).toHaveLength(5);
     expect(result.clockGene.rsid).toBe('rs1801260');
     expect(result.clockGene.signal).toBe(-1); // beneficial → morning
-    expect(result.cry1.signal).toBe(1); // beneficial → evening (CRY1 is inverted)
+    expect(result.cry1.signal).toBe(-1); // beneficial → morning
     expect(result.mtnr1b.signal).toBe(1); // concern → evening
   });
 
@@ -120,7 +120,7 @@ describe('extractSleepMarkers', () => {
 
     expect(result).toEqual({
       clockGene: { rsid: 'rs1801260', genotype: 'AG', status: 'typical', signal: 0 },
-      cry1: { rsid: 'rs2287161', genotype: 'CT', status: 'concern', signal: -1 }
+      cry1: { rsid: 'rs2287161', genotype: 'CT', status: 'concern', signal: 1 }
     });
   });
 
@@ -167,12 +167,12 @@ describe('extractCaffeineMarkers', () => {
 describe('computeChronotype', () => {
   describe('genetic-only derivation', () => {
     it('should classify as morning when all markers show morning tendency', () => {
-      // beneficial sleep markers → morning signals, except CRY1 (inverted)
+      // beneficial sleep markers → morning signals
       const markers = {
         clockGene: { signal: -1 },  // beneficial = morning
         dec2: { signal: -1 },
         per2: { signal: -1 },
-        cry1: { signal: -1 },       // concern = morning
+        cry1: { signal: -1 },
         mtnr1b: { signal: 0 }       // beneficial = neutral
       };
 
@@ -365,6 +365,13 @@ describe('computeRecommendations', () => {
       }, null);
 
       expect(result.caffeineCutoff).toBe('14:00');
+    });
+
+    it('gives the early cutoff for ADA sensitivity, also beside a fast CYP1A2', () => {
+      for (const cyp1a2 of [undefined, { status: 'beneficial' }]) {
+        expect(computeRecommendations('intermediate', { cyp1a2, ada: { status: 'concern' } }, null))
+          .toMatchObject({ caffeineCutoff: '12:00', caffeineNote: 'Sensitive to caffeine — limit afternoon caffeine' });
+      }
     });
 
     it('should handle major_concern same as concern', () => {
@@ -614,6 +621,18 @@ describe('computeGoalUrgency', () => {
     expect(urgency).toBeLessThanOrEqual(1);
   });
 
+  it('rises with a near target date, and never falls below what the horizon gives', () => {
+    const today = '2026-06-15';
+    const urgency = (targetDate, horizon = '1-year', horizons = baseHorizons) => computeGoalUrgency({ horizon, targetDate }, horizons, today);
+    expect(urgency('2026-06-16')).toBeGreaterThan(0.98);
+    expect(urgency('2027-06-15')).toBeLessThan(0.02);
+    expect(urgency('2026-06-15')).toBe(1);
+    expect(urgency('2026-01-01')).toBe(1);
+    expect(urgency('2090-01-01', 'lifetime')).toBe(urgency(null, 'lifetime'));
+    expect(urgency(null, 'lifetime')).toBeGreaterThan(0);
+    expect(urgency('2026-06-16', '1-year', null)).toBeNull();
+  });
+
   it('returns max urgency instead of NaN for a lifetime goal with zero years remaining', () => {
     // horizonYears for 'lifetime' is derived from timeHorizons.yearsRemaining, so
     // when that's 0 the old formula divided 0/0 and produced NaN. The real
@@ -649,7 +668,7 @@ describe('Integration: deriveChronotype', () => {
           ['rs1801260', 'beneficial', 'TT'],   // CLOCK — morning
           ['rs57875989', 'typical', 'GG'],       // DEC2 — neutral
           ['rs35333999', 'beneficial', 'CC'],    // PER2 — morning
-          ['rs2287161', 'concern', 'AG'],        // CRY1 — morning (inverted)
+          ['rs2287161', 'beneficial', 'CC'],     // CRY1 — morning
           ['rs4753426', 'concern', 'CG'],        // MTNR1B — evening
           ['rs762551', 'concern', 'AC'],         // CYP1A2 — slow
           ['rs73598374', 'typical', 'GG']        // ADA — typical
@@ -773,6 +792,7 @@ describe('Integration: getIdentityStatus', () => {
       getGenomeSummary: vi.fn(async () => ({
         uploaded: true,
         markerCount: 10,
+        statusCounts: { not_found: 4 },
         uploadedAt: '2025-01-01T00:00:00.000Z',
         savedMarkers: {}
       }))
@@ -787,7 +807,7 @@ describe('Integration: getIdentityStatus', () => {
     const mod = await import('./identity.js');
     const result = await mod.getIdentityStatus();
 
-    expect(result.sections.genome.status).toBe('active');
+    expect(result.sections.genome).toMatchObject({ status: 'active', markerCount: 6 });
   });
 
   it('should show aesthetics as unavailable when no taste data', async () => {
@@ -809,6 +829,15 @@ describe('Integration: getIdentityStatus', () => {
     const result = await getIdentityStatus();
 
     expect(result.sections.chronotype.status).toBe('pending');
+  });
+
+  it('keeps chronotype pending when a read has only saved the default record, active once a time is saved (#26607)', async () => {
+    const { getChronotype, updateChronotypeBehavioral } = await import('./identity.js');
+    expect(await getChronotype()).toMatchObject({ confidence: 0, derivedAt: expect.any(String) });
+    expect((await getIdentityStatus()).sections.chronotype).toEqual({ status: 'pending', label: 'Chronotype', updatedAt: null });
+
+    await updateChronotypeBehavioral({ preferredWakeTime: '05:00' });
+    expect((await getIdentityStatus()).sections.chronotype).toMatchObject({ status: 'active', type: 'morning', confidence: 0.3 });
   });
 
   it('should show longevity as pending when genome uploaded but not derived', async () => {
@@ -1029,13 +1058,14 @@ describe('Integration: Goal CRUD', () => {
     expect(result).toBeNull();
   });
 
-  it('should complete a milestone', async () => {
+  it('should complete a milestone and open it again', async () => {
     const goal = await createGoal({ title: 'With milestones' });
     const milestone = await addMilestone(goal.id, { title: 'Complete me' });
     vi.setSystemTime(new Date(TEST_TIMESTAMP));
     const completed = await completeMilestone(goal.id, milestone.id);
 
     expect(completed).toMatchObject({ id: milestone.id, completedAt: TEST_TIMESTAMP });
+    expect(await completeMilestone(goal.id, milestone.id)).toMatchObject({ id: milestone.id, completedAt: null });
   });
 
   it('should return null for completing non-existent milestone', async () => {
@@ -1567,6 +1597,62 @@ describe('Integration: organizeGoals', () => {
     expect(result.organization[0].goalType).toBe('sub-apex');
     expect(result.organization[1].suggestedParentId).toBe(goal1.id);
     expect(result.analysis).toContain('personal growth');
+  });
+
+  it('names the categories to the model and returns only pillars that can be saved', async () => {
+    await createGoal({ title: 'Goal A' });
+    await createGoal({ title: 'Goal B' });
+    const { callProviderAISimple } = await import('./aiProvider.js');
+    const organize = async (suggestedSubApex) => {
+      callProviderAISimple.mockResolvedValue({ text: JSON.stringify({ apexGoal: { suggestedTitle: 'Live fully' }, organization: [], suggestedSubApex }) });
+      return (await organizeGoals()).suggestedSubApex;
+    };
+
+    expect(await organize([
+      { title: '  ', category: 'health' },
+      { title: 'Good work', description: 'd'.repeat(2500), category: 'career' },
+      { title: 't'.repeat(300), category: 'health' },
+      { description: 'no title' },
+      { title: 'Third', category: 'family' },
+      { title: 'Fourth', category: 'family' },
+    ])).toEqual([
+      { title: 'Good work', description: 'd'.repeat(2000), category: 'legacy' },
+      { title: 't'.repeat(200), description: '', category: 'health' },
+      { title: 'Third', description: '', category: 'family' },
+    ]);
+    expect(await organize(undefined)).toEqual([]);
+    expect(callProviderAISimple.mock.calls[0].join(' ')).toContain('"creative"|"family"|"health"|"financial"|"legacy"|"mastery"');
+  });
+
+  it('returns only moves that Apply can save, and refuses a reply without a main goal', async () => {
+    const [first, second] = [await createGoal({ title: 'Goal A' }), await createGoal({ title: 'Goal B', goalType: 'sub-apex' })];
+    const { callProviderAISimple } = await import('./aiProvider.js');
+    const { applyOrganizationInputSchema } = await import('../lib/identityValidation.js');
+    const organize = (apexGoal) => {
+      callProviderAISimple.mockResolvedValue({ text: JSON.stringify({
+        apexGoal,
+        organization: [
+          { id: first.id, goalType: 'sub_apex', suggestedParentId: 'goal-made-up', reasoning: ['a', 'b'] },
+          { id: second.id, goalType: 'pillar', suggestedParentId: '__new_apex__', reasoning: 'Fits.' },
+          null,
+        ],
+        analysis: { summary: 'nested' },
+      }) });
+      return organizeGoals();
+    };
+
+    const result = await organize({ existingId: 'goal-made-up', suggestedTitle: 't'.repeat(300), suggestedDescription: 7 });
+    expect(result).toEqual({
+      apexGoal: { existingId: null, suggestedTitle: 't'.repeat(200), suggestedDescription: '' },
+      organization: [
+        { id: first.id, goalType: 'standard', reasoning: '' },
+        { id: second.id, goalType: 'sub-apex', suggestedParentId: '__new_apex__', reasoning: 'Fits.' },
+      ],
+      suggestedSubApex: [],
+      analysis: '',
+    });
+    expect(applyOrganizationInputSchema.safeParse(result).success).toBe(true);
+    await expect(organize({ existingId: 'goal-made-up' })).rejects.toMatchObject({ code: 'AI_PARSE_ERROR' });
   });
 
   it('should throw when fewer than 2 active goals', async () => {

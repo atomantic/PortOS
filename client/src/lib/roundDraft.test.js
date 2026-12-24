@@ -25,25 +25,12 @@ describe('roundDraft ids', () => {
     expect(stripTempId({ id: 'lead' })).toEqual({ id: 'lead' });
   });
 
-  it('buildRoundPatch blanks nested temp layerIds on reference segments', () => {
-    const tempLayer = localId('layer');
+  it('buildRoundPatch sends only changed fields, with temp section ids blanked and take-to-layer links kept', () => {
+    const saved = { title: 'Song', notes: 'Old notes', layers: [], recordings: [], sections: [] };
+    const layer = { id: 'layer-1', label: 'Alto' };
     const patch = buildRoundPatch({
-      title: 'Song',
-      sections: [{ id: 'sec-new-1' }],
-      layers: [{ id: tempLayer }],
-      scoreParts: [],
-      recordings: [],
-      references: [{
-        id: 'ref-1',
-        segments: [{ layerId: tempLayer }, { layerId: 'lead' }],
-      }],
-    });
-    expect(patch.sections[0].id).toBe('');
-    expect(patch.layers[0].id).toBe('');
-    expect(patch.references[0].segments).toEqual([
-      { layerId: '' },
-      { layerId: 'lead' },
-    ]);
+      ...saved, layers: [layer], sections: [{ id: localId('sec') }], recordings: [{ id: 'rec-1', layerId: 'layer-1' }],
+    }, saved);
+    expect(patch).toEqual({ layers: [layer], sections: [{ id: '' }], recordings: [{ id: 'rec-1', layerId: 'layer-1' }] });
   });
 });
-// @vitest-environment node

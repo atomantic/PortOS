@@ -1077,3 +1077,43 @@ describe('`##` lines inside a taste answer (#26527)', () => {
     expect(body.indexOf('Slow and quiet')).toBeLessThan(body.indexOf('## My notes'));
   });
 });
+
+describe('editing a saved answer (#26666)', () => {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const profilePath = () => join(tempRoot, 'digital-twin', 'taste-profile.json');
+
+  it('flags an older summary, keeps the other answers and stored question metadata, until it is regenerated', async () => {
+    await mkdir(join(tempRoot, 'digital-twin'), { recursive: true });
+    // A summary and answers as an older version stored them: no summaryAt.
+    await writeFile(profilePath(), JSON.stringify({
+      version: '1.0.0', createdAt: T0, updatedAt: T0, profileSummary: null, lastSessionAt: T0,
+      sections: {
+        movies: {
+          status: 'completed',
+          summary: 'Example summary',
+          responses: [
+            { questionId: 'movies-p25-example', answer: 'Old answer', answeredAt: T0, source: 'personalized', generatedQuestion: 'Example question?', identityContextUsed: ['BOOKS.md'] },
+            { questionId: 'movies-core-2', answer: 'Kept answer', answeredAt: T0 },
+          ],
+        },
+      },
+    }));
+    const taste = await import('./taste-questionnaire.js');
+    const movies = async () => (await taste.getTasteProfile()).sections.find((s) => s.id === 'movies');
+    expect((await movies()).summaryOutdated).toBe(false);
+
+    await taste.submitAnswer('movies', 'movies-p25-example', 'New answer');
+    taste.invalidateCache();
+
+    expect((await movies()).summaryOutdated).toBe(true);
+    const stored = JSON.parse(await readFile(profilePath(), 'utf-8')).sections.movies.responses;
+    expect(stored[0]).toMatchObject({ answer: 'New answer', answeredAt: T0, source: 'personalized', generatedQuestion: 'Example question?', identityContextUsed: ['BOOKS.md'] });
+    expect(stored[1].answer).toBe('Kept answer');
+
+    const { resolveTextProvider, callProviderAISimple } = await import('./aiProvider.js');
+    resolveTextProvider.mockResolvedValue({ id: 'provider-1', defaultModel: 'model-1' });
+    callProviderAISimple.mockResolvedValue({ text: 'New summary' });
+    await taste.generateSectionSummary('movies');
+    expect((await movies()).summaryOutdated).toBe(false);
+  });
+});

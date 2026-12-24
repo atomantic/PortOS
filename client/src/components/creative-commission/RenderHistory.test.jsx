@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -42,6 +43,7 @@ describe('RenderHistory taste-aware runs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More familiar' }));
     fireEvent.click(screen.getByRole('button', { name: 'More experimental' }));
     expect(screen.getByRole('button', { name: 'More familiar' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('status')).toHaveTextContent('Like or dislike it to save this choice.');
     fireEvent.click(screen.getByRole('button', { name: 'Like this result' }));
     await waitFor(() => expect(onRate).toHaveBeenCalledWith('run-example', 'up', '', ['more-experimental']));
   });
@@ -67,6 +69,22 @@ describe('RenderHistory finished tune', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More experimental' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save feedback for Slow bell' }));
     await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-tune', 'up', '', ['keep-anchors', 'more-experimental']));
+  });
+
+  it('stops asking for a like once there is one', () => {
+    mount({ tasteRecipe: recipe });
+    expect(screen.getByRole('button', { name: 'Keep anchors' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Like or dislike it to save this choice.')).toBeNull();
+  });
+
+  it('still shows the reaction from while the run was made, until the finished tune has its own', () => {
+    const feedback = [{ id: 'cfeedback-run-tune', runId: 'run-tune', rating: 'down', note: 'Too long', tags: [] }];
+    const { unmount } = mount({}, { feedback, sketchesByRun: new Map([['run-tune', [{ ...tune, rating: null, rated_at: null }]]]) });
+    expect(screen.getByRole('button', { name: 'Dislike this result' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByDisplayValue('Too long')).toBeInTheDocument();
+    unmount();
+    mount({}, { feedback });
+    expect(screen.getByRole('button', { name: 'Like Slow bell' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('offers no steering on a run without a taste recipe', () => {
@@ -107,6 +125,15 @@ describe('RenderHistory render state', () => {
     expect(screen.getAllByRole('button', { name: 'Like this result' })).toHaveLength(3);
   });
 
+  it('still shows what a run made after its project is deleted', () => {
+    const picture = { id: 's-1', run_id: 'run-removed', kind: 'image', status: 'ready', title: 'Salt on glass', media_key: 'image:i-1.png', rating: null, note: null };
+    mount({ sketchesByRun: new Map([['run-removed', [picture]]]) });
+    expect(screen.queryByText(/no longer available/)).toBeNull();
+    expect(screen.getByText('Project deleted')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Salt on glass' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Like Salt on glass' })).toBeInTheDocument();
+  });
+
   it.each([
     ['auto', 10, 42.4, 'Length: 42 seconds, chosen by the Creative Director'],
     ['manual', 10, 10.04, 'Length: 10 seconds'],
@@ -117,6 +144,16 @@ describe('RenderHistory render state', () => {
       plan: { steps: [{ toolName: 'media_enqueueVideoJob', status: 'done', result: { jobId: 'job-1', durationSeconds } }] },
     }]]) });
     expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('says why a run stopped or lacks its music, and nothing about a run that goes on', () => {
+    const states = [['paused', 'The provider has no quota left.'], ['failed', 'The render queue is down.'], ['complete', 'The video was made, but its music could not be added: no track'], ['rendering', 'An old reason']];
+    mount({
+      runs: states.map(([status]) => ({ id: `run-${status}`, ranAt: now, status: 'started', projectId: `cd-${status}` })),
+      projectsById: new Map(states.map(([status, failureReason]) => [`cd-${status}`, { id: `cd-${status}`, status, failureReason }])),
+    });
+    for (const [, reason] of states.slice(0, 3)) expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText('An old reason')).toBeNull();
   });
 
   it('names the engine of a finished track and says when it is shorter than the length that was set', () => {
@@ -136,11 +173,39 @@ describe('RenderHistory render state', () => {
   });
 });
 
+describe('RenderHistory series run', () => {
+  const mount = (status) => render(
+    <MemoryRouter>
+      <RenderHistory
+        runs={[{ id: 'run-series', ranAt: new Date().toISOString(), status: 'started', projectId: 'cd-series', note: 'The universe no longer exists.' }]}
+        feedback={[]} projectsLoading={false}
+        projectsById={new Map([['cd-series', {
+          id: 'cd-series', status, directive: { constraints: { targetAbility: 'series' } },
+          plan: { steps: [{ stepId: 'a', toolName: 'pipeline_createSeries', status: 'done', result: { id: 'ser-1' } }] },
+        }]])}
+      />
+    </MemoryRouter>,
+  );
+
+  it('opens the series of a finished run, and says what the run went without', () => {
+    mount('complete');
+    expect(screen.getByRole('link', { name: 'Open series' })).toHaveAttribute('href', '/pipeline/series/ser-1');
+    expect(screen.queryByText('project preview')).not.toBeInTheDocument();
+    expect(screen.getByText('The universe no longer exists.')).toBeInTheDocument();
+  });
+
+  it('keeps the project preview while the series is being made', () => {
+    mount('rendering');
+    expect(screen.queryByRole('link', { name: 'Open series' })).not.toBeInTheDocument();
+    expect(screen.getByText('project preview')).toBeInTheDocument();
+  });
+});
+
 describe('RenderHistory sketch sets', () => {
   const run = { id: 'run-set', ranAt: new Date().toISOString(), status: 'completed', projectId: null, sketchIds: ['s-image', 's-text', 's-late', 's-bad'] };
   const sketch = (id, kind, status, patch) => ({ id, run_id: run.id, kind, status, title: `Title ${id}`, premise: `Premise ${id}`, ...patch });
   const sketches = [
-    sketch('s-bad', 'image', 'failed', { failure_reason: 'The queue refused it' }),
+    sketch('s-bad', 'image', 'failed', { failure_reason: 'The queue refused it', source: 'commission', source_name: 'Daily sketches' }),
     sketch('s-late', 'clip', 'queued'),
     sketch('s-text', 'text', 'ready', { excerpt: 'The dog came back wearing it.' }),
     sketch('s-image', 'image', 'ready', { media_key: 'image:pier.png', rating: 'good', note: 'The rust.', rated_at: 'now' }),
@@ -159,6 +224,7 @@ describe('RenderHistory sketch sets', () => {
     expect(screen.getByText('The dog came back wearing it.')).toBeInTheDocument();
     expect(screen.getByText('Waiting to render…')).toBeInTheDocument();
     expect(screen.getByText('The queue refused it')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /Open to try again/ }).map((el) => el.getAttribute('href'))).toEqual(['/creative-commission?sketch=s-bad']);
     expect(screen.getByRole('button', { name: 'Like Title s-image' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('button', { name: 'Like Title s-late' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dislike Title s-text' }));
@@ -193,4 +259,35 @@ describe('RenderHistory sketch sets', () => {
     await waitFor(() => expect(onSketchesLoaded).toHaveBeenCalledWith(sketches));
     expect(api.listSketches).toHaveBeenCalledWith({ source: 'commission', runId: 'run-set', limit: 100 }, { silent: true });
   });
+
+  it('offers the rest of a set that the page read only a part of', async () => {
+    api.listSketches.mockResolvedValue(sketches);
+    function Page() {
+      const [rows, setRows] = useState(sketches.slice(0, 2));
+      return <RenderHistory runs={[run]} feedback={[]} projectsById={new Map()} projectsLoading={false} onRate={vi.fn()} sketchesByRun={new Map([[run.id, rows]])} onSketchesLoaded={setRows} />;
+    }
+    render(<MemoryRouter><Page /></MemoryRouter>);
+    expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 4 sketches' }));
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(4));
+    expect(screen.queryByRole('button', { name: 'Show all 4 sketches' })).toBeNull();
+  });
+});
+
+it('takes the reaction to a run back with a second press, but first saves an unsaved note', async () => {
+  const onRate = vi.fn(async () => {});
+  render(
+    <MemoryRouter>
+      <RenderHistory runs={[{ id: 'run-1', ranAt: new Date().toISOString(), status: 'started', projectId: 'cd-1' }]}
+        feedback={[{ runId: 'run-1', rating: 'up', note: '', tags: [] }]}
+        projectsById={new Map([['cd-1', { id: 'cd-1', status: 'rendering' }]])} projectsLoading={false} onRate={onRate} />
+    </MemoryRouter>,
+  );
+  const like = screen.getByRole('button', { name: 'Like this result' });
+  fireEvent.click(like);
+  await waitFor(() => expect(onRate).toHaveBeenLastCalledWith('run-1', null, '', undefined));
+  await waitFor(() => expect(like).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('Feedback note for run run-1'), { target: { value: 'Too dark' } });
+  fireEvent.click(like);
+  await waitFor(() => expect(onRate).toHaveBeenLastCalledWith('run-1', 'up', 'Too dark', undefined));
 });

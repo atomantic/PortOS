@@ -20,6 +20,15 @@ export const getCommission = (id, options = {}) =>
 /** The local model that writes a sketch set without a model of its own: `{ provider, model }`, or `{ reason }` when there is none. */
 export const getSketchWriter = (options = {}) => request('/creative-commission/sketch-writer', options);
 
+/** `{ mood }`: the words a taste-aware music run adds for this style source, '' when it has none. */
+export const getCommissionMusicMood = ({ universeId, moodBoardId }, options = {}) => {
+  const query = new URLSearchParams();
+  if (universeId) query.set('universeId', universeId);
+  // Absent follows the universe's linked board; '' means no board.
+  if (moodBoardId != null) query.set('moodBoardId', moodBoardId);
+  return request(`/creative-commission/music-mood?${query}`, options);
+};
+
 export const createCommission = (data, options = {}) => request('/creative-commission', {
   method: 'POST',
   body: JSON.stringify(data),

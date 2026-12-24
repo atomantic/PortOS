@@ -537,7 +537,7 @@ describe('launcher wall-clock deadline (#18636)', () => {
       const result = spawnSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'server'], {
         encoding: 'utf8', timeout: 60000,
         env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, PORTOS_CI_TEST_DEADLINE_MINUTES: '0.02',
-          CI_TEST_MODE: 'full', CI_TEST_FILES: '[]', CI_TEST_SOURCES: '[]', PORTOS_TEST_MEMO: 'off', PORTOS_TEST_MEMO_DIR: '',
+          CI_TEST_MODE: 'full', CI_TEST_FILES: '[]', PORTOS_TEST_MEMO: 'off', PORTOS_TEST_MEMO_DIR: '',
           CI_SHARD: '', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
       });
       if (process.env.PORTOS_FIXTURE_TIMINGS === '1') console.log(`⏱️ Never-exiting launcher returned: ${Date.now() - started}ms`);

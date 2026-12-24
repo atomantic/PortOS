@@ -36,6 +36,7 @@ import {
   IMAGE_GEN_MODE, RENDER_TARGET, resolveDefaultImageMode,
 } from '../../lib/imageGenBackends';
 import { resolveRenderCfg } from '../../lib/pipelineImageDefaults';
+import { changedFields } from '../../lib/changedFields';
 import { sameJsonShape } from '../../lib/sameJsonShape';
 import { upsertByIdPrepend } from '../../lib/upsertByIdPrepend';
 import { mergeCanonByName } from '../../lib/universeBuilderExpand';
@@ -88,6 +89,27 @@ export const universeDraftSnapshot = (draft = {}) => JSON.stringify({
   visualProfile: draft.visualProfile || null,
   locked: draft.locked || {},
   llm: draft.llm || { provider: null, model: null },
+});
+
+const generalFields = (draft) => JSON.parse(universeDraftSnapshot(draft));
+const CANON_KEYS = ['characters', 'places', 'objects'];
+
+const hydrateUniverse = (universe) => ({
+  ...universe,
+  categories: ensureDraftCategories(universe.categories),
+  compositeSheets: universe.compositeSheets || [],
+  logline: universe.logline || '',
+  premise: universe.premise || '',
+  styleNotes: universe.styleNotes || '',
+  // Absent on the wire means fiction — normalize so the toggle is
+  // always a controlled boolean rather than undefined.
+  factual: universe.factual === true,
+  moodBoardId: universe.moodBoardId || null,
+  influences: ensureInfluences(universe.influences),
+  styleReferences: universe.styleReferences || [],
+  visualProfile: universe.visualProfile || null,
+  locked: universe.locked || {},
+  llm: universe.llm || { provider: null, model: null },
 });
 
 const emptyPendingCanon = () => ({ characters: [], places: [], objects: [] });
@@ -199,6 +221,15 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
     noteUniverseUpdated(snapshotSource?.id, snapshotSource?.updatedAt);
   }, [noteUniverseUpdated]);
 
+  // Mark only these buckets as saved after an action that stored nothing else, so other unsaved edits
+  // keep asking for a Save.
+  const markCategoriesSaved = useCallback((categories, { id, updatedAt } = {}) => {
+    const saved = JSON.parse(savedDraftSnapshotRef.current);
+    saved.categories = { ...saved.categories, ...categories };
+    savedDraftSnapshotRef.current = JSON.stringify(saved);
+    noteUniverseUpdated(id, updatedAt);
+  }, [noteUniverseUpdated]);
+
   // Mark only the style-guide fields as saved after an atomic reference-adopt
   // PATCH. Replacing the entire baseline here would incorrectly clear dirty
   // state for unrelated edits made while the vision request was in flight.
@@ -208,6 +239,17 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
     saved.influences = ensureInfluences(snapshotSource?.influences);
     savedDraftSnapshotRef.current = JSON.stringify(saved);
     savedStyleSnapshotRef.current = { ...savedStyleSnapshotRef.current, influences: ensureInfluences(snapshotSource?.influences) };
+  }, []);
+
+  // Save what changed since the draft was loaded or last saved, plus any canon arrays in `payload`. A field
+  // edited elsewhere meanwhile (another tab, an agent, a peer) keeps its stored value. Without changes it
+  // reads the stored universe.
+  const saveChangedFields = useCallback((id, payload) => {
+    const fields = changedFields(generalFields(payload), JSON.parse(savedDraftSnapshotRef.current));
+    for (const key of CANON_KEYS) if (payload[key]) fields[key] = payload[key];
+    // The whole map is sent, so a removed bucket stays removed.
+    if (fields.categories) fields.replaceCategories = true;
+    return Object.keys(fields).length ? updateUniverse(id, fields, { silent: true }) : getUniverse(id, { silent: true });
   }, []);
 
   const isDraftDirty = useCallback(
@@ -283,23 +325,7 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
       if (cancelled) return;
       if (universe) {
         noteUniverseUpdated(selectedId, universe.updatedAt);
-        const hydrated = {
-          ...universe,
-          categories: ensureDraftCategories(universe.categories),
-          compositeSheets: universe.compositeSheets || [],
-          logline: universe.logline || '',
-          premise: universe.premise || '',
-          styleNotes: universe.styleNotes || '',
-          // Absent on the wire means fiction — normalize so the toggle is
-          // always a controlled boolean rather than undefined.
-          factual: universe.factual === true,
-          moodBoardId: universe.moodBoardId || null,
-          influences: ensureInfluences(universe.influences),
-          styleReferences: universe.styleReferences || [],
-          visualProfile: universe.visualProfile || null,
-          locked: universe.locked || {},
-          llm: universe.llm || { provider: null, model: null },
-        };
+        const hydrated = hydrateUniverse(universe);
         setDraft(hydrated);
         markDraftSaved(hydrated);
         setDraftRead({ id: selectedId, status: 'ready', error: null });
@@ -365,16 +391,17 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
       categories: draft.categories,
       compositeSheets: draft.compositeSheets || [],
       influences: ensureInfluences(draft.influences),
-  visualProfile: draft.visualProfile || null,
+      visualProfile: draft.visualProfile || null,
       locked: draft.locked || {},
       llm: draft.llm || {},
       // Per-record render pin (#3231 Phase 3) — included only when set so a
-      // pin chosen on a not-yet-saved universe survives the create (the
-      // update path is a no-op re-send; setRenderPin already PATCHed it).
+      // pin chosen on a not-yet-saved universe survives the create. On a saved
+      // universe setRenderPin has already stored it, so an update leaves it out.
       ...(draft.imageMode ? { imageMode: draft.imageMode } : {}),
       ...(draft.imageModelId ? { imageModelId: draft.imageModelId } : {}),
     };
     const needsCanonInPayload = !selectedId || canonDirty;
+    const baseline = JSON.parse(savedDraftSnapshotRef.current);
     let payload = basePayload;
     if (needsCanonInPayload) {
       if (selectedId) {
@@ -401,7 +428,7 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
       }
     }
     const result = selectedId
-      ? await updateUniverse(selectedId, { ...payload, replaceCategories: true }, { silent: true }).catch((error) => { toast.error(`Save failed: ${error.message}`); return null; })
+      ? await saveChangedFields(selectedId, payload).catch((error) => { toast.error(`Save failed: ${error.message}`); return null; })
       : await createUniverse(payload, { silent: true }).catch((error) => { toast.error(`Save failed: ${error.message}`); return null; });
     // Persisted writes still update the list/watermark, but only their original
     // visit may settle its draft or navigate after a create (including A→B→A).
@@ -421,19 +448,27 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
     // can match a board or variation added and used in the same session. Both
     // the draft AND the saved baseline take the ids — backfilling only the draft
     // would read as an unsaved edit and leave the page permanently dirty.
+    const submitted = generalFields(payload);
+    // A field this save did not send may have been changed elsewhere: show and compare against the stored value.
+    const stored = selectedId ? hydrateUniverse(result) : payload;
+    const refreshed = Object.keys(submitted).filter((key) => selectedId && sameJsonShape(submitted[key], baseline[key]));
     const savedSheets = adoptServerEntryIds(payload.compositeSheets, result.compositeSheets);
     const savedCategories = adoptServerCategoryIds(payload.categories, result.categories);
-    markDraftSaved({ ...payload, compositeSheets: savedSheets, categories: savedCategories });
-    if (savedSheets !== payload.compositeSheets || savedCategories !== payload.categories) {
-      // Re-derive from the CURRENT draft rather than assigning `savedSheets`
-      // wholesale — edits made while the save was in flight must survive, and
-      // adopting an id is additive to whatever the row looks like now.
-      setDraft((d) => ({
+    markDraftSaved({
+      ...payload, id: result.id, updatedAt: result.updatedAt, compositeSheets: savedSheets, categories: savedCategories,
+      ...Object.fromEntries(refreshed.map((key) => [key, stored[key]])),
+    });
+    // Re-derive from the CURRENT draft: edits made while the save was in flight must survive, and
+    // adopting an id is additive to whatever the row looks like now.
+    setDraft((d) => {
+      const current = generalFields(d);
+      return {
         ...d,
         compositeSheets: adoptServerEntryIds(d.compositeSheets, result.compositeSheets),
         categories: adoptServerCategoryIds(d.categories, result.categories),
-      }));
-    }
+        ...Object.fromEntries(refreshed.filter((key) => sameJsonShape(current[key], submitted[key])).map((key) => [key, stored[key]])),
+      };
+    });
     toast.success(selectedId ? 'World updated' : 'World created');
     if (result.id !== selectedId) goToWorld(result.id);
     return result;
@@ -832,7 +867,9 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
     isDirty: draftReady && (canonDirty || savedDraftSnapshotRef.current !== universeDraftSnapshot(draft)),
     loading,
     setupFailed,
+    markCategoriesSaved,
     markDraftSaved,
+    saveChangedFields,
     mountedRef,
     newCategoryName,
     pendingCanonAdditionsRef,

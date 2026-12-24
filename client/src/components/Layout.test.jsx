@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { lazy, useState } from 'react';
+import { lazy, useEffect, useRef, useState } from 'react';
 import { render, screen, within, act, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route, createMemoryRouter, createRoutesFromElements, RouterProvider, useLocation } from '../lib/router/index.js';
+import { Link, MemoryRouter, Routes, Route, createMemoryRouter, createRoutesFromElements, RouterProvider, useLocation } from '../lib/router/index.js';
 import { reloadOnceForStaleChunk } from '../lib/staleChunkReload';
 import { PINNED_KEY, RECENT_KEY, RECORD_TITLES_KEY } from '../lib/navWorkingSet.js';
 import socket from '../services/socket';
@@ -119,6 +119,7 @@ import Layout from './Layout';
 import useDocumentTitle from '../hooks/useDocumentTitle.js';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 import { FullWidthMain, PaddedMain } from './PageShell';
+import lazyDomainRoutes from '../routes/lazyDomainRoutes';
 import { RECONNECTING_PILL_DELAY_MS } from './SocketReconnectingPill.jsx';
 import {
   NAV_PRESENTATION,
@@ -1200,6 +1201,63 @@ describe('Layout — keyboard navigation shell', () => {
     expect(within(screen.getByRole('main')).getByRole('heading', { name: 'Create App' })).toBeInTheDocument();
     await user.tab();
     expect(screen.getByRole('button', { name: 'Save app' })).toHaveFocus();
+  });
+
+  it('moves keyboard focus into the new page only when the pressed control left with the old one', async () => {
+    const user = userEvent.setup();
+    const sectionCode = Promise.withResolvers();
+    const Section = lazyDomainRoutes(() => sectionCode.promise);
+    function OwnFieldPage() {
+      const fieldRef = useRef(null);
+      useEffect(() => { fieldRef.current.focus(); }, []);
+      return <input ref={fieldRef} aria-label="Example note" />;
+    }
+    const router = createMemoryRouter(createRoutesFromElements(
+      <Route element={<Layout />}>
+        <Route element={<PaddedMain />}>
+          <Route path="brain/inbox" element={<><Link to="/apps">Example app</Link><Link to="/post/own-field">Example form</Link></>} />
+          <Route path="post/own-field" element={<OwnFieldPage />} />
+          <Route path="*" element={<button type="button">First control</button>} />
+        </Route>
+        <Route path="apps" element={<Section />} />
+      </Route>,
+    ), { initialEntries: ['/brain/inbox'] });
+    render(<RouterProvider router={router} />);
+    await act(async () => {});
+    expect(document.body).toHaveFocus();
+    const press = async (link) => {
+      link.focus();
+      await user.keyboard('{Enter}');
+    };
+
+    // The section's placeholder has the focus until its code replaces it with a <main> of its own.
+    await press(screen.getByRole('link', { name: 'Example app' }));
+    const placeholder = screen.getByRole('main');
+    expect(placeholder).toHaveFocus();
+    await act(async () => sectionCode.resolve({
+      default: () => <main id="main-content" tabIndex={-1}><button type="button">Filter apps</button></main>,
+    }));
+    expect(placeholder).not.toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Filter apps' })).toHaveFocus();
+
+    // Back, from a control that leaves with its page.
+    await act(async () => router.navigate(-1));
+    expect(screen.getByRole('main')).toHaveFocus();
+
+    await press(screen.getByRole('link', { name: 'Example form' }));
+    expect(screen.getByRole('textbox', { name: 'Example note' })).toHaveFocus();
+
+    const sidebarLink = screen.getByRole('link', { name: 'Dashboard' });
+    await press(sidebarLink);
+    expect(screen.getByRole('button', { name: 'First control' })).toBeInTheDocument();
+    expect(sidebarLink).toHaveFocus();
+
+    // Another query is the same page.
+    sidebarLink.blur();
+    await act(async () => router.navigate('/?example=1'));
+    expect(document.body).toHaveFocus();
   });
 
   it('dismisses a portaled theme picker before closing its mobile sidebar', async () => {

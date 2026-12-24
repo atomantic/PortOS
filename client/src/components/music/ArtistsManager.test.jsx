@@ -77,13 +77,20 @@ describe('<ArtistsManager> press & submission profile', () => {
 
     updateArtist.mockImplementation(async (id, patch) => ({ ...LEGACY, ...patch, id }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
-    expect(updateArtist).toHaveBeenCalledWith('artist-1', expect.objectContaining({ bioShort: 'Writes folk songs.', bio: 'Long bio.', creditName: '' }), { silent: true });
+    expect(updateArtist).toHaveBeenCalledWith('artist-1', { bioShort: 'Writes folk songs.' }, { silent: true });
     expect(copy).not.toBeDisabled();
 
     getArtistSubmissionProfile.mockResolvedValue({ markdown: '# Nova Vale\n' });
     await act(async () => { fireEvent.click(copy); });
     expect(getArtistSubmissionProfile).toHaveBeenCalledWith('artist-1', { silent: true });
     expect(copyToClipboard).toHaveBeenCalledWith('# Nova Vale\n', 'Profile copied');
+  });
+
+  it('saves without a request when nothing was edited, because the server refuses an empty patch', async () => {
+    await renderAt('/music/artists/artist-1');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    expect(updateArtist).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Full bio')).toHaveValue('Long bio.');
   });
 
   it('keeps copying disabled while a save is in flight even if the form matches the old record', async () => {

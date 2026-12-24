@@ -1,8 +1,10 @@
 import { Loader2, RotateCcw, Send, Flag, Mic, CheckCircle2, AlertCircle, QrCode, Smartphone, X } from '../icons';
+import AccessibleVideo from '../AccessibleVideo.jsx';
 import MediaImage from '../MediaImage';
 import { sceneProseClass } from './fieldStyles';
 import { audienceCanParticipate } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
 import { resolveSceneClips } from '../../../../server/lib/fableLoom/fableLoomClips.js';
+import { evaluateFableLoomLiveInput } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
 import LoomHostedSessionModal from './LoomHostedSessionModal';
 
 export function LoomPlayEmpty({ onClose }) {
@@ -141,14 +143,14 @@ export function LoomPlayHeader({ loom, onClose, series, rehearsal, hosted }) {
   );
 }
 
-export function LoomPlayStage({ playback }) {
+export function LoomPlayStage({ loom, playback }) {
   const {
-    start, scene, playbackPhase, audienceConnected, automaticCut, currentAsset, currentVideoFailed,
+    start, scene, playbackPhase, automaticCut, currentAsset, currentVideoFailed,
     activePreviewMode, handleVideoEnded, handleVideoError,
   } = playback;
-  const liveVoiceActive = Boolean(
-    scene?.interactionWindow?.enabled && audienceConnected && currentAsset.safeForLiveVoice && playbackPhase === 'hold',
-  );
+  const liveVoiceActive = Boolean(scene?.interactionWindow?.enabled) && evaluateFableLoomLiveInput({
+    node: scene, phase: playbackPhase, asset: currentAsset, participationMode: loom.participationMode,
+  }).allowed;
   return (
     <section
       className="relative flex min-h-[16rem] h-[42vh] items-center justify-center overflow-hidden bg-black lg:h-auto pointer-fine:lg:min-h-0"
@@ -443,7 +445,7 @@ function SceneMedia({
   return (
     <>
       {showVideo && (
-        <video
+        <AccessibleVideo
           key={videoId}
           controls
           autoPlay

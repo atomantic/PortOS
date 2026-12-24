@@ -97,13 +97,14 @@ describe('trusted CI test-memo cache reuse', () => {
   it.each([
     ['server', FULL_SUITE_SHARDS.server, "fromJSON(needs.impact.outputs.plan).server_mode != 'full'"],
     ['client', FULL_SUITE_SHARDS.client, "fromJSON(needs.impact.outputs.plan).client_mode != 'full'"],
-    ['browser', FULL_SUITE_SHARDS.browser, "env.PORTOS_BROWSER_TEST_PROFILE == 'smoke'"],
-  ])('restores %s in a single step, preferring the merged memo for scoped/smoke runs and own partition for full runs', (family, count, preferExpr) => {
+    // Only the complete tier starts the browser job, so it has no scoped run.
+    ['browser', FULL_SUITE_SHARDS.browser, null],
+  ])('restores %s in a single step, preferring the merged memo for scoped runs and own partition for full runs', (family, count, preferExpr) => {
     const rawJob = jobs[family];
     const invocation = step(rawJob, 'Restore the test memo');
     const save = step(rawJob, 'Save the test memo');
     expect(invocation).toContain(`suite: ${family}\n`);
-    expect(invocation).toContain(`prefer-merged: \${{ ${preferExpr} }}\n`);
+    expect(invocation.match(/prefer-merged: (.+)\n/)?.[1] ?? null).toBe(preferExpr && `\${{ ${preferExpr} }}`);
     expect(rawJob.match(/uses: actions\/cache\/restore@[^\n]+\n[^\n]*\n\s+path: \$\{\{ runner\.temp \}\}\/portos-test-memo/g)).toHaveLength(1);
     const expandedRestore = step(rawJob, 'Restore from the trusted memo cache');
     expect(expandedRestore).toContain(mergedPrefixRaw);
@@ -122,7 +123,7 @@ describe('trusted CI test-memo cache reuse', () => {
     const scopedContext = { ...context, 'matrix.shard': 1, [countKey]: 1 };
     const scopedPartitionKey = expand(restoreKey(scopedRestore), { ...scopedContext, 'github.run_id': 123 });
 
-    // Scoped PR / browser smoke prefers the merged cache over any partition or shard.
+    // A scoped PR prefers the merged cache over any partition or shard.
     expect(restoreFrom(scopedRestore, [...shardKeys, scopedPartitionKey, mergedKey], scopedContext)).toBe(mergedKey);
     // Falls back to per-partition key when no merged cache exists yet, then any family shard.
     expect(restoreFrom(scopedRestore, [...shardKeys, scopedPartitionKey], scopedContext)).toBe(scopedPartitionKey);
@@ -141,7 +142,7 @@ describe('trusted CI test-memo cache reuse', () => {
 
   it('publishes a single merged memo per sharded suite via independent per-suite jobs outside CI Gate', () => {
     expect(jobs['publish-merged-memo']).toBeUndefined();
-    const coldDispatch = `github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing)`;
+    const coldDispatch = "github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-full'";
     const defaultBranchGate = "github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
     const suiteJobs = [
       {
@@ -259,18 +260,13 @@ describe('trusted CI test-memo cache reuse', () => {
     const prCtx = { github: { event_name: 'pull_request' }, needs: makeNeeds(fullPlan, {}) };
     expect(publishJobs.filter((id) => evalJobIf(id, prCtx))).toEqual([]);
 
-    // cold-smoke and cold-full dispatches skip publish-merged-memo-browser without blocking server/client.
-    for (const timing of ['cold-smoke', 'cold-full']) {
-      const coldCtx = {
-        github: { event_name: 'workflow_dispatch' },
-        inputs: { browser_timing: timing },
-        needs: makeNeeds(fullPlan, {}),
-      };
-      expect(publishJobs.filter((id) => evalJobIf(id, coldCtx))).toEqual([
-        'publish-merged-memo-server',
-        'publish-merged-memo-client',
-      ]);
-    }
+    // A cold-full dispatch skips publish-merged-memo-browser without blocking server/client.
+    const coldCtx = {
+      github: { event_name: 'workflow_dispatch' },
+      inputs: { browser_timing: 'cold-full' },
+      needs: makeNeeds(fullPlan, {}),
+    };
+    expect(publishJobs.filter((id) => evalJobIf(id, coldCtx))).toEqual(['publish-merged-memo-server', 'publish-merged-memo-client']);
 
     // Ordinary manual dispatches on the default branch still publish all three.
     const ordinaryCtx = {
@@ -372,22 +368,18 @@ describe('trusted CI test-memo cache reuse', () => {
   });
 
   it('disables only the browser memo for explicitly requested cold dispatches', () => {
-    expect(ciYml).toMatch(/\n {6}browser_timing:\n[^\n]+\n {8}type: choice\n {8}default: ordinary\n {8}options:\n {10}- ordinary\n {10}- cold-smoke\n {10}- cold-full\n {2}workflow_call:/);
+    expect(ciYml).toMatch(/\n {6}browser_timing:\n[^\n]+\n {8}type: choice\n {8}default: ordinary\n {8}options:\n {10}- ordinary\n {10}- cold-full\n {2}workflow_call:/);
     const browser = jobs.browser;
-    const manualSmoke = "github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke'";
-    const prSmoke = "github.event_name == 'pull_request' && !fromJSON(needs.impact.outputs.plan).release_version_changed && inputs.full != true";
-    expect(browser).toContain(`PORTOS_BROWSER_TEST_PROFILE: \${{ (${manualSmoke} && 'smoke') || (${prSmoke} && 'smoke' || 'full') }}`);
-    const coldDispatch = `github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing)`;
+    const coldDispatch = "github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-full'";
     expect(browser).toContain(`PORTOS_TEST_MEMO: \${{ ${coldDispatch} && 'off' || '' }}`);
     const concurrency = ciYml.match(/^ {2}group: (.+)$/m)?.[1];
-    expect(concurrency).toBe(`ci-\${{ github.workflow }}-\${{ github.event.pull_request.number || (github.event_name == 'schedule' && 'schedule') || github.ref }}\${{ ${coldDispatch} && format(':{0}', inputs.browser_timing) || '' }}`);
+    expect(concurrency).toBe(`ci-\${{ github.workflow }}-\${{ github.event.pull_request.number || (github.event_name == 'schedule' && 'schedule') || github.ref }}\${{ ${coldDispatch} && ':cold-full' || '' }}`);
     for (const name of ['Restore the test memo', 'Save the test memo']) {
       expect(step(browser, name)).toContain("env.PORTOS_TEST_MEMO != 'off'");
     }
-    expect(jobs['full-gate']).toContain(`&& !(${manualSmoke})`);
     expect(jobs['publish-merged-memo-browser']).toContain(`&& !(${coldDispatch})`);
     for (const [id, job] of Object.entries(jobs)) {
-      if (['browser', 'impact', 'full-gate', 'publish-merged-memo-browser'].includes(id)) continue;
+      if (['browser', 'impact', 'publish-merged-memo-browser'].includes(id)) continue;
       expect(job).not.toContain('inputs.browser_timing');
     }
   });

@@ -5,6 +5,8 @@
 
 import { asArray } from '../../lib/arrayUtils.js';
 import { FABLELOOM_CHALLENGE_PHASES, analyzeEpisodeOutline, analyzeSeriesStoryOutlines, matchingOutlines, outlineFromScenes, sanitizeStoryOutline, writtenLogLines } from '../../lib/fableLoom/fableLoomOutline.js';
+import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
+import { openDraftedAnswers, opensLiveAnswers } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { computeIncomingScenes } from '../../lib/fableLoom/fableLoomGraph.js';
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
 import { isFableLoomPlaybackMode, FABLELOOM_PROTAGONIST_PRESENCE } from '../../lib/fableLoom/fableLoomPlayback.js';
@@ -22,7 +24,7 @@ import {
   outlineErrorIdentities,
   playthroughErrorIdentities,
 } from './editorialDiagnostics.js';
-import { aiShapeError } from './weaveShared.js';
+import { aiShapeError, analysisStrings } from './weaveShared.js';
 
 const REVIEW_SEVERITIES = new Set(['high', 'medium', 'low']);
 const REVIEW_CATEGORIES = new Set([
@@ -47,12 +49,6 @@ const hasOwn = (value, key) => Object.hasOwn(value, key);
 const clampScore = (value) => (Number.isFinite(value)
   ? Math.max(0, Math.min(10, Math.round(value * 10) / 10))
   : null);
-
-export const analysisStrings = (value) => asArray(value)
-  .filter((item) => typeof item === 'string')
-  .map((item) => trimTo(item, 1000))
-  .filter(Boolean)
-  .slice(0, 20);
 
 export const sanitizeEvaluation = (content, loom) => {
   const episodeIds = new Set(loom.episodes.map((episode) => episode.id));
@@ -79,7 +75,7 @@ export const sanitizeEvaluation = (content, loom) => {
     });
   return {
     summary: trimTo(content?.summary, 2500),
-    strengths: analysisStrings(content?.strengths),
+    strengths: analysisStrings(content?.strengths, 20),
     findings,
   };
 };
@@ -205,7 +201,7 @@ const patchedOutline = (loom, episode, raw, logLines) => {
   if (!drafted) throw aiShapeError(`The model returned an unusable outline for episode ${episode.id}`);
   const outline = episode.nodes.length
     ? outlineFromScenes(episode, { participationMode, logLines, drafted })
-    : drafted;
+    : openDraftedAnswers(loom, drafted, episode.storyOutline);
   const { issues, stats } = analyzeEpisodeOutline(loom, episode, outline);
   if (stats.errorCount && !episode.nodes.length) {
     throw aiShapeError(`The model returned an invalid outline for episode ${episode.id}: ${issues.find((issue) => issue.severity === 'error').message}`);
@@ -213,7 +209,9 @@ const patchedOutline = (loom, episode, raw, logLines) => {
   return { ...outline, validation: { status: 'valid', issues, validatedAt: new Date().toISOString() } };
 };
 
-const applyScenePatch = (episode, scene, rawScene, plotPoints) => {
+const applyScenePatch = (loom, episode, scene, rawScene) => {
+  const plotPoints = asArray(loom.seriesPlan.plotPoints);
+  const tookChoice = sceneTakesChoice(scene);
   if (hasOwn(rawScene, 'plotPointId')) {
     if (rawScene.plotPointId !== null && !plotPoints.some(({ id }) => id === rawScene.plotPointId)) {
       throw aiShapeError(`The model returned an unknown plot point for scene ${scene.id}`);
@@ -243,6 +241,7 @@ const applyScenePatch = (episode, scene, rawScene, plotPoints) => {
     }
     if (key === 'isEnding' && typeof value === 'boolean') scene.isEnding = value;
   }
+  if (opensLiveAnswers(loom, scene, rawScene, tookChoice)) scene.audienceConnection = 'connected';
 
   const transitionsById = new Map(asArray(scene.transitions).map((transition) => [transition.id, transition]));
   const nodeIds = new Set(episode.nodes.map((node) => node.id));
@@ -283,13 +282,12 @@ const applyScenePatch = (episode, scene, rawScene, plotPoints) => {
 };
 
 const applyContinuitySourcePatch = (scene, sourceId, incomingScenes) => {
+  // Only the author binds a scene to canon. A source alone would lock it to an empty cast.
+  if (!scene.visualCanon) return;
   if (sourceId !== null && !incomingScenes.some(({ id }) => id === sourceId)) {
     throw aiShapeError(`The model selected an invalid continuity predecessor for scene ${scene.id}`);
   }
-  scene.visualCanon = {
-    ...(scene.visualCanon || {}),
-    continuitySourceNodeId: sourceId,
-  };
+  scene.visualCanon = { ...scene.visualCanon, continuitySourceNodeId: sourceId };
 };
 
 /**
@@ -369,7 +367,7 @@ export function applyFableLoomEditorialPatch(
         throw aiShapeError(`The model returned duplicate scene id ${scene.id}`);
       }
       returnedSceneIds.add(scene.id);
-      applyScenePatch(episode, scene, rawScene, asArray(candidate.seriesPlan.plotPoints));
+      applyScenePatch(candidate, episode, scene, rawScene);
       if (rawScene.visualCanon && typeof rawScene.visualCanon === 'object'
         && hasOwn(rawScene.visualCanon, 'continuitySourceNodeId')) {
         continuitySourcePatches.push({
@@ -429,7 +427,7 @@ export function applyFableLoomEditorialPatch(
 
   const before = editorialFingerprint(loom);
   const after = editorialFingerprint(sanitized);
-  if (before === after && analysisStrings(content?.changes).length) {
+  if (before === after && analysisStrings(content?.changes, 20).length) {
     throw aiShapeError('The model claimed editorial changes but returned no applicable patch');
   }
   return {
@@ -476,7 +474,7 @@ export const sanitizePlaythroughReview = (content, loom, deterministic) => {
     passed: content?.passed === true,
     qualityScore,
     summary: trimTo(content.summary, 2500),
-    strengths: analysisStrings(content?.strengths),
+    strengths: analysisStrings(content?.strengths, 20),
     findings,
   };
 };

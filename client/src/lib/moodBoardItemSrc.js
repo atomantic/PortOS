@@ -17,7 +17,7 @@
 // to `/data/videos/<filename>` and the poster falls back to the derived
 // thumbnail `/data/video-thumbnails/<stem>.jpg` — the same name the sender's
 // upload/generation wrote and a receiving peer's asset pull regenerates.
-// Legacy `video:<id>` pins on IMAGE items (the cross-surface pin flow) render
+// Legacy `video:<id>` pins on IMAGE items (older pins from a media card) render
 // only via their stored `imageUrl` thumbnail, as before.
 //
 // Shared by MoodBoardDetail (the canvas) and MoodBoardReferenceStrip (the

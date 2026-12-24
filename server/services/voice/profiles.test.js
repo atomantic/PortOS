@@ -25,6 +25,7 @@ const {
   createClonedVoiceCandidate,
   deleteVoiceProfile,
   promoteFineTunedProfile,
+  moveVoiceProfile,
   resolveCharacterVoice,
   getProfileForSynthesis,
   profileArtifactDirectory,
@@ -346,6 +347,23 @@ describe('voice profile contract', () => {
         checkpointPath: '/path/to/checkpoint-100.safetensors',
       },
     });
+  });
+
+  it('gives a profile to the kept character of a merge, retired when that one has an approved voice already', async () => {
+    const binding = { universeId: 'universe-kept', characterId: 'character-kept' };
+    const move = async (taken) => {
+      queryMock.mockReset()
+        .mockResolvedValueOnce({ rows: [{ data: PROFILE }] })
+        .mockResolvedValueOnce({ rows: taken ? [{ '?column?': 1 }] : [] })
+        .mockResolvedValueOnce({ rows: [] });
+      await moveVoiceProfile(PROFILE.id, binding);
+      const [, [id, universeId, characterId, status, data]] = queryMock.mock.calls[2];
+      expect([id, universeId, characterId]).toEqual([PROFILE.id, binding.universeId, binding.characterId]);
+      expect(JSON.parse(data)).toMatchObject({ binding, voiceId: PROFILE.voiceId, approval: { status } });
+      return status;
+    };
+    expect(await move(false)).toBe('approved');
+    expect(await move(true)).toBe('retired');
   });
 
   describe('withdrawal during promotion', () => {

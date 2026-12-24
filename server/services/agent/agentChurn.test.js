@@ -127,6 +127,53 @@ describe('observeAgentChurn', () => {
     expect(log).not.toHaveBeenCalled();
   });
 
+  it('does not park pr-reviewer for back-to-back short reviews and writes nothing to stderr', async () => {
+    const park = vi.fn();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const reviewRing = ring({ n: 8, now, durationMs: 90_000, gapMs: 20 * MIN });
+    const out = await observeAgentChurn(
+      { result: { duration: 90_000 } },
+      { metadata: { analysisType: 'pr-reviewer', app: 'app-1' } },
+      {
+        loadLearning: async () => ({ byTaskType: { 'self-improve:pr-reviewer': { recentOutcomes: reviewRing } } }),
+        now: () => now,
+        park
+      }
+    );
+    expect(out.flagged).toBe(true);
+    expect(out.parked).toBe(false);
+    expect(park).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('CoS churn: self-improve:pr-reviewer short-lived-burst'));
+    warn.mockRestore();
+    error.mockRestore();
+    log.mockRestore();
+  });
+
+  it('still parks branch-reconcile after eight back-to-back short runs', async () => {
+    const park = vi.fn(async () => ({}));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const out = await observeAgentChurn(
+      { result: { duration: 90_000 } },
+      { metadata: { analysisType: 'branch-reconcile', app: 'app-1' } },
+      {
+        loadLearning: async () => ({
+          byTaskType: { 'self-improve:branch-reconcile': { recentOutcomes: ring({ n: 8, now, durationMs: 90_000, gapMs: 20 * MIN }) } }
+        }),
+        now: () => now,
+        park
+      }
+    );
+    expect(out.parked).toBe(true);
+    expect(park).toHaveBeenCalledWith('branch-reconcile', 'app-1', expect.objectContaining({ reason: 'churn-detected' }));
+    warn.mockRestore();
+    log.mockRestore();
+  });
+
   it('keeps a non-coordinator churn signal local without parking or filing', async () => {
     const park = vi.fn();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

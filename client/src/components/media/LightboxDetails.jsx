@@ -192,7 +192,7 @@ export function VideoSourceImages({ item, onClose }) {
 export function MetaList({ item, meta, copy }) {
   if (meta.length === 0) return null;
   return (
-    <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
       {meta.map(([k, v]) => {
         const copyable = (k === 'Seed' && item.seed != null) || COPYABLE_META.includes(k);
         return (

@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import toast from '../ui/Toast';
-import { RefreshCw, Search, MapPin, Users, Clock } from '../icons';
+import { RefreshCw, MapPin, Users, Clock } from '../icons';
 import {
   getCalendarEvents,
   syncCalendarAccount,
@@ -9,18 +9,14 @@ import {
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useAccountSyncStatus } from '../../hooks/useAccountSyncStatus';
 import EventDetail from './EventDetail';
-import { allDayCalendarDate } from './calendarUtils';
+import { allDayCalendarDate, rsvpChip } from './calendarUtils';
 import { formatCount, formatTimeOfDay as formatTime, formatWeekdayDate, localDateKey } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
+import SearchField from '../ui/SearchField';
 import useUrlParams from '../../hooks/useUrlParams';
+import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 
-const RSVP_STYLES = {
-  accepted: 'bg-port-success/20 text-port-success',
-  declined: 'bg-port-error/20 text-port-error',
-  tentative: 'bg-port-warning/20 text-port-warning',
-  none: 'bg-gray-700 text-gray-400'
-};
 
 function formatDayHeader(dateStr) {
   const date = new Date(dateStr);
@@ -58,6 +54,7 @@ const MAX_PAGE_SIZE = 200; // server cap per request
 const dedupeEvents = list => [...new Map(list.map(event => [`${event.accountId}:${event.id}`, event])).values()];
 
 export default function AgendaTab({ accounts }) {
+  const stickyHeaderRef = useStickyTopOffset();
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [accountFilter, setAccountFilter] = useState('');
@@ -171,17 +168,14 @@ export default function AgendaTab({ accounts }) {
             Today
           </button>
         </div>
-        <div className="relative flex-1 min-w-[200px]">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search events..."
-            aria-label="Search events"
-            className="w-full pl-9 pr-3 py-2 bg-port-card border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
-          />
-        </div>
+        <SearchField
+          label="Search events"
+          placeholder="Search events..."
+          value={search}
+          onChange={setSearch}
+          results={!loading && !failed && search === debouncedSearch && total === 0 ? 0 : null}
+          className="flex-1 min-w-[200px]"
+        />
         {accounts.length > 1 && (
           <select
             aria-label="Filter by account"
@@ -250,9 +244,9 @@ export default function AgendaTab({ accounts }) {
         )
       ) : (
         <div className="space-y-6">
-          {grouped.map((group) => (
+          {grouped.map((group, index) => (
             <div key={group.date}>
-              <h3 className="text-sm font-semibold text-gray-400 mb-2 sticky top-0 bg-port-bg py-1">
+              <h3 ref={index === 0 ? stickyHeaderRef : undefined} className="text-sm font-semibold text-gray-400 mb-2 sticky top-0 bg-port-bg py-1">
                 {formatDayHeader(group.date)}
               </h3>
               <div className="space-y-1">
@@ -294,8 +288,8 @@ export default function AgendaTab({ accounts }) {
                       </div>
                     </div>
                     {event.myStatus && event.myStatus !== 'none' && event.myStatus !== 'unknown' && (
-                      <span className={`shrink-0 px-2 py-0.5 text-[10px] font-medium rounded ${RSVP_STYLES[event.myStatus] || RSVP_STYLES.none}`}>
-                        {event.myStatus}
+                      <span className={`shrink-0 px-2 py-0.5 text-[10px] font-medium rounded ${rsvpChip(event.myStatus).className}`}>
+                        {rsvpChip(event.myStatus).label}
                       </span>
                     )}
                   </button>

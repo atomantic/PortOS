@@ -12,7 +12,9 @@ import {
   computeLifeExpectancy,
   computeTimeHorizons,
   extractLongevityMarkers,
-  extractCardiovascularMarkers
+  extractCardiovascularMarkers,
+  foundMarkers,
+  holdsMissingMarkers
 } from './markers.js';
 import { readEffectiveBirthDate } from '../meatspace/effectiveProfile.js';
 
@@ -51,6 +53,28 @@ export async function applyGoalTimeHorizons(longevity, goals) {
   };
 }
 
+const needsCorrection = (record) => holdsMissingMarkers(record.longevityMarkers, record.cardiovascularMarkers);
+
+/**
+ * The stored record. One that counted markers the genome file does not contain is derived again from
+ * its other markers. It keeps its `derivedAt` (a newer derivation on a peer must still win the sync)
+ * and its stored horizons, which every reader replaces.
+ */
+export async function readStoredLongevity() {
+  const existing = await loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY);
+  if (!needsCorrection(existing)) return existing;
+  return queueDerivedIdentityWrite(LONGEVITY_FILE, async () => {
+    const latest = await loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY, { strict: true });
+    if (!needsCorrection(latest)) return latest;
+    const longevityMarkers = foundMarkers(latest.longevityMarkers);
+    const cardiovascularMarkers = foundMarkers(latest.cardiovascularMarkers);
+    const { timeHorizons: _none, ...scores } = computeLifeExpectancy(longevityMarkers, cardiovascularMarkers, null);
+    const corrected = { ...latest, longevityMarkers, cardiovascularMarkers, ...scores };
+    await saveJSON(LONGEVITY_FILE, corrected);
+    return corrected;
+  });
+}
+
 /**
  * Load the persisted longevity snapshot with `timeHorizons` re-derived against
  * today. Callers that already hold the goals record should call
@@ -58,7 +82,7 @@ export async function applyGoalTimeHorizons(longevity, goals) {
  */
 export async function readLongevity() {
   const [longevity, goals] = await Promise.all([
-    loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY),
+    readStoredLongevity(),
     loadJSON(GOALS_FILE, DEFAULT_GOALS)
   ]);
   return (await applyGoalTimeHorizons(longevity, goals)).longevity;
@@ -67,11 +91,20 @@ export async function readLongevity() {
 export async function getLongevity() {
   const existing = await readLongevity();
   if (existing.derivedAt) return existing;
-  return queueDerivedIdentityWrite(LONGEVITY_FILE, async () => {
-    const latest = await readLongevity();
-    return latest.derivedAt ? latest : saveLongevity();
+  // The queue is not re-entrant, so the full read stays outside it.
+  const created = await queueDerivedIdentityWrite(LONGEVITY_FILE, async () => {
+    const latest = await loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY);
+    return latest.derivedAt ? null : saveLongevity();
   });
+  return created ?? readLongevity();
 }
+
+/**
+ * True when the longevity record says something about the user: marker coverage
+ * (confidence) or a birth date (time horizons). The default derivation has neither
+ * and holds only the population average, so its figure is not a personal statement.
+ */
+export const isStatedLongevity = (record) => record?.confidence > 0 || !!record?.timeHorizons;
 
 export function deriveLongevity(birthDate, options) {
   return queueDerivedIdentityWrite(LONGEVITY_FILE, () => saveLongevity(birthDate, options));
@@ -81,8 +114,10 @@ async function saveLongevity(birthDate, { withoutGenetics = false } = {}) {
   const genomeSummary = withoutGenetics ? null : await getGenomeSummary();
   const savedMarkers = genomeSummary?.savedMarkers || {};
 
-  const longevityMarkers = extractLongevityMarkers(savedMarkers);
-  const cardiovascularMarkers = extractCardiovascularMarkers(savedMarkers);
+  // A machine without the genome still uses the markers synced from the one that has it.
+  const synced = withoutGenetics || genomeSummary?.uploaded ? null : await loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY, { strict: true });
+  const longevityMarkers = synced ? foundMarkers(synced.longevityMarkers) : extractLongevityMarkers(savedMarkers);
+  const cardiovascularMarkers = synced ? foundMarkers(synced.cardiovascularMarkers) : extractCardiovascularMarkers(savedMarkers);
 
   // Use the provided birthDate, else the effective one over goals.json
   const goals = await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true });
@@ -102,8 +137,10 @@ async function saveLongevity(birthDate, { withoutGenetics = false } = {}) {
     derivedAt: new Date().toISOString()
   };
   // Explicit erasure marker: lets a peer merge prefer this marker-free record over
-  // older populated snapshots (see signalAwareLWW in digital-twin-sync.js).
-  if (withoutGenetics) longevity.geneticsClearedAt = longevity.derivedAt;
+  // older populated snapshots (see signalAwareLWW in digital-twin-sync.js). A later
+  // derivation of the cleared record keeps it; real markers drop it.
+  const geneticsClearedAt = withoutGenetics ? longevity.derivedAt : synced?.geneticsClearedAt;
+  if (geneticsClearedAt) longevity.geneticsClearedAt = geneticsClearedAt;
 
   await saveJSON(LONGEVITY_FILE, longevity);
   const markerCount = Object.keys(longevityMarkers).length + Object.keys(cardiovascularMarkers).length;

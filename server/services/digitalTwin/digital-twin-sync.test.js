@@ -663,28 +663,54 @@ describe('mergeConfidence (analyzed personality traits)', () => {
     expect(mergeConfidence(local, undefined).merged).toBe(local);
   });
 
-  it('maxes each dimension so no machine\'s analysis is lost', () => {
-    const local = { dimensions: { openness: 0.8, extraversion: 0.2 }, overall: 0.5, gaps: [], lastCalculated: '2026-01-01' };
-    const remote = { dimensions: { openness: 0.4, conscientiousness: 0.9 }, overall: 0.65, gaps: [], lastCalculated: '2026-02-01' };
-    const { merged, changed } = mergeConfidence(local, remote);
-    expect(merged.dimensions).toEqual({ openness: 0.8, extraversion: 0.2, conscientiousness: 0.9 });
-    expect(changed).toBe(true);
+  // The higher score per dimension used to win, so a removed document's points came back with the next sync.
+  it('gives both machines the newer estimate, also when it is lower', () => {
+    const older = { dimensions: { openness: 0.8, extraversion: 0.2 }, overall: 0.5, gaps: [], lastCalculated: '2026-01-01' };
+    const newer = { dimensions: { openness: 0.4, extraversion: 0.2 }, overall: 0.3, gaps: [{ dimension: 'openness' }], lastCalculated: '2026-02-01' };
+    expect(mergeConfidence(older, newer)).toEqual({ merged: newer, changed: true });
+    expect(mergeConfidence(newer, older)).toEqual({ merged: newer, changed: false });
+    expect(mergeConfidence(newer, { ...newer }).changed).toBe(false);
+  });
+});
+
+describe('mergeConfidence between a model\'s scores and the local estimate (#26667)', () => {
+  const estimate = { dimensions: { openness: 0.9 }, overall: 0.9, gaps: [], lastCalculated: '2026-01-01' };
+  const scored = { dimensions: { openness: 0.4 }, overall: 0.4, gaps: [], lastCalculated: '2026-01-01', source: 'model' };
+  it.each([
+    ['a newer model result', estimate, { ...scored, lastCalculated: '2026-02-01' }],
+    ['a newer local estimate', scored, { ...estimate, lastCalculated: '2026-02-01' }],
+    ['a model result of the same time', estimate, scored],
+  ])('gives both machines %s, unmixed', (_name, loser, winner) => {
+    expect(mergeConfidence(loser, winner)).toEqual({ merged: winner, changed: true });
+    expect(mergeConfidence(winner, loser)).toEqual({ merged: winner, changed: false });
+  });
+});
+
+describe('mergeConfidence between two model runs (#26708)', () => {
+  const run = (openness, scoredAt, extra) => ({ dimensions: { openness, values: 0.4 }, overall: 0, gaps: [], source: 'model', lastCalculated: scoredAt ?? '2026-01-01', ...(scoredAt && { scoredAt }), ...extra });
+
+  it('keeps the lower score of the newer run on both machines', () => {
+    const older = run(0.8, '2026-01-01', { lastCalculated: '2026-03-01' });
+    const newer = run(0.3, '2026-02-01');
+    expect(mergeConfidence(older, newer)).toEqual({ merged: newer, changed: true });
+    expect(mergeConfidence(newer, older)).toEqual({ merged: newer, changed: false });
   });
 
-  it('recomputes overall as the mean of merged dimensions (2dp)', () => {
-    const local = { dimensions: { a: 0.2 }, overall: 0.2, lastCalculated: '2026-01-01' };
-    const remote = { dimensions: { a: 0.6, b: 0.9 }, overall: 0.75, lastCalculated: '2026-02-01' };
-    const { merged } = mergeConfidence(local, remote);
-    // dims merge to { a: 0.6, b: 0.9 } → mean 0.75
-    expect(merged.overall).toBe(0.75);
+  it('keeps the answers given on both machines after one run', () => {
+    const a = run(0.45, '2026-01-01', { lastCalculated: '2026-01-02' });
+    const b = { ...run(0.3, '2026-01-01', { lastCalculated: '2026-01-03' }), dimensions: { openness: 0.3, values: 0.55 } };
+    const { merged } = mergeConfidence(a, b);
+    expect(merged).toMatchObject({ dimensions: { openness: 0.45, values: 0.55 }, overall: 0.5, scoredAt: '2026-01-01' });
+    expect(mergeConfidence(b, a).merged).toEqual(merged);
+    expect(mergeConfidence(merged, b).changed).toBe(false);
   });
 
-  it('carries gaps + lastCalculated from the more-recently-calculated side', () => {
-    const local = { dimensions: { a: 0.5 }, gaps: [{ dimension: 'a' }], lastCalculated: '2026-01-01' };
-    const remote = { dimensions: { a: 0.5 }, gaps: [{ dimension: 'b' }], lastCalculated: '2026-02-01' };
-    const { merged } = mergeConfidence(local, remote);
-    expect(merged.gaps).toEqual([{ dimension: 'b' }]);
-    expect(merged.lastCalculated).toBe('2026-02-01');
+  it('accepts a block without the time and gives both sides the known one', () => {
+    const timed = run(0.3, '2026-02-01');
+    const untimed = run(0.8, undefined);
+    const { merged } = mergeConfidence(timed, untimed);
+    expect(merged).toMatchObject({ dimensions: { openness: 0.8 }, scoredAt: '2026-02-01' });
+    expect(mergeConfidence(untimed, timed).merged).toEqual(merged);
   });
 });
 

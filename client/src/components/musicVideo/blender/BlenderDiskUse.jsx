@@ -54,7 +54,7 @@ export default function BlenderDiskUse({ blender }) {
             {value.frameFiles === 1 ? 'frame' : 'frames'}. The film&apos;s scripts take {formatBytes(value.sourceBytes)}.
           </p>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-port-text-muted">
-            <button type="button" className={buttonCls} disabled={!(value.clearableBytes > 0) || rendering || clearing || confirming} onClick={() => setConfirming(true)}>
+            <button type="button" className={buttonCls} disabled={!(value.clearableBytes > 0 || removed) || rendering || clearing || confirming} onClick={() => setConfirming(true)}>
               <Trash2 size={14} aria-hidden="true" /> {clearing ? 'Clearing…' : `Clear rendered frames (${formatBytes(value.clearableBytes)})`}
             </button>
             {rendering
@@ -66,7 +66,7 @@ export default function BlenderDiskUse({ blender }) {
               tone="warning"
               aria-label="Confirm clearing rendered frames"
               question={`Remove ${formatBytes(value.clearableBytes)} of frames from finished renders? Every shot video, still and cut stays.${removed
-                ? ` This also removes everything rendered for ${formatCount(removed)} ${removed === 1 ? 'shot' : 'shots'} the film no longer lists.` : ''}`}
+                ? ` This also removes everything rendered for ${formatCount(removed)} ${removed === 1 ? 'shot' : 'shots'} the film no longer lists, with ${removed === 1 ? 'its' : 'their'} notes and motion references.` : ''}`}
               confirmText="Clear frames"
               onConfirm={clear}
               onCancel={() => setConfirming(false)}

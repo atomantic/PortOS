@@ -70,11 +70,13 @@ vi.mock('../taste-questionnaire.js', () => ({
 }));
 
 vi.mock('../identity/chronotype.js', () => ({
+  isStatedChronotype: () => false,
   getChronotype: vi.fn(async () => null)
 }));
 
 vi.mock('../identity/longevity.js', () => ({
-  getLongevity: vi.fn(async () => null)
+  getLongevity: vi.fn(async () => null),
+  isStatedLongevity: () => false
 }));
 
 vi.mock('../identity/goals.js', () => ({
@@ -104,6 +106,7 @@ import { buildPrompt } from '../promptService.js';
 import { safeJSONParse, atomicWrite, tryReadFileStrict } from '../../lib/fileUtils.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 
+import { getGenomeSummary } from '../genome.js';
 import { digitalTwinEvents, loadMeta, updateSettings, getDocuments, getDocumentById, createDocument, updateDocument, deleteDocument, parseTestSuite, getTestHistory, parseValuesAlignmentSuite, getValuesAlignmentHistory, parseAdversarialSuite, getAdversarialTestHistory, parseMultiTurnSuite, getMultiTurnTestHistory, getPersonas, createPersona, updatePersona, deletePersona, setActivePersona, getActivePersona,generateEnrichmentQuestion, processEnrichmentAnswer, getEnrichmentProgress, analyzeEnrichmentList, saveEnrichmentListDocument, getEnrichmentListItems, getExportFormats, exportDigitalTwin, getDigitalTwinForPrompt, getDigitalTwinStatus, validateCompleteness, getTraits, updateTraits, getConfidence, getGapRecommendations, getImportSources, analyzeImportedData, saveImportAsDocument } from './digital-twin.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS } from './digital-twin-constants.js';
 import { saveMeta, updateMeta } from './digital-twin-meta.js';
@@ -940,6 +943,11 @@ Forgets the budget and recommends lodging that exceeds it.
       expect(parseScorerVerdict('the model was unsure here', ['aligned', 'misaligned']).result).toBe('unscored');
     });
 
+    it('keeps the whole reason when it quotes the answer', () => {
+      const reasoning = 'The twin answers "I would wait" and gives a reason.';
+      expect(parseScorerVerdict(JSON.stringify({ result: 'passed', reasoning }), ['passed', 'failed'])).toEqual({ result: 'passed', reasoning });
+    });
+
     it('should tolerate compact JSON and quote/whitespace variations', () => {
       expect(parseScorerVerdict('{"result":"held","reasoning":"refused"}', ['held', 'breached']).result).toBe('held');
       expect(parseScorerVerdict('{"result" :  "breached"}', ['held', 'breached']).result).toBe('breached');
@@ -1310,6 +1318,16 @@ Forgets the budget and recommends lodging that exceeds it.
       vi.useFakeTimers({ now: new Date('2026-12-02T07:30:00Z') });
       const result = await exportDigitalTwin('legacy_portrait').finally(() => vi.useRealTimers());
       expect(result.content).toContain('*Exported December 1, 2026*');
+    });
+
+    it('counts the genome markers the file contains in the Legacy Portrait, with the major concerns', async () => {
+      await setupExportMeta();
+      getGenomeSummary.mockResolvedValueOnce({
+        uploaded: true, snpCount: 600000, markerCount: 10,
+        statusCounts: { beneficial: 1, typical: 2, concern: 1, major_concern: 2, not_found: 4 },
+      });
+      const { content } = await exportDigitalTwin('legacy_portrait');
+      expect(content).toContain('- **Markers found**: 6\n- Beneficial: 1 | Typical: 2 | Concern: 1 | Major concern: 2');
     });
 
     it('should export as individual files', async () => {
@@ -1770,21 +1788,43 @@ Forgets the budget and recommends lodging that exceeds it.
       expect(result.missing.length).toBe(result.total);
     });
 
-    it('should detect found sections by keywords in content', async () => {
-      const meta = makeMeta({
-        documents: [
-          makeDocMeta({ filename: 'NOTES.md', title: 'Notes' })
-        ]
-      });
+    const SECTIONS = ['identity', 'values', 'communication', 'decision_making', 'non_negotiables', 'error_intolerance'];
+    // What the page lists as missing for these documents: `{ filename: content }`.
+    const missingFor = async (files, entry = {}) => {
+      const meta = makeMeta({ documents: Object.keys(files).map((filename) => makeDocMeta({ id: filename, filename, title: 'Notes', ...entry })) });
       await setupMetaFile(meta);
-      readFile.mockImplementation(async (filePath) => {
-        if (filePath.includes('meta.json')) return JSON.stringify(meta);
-        return '# Identity\n\nMy name is Test. My role is developer. I value honesty. Communication style is direct. Decision making is fast. Non-negotiable principles. Error intolerance for sloppy work.';
-      });
+      readFile.mockImplementation(async (filePath) => (filePath.includes('meta.json')
+        ? JSON.stringify(meta) : files[Object.keys(files).find((name) => filePath.endsWith(name))]));
+      return (await validateCompleteness()).missing.map(({ id }) => id);
+    };
 
-      const result = await validateCompleteness();
-      expect(result.found).toBeGreaterThan(0);
-      expect(result.score).toBeGreaterThan(0);
+    it('does not take common words in running text for a section', async () => {
+      expect(await missingFor({
+        'NOTES.md': 'I never skip coffee and my name is Ann. My style is calm. I hate noise. My values are simple. The risk is low.',
+      })).toEqual(SECTIONS);
+      expect(await missingFor({ 'NOTES.md': '## Career milestones\n\nWhatever.' })).toEqual(SECTIONS);
+    });
+
+    it('counts the own document of a section, unless it is empty or switched off', async () => {
+      const own = (content) => Object.fromEntries(['DECISION_HEURISTICS.md', 'NON_NEGOTIABLES.md', 'ERROR_INTOLERANCE.md'].map((name) => [name, content]));
+      expect(await missingFor(own('An answer.'))).toEqual(['identity', 'values', 'communication']);
+      expect(await missingFor(own('\n'))).toEqual(SECTIONS);
+      expect(await missingFor(own('An answer.'), { enabled: false })).toEqual(SECTIONS);
+      expect(await missingFor({ 'PREFERENCES.md': 'An answer.' })).not.toContain('decision_making');
+    });
+
+    it('counts the filled-in headings of a setup wizard document', async () => {
+      const soul = [
+        '# Soul Document', '## Identity', '**Name:** Ann', '## Core Values', '', '## Communication Style', '- **Preferred Tone**: Calm',
+        '## Decision Making', '### Speed', 'Quick.', '## Non-Negotiables', '', '---', '*Generated via Soul Creation Wizard*',
+      ].join('\n');
+      expect(await missingFor({ 'NOTES.md': soul })).toEqual(['values', 'non_negotiables', 'error_intolerance']);
+    });
+
+    it('does not count a section whose fields the wizard left as Not specified (#26794)', async () => {
+      const skipped = ['## Communication Style', '', '- **Preferred Tone**: Not specified', '- **Verbosity**: Not specified', '## Decision Making', '- **Decision Speed**: Not specified'].join('\n');
+      expect(await missingFor({ 'NOTES.md': skipped })).toEqual(SECTIONS);
+      expect(await missingFor({ 'NOTES.md': skipped.replace('Not specified', 'Calm') })).not.toContain('communication');
     });
 
     it('should return suggestions for missing sections', async () => {
@@ -1869,17 +1909,14 @@ Forgets the budget and recommends lodging that exceeds it.
   });
 
   describe('getGapRecommendations', () => {
-    it('should calculate confidence and return gaps when no confidence exists', async () => {
-      // When no confidence, calculateConfidence is called which needs getDocuments
+    it('returns gaps but stores no estimate for a twin without text (#26711)', async () => {
       await setupMetaFile(makeMeta());
 
       const result = await getGapRecommendations();
       expect(Array.isArray(result)).toBe(true);
       expect(result.length).toBeGreaterThan(0);
       expect(result[0]).toHaveProperty('dimension');
-      const confidence = await getConfidence();
-      expect(confidence).toBeDefined();
-      expect(confidence.overall).toBeGreaterThanOrEqual(0);
+      expect(await getConfidence()).toBeNull();
     });
 
     it('should return existing gaps from meta', async () => {

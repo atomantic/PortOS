@@ -1,7 +1,7 @@
 /** Cut admission refuses a second concurrent cut, cut ids never collide within the same millisecond, and a cut names the shots it is missing. */
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
 import { createFakeBlender, exampleManifest } from '../musicVideo/blender/__blenderFixture.js';
@@ -115,6 +115,24 @@ it('names a shot whose render finished while the cut was assembled, until a new 
 
   await settled(owner, [(await startBlenderCut(owner, { quality: 'preview' })).job.id]);
   expect((await getBlenderState(owner)).cuts[0]).toMatchObject({ missing: ['s030'], rerendered: [] });
+});
+
+it('removes only the oldest cut of the same quality once eight are kept', async () => {
+  const owner = await syncedOwner();
+  const folder = join(owner.workspaceDir, 'renders', 'cuts');
+  const listed = ['preview', 'final'].flatMap((quality) => Array.from({ length: 8 }, (_, age) => ({
+    id: `${quality}-${age}`, quality, file: `${quality}-${age}.mp4`, createdAt: `2026-01-0${8 - age}T00:00:00.000Z`,
+  })));
+  mkdirSync(folder, { recursive: true });
+  for (const { file } of listed) writeFileSync(join(folder, file), 'video');
+  writeFileSync(join(folder, 'cuts.json'), JSON.stringify(listed));
+
+  await settled(owner, [(await startBlenderCut(owner, { quality: 'preview' })).job.id]);
+  const { cuts } = await getBlenderState(owner);
+  const older = cuts.map(({ id }) => id).filter((id) => listed.some((cut) => cut.id === id));
+  expect(older.sort()).toEqual(listed.map(({ id }) => id).filter((id) => id !== 'preview-7').sort());
+  expect(readdirSync(folder)).toHaveLength(17);
+  expect(readdirSync(folder)).not.toContain('preview-7.mp4');
 });
 
 it('ends the log of a failed cut with the reason in the job list', async () => {

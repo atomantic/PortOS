@@ -5,7 +5,7 @@
 // Stored in settings because gallery images are local to an install and the catalog itself is
 // static code.
 
-import { getSettings, updateSettingsWith } from '../settings.js';
+import { getSettings, readSettingsStrict, updateSettingsWith } from '../settings.js';
 import {
   MUSIC_VIDEO_CHARACTER_STYLES, getMusicVideoCharacterStyle, musicVideoCharacterSheetPrompt,
   summarizeMusicVideoCharacterStyle,
@@ -31,6 +31,21 @@ export async function getCharacterStyleDetail(id) {
   const style = getMusicVideoCharacterStyle(id);
   if (!style) return null;
   return { ...style, sheetPrompt: musicVideoCharacterSheetPrompt(style), referenceImageId: await getCharacterStyleReferenceImage(id) };
+}
+
+/**
+ * `[{ id, title, data: { referenceImageId }, unreadable? }]` for the media usage index: each style's sheet as an app
+ * path. A settings file that cannot be read is one `unreadable` row, never "no sheets".
+ */
+export async function listCharacterStyleUsageRows() {
+  const { corrupt, settings } = await readSettingsStrict();
+  if (corrupt) return [{ id: 'settings', title: 'Music Video character styles', data: null, unreadable: true }];
+  return Object.entries(settings[SETTINGS_KEY] || {})
+    .filter(([, stored]) => stored?.referenceImageId)
+    .map(([id, stored]) => ({
+      id, title: getMusicVideoCharacterStyle(id)?.label ?? id,
+      data: { referenceImageId: `/data/images/${encodeURIComponent(stored.referenceImageId)}` },
+    }));
 }
 
 /** Sets (or clears, with null) the install's character sheet for a style. */

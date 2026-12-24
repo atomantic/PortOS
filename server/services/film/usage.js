@@ -11,11 +11,12 @@
  *   - a shot that left the film loses its frames at the next sync, and
  *     everything else it rendered when the frames are cleared.
  * Clearing preserves videos, stills and posters for shots still in the film,
- * plus every cut and log. Removed shots lose their whole render folder.
+ * plus every cut and log. Removed shots lose their whole render folder, their
+ * note and their motion references.
  */
 import { lstat, readdir, rm, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { MUSIC_VIDEO_BLENDER_SHOT_ID } from '../../lib/musicVideo/musicVideoBlender.js';
+import { MUSIC_VIDEO_BLENDER_SHOT_ID, normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
 import { assertInsideWithoutSymlinks, blenderRefusal, blenderRendersDir, blenderSrcDir, blenderWorkspaceDir, readBlenderJson } from './workspace.js';
 import { readBlenderManifest } from './manifest.js';
 import { BLENDER_RENDER_QUALITIES, blenderCompositedHandlesDir, blenderFramesDir, blenderLayersRoot, blenderRenderFile, blenderShotVideo } from './renderIndex.js';
@@ -53,16 +54,18 @@ async function renderedShotIds(owner) {
 
 /**
  * What clearing would remove: the `frames` folder of every finished render,
- * and the whole folder of every shot the synced film no longer lists. Before
+ * and everything kept for a shot the synced film no longer lists. Before
  * the first sync no shot counts as removed.
  */
 async function clearableFolders(owner) {
   const manifest = await readBlenderManifest(owner);
   const listed = manifest ? new Set(manifest.shots.map((shot) => shot.id)) : null;
   const frames = [];
-  const removedShots = [];
-  for (const shotId of await renderedShotIds(owner)) {
-    if (listed && !listed.has(shotId)) { removedShots.push(shotId); continue; }
+  const rendered = await renderedShotIds(owner);
+  const { notes, motionReferences } = normalizeBlenderRecord(await owner.readRecord());
+  const removedShots = listed ? [...new Set([...rendered, ...Object.keys(notes), ...Object.keys(motionReferences)])].filter((shotId) => !listed.has(shotId)) : [];
+  for (const shotId of rendered) {
+    if (removedShots.includes(shotId)) continue;
     for (const quality of BLENDER_RENDER_QUALITIES) {
       const meta = await readBlenderJson(blenderRenderFile(owner, shotId, quality));
       // Finished means its video exists: those frames have nothing left to give PortOS.
@@ -137,6 +140,13 @@ async function clearFrames(owner) {
     const folder = join(blenderRendersDir(owner), shotId);
     await assertInsideWithoutSymlinks(blenderWorkspaceDir(owner), folder);
     await rm(folder, { recursive: true, force: true });
+  }
+  if (removedShots.length) {
+    const kept = (byShot) => Object.fromEntries(Object.entries(byShot).filter(([shotId]) => !removedShots.includes(shotId)));
+    await owner.writeRecord((current) => {
+      const { notes, motionReferences } = normalizeBlenderRecord(current);
+      return { notes: kept(notes), motionReferences: kept(motionReferences) };
+    });
   }
   const usage = await getBlenderDiskUsage(owner);
   console.log(`🧹 Blender film ${owner.id.slice(0, 11)}: cleared rendered frames (${frames.length} renders, ${removedShots.length} removed shots)`);

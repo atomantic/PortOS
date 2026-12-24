@@ -103,8 +103,8 @@ export async function readPersistentMindWakeSignals(root, { workWaiting = false 
     };
     signals.push(signal);
     if (provider.whenIdle && (!signal.enabled || missingCapabilities.length)) continue;
-    // A queue that could not be read may hold work.
-    if (provider.whenIdle && (workWaiting || signals.some(({ enabled, total }) => enabled && total !== 0))) {
+    // A queue that could not be read may hold work. One the Mind has no grant for holds none it can do.
+    if (provider.whenIdle && (workWaiting || signals.some(({ enabled, total, missingCapabilities: missing }) => enabled && total !== 0 && !missing.length))) {
       signal.hold = 'work-waiting';
       continue;
     }

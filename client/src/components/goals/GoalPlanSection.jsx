@@ -3,9 +3,22 @@ import {
   CalendarPlus, CalendarX, RefreshCw, ListChecks
 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import { plural } from '../../lib/formatters';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { PRIORITY_BADGE } from './goalConstants';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
+
+// What accepting a proposal does to the goal's current milestones (the server
+// keeps completed ones and replaces the rest). Empty when there are none.
+function replacementNotice(milestones = []) {
+  const done = milestones.filter(m => m.completedAt).length;
+  const open = milestones.length - done;
+  const stay = done === 1 ? 'stays' : 'stay';
+  if (!open) return done ? `Your ${plural(done, 'completed milestone')} ${stay}.` : '';
+  const replaces = `Replaces ${plural(open, 'open milestone')}.`;
+  return done ? `${replaces} Your ${plural(done, 'completed one')} ${stay}.` : replaces;
+}
 
 export default function GoalPlanSection({
   goal, pendingActions, planOpen, setPlanOpen, generatingPhases, handleGeneratePhases,
@@ -14,7 +27,10 @@ export default function GoalPlanSection({
   handleAcceptDecomposition,
   schedulingBusy, handleSchedule, handleReschedule, handleRemoveSchedule
 }) {
+  const planRef = useSwapFocus(Boolean(proposedPhases));
+  const tasksRef = useSwapFocus(Boolean(proposedDecomposition));
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+  const notice = replacementNotice(goal.milestones);
   return (
     <div>
       <button
@@ -30,6 +46,7 @@ export default function GoalPlanSection({
       {planOpen && (
         <div className="mt-2 space-y-2">
           <button
+            ref={planRef}
             onClick={handleGeneratePhases}
             disabled={!goal.targetDate || generatingPhases}
             className="port-btn port-btn-tint w-full px-3 py-1.5 text-xs rounded disabled:opacity-50 flex items-center justify-center gap-1"
@@ -44,6 +61,7 @@ export default function GoalPlanSection({
           {proposedPhases && (
             <div className="space-y-1.5">
               <p className="text-[10px] text-gray-500">{proposedPhases.length} phases proposed</p>
+              {notice && <p className="text-[10px] text-port-warning">{notice}</p>}
               {proposedPhases.map((phase, idx) => (
                 <div key={phase._key ?? idx} className="p-2 rounded bg-port-bg border border-port-border space-y-1">
                   <div className="space-y-1">
@@ -147,6 +165,7 @@ export default function GoalPlanSection({
 
           {/* Decompose — milestones pre-populated with tasks */}
           <button
+            ref={tasksRef}
             onClick={handleDecompose}
             disabled={decomposing}
             className="w-full px-3 py-1.5 text-xs rounded bg-port-accent-2/20 text-port-accent-2 disabled:opacity-50 flex items-center justify-center gap-1"
@@ -158,6 +177,7 @@ export default function GoalPlanSection({
           {proposedDecomposition && (
             <div className="space-y-1.5">
               <p className="text-[10px] text-gray-500">{proposedDecomposition.length} milestones proposed</p>
+              {notice && <p className="text-[10px] text-port-warning">{notice}</p>}
               {proposedDecomposition.map((ms, idx) => (
                 <div key={ms._key ?? idx} className="p-2 rounded bg-port-bg border border-port-border space-y-1.5">
                   <div className="flex items-start gap-2">
@@ -269,12 +289,12 @@ export default function GoalPlanSection({
           )}
 
           {/* Schedule Controls */}
-          {goal.milestones?.length > 0 && goal.timeBlockConfig && (
+          {(goal.scheduledEvents?.length > 0 || (goal.milestones?.length > 0 && goal.timeBlockConfig)) && (
             <div className="pt-2 border-t border-port-border space-y-2">
               <div className="text-[10px] text-gray-500">
                 <CalendarPlus className="w-3 h-3 inline mr-1" />
                 {goal.scheduledEvents?.length
-                  ? `${goal.scheduledEvents.length} events scheduled`
+                  ? `${plural(goal.scheduledEvents.length, 'event')} scheduled`
                   : 'No events scheduled'}
               </div>
               {!goal.scheduledEvents?.length ? (
@@ -288,14 +308,17 @@ export default function GoalPlanSection({
                 </button>
               ) : (
                 <div className="flex gap-1">
-                  <button
-                    onClick={handleReschedule}
-                    disabled={schedulingBusy}
-                    className="port-studio-btn port-btn-tint flex-1 px-2 py-1 text-xs rounded disabled:opacity-50 flex items-center justify-center gap-1"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    Reschedule
-                  </button>
+                  {/* Reschedule takes the blocks out first, so without these two it would only remove them. */}
+                  {goal.timeBlockConfig && goal.targetDate && (
+                    <button
+                      onClick={handleReschedule}
+                      disabled={schedulingBusy}
+                      className="port-studio-btn port-btn-tint flex-1 px-2 py-1 text-xs rounded disabled:opacity-50 flex items-center justify-center gap-1"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      Reschedule
+                    </button>
+                  )}
                   <button
                     onClick={() => requestDelete('schedule')}
                     disabled={schedulingBusy}

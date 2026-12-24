@@ -3,20 +3,15 @@ import { useState } from 'react';
 import { Gauge, RefreshCw, TrendingUp, TrendingDown } from '../icons';
 import { calculateDigitalTwinConfidence } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
+import ListLoadError from '../ui/ListLoadError';
+import { Link } from '../../lib/router/index.js';
+import { startingSelection } from '../../lib/providers/providerModels.js';
+import RunAgainAlert from './RunAgainAlert';
+import TwinContextChip from './TwinContextChip';
+import TwinProviderPicker from './TwinProviderPicker';
 import { formatDateTime } from '../../lib/formatters';
-
-const DIMENSION_LABELS = {
-  openness: 'Openness',
-  conscientiousness: 'Conscientiousness',
-  extraversion: 'Extraversion',
-  agreeableness: 'Agreeableness',
-  neuroticism: 'Neuroticism',
-  values: 'Values',
-  communication: 'Communication',
-  decision_making: 'Decision Making',
-  boundaries: 'Boundaries',
-  identity: 'Identity'
-};
+import { DIMENSION_LABELS } from './constants';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const DIMENSION_ICONS = {
   openness: '🎨',
@@ -55,20 +50,45 @@ function getConfidenceHint(score) {
   return 'More enrichment needed for accurate personality modeling.';
 }
 
-export default function ConfidenceGauge({ confidence, onRecalculate }) {
-  const [calculating, setCalculating] = useState(false);
+export default function ConfidenceGauge({ confidence, providers, providerList, onRecalculate }) {
+  // Which calculation runs: 'local', 'model' or null.
+  const [calculating, setCalculating] = useState(null);
+  // Providers load in the parent, so the default is derived; only a user's pick is stored.
+  const [pickedProvider, setPickedProvider] = useState(null);
+  const selectedProvider = pickedProvider ?? startingSelection(providers);
+  // A failed model call reports here and leaves the last scores on screen.
+  const [modelError, setModelError] = useState(null);
+  const askRef = useSwapFocus(Boolean(modelError));
+  const [modelContext, setModelContext] = useState(null);
   const [showAll, setShowAll] = useState(false);
 
   const handleRecalculate = async () => {
-    setCalculating(true);
+    setCalculating('local');
     const result = await calculateDigitalTwinConfidence(undefined, undefined, { silent: true }).catch(e => ({ error: e.message }));
     if (result.error) {
       toast.error(result.error);
     } else {
       toast.success('Confidence recalculated');
+      setModelError(null);
+      setModelContext(null);
       onRecalculate?.();
     }
-    setCalculating(false);
+    setCalculating(null);
+  };
+
+  const handleAskModel = async () => {
+    setCalculating('model');
+    setModelError(null);
+    const { providerId, model } = selectedProvider;
+    const result = await calculateDigitalTwinConfidence(providerId, model, { silent: true }).catch(e => ({ error: e.message }));
+    if (result.error) {
+      setModelError(result.error);
+    } else {
+      setModelContext(result.context ?? null);
+      toast.success('Confidence scored by the model');
+      onRecalculate?.();
+    }
+    setCalculating(null);
   };
 
   const overall = measured(confidence?.overall);
@@ -84,16 +104,16 @@ export default function ConfidenceGauge({ confidence, onRecalculate }) {
   return (
     <div className="bg-port-card rounded-lg border border-port-border p-6">
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-port-text flex items-center gap-2">
           <Gauge size={20} />
           Twin Confidence
         </h2>
         <button
           onClick={handleRecalculate}
-          disabled={calculating}
-          className="text-sm text-port-accent hover:text-white transition-colors flex items-center gap-1"
+          disabled={calculating !== null}
+          className="text-sm text-port-accent hover:text-port-text transition-colors flex items-center gap-1"
         >
-          {calculating ? (
+          {calculating === 'local' ? (
             <>
               <RefreshCw className="w-3 h-3 animate-spin" />
               Calculating...
@@ -151,26 +171,71 @@ export default function ConfidenceGauge({ confidence, onRecalculate }) {
           <div className={`text-lg font-semibold ${overallColor.text}`}>
             {getConfidenceLabel(overall)}
           </div>
-          <p className="text-sm text-gray-400 mt-1">
+          <p className="text-sm text-port-text-muted mt-1">
             {getConfidenceHint(overall)}
           </p>
           {confidence?.lastCalculated && (
-            <p className="text-xs text-gray-500 mt-2">
+            <p className="text-xs text-port-text-muted mt-2">
               Last calculated: {formatDateTime(confidence.lastCalculated)}
             </p>
           )}
+          {overall !== null && (
+            <p className="text-xs text-port-text-muted mt-1">
+              {confidence.source === 'model'
+                ? 'Scored by a model. Analyze Traits keeps these scores; Recalculate replaces them with the local estimate.'
+                : 'Local estimate, made without a model.'}
+              {' '}<TwinContextChip context={confidence.source === 'model' ? modelContext : null} />
+            </p>
+          )}
         </div>
+      </div>
+
+      {/* Model scoring: the provider and model are on screen before the click */}
+      <div className="mb-6">
+        {providerList?.state === 'error' ? (
+          <ListLoadError what="AI providers" error={providerList.error} onRetry={providerList.retry} />
+        ) : selectedProvider ? (
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <TwinProviderPicker
+              compact
+              className="flex-1 min-w-0"
+              label="Model for Twin Confidence"
+              providers={providers}
+              selected={selectedProvider}
+              onChange={setPickedProvider}
+              disabled={calculating !== null}
+            />
+            <button
+              ref={askRef}
+              type="button"
+              onClick={handleAskModel}
+              disabled={calculating !== null}
+              className="port-btn port-btn-secondary flex gap-2 min-h-[44px]"
+            >
+              {calculating === 'model' && <RefreshCw className="w-4 h-4 animate-spin" />}
+              {calculating === 'model' ? 'Asking...' : 'Ask a model'}
+            </button>
+          </div>
+        ) : providerList?.state === 'ready' && (
+          <p className="text-sm text-port-text-muted">
+            To have a model score these, enable one in <Link to="/ai" className="text-port-accent underline">AI Providers</Link>.
+          </p>
+        )}
+        {modelError && (
+          <RunAgainAlert onRun={handleAskModel} disabled={calculating !== null}>{modelError}</RunAgainAlert>
+        )}
       </div>
 
       {confidence && (
         <>
           {/* Dimension Breakdown */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-sm text-gray-400 mb-2">
+            <div className="flex items-center justify-between text-sm text-port-text-muted mb-2">
               <span>Dimensions</span>
               <button
                 onClick={() => setShowAll(!showAll)}
-                className="text-port-accent hover:text-white transition-colors"
+                aria-expanded={showAll}
+                className="text-port-accent hover:text-port-text transition-colors"
               >
                 {showAll ? 'Show Less' : `Show All (${sortedDimensions.length})`}
               </button>
@@ -193,7 +258,7 @@ export default function ConfidenceGauge({ confidence, onRecalculate }) {
                   <span className="text-lg">{icon}</span>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm text-white truncate">{label}</span>
+                      <span className="text-sm text-port-text truncate">{label}</span>
                       <span className={`text-sm font-medium ${color.text}`}>
                         {valueText}
                       </span>
@@ -224,15 +289,15 @@ export default function ConfidenceGauge({ confidence, onRecalculate }) {
           <div className="flex items-center gap-4 mt-4 pt-4 border-t border-port-border text-xs">
             <div className="flex items-center gap-1">
               <div className="w-2 h-2 rounded-full bg-port-success" />
-              <span className="text-gray-400">Strong (80%+)</span>
+              <span className="text-port-text-muted">Strong (80%+)</span>
             </div>
             <div className="flex items-center gap-1">
               <div className="w-2 h-2 rounded-full bg-port-warning" />
-              <span className="text-gray-400">Moderate (60-79%)</span>
+              <span className="text-port-text-muted">Moderate (60-79%)</span>
             </div>
             <div className="flex items-center gap-1">
               <div className="w-2 h-2 rounded-full bg-port-error" />
-              <span className="text-gray-400">Needs Work (&lt;60%)</span>
+              <span className="text-port-text-muted">Needs Work (&lt;60%)</span>
             </div>
           </div>
         </>

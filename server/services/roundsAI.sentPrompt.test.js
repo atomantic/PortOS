@@ -58,3 +58,11 @@ describe('generateRound sent prompt', () => {
     expect(out.promptAdditions.map((a) => a.id)).not.toContain('existing-draft');
   });
 });
+
+describe('generateRound answer', () => {
+  it('leaves out what the answer did not hold, so applying it cannot clear lyrics', async () => {
+    ai.runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify({ notes: 'Slow down', sections: null, layers: [] }), model: 'm' });
+    const { song } = await generateRound({ title: 'x' });
+    expect(song).toEqual({ notes: 'Slow down', layers: [] });
+  });
+});

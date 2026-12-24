@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { REF_MAX_LENGTH } from '../../../../server/lib/mediaItemKey.js';
+import userEvent from '@testing-library/user-event';
+import toast from '../ui/Toast';
 import PinToMoodBoardMenu from './PinToMoodBoardMenu';
 
 // Mock the api surface the menu (and the shared shell) reach for.
@@ -82,6 +84,20 @@ describe('PinToMoodBoardMenu', () => {
       },
       { silent: true },
     );
+  });
+
+  it('pins a clip as a video the board can play, and looks it up by its poster', async () => {
+    api.listMoodBoardPins.mockResolvedValue([{ id: 'b1', name: 'Refs', pinnedItemId: null }]);
+    api.addMoodBoardItem.mockResolvedValue({ id: 'mbi-3', type: 'video', mediaKey: 'video:ferry.mp4' });
+    const imageUrl = '/data/video-thumbnails/ferry.jpg';
+
+    render(<PinToMoodBoardMenu item={{ kind: 'video', key: 'video:job-7', id: 'job-7', filename: 'ferry.mp4', previewUrl: imageUrl }} />);
+    fireEvent.click(screen.getByTitle('Pin to mood board'));
+    const row = await screen.findByRole('button', { name: /Refs/ });
+    await act(async () => { fireEvent.click(row); });
+
+    expect(api.listMoodBoardPins).toHaveBeenCalledWith({ mediaKey: null, imageUrl }, { silent: true });
+    expect(api.addMoodBoardItem).toHaveBeenCalledWith('b1', { type: 'video', mediaKey: 'video:ferry.mp4', imageUrl }, { silent: true });
   });
 
   it('unpins when the board already contains the media-key (toggle)', async () => {
@@ -199,5 +215,22 @@ describe('PinToMoodBoardMenu', () => {
       { type: 'image', mediaKey: 'image:hero.png' },
       { silent: true },
     );
+  });
+
+  it('searches with what is typed at once, and shows the board of a name that exists (#26672)', async () => {
+    let arrive;
+    api.listMoodBoardPins.mockReturnValue(new Promise((resolve) => { arrive = resolve; }));
+    const user = userEvent.setup();
+    render(<PinToMoodBoardMenu item={imageItem} />);
+    await user.click(screen.getByTitle('Pin to mood board'));
+    await user.keyboard('board 3{Enter}');
+    await act(async () => arrive(Array.from({ length: 8 }, (_, n) => ({ id: `b${n}`, name: `Board ${n}`, pinnedItemId: null }))));
+    const rows = () => within(screen.getByRole('list')).getAllByRole('button').map((el) => el.textContent);
+    expect(rows()).toEqual(['Board 3']);
+
+    await user.type(screen.getByRole('textbox', { name: 'New board name' }), 'BOARD 5{Enter}');
+    expect(rows()).toEqual(['Board 5']);
+    expect(toast).toHaveBeenCalledWith('You already have a mood board with this name. Pick it in the list.');
+    expect(api.createMoodBoard).not.toHaveBeenCalled();
   });
 });

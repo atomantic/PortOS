@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from '../lib/router/index.js';
 import { History, Search, Loader2, Navigation, Play, LayoutGrid, BookMarked, X } from './icons';
 import { SEARCH_SOURCE_ICONS } from '../lib/searchSourceIcons.js';
 import { useCmdKSearch } from '../hooks/useCmdKSearch';
+import { openKeyboardHelp } from '../hooks/useKeyboardHelp';
 import { useEscLayer } from '../hooks/useEscLayer.js';
 import useFocusTrap, { FocusTrapParent, useFocusTrapPortalRef } from '../hooks/useFocusTrap.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
@@ -293,6 +294,11 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
       id: 'shell.choose-theme', label: 'Choose theme…',
       aliases: ['themes', 'colors', 'palette'],
       openPicker: true,
+    },
+    {
+      id: 'shell.keyboard-shortcuts', label: 'Keyboard shortcuts',
+      aliases: ['shortcuts', 'hotkeys', 'keybindings', 'help', '?'],
+      run: () => openKeyboardHelp(),
     },
     ...(desktop ? [{
       id: 'shell.toggle-sidebar',

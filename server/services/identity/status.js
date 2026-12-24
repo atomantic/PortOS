@@ -1,13 +1,12 @@
 import { getGenomeSummary } from '../genome.js';
+import { isStatedChronotype, readChronotype } from './chronotype.js';
+import { isStatedLongevity, readLongevity } from './longevity.js';
+import { foundMarkerCount } from './markers.js';
 import { getTasteProfile } from '../taste-questionnaire.js';
 import {
   IDENTITY_FILE,
-  CHRONOTYPE_FILE,
-  LONGEVITY_FILE,
   GOALS_FILE,
   DEFAULT_IDENTITY,
-  DEFAULT_CHRONOTYPE,
-  DEFAULT_LONGEVITY,
   DEFAULT_GOALS,
   ensureIdentityDir,
   loadJSON
@@ -21,7 +20,7 @@ export async function getIdentityStatus() {
   // Check genome status
   const genomeSummary = await getGenomeSummary();
   if (genomeSummary?.uploaded) {
-    const markerCount = genomeSummary.markerCount || 0;
+    const markerCount = foundMarkerCount(genomeSummary);
     identity.sections.genome = {
       status: markerCount > 0 ? 'active' : 'pending',
       label: 'Genome',
@@ -33,8 +32,8 @@ export async function getIdentityStatus() {
   }
 
   // Check chronotype status
-  const chronotype = await loadJSON(CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE);
-  if (chronotype.derivedAt) {
+  const chronotype = await readChronotype();
+  if (isStatedChronotype(chronotype)) {
     identity.sections.chronotype = {
       status: 'active',
       label: 'Chronotype',
@@ -51,8 +50,8 @@ export async function getIdentityStatus() {
   }
 
   // Check longevity status
-  const longevity = await loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY);
-  if (longevity.derivedAt) {
+  const longevity = await readLongevity();
+  if (isStatedLongevity(longevity)) {
     const markerCount = Object.keys(longevity.longevityMarkers).length +
       Object.keys(longevity.cardiovascularMarkers).length;
     identity.sections.longevity = {

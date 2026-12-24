@@ -18,9 +18,9 @@ const present = () => false;
 function fixture() {
   return {
     visible: true, lanes: { segments: [still, clip], overlays: [overlay], audio: { clipVolume: 0.8, tracks: [bed] } },
-    playSegments: [still, clip], playTracks: [bed], total: 4, canvasAspect: 0.75, playheadRef: { current: 0 },
-    reportBedDuration: vi.fn(), metaFor: () => meta, selection: null, setSelection: vi.fn(),
-    removeFromLane: vi.fn(), updateLanes: vi.fn(), isSegmentMissing: present, isOverlayMissing: present, isBedMissing: present, bedName: (track) => track.assetFile,
+    playSegments: [still, clip], playTracks: [bed], total: 4, canvasAspect: 0.75, playheadRef: { current: 0 }, playersRef: { current: {} },
+    reportBedDuration: vi.fn(), metaFor: () => meta, imageFor: (filename) => ({ filename }), selection: null, setSelection: vi.fn(),
+    removeFromLane: vi.fn(), cutSegment: vi.fn(), isSegmentMissing: present, isOverlayMissing: present, isBedMissing: present, bedName: (track) => track.assetFile,
   };
 }
 
@@ -40,6 +40,8 @@ it('scrubs across a still-to-video seam and mixes the overlay and bed at project
   expect(video.parentElement.querySelector('img[src="/data/images/opening.png"]')).toBeInTheDocument();
   expect(video.parentElement).toHaveStyle({ aspectRatio: '0.75' });
   expect(caption).toHaveStyle({ left: '10%', top: '20%', width: '30%', opacity: '0' });
+  // An overlay can be wider than the canvas; the base style caps every image at 100%.
+  expect(caption).toHaveClass('max-w-none');
 
   const slider = screen.getByRole('slider', { name: 'Playhead position' });
   fireEvent.change(slider, { target: { value: '2' } });
@@ -234,4 +236,114 @@ it('does not start a clip whose metadata loads while the playhead is in its held
   fireEvent.loadedMetadata(video);
   expect(video.currentTime).toBe(2);
   expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
+});
+
+it('cuts the clip in the preview at the picture on screen, and says why a button is off', () => {
+  const props = fixture();
+  render(<VideoTimelineWorkspace {...props} />);
+  const button = (name) => screen.getByRole('button', { name });
+  const slider = screen.getByRole('slider', { name: 'Playhead position' });
+
+  // On the still's first frame.
+  expect(button('Split')).toHaveAttribute('aria-disabled', 'true');
+  expect(button('Split')).toHaveAttribute('title', expect.stringMatching(/past the start/));
+  fireEvent.click(button('Split'));
+  expect(props.cutSegment).not.toHaveBeenCalled();
+
+  // One second into the clip, which starts at 2 s and plays its source from 3 s.
+  seekTo(3);
+  fireEvent.click(button('End here'));
+  expect(props.cutSegment).toHaveBeenLastCalledWith('clip', [expect.objectContaining({ inSec: 3, outSec: 3 + 25 / 24 })], 'end change');
+  expect(slider).toHaveValue('3');
+
+  fireEvent.click(button('Split'));
+  const [key, parts, what] = props.cutSegment.mock.lastCall;
+  expect([key, what, parts.map((part) => [part.inSec, part.outSec])]).toEqual(['clip', 'split', [[3, 4], [4, 5]]]);
+
+  // The playhead follows the picture to the clip's new start.
+  fireEvent.click(button('Start here'));
+  expect(props.cutSegment).toHaveBeenLastCalledWith('clip', [expect.objectContaining({ inSec: 4, outSec: 5 })], 'start change');
+  expect(slider).toHaveValue('2');
+});
+
+it('moves the playhead from the time ruler by press, drag and keys, leaving the lanes still under a drag', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+  const long = { ...still, durationSec: 600 };
+  const props = { ...fixture(), playSegments: [long], total: 600 };
+  render(<VideoTimelineWorkspace {...props} />);
+  const ruler = screen.getByRole('slider', { name: 'Timeline ruler' });
+  // The lanes are scrolled 300 px sideways, past their 8 px padding.
+  vi.spyOn(ruler, 'getBoundingClientRect').mockReturnValue({ left: -292 });
+  // jsdom has no PointerEvent, which drops the position from `fireEvent.pointerDown`.
+  const pointer = (type, clientX) => fireEvent(ruler, Object.assign(new MouseEvent(type, { bubbles: true, clientX }), { pointerId: 1 }));
+
+  pointer('pointermove', 100);
+  expect(props.playheadRef.current).toBe(0);
+  pointer('pointerdown', 8);
+  expect(props.playheadRef.current).toBe(5);
+  // Far past the right edge: the playhead follows, the lanes do not.
+  pointer('pointermove', 2108);
+  expect(props.playheadRef.current).toBe(40);
+  expect(lanesOf().scrollLeft).toBe(0);
+  // A release and a cancel both end in a lost capture.
+  pointer('lostpointercapture', 2108);
+  pointer('pointermove', 8);
+  expect(props.playheadRef.current).toBe(40);
+
+  const press = (key, shiftKey = false) => fireEvent.keyDown(ruler, { key, shiftKey });
+  press('ArrowRight');
+  expect(props.playheadRef.current).toBeCloseTo(40 + 1 / 24);
+  expect(ruler).toHaveAttribute('aria-valuetext', '0:40.04');
+  expect(lanesOf().scrollLeft).toBeGreaterThan(0);
+  press('ArrowLeft', true);
+  expect(props.playheadRef.current).toBeCloseTo(39 + 1 / 24);
+  press('End');
+  expect(props.playheadRef.current).toBe(600);
+  press('Home');
+  expect(props.playheadRef.current).toBe(0);
+
+  // Ten minutes at the lowest zoom (1 px a second): labels two minutes apart.
+  const zoom = screen.getByLabelText('zoom');
+  fireEvent.change(zoom, { target: { value: zoom.min } });
+  expect([...ruler.children].map((label) => label.textContent)).toEqual(['0:00', '2:00', '4:00', '6:00', '8:00', '10:00']);
+});
+
+it('drags the selected overlay in the preview, in canvas fractions, with one edit on release', () => {
+  const props = { ...fixture(), patchLane: vi.fn() };
+  const { rerender } = render(<VideoTimelineWorkspace {...props} />);
+  fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: '3.5' } });
+  const caption = screen.getByTestId('overlay-preview');
+  expect(caption).toHaveClass('pointer-events-none');
+
+  rerender(<VideoTimelineWorkspace {...props} selection={{ lane: 'overlay', key: 'overlay' }} />);
+  expect(caption).not.toHaveClass('pointer-events-none');
+  vi.spyOn(caption.parentElement, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 300, height: 400 });
+  fireEvent.pointerDown(caption, { pointerId: 1, button: 0, clientX: 50, clientY: 100 });
+  fireEvent.pointerMove(caption, { pointerId: 1, clientX: 110, clientY: 200 });
+  expect(caption).toHaveStyle({ left: '30%', top: '45%' });
+  expect(props.patchLane).not.toHaveBeenCalled();
+  fireEvent.pointerUp(caption, { pointerId: 1 });
+  expect(props.patchLane).toHaveBeenCalledExactlyOnceWith('overlay', 'overlay', expect.any(Function), 'position change');
+  expect(props.patchLane.mock.calls[0][2]()).toEqual({ x: 0.3, y: 0.45 });
+});
+
+it('stops the clip before a missing one instead of playing it on', () => {
+  const gone = { ...clip, _key: 'gone', clipId: 'gone' };
+  const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[clip, gone, { ...clip, _key: 'after' }]} total={6}
+    metaFor={(id) => (id === 'gone' ? undefined : meta)} isSegmentMissing={(segment) => segment.clipId === 'gone'} />);
+  const video = container.querySelector('video');
+  seekTo(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  expect(video).not.toHaveClass('invisible');
+  HTMLMediaElement.prototype.pause.mockClear();
+  seekTo(3);
+  HTMLMediaElement.prototype.play.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
+  expect(HTMLMediaElement.prototype.pause.mock.contexts).toContain(video);
+  expect(video).toHaveClass('invisible');
+  expect(screen.getByText('Source missing')).toBeInTheDocument();
+  seekTo(5);
+  expect(video).not.toHaveClass('invisible');
+  expect(screen.queryByText('Source missing')).toBeNull();
 });

@@ -1,12 +1,14 @@
 import { CalendarDays, Unlink } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export default function GoalLinkedCalendars({
   goal, pendingActions, subcalendars, subcalendarsState, subcalendarsError, retrySubcalendars, selectedCalendar, setSelectedCalendar,
   calendarMatchPattern, setCalendarMatchPattern, handleLinkCalendar, handleUnlinkCalendar
 }) {
+  const groupRef = useSwapFocus(goal.linkedCalendars?.length ?? 0);
   return (
-    <div>
+    <div ref={groupRef} role="group" aria-label="Linked calendars">
       <div className="flex items-center gap-1 mb-2">
         <CalendarDays className="w-3.5 h-3.5 text-gray-500" />
         <span className="text-xs font-medium text-gray-400">

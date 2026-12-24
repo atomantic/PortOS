@@ -57,7 +57,7 @@ export const RECORD_PIN_FAMILIES = Object.freeze([
     json: 'data',
     nameSql: 'name',
     noun: 'series',
-    location: 'Series Pipeline → Series settings',
+    location: 'Series Pipeline → Bible → Render backend',
     href: (id) => `/pipeline/series/${encodeURIComponent(id)}`,
     clear: async (recordId) => {
       const { updateSeries } = await import('./pipeline/series.js');
@@ -96,7 +96,7 @@ export const RECORD_PIN_FAMILIES = Object.freeze([
     json: 'data',
     nameSql: "data ->> 'name'",
     noun: 'music video',
-    location: 'Music Video → Project toolbar',
+    location: 'Music Video → Project settings',
     href: (id) => `/music-video/${encodeURIComponent(id)}`,
     clear: async (recordId) => {
       const { updateProject } = await import('./musicVideo/projects/projects.js');

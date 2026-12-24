@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinTraits: vi.fn(),
@@ -19,7 +21,7 @@ vi.mock('../../../services/socket', async () => {
   return { default: new EventEmitter() };
 });
 import socket from '../../../services/socket';
-vi.mock('../SoulWizard', () => ({ default: () => null }));
+vi.mock('../SoulWizard', () => ({ default: ({ onComplete, onCancel }) => <><button type="button" onClick={onCancel}>Skip for now</button><button type="button" onClick={onComplete}>Create Soul</button></> }));
 vi.mock('../PersonalityMap', () => ({ default: ({ traits }) => <div data-testid="map">{traits ? 'traits' : 'no-traits'}</div> }));
 vi.mock('../ConfidenceGauge', () => ({ default: () => <div data-testid="gauge" /> }));
 vi.mock('../GapRecommendations', () => ({ default: ({ gaps }) => <div data-testid="gaps">{gaps.length}</div> }));
@@ -38,6 +40,7 @@ import {
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import OverviewTab from './OverviewTab';
+import { pressControl } from '../../../test/pressControl.js';
 
 const STATUS = { documentCount: 2, healthScore: 50, enabledDocuments: 2, documentsByCategory: {} };
 const renderTab = () => render(
@@ -77,6 +80,17 @@ describe('OverviewTab settings', () => {
     fireEvent.click(save);
     expect(updateDigitalTwinSettings).toHaveBeenCalledExactlyOnceWith({ maxContextTokens: tokens });
     await waitFor(() => expect(input).not.toBeInTheDocument());
+  });
+
+  it('does not send the persona that was active when the panel opened (#26799)', async () => {
+    const tab = (settings) => <MemoryRouter><OverviewTab status={STATUS} settings={settings} onRefresh={() => {}} onSettingsChange={() => {}} /></MemoryRouter>;
+    const settings = { includePrivacyContext: true, maxContextTokens: 4000, activePersonaId: 'persona-one' };
+    const { rerender } = render(tab(settings));
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    rerender(tab({ ...settings, activePersonaId: 'persona-two' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
+    expect(updateDigitalTwinSettings).toHaveBeenCalledExactlyOnceWith({ includePrivacyContext: true, maxContextTokens: 4000 });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Settings' })).toBeNull());
   });
 });
 
@@ -152,6 +166,16 @@ describe('OverviewTab completeness failure', () => {
     expect(await screen.findByText('100%')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('gives a missing section without an Enrich category its next step (#26794)', async () => {
+    getDigitalTwinCompleteness.mockResolvedValue({ score: 50, found: 1, total: 2, missing: [
+      { id: 'identity', label: 'Identity Basics', description: 'Name', suggestion: 'Create a SOUL.md document', enrichmentCategory: null },
+    ] });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: /details|missing/i }));
+    expect(screen.getByText('Create a SOUL.md document.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Documents' })).toHaveAttribute('href', '/digital-twin/documents');
+  });
 });
 
 describe('OverviewTab announcements (#22890)', () => {
@@ -167,7 +191,7 @@ describe('OverviewTab announcements (#22890)', () => {
   it('announces the completeness analysis while it loads', async () => {
     getDigitalTwinCompleteness.mockReturnValue(new Promise(() => {}));
     renderTab();
-    expect(await screen.findByRole('status')).toHaveTextContent('Analyzing completeness…');
+    expect(await screen.findByText('Analyzing completeness…')).toHaveAttribute('role', 'status');
   });
 
   it('renders a failed contradiction check in an alert', async () => {
@@ -176,6 +200,22 @@ describe('OverviewTab announcements (#22890)', () => {
     await screen.findByTestId('picker');
     fireEvent.click(screen.getByRole('button', { name: 'Check for Contradictions' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('provider timed out');
+  });
+
+  it.each([
+    [[], 'No contradictions detected'],
+    [[{ docs: ['A.md'], explanation: 'x' }], '1 contradiction found'],
+  ])('announces the result of a check, and nothing when the next one fails (%j)', async (issues, text) => {
+    detectDigitalTwinContradictions.mockResolvedValueOnce({ issues }).mockRejectedValueOnce(new Error('provider timed out'));
+    renderTab();
+    await screen.findByTestId('picker');
+    const button = screen.getByRole('button', { name: 'Check for Contradictions' });
+    const announced = () => screen.getAllByRole('status').map((region) => region.textContent).join('');
+    fireEvent.click(button);
+    await waitFor(() => expect(announced()).toBe(text));
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('provider timed out');
+    expect(announced()).toBe('');
   });
 
   it('shows contradiction severity as visible text, not color alone', async () => {
@@ -228,7 +268,7 @@ describe('OverviewTab contradiction context chip', () => {
 
   it('shows only the reason when there was nothing to compare', async () => {
     await check({ message: 'Need at least 2 documents to detect contradictions' });
-    expect(await screen.findByText('Need at least 2 documents to detect contradictions')).toBeInTheDocument();
+    expect(await screen.findByText('Need at least 2 documents to detect contradictions', { ignore: '.sr-only' })).toBeInTheDocument();
     expect(screen.queryByText('No contradictions detected')).toBeNull();
   });
 
@@ -239,9 +279,16 @@ describe('OverviewTab contradiction context chip', () => {
 
     detectDigitalTwinContradictions.mockResolvedValue({ issues: [], summary: 'The documents are consistent.' });
     fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
-    expect(await screen.findByText('No contradictions detected')).toBeInTheDocument();
+    expect(await screen.findByText('No contradictions detected', { ignore: '.sr-only' })).toBeInTheDocument();
     expect(screen.getByText('The documents are consistent.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('gives the keyboard back to the check after Run again', async () => {
+    await check({ error: 'The reply could not be read' });
+    detectDigitalTwinContradictions.mockResolvedValue({ issues: [] });
+    await pressControl(userEvent.setup(), await screen.findByRole('button', { name: 'Run again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check for Contradictions' })).toHaveFocus());
   });
 
   it('shows no chip when every document was compared', async () => {
@@ -249,9 +296,20 @@ describe('OverviewTab contradiction context chip', () => {
       issues: [],
       context: { truncated: false, chars: 900, limit: 15000, documentsUsed: ['A.md', 'B.md'], documentsOmitted: 0 },
     });
-    expect(await screen.findByText('No contradictions detected')).toBeInTheDocument();
+    expect(await screen.findByText('No contradictions detected', { ignore: '.sr-only' })).toBeInTheDocument();
     expect(screen.queryByTestId('twin-context-chip')).toBeNull();
   });
+});
+
+it('View Details links the run it stands beside (#26791)', async () => {
+  const user = userEvent.setup();
+  const lastTestRun = { runId: 'run-1', score: 0.2, passed: 3, total: 15, model: 'm1', timestamp: new Date().toISOString() };
+  function Location() { const { pathname, search } = useLocation(); return <p>{pathname + search}</p>; }
+  render(
+    <MemoryRouter><OverviewTab status={{ ...STATUS, lastTestRun }} settings={{}} onRefresh={() => {}} onSettingsChange={() => {}} /><Location /></MemoryRouter>
+  );
+  await user.click(await screen.findByRole('button', { name: 'View Details' }));
+  expect(screen.getByText('/digital-twin/test?run=run-1')).toBeInTheDocument();
 });
 
 describe('OverviewTab CoS integration', () => {
@@ -350,4 +408,30 @@ describe('OverviewTab first run', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Create Your Digital Twin' })).toBeInTheDocument();
   });
+});
+
+it('returns keyboard focus to the Settings button after Save', async () => {
+  updateDigitalTwinSettings.mockResolvedValue({});
+  const user = userEvent.setup();
+  renderTab();
+  await pressControl(user, await screen.findByRole('button', { name: 'Settings' }));
+  await pressControl(user, screen.getByRole('button', { name: 'Save Settings' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Settings' })).toBeNull());
+  expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+});
+
+it('moves keyboard focus to the wizard, back to Start Wizard, and to the overview of the new twin', async () => {
+  const Page = () => {
+    const [status, setStatus] = useState({ documentCount: 0 });
+    return <MemoryRouter><OverviewTab status={status} settings={{}} onRefresh={() => setTimeout(() => setStatus(STATUS))} onSettingsChange={() => {}} /></MemoryRouter>;
+  };
+  const user = userEvent.setup();
+  render(<Page />);
+  await pressControl(user, screen.getByRole('button', { name: 'Start Wizard' }));
+  expect(screen.getByRole('group', { name: 'Soul wizard' })).toHaveFocus();
+  await pressControl(user, screen.getByRole('button', { name: 'Skip for now' }));
+  expect(screen.getByRole('button', { name: 'Start Wizard' })).toHaveFocus();
+  await user.keyboard('{Enter}');
+  await pressControl(user, screen.getByRole('button', { name: 'Create Soul' }));
+  await waitFor(() => expect(screen.getByRole('group', { name: 'Overview' })).toHaveFocus());
 });

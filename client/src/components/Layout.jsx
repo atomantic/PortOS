@@ -9,6 +9,7 @@ import { useAgentCompletionToast } from './useAgentCompletionToast';
 import { useOnDemandTaskToast } from './useOnDemandTaskToast';
 import { useSharingNotifications } from './useSharingNotifications';
 import { useAIStatusNotifications } from './useAIStatusNotifications';
+import { awaitsKeyboardControl } from '../lib/keyboardControl.js';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { openCmdKSearch } from '../hooks/useCmdKSearch.js';
 import { useFocusTrapPortalRef } from '../hooks/useFocusTrap.js';
@@ -49,6 +50,8 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
   const [showVersionGuide, setShowVersionGuide] = useState(false);
   const [desktopNav, setDesktopNav] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   const menuButtonRef = useRef(null);
+  const contentRef = useRef(null);
+  const focusedMain = useRef(null);
   const sidebarRef = useRef(null);
   const mobileScrimRef = useFocusTrapPortalRef(sidebarRef);
   const mobileNavActive = mobileOpen && !desktopNav;
@@ -70,10 +73,24 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
     if (mobileNavActive) return;
     const previous = previousLocation.current;
     previousLocation.current = location;
-    if (navigationType !== 'POP' && location.pathname !== previous.pathname && location.state?.mobileNavSourceKey === previous.key) {
-      document.getElementById('main-content')?.focus();
+    if (location.pathname === previous.pathname) return;
+    const fromMobileNav = navigationType !== 'POP' && location.state?.mobileNavSourceKey === previous.key;
+    // Nothing focused: the pressed control left with its page, and the new page took no focus in its own effects.
+    if (fromMobileNav || (document.activeElement === document.body && !awaitsKeyboardControl())) {
+      document.getElementById('main-content')?.focus({ preventScroll: true });
     }
   }, [location, mobileNavActive, navigationType]);
+  useEffect(() => {
+    // A section's placeholder gives way to its own <main> once the code has loaded; focus on the first moves to the second.
+    const observer = new MutationObserver((records) => {
+      const placeholder = records.flatMap(({ removedNodes }) => [...removedNodes]).find(({ id }) => id === 'main-content');
+      if (placeholder && placeholder === focusedMain.current && document.activeElement === document.body) {
+        document.getElementById('main-content')?.focus({ preventScroll: true });
+      }
+    });
+    observer.observe(contentRef.current, { childList: true });
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     const previous = lastAnnouncement.current;
     if (previous.key === location.key) {
@@ -171,6 +188,8 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
 
             {/* Main area — print drops the sidebar offset so printed pages aren't shifted right */}
             <div
+              ref={contentRef}
+              onFocus={(event) => { focusedMain.current = event.target.id === 'main-content' ? event.target : null; }}
               className={`flex-1 flex flex-col min-w-0 max-w-full transition-all duration-300 print:ml-0 ${collapsed ? 'lg:ml-16' : 'lg:ml-64'}`}
             >
               {/* Mobile header */}

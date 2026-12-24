@@ -6,7 +6,9 @@ import BrailleSpinner from '../BrailleSpinner';
 import LoadFailureNotice from './LoadFailureNotice';
 import useChartColors from '../../hooks/useChartColors.js';
 import useLatestRequest from '../../hooks/useLatestRequest.js';
-import { formatMonthDay, localDateKey } from '../../lib/formatters';
+import useUserTimezone from '../../hooks/useUserTimezone.js';
+import { formatMonthDay } from '../../lib/formatters';
+import { shiftDayKey, todayKeyInTimezone } from '../../lib/timezone.js';
 
 const VIEWS = [
   { id: '7d', label: '7 Days', days: 7 },
@@ -39,14 +41,13 @@ export default function DailySubstanceChart({
   const [unit, setUnit] = useState(defaultUnit ?? units?.[0]?.id);
   const chartColors = useChartColors();
   const beginLoad = useLatestRequest();
+  const timezone = useUserTimezone();
 
   const fetchData = useCallback(async () => {
     const isCurrent = beginLoad();
     const days = VIEWS.find(v => v.id === view)?.days || 30;
-    const from = new Date();
-    from.setDate(from.getDate() - days);
-    const fromStr = localDateKey(from);
-    const toStr = localDateKey();
+    const toStr = todayKeyInTimezone(timezone);
+    const fromStr = shiftDayKey(toStr, -days);
 
     const entries = await fetchDaily(fromStr, toStr, { silent: true }).catch(() => null);
     if (!isCurrent()) return;
@@ -65,21 +66,13 @@ export default function DailySubstanceChart({
     }
 
     const chartData = [];
-    const cursor = new Date(from);
-    let dateStr = localDateKey(cursor);
-    while (dateStr <= toStr) {
-      chartData.push({
-        date: dateStr,
-        label: formatMonthDay(cursor),
-        ...toPoint(amountByDate[dateStr] || 0)
-      });
-      cursor.setDate(cursor.getDate() + 1);
-      dateStr = localDateKey(cursor);
+    for (let date = fromStr; date <= toStr; date = shiftDayKey(date, 1)) {
+      chartData.push({ date, label: formatMonthDay(date), ...toPoint(amountByDate[date] || 0) });
     }
 
     setData(chartData);
     setLoading(false);
-  }, [view, beginLoad, fetchDaily, entryValue, toPoint]);
+  }, [view, timezone, beginLoad, fetchDaily, entryValue, toPoint]);
 
   useEffect(() => {
     fetchData();

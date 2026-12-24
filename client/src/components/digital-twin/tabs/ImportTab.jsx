@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import {
   Upload,
   BookOpen,
@@ -22,7 +22,7 @@ import {
 import toast from '../../ui/Toast';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import RunAgainAlert from '../RunAgainAlert';
-import SuggestedDocuments from '../SuggestedDocuments';
+import SuggestedDocuments, { SuggestedDocumentsExit } from '../SuggestedDocuments';
 import { startingSelection } from '../../../lib/providers/providerModels.js';
 import { formatBytes } from '../../../lib/formatters';
 import FilePickerButton from '../../ui/FilePickerButton';
@@ -30,6 +30,9 @@ import { pluralize } from '../../../lib/textUtils';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useProviderList from '../../../hooks/useProviderList';
+import { MAX_IMPORT_DATA_CHARS } from '../../../../../server/lib/digitalTwin/inputLimits.js';
+import useDraftExit from '../../../hooks/useDraftExit.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const SOURCE_ICONS = {
   goodreads: BookOpen,
@@ -38,12 +41,39 @@ const SOURCE_ICONS = {
   ical: Calendar
 };
 
+const SPOTIFY_FILES_RULE = `Each needs listening history, and together they can have at most ${formatBytes(MAX_IMPORT_DATA_CHARS)}.`;
+
 const SOURCE_COLORS = {
   goodreads: 'text-amber-400 bg-amber-500/20',
   spotify: 'text-green-400 bg-green-500/20',
   letterboxd: 'text-orange-400 bg-orange-500/20',
   ical: 'text-blue-400 bg-blue-500/20'
 };
+
+/** The plays of several Spotify history files as one; null for a file without any. */
+const readPlays = (text) => {
+  try {
+    const parsed = JSON.parse(text);
+    return [parsed, parsed?.streams].find(Array.isArray) ?? null;
+  } catch {
+    return null;
+  }
+};
+
+/** Join as many of the files as fit in the size limit, the newest first: their names end in the years they cover. */
+async function joinSpotifyFiles(files) {
+  const plays = [];
+  const read = [];
+  let size = 0;
+  for (const file of files.toSorted((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }))) {
+    const filePlays = size + file.size <= MAX_IMPORT_DATA_CHARS ? readPlays(await file.text()) : null;
+    if (!filePlays) continue;
+    size += file.size;
+    read.push(file.name);
+    plays.push(filePlays);
+  }
+  return { content: JSON.stringify(plays.flat()), read, skipped: files.map(({ name }) => name).filter(name => !read.includes(name)) };
+}
 
 const fetchSources = () => getDigitalTwinImportSources({ silent: true }).then((data) => data?.sources ?? []);
 
@@ -54,10 +84,20 @@ export default function ImportTab() {
   const [selectedSource, setSelectedSource] = useState(null);
   const [selectedProvider, setSelectedProvider] = useState(null);
   const [fileContent, setFileContent] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [skippedFiles, setSkippedFiles] = useState([]);
   const [analyzing, setAnalyzing] = useState(false);
   // { message, fromBrowser }: the failed action that "Run again" repeats.
   const [importError, setImportError] = useState(null);
+  const actionRef = useSwapFocus(Boolean(importError));
   const [analysisResult, setAnalysisResult] = useState(null);
+  const suggestionsDraft = useDraftExit(analysisResult?.suggestedDocuments?.length > 0);
+  // Change Source goes back to this source's button, Start Over to the whole list.
+  const [lastSourceId, setLastSourceId] = useState(null);
+  let step = 'sources';
+  if (selectedSource) step = analysisResult ? `result ${analysisResult.suggestedDocuments?.length}` : 'upload';
+  const stepRef = useSwapFocus(step);
+  const headingId = useId();
   const [spotifyBrowserState, setSpotifyBrowserState] = useState(null);
   const [openingSpotifyBrowser, setOpeningSpotifyBrowser] = useState(false);
   const [importingSpotifyBrowser, setImportingSpotifyBrowser] = useState(false);
@@ -66,15 +106,33 @@ export default function ImportTab() {
     setSelectedProvider((prev) => prev ?? startingSelection(providers));
   }, [providers]);
 
-  const handleFileUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const loadContent = (content, name, skipped = []) => {
+    setFileContent(content);
+    setFileName(name);
+    setSkippedFiles(skipped);
+    setAnalysisResult(null);
+    setImportError(null);
+  };
+
+  const handleFileUpload = async (e) => {
+    const files = [...(e.target.files ?? [])];
+    if (files.length === 0) return;
+    if (files.length > 1) {
+      const { content, read, skipped } = await joinSpotifyFiles(files);
+      if (read.length === 0) toast.error(`None of the files could be read. ${SPOTIFY_FILES_RULE}`);
+      else loadContent(content, `${read.length} of ${files.length} files`, skipped);
+      return;
+    }
+    const [file] = files;
+    // A text never has more characters than its file has bytes.
+    if (file.size > MAX_IMPORT_DATA_CHARS) {
+      toast.error(`${file.name} has ${formatBytes(file.size)}. A file can have at most ${formatBytes(MAX_IMPORT_DATA_CHARS)}.`);
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
-      setFileContent(event.target.result);
-      setAnalysisResult(null);
-      setImportError(null);
+      loadContent(event.target.result, file.name);
     };
     reader.readAsText(file);
   };
@@ -122,7 +180,10 @@ export default function ImportTab() {
     setOpeningSpotifyBrowser(false);
   };
 
+  const needsSignIn = spotifyBrowserState?.status === 'auth-required';
+
   const handleImportSpotifyBrowser = async () => {
+    if (needsSignIn) return;
     if (!selectedProvider) {
       toast.error('Choose an analysis provider first');
       return;
@@ -156,6 +217,8 @@ export default function ImportTab() {
   const handleReset = () => {
     setSelectedSource(null);
     setFileContent('');
+    setFileName('');
+    setSkippedFiles([]);
     setAnalysisResult(null);
     setSpotifyBrowserState(null);
     setImportError(null);
@@ -163,6 +226,7 @@ export default function ImportTab() {
 
   return (
     <div className="space-y-6">
+      <SuggestedDocumentsExit draft={suggestionsDraft} />
       {/* Header */}
       <div className="bg-port-card rounded-lg border border-port-border p-6">
         <div className="flex items-center gap-3 mb-4">
@@ -181,16 +245,16 @@ export default function ImportTab() {
         <ListLoadError what="import sources" error={sourcesError} onRetry={retrySources} />
       )}
       {!selectedSource && sourcesState !== 'error' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div ref={lastSourceId ? undefined : stepRef} role="group" aria-label="Import sources" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {sources.map(source => {
             const Icon = SOURCE_ICONS[source.id] || FileText;
             const colorClass = SOURCE_COLORS[source.id] || 'text-gray-400 bg-gray-500/20';
 
             return (
-              <button
+              // The card is a div so its heading keeps its role; the button's ::after stretches over the card.
+              <div
                 key={source.id}
-                onClick={() => setSelectedSource(source)}
-                className="p-6 bg-port-card rounded-lg border border-port-border hover:border-port-accent transition-colors text-left"
+                className="relative p-6 bg-port-card rounded-lg border border-port-border hover:border-port-accent transition-colors has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-port-accent"
               >
                 <div className="flex items-start gap-4">
                   <div className={`p-3 rounded-lg ${colorClass}`}>
@@ -198,7 +262,16 @@ export default function ImportTab() {
                   </div>
                   <div className="flex-1">
                     <div className="flex items-center justify-between">
-                      <h3 className="font-semibold text-white">{source.name}</h3>
+                      <h3 className="font-semibold text-white">
+                        <button
+                          ref={source.id === lastSourceId ? stepRef : undefined}
+                          type="button"
+                          onClick={() => { setSelectedSource(source); setLastSourceId(source.id); }}
+                          className="text-left focus-visible:outline-hidden after:absolute after:inset-0 after:rounded-lg"
+                        >
+                          {source.name}
+                        </button>
+                      </h3>
                       <span className="text-xs text-gray-500 bg-port-bg px-2 py-1 rounded">
                         {source.format}
                       </span>
@@ -206,7 +279,7 @@ export default function ImportTab() {
                     <p className="text-sm text-gray-400 mt-1">{source.description}</p>
                   </div>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -214,7 +287,7 @@ export default function ImportTab() {
 
       {/* Selected Source - Upload & Analyze */}
       {selectedSource && !analysisResult && (
-        <div className="bg-port-card rounded-lg border border-port-border p-6">
+        <div ref={stepRef} role="group" aria-labelledby={headingId} className="bg-port-card rounded-lg border border-port-border p-6">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">
               {(() => {
@@ -227,9 +300,9 @@ export default function ImportTab() {
                 );
               })()}
               <div>
-                <h3 className="font-semibold text-white">{selectedSource.name}</h3>
+                <h3 id={headingId} className="font-semibold text-white">{selectedSource.name}</h3>
                 <span className="text-xs text-gray-500">
-                  {selectedSource.id === 'spotify' ? 'Managed browser or JSON file' : `${selectedSource.format} file`}
+                  {selectedSource.id === 'spotify' ? 'Managed browser or JSON files' : `${selectedSource.format} file`}
                 </span>
               </div>
             </div>
@@ -264,10 +337,13 @@ export default function ImportTab() {
                       {openingSpotifyBrowser ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe2 className="w-4 h-4" />}
                       {openingSpotifyBrowser ? 'Opening Spotify...' : 'Open Spotify in PortOS'}
                     </button>
+                    {/* aria-disabled: a press can end in "sign in first", and `disabled` would drop the keyboard focus. */}
                     <button
+                      ref={importingSpotifyBrowser ? actionRef : undefined}
                       type="button"
                       onClick={handleImportSpotifyBrowser}
-                      disabled={importingSpotifyBrowser || !selectedProvider || spotifyBrowserState?.status === 'auth-required'}
+                      disabled={importingSpotifyBrowser || !selectedProvider}
+                      aria-disabled={needsSignIn || undefined}
                       className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-bg border border-port-border hover:border-port-accent text-gray-200 rounded-lg text-sm transition-colors disabled:opacity-40"
                       title={!selectedProvider ? 'Choose an analysis provider first' : undefined}
                     >
@@ -299,28 +375,36 @@ export default function ImportTab() {
           {/* File Upload */}
           <div className={`mb-6 ${selectedSource.id === 'spotify' ? 'p-4 bg-port-bg rounded-lg border border-port-border' : ''}`}>
             <span className="block text-sm font-medium text-gray-400 mb-2">
-              {selectedSource.id === 'spotify' ? 'Manual fallback — upload a Spotify JSON file' : `Upload ${selectedSource.format} File`}
+              {selectedSource.id === 'spotify' ? 'Manual fallback — upload the Spotify JSON files' : `Upload ${selectedSource.format} File`}
             </span>
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <FilePickerButton
                 accept={selectedSource.format === 'CSV' ? '.csv,text/csv' : selectedSource.format === 'JSON' ? '.json,application/json' : '.ics,.ical,text/calendar'}
+                multiple={selectedSource.id === 'spotify'}
                 onChange={handleFileUpload}
-                ariaLabel={`Upload ${selectedSource.format} file`}
-                className="flex-1 flex items-center justify-center px-4 py-8 border-2 border-dashed border-port-border rounded-lg hover:border-port-accent transition-colors"
+                className="flex-1 min-w-0 flex items-center justify-center px-4 py-8 border-2 border-dashed border-port-border rounded-lg hover:border-port-accent transition-colors"
               >
-                <div className="text-center">
+                <div className="text-center min-w-0">
                   <Upload className="w-8 h-8 text-gray-500 mx-auto mb-2" />
-                  <span className="text-sm text-gray-400">
-                    {fileContent ? 'File loaded - click to change' : `Click to upload ${selectedSource.format} file`}
+                  <span className="text-sm text-gray-400 wrap-anywhere">
+                    {fileContent ? `${fileName} loaded - click to change` : `Click to upload ${selectedSource.format} ${selectedSource.id === 'spotify' ? 'files' : 'file'}`}
                   </span>
                 </div>
               </FilePickerButton>
             </div>
-            {fileContent && (
-              <div className="mt-2 flex items-center gap-2 text-sm text-port-success">
-                <Check className="w-4 h-4" />
-                File loaded ({formatBytes(fileContent.length, 0)})
-              </div>
+            {/* Always mounted: a screen reader announces a change in a status region, not a new region. */}
+            <p role="status" className="mt-2 empty:mt-0 flex items-center gap-2 text-sm text-port-success wrap-anywhere">
+              {fileContent && (
+                <>
+                  <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  {`File loaded: ${fileName} (${formatBytes(fileContent.length, 0)})`}
+                </>
+              )}
+            </p>
+            {skippedFiles.length > 0 && (
+              <p className="mt-1 text-sm text-port-warning wrap-anywhere">
+                Not read: {skippedFiles.join(', ')}. {SPOTIFY_FILES_RULE}
+              </p>
             )}
           </div>
 
@@ -341,6 +425,7 @@ export default function ImportTab() {
 
           {/* Analyze Button */}
           <button
+            ref={importingSpotifyBrowser ? undefined : actionRef}
             onClick={handleAnalyze}
             disabled={!fileContent || analyzing}
             className="port-btn port-btn-primary w-full flex gap-2 px-6 py-3"
@@ -371,16 +456,16 @@ export default function ImportTab() {
 
       {/* Analysis Results */}
       {analysisResult && (
-        <div className="space-y-6">
+        <div ref={stepRef} role="group" aria-labelledby={headingId} className="space-y-6">
           {/* Summary */}
           <div className="bg-port-card rounded-lg border border-port-border p-6">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-white flex items-center gap-2">
+              <h3 id={headingId} className="text-lg font-semibold text-white flex items-center gap-2">
                 <Check className="w-5 h-5 text-port-success" />
                 Analysis Complete
               </h3>
               <button
-                onClick={handleReset}
+                onClick={() => suggestionsDraft.leave(() => { handleReset(); setLastSourceId(null); })}
                 className="text-sm text-gray-400 hover:text-white flex items-center gap-1"
               >
                 <Trash2 className="w-4 h-4" />
