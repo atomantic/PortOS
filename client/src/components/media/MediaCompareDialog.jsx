@@ -28,7 +28,9 @@ function useSharedView() {
   const drag = useRef(null);
   const zoom = (factor) => setView((v) => {
     const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.scale * factor));
-    return scale === MIN_SCALE ? RESET_VIEW : { ...v, scale };
+    // The pan is in screen pixels: it grows with the picture, so the middle of the view stays there.
+    const ratio = scale / v.scale;
+    return scale === MIN_SCALE ? RESET_VIEW : { scale, x: v.x * ratio, y: v.y * ratio };
   });
   const pan = (dx, dy) => setView((v) => (
     v.scale <= MIN_SCALE ? v : { ...v, x: v.x + dx, y: v.y + dy }
