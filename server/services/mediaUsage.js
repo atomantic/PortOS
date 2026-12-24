@@ -88,14 +88,21 @@ const table = (name, { titleSql = 'name', dataSql = 'data', liveSql = 'deleted =
   fingerprint: `SELECT count(*) || ':' || COALESCE(max(${updatedSql})::text, '') FROM ${name} WHERE ${liveSql}`,
 });
 
+// A project store writes `updated_at` from the record, and a change kept to this machine (Cast & sets, a run) leaves that
+// clock alone, so the revision of every live row is the stamp.
+const projectTable = (name, columns) => ({
+  ...table(name, columns),
+  fingerprint: `SELECT count(*) || ':' || COALESCE(md5(string_agg(id || ':' || xmin::text, ',' ORDER BY id)), '') FROM ${name} WHERE deleted = FALSE`,
+});
+
 const USAGE_SOURCES = Object.freeze([
-  { source: 'music-video', label: 'Music video', ...table('music_video_projects', { titleSql: "NULLIF(data->>'name', '')" }),
+  { source: 'music-video', label: 'Music video', ...projectTable('music_video_projects', { titleSql: "NULLIF(data->>'name', '')" }),
     href: (id) => `/music-video/${enc(id)}`, locate: musicVideoRole, candidates: musicVideoCandidates },
   { source: 'storyboard', label: 'Storyboard', ...table('storyboards'), href: urlFor('storyboard', '/storyboards'), locate: storyboardPanel, candidates: storyboardCandidates },
   { source: 'universe', label: 'Universe', ...table('universes'), href: urlFor('universe', '/universes') },
   { source: 'mood-board', label: 'Mood board', ...table('mood_boards'), href: (id) => `/mood-boards/${enc(id)}` },
   { source: 'fableloom', label: 'FableLoom', ...table('fableloom_stories'), href: urlFor('fableloom', '/fableloom') },
-  { source: 'creative-director', label: 'Creative Director', ...table('creative_director_projects', { titleSql: "NULLIF(data->>'title', '')" }),
+  { source: 'creative-director', label: 'Creative Director', ...projectTable('creative_director_projects', { titleSql: "NULLIF(data->>'title', '')" }),
     href: urlFor('creative-director', '/creative-director') },
   { source: 'series', label: 'Series', ...table('pipeline_series'), href: urlFor('series', '/pipeline') },
   { source: 'issue', label: 'Issue', ...table('pipeline_issues', { titleSql: "NULLIF(data->>'title', '')" }), href: urlFor('issue', '/pipeline') },

@@ -25,6 +25,7 @@ const health = await checkHealth().catch(error => ({ connected: false, error: er
 const ready = requireDbOrSkip('Film take media usage', health.connected, health.error);
 if (ready) await ensureSchema();
 const workIds = [];
+const musicVideoIds = [];
 const { createWork, saveDraftBody, editActiveDraftBody, snapshotDraft, setActiveDraft } = await import('./writersRoom/local.js');
 const { insertFilmTake } = await import('../lib/film/filmScript.js');
 const { getMediaUsageIndex, assertMediaDeletable } = await import('./mediaUsage.js');
@@ -33,11 +34,13 @@ const { applyPulledDraftBody } = await import('./writersRoom/drafts.js');
 const { readScriptText } = await import('./writersRoom/search/scriptText.js');
 const { getWork } = await import('./writersRoom/workManifest.js');
 const { contentHash } = await import('./writersRoom/textIndex.js');
+const musicVideos = await import('./musicVideo/projects/projectsDB.js');
 
 afterAll(async () => {
   if (ready) {
     await query('DELETE FROM writers_room_draft_versions WHERE work_id = ANY($1)', [workIds]);
     await query('DELETE FROM writers_room_works WHERE id = ANY($1)', [workIds]);
+    await query('DELETE FROM music_video_projects WHERE id = ANY($1)', [musicVideoIds]);
     await close();
   }
   await rm(fixture.root, { recursive: true, force: true });
@@ -111,5 +114,17 @@ describe.skipIf(!ready)('Film take media usage on PostgreSQL', () => {
     expect((await getMediaUsageIndex())['image:only-old.png']).toEqual([
       expect.objectContaining({ source: 'film', id: work.id, role: 'Shot s1 take (earlier version)' }),
     ]);
+  });
+});
+
+describe.skipIf(!ready)('Music video media usage on PostgreSQL', () => {
+  it('sees a change that leaves the project\'s own clock alone', async () => {
+    const { id, updatedAt } = await musicVideos.createProject({ name: `Usage ${randomUUID()}` });
+    musicVideoIds.push(id);
+    const image = `hero-${randomUUID()}.png`;
+    expect((await getMediaUsageIndex())[`image:${image}`]).toBeUndefined();
+    await musicVideos.mutateProjectRecord(id, (project) => ({ project: { ...project, castAndSets: { images: { hero: { imageId: image } } } } }));
+    expect((await musicVideos.getProject(id)).updatedAt).toBe(updatedAt);
+    expect((await getMediaUsageIndex())[`image:${image}`]).toEqual([expect.objectContaining({ source: 'music-video', id })]);
   });
 });
