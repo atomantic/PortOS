@@ -819,6 +819,18 @@ function promoteNewCanonEntries(universe) {
 }
 
 /**
+ * The style fields a proposed guide writes onto `cur`, the freshest persisted
+ * record: a field the user locked after the proposal was made keeps its value.
+ */
+const adoptedStyle = (cur, { styleNotes, influences }) => {
+  const locked = sanitizeLocked(cur.locked);
+  return {
+    styleNotes: trimTo(locked.styleNotes ? cur.styleNotes : styleNotes, STYLE_NOTES_MAX),
+    influences: mergeInfluencesWithLocks(locked, sanitizeInfluences(influences), resolveInfluences(cur)),
+  };
+};
+
+/**
  * Append one analyzed art reference to a universe's `styleReferences`, and
  * optionally adopt the style guidance the same analysis proposed — as a DELTA,
  * inside `updateUniverse`'s queued mutator.
@@ -850,10 +862,7 @@ export async function addStyleReference(id, reference, { adopt = null } = {}) {
     }
     return {
       styleReferences: [...current, sanitized],
-      ...(adopt ? {
-        styleNotes: trimTo(adopt.styleNotes, STYLE_NOTES_MAX),
-        influences: resolveInfluences(adopt),
-      } : {}),
+      ...(adopt ? adoptedStyle(cur, adopt) : {}),
     };
     // The patch above carries no canon key, so skip the per-entry catalog
     // projection the mutator path would otherwise run.
@@ -864,25 +873,9 @@ export async function addStyleReference(id, reference, { adopt = null } = {}) {
  * Adopt a proposed style guide (styleNotes + influences) as one queued write —
  * the standalone counterpart to `addStyleReference`'s `adopt` half, for flows
  * with no reference record to add (mood-board style synthesis, #4188 Phase 4).
- * Locks are enforced HERE against the freshest persisted record, not just at
- * proposal time: a field the user locked after the proposal was generated
- * keeps its current value (`mergeInfluencesWithLocks` for the lists; a locked
- * styleNotes keeps the persisted prose).
  */
 export async function adoptStyleGuide(id, { styleNotes, influences } = {}) {
-  return updateUniverse(id, (cur) => {
-    const locked = sanitizeLocked(cur.locked);
-    return {
-      styleNotes: locked.styleNotes
-        ? trimTo(cur.styleNotes, STYLE_NOTES_MAX)
-        : trimTo(styleNotes, STYLE_NOTES_MAX),
-      influences: mergeInfluencesWithLocks(
-        locked,
-        sanitizeInfluences(influences),
-        resolveInfluences(cur),
-      ),
-    };
-  }, { touchesCanon: false });
+  return updateUniverse(id, (cur) => adoptedStyle(cur, { styleNotes, influences }), { touchesCanon: false });
 }
 
 /**
