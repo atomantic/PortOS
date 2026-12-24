@@ -20,6 +20,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { hasKnownPrefix, PRIORITY_VALUES, toRepresentableTask } from '../taskParser.js';
+import { keptByLongestIncreasingRun } from '../primitives/longestIncreasingRun.js';
 
 /** Completed tasks stay in the working set (what `getAllTasks()` readers see) this long... */
 export const WORKING_SET_COMPLETED_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
@@ -179,31 +180,6 @@ export function selectWorkingSet(rows, { now = Date.now() } = {}) {
   const keptCompleted = new Set(completed.filter((row, index) => index < WORKING_SET_KEEP_COMPLETED
     || completionStamp(row.task) >= now - WORKING_SET_COMPLETED_WINDOW_MS).map((row) => row.task.id));
   return rows.filter((row) => row.task.status !== 'completed' || keptCompleted.has(row.task.id)).sort(compareRows);
-}
-
-/**
- * Which indexes of `ids` keep their stored position: the longest run whose stored
- * positions already increase in list order, so a single move rewrites a single row.
- */
-function keptByLongestIncreasingRun(previous, ids) {
-  const candidates = [];
-  ids.forEach((id, index) => { if (previous.has(id)) candidates.push(index); });
-  const tails = [];
-  const link = new Array(ids.length).fill(-1);
-  for (const index of candidates) {
-    const position = previous.get(ids[index]);
-    let low = 0;
-    let high = tails.length;
-    while (low < high) {
-      const mid = (low + high) >> 1;
-      if (previous.get(ids[tails[mid]]) < position) low = mid + 1; else high = mid;
-    }
-    if (low > 0) link[index] = tails[low - 1];
-    tails[low] = index;
-  }
-  const kept = ids.map(() => false);
-  for (let index = tails.at(-1) ?? -1; index !== -1; index = link[index]) kept[index] = true;
-  return kept;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from '../../../lib/router/index.js';
+import { MemoryRouter, Routes, Route, Link, useLocation } from '../../../lib/router/index.js';
 import PostTab from './PostTab';
 
 // Issue #3428 — "Continue Today's Routine" is shared by four practice surfaces
@@ -222,5 +222,46 @@ describe('PostTab continueDailyRoutine', () => {
     await finishAndContinue('Morse');
 
     expect(screen.getByTestId('loc').textContent).toBe('/post/launcher?continue=rec-1');
+  });
+
+  it('ignores a late recommendation response after the user switches to another POST tab', async () => {
+    let resolveRecs;
+    getPostRecommendations.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveRecs = resolve;
+    }));
+    render(
+      <MemoryRouter initialEntries={['/post/morse/copy']}>
+        <Routes>
+          <Route
+            path="/post/*"
+            element={(
+              <>
+                <Link to="/post/history">Go History</Link>
+                <PostTab tab="morse" subtab="copy" />
+                <LocationProbe />
+              </>
+            )}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await settle();
+
+    fireEvent.click(screen.getByText('Finish Morse'));
+    await settle();
+    fireEvent.click(screen.getByText("Continue Today's Routine"));
+    expect(getPostRecommendations).toHaveBeenCalledWith(1);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Go History' }));
+    await settle();
+    expect(screen.getByTestId('loc').textContent).toBe('/post/history');
+
+    resolveRecs({
+      recommendations: [{ id: 'rec-done', deepLink: '/post/morse/copy', practicedToday: true }],
+    });
+    await settle();
+
+    expect(screen.getByTestId('loc').textContent).toBe('/post/history');
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 });

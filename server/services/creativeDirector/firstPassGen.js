@@ -21,10 +21,8 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 
 import { enqueueUnattendedMediaJob, hasConfiguredMediaRoute } from '../federatedMedia/defaultRouting.js';
 import { getSettings } from '../settings.js';
-import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
-import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
-import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
-import { resolveLocalImageModel } from '../imageGen/prepareParams.js';
+import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../imageGen/modes.js';
+import { imageJob, NO_LOCAL_IMAGE_MODEL, resolveQueueableImage } from '../imageGen/queueableParams.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getIngredient, listMediaForIngredient } from '../catalog/catalogDB.js';
@@ -71,55 +69,27 @@ async function resolveOrRouteQueueParams(project = null) {
 }
 
 async function resolveQueueModeParams(project = null) {
-  const settings = await getSettings();
   // Render-target ladder: the CD project's persisted renderBackend image pin → the
   // series-first-pass pin in settings.renderDefaults → the install default → external.
-  // The record pin follows the shared resolver, matching
-  // enforceRenderBackendPin's live-settings contract.
-  const projectPin = project?.renderBackend?.image || null;
-  const { mode, cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.SERIES_FIRST_PASS, {
-    recordMode: projectPin?.mode || null,
-    recordModel: projectPin?.modelId || null,
+  const projectPin = project?.renderBackend?.image;
+  const target = await resolveQueueableImage(await getSettings(), {
+    pin: { mode: projectPin?.mode || null, modelId: projectPin?.modelId || null },
+    target: RENDER_TARGET.SERIES_FIRST_PASS,
     fallbackMode: IMAGE_GEN_MODE.EXTERNAL,
+    usableInstallFallback: false,
     needsInputImages: false, // a portrait renders from its text prompt alone
-  });
-  if (cloud) {
-    if (!cloud.enabled) return { mode, ready: false, reason: cloud.disabledReason };
-    const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, mode);
-    return { mode, ready: true, jobParams: { ...cloud.jobParams, cleanC2PA, denoise } };
+    localModelId: null,
+    noLocalModel: NO_LOCAL_IMAGE_MODEL,
+  }, null);
+  const { mode, cloud } = target;
+  if (cloud && !cloud.enabled) return { mode, ready: false, reason: cloud.disabledReason };
+  if (!QUEUEABLE_IMAGE_MODES.includes(mode)) return { mode, ready: false, reason: 'mode-unsupported' };
+  try {
+    return { mode, ready: true, jobParams: (await imageJob(target, {})).params };
+  } catch (err) {
+    if (!(err instanceof ServerError)) throw err;
+    return { mode, ready: false, reason: err.code };
   }
-  if (mode === IMAGE_GEN_MODE.LOCAL) {
-    let localModel;
-    try {
-      localModel = resolveLocalImageModel(settings, {});
-    } catch (err) {
-      if (!(err instanceof ServerError)) throw err;
-      return { mode, ready: false, reason: err.code };
-    }
-    if (!localModel.selectedModel) return { mode, ready: false, reason: 'IMAGE_GEN_UNKNOWN_MODEL' };
-    const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, mode);
-    return {
-      mode,
-      ready: true,
-      jobParams: {
-        pythonPath: localModel.pythonPath,
-        modelId: localModel.selectedModel.id,
-        cleanC2PA,
-        denoise,
-      },
-    };
-  }
-  if (mode === IMAGE_GEN_MODE.EXTERNAL) {
-    const { externalImageJobParams } = await import('../imageGen/external.js');
-    try {
-      const cleaners = resolveImageCleaners(undefined, settings, mode);
-      return { mode, ready: true, jobParams: externalImageJobParams(settings, cleaners) };
-    } catch (err) {
-      if (!(err instanceof ServerError)) throw err;
-      return { mode, ready: false, reason: err.code };
-    }
-  }
-  return { mode, ready: false, reason: 'mode-unsupported' };
 }
 
 /**

@@ -86,6 +86,15 @@ beforeEach(() => {
 });
 
 describe('PlanStage', () => {
+  it('folds an unlinked storyboard under a title of its own once the video has shots', () => {
+    const { rerender } = render(<PlanStage board={makeBoard({ storyboardId: null })} />);
+    expect(screen.getByText('No storyboard for this video').closest('details').open).toBe(false);
+    expect(screen.queryByText('Start the storyboard')).toBeNull();
+    rerender(<PlanStage key="empty" board={makeBoard({ storyboardId: null, scenes: [] })} />);
+    expect(screen.getByText('Start the storyboard').closest('details').open).toBe(true);
+    expect(screen.getByTestId('storyboard-link-panel')).toBeInTheDocument();
+  });
+
   it('ignores out-of-order getMusicVideoProject responses on rapid board edits', async () => {
     const first = deferred();
     const second = deferred();

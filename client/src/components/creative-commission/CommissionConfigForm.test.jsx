@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import toast from '../ui/Toast';
 import CommissionConfigForm from './CommissionConfigForm.jsx';
 import { dailySketchSetForm, patchFormState, toForm, toPayload, validateForm } from './commissionForm.js';
 
@@ -11,6 +12,7 @@ const api = vi.hoisted(() => ({
   listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(),
   getCatalogIngredientCards: vi.fn(), listCatalogIngredients: vi.fn(),
 }));
+vi.mock('../ui/Toast');
 vi.mock('../../services/apiCatalog.js', () => ({
   getCatalogIngredientCards: api.getCatalogIngredientCards,
   listCatalogIngredients: api.listCatalogIngredients,
@@ -204,8 +206,54 @@ describe('CommissionConfigForm video duration controls', () => {
     });
     expect(screen.getByLabelText('Video length')).toHaveValue('auto');
     expect(screen.queryByLabelText('Duration (sec)')).not.toBeInTheDocument();
+    expect(screen.getByText(/at most 10 seconds on a cloud backend/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Video length'), { target: { value: 'manual' } });
     expect(screen.getByLabelText('Duration (sec)')).toHaveValue(10);
+  });
+
+  describe('with a chosen local model', () => {
+    const onSave = vi.fn();
+    function StoredHarness({ generation }) {
+      const [form, setForm] = useState(toForm({
+        brief: { intent: 'a drifting city' },
+        generation: { durationMode: 'manual', targetDurationSeconds: 60, quality: 'high', videoMode: 'local', ...generation },
+      }));
+      return <CommissionConfigForm form={form} patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))} saving={false} onSave={onSave} />;
+    }
+    beforeEach(() => {
+      vi.clearAllMocks();
+      api.listVideoModels.mockResolvedValue([
+        { id: 'example-listed', name: 'Example Listed', frameOptions: [107, 243, 362], fpsOptions: [24] },
+        { id: 'example-open', name: 'Example Open' },
+      ]);
+    });
+
+    it('opens a longer stored length, refuses it at the save and saves the lowered one', async () => {
+      render(<StoredHarness generation={{ videoModelId: 'example-listed' }} />);
+      expect(await screen.findByText('Example Listed makes at most 15 seconds.')).toBeInTheDocument();
+      const field = screen.getByLabelText('Duration (sec)');
+      expect(field).toHaveValue(60);
+      expect(field).toHaveAttribute('max', '15');
+      expect(field).toBeInvalid();
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(onSave).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith('Example Listed makes at most 15 seconds. Enter a shorter duration or choose another model.');
+      fireEvent.change(field, { target: { value: '15' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(onSave).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['a model without a frame list', { videoModelId: 'example-open' }],
+      ['the default model', { videoModelId: null }],
+      ['a hosted backend', { videoMode: 'grok', videoModelId: null }],
+    ])('keeps the wide range for %s', async (_what, generation) => {
+      render(<StoredHarness generation={generation} />);
+      await waitFor(() => expect(api.listVideoModels).toHaveBeenCalled());
+      expect(screen.getByLabelText('Duration (sec)')).toHaveAttribute('max', '600');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(onSave).toHaveBeenCalledOnce();
+    });
   });
 });
 

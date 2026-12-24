@@ -6,6 +6,7 @@ import { JSON_UPLOAD_MAX_FILE_SIZE, UPLOAD_IMAGE_ACCEPT, validateImageFile } fro
 import { uploadFile } from '../../services/apiMedia.js';
 import { renderAsciiImageLoop } from '../../services/apiCodeAnimation.js';
 import { buttonPrimary, fileInputClass, inputClass, labelClass } from './codeAnimationFields.js';
+import JobProgress from '../ui/JobProgress.jsx';
 
 export default function AsciiImageLoop({ references }) {
   const [uploaded, setUploaded] = useState(null);
@@ -60,8 +61,9 @@ export default function AsciiImageLoop({ references }) {
           {uploading ? 'Uploading…' : starting ? 'Queuing…' : 'Render ASCII loop'}
         </button>
       </div>
-      {busy && <p role="status" className="text-xs text-port-text-muted">
-        {latest?.type === 'progress' ? `Rendering ASCII loop… ${Math.round((latest.progress || 0) * 100)}%` : 'ASCII loop queued'}
+      {busy && <p className="text-xs text-port-text-muted">
+        <JobProgress icon={null} label={latest?.type === 'progress' ? 'Rendering ASCII loop…' : 'ASCII loop queued'}
+          percent={latest?.type === 'progress' ? (latest.progress || 0) * 100 : null} barLabel="ASCII loop progress" />
       </p>}
       {closed && !video && (
         <div role="alert" className="text-xs text-port-text-muted">
@@ -72,6 +74,7 @@ export default function AsciiImageLoop({ references }) {
       )}
       {video?.path && (
         <>
+          <p role="status" className="sr-only">ASCII loop ready.</p>
           <video controls loop muted src={video.path} className="max-h-80 w-full rounded bg-black" aria-label="Rendered ASCII image loop" />
           <Link to="/media/history" className="text-xs text-port-accent hover:underline">Saved to Media History</Link>
         </>

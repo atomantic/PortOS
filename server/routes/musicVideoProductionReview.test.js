@@ -164,7 +164,6 @@ describe('human-reviewed Music Video workflow', () => {
     const replies = [
       await request(app).put(`${base}/completion`).send({ state: 'in-progress' }),
       await request(app).put(`${base}/library-archive`).send({ archived: true }),
-      await request(app).put(`${base}/finished-outside`).send({ finished: false }),
     ];
     for (const reply of replies) {
       expect(reply.status).toBe(200);

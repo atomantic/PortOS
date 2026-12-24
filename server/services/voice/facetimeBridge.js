@@ -69,26 +69,27 @@ export async function listAudioDevices() {
 export function checkAudioDevice(devices, label, channels) {
   if (devices === null) return fact(false, `Could not read this Mac's audio devices to verify ${label}.`);
   const device = devices.find((entry) => entry.name.trim().toLowerCase() === label.trim().toLowerCase());
-  if (!device) return fact(false, `Install ${label} with: brew install blackhole-${channels}ch`);
+  if (!device) return fact(false, `${label} is not installed. Press Install call audio to add it.`, 'install-call-audio');
   if (device.sampleRate !== CALL_AUDIO_DEVICE_RATE) {
     return fact(false, `Set ${label} to ${CALL_AUDIO_DEVICE_RATE} Hz in Audio MIDI Setup (currently ${device.sampleRate || 'unknown'} Hz).`);
   }
   if (Math.max(device.inputChannels, device.outputChannels) < channels) {
-    return fact(false, `${label} reports fewer than ${channels} channels — reinstall it with: brew install blackhole-${channels}ch`);
+    return fact(false, `${label} reports fewer than ${channels} channels. The device named ${label} may be a different BlackHole model; check it in Audio MIDI Setup.`);
   }
   return fact(true, `${label} is present at ${CALL_AUDIO_DEVICE_RATE} Hz with ${channels} channels.`);
 }
 
 const identityReady = (config) => Boolean(config?.facetime?.targetHandle?.trim() && config?.facetime?.targetName?.trim());
 
-const fact = (ok, message) => ({ ok: ok ? 'ok' : 'missing', message });
+// `action` names the in-app fix the FaceTime section offers for a missing fact.
+const fact = (ok, message, action) => ({ ok: ok ? 'ok' : 'missing', message, ...(!ok && action && { action }) });
 
 // The two setup facts that need no subprocess (a file check and a config read).
 // Feature detection reads only these, so it must not pay for the audio probe.
 export async function checkLocalSetup(config) {
   const voiceConfig = config || await getVoiceConfig();
   return {
-    helper: fact(existsSync(facetimeHelperPath()), 'Run npm run setup:facetime to install the current FaceTime helper.'),
+    helper: fact(existsSync(facetimeHelperPath()), 'PortOS installs the FaceTime helper when FaceTime Audio is turned on. Press Install helper to retry.', 'install-helper'),
     identity: fact(identityReady(voiceConfig), 'Set a target name and E.164 phone number or email address.'),
   };
 }

@@ -35,7 +35,7 @@ import { toastRunOutcome } from '../components/creative-commission/runOutcomeToa
 import { PROJECT_STATE } from '../components/creative-commission/RenderHistory.jsx';
 import {
   blankForm, dailySketchSetForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
-  COMMISSION_STOP_COPY,
+  commissionStopCopy,
 } from '../components/creative-commission/commissionForm.js';
 import {
   listCommissions,
@@ -173,7 +173,7 @@ export default function CreativeCommissions() {
     setCommissions((cur) => cur.filter((c) => c.id !== commission.id));
     try {
       await deleteCommission(commission.id, { silent: true });
-      toast.success(COMMISSION_STOP_COPY.deletedToast);
+      toast.success(commissionStopCopy(commission).deletedToast);
     } catch (err) {
       setCommissions(prev); // rollback
       toast.error(err?.message || 'Delete failed');
@@ -209,7 +209,7 @@ export default function CreativeCommissions() {
     setCommissions((prev) => prev.map((c) => (c.id === commission.id ? { ...c, enabled: next } : c)));
     try {
       await updateCommission(commission.id, { enabled: next }, { silent: true });
-      toast.success(next ? COMMISSION_STOP_COPY.resumedToast : COMMISSION_STOP_COPY.pausedToast);
+      toast.success(next ? commissionStopCopy(commission).resumedToast : commissionStopCopy(commission).pausedToast);
     } catch (err) {
       setCommissions((prev) => prev.map((c) => (c.id === commission.id ? { ...c, enabled: commission.enabled } : c)));
       toast.error(err?.message || 'Update failed');
@@ -297,7 +297,7 @@ export default function CreativeCommissions() {
                 </button>
                 <button
                   onClick={() => toggleEnabled(c)}
-                  title={c.enabled ? COMMISSION_STOP_COPY.pauseTitle : COMMISSION_STOP_COPY.resumeTitle}
+                  title={c.enabled ? commissionStopCopy(c).pauseTitle : commissionStopCopy(c).resumeTitle}
                   aria-label={c.enabled ? 'Pause' : 'Resume'}
                   className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-port-text-muted hover:text-port-text"
                 >
@@ -314,7 +314,7 @@ export default function CreativeCommissions() {
                   <button
                     type="button"
                     onClick={() => requestDelete(c.id)}
-                    title={COMMISSION_STOP_COPY.deleteTitle}
+                    title={commissionStopCopy(c).deleteTitle}
                     aria-label={`Delete commission ${c.name}`}
                     className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-port-text-muted hover:text-port-error"
                   >

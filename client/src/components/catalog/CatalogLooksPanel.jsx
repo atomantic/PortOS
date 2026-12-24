@@ -13,6 +13,7 @@ import { LOOK_ROLE_PREFIX, lookIdOf, isGoodReference } from '../../lib/creativeL
 import { uuidv4 } from '../../lib/uuid';
 import { previewCatalogSheet, renderCatalogSheet } from '../../services/apiCatalog';
 import { BIBLE_LIMITS } from '../../../../server/lib/bibleLimits.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const VISUAL_DIRECTION_LIMIT = 1200;
 
@@ -20,7 +21,7 @@ const inputClass = 'w-full px-2 py-2 bg-port-bg border border-port-border rounde
 const smallIconButton = 'inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded border border-port-border text-xs text-gray-300 hover:text-white hover:border-port-accent disabled:opacity-50 disabled:cursor-not-allowed';
 const smallButton = 'inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded border border-port-border text-xs text-gray-300 hover:text-white hover:border-port-accent disabled:opacity-50 disabled:cursor-not-allowed';
 
-function LookForm({ formId, initial, busy, onSubmit, onCancel }) {
+function LookForm({ formId, initial, busy, onSubmit, onCancel, ref }) {
   const [name, setName] = useState(initial?.name || '');
   const [description, setDescription] = useState(initial?.description || '');
   const descriptionOverLimit = isTextOverLimit(description, BIBLE_LIMITS.WARDROBE_DESCRIPTION_MAX);
@@ -34,7 +35,7 @@ function LookForm({ formId, initial, busy, onSubmit, onCancel }) {
     <form onSubmit={submit} className="space-y-2 rounded border border-port-border bg-port-bg/40 p-3">
       <div>
         <label htmlFor={`${formId}-name`} className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Look name</label>
-        <input id={`${formId}-name`} type="text" value={name} maxLength={BIBLE_LIMITS.WARDROBE_NAME_MAX} onChange={(e) => setName(e.target.value)}
+        <input ref={ref} id={`${formId}-name`} type="text" value={name} maxLength={BIBLE_LIMITS.WARDROBE_NAME_MAX} onChange={(e) => setName(e.target.value)}
           placeholder="Travel coat" className={inputClass} />
       </div>
       <div>
@@ -273,6 +274,7 @@ export default function CatalogLooksPanel({
   blockedReason = null, savedStamp = null, onSaveWardrobes, onSetRole, onDetach, onLookFile,
 }) {
   const [adding, setAdding] = useState(false);
+  const addRef = useSwapFocus(adding);
   const [savingList, setSavingList] = useState(false);
   const list = Array.isArray(wardrobes) ? wardrobes.filter((w) => w && typeof w === 'object' && w.id) : [];
   const media = Array.isArray(lookMedia) ? lookMedia : [];
@@ -300,14 +302,14 @@ export default function CatalogLooksPanel({
           <Shirt size={14} aria-hidden="true" /> Looks
         </h2>
         {!adding && (
-          <button type="button" onClick={() => setAdding(true)} disabled={editLocked} className={smallButton}>
+          <button ref={addRef} type="button" onClick={() => setAdding(true)} disabled={editLocked} className={smallButton}>
             <Plus size={12} aria-hidden="true" /> Add look
           </button>
         )}
       </div>
       {editLocked && <p className="text-xs text-gray-500" role="status">{blockedReason || 'Saving the profile — looks can be edited once it finishes.'}</p>}
       {adding && (
-        <LookForm formId="look-new" busy={savingList || editLocked} onSubmit={handleAdd} onCancel={() => setAdding(false)} />
+        <LookForm ref={addRef} formId="look-new" busy={savingList || editLocked} onSubmit={handleAdd} onCancel={() => setAdding(false)} />
       )}
       {list.length === 0 && !adding && (
         <p className="text-xs text-gray-500">No looks yet. Add one to describe an outfit, then generate or attach its images.</p>

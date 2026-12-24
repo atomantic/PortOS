@@ -158,6 +158,14 @@ export function countFillBlankAnswers(answers = []) {
   };
 }
 
+function isStaleComposedMemoryError(drillSpec, err) {
+  return Boolean(
+    drillSpec?.config?.dueOnly
+    && MEMORY_DRILL_TYPES.includes(drillSpec?.type)
+    && (err?.code === 'MEMORY_NO_DUE_ITEMS' || err?.status === 409)
+  );
+}
+
 // States: idle → loading → drilling → between-drills → complete → saving → saved
 const STATES = {
   IDLE: 'idle',
@@ -227,6 +235,11 @@ export function usePostSession() {
   const runStartedAtRef = useRef(restored?.runStartedAt ?? null);
   const runCompletedAtRef = useRef(restored?.runCompletedAt ?? null);
   const finishDrillRef = useRef(null);
+  // Monotonic per-run token incremented on every startSession/reset so an
+  // in-flight async save or drill request from an earlier run never mutates
+  // a newer run's state, score, or live sessionStorage snapshot.
+  const runGenerationRef = useRef(0);
+  const isCurrentRun = useCallback((generation) => runGenerationRef.current === generation, []);
 
   // Persist the live run to sessionStorage on every meaningful change; clear it
   // once idle/saved (nothing live to resume). Kept minimal — only the fields
@@ -265,6 +278,7 @@ export function usePostSession() {
       toast.error('No drills configured');
       return;
     }
+    const generation = ++runGenerationRef.current;
     setState(STATES.LOADING);
     // A training run never carries benchmark metadata.
     const effectiveBenchmark = training ? null : benchmarkMetadata || null;
@@ -287,20 +301,40 @@ export function usePostSession() {
     // tags — those belong only to the resumed run they were restored with.
     setLegacyTags(null);
 
-    const first = drillConfigs[0];
-    const drill = await generatePostDrill(first.type, first.config, first.providerId, first.model, { silent: true }).catch(err => {
-      toast.error(`Failed to generate drill: ${err.message}`);
-      setState(STATES.IDLE);
-      return null;
-    });
-    if (!drill) return;
-    setCurrentDrill({ ...drill, timeLimitSec: first.timeLimitSec });
-    setCurrentQuestionIndex(0);
-    setAnswers([]);
-    questionStartRef.current = Date.now();
-    drillStartRef.current = Date.now();
-    setState(STATES.DRILLING);
-    return drill;
+    const activeDrills = [...drillConfigs];
+    while (activeDrills.length > 0) {
+      const first = activeDrills[0];
+      let staleSkip = false;
+      const drill = await generatePostDrill(first.type, first.config, first.providerId, first.model, { silent: true }).catch(err => {
+        if (runGenerationRef.current !== generation) return null;
+        if (isStaleComposedMemoryError(first, err)) {
+          staleSkip = true;
+          return null;
+        }
+        toast.error(`Failed to generate drill: ${err.message}`);
+        setState(STATES.IDLE);
+        return null;
+      });
+      if (runGenerationRef.current !== generation) return null;
+      if (staleSkip) {
+        activeDrills.shift();
+        setDrills([...activeDrills]);
+        continue;
+      }
+      if (!drill) return null;
+      setDrills(activeDrills);
+      setCurrentDrill({ ...drill, timeLimitSec: first.timeLimitSec });
+      setCurrentQuestionIndex(0);
+      setAnswers([]);
+      questionStartRef.current = Date.now();
+      drillStartRef.current = Date.now();
+      setState(STATES.DRILLING);
+      return drill;
+    }
+    if (runGenerationRef.current !== generation) return null;
+    toast('No due memory items remain to practice');
+    setState(STATES.IDLE);
+    return null;
   }, []);
 
   const finishDrill = useCallback((finalAnswers) => {
@@ -440,31 +474,58 @@ export function usePostSession() {
   }, [currentQuestionIndex, currentDrill, answers]);
 
   const nextDrill = useCallback(async () => {
+    const generation = runGenerationRef.current;
+    const activeDrills = [...drills];
     const nextIndex = currentDrillIndex + 1;
     setCurrentDrillIndex(nextIndex);
     setDrillError(null);
     setState(STATES.LOADING);
 
-    const next = drills[nextIndex];
-    const drill = await generatePostDrill(next.type, next.config, next.providerId, next.model, { silent: true }).catch(err => {
-      toast.error(`Failed to generate drill: ${err.message}`);
-      // Completed results are real work: return to the between-drills screen
-      // with the previous index so Continue retries this same drill, instead of
-      // going idle (which clears the snapshot and drops every result).
-      setDrillError(err.message || 'Drill generation failed');
-      setCurrentDrillIndex(nextIndex - 1);
-      setState(STATES.BETWEEN_DRILLS);
-      return null;
-    });
-    if (!drill) return false;
-    setCurrentDrill({ ...drill, timeLimitSec: next.timeLimitSec });
-    setCurrentQuestionIndex(0);
-    setAnswers([]);
-    questionStartRef.current = Date.now();
-    drillStartRef.current = Date.now();
-    setState(STATES.DRILLING);
+    while (nextIndex < activeDrills.length) {
+      const next = activeDrills[nextIndex];
+      let staleSkip = false;
+      const drill = await generatePostDrill(next.type, next.config, next.providerId, next.model, { silent: true }).catch(err => {
+        if (runGenerationRef.current !== generation) return null;
+        if (isStaleComposedMemoryError(next, err)) {
+          staleSkip = true;
+          return null;
+        }
+        toast.error(`Failed to generate drill: ${err.message}`);
+        // Completed results are real work: return to the between-drills screen
+        // with the previous index so Continue retries this same drill, instead of
+        // going idle (which clears the snapshot and drops every result).
+        setDrillError(err.message || 'Drill generation failed');
+        setCurrentDrillIndex(nextIndex - 1);
+        setState(STATES.BETWEEN_DRILLS);
+        return null;
+      });
+      if (runGenerationRef.current !== generation) return false;
+      if (staleSkip) {
+        activeDrills.splice(nextIndex, 1);
+        setDrills([...activeDrills]);
+        continue;
+      }
+      if (!drill) return false;
+      setDrills(activeDrills);
+      setCurrentDrill({ ...drill, timeLimitSec: next.timeLimitSec });
+      setCurrentQuestionIndex(0);
+      setAnswers([]);
+      questionStartRef.current = Date.now();
+      drillStartRef.current = Date.now();
+      setState(STATES.DRILLING);
+      return true;
+    }
+
+    if (runGenerationRef.current !== generation) return false;
+    // All remaining drills were stale composed memory drills — finish cleanly
+    // with the results already completed.
+    setDrills(activeDrills);
+    setCurrentDrillIndex(Math.max(0, activeDrills.length - 1));
+    runCompletedAtRef.current = new Date().toISOString();
+    setSessionScore(computeSessionScoreFromResults(drillResults));
+    setState(STATES.COMPLETE);
     return true;
-  }, [currentDrillIndex, drills]);
+  }, [currentDrillIndex, drills, drillResults]);
 
   const timeExpired = useCallback(() => {
     if (state !== STATES.DRILLING || !currentDrill) return;
@@ -492,6 +553,7 @@ export function usePostSession() {
   }, [state, currentDrill, currentQuestionIndex, answers]);
 
   const completeLlmDrill = useCallback(async (drillResult) => {
+    const generation = runGenerationRef.current;
     const isLlm = LLM_DRILL_TYPES.includes(drillResult.type);
     const hasReusableTrainingScore = isTraining
       && Number.isFinite(drillResult.score)
@@ -507,9 +569,12 @@ export function usePostSession() {
         drillResult.type, drillResult.drillData, drillResult.responses,
         timeLimitMs, drillConfig?.providerId, drillConfig?.model, { silent: true }
       ).catch(err => {
-        toast.error(`LLM scoring failed: ${err.message}`);
+        if (runGenerationRef.current === generation) {
+          toast.error(`LLM scoring failed: ${err.message}`);
+        }
         throw err;
       });
+      if (runGenerationRef.current !== generation) return null;
 
       scoredResult = {
         ...drillResult,
@@ -519,6 +584,7 @@ export function usePostSession() {
       };
     }
 
+    if (runGenerationRef.current !== generation) return null;
     scoredResult = { ...scoredResult, id: scoredResult.id || newRunId() };
     const newResults = [...drillResults, scoredResult];
     setDrillResults(newResults);
@@ -552,6 +618,8 @@ export function usePostSession() {
   }, [drillResults, currentDrillIndex, drills]);
 
   const saveSession = useCallback(async (overrideConditions = {}) => {
+    const saveGeneration = runGenerationRef.current;
+    const isCurrent = () => runGenerationRef.current === saveGeneration;
     setState(STATES.SAVING);
     // Prefer the conditions captured at launch (survive a refresh via the
     // snapshot); an explicit arg still wins per-key for a live save.
@@ -640,11 +708,13 @@ export function usePostSession() {
         },
         attempts,
       }, { silent: true }).catch((err) => {
-        toast.error(`Failed to save training session: ${err.message}`);
-        setState(STATES.COMPLETE);
+        if (isCurrent()) {
+          toast.error(`Failed to save training session: ${err.message}`);
+          setState(STATES.COMPLETE);
+        }
         return null;
       });
-      if (!training) return null;
+      if (!training || !isCurrent()) return null;
       if (Array.isArray(training.attempts)) {
         const localAttempts = new Map(attempts.map((attempt, index) => [attempt.id, { result: drillResults[index], index }]));
         setDrillResults(training.attempts
@@ -676,11 +746,13 @@ export function usePostSession() {
       ...(sessionPlan ? { plan: sessionPlan } : {}),
       ...(benchmark ? { benchmark } : {}),
     }, { silent: true }).catch(err => {
-      toast.error(`Failed to save session: ${err.message}`);
-      setState(STATES.COMPLETE);
+      if (isCurrent()) {
+        toast.error(`Failed to save session: ${err.message}`);
+        setState(STATES.COMPLETE);
+      }
       return null;
     });
-    if (!session) return null;
+    if (!session || !isCurrent()) return null;
     if (Array.isArray(session.tasks)) setDrillResults(session.tasks);
     setSavedSession(session);
     // Replace the pre-save estimate (computeSessionScoreFromResults, a plain
@@ -696,7 +768,11 @@ export function usePostSession() {
     return session;
   }, [drillResults, isTraining, conditions, legacyTags, runId, sessionPlan, benchmark]);
 
-  const reset = useCallback(() => {
+  const reset = useCallback((expectedGeneration) => {
+    if (expectedGeneration !== undefined && expectedGeneration !== runGenerationRef.current) {
+      return;
+    }
+    runGenerationRef.current += 1;
     setState(STATES.IDLE);
     setDrills([]);
     setCurrentDrillIndex(0);
@@ -734,6 +810,8 @@ export function usePostSession() {
     savedSession,
     isTraining,
     runId,
+    runGeneration: runGenerationRef.current,
+    isCurrentRun,
     sessionPlan,
     benchmark,
     lapsed,

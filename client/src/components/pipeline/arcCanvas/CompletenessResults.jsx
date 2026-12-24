@@ -58,7 +58,7 @@ export default function CompletenessResults({ issues, onDismiss, seriesId }) {
                 <li key={i} className={`text-xs p-2 rounded border ${severityColor(iss.severity)}`}>
                   {iss.location ? <span className="font-medium">{iss.location}: </span> : null}
                   <span>{iss.problem}</span>
-                  {iss.suggestion ? <p className="mt-1 text-gray-300"><span className="opacity-70">Suggestion: </span>{iss.suggestion}</p> : null}
+                  {iss.suggestion ? <p className="mt-1 text-gray-300">Suggestion: {iss.suggestion}</p> : null}
                 </li>
               ))}
             </ul>

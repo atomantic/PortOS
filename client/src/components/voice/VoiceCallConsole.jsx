@@ -252,7 +252,7 @@ export default function VoiceCallConsole({
               {line.label}
             </p>
           ) : (
-            <div key={i} className={turn.role === 'user' ? 'opacity-80' : ''}>
+            <div key={i}>
               <span
                 className={`mr-2 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                   turn.role === 'user'
@@ -267,7 +267,7 @@ export default function VoiceCallConsole({
           )))}
         </div>
         {interimTranscript && (
-          <p aria-hidden="true" className="mt-2 font-mono text-xs italic opacity-70">
+          <p aria-hidden="true" className="mt-2 font-mono text-xs italic">
             <span className="mr-2 rounded bg-port-accent-2/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-port-accent-2-text">
               You…
             </span>

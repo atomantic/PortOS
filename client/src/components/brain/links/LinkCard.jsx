@@ -29,6 +29,7 @@ import { isSafeHref } from '../../../lib/isSafeHref.js';
 import { timeAgo } from '../../../lib/formatters';
 import { LINK_KIND } from './bucketDnd';
 import { hasScanReport } from './useBrainLinksState';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const REPO_TYPE_COLOR = 'bg-purple-500/20 text-purple-400 border-purple-500/30';
 
@@ -113,6 +114,7 @@ export default function LinkCard({
   onScan,
 }) {
   const hasSafeUrl = isSafeHref(link.url);
+  const editRef = useSwapFocus(isEditing);
 
   return (
     <div className="p-4 bg-port-card border border-port-border rounded-lg">
@@ -249,6 +251,7 @@ export default function LinkCard({
             <div className="ml-auto flex items-center gap-2 shrink-0">
               <SourceWatchButton source={link} watch={watch} onOpen={onOpenWatch} />
               <button
+                ref={editRef}
                 onClick={() => onEdit(link)}
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white transition-colors"
                 title="Edit"

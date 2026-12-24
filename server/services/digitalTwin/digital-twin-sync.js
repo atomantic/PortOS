@@ -14,7 +14,6 @@
  *   - identity.json        — LWW on updatedAt
  *   - chronotype.json      — signal-aware LWW on derivedAt
  *   - longevity.json       — signal-aware LWW on derivedAt
- *   - feedback.json        — union of entries by id (stats/weights LWW)
  *   - taste-profile.json   — per-section union of responses (never lose answers)
  *   - meta.json            — union of documents/histories/personas, deep-union
  *                            enrichment, fill-missing settings, and analyzed
@@ -33,7 +32,9 @@
  *
  * Collection merges use union semantics, and every field is key-presence
  * guarded so an older peer sending only the four legacy keys cannot blank out
- * taste, documents or autobiography. The
+ * taste, documents or autobiography. The retired `feedback` key (the
+ * "sounds like me" ratings) is neither sent nor applied: an older peer's copy is
+ * ignored, and feedback.json is never written from sync. The
  * snapshot is additive and ignore-if-unknown, so it needs no schemaVersions gate
  * (digitalTwin stays unversioned — see SNAPSHOT_CATEGORY_SCHEMA_KEYS).
  *
@@ -63,7 +64,7 @@ import { isPlainObject } from '../../lib/objects.js';
 import { normalizeTombstones } from '../../lib/tombstones.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import {
-  mergeFeedback, mergeChronotype, mergeLongevity, mergeObjectLWW, mergeTaste, mergeTasteObserved, mergeChronotypeObserved,
+  mergeChronotype, mergeLongevity, mergeObjectLWW, mergeTaste, mergeTasteObserved, mergeChronotypeObserved,
   mergeMeta, mergeSocialAccounts, mergeAutobiographyStories, newerStamp, recordLiveStamp, safeMdName, withoutDocumentAttestation,
 } from '../../lib/digitalTwin/syncMerge.js';
 import { meatspaceEvents } from '../meatspace/meatspaceEvents.js';
@@ -79,7 +80,6 @@ const DIR = PATHS.digitalTwin;
 const IDENTITY_FILE = join(DIR, 'identity.json');
 const CHRONOTYPE_FILE = join(DIR, 'chronotype.json');
 const LONGEVITY_FILE = join(DIR, 'longevity.json');
-const FEEDBACK_FILE = join(DIR, 'feedback.json');
 const TASTE_FILE = join(DIR, 'taste-profile.json');
 // Observed-behavior evidence records (Phase 7, #2156) — supplement, never
 // overwrite, the questionnaire/genome twin. Regenerated on each aggregation, so
@@ -137,12 +137,11 @@ export async function getDigitalTwinSnapshot() {
   // document writes hold it from the body write through the stamp, so a peer
   // never receives a new updatedAt with the old body or the reverse (#14160).
   const { withMetaLock } = await import('./digital-twin-meta.js');
-  const [identity, chronotype, longevity, feedback, taste, tasteObserved, chronotypeObserved, [meta, documents], stories, socialAccounts, productionRules] =
+  const [identity, chronotype, longevity, taste, tasteObserved, chronotypeObserved, [meta, documents], stories, socialAccounts, productionRules] =
     await Promise.all([
       readSyncStore(IDENTITY_FILE),
       readSyncStore(CHRONOTYPE_FILE),
       readSyncStore(LONGEVITY_FILE),
-      readSyncStore(FEEDBACK_FILE),
       readSyncStore(TASTE_FILE),
       readSyncStore(TASTE_OBSERVED_FILE),
       readSyncStore(CHRONOTYPE_OBSERVED_FILE),
@@ -160,7 +159,7 @@ export async function getDigitalTwinSnapshot() {
   if (Array.isArray(wireMeta?.documents)) {
     wireMeta = { ...wireMeta, documents: wireMeta.documents.map(withoutDocumentAttestation) };
   }
-  const data = { identity, chronotype, longevity, feedback, taste, tasteObserved, chronotypeObserved, meta: wireMeta, documents, autobiography: { stories }, socialAccounts, productionRules };
+  const data = { identity, chronotype, longevity, taste, tasteObserved, chronotypeObserved, meta: wireMeta, documents, autobiography: { stories }, socialAccounts, productionRules };
   // A field already present on one peer may be appended by the other on merge.
   return { data, checksum: canonicalSnapshotChecksum(data) };
 }
@@ -306,14 +305,6 @@ async function applyChronotypeObserved(remote) {
   return (await applyChronotypeObservedMerge((local) => mergeChronotypeObserved(local, remote))) ? 1 : 0;
 }
 
-// feedbackLoop keeps a never-invalidated cache and a write queue; merging through
-// it keeps a later local submit from overwriting synced entries.
-async function applyFeedback(remoteFeedback) {
-  if (!isPlainObject(remoteFeedback)) return 0;
-  const { applyFeedbackMerge } = await import('../feedbackLoop.js');
-  return (await applyFeedbackMerge((local) => mergeFeedback(local, remoteFeedback))) ? 1 : 0;
-}
-
 async function applyMeta(remoteMeta) {
   if (!isPlainObject(remoteMeta)) return 0;
   const { loadMeta, saveMeta } = await import('./digital-twin-meta.js');
@@ -367,7 +358,6 @@ export async function applyDigitalTwinRemote(remoteData) {
       );
     }
   }
-  count += await applyFeedback(remoteData.feedback);
   const { readTasteMemory, publishMergedTasteMemory } = await import('../taste-questionnaire.js');
   const tasteBefore = await readTasteMemory();
   const tasteChanged = await applyTaste(remoteData.taste);

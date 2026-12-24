@@ -4,10 +4,11 @@ import { Link, useParams } from '../../lib/router/index.js';
 import { Bot } from '../icons';
 import { extractKind } from './ActiveAgentsBanner.jsx';
 import ScenePreview from './ScenePreview.jsx';
-import { SCENE_STATUS_BADGE } from './sceneStatus.js';
+import HeldSceneDecision from './HeldSceneDecision.jsx';
+import { SCENE_STATUS_BADGE, heldSceneLabel } from './sceneStatus.js';
 import VideoShotEditor from './VideoShotEditor.jsx';
 
-export default function SegmentsTab({ project, activeAgents = [], basePath = '/creative-director', onChange }) {
+export default function SegmentsTab({ project, activeAgents = [], basePath = '/creative-director', onChange, onProject }) {
   const { sceneId: selectedSceneId } = useParams();
   const scenes = project.treatment?.scenes;
   if (!scenes?.length) {
@@ -52,6 +53,7 @@ export default function SegmentsTab({ project, activeAgents = [], basePath = '/c
     <div className={selectedSceneId ? 'max-w-4xl' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3'}>
       {sorted.filter(s => !selectedSceneId || s.sceneId === selectedSceneId).map((s) => {
         const isInflight = isSceneInflight(s.sceneId);
+        const heldLabel = heldSceneLabel(s);
         const decoratedStatus = isInflight && s.status === 'pending' ? 'rendering' : s.status;
         return (
           <div key={s.sceneId} className={`bg-port-card border rounded overflow-hidden ${isInflight ? 'border-port-accent/60' : 'border-port-border'}`}>
@@ -71,7 +73,7 @@ export default function SegmentsTab({ project, activeAgents = [], basePath = '/c
             <div className="p-2 space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <Link className="text-sm font-medium hover:underline" to={`${basePath}/${project.id}/segments/${encodeURIComponent(s.sceneId)}`}>Scene {s.order + 1}</Link>
-                <span className={`text-xs px-2 py-0.5 rounded ${SCENE_STATUS_BADGE[decoratedStatus] || ''}`}>{decoratedStatus}</span>
+                <span className={`text-xs px-2 py-0.5 rounded ${(heldLabel ? 'bg-port-warning/30 text-port-warning' : SCENE_STATUS_BADGE[decoratedStatus]) || ''}`}>{heldLabel || decoratedStatus}</span>
               </div>
               <div className="text-xs text-port-text-muted truncate" title={s.intent}>{s.intent}</div>
               <div className="text-xs text-port-text-muted">
@@ -90,7 +92,8 @@ export default function SegmentsTab({ project, activeAgents = [], basePath = '/c
                   </div>
                 );
               })()}
-              {s.evaluation?.notes && (
+              {s.renderHold && <HeldSceneDecision project={project} scene={s} onProject={onProject} />}
+              {s.evaluation?.notes && s.evaluation.notes !== s.renderHold?.reason && (
                 <div className="text-xs text-port-text-muted italic truncate" title={s.evaluation.notes}>
                   {s.evaluation.notes}
                 </div>

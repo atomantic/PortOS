@@ -15,7 +15,7 @@ import { getAppTaskTypes, updateAppTaskTypeOverride, toggleAllAppTaskTypes } fro
 import { getCosSchedule, getCosStatus, resumeCos, startCos, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, agentOptionButtonClass } from '../../cos/constants';
-import { appTaskOptions, toggleAppFileIssues, toggleAppTaskOption } from '../../cos/appTaskOptions';
+import { appTaskOptions, readOnlyManagedNote, toggleAppFileIssues, toggleAppTaskOption } from '../../cos/appTaskOptions';
 import { isCronExpression, describeCron } from '../../../lib/cronHelpers';
 import { PROVIDER_TYPES } from '../../../lib/providers/providerTypes';
 import { providerDisplayName } from '../../../lib/providers/providerAssignments';
@@ -392,6 +392,8 @@ export default function AutomationTab({ app }) {
             const override = overrides[taskType] || {};
             const globalConfig = schedule.tasks[taskType] || {};
             const options = appTaskOptions(globalConfig, override.taskMetadata, app);
+            const managedNote = readOnlyManagedNote(globalConfig, options);
+            const managedNoteId = `managed-note-${taskType}`;
             const isEnabled = override.enabled === true;
             const overrideInterval = override.interval || null;
             const effectiveLabel = isCronExpression(overrideInterval)
@@ -476,12 +478,14 @@ export default function AutomationTab({ app }) {
                         <option value="quick">Quick</option><option value="deep">Deep</option>
                       </select>
                     </label>}
-                    {globalConfig.fileIssuesCapable && (
+                    {(globalConfig.fileIssuesCapable || options.fileIssues.managed) && (
                       <button
                         onClick={() => handleMetaToggle(taskType, 'fileIssues')}
+                        disabled={options.fileIssues.managed}
                         aria-pressed={options.fileIssues.on}
                         aria-label={`File issues only: ${options.fileIssues.state}`}
-                        className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(options.fileIssues.on, options.fileIssues.own)}`}
+                        aria-describedby={options.fileIssues.managed && managedNote ? managedNoteId : undefined}
+                        className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(options.fileIssues.on, options.fileIssues.own)} ${options.fileIssues.managed ? 'opacity-50 cursor-not-allowed' : ''}`}
                         title={`File issues only: ${options.fileIssues.state}`}
                       >
                         Iss
@@ -496,6 +500,7 @@ export default function AutomationTab({ app }) {
                           disabled={managed}
                           aria-pressed={on}
                           aria-label={`${label}: ${state}`}
+                          aria-describedby={managed && managedNote ? managedNoteId : undefined}
                           className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(on, own)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
                           title={`${label}: ${state}`}
                         >
@@ -504,6 +509,7 @@ export default function AutomationTab({ app }) {
                       );
                     })}
                   </div>
+                  {managedNote && <p id={managedNoteId} className="w-full text-xs text-gray-500">{managedNote}</p>}
                 </div>
                 {/* Expanded config: per-app provider/model override (+ LI behavior link) */}
                 {isExpanded && (

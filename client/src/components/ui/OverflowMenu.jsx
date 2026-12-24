@@ -52,9 +52,10 @@ function groupMenuItems(items) {
 
 // `open` + `onOpenChange` make it controlled, for a host that also opens the
 // menu another way (a right-click or long-press on the card it belongs to).
-// An item's optional `shortcut` text shows at the row's end. `showLabel` puts the label on the trigger instead of "…".
+// An item's optional `shortcut` text shows at the row's end. `showLabel` puts the label on the trigger
+// instead of "…". `width` widens the menu for labels the default would truncate.
 export default function OverflowMenu({
-  label, items = [], className = '', triggerClassName = '', triggerRef: externalTriggerRef, open: openProp, onOpenChange, showLabel = false,
+  label, items = [], className = '', triggerClassName = '', triggerRef: externalTriggerRef, open: openProp, onOpenChange, showLabel = false, width = MENU_WIDTH,
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
   const open = openProp ?? innerOpen;
@@ -71,8 +72,8 @@ export default function OverflowMenu({
   const { triggerRef, popoverRef, style } = usePopoverPosition({
     open,
     anchorRef: externalTriggerRef || null,
-    width: MENU_WIDTH,
-    minWidth: MENU_WIDTH,
+    width,
+    minWidth: width,
     gap: 4,
     position: 'below',
     constrainHeight: true,
@@ -218,7 +219,7 @@ export default function OverflowMenu({
           style={{
             left: style?.left ?? `${VIEWPORT_PADDING}px`,
             top: style?.top ?? `${VIEWPORT_PADDING}px`,
-            width: style?.width ?? `${MENU_WIDTH}px`,
+            width: style?.width ?? `${width}px`,
             maxHeight: style?.maxHeight,
             visibility: style ? 'visible' : 'hidden',
           }}

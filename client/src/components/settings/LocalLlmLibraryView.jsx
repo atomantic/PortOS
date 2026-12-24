@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import { AlertTriangle, ExternalLink, X } from '../icons';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
+import { JobStage } from '../ui/JobProgress.jsx';
 import BrailleSpinner from '../BrailleSpinner';
 import { localLlmTargetKey } from '../../lib/localLlmTargetKey';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
@@ -229,11 +230,11 @@ export default function LocalLlmLibraryView() {
             const detail = progressMsg && progressMsg.includes(download.modelId) ? progressMsg : null;
             const percent = Number(/(\d{1,3})%\s*$/.exec(detail || '')?.[1]);
             return (
-              <div key={key} role="status" className="bg-port-card border border-port-accent/40 rounded-lg p-3 space-y-2">
+              <div key={key} className="bg-port-card border border-port-accent/40 rounded-lg p-3 space-y-2">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div className="min-w-0 flex-1 text-sm text-white flex items-center gap-2">
-                    <BrailleSpinner />
-                    <span className="break-all">Downloading {download.modelId} on {labelFor(download.backend)}</span>
+                    <span aria-hidden="true"><BrailleSpinner /></span>
+                    <span role="status" className="break-all">Downloading {download.modelId} on {labelFor(download.backend)}</span>
                   </div>
                   {download.cancelable !== false && <button
                     type="button"
@@ -249,18 +250,18 @@ export default function LocalLlmLibraryView() {
                 {Number.isFinite(percent) && (
                   <ProgressBar percent={percent} label={`${download.modelId} download progress`} valueText={`${percent}%`} track="border" />
                 )}
-                {detail && <p className="text-xs text-gray-400 break-all">{detail}</p>}
+                {detail && <p className="text-xs text-gray-400 break-all"><JobStage icon={null} label={detail} /></p>}
               </div>
             );
           })}
         </div>
       )}
       {upgradeFlow && (
-        <div className="bg-port-warning/10 border-2 border-port-warning/60 rounded-lg p-4 space-y-2" role="alert">
+        <div key={upgradeFlow.phase} className="bg-port-warning/10 border-2 border-port-warning/60 rounded-lg p-4 space-y-2" role={upgradeFlow.phase === 'failed' ? 'alert' : undefined}>
           <div className="flex items-start gap-3">
             <AlertTriangle size={20} className="text-port-warning mt-0.5 shrink-0" />
             <div className="flex-1 min-w-0 space-y-1">
-              <p className="text-sm font-semibold text-port-warning">
+              <p role={upgradeFlow.phase === 'failed' ? undefined : 'status'} className="text-sm font-semibold text-port-warning">
                 {upgradeFlow.phase === 'failed' ? 'Ollama upgrade failed' : 'Upgrading Ollama'}
               </p>
               <p className="text-xs text-gray-300">
@@ -269,7 +270,7 @@ export default function LocalLlmLibraryView() {
               </p>
               {progressMsg && upgradeFlow.phase !== 'failed' && (
                 <p className="text-xs text-port-warning/90 flex items-center gap-2 pt-1">
-                  <BrailleSpinner /> {progressMsg}
+                  <span aria-hidden="true"><BrailleSpinner /></span> <JobStage icon={null} label={progressMsg} />
                 </p>
               )}
               {upgradeFlow.phase === 'failed' && (

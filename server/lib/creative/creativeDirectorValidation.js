@@ -480,6 +480,11 @@ export const creativeDirectorPlanSchema = z.object({
 //               Doubles as the "approve" affordance for a step the gate blocked
 //               (destructive / over-budget): once the human raises the budget or
 //               flips autonomy, retry re-runs just that step.
+// The user's answer for a scene that waits for a decision (services/creativeDirector/sceneHolds.js).
+export const creativeDirectorSceneActionSchema = z.object({
+  action: z.enum(['render-again', 'skip', 'use-clip']),
+}).strict();
+
 export const creativeDirectorPlanStepActionSchema = z.object({
   action: z.enum(['skip', 'retry']),
 }).strict();

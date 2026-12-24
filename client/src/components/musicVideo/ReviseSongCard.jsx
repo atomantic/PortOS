@@ -7,6 +7,7 @@ import useYoutubeTrackImport from '../../hooks/useYoutubeTrackImport.js';
 import { formatCount } from '../../lib/formatters.js';
 import TrackImportStatus from '../music/TrackImportStatus.jsx';
 import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
+import JobProgress from '../ui/JobProgress.jsx';
 
 const buttonClass = 'min-h-[44px] rounded border border-port-border bg-port-bg px-3 py-1.5 text-sm disabled:opacity-50 pointer-fine:sm:min-h-0';
 const primaryClass = 'port-btn port-btn-primary min-h-[44px] pointer-fine:sm:min-h-0';
@@ -139,11 +140,8 @@ export default function ReviseSongCard({ project, tracks = [], disabled = false,
       <LyricChanges project={project} revision={revision} />
 
       {state === 'running' && (
-        <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
-          <RefreshCw size={14} className="animate-spin" aria-hidden="true" />
-          <span>{retime?.label || 'Re-timing to the new song…'}{retime?.percent > 0 ? ` ${formatCount(retime.percent)}%` : ''}</span>
-          {retime?.onCancel && <button type="button" onClick={retime.onCancel} className={`${buttonClass} text-port-error`}>Cancel</button>}
-        </div>
+        <JobProgress className="text-xs text-port-text-muted" icon={RefreshCw} label={retime?.label || 'Re-timing to the new song…'} percent={retime?.percent > 0 ? retime.percent : null}
+          barLabel="Re-timing progress" onCancel={retime?.onCancel} cancelClassName={`${buttonClass} text-port-error`} />
       )}
       {state !== 'running' && state !== 'done' && (
         <div className="space-y-1">
