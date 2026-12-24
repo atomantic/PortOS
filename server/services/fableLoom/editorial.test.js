@@ -662,6 +662,23 @@ describe('applyFableLoomEditorialPatch', () => {
     expect(existing.triggers).toEqual(['go', 'continue']);
   });
 
+  it('maps the scenes of an expanded episode to a playable challenge', () => {
+    const loom = makeLoom();
+    loom.seriesPlan.plotPoints = [{
+      id: 'plot-signal', kind: 'challenge', title: 'Read the signal', description: 'Choose a route.', episodeId: 'episode-example',
+    }];
+    const mapped = applyFableLoomEditorialPatch(loom, {
+      episodes: [{ id: 'episode-example', scenes: [{ id: 'opening', plotPointId: 'plot-signal', challengePhase: 'decision' }] }],
+    }).loom;
+    expect(mapped.episodes[0].nodes[0]).toMatchObject({ plotPointId: 'plot-signal', challengePhase: 'decision' });
+
+    for (const scene of [{ plotPointId: 'plot-unknown' }, { challengePhase: 'finale' }]) {
+      expect(() => applyFableLoomEditorialPatch(loom, {
+        episodes: [{ id: 'episode-example', scenes: [{ id: 'opening', ...scene }] }],
+      })).toThrow(/plot point|challenge phase/i);
+    }
+  });
+
   it('rejects a claimed remediation that contains no applicable change', () => {
     expect(() => applyFableLoomEditorialPatch(makeLoom(), {
       summary: 'The series is already coherent.',

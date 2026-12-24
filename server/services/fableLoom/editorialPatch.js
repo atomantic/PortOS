@@ -4,7 +4,7 @@
  */
 
 import { asArray } from '../../lib/arrayUtils.js';
-import { analyzeEpisodeOutline, analyzeSeriesStoryOutlines, matchingOutlines, outlineFromScenes, sanitizeStoryOutline, writtenLogLines } from '../../lib/fableLoom/fableLoomOutline.js';
+import { FABLELOOM_CHALLENGE_PHASES, analyzeEpisodeOutline, analyzeSeriesStoryOutlines, matchingOutlines, outlineFromScenes, sanitizeStoryOutline, writtenLogLines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { computeIncomingScenes } from '../../lib/fableLoom/fableLoomGraph.js';
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
 import { isFableLoomPlaybackMode, FABLELOOM_PROTAGONIST_PRESENCE } from '../../lib/fableLoom/fableLoomPlayback.js';
@@ -212,7 +212,19 @@ const patchedOutline = (loom, episode, raw, logLines) => {
   return { ...outline, validation: { status: 'valid', issues, validatedAt: new Date().toISOString() } };
 };
 
-const applyScenePatch = (episode, scene, rawScene) => {
+const applyScenePatch = (episode, scene, rawScene, plotPoints) => {
+  if (hasOwn(rawScene, 'plotPointId')) {
+    if (rawScene.plotPointId !== null && !plotPoints.some(({ id }) => id === rawScene.plotPointId)) {
+      throw aiShapeError(`The model returned an unknown plot point for scene ${scene.id}`);
+    }
+    scene.plotPointId = rawScene.plotPointId;
+  }
+  if (hasOwn(rawScene, 'challengePhase')) {
+    if (rawScene.challengePhase !== null && !FABLELOOM_CHALLENGE_PHASES.includes(rawScene.challengePhase)) {
+      throw aiShapeError(`The model returned an invalid challenge phase for scene ${scene.id}`);
+    }
+    scene.challengePhase = rawScene.challengePhase;
+  }
   for (const key of allowedSceneFields) {
     if (!hasOwn(rawScene, key)) continue;
     const value = rawScene[key];
@@ -356,7 +368,7 @@ export function applyFableLoomEditorialPatch(
         throw aiShapeError(`The model returned duplicate scene id ${scene.id}`);
       }
       returnedSceneIds.add(scene.id);
-      applyScenePatch(episode, scene, rawScene);
+      applyScenePatch(episode, scene, rawScene, asArray(candidate.seriesPlan.plotPoints));
       if (rawScene.visualCanon && typeof rawScene.visualCanon === 'object'
         && hasOwn(rawScene.visualCanon, 'continuitySourceNodeId')) {
         continuitySourcePatches.push({

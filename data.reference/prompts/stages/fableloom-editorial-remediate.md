@@ -59,6 +59,7 @@ author explained is not a deficiency.
 - `seriesDesign`, when present, is author-owned and read-only. Never return or patch it. Honor finite stories that earn their declared ending and renewable stories that retain their recurring activity and continuing tensions. Do not flatten mutually exclusive paths into one sequence or reopen a valid local ending merely to manufacture more episodes. Anchor related findings to supplied episode, scene, and path ids. Keep voicemail and teaser handoffs independent.
 - A missing field preserves its current value. A present empty string or `null` intentionally clears a field where the schema permits it.
 - When an expanded episode has no valid beat outline, return its `storyOutline` with only `scenes`, one `{ "key", "summary" }` per scene: the scene id and a log-line of one to three sentences. The scenes decide everything else in that outline, so a scene change needs no `storyOutline`.
+- To repair a playable challenge or a plot point in an expanded episode, set `plotPointId` and `challengePhase` on its scenes. `plotPointId` is an exact plot-point id from the series plan or `null`. `challengePhase` is `setup`, `decision`, `success`, `failure`, `recovery`, or `null`. A challenge needs all five phases on scenes of its episode.
 - An episode without scenes has only its outline. To change it, or that episode's title or synopsis, return the complete `storyOutline`: `startKey` and `scenes`, each with `key`, `title`, `summary`, `plotPointId`, `challengePhase`, `playbackMode`, `audienceConnection`, `protagonistPresence`, `isEnding`, `endingLabel`, and `transitions` made of `targetKey` and `intent`.
 - Outline transition intents must describe genuine audience decisions on decision beats. Automatic story progression belongs in a single `cut` transition, never as a fake choice.
 - A scene with multiple incoming paths may set `visualCanon.continuitySourceNodeId` only to one of that scene's direct incoming predecessor scene ids. Use `null` only when intentionally removing an existing override.
@@ -97,7 +98,7 @@ Optional patch keys are:
 - top level: `clears`, `seriesPlan`, `episodes`
 - `seriesPlan`: `storyArc`, `plotPoints`, `sideQuests`, `deliveryOptions`, `interEpisodeVoicemails`, `nextSeasonTeaser` (`seriesDesign` is never editable here)
 - episode: `id`, `title`, `synopsis`, `startNodeId`, `storyOutline`, `scenes`
-- scene: `id`, `title`, `prose`, `imagePrompt`, `videoPrompt`, `cameraMovement`, `playbackMode`, `audienceConnection`, `protagonistPresence`, `isEnding`, `endingLabel`, `visualCanon`, `transitions`
+- scene: `id`, `title`, `prose`, `plotPointId`, `challengePhase`, `imagePrompt`, `videoPrompt`, `cameraMovement`, `playbackMode`, `audienceConnection`, `protagonistPresence`, `isEnding`, `endingLabel`, `visualCanon`, `transitions`
 - transition: `id`, `targetNodeId`, `intent`, `triggers`, `description`
 - plot point: `id`, `kind` (`"beat"` for a fixed tentpole or `"challenge"` for a blockade the viewer helps solve), `title`, `description`, `episodeId`
 - side quest: `id`, `title`, `description`, `status`, `startEpisodeId`, `endEpisodeId`
