@@ -16,8 +16,8 @@
  *   - longevity.json       — signal-aware LWW on derivedAt
  *   - taste-profile.json   — per-section union of responses; a section reset drops older answers
  *   - meta.json            — union of documents/histories/personas, deep-union
- *                            enrichment, fill-missing settings, and analyzed
- *                            personality traits with max-per-dimension confidence
+ *                            enrichment, fill-missing settings, and the newer
+ *                            confidence scores
  *   - *.md documents       — content shipped by filename; a missing file is
  *                            added, an existing body is replaced only when the
  *                            peer's text is strictly newer (#14160) MINUS

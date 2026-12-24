@@ -663,28 +663,13 @@ describe('mergeConfidence (analyzed personality traits)', () => {
     expect(mergeConfidence(local, undefined).merged).toBe(local);
   });
 
-  it('maxes each dimension so no machine\'s analysis is lost', () => {
-    const local = { dimensions: { openness: 0.8, extraversion: 0.2 }, overall: 0.5, gaps: [], lastCalculated: '2026-01-01' };
-    const remote = { dimensions: { openness: 0.4, conscientiousness: 0.9 }, overall: 0.65, gaps: [], lastCalculated: '2026-02-01' };
-    const { merged, changed } = mergeConfidence(local, remote);
-    expect(merged.dimensions).toEqual({ openness: 0.8, extraversion: 0.2, conscientiousness: 0.9 });
-    expect(changed).toBe(true);
-  });
-
-  it('recomputes overall as the mean of merged dimensions (2dp)', () => {
-    const local = { dimensions: { a: 0.2 }, overall: 0.2, lastCalculated: '2026-01-01' };
-    const remote = { dimensions: { a: 0.6, b: 0.9 }, overall: 0.75, lastCalculated: '2026-02-01' };
-    const { merged } = mergeConfidence(local, remote);
-    // dims merge to { a: 0.6, b: 0.9 } → mean 0.75
-    expect(merged.overall).toBe(0.75);
-  });
-
-  it('carries gaps + lastCalculated from the more-recently-calculated side', () => {
-    const local = { dimensions: { a: 0.5 }, gaps: [{ dimension: 'a' }], lastCalculated: '2026-01-01' };
-    const remote = { dimensions: { a: 0.5 }, gaps: [{ dimension: 'b' }], lastCalculated: '2026-02-01' };
-    const { merged } = mergeConfidence(local, remote);
-    expect(merged.gaps).toEqual([{ dimension: 'b' }]);
-    expect(merged.lastCalculated).toBe('2026-02-01');
+  // The higher score per dimension used to win, so a removed document's points came back with the next sync.
+  it('gives both machines the newer estimate, also when it is lower', () => {
+    const older = { dimensions: { openness: 0.8, extraversion: 0.2 }, overall: 0.5, gaps: [], lastCalculated: '2026-01-01' };
+    const newer = { dimensions: { openness: 0.4, extraversion: 0.2 }, overall: 0.3, gaps: [{ dimension: 'openness' }], lastCalculated: '2026-02-01' };
+    expect(mergeConfidence(older, newer)).toEqual({ merged: newer, changed: true });
+    expect(mergeConfidence(newer, older)).toEqual({ merged: newer, changed: false });
+    expect(mergeConfidence(newer, { ...newer }).changed).toBe(false);
   });
 });
 
