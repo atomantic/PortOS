@@ -442,7 +442,7 @@ describe('chatgptZipImport service', () => {
       });
       const created = [];
       vi.doMock('./brain/brainStorage.js', () => ({
-        createMemoryEntry: vi.fn(async (d) => { created.push(d); return { id: `mem-${created.length}`, ...d }; }),
+        upsertWithId: vi.fn(async (_type, id, build) => { const d = build(null); created.push(d); return { id, ...d }; }),
         updateMemoryEntry: vi.fn(async (id, d) => ({ id, ...d })),
         query: vi.fn(async () => [])
       }));
