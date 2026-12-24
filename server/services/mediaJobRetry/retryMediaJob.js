@@ -11,8 +11,17 @@ import { checkRemoteRequestAgain, enqueueJob, removeArchivedJob } from '../media
 import { isRemoteMediaJob } from '../mediaJobQueue/remoteMediaJob.js';
 import { IMAGE_GEN_MODE, VIDEO_GEN_MODE } from '../../lib/generationModes.js';
 
-/** `body` is the validated retry body (`{ params? }`). */
+/** `body` is the validated retry body (`{ params? }`). A Creative Director scene or plan step that waits for the render gets it. */
 export async function retryMediaJob(job, body) {
+  const retried = await queueRetry(job, body);
+  if (job.owner) {
+    const { returnRetriedRender } = await import('../creativeDirector/collectedRender.js');
+    await returnRetriedRender(job, retried.jobId);
+  }
+  return { ...retried, retriedFrom: job.id };
+}
+
+async function queueRetry(job, body) {
   // A restricted render this Grok build refused before submitting is refused again on every retry.
   if (job?.errorCode === GROK_OUTPUT_UNAVAILABLE_CODE && isGrokRestrictedRender(job.params)) {
     throw new ServerError('This Grok build cannot save clips for Mind research drafts, so retrying would be refused again. Choose another renderer.',
@@ -21,13 +30,7 @@ export async function retryMediaJob(job, body) {
   // Unchanged inputs and an accepted render whose result never arrived: collect it. An edit asks for a new render.
   if (job?.remoteRequest && !Object.values(body.params ?? {}).some((value) => value !== undefined)) {
     const again = await checkRemoteRequestAgain(job.id);
-    if (again) {
-      if (job.owner) {
-        const { returnCheckedRender } = await import('../creativeDirector/collectedRender.js');
-        await returnCheckedRender(job);
-      }
-      return { ...again, retriedFrom: job.id };
-    }
+    if (again) return again;
   }
   const { keepArchived, ...retry } = await buildRetryJob(job, body);
   if (job.params?.musicVideo?.projectId) {
@@ -50,5 +53,5 @@ export async function retryMediaJob(job, body) {
   if (!keepArchived && !removeArchivedJob(job.id)) {
     console.log(`⚠️ media-job [${job.id.slice(0, 8)}] retry: archive prune found nothing to drop — old row may persist in /api/media-jobs`);
   }
-  return { ...result, retriedFrom: job.id };
+  return result;
 }
