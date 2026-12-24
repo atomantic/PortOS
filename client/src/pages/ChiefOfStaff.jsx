@@ -135,35 +135,6 @@ export default function ChiefOfStaff() {
     />
   );
 
-  if (loading) {
-    // Reserve the loaded two-pane shell (#4144) — `/cos` is an `isFullWidth`
-    // route, so a centered spinner reserved nothing and the whole page jumped
-    // into place on first paint. `desktopPanelCollapsed` comes from
-    // localStorage, so the skeleton already knows which rail width to hold.
-    return (
-      <PageLayout className="@container/cos" bodyClassName="overflow-hidden"
-        header={<PageHeader icon={Crown} title={WORKSPACES.chiefOfStaff.label} />}
-        navigation={navigation}
-        isolateBody={false}
-      >
-        <PageSkeleton
-          layout="split"
-          label="Loading Chief of Staff"
-          padded
-          fullHeight
-          bodyClassName="p-3 lg:p-4"
-          sideCollapsed={desktopPanelCollapsed}
-          splitContainer
-          splitColsClass={desktopPanelCollapsed ? 'cos-wide:grid-cols-[0px_1fr]' : 'cos-wide:grid-cols-[320px_1fr]'}
-          sideClassName="flex flex-col gap-3 border-b cos-wide:border-b-0 cos-wide:border-r border-port-accent-2/20 bg-gradient-to-b from-port-card/80 to-port-card/40 p-3 cos-wide:px-4 cos-wide:py-6 cos-wide:h-full cos-wide:overflow-hidden"
-          sideHero
-          sideBlocks={4}
-          sideBlockColsClass="grid-cols-2"
-        />
-      </PageLayout>
-    );
-  }
-
   const statusKnown = typeof status?.running === 'boolean';
   // The dashboard puts the call where the avatar panel sits on every other tab,
   // and carries the CoS status and controls in its own stats row.
@@ -172,6 +143,9 @@ export default function ChiefOfStaff() {
     ? 'cos-wide:grid-cols-[24rem_1fr]'
     : desktopPanelCollapsed ? 'cos-wide:grid-cols-[0px_1fr]' : 'cos-wide:grid-cols-[320px_1fr]';
 
+  // Keep the same <CosLiveStoreProvider><PageLayout> tree across loading -> loaded
+  // so React reconciles the header and GroupedRouteTabsHeader in place instead of
+  // unmounting and remounting `<nav>` when the initial snapshot arrives.
   return (
     <CosLiveStoreProvider store={liveStore}>
     <PageLayout className="@container/cos" bodyClassName="overflow-hidden"
@@ -179,6 +153,26 @@ export default function ChiefOfStaff() {
       navigation={navigation}
       isolateBody={false}
     >
+    {loading ? (
+      // Reserve the loaded two-pane shell (#4144) — `/cos` is an `isFullWidth`
+      // route, so a centered spinner reserved nothing and the whole page jumped
+      // into place on first paint. `desktopPanelCollapsed` comes from
+      // localStorage, so the skeleton already knows which rail width to hold.
+      <PageSkeleton
+        layout="split"
+        label="Loading Chief of Staff"
+        padded
+        fullHeight
+        bodyClassName="p-3 lg:p-4"
+        sideCollapsed={desktopPanelCollapsed}
+        splitContainer
+        splitColsClass={desktopPanelCollapsed ? 'cos-wide:grid-cols-[0px_1fr]' : 'cos-wide:grid-cols-[320px_1fr]'}
+        sideClassName="flex flex-col gap-3 border-b cos-wide:border-b-0 cos-wide:border-r border-port-accent-2/20 bg-gradient-to-b from-port-card/80 to-port-card/40 p-3 cos-wide:px-4 cos-wide:py-6 cos-wide:h-full cos-wide:overflow-hidden"
+        sideHero
+        sideBlocks={4}
+        sideBlockColsClass="grid-cols-2"
+      />
+    ) : (
     <div className={`relative flex flex-col cos-wide:grid ${railCols} h-full overflow-hidden transition-[grid-template-columns] duration-200`}>
       {dashboard ? (
         <Suspense fallback={null}>
@@ -304,6 +298,7 @@ export default function ChiefOfStaff() {
         </div>
       </div>
     </div>
+    )}
     </PageLayout>
     </CosLiveStoreProvider>
   );

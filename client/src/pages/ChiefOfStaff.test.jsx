@@ -64,6 +64,24 @@ describe('ChiefOfStaff loading skeleton', () => {
     expect(container.querySelector('.h-64')).toBeNull();
   });
 
+  it('keeps the same grouped navigation DOM node mounted across loading to loaded', async () => {
+    let resolveStatus;
+    api.getCosStatus.mockReturnValue(new Promise((resolve) => { resolveStatus = resolve; }));
+    renderPageAt('dashboard');
+
+    const navDuringLoading = await screen.findByRole('navigation', { name: 'Chief of Staff sections' });
+    expect(screen.getByRole('status', { name: 'Loading Chief of Staff' })).toBeInTheDocument();
+
+    await act(async () => {
+      resolveStatus({ running: false, config, stats: {} });
+    });
+    await waitForPageShell();
+
+    const navAfterLoading = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
+    expect(navAfterLoading).toBe(navDuringLoading);
+    expect(navDuringLoading.isConnected).toBe(true);
+  });
+
   it('shows the queue before the slow ancillary reads settle', async () => {
     let insightsReleased = false;
     let resolveInsights;

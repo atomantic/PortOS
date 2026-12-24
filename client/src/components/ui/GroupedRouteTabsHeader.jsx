@@ -172,6 +172,10 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, c
   useEffect(() => {
     if (!openGroup || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
     const media = window.matchMedia('(min-width: 40rem)');
+    if (!media.matches) {
+      setOpenGroup(null);
+      return undefined;
+    }
     const onMediaChange = (event) => {
       if (!event.matches) setOpenGroup(null);
     };

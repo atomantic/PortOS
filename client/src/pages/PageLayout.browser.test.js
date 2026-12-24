@@ -239,6 +239,7 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
       await menu.waitFor();
       expect(await menu.getByRole('menuitem').count()).toBeGreaterThan(0);
       await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached' });
       expect(await page.getByRole('menu').count()).toBe(0);
     } finally { await page.close(); }
   });
@@ -317,9 +318,10 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
       await page.getByRole('menu').waitFor();
       expect(await page.getByRole('menu').count()).toBe(1);
 
-      // Resize below `sm` (640px): portaled menu must close and only the grouped select may remain visible
+      // Resize below `sm` (640px): wait for the portaled menu DOM node to actually unmount
+      // (not just be CSS-hidden by `hidden sm:block`) before resizing back to desktop.
       await page.setViewportSize({ width: 375, height: 812 });
-      await expect.poll(() => page.getByRole('menu').count()).toBe(0);
+      await expect.poll(() => page.locator('[role="menu"]').count()).toBe(0);
 
       const mobileState = await nav.evaluate((navEl) => {
         const select = navEl.querySelector('select');

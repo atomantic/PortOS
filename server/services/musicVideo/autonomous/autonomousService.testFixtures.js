@@ -33,7 +33,7 @@ vi.mock('../production/productionReviewService.js', () => ({
  * checkpoints, failure parking and retry, and the hand-off to production.
  */
 
-import { expect, vi, beforeEach } from 'vitest';
+import { expect, vi, beforeEach, afterEach } from 'vitest';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 
 const store = new Map();
@@ -138,6 +138,10 @@ beforeEach(() => {
   };
   service.__setAutonomousDepsForTests(doubles);
 });
+
+// Tests share project id `mv-auto`: settle any in-flight advance loop before the next test clears
+// the store, or `advance()` sees the stale entry in `inflight` and drops the new run's loop.
+afterEach(() => service.__testing.settleBackground());
 
 const runOf = (id = 'mv-auto') => store.get(id)?.autonomousRun;
 const settled = (status) => vi.waitFor(() => expect(runOf()?.status).toBe(status));
