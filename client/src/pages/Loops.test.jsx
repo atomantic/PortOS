@@ -177,7 +177,8 @@ describe('Loops initial list loading', () => {
     getLoops.mockReturnValueOnce(new Promise(resolve => { resolveLoops = resolve; }));
     render(<Loops />);
 
-    expect(screen.getByText('Loading loops...')).toBeInTheDocument();
+    const status = screen.getByRole('status', { name: 'Loading loops' });
+    expect(status).toHaveAttribute('aria-busy', 'true');
     expect(screen.queryByLabelText('Loop prompt')).not.toBeInTheDocument();
 
     await act(async () => resolveLoops([]));

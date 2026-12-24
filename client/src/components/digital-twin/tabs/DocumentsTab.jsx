@@ -25,6 +25,8 @@ import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import CollapsibleListItem from '../../ui/CollapsibleListItem';
 import { FormField } from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
+import { SkeletonBlock, SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
+import { SplitPaneSkeleton } from '../../ui/TabSkeleton';
 import useListResource from '../../../hooks/useListResource';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
@@ -226,11 +228,7 @@ export default function DocumentsTab({ onRefresh }) {
   });
 
   if (documentsState === 'loading' && documents.length === 0) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-gray-500">Loading documents...</div>
-      </div>
-    );
+    return <SplitPaneSkeleton label="Loading documents" className="h-full" />;
   }
 
   return (
@@ -309,7 +307,15 @@ export default function DocumentsTab({ onRefresh }) {
       {/* Document Editor */}
       <div className={`${docId ? 'flex' : 'hidden lg:flex'} flex-1 bg-port-card rounded-lg border border-port-border overflow-hidden flex-col`}>
         {docId && !selectedDoc ? (
-          <div className="flex-1 flex items-center justify-center text-gray-500">Loading document...</div>
+          <SkeletonRegion label="Loading document" className="flex-1 flex flex-col">
+            <div className="p-3 border-b border-port-border flex items-center justify-between gap-3">
+              <SkeletonBlock tone="border" className="h-5 w-48" />
+              <SkeletonBlock tone="border" className="h-7 w-20" />
+            </div>
+            <div className="p-4 flex-1">
+              <SkeletonLines tone="border" widths={['w-full', 'w-5/6', 'w-4/6', 'w-full', 'w-3/4']} gapClass="space-y-3" />
+            </div>
+          </SkeletonRegion>
         ) : selectedDoc ? (
           <>
             {/* Editor Header */}

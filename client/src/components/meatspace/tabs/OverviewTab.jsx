@@ -11,7 +11,7 @@ import {
   getEyeExams,
   getLifeCalendar,
 } from '../../../services/apiMeatspace.js';
-import BrailleSpinner from '../../BrailleSpinner';
+import { CardGridSkeleton } from '../../ui/TabSkeleton';
 import DeathClockCountdown from '../../DeathClockCountdown';
 import ProvenanceChip from '../../ui/ProvenanceChip';
 import { useMeatspaceResource } from '../useMeatspaceResource';
@@ -183,9 +183,13 @@ export default function OverviewTab() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <BrailleSpinner text="Loading" />
-      </div>
+      <CardGridSkeleton
+        label="Loading health overview"
+        hero
+        stats={3}
+        cards={4}
+        gridColsClass="grid-cols-2 md:grid-cols-4"
+      />
     );
   }
 

@@ -29,6 +29,9 @@ vi.mock('../components/settings/CredentialsTab', () => ({
 vi.mock('../components/cos/tabs/ScheduleTab', () => ({
   default: () => { throw new Promise(() => {}); },
 }));
+vi.mock('../components/meatspace/tabs/OverviewTab', () => ({
+  default: () => { throw new Promise(() => {}); },
+}));
 vi.mock('../components/cos/useCosPageData', () => ({
   default: vi.fn(() => ({
     loading: false,
@@ -144,6 +147,16 @@ describe('tab-body Suspense fallbacks reserve a skeleton, not a spinner (#4147)'
 
     await waitFor(() =>
       expect(screen.getByRole('status', { name: 'Loading schedule' })).toBeInTheDocument()
+    );
+    expect(document.querySelector('.animate-pulse')).toBeTruthy();
+  });
+
+  it('MeatSpace reserves the tab region while a lazy tab chunk is still loading', async () => {
+    const { default: MeatSpace } = await import('./MeatSpace');
+    await renderAt('/meatspace/overview', '/meatspace/:tab', MeatSpace);
+
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'Loading health section' })).toBeInTheDocument()
     );
     expect(document.querySelector('.animate-pulse')).toBeTruthy();
   });

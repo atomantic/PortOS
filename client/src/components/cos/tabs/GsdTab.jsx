@@ -4,6 +4,7 @@ import toast from '../../ui/Toast';
 import { getGsdProjects } from '../../../services/apiGSD.js';
 import Banner from '../../ui/Banner';
 import LoadFailedState from '../../ui/LoadFailedState';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import GsdProjectCard from './GsdProjectCard';
 
 export default function GsdTab() {
@@ -33,7 +34,7 @@ export default function GsdTab() {
   };
 
   if (loading) {
-    return <p className="text-sm text-gray-500">Loading Get Stuff Done projects...</p>;
+    return <StackedCardsSkeleton label="Loading Get Stuff Done projects" showHeader cards={3} />;
   }
 
   return (
