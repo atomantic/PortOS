@@ -553,6 +553,9 @@ describe('stitch job', () => {
     const bar = screen.getByText('2 selected').parentElement;
     expect(bar).toHaveClass('sticky', 'top-0');
     expect(within(bar).getByRole('button', { name: 'Stitch 2' })).toBeTruthy();
+    // A filter used to find the next clip keeps the picks, as search does.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'On this machine' })); });
+    expect(within(bar).getByRole('button', { name: 'Stitch 2' })).toBeTruthy();
     fireEvent.click(within(bar).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByText('2 selected')).toBeNull();
     expect(screen.getByRole('button', { name: 'Stitch', pressed: false })).toHaveFocus();

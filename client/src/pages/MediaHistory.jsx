@@ -399,11 +399,7 @@ export default function MediaHistory() {
           <button
             type="button"
             aria-pressed={localOnly}
-            onClick={() => {
-              setFilters({ local: localOnly ? null : '1' });
-              setSelected([]);
-              setSelectedVerify([]);
-            }}
+            onClick={() => setFilters({ local: localOnly ? null : '1' })}
             className={`min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 rounded-full border ${
               localOnly
                 ? 'bg-port-accent/20 border-port-accent text-port-accent'
@@ -433,8 +429,6 @@ export default function MediaHistory() {
             onChange={event => {
               const value = event.target.value;
               setFilters(value ? { minBytes: value, kind: 'video' } : { minBytes: null });
-              setSelected([]);
-              setSelectedVerify([]);
             }}
             className="min-h-[44px] pointer-fine:sm:min-h-0 rounded-lg border border-port-border bg-port-card px-2.5 py-1 text-port-text"
           >
@@ -658,11 +652,7 @@ export default function MediaHistory() {
           {hasFilters && (
             <button
               type="button"
-              onClick={() => {
-                setFilters({ q: null, kind: null, collection: null, fav: null, local: null, rating: null, minBytes: null, use: null, project: null });
-                setSelected([]);
-                setSelectedVerify([]);
-              }}
+              onClick={() => setFilters({ q: null, kind: null, collection: null, fav: null, local: null, rating: null, minBytes: null, use: null, project: null })}
               className="block mx-auto mt-3 port-btn port-btn-secondary"
             >
               Clear filters
