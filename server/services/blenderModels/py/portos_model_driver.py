@@ -39,6 +39,7 @@ from types import SimpleNamespace
 
 # No __pycache__ beside the staged driver, the kit or the model's own scripts.
 sys.dont_write_bytecode = True
+# Its own modules are staged beside it, which is not a folder Blender imports from.
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
@@ -47,11 +48,6 @@ import bpy  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 import portos_bake  # noqa: E402
-
-# Its own modules are staged beside it, which is not a folder Blender imports from.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-# Model source stays clean: no __pycache__ beside the authored scripts.
-sys.dont_write_bytecode = True
 import portos_model_motion as motion  # noqa: E402
 
 PREFIX = "PORTOS_MODEL "
@@ -360,6 +356,8 @@ def flat_light(scene):
     sun = bpy.data.lights.new("portos_review_sun", "SUN")
     sun.energy = 1.6
     sun.use_shadow = False
+    # From there every flat glossy or metal face turned to the camera would mirror it and show white, not its own color.
+    sun.specular_factor = 0.0
     lamp = bpy.data.objects.new("portos_review_sun", sun)
     scene.collection.objects.link(lamp)
     return lamp
