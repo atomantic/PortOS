@@ -1,4 +1,4 @@
-
+import { shotClipLabel } from './useSceneVideo';
 
 export function LoomAssetProgressList({ assetScope, scopedAssets, onSelectNode }) {
   return (
@@ -10,18 +10,25 @@ export function LoomAssetProgressList({ assetScope, scopedAssets, onSelectNode }
           </div>
           <div className="max-h-52 overflow-y-auto space-y-1">
             {scopedAssets.map((asset) => (
-              <div key={asset.id} className="flex items-center gap-2 text-[11px] py-1 border-b border-port-border/50 last:border-0">
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${asset.status === 'blocked' ? 'bg-port-error' : asset.status === 'already_rendered' || asset.status === 'skipped' ? 'bg-port-success' : 'bg-port-accent'}`} />
-                <button
-                  type="button"
-                  onClick={() => onSelectNode && onSelectNode(asset.nodeId)}
-                  className="truncate text-left text-port-text hover:text-port-accent"
-                  title={`Open scene ${asset.nodeId}`}
-                >
-                  {asset.nodeTitle || asset.nodeId}
-                </button>
-                <span className="text-port-text-muted shrink-0">{asset.type.replaceAll('_', ' ')}</span>
-                <span className="text-port-text-muted ml-auto shrink-0">stage {asset.stageIndex + 1}</span>
+              <div key={asset.id} className="text-[11px] py-1 border-b border-port-border/50 last:border-0">
+                <div className="flex items-center gap-2">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${asset.status === 'blocked' ? 'bg-port-error' : asset.status === 'already_rendered' || asset.status === 'skipped' ? 'bg-port-success' : 'bg-port-accent'}`} />
+                  <button
+                    type="button"
+                    onClick={() => onSelectNode && onSelectNode(asset.nodeId)}
+                    className="truncate text-left text-port-text hover:text-port-accent"
+                    title={`Open scene ${asset.nodeId}`}
+                  >
+                    {asset.nodeTitle || asset.nodeId}
+                  </button>
+                  <span className="text-port-text-muted shrink-0">{asset.type.replaceAll('_', ' ')}</span>
+                  <span className="text-port-text-muted ml-auto shrink-0">stage {asset.stageIndex + 1}</span>
+                </div>
+                {asset.clip && (
+                  <div className={`pl-3.5 ${asset.clip.seconds < asset.clip.shotSeconds ? 'text-port-warning' : 'text-port-text-muted'}`}>
+                    {shotClipLabel(asset.clip)}
+                  </div>
+                )}
               </div>
             ))}
           </div>

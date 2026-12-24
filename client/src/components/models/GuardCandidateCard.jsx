@@ -15,6 +15,7 @@ import { UNTRUSTED_CONTENT_SOURCE_LABELS } from '../../lib/untrustedContentSourc
 import { formatBytes, formatCount, formatPercent } from '../../lib/formatters';
 import InstallStageList from './InstallStageList';
 import useModelInstall from './useModelInstall';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const STATUS_EVENTS = ['guard-candidate:status'];
 const AGREEMENT_EVENTS = ['guard-candidate:agreement'];
@@ -105,6 +106,7 @@ export default function GuardCandidateCard() {
   });
   // An install started from another tab or session is still an install here.
   const installing = installRequested || status?.installing === true;
+  const swapRef = useSwapFocus(installing);
 
   const remove = () => {
     setRemoving(true);
@@ -179,7 +181,7 @@ export default function GuardCandidateCard() {
         {installing ? (
           <>
             <span className="flex items-center gap-1.5 text-xs text-gray-300"><BrailleSpinner /> {INSTALLING_MESSAGE}</span>
-            <button type="button" onClick={cancel} className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border hover:bg-port-border/70 text-gray-300 rounded">
+            <button ref={swapRef} type="button" onClick={cancel} className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border hover:bg-port-border/70 text-gray-300 rounded">
               Cancel
             </button>
           </>
@@ -187,6 +189,7 @@ export default function GuardCandidateCard() {
           <>
             {!ready && (
               <button
+                ref={swapRef}
                 type="button"
                 onClick={install}
                 disabled={!status || unavailable || status.pythonAvailable !== true || removing}
@@ -197,6 +200,7 @@ export default function GuardCandidateCard() {
             )}
             {present && !confirmingRemove && (
               <button
+                ref={ready ? swapRef : undefined}
                 type="button"
                 onClick={() => { setRemoveError(''); setConfirmingRemove(true); }}
                 disabled={removing}

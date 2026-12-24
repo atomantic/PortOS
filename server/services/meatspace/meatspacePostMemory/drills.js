@@ -3,46 +3,162 @@
  */
 
 import { shuffle } from '../../../lib/arrayUtils.js';
-import { isMemoryItemEnabled } from '../../../lib/post/postTopics.js';
+import { isMemoryItemEnabled, isTopicEnabled } from '../../../lib/post/postTopics.js';
 import { fillBlankLines, recallableWords, sequenceStarts } from '../../../lib/post/postMemoryText.js';
 import { loadMemoryItems } from './store.js';
 import { findChunkForLine, findElementForWord } from './chunking.js';
+import { isMemoryItemDue, isStatMastered, windowedAccuracy } from './mastery.js';
+
+// Maintenance share mixed into drills when mastered entries exist so learned
+// chunks/elements stay fresh alongside weak/unmastered material.
+const MAINTENANCE_SHARE = 0.2;
+
+/**
+ * Select up to `count` candidates prioritizing unmastered, lowest-accuracy
+ * entries while mixing a 20% maintenance share of mastered entries when both
+ * pools are non-empty. Ties within each pool are randomized via initial shuffle.
+ */
+function selectMasteryWeighted(candidates, count, getStat) {
+  const targetCount = Math.min(count, candidates.length);
+  if (targetCount <= 0) return [];
+
+  const unmastered = [];
+  const mastered = [];
+  for (const candidate of candidates) {
+    const stat = getStat(candidate);
+    if (isStatMastered(stat)) mastered.push({ candidate, stat });
+    else unmastered.push({ candidate, stat });
+  }
+
+  const desiredMaintenance = mastered.length > 0 && unmastered.length > 0
+    ? Math.min(mastered.length, Math.floor(targetCount * MAINTENANCE_SHARE))
+    : 0;
+  const unmasteredTake = Math.min(unmastered.length, targetCount - desiredMaintenance);
+  const masteredTake = Math.min(mastered.length, targetCount - unmasteredTake);
+
+  const pickedUnmastered = shuffle(unmastered)
+    .sort((a, b) => windowedAccuracy(a.stat).accuracy - windowedAccuracy(b.stat).accuracy)
+    .slice(0, unmasteredTake)
+    .map(entry => entry.candidate);
+
+  const pickedMastered = shuffle(mastered)
+    .sort((a, b) => {
+      const timeA = Date.parse(a.stat?.lastPracticed ?? '') || 0;
+      const timeB = Date.parse(b.stat?.lastPracticed ?? '') || 0;
+      if (timeA !== timeB) return timeA - timeB;
+      return windowedAccuracy(a.stat).accuracy - windowedAccuracy(b.stat).accuracy;
+    })
+    .slice(0, masteredTake)
+    .map(entry => entry.candidate);
+
+  return [...pickedUnmastered, ...pickedMastered];
+}
+
+function weakestElementStat(item, symbols) {
+  if (!Array.isArray(symbols) || !symbols.length) return null;
+  let weakest = null;
+  let weakestMastered = true;
+  let weakestAccuracy = Infinity;
+  for (const sym of symbols) {
+    const stat = item.mastery?.elements?.[sym] || null;
+    const mastered = isStatMastered(stat);
+    const { accuracy } = windowedAccuracy(stat);
+    if (
+      weakest === null
+      || (!mastered && weakestMastered)
+      || (mastered === weakestMastered && accuracy < weakestAccuracy)
+    ) {
+      weakest = stat;
+      weakestMastered = mastered;
+      weakestAccuracy = accuracy;
+    }
+  }
+  return weakest;
+}
+
+function lineMasteryStat(item, lineIndex) {
+  const line = item.content?.lines?.[lineIndex];
+  const chunkId = findChunkForLine(item, lineIndex);
+  const chunkStat = chunkId ? item.mastery?.chunks?.[chunkId] : null;
+  if (item.id === 'elements-song' && line?.elements?.length) {
+    const hasElementStats = line.elements.some(sym => item.mastery?.elements?.[sym]);
+    if (hasElementStats || !chunkStat) {
+      return weakestElementStat(item, line.elements);
+    }
+  }
+  return chunkStat || null;
+}
 
 // =============================================================================
 // DRILL GENERATION (for POST sessions)
 // =============================================================================
 
+function memoryItemSupportsMode(item, mode) {
+  if (!item?.content) return false;
+  if (mode === 'element-flash') return item.id === 'elements-song' && Boolean(item.content.elementMap);
+  if (mode === 'sequence') return sequenceStarts(item.content.lines || []).length > 0;
+  return fillBlankLines(item.content.lines || []).length > 0;
+}
+
 /**
  * Generate a memory drill for a POST session.
  * Picks the memory item with the lowest mastery (or user-configured item)
  * and creates a fill-in-the-blank or sequence recall exercise.
- * Uses spaced repetition: focuses on lowest-mastery chunks.
+ * Uses spaced repetition: focuses on lowest-mastery chunks with a 20%
+ * maintenance share of mastered entries when available.
  *
  * `postConfig` (the saved POST config) scopes the automatic lowest-mastery
  * candidate pool to items the user hasn't switched off in their Practice Plan
- * (issue #3252). An EXPLICIT `config.memoryItemId` always wins — a disabled item
- * stays practiceable on demand from its own page, it just isn't auto-picked.
- * When every item is disabled the pool falls back to all of them rather than
- * failing the drill: a composed session that asked for a memory drill should
- * still get one.
+ * (issue #3252). Outside composed sessions (`!config.dueOnly`), an explicit
+ * `config.memoryItemId` always wins so a disabled or non-due item stays
+ * practiceable on demand.
+ * When `config.dueOnly` is true (composed sessions), module/item/due/mode
+ * eligibility is enforced even for an explicit `memoryItemId`; if that item is
+ * stale (reviewed, disabled, deleted, or incompatible), another eligible due
+ * item replaces it or `null` is returned so the session can skip it gracefully.
  */
-export async function generateMemoryDrill(config = {}, postConfig = null) {
+export async function generateMemoryDrill(config = {}, postConfig = null, now = new Date()) {
   const items = await loadMemoryItems();
   if (!items.length) return null;
 
-  // Pick target item — configured or lowest mastery
-  let item;
-  if (config.memoryItemId) {
-    item = items.find(i => i.id === config.memoryItemId);
-  }
-  if (!item) {
-    const enabled = items.filter(i => isMemoryItemEnabled(postConfig, i.id));
-    const pool = enabled.length ? enabled : items;
-    item = pool.reduce((lowest, i) => i.mastery.overallPct < lowest.mastery.overallPct ? i : lowest, pool[0]);
-  }
-
   const mode = config.mode || 'fill-blank';
   const count = config.count || 5;
+
+  // Pick target item — configured or lowest mastery
+  let item;
+  if (config.dueOnly) {
+    if (
+      postConfig?.memory?.enabled === false
+      || !isTopicEnabled(postConfig, 'memory')
+      || (Array.isArray(postConfig?.sessionModules) && !postConfig.sessionModules.includes('memory'))
+    ) {
+      return null;
+    }
+    const isEligibleDue = (candidate) => (
+      Boolean(candidate)
+      && isMemoryItemEnabled(postConfig, candidate.id)
+      && isMemoryItemDue(candidate, now)
+      && memoryItemSupportsMode(candidate, mode)
+    );
+    if (config.memoryItemId) {
+      const requested = items.find(i => i.id === config.memoryItemId);
+      if (isEligibleDue(requested)) item = requested;
+    }
+    if (!item) {
+      const dueEnabled = items.filter(isEligibleDue);
+      if (!dueEnabled.length) return null;
+      item = dueEnabled.reduce((lowest, i) => i.mastery.overallPct < lowest.mastery.overallPct ? i : lowest, dueEnabled[0]);
+    }
+  } else {
+    if (config.memoryItemId) {
+      item = items.find(i => i.id === config.memoryItemId);
+    }
+    if (!item) {
+      const enabled = items.filter(i => isMemoryItemEnabled(postConfig, i.id));
+      const pool = enabled.length ? enabled : items;
+      item = pool.reduce((lowest, i) => i.mastery.overallPct < lowest.mastery.overallPct ? i : lowest, pool[0]);
+    }
+  }
 
   switch (mode) {
     case 'fill-blank':
@@ -62,8 +178,9 @@ function generateFillBlank(item, count) {
   if (!usable.length) return null;
 
   const questions = [];
+  const selected = selectMasteryWeighted(usable, count, line => lineMasteryStat(item, lines.indexOf(line)));
 
-  for (const line of shuffle(usable).slice(0, count)) {
+  for (const line of selected) {
     const words = line.text.split(/\s+/);
     const recallable = recallableWords(words);
 
@@ -122,8 +239,9 @@ function generateSequenceRecall(item, count) {
   if (!starts.length) return null;
 
   const questions = [];
+  const selected = selectMasteryWeighted(starts, count, idx => lineMasteryStat(item, idx));
 
-  for (const idx of shuffle(starts).slice(0, count)) {
+  for (const idx of selected) {
     questions.push({
       prompt: lines[idx].text,
       promptLabel: 'What comes next?',
@@ -145,9 +263,9 @@ function generateElementFlash(item, count) {
   if (item.id !== 'elements-song' || !item.content.elementMap) return null;
 
   const elements = Object.entries(item.content.elementMap);
-  const shuffled = shuffle(elements).slice(0, Math.min(count, elements.length));
+  const selected = selectMasteryWeighted(elements, count, ([symbol]) => item.mastery?.elements?.[symbol] || null);
 
-  const questions = shuffled.map(([symbol, info]) => {
+  const questions = selected.map(([symbol, info]) => {
     // Randomly ask name→symbol or symbol→name
     const askSymbol = Math.random() > 0.5;
     return askSymbol

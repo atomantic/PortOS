@@ -1,10 +1,10 @@
-import { useRef } from 'react';
 import { FolderOpen, ArrowLeft, Edit3, Save, Trash2, X, BookOpen } from '../icons';
 import BrailleSpinner from '../BrailleSpinner.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import ForceSaveNoteRow from '../ForceSaveNoteRow.jsx';
 import { timeAgo, formatBytes } from '../../lib/formatters.js';
 import { stripNoteFrontmatter } from '../../lib/noteFrontmatter.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export default function NoteDetailPane({
   selectedNote, loading, error, onRetry, onBack, backLabel = 'Back', headerBackLabel = backLabel,
@@ -17,7 +17,7 @@ export default function NoteDetailPane({
   // omitted, Cancel resets the buffer and leaves edit mode immediately.
   onCancelEdit,
 }) {
-  const editorRef = useRef(null);
+  const editRef = useSwapFocus(!!selectedNote && editing);
   if (loading) return (
     <div className="flex items-center justify-center h-full">
       <BrailleSpinner text="Loading" />
@@ -93,6 +93,7 @@ export default function NoteDetailPane({
                   </>
                 ) : (
                   <button
+                    ref={editRef}
                     onClick={() => onSetEditing(true)}
                     className="flex items-center gap-1 px-3 py-1.5 rounded bg-port-card text-gray-300 text-sm hover:text-white hover:bg-port-border"
                   >
@@ -136,7 +137,7 @@ export default function NoteDetailPane({
                 {editing ? (
                   <textarea
                     aria-label="Note content"
-                    ref={editorRef}
+                    ref={editRef}
                     value={noteContent}
                     onChange={e => onSetContent(e.target.value)}
                     className="w-full h-full p-4 bg-port-bg text-gray-200 font-mono text-sm resize-none focus:outline-none"

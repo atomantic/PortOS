@@ -19,7 +19,7 @@ import { useBackupSnapshotDownload } from '../../../hooks/useBackupSnapshotDownl
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { useTimeTick } from '../../../hooks/useTimeTick';
 import { equalByKeys, equalListByKeys } from '../../../lib/compareHelpers';
-import { formatCount, formatDurationMs, timeAgo, timeUntil } from '../../../lib/formatters';
+import { formatCount, formatDurationMs, formatLastSuccessfulRun, timeAgo, timeUntil } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
 import { getBackupSnapshotStatus } from '../../backupSnapshotStatus';
 import BackupFileRestoreModal from '../../settings/BackupFileRestoreModal';
@@ -194,7 +194,7 @@ const BackupWidget = memo(function BackupWidget() {
       // visible change at the widget's resolution. Avoids redundant re-renders
       // that would re-compute relative-time labels for no visual benefit.
       compare: (prev, next) => prev != null && equalByKeys(prev, next, [
-        'status', 'lastRun', 'nextRun', 'error', 'filesChanged', 'filesCopied', 'filesLinked', 'cutMs', 'deltaFiles', 'preCutRecopied', 'destPath',
+        'status', 'lastRun', 'lastSuccessfulRun', 'nextRun', 'error', 'filesChanged', 'filesCopied', 'filesLinked', 'cutMs', 'deltaFiles', 'preCutRecopied', 'destPath',
       ]) && fileRestoreKey(prev) === fileRestoreKey(next),
     },
   );
@@ -203,6 +203,8 @@ const BackupWidget = memo(function BackupWidget() {
       ...previous,
       status: result.status,
       lastRun: result.lastRun,
+      // Only a fully successful run is a new complete snapshot.
+      lastSuccessfulRun: result.status === 'ok' ? result.lastRun : previous.lastSuccessfulRun,
       filesChanged: result.filesChanged,
       filesCopied: result.filesCopied,
       filesLinked: result.filesLinked,
@@ -229,6 +231,9 @@ const BackupWidget = memo(function BackupWidget() {
 
   const isRunning = status?.status === 'running';
   const isNever = status?.status === 'never';
+  // `lastRun` also records failed attempts, including while a retry runs.
+  const lastRunIncomplete = status?.status === 'error' || status?.status === 'degraded'
+    || (isRunning && status.lastSuccessfulRun !== undefined && status.lastSuccessfulRun !== status.lastRun);
   // The status carries `destPath` only for the operator, so an absent field says
   // nothing; a present but empty one means the server will refuse a run.
   const noDestination = status?.destPath === null || status?.destPath === '';
@@ -310,11 +315,16 @@ const BackupWidget = memo(function BackupWidget() {
           <div className="bg-port-bg/50 rounded-lg p-3">
             <div className="flex items-center gap-2 mb-1">
               <Clock size={14} className="text-gray-400" />
-              <span className="text-xs text-gray-500">Last backup</span>
+              <span className="text-xs text-gray-500">{lastRunIncomplete ? 'Last attempt' : 'Last backup'}</span>
             </div>
             <div className="text-sm font-semibold text-white truncate">
               {status?.lastRun ? timeAgo(status.lastRun) : '—'}
             </div>
+            {lastRunIncomplete && (
+              <div className="text-xs text-port-text-muted">
+                Last successful run: <span className="text-port-text">{formatLastSuccessfulRun(status.lastSuccessfulRun)}</span>
+              </div>
+            )}
             {status?.filesCopied != null && status?.filesLinked != null ? (
               <div className="text-xs text-gray-400">{formatCount(status.filesCopied)} copied · {formatCount(status.filesLinked)} linked</div>
             ) : status?.filesChanged != null && (

@@ -10,6 +10,7 @@ import { formatBytes, timeAgo } from '../../lib/formatters.js';
 import { isStandalonePwa } from '../../lib/standaloneDownload.js';
 import { devArtifactStatus } from './DevArtifactsPanel.jsx';
 import { musicVideoDevArtifactAdapter } from '../devArtifacts/devArtifactAdapter.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const NOTE_LIMIT = 2000;
 
@@ -45,6 +46,7 @@ export default function DevArtifactDrawer({
   const [noteText, setNoteText] = useState('');
   const [noteTarget, setNoteTarget] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const removeRef = useSwapFocus(confirmDelete);
   if (!open) return null;
   if (!artifact) {
     return (
@@ -242,10 +244,10 @@ export default function DevArtifactDrawer({
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span>{owner.removePrompt || 'Remove this file from the project?'}</span>
                 <button type="button" disabled={busy} onClick={() => ops.remove(artifact.id).then((res) => { if (res) onClose(); })} className="text-port-error min-h-[44px] pointer-fine:sm:min-h-0 px-1">Remove</button>
-                <button type="button" onClick={() => setConfirmDelete(false)} className="min-h-[44px] pointer-fine:sm:min-h-0 px-1">Cancel</button>
+                <button ref={removeRef} type="button" onClick={() => setConfirmDelete(false)} className="min-h-[44px] pointer-fine:sm:min-h-0 px-1">Cancel</button>
               </div>
             ) : (
-              <button type="button" onClick={() => setConfirmDelete(true)} disabled={busy} className="flex items-center gap-1 text-xs text-port-error min-h-[44px] pointer-fine:sm:min-h-0">
+              <button ref={removeRef} type="button" onClick={() => setConfirmDelete(true)} disabled={busy} className="flex items-center gap-1 text-xs text-port-error min-h-[44px] pointer-fine:sm:min-h-0">
                 <Trash2 size={12} aria-hidden="true" /> Remove
               </button>
             )}

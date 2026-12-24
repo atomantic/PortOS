@@ -16,6 +16,7 @@ import {
 } from '../../../../server/lib/worldMap.js';
 import DraftNumber from '../ui/DraftNumber';
 import InlineStatus from '../ui/InlineStatus';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // three.js stays out of the main chunk: the 3D view loads when it is opened.
 const WorldViewer = lazyWithReload(() => import('./WorldViewer'));
@@ -77,6 +78,7 @@ export default function WorldPanel({ record, readOnly = false, disabled = false,
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const [drawing, setDrawing] = useState(null);
+  const swapRef = useSwapFocus(!!drawing);
   const [show3d, setShow3d] = useState(false);
   const [clock, setClock] = useState(21 * 60);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -149,9 +151,9 @@ export default function WorldPanel({ record, readOnly = false, disabled = false,
           {drawing
             ? <>
                 <span className="text-sm text-port-text">Focus the map and press Enter to add a point at the center, or tap the map. ({formatCount(drawing.length)})</span>
-                <button type="button" className={buttonCls} onClick={finishPath}><Check size={14} aria-hidden="true" /> {drawing.length >= 2 ? 'Finish path' : 'Cancel'}</button>
+                <button ref={swapRef} type="button" className={buttonCls} onClick={finishPath}><Check size={14} aria-hidden="true" /> {drawing.length >= 2 ? 'Finish path' : 'Cancel'}</button>
               </>
-            : <button type="button" className={buttonCls} disabled={world.paths.length >= WORLD_LIMITS.PATHS} onClick={() => { select(''); setDrawing([]); }}><Route size={14} aria-hidden="true" /> Draw a path</button>}
+            : <button ref={swapRef} type="button" className={buttonCls} disabled={world.paths.length >= WORLD_LIMITS.PATHS} onClick={() => { select(''); setDrawing([]); }}><Route size={14} aria-hidden="true" /> Draw a path</button>}
           <span className="ml-auto inline-flex gap-1">
             <button type="button" className={iconCls} aria-label="Zoom in" onClick={() => zoom(0.7)}><Plus size={16} aria-hidden="true" /></button>
             <button type="button" className={iconCls} aria-label="Zoom out" onClick={() => zoom(1 / 0.7)}><Minus size={16} aria-hidden="true" /></button>

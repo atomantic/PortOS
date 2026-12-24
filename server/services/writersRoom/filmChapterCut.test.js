@@ -13,12 +13,19 @@ const body = [
 const contentHash = createHash('sha256').update(body).digest('hex');
 const draft = { id: 'wr-draft-1', contentHash, soundtrack: { revision: 'a', tracks: [
   { filename: 'score.wav', offsetSec: 0, gain: 0.5 },
-  { filename: 'dialogue.wav', offsetSec: 4, gain: 0.8 },
+  { filename: 'dialogue.wav', role: 'dialogue', offsetSec: 4, gain: 0.8 },
   { filename: 'muted.wav', offsetSec: 0, gain: 1, muted: true },
 ] } };
 const work = { title: 'The Journey', activeDraftVersionId: draft.id, drafts: [draft] };
 const snapshot = { draftId: draft.id, contentHash, soundtrackRevision: 'a' };
 const history = [{ id: 'upload-1234ab56', filename: 'walk.mp4', numFrames: 72, fps: 24 }];
+
+it('shortens the film title, never the version, in a name over 200 characters', () => {
+  const long = { ...work, title: 'T'.repeat(300), drafts: [{ ...draft, label: 'Version 3' }] };
+  const { name } = filmChapterCutPlan(long, body, { ...snapshot, target: 'chapter', chapterId: 'travel' }, history);
+  expect(name).toHaveLength(200);
+  expect(name).toMatch(/^T+ · Version 3 · Travel$/);
+});
 
 it('prepares all shots in script order or the selected chapter with the soundtrack rebased', () => {
   const film = filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, history);
@@ -29,8 +36,8 @@ it('prepares all shots in script order or the selected chapter with the soundtra
   ]);
   expect(chapter.segments).toEqual(film.segments.slice(1));
   expect(chapter.audio.tracks).toMatchObject([
-    { assetFile: 'score.wav', offsetSec: 3, startSec: 0, durationSec: 2, volume: 0.5 },
-    { assetFile: 'dialogue.wav', offsetSec: 0, startSec: 1, durationSec: 1, volume: 0.8 },
+    { assetFile: 'score.wav', label: 'Music', offsetSec: 3, startSec: 0, durationSec: 2, volume: 0.5 },
+    { assetFile: 'dialogue.wav', label: 'Dialogue', offsetSec: 0, startSec: 1, durationSec: 1, volume: 0.8 },
   ]);
 });
 

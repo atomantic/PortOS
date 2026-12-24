@@ -5,6 +5,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { blenderModelBuilds, referenceLabel } from '../../lib/blenderModels.js';
 import { formatCount, formatDateTime } from '../../lib/formatters.js';
 import { buttonCls, inputCls, labelCls, primaryCls } from '../musicVideo/blender/blenderStyles.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const STATUS = { open: ['Open', 'warning'], fixed: ['Fixed', 'success'], accepted: ['Accepted', 'muted'] };
 
@@ -13,6 +14,7 @@ function Difference({ model, difference, buildId }) {
   const [accepting, setAccepting] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [reason, setReason] = useState('');
+  const swapRef = useSwapFocus(difference.status);
   const busy = !!pending[`difference:${difference.id}`];
   const [label, tone] = STATUS[difference.status] || [difference.status, 'muted'];
   const reference = state.references.find((slot) => slot.id === difference.referenceId);
@@ -30,11 +32,11 @@ function Difference({ model, difference, buildId }) {
         <span className="min-w-0 flex-1 basis-48 break-words">{difference.text}</span>
         {difference.status === 'open' ? (
           <>
-            <button type="button" className={buttonCls} disabled={busy || !buildId} onClick={() => close({ status: 'fixed' })}><Check size={14} aria-hidden="true" /> Fixed</button>
+            <button ref={swapRef} type="button" className={buttonCls} disabled={busy || !buildId} onClick={() => close({ status: 'fixed' })}><Check size={14} aria-hidden="true" /> Fixed</button>
             <button type="button" className={buttonCls} disabled={busy || !buildId} onClick={() => setAccepting(true)}>Accept…</button>
           </>
         ) : (
-          <button type="button" className={buttonCls} disabled={busy} onClick={() => model.updateDifference(difference.id, { status: 'open' })}><RotateCcw size={14} aria-hidden="true" /> Reopen</button>
+          <button ref={swapRef} type="button" className={buttonCls} disabled={busy} onClick={() => model.updateDifference(difference.id, { status: 'open' })}><RotateCcw size={14} aria-hidden="true" /> Reopen</button>
         )}
         <button type="button" className={buttonCls} disabled={busy} aria-label={`Delete "${difference.text}"`} onClick={() => setRemoving(true)}><Trash2 size={14} aria-hidden="true" /></button>
       </div>

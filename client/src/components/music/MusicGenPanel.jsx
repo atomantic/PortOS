@@ -60,6 +60,8 @@ export default function MusicGenPanel({ track, title = '', artistId = '', artist
   const mountedRef = useMounted();
   const job = useMusicGenerationJob({
     track, onGenerated, onDiscoveredInstrumental: setInstrumentalOnly, deferredTrack: !!resolveTrackId,
+    // A failed render can mean the runtime broke; reload so the Install button shows.
+    onFailed: () => loadEngines(),
   });
   const { isGenerating } = job;
 

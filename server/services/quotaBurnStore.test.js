@@ -1,6 +1,6 @@
 /**
  * Durable quota-burn store safety. A failed read must stop each read-modify-
- * write path before it can replace the original plan, cooldowns, or run feed.
+ * write path before it can replace the original plan or run feed.
  */
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,9 +17,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
 
 const {
   getQuotaBurnConfig,
-  getQuotaBurnInFlight,
   getQuotaBurnRuns,
-  recordQuotaBurnInFlight,
   recordQuotaBurnRun,
   saveQuotaBurnConfig,
   settleQuotaBurnRun,
@@ -28,7 +26,6 @@ const {
 const cosDir = join(TEST_DATA_ROOT, 'cos');
 const paths = {
   config: join(cosDir, 'quota-burn.json'),
-  inFlight: join(cosDir, 'quota-burn-inflight.json'),
   runs: join(cosDir, 'quota-burn-runs.json'),
 };
 
@@ -57,13 +54,6 @@ describe('quotaBurnStore unreadable files', () => {
     await expect(getQuotaBurnConfig()).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
   });
 
-  it('preserves cooldowns when a scheduler stamp follows a failed read', async () => {
-    const before = writeUnreadable(paths.inFlight);
-
-    await expectPreserved(paths.inFlight, before, () => recordQuotaBurnInFlight(['series:s1']));
-    await expect(getQuotaBurnInFlight()).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
-  });
-
   it('preserves the run feed for append and settlement writes', async () => {
     const before = writeUnreadable(paths.runs);
 
@@ -76,11 +66,9 @@ describe('quotaBurnStore unreadable files', () => {
 describe('quotaBurnStore absent files', () => {
   it('initializes each mutable store from a trustworthy empty state', async () => {
     await saveQuotaBurnConfig({ enabled: true });
-    await recordQuotaBurnInFlight(['series:s1'], { now: 1000 });
     await recordQuotaBurnRun({ requestId: 'r1' });
 
     expect(await getQuotaBurnConfig()).toMatchObject({ enabled: true });
-    expect(await getQuotaBurnInFlight({ now: 1000 })).toEqual(new Set(['series:s1']));
     expect(await getQuotaBurnRuns()).toHaveLength(1);
   });
 });

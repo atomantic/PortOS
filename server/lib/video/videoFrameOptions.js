@@ -56,6 +56,8 @@ export const framesCoveringShot = (model, fps, shotSec) => {
 export const fpsOptionsForModel = (model) => Array.isArray(model?.fpsOptions) && model.fpsOptions.length > 0
   ? model.fpsOptions
   : FPS_OPTIONS;
+/** The frame rate a model renders at when `wanted` is asked: that one, or the first it lists. */
+export const fpsForModel = (model, wanted) => (model?.fpsOptions?.length && !model.fpsOptions.includes(wanted) ? model.fpsOptions[0] : wanted);
 export const nearestOption = (value, options) => options.reduce(
   (best, option) => Math.abs(option - Number(value)) < Math.abs(best - Number(value)) ? option : best,
   options[0],

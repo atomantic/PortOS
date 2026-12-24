@@ -429,8 +429,12 @@ async function probeFlux2Venv(pipelineClass) {
       .catch(() => false)
     : false;
 }
+// What FLUX.2 reference-image editing needs (scripts/ml/flux2_macos.py). A venv
+// without it still renders single images.
+export const FLUX2_KV_PIPELINE_CLASS = 'Flux2KleinKVPipeline';
+
 // Pipeline classes the installer's verify stage guarantees. Membership rule:
-// the base FLUX.2 pipeline, plus the NEWEST diffusers pipeline PortOS ships a
+// the base and reference-editing FLUX.2 pipelines, plus the NEWEST diffusers pipeline PortOS ships a
 // model for — together they date the venv's diffusers snapshot, which is the
 // only thing the verify stage can assert without a model download. Per-model
 // classes are not listed here; the gate takes the selected model's own
@@ -442,7 +446,7 @@ async function probeFlux2Venv(pipelineClass) {
 // newer pipeline landed report "already installed" while the per-model verdict
 // (which probes that model's own `pipelineClass`) said unavailable — the user
 // saw an Install button that answered "nothing to do".
-const FLUX2_VERIFY_PIPELINE_CLASSES = Object.freeze(['Flux2KleinPipeline', 'QwenImage21Pipeline']);
+const FLUX2_VERIFY_PIPELINE_CLASSES = Object.freeze(['Flux2KleinPipeline', FLUX2_KV_PIPELINE_CLASS, 'QwenImage21Pipeline']);
 
 // Whether re-running the installer would be a no-op: every class the verify
 // stage checks imports, plus the one the caller's selected model needs.

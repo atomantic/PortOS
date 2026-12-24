@@ -62,3 +62,17 @@ describe('one PR per swarm', () => {
     expect(onMetadataChange).toHaveBeenCalledExactlyOnceWith('swarmSinglePr', true);
   });
 });
+
+describe('global toggles on a read-only task', () => {
+  it('give the real reason for each switch the task fixes, not the prompt wording', () => {
+    const readOnly = {
+      type: 'on-demand',
+      managedAgentOptions: ['useWorktree', 'openPR', 'simplify', 'readOnly'],
+      taskMetadata: { useWorktree: false, openPR: false, simplify: false, readOnly: true },
+    };
+    render(<SwarmAndAgentOptionsSection taskType="private-security-assessment" config={readOnly} onMetadataChange={vi.fn()} />);
+    showOptions();
+    expect(screen.getByText('This task only reads the app, so Worktree is always off.')).toBeInTheDocument();
+    expect(screen.queryByText(/prompt handles it/)).not.toBeInTheDocument();
+  });
+});

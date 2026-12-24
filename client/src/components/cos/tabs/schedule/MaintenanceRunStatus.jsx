@@ -40,11 +40,14 @@ export const maintenanceStatusName = status => STATUS_NAMES[status] || status;
 export const maintenanceStepName = type => type?.replaceAll('-', ' ');
 
 /** Shared live progress content for the schedule card and corner notification. */
-export default function MaintenanceRunStatus({ run, stepLabel, hideReason = false, showSteps = false, renderStepSettings, onDismiss }) {
+export default function MaintenanceRunStatus({ run, stepLabel, hideReason = false, showSteps = false, onDismiss }) {
   const { current, done, total, step } = maintenanceRunProgress(run);
-  return <div className={`space-y-1 text-xs min-w-0 ${showSteps ? 'w-full' : ''}`} role="status">
+  const status = maintenanceStatusName(run.status);
+  const stepName = run.status === 'running' && step ? ` · ${stepLabel || maintenanceStepName(step)}` : '';
+  return <div className={`space-y-1 text-xs min-w-0 ${showSteps ? 'w-full' : ''}`}>
+    <span className="sr-only" role="status">{status}{stepName}</span>
     <div className="flex items-center justify-between gap-2">
-      <p className="min-w-0 flex-1">{maintenanceStatusName(run.status)} · {current}/{total} steps{run.status === 'running' && step ? ` · ${stepLabel || maintenanceStepName(step)}` : ''}</p>
+      <p className="min-w-0 flex-1">{status} · {current}/{total} steps{stepName}</p>
       {onDismiss && (
         <button
           type="button"
@@ -70,6 +73,6 @@ export default function MaintenanceRunStatus({ run, stepLabel, hideReason = fals
       {run.active.agentId && <a className="underline" href={`/cos/agents/${encodeURIComponent(run.active.agentId)}`} target="_blank" rel="noopener noreferrer">Open agent in new tab</a>}
     </p>}
     {run.reason && !hideReason && !maintenanceRoutineReason(run) && !(run.auditDepth === 'deep' && !run.auditWorkflow) && <details><summary className="cursor-pointer">Run details</summary><p className="break-all max-h-36 overflow-y-auto">{run.reason}</p></details>}
-    {showSteps && <MaintenanceStepChecklist steps={run.steps} completed={run.completed} activeStepId={run.active?.stepId} renderStepSettings={renderStepSettings} />}
+    {showSteps && <MaintenanceStepChecklist steps={run.steps} completed={run.completed} activeStepId={run.active?.stepId} />}
   </div>;
 }

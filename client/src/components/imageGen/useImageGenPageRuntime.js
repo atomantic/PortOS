@@ -31,7 +31,7 @@ import { useFalImageCatalog } from '../../hooks/useFalImageCatalog.js';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import toast from '../ui/Toast';
 import { buildFormData, cancelImageGen, generateImageMultipart, getActiveImageJob, getFlux2Status, getRegenAvailability, previewImagePrompt, regenerateGalleryImage, generateImage, getImageGenStatus } from '../../services/apiImageVideo.js';
-import { listMediaJobs } from '../../services/apiMediaJobs.js';
+import { listQueueMediaJobs } from '../../services/apiMediaJobs.js';
 import { musicVideoFilingFields } from '../../lib/musicVideoFiling';
 import { filesOntoShot, filmFilingFields } from '../../lib/filmFiling';
 import useMediaPreviewActions from '../../hooks/useMediaPreviewActions';
@@ -285,6 +285,12 @@ export function useImageGenPageRuntime() {
     ).catch(() => {});
   }, [actions.restoreActiveJob, startRun, updateStreamProgress, gallery.refreshRecent]);
 
+  // A render that found the torch runtime broken or too old changes the verdict,
+  // so ask again to show the install or update button its message names.
+  useEffect(() => {
+    if (errorMeta?.kind === 'torch_runtime_broken') backend.refreshStatus(effectiveMode, fields.modelId);
+  }, [errorMeta]);
+
   const regenAvailable = !!regenInfo?.available;
   const regenLoadedRef = useRef(false);
   const previewOpen = !!gallery.preview.value;
@@ -312,7 +318,7 @@ export function useImageGenPageRuntime() {
   }, [settingsOpen, previewOpen, refreshRegenAvailability, form.settings.reloadBackends, refreshHfTokenStatus, backend.refreshStatus, effectiveMode, fields.modelId]);
 
   const { data: queueJobs, updateData: updateQueueJobs } = useSocketResource(
-    () => listMediaJobs({ kind: 'image' }),
+    () => listQueueMediaJobs({ kind: 'image' }),
     { events: IMAGE_QUEUE_EVENTS },
   );
   const previousQueueRef = useRef(null);

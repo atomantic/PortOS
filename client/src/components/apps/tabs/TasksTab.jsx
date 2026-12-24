@@ -44,18 +44,22 @@ export default function TasksTab({ appId }) {
     }),
     [appId],
   );
-  const { items: agents, state, error, retry: fetchAgents } = useListResource(fetchAppAgents);
+  const { items: agents, state, error, retry: fetchAgents } = useListResource(fetchAppAgents, { retainOnRetry: true });
+  // While a reload runs, the tab keeps showing the outcome of the last read, and the form with what was typed.
+  const outcomeRef = useRef(null);
+  if (state !== 'loading') outcomeRef.current = { failed: state === 'error', error };
 
   // Pickers for the add-task form: a failed read shows a retry row instead of a
   // form that silently offers no providers or apps.
   const providersResource = useListResource(fetchProviders);
   const appsResource = useListResource(fetchApps);
 
-  if (state === 'loading') {
+  if (!outcomeRef.current) {
     return <BrailleSpinner text="Loading agent history" />;
   }
 
-  const failed = state === 'error';
+  const reloading = state === 'loading';
+  const { failed, error: failure } = outcomeRef.current;
   const summary = summaryRef.current;
   const decided = (summary.succeeded || 0) + (summary.failed || 0);
   const successRate = decided > 0 ? `${Math.round(((summary.succeeded || 0) / decided) * 100)}%` : '-';
@@ -81,15 +85,16 @@ export default function TasksTab({ appId }) {
         <h2 className="text-lg font-semibold text-white">Recent Agent Tasks</h2>
         <button
           onClick={fetchAgents}
-          className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-xs flex items-center gap-1"
+          disabled={reloading}
+          aria-busy={reloading}
+          className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
         >
-          <RefreshCw size={14} /> Refresh
+          <RefreshCw size={14} aria-hidden="true" className={reloading ? 'animate-spin' : ''} /> Refresh
         </button>
       </div>
 
-      {failed ? (
-        <ListLoadError what="agent history" error={error} onRetry={fetchAgents} />
-      ) : (<>
+      {failed && <ListLoadError what="agent history" error={failure} onRetry={fetchAgents} retrying={reloading} />}
+      {(!failed || agents.length > 0) && (<>
       {/* Summary Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         <div className="bg-port-card border border-port-border rounded-lg p-3 text-center">

@@ -7,6 +7,7 @@ import { BEAT_TOGGLE_RATES, BEAT_TOGGLE_RATE_LABELS } from '../../../../../serve
 import { formatCount } from '../../../lib/formatters.js';
 import MediaImage from '../../MediaImage';
 import DraftNumber from '../../ui/DraftNumber';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const CONTROL = 'min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1 text-xs disabled:opacity-50 pointer-fine:sm:min-h-0';
 
@@ -62,6 +63,7 @@ export default function ScenePhotoSequence({ scene, fieldId, onChange, disabled 
   const shown = value => unit === 'frames' ? value : Number((value / fps).toFixed(4));
   const setLayout = (index, layout) => save({ layouts: layoutsFor(sequence).map((current, i) => i === index ? layout : current) });
   const editingLayout = editing != null ? entries[editing]?.layout : null;
+  const layoutRef = useSwapFocus(!!editingLayout);
   return (
     <div className="space-y-2" data-testid="scene-photo-sequence">
       <label htmlFor={fieldId('photo-sequence')} className="flex min-h-[44px] items-center gap-2 text-xs">
@@ -132,9 +134,9 @@ export default function ScenePhotoSequence({ scene, fieldId, onChange, disabled 
                   </div>;
                 })}
               </div>
-              <button type="button" className={CONTROL} disabled={disabled} onClick={() => setLayout(editing, null)}>Full frame</button>
+              <button ref={layoutRef} type="button" className={CONTROL} disabled={disabled} onClick={() => setLayout(editing, null)}>Full frame</button>
             </> : (
-              <button type="button" className={CONTROL} disabled={disabled} onClick={() => setLayout(editing, { ...DEFAULT_PHOTO_LAYOUT, scale: 0.6 })}>Lay out this photo</button>
+              <button ref={layoutRef} type="button" className={CONTROL} disabled={disabled} onClick={() => setLayout(editing, { ...DEFAULT_PHOTO_LAYOUT, scale: 0.6 })}>Lay out this photo</button>
             )}
           </fieldset>
         )}

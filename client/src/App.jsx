@@ -14,6 +14,7 @@ import { lazyWithReload } from './lib/lazyWithReload';
 import lazyDomainRoutes from './routes/lazyDomainRoutes';
 import RedirectWithSearch from './routes/RedirectWithSearch';
 import UniverseRouteRedirect from './routes/UniverseRouteRedirect';
+import useBusyControlFocus from './hooks/useBusyControlFocus.js';
 import useDocumentTitle from './hooks/useDocumentTitle.js';
 import './services/navReadInvalidation.js';
 
@@ -523,6 +524,7 @@ export default function App() {
   const appIcon = useShellSettingsBootstrap(!isHostedAudienceRoute);
   const documentTitle = useDocumentTitle({ includeInstanceName: !isHostedAudienceRoute });
   useFeatureUsageBeacon(!isHostedAudienceRoute);
+  useBusyControlFocus();
 
   return (
     <InstanceAppIconContext.Provider value={appIcon}>

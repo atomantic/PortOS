@@ -2,7 +2,7 @@ import { canUseParallelClaimBatches, hasCustomClaimPrompt } from '../../../../..
 import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_DEFAULT, DEPFREE_MODE_OPTIONS, DEPFREE_MODE_TASK_TYPES, depfreeModeOption, LOG_TRIAGE_CAPS, LOG_TRIAGE_TASK_TYPES, RELEASE_OPTIONS, RELEASE_OPTIONS_TASK_TYPES, STALL_NUDGE_OPTION, SWARM_COUNT_OPTIONS, SWARM_TASK_TYPES } from '../../constants';
 import MetadataToggleRow from './MetadataToggleRow';
 import TaskOverrides from './TaskOverrides';
-import { taskRunOptions } from '../../appTaskOptions';
+import { isReadOnlyTask, taskRunOptions } from '../../appTaskOptions';
 import { fileIssuesEffective, managedAgentOptionsFor, setMetadataField } from './scheduleConstants';
 
 // `onMetadataChange(field, value)` writes one taskMetadata key and `runUpdate(patch)`
@@ -177,7 +177,9 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
             const enabled = run[field] === true;
             const managed = managedAgentOptionsFor(config).includes(field);
             const followsApp = !config.installWide && ['useWorktree', 'openPR'].includes(field) && typeof config.taskMetadata?.[field] !== 'boolean';
-            const lockedHint = `${label} is managed internally by this task — the agent's prompt handles it.`;
+            const lockedHint = isReadOnlyTask(config)
+              ? `This task only reads the app, so ${label} is always off.`
+              : `${label} is managed internally by this task — the agent's prompt handles it.`;
             return (
               <MetadataToggleRow
                 key={field}

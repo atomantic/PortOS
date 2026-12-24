@@ -291,7 +291,7 @@ emit(Result(ok: true, command: "probe", state: observed, authorized: true, actio
 
       expect(unreadable.ok).toBe('missing');
       expect(unreadable.message).toMatch(/Could not read/);
-      expect(absent.message).toMatch(/brew install blackhole-2ch/);
+      expect(absent.message).toMatch(/Install call audio/);
     });
 
     it('names the actual misconfiguration rather than failing generically', () => {
@@ -419,7 +419,7 @@ emit(Result(ok: true, command: "probe", state: observed, authorized: true, actio
     it('reports the helper as missing when only the argv-based version is installed', async () => {
       await withReadyHelper(null, async (spawn) => {
         await expect(checkLocalSetup(readyConfig)).resolves.toMatchObject({
-          helper: { ok: 'missing', message: expect.stringContaining('npm run setup:facetime') },
+          helper: { ok: 'missing', message: expect.stringContaining('Install helper') },
         });
         await expect(run('probe', readyConfig)).rejects.toMatchObject({ status: 409, code: 'helper' });
         expect(spawn.mock.calls.map(([cmd]) => cmd)).toEqual(['system_profiler']);

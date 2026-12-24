@@ -69,7 +69,7 @@ vi.mock('../videoGen/history.js', () => ({
   mutateVideoHistory: vi.fn(async (fn) => fn([])),
 }));
 
-import { renderProject, getRenderJobStatus, cancelRender } from './local.js';
+import { renderProject, projectRenderState, getRenderJobStatus, cancelRender } from './local.js';
 import { unlink } from 'fs/promises';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { findFfmpeg } from '../../lib/ffmpeg.js';
@@ -97,7 +97,7 @@ beforeEach(() => {
 });
 
 describe('renderProject admission and cancellation', () => {
-  it('reserves a project before async setup and only offers an attachable job ID', async () => {
+  it('names the running job from the first moment, and cancels it while it is still being set up', async () => {
     const pid = 'timeline-concurrent';
     prime(pid);
     const entered = Promise.withResolvers();
@@ -108,21 +108,46 @@ describe('renderProject admission and cancellation', () => {
     });
 
     const firstRender = renderProject(pid);
-    try {
-      await entered.promise;
-      const conflict = await renderProject(pid).catch((err) => err);
-      expect(conflict).toMatchObject({ status: 409, code: 'RENDER_IN_PROGRESS' });
-      expect(conflict.context.jobId).toBeUndefined();
-      expect(h.procs).toHaveLength(0);
-    } finally {
-      resume.resolve('/usr/bin/ffmpeg');
-    }
+    await entered.promise;
+    const { activeRenderJobId } = await projectRenderState(pid);
+    expect(activeRenderJobId).toEqual(expect.any(String));
+    await expect(renderProject(pid)).rejects.toMatchObject({ status: 409, code: 'RENDER_IN_PROGRESS', context: { jobId: activeRenderJobId } });
+    expect(cancelRender(activeRenderJobId)).toBe(true);
+    resume.resolve('/usr/bin/ffmpeg');
+    await expect(firstRender).rejects.toMatchObject({ code: 'RENDER_CANCELED' });
+    expect(h.procs).toHaveLength(0);
+    expect(broadcastSse).toHaveBeenCalledWith(expect.objectContaining({ id: activeRenderJobId }), { type: 'canceled', error: 'Render cancelled' });
+    expect(await projectRenderState(pid)).toEqual({});
+  });
 
-    const { jobId } = await firstRender;
-    expect(h.procs).toHaveLength(1);
-    await expect(renderProject(pid)).rejects.toMatchObject({ status: 409, code: 'RENDER_IN_PROGRESS', context: { jobId } });
+  it('refuses a second render of an unchanged cut unless it is asked for again', async () => {
+    const pid = 'timeline-unchanged';
+    prime(pid);
+    const { jobId } = await renderProject(pid, { refuseUnchanged: true });
     lastProc().emit('close', 0, null);
     await vi.waitFor(() => expect(getRenderJobStatus(jobId).status).toBe('complete'));
+    const [entry] = await mutateVideoHistory.mock.lastCall[0]([]);
+    const [clip] = await loadHistory();
+    const older = { id: 'older', timelineProjectId: pid, createdAt: '2026-01-01T00:00:00.000Z' };
+    loadHistory.mockResolvedValue([older, entry, clip]);
+    const lastRender = { historyId: jobId, at: entry.createdAt };
+    expect(await projectRenderState(pid)).toEqual({ lastRender });
+
+    // The name is not part of the picture.
+    const [stored] = await readJSONFile();
+    readJSONFile.mockResolvedValue([{ ...stored, name: 'Renamed', updatedAt: 'later' }]);
+    await expect(renderProject(pid, { refuseUnchanged: true })).rejects.toMatchObject({ status: 409, code: 'RENDER_UNCHANGED', context: { lastRender } });
+    expect(h.procs).toHaveLength(1);
+
+    const finish = async (render) => {
+      const { jobId: id } = await render;
+      lastProc().emit('close', 0, null);
+      await vi.waitFor(() => expect(getRenderJobStatus(id).status).toBe('complete'));
+    };
+    await finish(renderProject(pid));
+    readJSONFile.mockResolvedValue([{ ...stored, clips: [{ clipId: 'c1', inSec: 0, outSec: 1.5 }] }]);
+    await finish(renderProject(pid, { refuseUnchanged: true }));
+    expect(h.procs).toHaveLength(3);
   });
 
   it('releases the reservation when setup fails before spawn', async () => {

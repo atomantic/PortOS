@@ -164,7 +164,7 @@ export function LoomPlayStage({ playback }) {
         onVideoError={handleVideoError}
       />
       <div className="port-media-overlay-strong absolute left-3 top-3 max-w-[calc(100%-1.5rem)] rounded px-2.5 py-1.5 sm:left-4 sm:top-4">
-        <p className="truncate text-[10px] uppercase tracking-[0.18em] opacity-70">
+        <p className="truncate text-[10px] uppercase tracking-[0.18em]">
           {scene?.isEnding ? (scene.endingLabel || 'Ending') : scene?.id === start.id ? 'Opening' : 'Now playing'}
         </p>
         <p className="truncate text-sm font-medium">{scene?.title || 'Untitled scene'}</p>
@@ -174,7 +174,7 @@ export function LoomPlayStage({ playback }) {
           <span className="flex items-center gap-1.5 font-medium">
             <Mic size={13} className="animate-pulse" /> Off-screen voice window open
           </span>
-          <span className="flex items-center gap-1 text-[10px] opacity-75">
+          <span className="flex items-center gap-1 text-[10px]">
             <Volume2 size={11} /> Ambience ducked {scene?.interactionWindow?.ambientDuckDb ?? -8} dB
           </span>
         </div>

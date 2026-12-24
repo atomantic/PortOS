@@ -325,11 +325,12 @@ export const creativeCommissionBriefUpdateSchema = z.object({
 // note is the steering signal ("less horror, more Magritte") folded into the
 // next run's prompt.
 export const COMMISSION_FEEDBACK_NOTE_MAX = 1000;
+export const commissionFeedbackTagsSchema = z.array(z.string().trim().min(1).max(40)).max(20);
 export const commissionFeedbackSchema = z.object({
   runId: z.string().trim().min(1).max(120),
   rating: z.union([z.enum(['up', 'down']), z.number().int().min(-5).max(5)]),
   note: z.string().trim().max(COMMISSION_FEEDBACK_NOTE_MAX).default(''),
-  tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  tags: commissionFeedbackTagsSchema.default([]),
 }).superRefine((val, ctx) => {
   if (typeof val.rating === 'number' && val.rating === 0) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['rating'], message: 'rating must be non-zero (up/down)' });
