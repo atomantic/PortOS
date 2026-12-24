@@ -222,6 +222,10 @@ async function writeSet({ commission, charge }) {
   const onlyTunes = tunes.length === sketches.length;
   if (note && (queued || sketches.some(({ kind }) => kind === 'text'))) await useNote();
   const nothingQueued = renders.length === sketches.length && !queued;
+  const shortfall = [
+    sketches.length < items.length && `The model wrote ${sketches.length} of ${items.length} sketches.`,
+    queued < renders.length && `${renders.length - queued} of ${renders.length} renders could not be queued. Each of those sketches shows its reason.`,
+  ].filter(Boolean).join(' ') || null;
   return {
     runId, sketchIds: sketches.map(({ id }) => id), onlyTunes, note: missingLookNote(style),
     // Whether anything is still being made after this answer.
@@ -231,7 +235,7 @@ async function writeSet({ commission, charge }) {
         ? 'The commission was paused while its renders were being queued. Those that had not started were canceled. You can try each of them again.'
         : 'The commission was paused before its renders started. You can try each of them again.' }
       : nothingQueued ? { status: 'failed', reason: 'No render could be queued. Each sketch shows its reason.' }
-      : { status: 'completed', reason: sketches.length < items.length ? `The model wrote ${sketches.length} of ${items.length} sketches.` : null }),
+      : { status: 'completed', reason: shortfall }),
     // Writing a tune can take a local model an hour, so nothing waits for it.
     tunes: makeTunes(tunes, writer, stopped).then(made => (note && onlyTunes && made ? useNote() : null))
       .catch(err => console.error(`❌ Creative commission ${commission.id} could not finish its tunes: ${err.message}`)),

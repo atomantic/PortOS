@@ -288,7 +288,7 @@ describe('a sketch set', () => {
     f.reply = items('image', 'image');
     f.enqueue.mockRejectedValueOnce(new Error('The queue is paused'));
     const { outcome } = await runSet({ image: 2 });
-    expect(outcome.status).toBe('completed');
+    expect(outcome).toMatchObject({ status: 'completed', rendering: true, reason: '1 of 2 renders could not be queued. Each of those sketches shows its reason.' });
     expect(f.sketches.map(({ status, failureReason }) => [status, failureReason])).toEqual([['failed', 'The queue is paused'], ['queued', undefined]]);
   });
 
