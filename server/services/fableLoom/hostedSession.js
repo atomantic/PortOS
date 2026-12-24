@@ -88,16 +88,9 @@ export async function checkHostedSessionReadiness({ loomId, episodeId, loom: cus
     errors.push('Episode does not have a valid start scene configured.');
   }
 
-  // 3. STT readiness check
-  let sttReady = true;
-  try {
-    const voiceCfg = await getVoiceConfig().catch(() => null);
-    if (!voiceCfg) {
-      warnings.push('Voice configuration not initialized; using defaults.');
-    }
-  } catch (err) {
-    sttReady = false;
-    warnings.push(`STT readiness check warning: ${err?.message || err}`);
+  // 3. Voice configuration check
+  if (!await getVoiceConfig().catch(() => null)) {
+    warnings.push('Voice configuration not initialized; using defaults.');
   }
 
   // 4. TTS & Character Voice check
@@ -122,17 +115,11 @@ export async function checkHostedSessionReadiness({ loomId, episodeId, loom: cus
     warnings.push(`Voice resolution warning: ${err?.message || err}`);
   }
 
-  // 5. Playback readiness check
-  const playbackReady = true;
-  if (startNode) {
-    const asset = resolvePlaybackPhaseAsset({
-      node: startNode,
-      phase: initialPlaybackPhase(startNode),
-      activeHoldIndex: 0,
-    });
-    if (startNode.audienceConnection === 'connected' && !asset.safeForLiveVoice) {
-      warnings.push('Opening scene hold loop has blocking audio intervals; live voice will be gated.');
-    }
+  // 5. Playback check. The audience speaks over the hold loop, also when the scene opens on its main clip.
+  const holdSafe = startNode?.audienceConnection !== 'connected'
+    || resolvePlaybackPhaseAsset({ node: startNode, phase: 'hold' }).safeForLiveVoice;
+  if (!holdSafe) {
+    warnings.push('The opening hold loop has speech or loud sound, so live voice stays off while it plays.');
   }
 
   // An audience token authorizes story participation, never a host harness.
@@ -145,10 +132,9 @@ export async function checkHostedSessionReadiness({ loomId, episodeId, loom: cus
   const checks = {
     https: { ok: isHttps, ...(isHttps ? {} : { error: 'HTTPS required' }) },
     host: { ok: !!startNode, ...(startNode ? {} : { error: 'Missing start scene' }) },
-    stt: { ok: sttReady },
     llm,
     tts: { ok: ttsReady, voice: resolvedVoice?.voiceId || 'default' },
-    playback: { ok: playbackReady },
+    playback: { ok: holdSafe },
   };
 
   const ready = errors.length === 0;
