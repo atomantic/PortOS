@@ -96,7 +96,14 @@ describe('<DawVisualizer>', () => {
 
     await user.tab();
     await user.keyboard('{Enter}');
+    expect(screen.queryByRole('alert')).toBeNull();
     await user.keyboard('{Escape}');
+    const refusal = 'Recording. Press Stop recording to save the video first.';
+    expect(screen.getByRole('alert')).toHaveTextContent(refusal);
+    const first = screen.getByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Close visualizer' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(refusal);
+    expect(screen.getByRole('alert')).not.toBe(first);
     const stop = screen.getByRole('button', { name: 'Stop recording' });
     expect(stop).toHaveFocus();
     await user.keyboard('{Enter}{Escape}');

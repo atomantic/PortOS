@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import TrackRenderCard from './TrackRenderCard';
 import TrackRenderModal from './TrackRenderModal';
 
@@ -16,6 +18,20 @@ describe('TrackRenderCard Suno song link', () => {
     rerender(<TrackRenderCard render={take()} />);
     expect(screen.queryByRole('link', { name: 'Suno' })).toBeNull();
     expect(screen.getByText('Suno').tagName).toBe('SPAN');
+  });
+});
+
+describe('TrackRenderCard Use', () => {
+  it('moves focus to the card, not to the take it replaces', async () => {
+    const takes = [take({ id: 'r1', audioFilename: 'one.mp3' }), take({ id: 'r2', audioFilename: 'two.mp3' })];
+    function Takes() {
+      const [active, setActive] = useState('r1');
+      return takes.map((item) => <TrackRenderCard key={item.id} render={item} active={item.id === active} onSelect={() => setActive(item.id)} />);
+    }
+    render(<Takes />);
+    screen.getByRole('button', { name: 'Use' }).focus();
+    await userEvent.setup().keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Take two.mp3' }));
   });
 });
 

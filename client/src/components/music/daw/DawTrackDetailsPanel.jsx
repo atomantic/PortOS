@@ -592,7 +592,7 @@ export default function DawTrackDetailsPanel({
               <FilePickerButton accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac" onChange={handleSunoExport} disabled={uploading || saving} ariaLabel="Import Suno export audio" className="port-studio-btn text-xs">
                 <FileMusic className="h-3 w-3" /> Suno
               </FilePickerButton>
-              <button type="button" aria-expanded={libraryOpen} onClick={openLibrary} disabled={uploading || libraryLoading} className="port-studio-btn text-xs">
+              <button type="button" aria-expanded={libraryOpen} onClick={libraryOpen ? () => setLibraryOpen(false) : openLibrary} disabled={uploading || libraryLoading} className="port-studio-btn text-xs">
                 {libraryLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Library className="h-3 w-3" />} Library
               </button>
             </div>
