@@ -77,6 +77,12 @@ describe('LoomEpisodeOutline', () => {
     expect(screen.getAllByText('Protagonist off-screen · side-device')).toHaveLength(3);
   });
 
+  it('names the presence that play and the renders use for a scene that sets none', () => {
+    const inherited = { ...episode, nodes: [{ ...episode.nodes[0], playbackMode: 'decision', isEnding: false, audienceConnection: 'connected', protagonistPresence: null }] };
+    render(<LoomEpisodeOutline loom={{ name: 'Example Loom', participationMode: 'helper', protagonistCharacterId: 'char-1' }} episode={inherited} />);
+    expect(screen.getByText('Protagonist off-screen · side-device')).toBeInTheDocument();
+  });
+
   it('groups persisted cuts under their dramatic scene without repeating the expanded script as beats', async () => {
     const timed = { ...episode, nodes: episode.nodes.slice(0, 2).map((node) => ({ ...node, shot: { dramaticSceneId: 'dramatic-1', dramaticSceneTitle: 'The encounter', durationSeconds: 8, framing: 'Close-up' } })), storyOutline: { scenes: [{ key: 'beat', title: 'Duplicate script', summary: 'Do not repeat this.' }] } };
     render(<LoomEpisodeOutline loom={{ name: 'Example Loom' }} episode={timed} />);

@@ -14,6 +14,7 @@ import LoomReferenceReview from './LoomReferenceReview';
 import { sceneProseClass } from './fieldStyles';
 import { asArray } from '../../../../server/lib/arrayUtils.js';
 import { computeGraphLayers } from '../../../../server/lib/fableLoom/fableLoomGraph.js';
+import { resolveFableLoomProtagonistPresence } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
 
 const orderEpisodeNodes = (episode) => {
   const nodes = asArray(episode?.nodes);
@@ -26,7 +27,8 @@ const orderEpisodeNodes = (episode) => {
   };
 };
 
-function SceneBlock({ node, number, episode, format, byId, onSelectNode }) {
+function SceneBlock({ node, number, episode, loom, byId, onSelectNode }) {
+  const presence = resolveFableLoomProtagonistPresence(node, loom);
   const isStart = node.id === episode.startNodeId;
   const transitions = asArray(node.transitions);
 
@@ -56,9 +58,9 @@ function SceneBlock({ node, number, episode, format, byId, onSelectNode }) {
                 {!node.isEnding && (
                   <span>{node.playbackMode === 'cut' ? 'Automatic cut' : 'Decision loop'}</span>
                 )}
-                {node.protagonistPresence && (
-                  <span className={node.protagonistPresence === 'offscreen' ? 'text-port-accent' : ''}>
-                    Protagonist {node.protagonistPresence === 'offscreen' ? 'off-screen · side-device' : 'on-screen'}
+                {presence && (
+                  <span className={presence === 'offscreen' ? 'text-port-accent' : ''}>
+                    Protagonist {presence === 'offscreen' ? 'off-screen · side-device' : 'on-screen'}
                   </span>
                 )}
               </div>
@@ -71,7 +73,7 @@ function SceneBlock({ node, number, episode, format, byId, onSelectNode }) {
           {onSelectNode && <button type="button" className="min-h-11 text-sm text-port-accent hover:underline" aria-label={`Edit ${node.shot ? 'shot' : 'scene'}: ${node.title || 'Untitled scene'}`} onClick={() => onSelectNode(node.id)}>Edit {node.shot ? 'shot' : 'scene'}</button>}
           <LoomReferenceReview episode={episode} node={node} onSelectNode={onSelectNode} />
           {node.prose?.trim() ? (
-            <div className={`${sceneProseClass(format)} text-port-text`}>
+            <div className={`${sceneProseClass(loom.format)} text-port-text`}>
               {node.prose}
             </div>
           ) : (
@@ -215,12 +217,12 @@ export default function LoomEpisodeOutline({ loom, episode, onSelectNode }) {
               <details key={group.id} className="rounded-lg border border-port-border bg-port-card p-2">
                 <summary className="cursor-pointer min-h-11 font-semibold text-sm">{group.title} · {group.nodes.length} shots · {group.nodes.reduce((seconds, node) => seconds + node.shot.durationSeconds, 0)}s</summary>
                 <ol className="space-y-3 mt-3">
-                  {group.nodes.map((node) => <SceneBlock key={node.id} node={node} number={numberedNodes.get(node.id)} episode={episode} format={loom.format} byId={numberedById} onSelectNode={onSelectNode} />)}
+                  {group.nodes.map((node) => <SceneBlock key={node.id} node={node} number={numberedNodes.get(node.id)} episode={episode} loom={loom} byId={numberedById} onSelectNode={onSelectNode} />)}
                 </ol>
               </details>
             ))}</div> : (
               <ol className="space-y-4 border-l border-port-border pl-0">
-                {reachable.map((node) => <SceneBlock key={node.id} node={node} number={numberedNodes.get(node.id)} episode={episode} format={loom.format} byId={numberedById} onSelectNode={onSelectNode} />)}
+                {reachable.map((node) => <SceneBlock key={node.id} node={node} number={numberedNodes.get(node.id)} episode={episode} loom={loom} byId={numberedById} onSelectNode={onSelectNode} />)}
               </ol>
             )}
           </>
@@ -241,7 +243,7 @@ export default function LoomEpisodeOutline({ loom, episode, onSelectNode }) {
                   node={node}
                   number={numberedNodes.get(node.id)}
                   episode={episode}
-                  format={loom.format}
+                  loom={loom}
                   byId={numberedById}
                   onSelectNode={onSelectNode}
                 />
