@@ -590,6 +590,8 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
       i2iCapable,
       referenceSlotCount,
       showReferenceStrength: supportsReferenceStrength(effectiveMode) && isFlux2Model,
+      // A cloud render shows and sends no seed, so its batch has none to step.
+      batchSeed: isCloudMode && !remoteTargetActive ? '' : seed,
       composedPrompt,
       styledPrompt: composedPrompt.prompt,
       activeStylePresets,

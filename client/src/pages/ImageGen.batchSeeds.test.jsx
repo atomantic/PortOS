@@ -41,6 +41,21 @@ describe('Image Gen batch seeds', () => {
     expect(screen.queryByText(/^seeds /)).not.toBeInTheDocument();
   });
 
+  it('sends no seed for a cloud batch, whose form has no seed field', async () => {
+    state.settings = { imageGen: { mode: 'local', local: { pythonPath: '/fake/python' }, codex: { enabled: true } } };
+    await renderImageGenPage('/media/image?seed=1234', { strict: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Codex' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt', exact: true }), { target: { value: 'A lighthouse' } });
+    setField('Batch size', '3');
+    expect(screen.queryByText(/^seeds /)).not.toBeInTheDocument();
+
+    const generate = screen.getByRole('button', { name: /^Generate/ });
+    await waitFor(() => expect(generate).toBeEnabled());
+    await act(async () => { fireEvent.click(generate); });
+    await waitFor(() => expect(state.generateImage).toHaveBeenCalledTimes(3));
+    expect(state.generateImage.mock.calls.map(([body]) => [body.mode, body.seed])).toEqual(Array(3).fill(['codex', undefined]));
+  });
+
   it('leaves an unseeded batch to the backend', async () => {
     await renderImageGenPage('/media/image', { strict: true });
     fireEvent.change(screen.getByRole('textbox', { name: 'Prompt', exact: true }), { target: { value: 'A lighthouse' } });

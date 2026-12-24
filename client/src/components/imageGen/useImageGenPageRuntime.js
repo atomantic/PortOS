@@ -533,7 +533,7 @@ export function useImageGenPageRuntime() {
     setQueueing(true);
     try {
       const submissions = Array.from({ length: count }, (_, index) => (
-        submitGenerationPayload(batchCopySeed(fields.seed, firstCopy + index))
+        submitGenerationPayload(batchCopySeed(derived.batchSeed, firstCopy + index))
           .then(({ data }) => data).catch((generationError) => generationError)
       ));
       const results = await Promise.all(submissions);

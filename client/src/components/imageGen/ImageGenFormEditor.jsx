@@ -222,9 +222,9 @@ export default function ImageGenFormEditor({ form, backend, generation, styleCom
 function ImageGenActionBar({ form, generation, styleComparison }) {
   const { fields, derived, images } = form;
   const { generating, submitPending, canCancel, statusMsg, progressPct, pendingQueued, stageLabel, error } = generation;
-  const lastBatchSeed = batchCopySeed(fields.seed, fields.batchCount - 1);
+  const lastBatchSeed = batchCopySeed(derived.batchSeed, fields.batchCount - 1);
   const batchSeedRange = lastBatchSeed === undefined ? null
-    : `seeds ${batchCopySeed(fields.seed, 0)} to ${lastBatchSeed}`;
+    : `seeds ${batchCopySeed(derived.batchSeed, 0)} to ${lastBatchSeed}`;
   return (
     <div
       className="sticky top-0 z-10 -mx-3 flex flex-wrap items-center gap-2 border-y border-port-border bg-port-card/95 px-3 py-2 backdrop-blur sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
