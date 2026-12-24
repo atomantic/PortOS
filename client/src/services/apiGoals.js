@@ -93,5 +93,5 @@ export const organizeGoals = (body = {}, options = {}) => request('/digital-twin
 export const applyGoalOrganization = (organization, options = {}) => request('/digital-twin/identity/goals/organize/apply', { method: 'POST', body: JSON.stringify({ organization }), ...options });
 export const checkInGoal = (goalId, options = {}) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/check-in`, { method: 'POST', body: JSON.stringify(options) });
 export const scheduleGoalTimeBlocks = (goalId) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/schedule`, { method: 'POST' });
-export const removeGoalSchedule = (goalId) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/schedule`, { method: 'DELETE' });
+export const removeGoalSchedule = (goalId, only = {}) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/schedule?${new URLSearchParams(only)}`, { method: 'DELETE' });
 export const rescheduleGoalTimeBlocks = (goalId) => request(`/digital-twin/identity/goals/${encodeURIComponent(goalId)}/reschedule`, { method: 'POST' });

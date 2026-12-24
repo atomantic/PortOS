@@ -49,7 +49,7 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
 }));
 
 import toast from '../ui/Toast';
-import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, updateMilestoneTask, addMilestoneTask, deleteMilestoneTask, updateGoalProgressEntry, acceptGoalPhases, linkGoalActivity, linkGoalCalendar, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
+import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, updateMilestoneTask, addMilestoneTask, deleteMilestoneTask, updateGoalProgressEntry, acceptGoalPhases, linkGoalActivity, linkGoalCalendar, scheduleGoalTimeBlocks, removeGoalSchedule, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
 import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -313,6 +313,85 @@ describe('a milestone of a goal', () => {
     await waitFor(() => expect(screen.queryByText('Drfat')).toBeNull());
     expect(screen.getByText('Milestone deleted')).toBeInTheDocument();
     expect(toast.warning).toHaveBeenLastCalledWith('Milestone deleted. 1 time block stays in Google Calendar because it is not connected.');
+  });
+});
+
+describe('time blocks of a goal or milestone that is finished', () => {
+  const block = (id, date, milestoneId) => ({ id, googleEventId: id, date, milestoneId, startsAt: `${date}T09:00:00.000Z` });
+  const milestone = { id: 'ms-1', title: 'Draft', completedAt: null };
+  const goal = {
+    ...baseGoal, updatedAt: '2026-05-01T00:00:00.000Z', milestones: [milestone, { id: 'ms-2', title: 'Edit', completedAt: null }],
+    scheduledEvents: [block('past', '2020-01-01', 'ms-1'), block('a', '2999-01-01', 'ms-1'), block('b', '2999-01-02', 'ms-2')],
+  };
+  const press = async (name) => { await userEvent.click(screen.getByRole('button', { name })); };
+  beforeEach(() => {
+    updateGoal.mockImplementation(async (_id, patch) => ({ ...goal, ...patch, updatedAt: new Date().toISOString() }));
+    removeGoalSchedule.mockResolvedValue({ deleted: 2 });
+  });
+
+  it.each(['Complete', 'Abandon'])('asks about the coming ones after %s, and Remove takes out only those', async (action) => {
+    await renderPanel(goal);
+    await press(action);
+    expect(await screen.findByText('Its 2 coming time blocks are still in Google Calendar.')).toBeInTheDocument();
+    expect(removeGoalSchedule).not.toHaveBeenCalled();
+    await press('Remove them');
+    expect(removeGoalSchedule).toHaveBeenCalledExactlyOnceWith('g-1', { comingOnly: true });
+    expect(screen.queryByText(/coming time blocks/)).toBeNull();
+    expect(screen.getByText('Time blocks removed')).toBeInTheDocument();
+  });
+
+  it('keeps them on request, and asks nothing after Reopen or without coming blocks', async () => {
+    const { unmount } = await renderPanel(goal);
+    await press('Complete');
+    await press('Keep them');
+    expect(screen.queryByText(/coming time blocks/)).toBeNull();
+    await press('Reopen');
+    await press('Complete');
+    expect(await screen.findByText(/coming time blocks/)).toBeInTheDocument();
+    await press('Reopen');
+    expect(screen.queryByText(/coming time blocks/)).toBeNull();
+    unmount();
+
+    updateGoal.mockResolvedValue({ ...baseGoal, status: 'completed', scheduledEvents: [goal.scheduledEvents[0]], updatedAt: '2026-05-02T00:00:00.000Z' });
+    await renderPanel({ ...goal, scheduledEvents: [goal.scheduledEvents[0]] });
+    await press('Complete');
+    expect(await screen.findByRole('button', { name: 'Reopen' })).toBeInTheDocument();
+    expect(screen.queryByText(/coming time block/)).toBeNull();
+    expect(removeGoalSchedule).not.toHaveBeenCalled();
+  });
+
+  it('keeps the question when the calendar refuses, so that Remove can be tried again', async () => {
+    removeGoalSchedule.mockRejectedValue(new Error('Google OAuth not configured'));
+    await renderPanel(goal);
+    await press('Complete');
+    await press('Remove them');
+    expect(screen.getByText('Its 2 coming time blocks are still in Google Calendar.')).toBeInTheDocument();
+  });
+
+  it('asks about the blocks of a completed milestone only, and not when it is opened again', async () => {
+    const done = { ...milestone, completedAt: '2026-05-02T00:00:00.000Z' };
+    completeGoalMilestone.mockResolvedValue(done);
+    const panel = (current) => (
+      <MemoryRouter><GoalDetailPanel goal={current} allGoals={[current]} onClose={() => {}} onRefresh={() => view.rerender(panel({ ...goal, milestones: [done, goal.milestones[1]] }))} /></MemoryRouter>
+    );
+    const view = render(panel(goal));
+    await press('Mark Draft complete');
+    expect(await screen.findByText('Its 1 coming time block is still in Google Calendar.')).toBeInTheDocument();
+    await press('Remove them');
+    expect(removeGoalSchedule).toHaveBeenCalledExactlyOnceWith('g-1', { milestoneId: 'ms-1', comingOnly: true });
+
+    completeGoalMilestone.mockResolvedValue(milestone);
+    await press('Mark Draft incomplete');
+    expect(screen.queryByText(/coming time block/)).toBeNull();
+  });
+
+  it('puts a keyboard user on the question and back on Reopen', async () => {
+    const user = userEvent.setup();
+    await renderPanel(goal);
+    await pressControl(user, screen.getByRole('button', { name: 'Complete' }));
+    expect(await screen.findByRole('group', { name: 'Its 2 coming time blocks are still in Google Calendar.' })).toHaveFocus();
+    await pressControl(user, screen.getByRole('button', { name: 'Keep them' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reopen' })).toHaveFocus());
   });
 });
 

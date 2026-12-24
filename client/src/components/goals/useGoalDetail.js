@@ -45,6 +45,7 @@ import useUserTimezone from '../../hooks/useUserTimezone.js';
 import toast from '../ui/Toast';
 import { plural } from '../../lib/formatters';
 import { todayKeyInTimezone } from '../../lib/timezone.js';
+import { comingTimeBlocks } from '../../../../server/lib/digitalTwin/goalTimeBlocks.js';
 import { CHECK_IN_STATUS_CONFIG, MAX_TAGS, MAX_TAG_LENGTH } from './goalConstants';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { pickedSelection } from '../../lib/providers/providerModels';
@@ -117,6 +118,8 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   const [decomposing, setDecomposing] = useState(false);
   const [proposedDecomposition, setProposedDecomposition] = useState(null);
   const [schedulingBusy, setSchedulingBusy] = useState(false);
+  // What was completed or given up last, for the question about its coming time blocks: `{ milestoneId? }`.
+  const [closed, setClosed] = useState(null);
   const [checkInsOpen, setCheckInsOpen] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
   // What the last model or calendar run ended with, for a screen reader.
@@ -335,6 +338,21 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
 
   const handleRemoveSchedule = () => runSchedulingAction(removeGoalSchedule, () => setResultStatus('Time blocks removed'));
 
+  const closedMilestone = goal?.milestones?.find(({ id }) => id === closed?.milestoneId);
+  // Reopening the goal or the milestone takes the question back.
+  const isStillClosed = closed?.milestoneId ? closedMilestone?.completedAt : closed && goal?.status !== 'active';
+  const blocksLeft = isStillClosed ? comingTimeBlocks(goal, { ...closed, timezone: userTimezone }).length : 0;
+  const blocksQuestion = blocksLeft > 0 && {
+    milestoneId: closed.milestoneId,
+    text: `Its ${plural(blocksLeft, 'coming time block')} ${blocksLeft === 1 ? 'is' : 'are'} still in Google Calendar.`,
+    busy: schedulingBusy,
+    onKeep: () => setClosed(null),
+    onRemove: () => runSchedulingAction((goalId) => removeGoalSchedule(goalId, { ...closed, comingOnly: true }), () => {
+      setClosed(null);
+      setResultStatus('Time blocks removed');
+    }),
+  };
+
   const handleReschedule = () => runSchedulingAction(rescheduleGoalTimeBlocks, reportScheduled);
 
   const handleDelete = async () => {
@@ -363,7 +381,10 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     onRefresh();
   };
 
-  const handleSetStatus = (status) => runGoalUpdate('goal-status', () => updateGoal(goal.id, { status }));
+  const handleSetStatus = async (status) => {
+    const ok = await runGoalUpdate('goal-status', () => updateGoal(goal.id, { status }));
+    if (ok && status !== 'active') setClosed({});
+  };
 
   const handleAddMilestone = async () => {
     if (milestoneSubmittingRef.current || !newMilestone.title.trim()) return;
@@ -389,8 +410,9 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     if (milestoneActions.has(actionKey)) return;
     setMilestoneActions(prev => new Set(prev).add(actionKey));
     try {
-      await completeGoalMilestone(goal.id, milestoneId);
+      const milestone = await completeGoalMilestone(goal.id, milestoneId);
       onRefresh();
+      if (milestone.completedAt) setClosed({ milestoneId });
     } catch {
       // The request helper owns the toast; keep the milestone available for retry.
     } finally {
@@ -634,7 +656,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     proposedPhases, setProposedPhases,
     decomposing,
     proposedDecomposition, setProposedDecomposition,
-    schedulingBusy,
+    schedulingBusy, blocksQuestion,
     checkInsOpen, setCheckInsOpen,
     checkingIn, resultStatus,
     startEdit, saveEdit,
