@@ -34,7 +34,7 @@ const visualPromptForCharacter = (character, appearance, triggerWords) => {
 // One labeled block of the composed prompt (#11317), or null when it adds nothing.
 const block = (id, label, value) => promptAddition(id, label, value || '');
 
-/** What tells a clip to be a scene's hold loop, also when the scene has no video prompt of its own. */
+/** What tells a clip to be a scene's hold loop. Every hold loop gets it, with or without a universe or a video prompt. */
 export const HOLD_LOOP_ADDITION = block('hold-loop', 'Hold loop', 'Hold loop: quiet, repeatable motion while the viewer decides. Nobody speaks. The last frame leads back into the first.');
 const joinBlocks = (blocks, separator) => blocks.filter(Boolean).map((item) => item.text).join(separator);
 

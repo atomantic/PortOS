@@ -241,7 +241,7 @@ async function prepareVideoJob(run, asset, node) {
   });
   const job = {
     run,
-    asset: !conditioned && asset.role === 'hold' && !node.videoPrompt ? withHoldLoop(asset) : asset,
+    asset: !conditioned && asset.role === 'hold' ? withHoldLoop(asset) : asset,
     settings,
     conditioned,
     sourceImagePath: conditioned ? conditioned.sourceImagePath : requestedSourceImagePath,
