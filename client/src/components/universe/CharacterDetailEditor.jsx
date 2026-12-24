@@ -269,7 +269,7 @@ function CharacterDetailForm({ entry, universeId = null, onPatch, onExpand, expa
           </Link>)}
             {onExpand ? (
               <button type="button" onClick={onExpand} disabled={expanding || disabled || actionsDisabled}
-                className="inline-flex min-h-[40px] items-center gap-1.5 px-3 py-2 text-xs rounded border border-port-accent/40 bg-port-accent/10 text-port-accent hover:bg-port-accent/20 disabled:opacity-40"
+                className="port-btn port-btn-tint min-h-[40px] gap-1.5 px-3 py-2 text-xs rounded disabled:opacity-40"
                 title={`Fill blank fields on ${entry.name} via one LLM call. Populated fields are preserved.`}>
                 {expanding ? <Loader2 size={14} className="animate-spin" /> : <WandSparkles size={14} />}
                 AI: expand character

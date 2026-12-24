@@ -803,7 +803,7 @@ export default function LlamaServerCard({
                   : llamaStartBlocked
                     ? `${llamaStartBlockedReason} — llama.cpp can't load a GGUF that isn't on disk`
                     : 'Launch llama-server with these settings'}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent text-xs font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
               >
                 {llamaBusy ? <BrailleSpinner /> : <Power size={13} />}
                 Start Speculative Server
@@ -824,7 +824,7 @@ export default function LlamaServerCard({
           <button
             onClick={onInstall}
             disabled={busy}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent text-xs font-medium rounded-lg transition-colors disabled:opacity-50 shrink-0"
+            className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg disabled:opacity-50 shrink-0"
           >
             {llamaBusy ? <BrailleSpinner /> : <Download size={13} />}
             Install llama.cpp

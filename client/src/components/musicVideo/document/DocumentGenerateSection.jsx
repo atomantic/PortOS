@@ -165,7 +165,7 @@ export default function DocumentGenerateSection({ project, doc, busy, run, audio
         <VectorMarksPanel project={project} busy={busy} run={run} provider={provider} authoringValid={authoringValid} />
         <div className="flex flex-wrap items-end gap-2">
           <DirectorNoteInput label="Document director note" value={documentNote} onChange={setDocumentNote} disabled={!!busy} />
-          <button type="button" className={`${buttonCls} bg-port-accent text-port-on-accent`} disabled={authoringBlocked || isTextOverLimit(documentNote, MUSIC_VIDEO_DIRECTOR_NOTE_MAX)} onClick={generate}>
+          <button type="button" className={`port-btn port-btn-primary ${buttonCls}`} disabled={authoringBlocked || isTextOverLimit(documentNote, MUSIC_VIDEO_DIRECTOR_NOTE_MAX)} onClick={generate}>
             <Film size={14} /> {busy === 'generate' ? <>Generating… <ElapsedSeconds /></> : candidate?.source ? 'Regenerate document' : musicVideoDocumentRenderer(project) === 'three' ? 'Generate authored 3D composition' : 'Generate mixed-media composition'}
           </button>
         </div>

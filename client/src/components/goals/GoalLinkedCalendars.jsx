@@ -59,7 +59,7 @@ export default function GoalLinkedCalendars({
             <button
               onClick={handleLinkCalendar}
               disabled={!selectedCalendar || pendingActions.has('link-calendar')}
-              className="shrink-0 px-2 py-1 text-xs rounded bg-port-accent/20 text-port-accent disabled:opacity-50"
+              className="port-studio-btn port-btn-tint shrink-0 px-2 py-1 text-xs rounded disabled:opacity-50"
             >
               Link
             </button>

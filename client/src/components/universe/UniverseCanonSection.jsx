@@ -796,7 +796,7 @@ export default function UniverseCanonSection({
               onClick={handleDifferentiate}
               disabled={differentiating || charCount < 2}
               title={charCount < 2 ? 'Need at least 2 characters to differentiate' : 'Rewrite every character so the cast renders visually distinct'}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-port-accent/15 hover:bg-port-accent/25 text-port-accent border border-port-accent/40 text-xs disabled:opacity-40"
+              className="port-btn port-btn-tint gap-1.5 px-2.5 py-1.5 rounded text-xs disabled:opacity-40"
             >
               {differentiating ? <Loader2 size={12} className="animate-spin" /> : <Wand2 size={12} />}
               AI: differentiate cast

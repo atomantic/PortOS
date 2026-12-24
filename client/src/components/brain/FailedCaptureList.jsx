@@ -72,7 +72,7 @@ export default function FailedCaptureList({ failures, getText, getNote, onRetry,
                 type="button"
                 disabled={f.retrying || retryDisabled || !text.trim()}
                 onClick={() => onRetry(f, text.trim())}
-                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-port-accent/40 bg-port-accent/20 text-xs text-port-accent hover:bg-port-accent/30 transition-colors disabled:opacity-50"
+                className="port-btn port-btn-tint min-h-[36px] gap-1 px-2.5 py-1 rounded-lg text-xs disabled:opacity-50"
               >
                 <RotateCcw size={12} aria-hidden="true" /> {f.retrying ? 'Retrying…' : 'Retry'}
               </button>

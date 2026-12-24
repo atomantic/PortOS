@@ -564,7 +564,7 @@ html[data-port-theme] :is(.bg-gray-800, .bg-zinc-800, .bg-neutral-800, .bg-slate
   background-color: rgb(var(--port-card) / var(--port-card-alpha)) !important;
 }
 
-html[data-port-theme] :is(.bg-gray-900, .bg-zinc-900, .bg-neutral-900, .bg-slate-900) {
+html[data-port-theme] :is(.bg-gray-900, .bg-zinc-900, .bg-neutral-900, .bg-slate-900, .bg-gray-950, .bg-zinc-950, .bg-neutral-950, .bg-slate-950) {
   background-color: rgb(var(--port-bg) / var(--port-bg-alpha)) !important;
 }
 

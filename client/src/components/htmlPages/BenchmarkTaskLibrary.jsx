@@ -85,7 +85,7 @@ function TaskForm({ task, seedMax, onSaved, onCancel, ref }) {
         <span className={brief.length > briefMax ? 'text-port-error' : 'text-gray-600'}>{brief.length}/{briefMax}</span>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={save} disabled={Boolean(problem) || saving} className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-port-accent px-4 text-sm font-medium text-port-on-accent hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
+        <button type="button" onClick={save} disabled={Boolean(problem) || saving} className="port-btn port-btn-primary min-h-[44px] rounded-lg px-4 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40">
           {saving ? 'Saving…' : task ? 'Save changes' : 'Save task'}
         </button>
         <button type="button" onClick={onCancel} className={smallButton}>Cancel</button>

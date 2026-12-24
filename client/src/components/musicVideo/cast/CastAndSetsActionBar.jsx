@@ -44,7 +44,7 @@ export default function CastAndSetsActionBar({
             <CastAndSetsDirectionEditor key={directionKey} project={project} direction={stage.direction} busy={busy} onSave={onEditDirection} onSaveWords={onEditDirectionText} />
           )}
           <button type="button" disabled={busy || !!approvalBlockedReason} onClick={onApprove} aria-describedby={approvalBlockedReason ? 'cast-sets-approve-blocked' : undefined}
-            className={`${buttonClass} bg-port-accent text-port-on-accent`}>
+            className={`port-btn port-btn-primary ${buttonClass}`}>
             <CheckCircle2 size={14} aria-hidden="true" /> Approve &amp; continue
           </button>
           {approvalBlockedReason && <p id="cast-sets-approve-blocked" className="basis-full text-xs text-port-warning">{approvalBlockedReason}</p>}

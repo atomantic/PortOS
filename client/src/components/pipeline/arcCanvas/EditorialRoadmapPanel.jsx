@@ -106,7 +106,7 @@ export default function EditorialRoadmapPanel({ series, seasons, issues }) {
             type="button"
             onClick={startAnalysis}
             disabled={starting || noDraftedContent}
-            className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded bg-port-accent/15 border border-port-accent/40 text-port-accent hover:bg-port-accent/25 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="port-btn port-btn-tint gap-1.5 text-xs px-2.5 py-1.5 rounded disabled:opacity-40 disabled:cursor-not-allowed"
             title={noDraftedContent ? 'No drafted content to analyze yet' : 'Run an LLM pass over each issue to map reader emotion, plot tension, and character arcs'}
           >
             {starting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}

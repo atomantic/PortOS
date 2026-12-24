@@ -331,7 +331,7 @@ function RunForm({ catalog, onStarted }) {
       )}
 
       <div className="space-y-2">
-        <button type="submit" disabled={!ready || starting} className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-port-accent px-4 text-sm font-medium text-port-on-accent hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto">
+        <button type="submit" disabled={!ready || starting} className="port-btn port-btn-primary min-h-[44px] w-full gap-2 rounded-lg px-4 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto">
           {starting ? <LoaderCircle size={14} className="animate-spin" /> : <Play size={14} />}
           {targets.length ? `Run ${targets.length} model${targets.length === 1 ? '' : 's'} × ${pageCount} page${pageCount === 1 ? '' : 's'}` : 'Pick a model to run'}
         </button>

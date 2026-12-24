@@ -162,7 +162,7 @@ export default function ReaderPanelView({ seriesId, hasContent }) {
             type="button"
             onClick={convene}
             disabled={starting || !hasContent}
-            className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded bg-port-accent/15 border border-port-accent/40 text-port-accent hover:bg-port-accent/25 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+            className="port-btn port-btn-tint gap-1.5 text-xs px-3 py-1.5 rounded disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
             title={!hasContent ? 'No drafted content to read yet' : 'Convene the four-persona reader panel (one LLM call per persona)'}
           >
             {starting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}

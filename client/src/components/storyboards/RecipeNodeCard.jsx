@@ -105,7 +105,7 @@ export default function RecipeNodeCard({
           <>
             {settings}
             <button type="button" onClick={() => setFace('body')}
-              className="min-h-[44px] w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-port-accent/20 border border-port-accent/50 text-sm text-port-text">
+              className="port-btn port-btn-tint min-h-[44px] w-full gap-1.5 rounded-lg text-sm text-port-text">
               <Check size={16} aria-hidden="true" /> Done
             </button>
           </>

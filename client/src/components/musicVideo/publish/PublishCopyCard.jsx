@@ -261,7 +261,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
       <div className="flex flex-wrap items-end gap-2">
         <DefaultModelRunsOn />
         <button type="button" onClick={onDraft} disabled={publishKit.drafting || publishKit.saving || platformsUnknown || noPlatforms || confirmReplace || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
-          className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
+          className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
           <Sparkles size={13} /> {publishKit.drafting ? 'Drafting…' : (kit.copy ? 'Redraft copy' : 'Draft copy')}
         </button>
       </div>

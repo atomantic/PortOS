@@ -40,7 +40,7 @@ function BackfillRow({ row, publishing }) {
         </div>
         {!done && (
           <div className="flex flex-wrap gap-1.5">
-            <button type="button" onClick={fill} disabled={!!busy} className={`${btn} bg-port-accent/20 text-port-accent border-transparent`}>
+            <button type="button" onClick={fill} disabled={!!busy} className={`port-btn port-btn-tint ${btn} border-transparent`}>
               {busy === 'fill' ? 'Filling…' : (filled ? 'Fill again' : ACTION[row.target])}
             </button>
             <button type="button" onClick={saved} disabled={!!busy} aria-label={`Mark the ${label} links saved`} className={btn}>

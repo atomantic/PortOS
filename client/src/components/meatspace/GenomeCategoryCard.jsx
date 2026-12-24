@@ -49,9 +49,9 @@ const COLOR_MAP = {
   pink: 'border-pink-500/40 bg-pink-950/40',
   fuchsia: 'border-fuchsia-500/40 bg-fuchsia-950/40',
   lime: 'border-lime-500/40 bg-lime-950/40',
-  slate: 'border-slate-500/40 bg-slate-950/40',
-  stone: 'border-stone-500/40 bg-stone-950/40',
-  zinc: 'border-zinc-500/40 bg-zinc-950/40'
+  slate: 'border-port-border bg-port-card/40',
+  stone: 'border-port-border bg-port-card/40',
+  zinc: 'border-port-border bg-port-card/40'
 };
 
 export default function GenomeCategoryCard({ category: _category, label, emoji, color, markers, defaultExpanded = true, onEditNotes, onDeleteMarker }) {

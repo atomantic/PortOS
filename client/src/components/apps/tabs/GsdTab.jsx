@@ -144,7 +144,7 @@ function GsdSetupGuide({ gsd, appId, repoPath, onRefresh }) {
                     <button
                       onClick={() => handleRunStep(step)}
                       disabled={runningStep === step.id}
-                      className="px-3 py-1.5 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-xs flex items-center gap-1 border border-port-accent/30 disabled:opacity-50"
+                      className="port-btn port-btn-tint px-3 py-1.5 rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
                     >
                       <Play size={14} /> {runningStep === step.id ? 'Created' : 'Run'}
                     </button>
@@ -203,7 +203,7 @@ function NextActionBanner({ pendingActions, appId }) {
       <button
         onClick={handleTrigger}
         disabled={triggering}
-        className="px-4 py-2 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded-lg text-sm flex items-center gap-2 border border-port-accent/30 disabled:opacity-50"
+        className="port-btn port-btn-tint px-4 py-2 rounded-lg text-sm flex items-center gap-2 disabled:opacity-50"
       >
         <Play size={14} /> {triggering ? 'Creating...' : `${cfg.label} Phase`}
       </button>

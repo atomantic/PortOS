@@ -86,7 +86,7 @@ function Controls({ peer }) {
           <span>{LABELS[row.action]} — {row.active ? `Planning allowed · expires ${timeUntil(row.grant.expiresAt)}` : 'Denied'}</span>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy || !setup.paired}
-              className="min-h-[44px] inline-flex items-center rounded border border-port-accent/40 bg-port-accent/10 px-2.5 py-1 text-xs text-port-accent hover:bg-port-accent/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent transition-colors disabled:opacity-50"
+              className="port-btn port-btn-tint min-h-[44px] rounded px-2.5 py-1 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50"
               onClick={() => setConfirmation({ action: row.action, allow: true, grantId: row.grant?.id ?? null })}>Review {row.active ? 'renewal' : 'grant'}</button>
             {row.grant?.allowed && <button type="button" disabled={busy}
               className="min-h-[44px] inline-flex items-center rounded border border-port-warning/40 bg-port-warning/10 px-2.5 py-1 text-xs text-port-warning hover:bg-port-warning/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent transition-colors"
@@ -103,7 +103,7 @@ function Controls({ peer }) {
           <p className="text-gray-400">The receiving peer needs its own local planning grant for this host. A preview creates a short-lived plan receipt; it starts nothing.</p>
           <div className="flex flex-wrap gap-2">
             {['portos.update', 'portos.restart'].map(action => <button key={action} type="button" disabled={busy || !setup.paired}
-              className="min-h-[44px] inline-flex items-center rounded border border-port-accent/40 bg-port-accent/10 px-2.5 py-1 text-xs text-port-accent hover:bg-port-accent/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent transition-colors disabled:opacity-50" onClick={() => inspect(action)}>Preview {LABELS[action]}</button>)}
+              className="port-btn port-btn-tint min-h-[44px] rounded px-2.5 py-1 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50" onClick={() => inspect(action)}>Preview {LABELS[action]}</button>)}
           </div>
           <p className="text-xs text-gray-400">Catalog install plans are API-only while the local source, license and destination checks are being integrated.</p>
           {preview && <div role="status" className="rounded bg-port-bg p-3 space-y-1 break-all">
@@ -197,7 +197,7 @@ function ExecutionControls({ peer, setup, onSetup }) {
     {execution.actions.map(row => <div key={row.action} className="flex flex-wrap items-center justify-between gap-2">
       <span>{LABELS[row.action]} — {row.active ? `Execution allowed · expires ${timeUntil(row.grant.expiresAt)}` : 'Execution denied'}</span>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy || !setup.paired} className="min-h-[44px] inline-flex items-center rounded border border-port-accent/40 bg-port-accent/10 px-2.5 py-1 text-xs text-port-accent hover:bg-port-accent/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent transition-colors disabled:opacity-50"
+        <button type="button" disabled={busy || !setup.paired} className="port-btn port-btn-tint min-h-[44px] rounded px-2.5 py-1 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50"
           onClick={() => setConfirmation({ action: row.action, allow: true, grantId: row.grant?.id ?? null })}>Review execution {row.active ? 'renewal' : 'grant'} for {LABELS[row.action]}</button>
         {row.grant?.allowed && <button type="button" disabled={busy} className="min-h-[44px] inline-flex items-center rounded border border-port-warning/40 bg-port-warning/10 px-2.5 py-1 text-xs text-port-warning hover:bg-port-warning/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent transition-colors"
           onClick={() => setConfirmation({ action: row.action, allow: false, grantId: row.grant?.id ?? null })}>Revoke execution for {LABELS[row.action]}</button>}
@@ -213,7 +213,7 @@ function ExecutionControls({ peer, setup, onSetup }) {
     {error && <p role="alert" className="text-port-error">{error}</p>}
     <div className="flex flex-wrap gap-2">
       {['portos.update', 'portos.restart'].map(action => <button key={action} type="button" disabled={busy || !setup.paired || unresolved}
-        className="min-h-[44px] inline-flex items-center rounded border border-port-accent/40 bg-port-accent/10 px-2.5 py-1 text-xs text-port-accent hover:bg-port-accent/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent transition-colors disabled:opacity-50" onClick={() => prepare({ action })}>Prepare {LABELS[action]} execution</button>)}
+        className="port-btn port-btn-tint min-h-[44px] rounded px-2.5 py-1 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50" onClick={() => prepare({ action })}>Prepare {LABELS[action]} execution</button>)}
     </div>
     <PeerCatalogControls hostInstanceId={setup.hostInstanceId} disabled={busy || !setup.paired || Boolean(unresolved)} onPrepare={prepare} />
     {preflight && <div className="rounded border border-port-border p-3 space-y-2 break-all">
@@ -227,7 +227,7 @@ function ExecutionControls({ peer, setup, onSetup }) {
       <p>Execution status: {request.state}</p><p>Request: {request.requestId}</p>
       {request.code && <p>{request.code}</p>}
       {unresolved && <p className="text-port-warning">Keep this request ID. Check status after reconnecting; an unavailable response does not mean the operation failed. Do not submit the action again.</p>}
-      <button type="button" disabled={busy} className="min-h-[44px] inline-flex items-center rounded border border-port-accent/40 bg-port-accent/10 px-2.5 py-1 text-xs text-port-accent hover:bg-port-accent/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent transition-colors disabled:opacity-50" onClick={checkStatus}>Check execution status</button>
+      <button type="button" disabled={busy} className="port-btn port-btn-tint min-h-[44px] rounded px-2.5 py-1 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50" onClick={checkStatus}>Check execution status</button>
     </div>}
   </div>;
 }

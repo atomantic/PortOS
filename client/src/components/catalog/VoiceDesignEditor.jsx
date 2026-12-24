@@ -69,7 +69,7 @@ export default function VoiceDesignEditor({ item, onSaved, onDeleted, onReload }
         <LimitedTextarea id="voice-design-description" rows={5} limit={VOICE_DESIGN_DESCRIPTION_MAX} value={description}
           onChange={e => setField('description', e.target.value)} placeholder="Low, airy alto; warm chest resonance; clipped consonants; long pauses." className={voiceDesignField} /></div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={save} disabled={busy || stale || !dirty || !label.trim() || !description.trim() || isTextOverLimit(description, VOICE_DESIGN_DESCRIPTION_MAX)} className={`${voiceDesignButton} bg-port-accent/15`}>{saving ? 'Saving…' : 'Save voice design'}</button>
+        <button type="button" onClick={save} disabled={busy || stale || !dirty || !label.trim() || !description.trim() || isTextOverLimit(description, VOICE_DESIGN_DESCRIPTION_MAX)} className={`port-btn port-btn-tint ${voiceDesignButton}`}>{saving ? 'Saving…' : 'Save voice design'}</button>
         <button type="button" onClick={() => copyToClipboard(description.trim(), 'Voice direction copied')}
           disabled={!description.trim()} className={voiceDesignButton}>Copy direction</button>
         {item && !dirty && <Link to={`/voices/new?design=${encodeURIComponent(item.id)}`} className={voiceDesignButton}>Audition in Voice Studio</Link>}

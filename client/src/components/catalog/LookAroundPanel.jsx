@@ -153,7 +153,7 @@ export default function LookAroundPanel({ ingredientId, media, readOnly = false,
             <button type="button" className={BUTTON} disabled={working || !images.length || overLimit} onClick={preview}>
               {working && <Loader2 size={14} className="animate-spin" aria-hidden="true" />} Preview prompt and price
             </button>
-            <button type="button" className={`${BUTTON} bg-port-accent/20 text-port-accent`} disabled={working || overLimit || !plan || plan.stale || !plan.configured} onClick={render}
+            <button type="button" className={`port-btn port-btn-tint ${BUTTON}`} disabled={working || overLimit || !plan || plan.stale || !plan.configured} onClick={render}
               title={plan?.stale ? 'Preview again after editing the prompt' : undefined}>
               {plan && !plan.stale ? `Render for ${priceText(plan.estimatedCostUsd)}` : 'Preview first'}
             </button>

@@ -658,7 +658,7 @@ function CastPane({ containerRef, className, cast, findingsByCharacter, castIds,
                     onClick={() => runPropose(row.characterId, row.characterName, repairable.map((f) => f.field))}
                     disabled={proposing}
                     title="Ask the configured model for a sharper version of these fields. Writes nothing — you tick what to keep."
-                    className="inline-flex items-center gap-1 rounded border border-port-accent/40 bg-port-accent/10 px-2 py-1 text-[10px] pointer-coarse:min-h-11 text-port-accent hover:bg-port-accent/20 disabled:opacity-40"
+                    className="port-studio-btn port-btn-tint gap-1 rounded px-2 py-1 text-[10px] pointer-coarse:min-h-11 disabled:opacity-40"
                   >
                     {proposing ? <Loader2 size={10} className="animate-spin" /> : <Sparkles size={10} />}
                     Sharpen {repairable.length} field{repairable.length === 1 ? '' : 's'}

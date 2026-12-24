@@ -78,7 +78,7 @@ export default function PublishFramePicker({ project, publishKit, cardId }) {
     </div>
     <button type="button" disabled={publishKit.capturingFrame || !ready}
       onClick={() => publishKit.captureFrame(isStill ? 0 : time, sceneId)}
-      className="bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-3 py-2 min-h-[44px]">
+      className="port-btn port-btn-tint disabled:opacity-50 rounded px-3 py-2 min-h-[44px]">
       {publishKit.capturingFrame ? 'Taking frame…' : isStill ? 'Use this still' : 'Use this frame'}
     </button>
   </details>;

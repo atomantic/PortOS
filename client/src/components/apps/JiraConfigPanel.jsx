@@ -738,7 +738,7 @@ export default function JiraConfigPanel({ app, onSaved }) {
       <button
         type="submit"
         disabled={saving}
-        className="px-4 py-2 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 border border-port-border rounded-lg text-sm flex items-center gap-2 disabled:opacity-50 transition-colors"
+        className="port-btn port-btn-tint px-4 py-2 rounded-lg text-sm flex items-center gap-2 disabled:opacity-50"
       >
         {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
         {saving ? 'Saving…' : 'Save JIRA Settings'}

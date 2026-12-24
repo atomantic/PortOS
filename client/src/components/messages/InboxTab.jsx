@@ -106,7 +106,7 @@ export function InboxEmptyState({ accounts, lastAttempt, hasFilters, syncing, on
       action: (
         <button
           onClick={() => navigate('/messages/config')}
-          className={`${EMPTY_ACTION_CLASS} bg-port-accent/10 text-port-accent hover:bg-port-accent/20`}
+          className={`port-btn port-btn-tint ${EMPTY_ACTION_CLASS}`}
         >
           <Settings size={14} />
           Open Config
@@ -121,7 +121,7 @@ export function InboxEmptyState({ accounts, lastAttempt, hasFilters, syncing, on
       action: (
         <button
           onClick={() => navigate('/messages/config')}
-          className={`${EMPTY_ACTION_CLASS} bg-port-accent/10 text-port-accent hover:bg-port-accent/20`}
+          className={`port-btn port-btn-tint ${EMPTY_ACTION_CLASS}`}
         >
           <Settings size={14} />
           Add an account
@@ -136,7 +136,7 @@ export function InboxEmptyState({ accounts, lastAttempt, hasFilters, syncing, on
       action: (
         <button
           onClick={() => navigate('/messages/sync')}
-          className={`${EMPTY_ACTION_CLASS} bg-port-accent/10 text-port-accent hover:bg-port-accent/20`}
+          className={`port-btn port-btn-tint ${EMPTY_ACTION_CLASS}`}
         >
           <RefreshCw size={14} />
           Open Sync
@@ -152,7 +152,7 @@ export function InboxEmptyState({ accounts, lastAttempt, hasFilters, syncing, on
         <button
           onClick={onSync}
           disabled={syncing}
-          className={`${EMPTY_ACTION_CLASS} bg-port-accent/10 text-port-accent hover:bg-port-accent/20`}
+          className={`port-btn port-btn-tint ${EMPTY_ACTION_CLASS}`}
         >
           <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} />
           {syncing ? 'Syncing...' : syncLabel}
@@ -183,7 +183,7 @@ export function InboxEmptyState({ accounts, lastAttempt, hasFilters, syncing, on
         <button
           onClick={onSync}
           disabled={syncing}
-          className={`${EMPTY_ACTION_CLASS} bg-port-accent/10 text-port-accent hover:bg-port-accent/20`}
+          className={`port-btn port-btn-tint ${EMPTY_ACTION_CLASS}`}
         >
           <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} />
           {syncing ? 'Syncing...' : syncLabel}
@@ -531,7 +531,7 @@ export default function InboxTab({ accounts }) {
           <button
             onClick={() => handleSync('unread')}
             disabled={syncing}
-            className={`${toolbarBtn} bg-port-accent/10 text-port-accent hover:bg-port-accent/20`}
+            className={`port-btn port-btn-tint ${toolbarBtn}`}
             title={unreadSyncExcluded.length > 0
               ? `Sync unread messages — skips ${unreadSyncExcluded.map(a => a.name).join(', ')} (read state unavailable; use Full Sync)`
               : 'Sync unread messages from all enabled accounts'}

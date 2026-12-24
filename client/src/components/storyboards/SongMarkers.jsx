@@ -122,7 +122,7 @@ export default function SongMarkers({ track, time, onSeek, onChange }) {
           <h2 className="flex-1 text-sm text-white">Lyrics</h2>
           {pasted === null && lines.length > 0 && (
             <>
-              <button type="button" onClick={() => nextLine && stampLine(nextLine.id)} disabled={!nextLine} className={`${smallButton} bg-port-accent/20 border-port-accent/50`}>
+              <button type="button" onClick={() => nextLine && stampLine(nextLine.id)} disabled={!nextLine} className={`port-btn port-btn-tint ${smallButton}`}>
                 <Timer size={16} aria-hidden="true" /> {nextLine ? 'Stamp next line' : 'Every line stamped'}
               </button>
               <button type="button" onClick={() => setLyricsText(lines.map((line) => line.text).join('\n'))} className={smallButton}>
@@ -145,7 +145,7 @@ export default function SongMarkers({ track, time, onSeek, onChange }) {
               </p>
             )}
             <div className="flex gap-2">
-              <button type="button" onClick={saveLyrics} disabled={!pasted || tooLong || tooMany} className={`${smallButton} bg-port-accent/20 border-port-accent/50`}>Save lines</button>
+              <button type="button" onClick={saveLyrics} disabled={!pasted || tooLong || tooMany} className={`port-btn port-btn-tint ${smallButton}`}>Save lines</button>
               {lines.length > 0 && <button type="button" onClick={() => setLyricsText(null)} className={smallButton}>Cancel</button>}
             </div>
           </div>

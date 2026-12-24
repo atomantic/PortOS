@@ -400,7 +400,7 @@ export function PeerCard({ peer, onRefresh, syncStatus, tailnetInfo, parityRepor
             <button
               onClick={handleConnect}
               disabled={connecting}
-              className="inline-flex items-center gap-1 text-[10px] pointer-coarse:min-h-11 text-port-accent bg-port-accent/10 hover:bg-port-accent/20 rounded px-1.5 py-0.5 transition-colors disabled:opacity-50"
+              className="port-studio-btn port-btn-tint gap-1 text-[10px] pointer-coarse:min-h-11 rounded px-1.5 py-0.5 disabled:opacity-50"
               title="Connect back to make this mutual"
             >
               <ArrowLeftRight size={10} />

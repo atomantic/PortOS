@@ -323,7 +323,7 @@ export default function MediaCollections() {
           <button
             type="submit"
             disabled={creating || joining || !name.trim()}
-            className="px-3 py-2 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded-lg text-sm flex items-center gap-1.5 disabled:opacity-40"
+            className="port-btn port-btn-tint px-3 py-2 rounded-lg text-sm flex items-center gap-1.5 disabled:opacity-40"
           >
             <Plus className="w-4 h-4" /> Create
           </button>
@@ -385,7 +385,7 @@ export default function MediaCollections() {
             <button
               type="submit"
               disabled={joining || creating || organizing || loading || selected.length < 2 || !joinedName.trim()}
-              className="px-3 py-2 rounded-lg bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-sm disabled:opacity-40"
+              className="port-btn port-btn-tint px-3 py-2 rounded-lg text-sm disabled:opacity-40"
             >
               {joining ? 'Joining…' : 'Join collections'}
             </button>

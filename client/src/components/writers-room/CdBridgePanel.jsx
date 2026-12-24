@@ -175,7 +175,7 @@ export default function CdBridgePanel({ workId, liveMode, usage, onUsageChange, 
             type="button"
             onClick={sendToCd}
             disabled={sending}
-            className="flex items-center justify-center gap-1 min-h-[44px] px-3 text-[10px] rounded bg-port-accent/15 text-port-accent hover:bg-port-accent/25 disabled:opacity-50"
+            className="port-btn port-btn-tint flex items-center justify-center gap-1 min-h-[44px] px-3 text-[10px] rounded disabled:opacity-50"
             title={SEND_LABEL}
             aria-label={SEND_LABEL}
           >

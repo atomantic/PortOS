@@ -116,7 +116,7 @@ export default function TrackRenderCard({
             <button
               type="button"
               onClick={() => onRemix(render)}
-              className="shrink-0 px-1.5 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
+              className="port-studio-btn port-btn-tint shrink-0 px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
               title="Reuse these settings for a new render"
             >
               <Sparkles className="w-3 h-3" /> Remix
@@ -126,7 +126,7 @@ export default function TrackRenderCard({
             <button
               type="button"
               onClick={() => onSendToVideo(render)}
-              className="shrink-0 px-1.5 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
+              className="port-studio-btn port-btn-tint shrink-0 px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
               title="Send this render to Audio-to-Video"
             >
               <Film className="w-3 h-3" /> <span className="truncate">Audio → Video</span>
@@ -136,7 +136,7 @@ export default function TrackRenderCard({
             <button
               type="button"
               onClick={() => onOpenInDaw(render)}
-              className="shrink-0 px-1.5 py-1 bg-port-accent/20 hover:bg-port-accent/40 text-port-accent text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
+              className="port-studio-btn port-btn-tint shrink-0 px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
               title="Arrange this take in the multi-track DAW"
             >
               <AudioWaveform className="w-3 h-3" /> <span className="truncate">Open in DAW</span>

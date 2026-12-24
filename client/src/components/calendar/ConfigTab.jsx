@@ -335,7 +335,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
                         <div className="space-y-2 text-xs text-port-text-muted">
                           <p>Claude Calendar sync was retired. Your existing calendar cache is unchanged.</p>
                           <button type="button" onClick={() => switchToGoogleOAuth(account)}
-                            className="pointer-coarse:min-h-11 rounded bg-port-accent/20 px-2 py-1 text-port-accent">
+                            className="port-studio-btn port-btn-tint pointer-coarse:min-h-11 rounded px-2 py-1">
                             Switch to Google OAuth
                           </button>
                         </div>
@@ -384,7 +384,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
                               <button
                                 onClick={oauthSetup.reauthorize}
                                 disabled={oauthSetup.reauthorizing}
-                                className="flex items-center gap-1 px-2.5 py-1 text-xs rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
+                                className="port-studio-btn port-btn-tint flex items-center gap-1 px-2.5 py-1 text-xs rounded disabled:opacity-50"
                               >
                                 <ExternalLink size={12} /> Authorize with Google
                               </button>
@@ -417,7 +417,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
                           <button
                             onClick={() => handleDiscoverCalendars(account.id)}
                             disabled={discovering.has(account.id) || account.syncMethod !== 'google-api'}
-                            className="flex items-center gap-1 pointer-coarse:min-h-11 px-2 py-0.5 text-xs rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
+                            className="port-studio-btn port-btn-tint flex items-center gap-1 pointer-coarse:min-h-11 px-2 py-0.5 text-xs rounded disabled:opacity-50"
                           >
                             {discovering.has(account.id) ? (
                               <RefreshCw size={12} className="animate-spin" />
@@ -459,7 +459,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
                             {sc.dormant ? (
                               <button
                                 onClick={() => handleSubcalendarChange(account.id, sc.calendarId, sc => ({ ...sc, dormant: false }))}
-                                className="pointer-coarse:min-h-11 inline-flex items-center px-2 py-0.5 text-xs rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30"
+                                className="port-studio-btn port-btn-tint pointer-coarse:min-h-11 px-2 py-0.5 text-xs rounded"
                               >
                                 Activate
                               </button>

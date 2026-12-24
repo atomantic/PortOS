@@ -277,7 +277,7 @@ function PeerRow({ entry, kind, recordId, onRefresh }) {
               type="button"
               onClick={() => syncToPeer()}
               disabled={syncing || pulling}
-              className="flex items-center gap-1 px-2 py-1 rounded text-xs bg-port-accent/20 hover:bg-port-accent/40 text-port-accent disabled:opacity-40"
+              className="port-studio-btn port-btn-tint flex items-center gap-1 px-2 py-1 rounded text-xs disabled:opacity-40"
               title="Push this record + its assets to the peer"
             >
               {syncing ? <Loader2 className="w-3 h-3 animate-spin" /> : <ArrowUpCircle className="w-3 h-3" />}
@@ -522,7 +522,7 @@ export default function SyncDetailDrawer({ kind, recordId, onClose, onRecordNotF
               type="button"
               onClick={() => pullMissing()}
               disabled={pulling}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm bg-port-accent/20 hover:bg-port-accent/40 text-port-accent disabled:opacity-40"
+              className="port-btn port-btn-tint w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm disabled:opacity-40"
             >
               {pulling
                 ? <Loader2 className="w-4 h-4 animate-spin" />

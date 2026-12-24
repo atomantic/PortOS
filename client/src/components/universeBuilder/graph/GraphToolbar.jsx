@@ -113,7 +113,7 @@ export default function GraphToolbar({
       <button
         type="button"
         onClick={onOpenPoster}
-        className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs rounded-lg bg-port-accent/20 text-port-accent border border-port-accent/30"
+        className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs rounded-lg"
       >
         <Image size={14} /> Poster
       </button>

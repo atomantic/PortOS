@@ -113,7 +113,7 @@ export default function CallRail() {
                 <button
                   type="button"
                   onClick={() => setOnCall(true)}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-port-accent bg-port-accent/10 px-4 text-sm font-medium text-port-accent transition-colors hover:bg-port-accent/20 cos-wide:w-full"
+                  className="port-btn port-btn-tint min-h-11 gap-2 rounded-lg px-4 text-sm font-medium cos-wide:w-full"
                 >
                   <Radio size={16} aria-hidden="true" />
                   Start call

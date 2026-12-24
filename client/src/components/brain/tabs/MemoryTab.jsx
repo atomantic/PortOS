@@ -445,7 +445,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
         {/* Add button */}
         <button
           onClick={() => { setShowAdd(true); setAddForm({}); }}
-          className="flex items-center gap-1 px-3 py-2 bg-port-accent/20 text-port-accent rounded-lg text-sm hover:bg-port-accent/30"
+          className="port-btn port-btn-tint flex items-center gap-1 px-3 py-2 rounded-lg text-sm"
         >
           <Plus size={16} />
           Add
@@ -540,7 +540,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
                 <button
                   onClick={handleAdd}
                   disabled={savingAdd || !canCreate(activeType, addForm)}
-                  className="flex items-center gap-1 px-3 py-1.5 bg-port-accent/20 text-port-accent rounded hover:bg-port-accent/30 disabled:opacity-50"
+                  className="port-btn port-btn-tint flex items-center gap-1 px-3 py-1.5 rounded disabled:opacity-50"
                 >
                   <Plus size={14} />
                   Create

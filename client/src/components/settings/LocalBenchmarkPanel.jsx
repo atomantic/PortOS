@@ -106,7 +106,7 @@ function BenchmarkConsentModal({ models, profile, runs, runtimeLabelFor, startin
           <button onClick={onCancel} disabled={starting} className="flex-1 px-4 py-2 bg-port-card border border-port-border hover:border-port-accent text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50">
             Cancel
           </button>
-          <button onClick={onConfirm} disabled={starting} className="flex-1 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-port-on-accent text-sm font-medium rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
+          <button onClick={onConfirm} disabled={starting} className="port-btn port-btn-primary flex-1 px-4 py-2 text-sm font-medium rounded-lg disabled:opacity-50 flex items-center justify-center gap-2">
             {starting ? <><BrailleSpinner /> Starting…</> : <>Start benchmark</>}
           </button>
         </div>
@@ -267,7 +267,7 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled,
         <button
           onClick={() => setShowConsent(true)}
           disabled={disabled || starting || tooFew || tooMany || !profile}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent hover:bg-port-accent/80 text-port-on-accent font-medium transition-colors disabled:opacity-50 pointer-coarse:min-h-11"
+          className="port-btn port-btn-primary flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg font-medium disabled:opacity-50 pointer-coarse:min-h-11"
         >
           <PlayCircle size={13} /> Benchmark {selected.length || ''} selected
         </button>

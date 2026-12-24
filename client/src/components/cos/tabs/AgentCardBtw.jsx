@@ -94,7 +94,7 @@ export default function AgentCardBtw({ agent, inactive, remote }) {
             onKeyDown={preventAccidentalEnter}
             onClick={() => sendBtw(FINISH_SENTINEL_MESSAGE, 'Finish message')}
             disabled={sendingBtw}
-            className="flex items-center gap-1.5 px-3 py-1 text-xs bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded transition-colors disabled:opacity-50 min-h-[32px] pointer-coarse:min-h-11"
+            className="port-studio-btn port-btn-tint flex items-center gap-1.5 px-3 py-1 text-xs rounded disabled:opacity-50 min-h-[32px] pointer-coarse:min-h-11"
             title="Tell the agent to finish work and write the sentinel"
             aria-label="Finish work and write sentinel"
           >

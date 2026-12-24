@@ -285,7 +285,7 @@ export default function JobEditForm({
         <button
           type="button"
           onClick={handleSave}
-          className="flex items-center gap-1 px-3 py-1.5 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50"
+          className="port-btn port-btn-tint flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm disabled:opacity-50"
         >
           {isCreate ? <Plus size={14} /> : <Save size={14} />} {submitLabel || (isCreate ? 'Create' : 'Save')}
         </button>

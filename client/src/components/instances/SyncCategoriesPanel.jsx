@@ -211,7 +211,7 @@ export default function SyncCategoriesPanel({ peer, onRefresh }) {
                 <button
                   type="button"
                   onClick={() => toggleAll(true)}
-                  className="inline-flex items-center rounded border border-port-accent/40 bg-port-accent/10 px-2 py-0.5 text-[10px] pointer-coarse:min-h-11 pointer-coarse:px-2.5 text-port-accent hover:bg-port-accent/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent transition-colors"
+                  className="port-studio-btn port-btn-tint rounded px-2 py-0.5 text-[10px] pointer-coarse:min-h-11 pointer-coarse:px-2.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent"
                 >
                   Enable all
                 </button>

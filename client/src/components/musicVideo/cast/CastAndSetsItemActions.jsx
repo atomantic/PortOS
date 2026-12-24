@@ -153,7 +153,7 @@ function ItemEditor({ editor, label, busy, onSave, onCancel }) {
       {Object.hasOwn(values, 'renderingMedium') && <p className="text-xs text-port-text-muted">The medium is sent verbatim. Empty inherits the direction medium. If that is also empty, legacy inference uses recognized media from this age’s film look, then the direction look or project style, otherwise photorealistic editorial photography.</p>}
       <p className="text-[11px] text-port-text-muted">Saving re-renders this image and anything drawn from it.</p>
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={busy} className={`${buttonClass} bg-port-accent text-port-on-accent border-transparent`}>Save and re-render</button>
+        <button type="submit" disabled={busy} className={`port-btn port-btn-primary ${buttonClass} border-transparent`}>Save and re-render</button>
         <button type="button" onClick={onCancel} className={buttonClass}>Cancel</button>
       </div>
     </form>

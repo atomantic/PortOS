@@ -66,7 +66,7 @@ export default function LibraryHeader({
             <button
               onClick={() => installRuntimeBackend(selected)}
               disabled={busy}
-              className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
+              className={`port-btn port-btn-tint ${btnClass}`}
             >
               {actionInProgress === `runtime-install-${selected}` ? <BrailleSpinner /> : <Download size={12} />}
               Install {labelFor(selected)}
@@ -92,7 +92,7 @@ export default function LibraryHeader({
                 { ollamaService: true }
               )}
               disabled={busy}
-              className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
+              className={`port-btn port-btn-tint ${btnClass}`}
             >
               {actionInProgress === `ollama-service-${selectedOllamaStartupAction}-models` ? <BrailleSpinner /> : <Play size={12} />}
               {selectedOllamaStartupLabel}
@@ -106,7 +106,7 @@ export default function LibraryHeader({
                 'LM Studio server is running',
               )}
               disabled={busy}
-              className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
+              className={`port-btn port-btn-tint ${btnClass}`}
             >
               {actionInProgress === 'lmstudio-service-start-models' ? <BrailleSpinner /> : <Play size={12} />}
               Start LM Studio

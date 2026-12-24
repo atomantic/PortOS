@@ -412,7 +412,7 @@ export default function Pipeline({ tool }) {
               type="button"
               onClick={handleGenerate}
               disabled={generating || !form.universeId}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-port-accent/50 bg-port-accent/10 text-port-accent hover:bg-port-accent/20 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+              className="port-btn port-btn-tint gap-2 px-3 py-2 rounded-lg text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
               title={!form.universeId
                 ? 'Pick a universe first — the generator uses it as seed material'
                 : 'Invent a fresh series (name, logline, premise, story shape) from this universe'}

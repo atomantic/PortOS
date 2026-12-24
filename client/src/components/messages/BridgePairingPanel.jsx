@@ -145,7 +145,7 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
             </>
           )}
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={qr ? finishDeviceLink : startDeviceLink} className={`${buttonClass} bg-port-accent/20 text-port-accent hover:bg-port-accent/30`}>
+            <button type="button" disabled={busy} onClick={qr ? finishDeviceLink : startDeviceLink} className={`port-btn port-btn-tint ${buttonClass}`}>
               {busy ? 'Working…' : qr ? 'Finish linking' : `Link ${device}`}
             </button>
             {qr && <button type="button" disabled={busy} onClick={cancel} className={`${buttonClass} bg-port-border text-gray-300`}>Cancel</button>}
@@ -175,7 +175,7 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
             />
           </FormField>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={busy || !value.trim()} className={`${buttonClass} bg-port-accent text-port-on-accent hover:bg-port-accent/80`}>
+            <button type="submit" disabled={busy || !value.trim()} className={`port-btn port-btn-primary ${buttonClass}`}>
               {busy ? <RefreshCw size={14} className="animate-spin" /> : field.action}
             </button>
             {step !== 'start' && (
@@ -193,7 +193,7 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
       {paired && (
         <div className="flex flex-wrap gap-2">
           {account.enabled !== false && status !== 'connected' && status !== 'connecting' && status !== 'installing' && (
-            <button type="button" onClick={reconnect} disabled={busy} className={`${buttonClass} bg-port-accent/20 text-port-accent hover:bg-port-accent/30`}>
+            <button type="button" onClick={reconnect} disabled={busy} className={`port-btn port-btn-tint ${buttonClass}`}>
               Reconnect
             </button>
           )}

@@ -262,7 +262,7 @@ export function SpotifyTab() {
             type="button"
             onClick={handleSaveCreds}
             disabled={savingCreds}
-            className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-40"
+            className="port-btn port-btn-tint gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-40"
           >
             {savingCreds ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
             Save credentials
@@ -355,7 +355,7 @@ export function SpotifyTab() {
               type="button"
               onClick={handleSave}
               disabled={!dirty || saving || loadError}
-              className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              className="port-btn port-btn-tint gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
               {saving ? 'Saving...' : 'Save'}
@@ -391,7 +391,7 @@ export function SpotifyTab() {
                   type="button"
                   onClick={handleConnect}
                   disabled={connecting || !auth?.hasCredentials}
-                  className="px-3 py-1.5 text-xs rounded bg-port-accent/20 hover:bg-port-accent/30 text-port-accent transition-colors disabled:opacity-40"
+                  className="port-btn port-btn-tint px-3 py-1.5 text-xs rounded disabled:opacity-40"
                 >
                   {auth?.hasTokens ? 'Reconnect Spotify' : 'Connect Spotify'}
                 </button>
@@ -420,7 +420,7 @@ export function SpotifyTab() {
             onClick={handleSyncPlaylists}
             disabled={playlistsSyncing || !auth?.hasTokens || !hasPlaylistScope}
             title={!auth?.hasTokens ? 'Connect Spotify first' : (!hasPlaylistScope ? 'Reconnect Spotify to grant playlist access' : undefined)}
-            className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="port-btn port-btn-tint gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {playlistsSyncing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
             Sync playlists

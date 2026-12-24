@@ -99,7 +99,7 @@ function HubBlobClones({ hub, locked, onRefresh }) {
             <span>Replace duplicate blobs in {repos.join(', ')} and reclaim {formatBytes(reclaimableBytes)}. Both copies stay readable. A later write to one repo does not change the other.</span>
           </label>
           <button type="button" onClick={clone} disabled={busy || locked || !armed}
-            className="rounded-lg bg-port-accent px-3 py-2 text-sm disabled:opacity-50">
+            className="port-btn port-btn-primary rounded-lg px-3 py-2 text-sm disabled:opacity-50">
             {busy ? 'Cloning…' : 'Clone and reclaim'}
           </button>
           <button type="button" onClick={() => setPending(null)} disabled={busy} className="px-3 py-2 text-sm">Cancel</button>
@@ -175,7 +175,7 @@ export default function DuplicateModelWeights({ duplicates, locked, onRefresh })
           ))}
           {pending && <div role="alert" className="rounded-lg border border-port-border p-3 space-y-2">
             <p className="text-sm">Link {pending.length} weight files? Both paths will share the same physical data. In-place edits affect both applications; use this only for finished, immutable weights. Both paths remain readable. Filesystem snapshots or clones may reduce actual space recovered.</p>
-            <button type="button" onClick={link} disabled={busy || locked} className="rounded-lg bg-port-accent px-3 py-2 text-sm disabled:opacity-50">{busy ? 'Linking…' : 'Confirm linking'}</button>
+            <button type="button" onClick={link} disabled={busy || locked} className="port-btn port-btn-primary rounded-lg px-3 py-2 text-sm disabled:opacity-50">{busy ? 'Linking…' : 'Confirm linking'}</button>
             <button type="button" onClick={() => setPending(null)} disabled={busy} className="px-3 py-2 text-sm">Cancel</button>
           </div>}
         </section>

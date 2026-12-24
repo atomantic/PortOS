@@ -165,7 +165,7 @@ export default function EpigeneticTracker({ markerCategories = [] }) {
           type="button"
           aria-expanded={showAdd}
           onClick={() => setShowAdd(!showAdd)}
-          className="flex items-center gap-1.5 px-3 py-2 bg-port-accent/20 text-port-accent border border-port-accent/30 rounded text-sm hover:bg-port-accent/30 transition-colors"
+          className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-2 rounded text-sm"
         >
           <Plus size={14} />
           Custom Intervention
@@ -226,7 +226,7 @@ export default function EpigeneticTracker({ markerCategories = [] }) {
             <button
               onClick={handleAddCustom}
               disabled={addingCustom}
-              className="px-3 py-1.5 bg-port-accent/20 text-port-accent border border-port-accent/30 rounded text-sm hover:bg-port-accent/30 disabled:opacity-50"
+              className="port-btn port-btn-tint px-3 py-1.5 rounded text-sm disabled:opacity-50"
             >
               Add
             </button>

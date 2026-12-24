@@ -91,7 +91,7 @@ export default function QuickImageEdit({ item, onDone, generateParams, reference
         <button
           type="submit"
           disabled={!canSubmit}
-          className="min-h-[36px] flex items-center gap-1.5 px-3 text-xs bg-port-accent text-port-on-accent hover:opacity-90 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+          className="port-btn port-btn-primary min-h-[36px] flex items-center gap-1.5 px-3 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Pencil className="w-3.5 h-3.5" /> {busy ? 'Sending…' : 'Edit'}
         </button>

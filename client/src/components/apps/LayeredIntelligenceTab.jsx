@@ -236,7 +236,7 @@ export default function LayeredIntelligenceTab({ appId, li, onChange, providers,
           <button
             type="button"
             onClick={onRetry}
-            className="text-xs px-3 py-1.5 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded"
+            className="port-btn port-btn-tint text-xs px-3 py-1.5 rounded"
           >
             Retry
           </button>
@@ -358,7 +358,7 @@ export default function LayeredIntelligenceTab({ appId, li, onChange, providers,
           <button
             type="button"
             onClick={() => setCustom([...custom, { type: 'file', ref: '' }])}
-            className="flex items-center gap-1 text-xs px-2 py-1 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded"
+            className="port-studio-btn port-btn-tint flex items-center gap-1 text-xs px-2 py-1 rounded"
           >
             <Plus size={12} /> Add source
           </button>

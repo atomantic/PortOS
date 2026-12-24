@@ -147,7 +147,7 @@ function ContextDetail({ appId }) {
           <button
             onClick={save}
             disabled={saving || restoring || removing}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 text-sm disabled:opacity-50"
+            className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-1.5 rounded text-sm disabled:opacity-50"
           >
             <Save size={14} /> Save context
           </button>

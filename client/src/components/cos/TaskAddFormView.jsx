@@ -684,7 +684,7 @@ function TaskTemplateFields({ form, compact }) {
             aria-label="Template name"
             className="flex-1 px-3 py-1.5 bg-port-bg border border-port-border rounded-lg text-white text-sm min-h-[44px]"
           />
-          <button onClick={saveAsTemplate} type="button" disabled={state.savingTemplate} className="px-3 py-1.5 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm min-h-[44px] disabled:opacity-50">{state.savingTemplate ? 'Saving…' : 'Save'}</button>
+          <button onClick={saveAsTemplate} type="button" disabled={state.savingTemplate} className="port-btn port-btn-tint px-3 py-1.5 rounded-lg text-sm min-h-[44px] disabled:opacity-50">{state.savingTemplate ? 'Saving…' : 'Save'}</button>
           <button onClick={() => { setField('showTemplateSave', false); setField('templateNameInput', ''); }} type="button" disabled={state.savingTemplate} className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-gray-400 rounded-lg text-sm min-h-[44px] disabled:opacity-50">Cancel</button>
         </div>
       )}

@@ -149,7 +149,7 @@ export default function LookAroundFramePicker({ ingredientId, clip, readOnly = f
             {cleanup && (
               <button type="button" className={BUTTON} disabled={saving} onClick={() => save(true)}>Preview clean-up prompt</button>
             )}
-            <button type="button" className={`${BUTTON} bg-port-accent/20 text-port-accent`} disabled={saving || (cleanup && !preview)} onClick={() => save(false)}>
+            <button type="button" className={`port-btn port-btn-tint ${BUTTON}`} disabled={saving || (cleanup && !preview)} onClick={() => save(false)}>
               {saving && <Loader2 size={14} className="animate-spin" aria-hidden="true" />} Keep {formatCount(kept.length)} {kept.length === 1 ? 'angle' : 'angles'} as plates
             </button>
           </div>

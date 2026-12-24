@@ -55,7 +55,7 @@ export default function CastAndSetsFeedback({ stage, busy, onApply, onRemove, on
             </select>
           </>
         )}
-        <button type="button" disabled={busy || queued > 0 || !text.trim() || isTextOverLimit(text, FEEDBACK_LIMIT)} onClick={apply} className={`${buttonClass} bg-port-accent text-port-on-accent`}>
+        <button type="button" disabled={busy || queued > 0 || !text.trim() || isTextOverLimit(text, FEEDBACK_LIMIT)} onClick={apply} className={`port-btn port-btn-primary ${buttonClass}`}>
           <MessageSquare size={14} aria-hidden="true" /> Apply feedback without rendering
         </button>
       </div>

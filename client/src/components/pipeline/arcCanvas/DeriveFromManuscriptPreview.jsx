@@ -135,7 +135,7 @@ export default function DeriveFromManuscriptPreview({ preview, committing, onCan
 
       <div className="flex items-center gap-2 pt-1">
         <button type="button" onClick={confirm} disabled={committing || overLimit}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-sm font-medium bg-port-accent/20 text-port-accent border border-port-accent/40 hover:bg-port-accent/30 disabled:opacity-40">
+          className="port-btn port-btn-tint gap-1.5 px-3 py-1.5 rounded text-sm font-medium disabled:opacity-40">
           {committing ? <Loader2 size={14} className="animate-spin" /> : <BookText size={14} />}
           Apply — collapse to one volume
         </button>

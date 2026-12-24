@@ -146,7 +146,7 @@ function ProviderModeActions({
           type="button"
           onClick={() => onSetActive(provider.id)}
           disabled={!subscriptionReady}
-          className="px-3 py-1.5 pointer-coarse:min-h-11 text-sm bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded transition-colors"
+          className="port-btn port-btn-tint px-3 py-1.5 pointer-coarse:min-h-11 text-sm rounded"
         >
           Set Default
         </button>
@@ -159,7 +159,7 @@ function ProviderModeActions({
               type="button"
               onClick={() => onSetActive(mode.id)}
               disabled={mode.id === activeProviderId || !codexModeReady(mode)}
-              className="px-3 py-1.5 pointer-coarse:min-h-11 text-sm bg-port-accent/20 text-port-accent rounded disabled:opacity-50"
+              className="port-btn port-btn-tint px-3 py-1.5 pointer-coarse:min-h-11 text-sm rounded disabled:opacity-50"
             >
               {mode.id === activeProviderId ? `${mode.type.toUpperCase()} default` : `Set ${mode.type.toUpperCase()} default`}
             </button>

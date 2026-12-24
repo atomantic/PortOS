@@ -206,7 +206,7 @@ export default function GoalEditForm({
           <button
             onClick={addTag}
             disabled={form.tags.length >= MAX_TAGS}
-            className="px-2 py-1 text-xs rounded bg-port-accent/20 text-port-accent disabled:opacity-50"
+            className="port-studio-btn port-btn-tint px-2 py-1 text-xs rounded disabled:opacity-50"
           >
             Add
           </button>

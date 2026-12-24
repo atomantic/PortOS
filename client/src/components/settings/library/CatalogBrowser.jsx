@@ -34,7 +34,7 @@ export default memo(function CatalogBrowser({
       <button
         onClick={() => { const id = manualId.trim(); if (id) { install(id); setManualId(''); } }}
         disabled={busy || !manualId.trim()}
-        className="flex items-center gap-1.5 px-3 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent text-sm font-medium rounded-lg disabled:opacity-50"
+        className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg disabled:opacity-50"
       >
         <Plus size={14} /> Install
       </button>

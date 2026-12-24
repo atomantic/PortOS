@@ -89,7 +89,7 @@ export default function ChronotypeScheduleEditor({ chronotype, onSaved }) {
         <button
           type="submit"
           disabled={saving}
-          className="min-h-[44px] pointer-fine:sm:min-h-8 px-3 py-1.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 text-xs disabled:opacity-50"
+          className="port-btn port-btn-tint min-h-[44px] pointer-fine:sm:min-h-8 px-3 py-1.5 rounded text-xs disabled:opacity-50"
         >
           {saving ? 'Saving…' : 'Save'}
         </button>

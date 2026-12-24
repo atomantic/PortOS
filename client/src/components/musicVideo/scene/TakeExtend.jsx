@@ -140,7 +140,7 @@ export default function TakeExtend({ projectId, scene, take, busy = false, open:
           {working && <Loader2 size={11} className="animate-spin" aria-hidden="true" />} Preview price
         </button>
         <button type="button" disabled={working || !currentPlan || promptOverLimit} onClick={send}
-          className="rounded bg-port-accent/20 px-1.5 py-0.5 text-port-accent pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50">
+          className="port-studio-btn port-btn-tint rounded px-1.5 py-0.5 pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50">
           Send for {currentPlan ? (currentPlan.estimatedCostUsd == null ? 'unknown price' : formatUsd(currentPlan.estimatedCostUsd)) : 'preview first'}
         </button>
         <button type="button" disabled={pending === 'submit'} onClick={() => { invalidatePreview(); setOpen(false); }}

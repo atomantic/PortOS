@@ -173,7 +173,7 @@ export default function HarnessCard({
               <button
                 type="button"
                 onClick={() => onAction(detail || runtime || harness, installUnified ? 'install-unified' : 'install')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 transition-colors"
+                className="port-studio-btn port-btn-tint gap-1 px-2.5 py-1 rounded"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" /> Install {installUnified ? 'Grok Unified' : effectiveLabel}
               </button>

@@ -74,7 +74,7 @@ export default function LayeredIntelligenceOutcomes({ appId }) {
         <button
           type="button"
           onClick={() => setNonce(n => n + 1)}
-          className="text-xs px-3 py-1.5 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded"
+          className="port-btn port-btn-tint text-xs px-3 py-1.5 rounded"
         >
           Retry
         </button>

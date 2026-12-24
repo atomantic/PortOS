@@ -152,7 +152,7 @@ export default function GapRecommendations({ gaps, maxDisplay = 3 }) {
 
       <button
         onClick={() => navigate(`/digital-twin/enrich?category=${gaps[0]?.suggestedCategory || ''}`)}
-        className="w-full mt-4 px-4 py-3 bg-port-accent/20 border border-port-accent/50 text-port-accent rounded-lg text-sm hover:bg-port-accent/30 transition-colors flex items-center justify-center gap-2"
+        className="port-btn port-btn-tint w-full mt-4 px-4 py-3 rounded-lg text-sm flex items-center justify-center gap-2"
       >
         Start Enrichment Session
         <ArrowRight size={16} />

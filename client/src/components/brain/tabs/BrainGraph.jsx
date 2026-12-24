@@ -769,7 +769,7 @@ export default function BrainGraph() {
           {selectedNode.id !== focusId && (
             <button
               onClick={() => focusNode(selectedNode)}
-              className="flex items-center justify-center sm:justify-start gap-1.5 w-full sm:w-auto mb-3 px-2.5 py-2 sm:py-1.5 min-h-[36px] text-xs bg-port-accent/20 text-port-accent border border-port-accent/30 rounded-lg hover:bg-port-accent/30 transition-colors whitespace-nowrap"
+              className="port-btn port-btn-tint flex items-center justify-center sm:justify-start gap-1.5 w-full sm:w-auto mb-3 px-2.5 py-2 sm:py-1.5 min-h-[36px] text-xs rounded-lg whitespace-nowrap"
             >
               <Compass size={13} />
               Explore connections

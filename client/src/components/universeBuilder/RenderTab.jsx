@@ -180,7 +180,7 @@ export default function RenderTab({
                       sheetSelection: [],
                     })}
                     disabled={renderDisabled}
-                    className="text-xs px-2 py-1 bg-port-accent/15 hover:bg-port-accent/25 disabled:opacity-30 disabled:cursor-not-allowed text-port-accent rounded min-h-[32px]"
+                    className="port-studio-btn port-btn-tint text-xs px-2 py-1 disabled:opacity-30 disabled:cursor-not-allowed rounded min-h-[32px]"
                     title={`Render every ${trunk.label.toLowerCase()} canon entry AND every variation under this trunk`}
                   >
                     Bulk-render all ({total})
@@ -226,7 +226,7 @@ export default function RenderTab({
                     selection: Object.fromEntries(otherBuckets.map((b) => [b, 'all'])),
                   })}
                   disabled={renderDisabled}
-                  className="text-xs px-2 py-1 bg-port-accent/15 hover:bg-port-accent/25 disabled:opacity-30 disabled:cursor-not-allowed text-port-accent rounded min-h-[32px]"
+                  className="port-studio-btn port-btn-tint text-xs px-2 py-1 disabled:opacity-30 disabled:cursor-not-allowed rounded min-h-[32px]"
                   title="Render every variation in every Other bucket"
                 >
                   Bulk-render all ({totalOtherVariations})
@@ -267,7 +267,7 @@ export default function RenderTab({
                   canonSelection: Object.fromEntries(TRUNK_TABS.map((t) => [t.kind, 'all'])),
                 })}
                 disabled={renderDisabled}
-                className="text-xs px-2 py-1 bg-port-accent/15 hover:bg-port-accent/25 disabled:opacity-30 disabled:cursor-not-allowed text-port-accent rounded min-h-[32px]"
+                className="port-studio-btn port-btn-tint text-xs px-2 py-1 disabled:opacity-30 disabled:cursor-not-allowed rounded min-h-[32px]"
               >
                 Bulk-render all canon
               </button>
@@ -284,7 +284,7 @@ export default function RenderTab({
                 type="button"
                 onClick={() => handleRender({ promptMode: 'sheets', sheetSelection: 'all' })}
                 disabled={renderDisabled}
-                className="text-xs px-2 py-1 bg-port-accent/15 hover:bg-port-accent/25 disabled:opacity-30 disabled:cursor-not-allowed text-port-accent rounded min-h-[32px]"
+                className="port-studio-btn port-btn-tint text-xs px-2 py-1 disabled:opacity-30 disabled:cursor-not-allowed rounded min-h-[32px]"
               >
                 Bulk-render composites
               </button>

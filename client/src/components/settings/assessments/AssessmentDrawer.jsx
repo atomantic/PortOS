@@ -216,7 +216,7 @@ export default function AssessmentDrawer({
           <button
             onClick={onConfirm}
             disabled={running}
-            className="flex-1 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-port-on-accent text-sm font-medium rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+            className="port-btn port-btn-primary flex-1 px-4 py-2 text-sm font-medium rounded-lg disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {running ? <><BrailleSpinner /> Measuring…</> : <>Run assessment</>}
           </button>

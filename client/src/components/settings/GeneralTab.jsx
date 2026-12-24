@@ -175,7 +175,7 @@ export function GeneralTab() {
           <button
             onClick={() => handleSave(timezone)}
             disabled={savingTimezone}
-            className="inline-flex items-center justify-center min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50 whitespace-nowrap"
+            className="port-btn port-btn-tint min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-50 whitespace-nowrap"
           >
             <Save size={14} className="inline mr-1" />
             {savingTimezone ? 'Saving...' : 'Save'}
@@ -262,7 +262,7 @@ export function GeneralTab() {
           <button
             onClick={handleSaveLocation}
             disabled={savingLocation}
-            className="inline-flex items-center justify-center min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50 whitespace-nowrap"
+            className="port-btn port-btn-tint min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-50 whitespace-nowrap"
           >
             <Save size={14} className="inline mr-1" />
             {savingLocation ? 'Saving...' : 'Save'}

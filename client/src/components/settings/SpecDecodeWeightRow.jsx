@@ -122,7 +122,7 @@ export default function SpecDecodeWeightRow({ entry, progress, onDownload, onCan
                 type="button"
                 onClick={() => onDownload(entry.role)}
                 disabled={disabled}
-                className="flex items-center gap-1.5 px-2 py-1 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent text-[11px] font-medium rounded transition-colors disabled:opacity-50"
+                className="port-studio-btn port-btn-tint flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium rounded disabled:opacity-50"
                 title={`Download ${label.toLowerCase()} from ${entry.repo} into ${entry.path}`}
               >
                 <Download size={11} />

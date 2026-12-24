@@ -35,7 +35,7 @@ export function MemoryRecordEditPanel({ type, record, edit }) {
         <button
           onClick={onSave}
           disabled={status !== 'ready' || saving}
-          className="flex items-center gap-1 px-3 py-1.5 bg-port-accent/20 text-port-accent rounded hover:bg-port-accent/30 disabled:opacity-50"
+          className="port-btn port-btn-tint flex items-center gap-1 px-3 py-1.5 rounded disabled:opacity-50"
         >
           <Save size={14} />
           Save

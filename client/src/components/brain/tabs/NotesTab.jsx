@@ -676,7 +676,7 @@ export default function NotesTab() {
               <button
                 type="button"
                 key={t.tag}
-                className="px-1.5 py-0.5 rounded text-xs bg-port-accent/20 text-port-accent cursor-pointer hover:bg-port-accent/30"
+                className="port-studio-btn port-btn-tint px-1.5 py-0.5 rounded text-xs cursor-pointer"
                 onClick={() => { setSearchInput(`#${t.tag}`); handleSearch(`#${t.tag}`); }}
               >
                 #{t.tag} <span className="text-gray-500">{t.count}</span>

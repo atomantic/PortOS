@@ -107,7 +107,7 @@ export default function MtplxServerCard({
               : <>MTPLX <code className="text-gray-200">{status.runtimeVersion}</code> is installed; this PortOS version ships <code className="text-gray-200">{status.lockedVersion}</code>.</>}
             {status.running && ' Restart MTPLX afterwards to use it.'}
           </p>
-          <button onClick={onInstall} disabled={busy} className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent shrink-0`}>
+          <button onClick={onInstall} disabled={busy} className={`port-btn port-btn-tint ${btnClass} shrink-0`}>
             {actionInProgress === 'runtime-install-mtplx' ? <BrailleSpinner /> : <Download size={13} />}
             {status.runtimeManaged === false ? "Install PortOS's MTPLX runtime" : 'Update MTPLX runtime'}
           </button>
@@ -124,7 +124,7 @@ export default function MtplxServerCard({
             <p className="font-semibold"><code>mtplx</code> was not detected on system PATH.</p>
             <p className="text-gray-300">Install MTPLX creates a PortOS-private, hash-verified Python runtime under <code>data/tools/mtplx</code>. It does not change Homebrew or your system Python.</p>
           </div>
-          <button onClick={onInstall} disabled={busy} className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent shrink-0`}>
+          <button onClick={onInstall} disabled={busy} className={`port-btn port-btn-tint ${btnClass} shrink-0`}>
             {actionInProgress === 'runtime-install-mtplx' ? <BrailleSpinner /> : <Download size={13} />}
             Install MTPLX
           </button>
@@ -170,7 +170,7 @@ export default function MtplxServerCard({
               over the wrapper. It streams into the install progress and takes a few minutes.
             </p>
           </div>
-          <button onClick={onInstall} disabled={busy} className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent shrink-0`}>
+          <button onClick={onInstall} disabled={busy} className={`port-btn port-btn-tint ${btnClass} shrink-0`}>
             {actionInProgress === 'runtime-install-mtplx' ? <BrailleSpinner /> : <Download size={13} />}
             Download MTPLX runtime
           </button>
@@ -243,7 +243,7 @@ export default function MtplxServerCard({
               type="button"
               onClick={() => onSaveLaunch({ ...launch, model: model || null, port: launchPort })}
               disabled={busy || emptyCache || invalidPort}
-              className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
+              className={`port-btn port-btn-tint ${btnClass}`}
               title={emptyCache ? 'Download an MTP checkpoint below first — a start never fetches weights' : 'Remember these options for the next on-demand start'}
             >
               {actionInProgress === 'runtime-save-mtplx-launch' ? <BrailleSpinner /> : <Save size={13} />}

@@ -239,7 +239,7 @@ export default function ReferenceReposPanel({ appId, appName }) {
         </div>
         <button
           onClick={() => setShowAdd(true)}
-          className="px-3 py-1.5 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded text-xs inline-flex items-center gap-1 shrink-0"
+          className="port-btn port-btn-tint px-3 py-1.5 rounded text-xs gap-1 shrink-0"
         >
           <Plus size={14} /> Add reference
         </button>
@@ -343,7 +343,7 @@ function RefRow({ reference, snapshot, checking, confirmingDelete, onCheck, onMa
           <button
             onClick={onCheck}
             disabled={checking}
-            className="px-2 py-1 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded text-xs inline-flex items-center gap-1 disabled:opacity-50"
+            className="port-studio-btn port-btn-tint px-2 py-1 rounded text-xs gap-1 disabled:opacity-50"
             title="Fetch upstream and list new commits"
           >
             <RefreshCw size={12} className={checking ? 'animate-spin' : ''} /> Check
@@ -497,7 +497,7 @@ function EditRefForm({ reference, onSave, onCancel, onDirtyChange }) {
     <form onSubmit={submit} className="space-y-2">
       <RefFields form={form} setForm={setForm} />
       <div className="flex gap-1">
-        <button type="submit" className="px-2 py-1 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded text-xs">
+        <button type="submit" className="port-studio-btn port-btn-tint px-2 py-1 rounded text-xs">
           Save
         </button>
         <button type="button" onClick={onCancel} className="px-2 py-1 text-gray-400 hover:text-white rounded text-xs inline-flex items-center gap-1">

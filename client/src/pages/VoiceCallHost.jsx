@@ -562,7 +562,7 @@ export default function VoiceCallHost() {
         <div className="flex flex-wrap items-center gap-2">
           {attached
             ? <button type="button" onClick={stop} className="flex min-h-[44px] items-center gap-2 rounded border border-port-border px-3 text-sm text-gray-300 hover:bg-port-border/50"><MicOff size={16} />{isCall ? 'Detach call host' : 'Stop capture'}</button>
-            : <button type="button" onClick={start} disabled={starting} className="flex min-h-[44px] items-center gap-2 rounded bg-port-accent/20 px-3 text-sm text-port-accent hover:bg-port-accent/30 disabled:opacity-50"><Mic size={16} />{isCall ? 'Attach call host' : 'Start capture'}</button>}
+            : <button type="button" onClick={start} disabled={starting} className="port-btn port-btn-tint flex min-h-[44px] items-center gap-2 rounded px-3 text-sm disabled:opacity-50"><Mic size={16} />{isCall ? 'Attach call host' : 'Start capture'}</button>}
           {isCall && (
             <button type="button" onClick={playTestTone} disabled={!attached} className="flex min-h-[44px] items-center gap-2 rounded border border-port-border px-3 text-sm text-gray-300 hover:bg-port-border/50 disabled:opacity-50"><Volume2 size={16} />Test tone</button>
           )}

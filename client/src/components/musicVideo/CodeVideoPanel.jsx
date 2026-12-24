@@ -199,7 +199,7 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
             </select>
           </div>
         )}
-        <button type="button" className={`${buttonCls} bg-port-accent text-port-on-accent`} disabled={!!busy || !doc || !canGenerate}
+        <button type="button" className={`port-btn port-btn-primary ${buttonCls}`} disabled={!!busy || !doc || !canGenerate}
           onClick={() => run(null)}>
           <Film size={14} /> {busy === 'all' ? 'Generating…' : 'Generate code video'}
         </button>

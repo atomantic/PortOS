@@ -694,7 +694,7 @@ export default function GenomeTab() {
         <button
           onClick={handleScan}
           disabled={scanning}
-          className="flex items-center gap-2 px-3 py-2 bg-port-accent/20 text-port-accent border border-port-accent/30 rounded hover:bg-port-accent/30 transition-colors disabled:opacity-50 text-sm"
+          className="port-btn port-btn-tint flex items-center gap-2 px-3 py-2 rounded disabled:opacity-50 text-sm"
         >
           {scanning ? <BrailleSpinner /> : <Dna size={14} />}
           {scanning ? 'Scanning...' : 'Scan Known Markers'}
@@ -1027,7 +1027,7 @@ export default function GenomeTab() {
                 {searchResult.curated && (
                   <button
                     onClick={handleSaveSearchResult}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-port-accent/20 text-port-accent border border-port-accent/30 rounded text-sm hover:bg-port-accent/30 transition-colors"
+                    className="port-btn port-btn-tint flex items-center gap-1.5 px-3 py-1.5 rounded text-sm"
                   >
                     <Save size={14} />
                     Save Marker

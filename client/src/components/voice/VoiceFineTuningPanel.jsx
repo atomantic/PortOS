@@ -75,7 +75,7 @@ function CheckpointRow({ job, checkpoint, active, disabled, promoting, error, on
             onClick={() => onPromote(job, checkpoint)}
             disabled={disabled || blocked || promoting}
             aria-label={`Promote ${label}`}
-            className="inline-flex min-h-8 items-center gap-1 rounded bg-port-accent/20 px-2 py-0.5 text-[10px] pointer-coarse:min-h-11 text-port-accent hover:bg-port-accent hover:text-white disabled:opacity-40 disabled:hover:bg-port-accent/20 disabled:hover:text-port-accent"
+            className="port-studio-btn port-btn-tint min-h-8 gap-1 rounded px-2 py-0.5 text-[10px] pointer-coarse:min-h-11 disabled:opacity-40"
           >
             {promoting ? <Loader2 size={10} className="animate-spin" /> : <BadgeCheck size={10} />} Promote
           </button>

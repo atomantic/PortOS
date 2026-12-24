@@ -181,7 +181,7 @@ export default function QueuesPanel() {
                     onClick={() => runNow(task)}
                     disabled={spawningId != null}
                     aria-label={spawningId === task.id ? `Starting task ${task.id}` : `Run task ${task.id} now`}
-                    className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-port-accent/15 px-3 py-1.5 text-xs font-medium text-port-accent hover:bg-port-accent/25 disabled:opacity-50"
+                    className="port-btn port-btn-tint min-h-[36px] gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
                   >
                     <Play size={13} /> {spawningId === task.id ? 'Starting…' : 'Run now'}
                   </button>

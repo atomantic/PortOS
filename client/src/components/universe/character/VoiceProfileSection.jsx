@@ -260,7 +260,7 @@ export default function VoiceProfileSection({ universeId, entry, disabled }) {
                       type="button"
                       onClick={() => promoteSelected(p.id)}
                       disabled={disabled || promotingSelected}
-                      className="px-1.5 py-0.5 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent hover:text-white"
+                      className="port-studio-btn port-btn-tint px-1.5 py-0.5 rounded"
                     >
                       Promote
                     </button>

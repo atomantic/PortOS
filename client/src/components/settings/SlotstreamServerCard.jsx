@@ -166,7 +166,7 @@ export default function SlotstreamServerCard({
             <p className="font-semibold">Slotstream was not detected on this machine.</p>
             <p className="text-gray-300">Installs the Apple Silicon release into ~/.slotstream/bin. Does not download model weights.</p>
           </div>
-          <button onClick={onInstall} disabled={busy} className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent shrink-0`}>
+          <button onClick={onInstall} disabled={busy} className={`port-btn port-btn-tint ${btnClass} shrink-0`}>
             {actionInProgress === 'runtime-install-slotstream' ? <BrailleSpinner /> : <Download size={13} />}
             Install Slotstream
           </button>
@@ -270,7 +270,7 @@ export default function SlotstreamServerCard({
               type="button"
               onClick={() => onSaveLaunch(launchPayload())}
               disabled={busy || emptyCache || Boolean(portError)}
-              className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
+              className={`port-btn port-btn-tint ${btnClass}`}
               title={emptyCache ? 'Add a checkpoint first — a start never fetches weights' : 'Remember these options for the next on-demand start'}
             >
               {actionInProgress === 'runtime-save-slotstream-launch' ? <BrailleSpinner /> : <Save size={13} />}
@@ -362,7 +362,7 @@ export default function SlotstreamServerCard({
             <button
               onClick={() => onDownloadModel(downloadModel)}
               disabled={busy || downloading || !downloadModel || downloadServed}
-              className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent shrink-0`}
+              className={`port-btn port-btn-tint ${btnClass} shrink-0`}
               title={downloadServed
                 ? 'Stop Slotstream before re-downloading the checkpoint it is serving'
                 : 'Check the size and free disk, then download this checkpoint'}

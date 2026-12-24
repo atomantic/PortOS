@@ -385,7 +385,7 @@ function MediaCollectionDetailContent() {
                 type="button"
                 onClick={runPullPrompts}
                 disabled={pullingPrompts || unsortedImageFilenames.length === 0}
-                className="px-2.5 py-1 text-xs whitespace-nowrap bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded flex items-center gap-1.5 disabled:opacity-40"
+                className="port-studio-btn port-btn-tint px-2.5 py-1 text-xs whitespace-nowrap rounded flex items-center gap-1.5 disabled:opacity-40"
                 title={unsortedImageFilenames.length === 0
                   ? 'No unsorted images to check'
                   : 'Fetch gen-params sidecars for images that synced without prompts'}
@@ -399,7 +399,7 @@ function MediaCollectionDetailContent() {
                 type="button"
                 onClick={runLocalize}
                 disabled={localizing}
-                className="px-2.5 py-1 text-xs bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded flex items-center gap-1.5 disabled:opacity-40"
+                className="port-studio-btn port-btn-tint px-2.5 py-1 text-xs rounded flex items-center gap-1.5 disabled:opacity-40"
                 title="Download the peer-hosted items so they are stored on this machine"
               >
                 <HardDriveDownload className="w-3.5 h-3.5" />

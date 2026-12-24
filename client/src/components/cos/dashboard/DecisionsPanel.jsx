@@ -82,7 +82,7 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
                       type="button"
                       onClick={() => runRecovery(insight.recovery)}
                       disabled={recoverButton(insight.recovery).disabled}
-                      className={`${ROW_BUTTON} border-port-accent/40 bg-port-accent/15 text-port-accent hover:bg-port-accent/25`}
+                      className={`port-btn port-btn-tint ${ROW_BUTTON}`}
                     >
                       {recoverButton(insight.recovery).label}
                     </button>
@@ -147,7 +147,7 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
                             onClick={() => runReconcile(app)}
                             disabled={button.disabled}
                             aria-label={`${button.label} ${app.appName}`}
-                            className={`${ROW_BUTTON} border-port-accent/40 bg-port-accent/15 text-port-accent hover:bg-port-accent/25`}
+                            className={`port-btn port-btn-tint ${ROW_BUTTON}`}
                             title={`Queue branch-reconcile for ${app.appName}`}
                           >
                             <Play size={12} aria-hidden="true" />

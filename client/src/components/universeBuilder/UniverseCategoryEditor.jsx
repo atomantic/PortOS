@@ -260,7 +260,7 @@ export function CategoryEditor({
                     <button
                       onClick={() => runGenerate(genCustom)}
                       disabled={!Number(genCustom) || Number(genCustom) < GENERATE_CUSTOM_MIN}
-                      className="flex-1 text-xs px-2 py-1 bg-port-accent/20 hover:bg-port-accent/30 disabled:opacity-30 disabled:cursor-not-allowed text-port-accent rounded"
+                      className="port-studio-btn port-btn-tint flex-1 text-xs px-2 py-1 disabled:opacity-30 disabled:cursor-not-allowed rounded"
                     >
                       Go
                     </button>
@@ -301,7 +301,7 @@ export function CategoryEditor({
           )}
           <button
             onClick={() => setAdding((v) => !v)}
-            className="text-xs px-2 py-1 bg-port-accent/15 hover:bg-port-accent/25 text-port-accent rounded flex items-center gap-1 min-h-[40px] sm:min-h-0"
+            className="port-btn port-btn-tint text-xs px-2 py-1 rounded flex items-center gap-1 min-h-[40px] sm:min-h-0"
           >
             <Plus size={12} /> Add
           </button>

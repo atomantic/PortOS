@@ -59,7 +59,7 @@ export default function GsdConcernsPanel({ appId, concerns, onTaskCreated }) {
         <button
           onClick={handleCreateAll}
           disabled={creating === 'all'}
-          className="flex items-center gap-1 px-2 py-1 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded transition-colors disabled:opacity-50"
+          className="port-studio-btn port-btn-tint flex items-center gap-1 px-2 py-1 text-xs rounded disabled:opacity-50"
         >
           <Plus size={12} /> Create All Tasks
         </button>
@@ -94,7 +94,7 @@ export default function GsdConcernsPanel({ appId, concerns, onTaskCreated }) {
                       <button
                         onClick={() => handleCreateTask(item.id)}
                         disabled={creating === item.id}
-                        className="shrink-0 px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 bg-port-accent/10 hover:bg-port-accent/20 text-port-accent rounded transition-colors disabled:opacity-50"
+                        className="port-studio-btn port-btn-tint shrink-0 px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 rounded disabled:opacity-50"
                       >
                         {creating === item.id ? '...' : '+ Task'}
                       </button>

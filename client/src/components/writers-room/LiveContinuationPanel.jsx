@@ -185,7 +185,7 @@ export default function LiveContinuationPanel({
                 <button
                   type="button"
                   onClick={() => onInsert?.(opt)}
-                  className="flex items-center justify-center gap-1 min-h-[44px] px-2 -my-2 text-[10px] rounded bg-port-accent/15 text-port-accent hover:bg-port-accent/25"
+                  className="port-btn port-btn-tint flex items-center justify-center gap-1 min-h-[44px] px-2 -my-2 text-[10px] rounded"
                   title="Insert at cursor"
                   aria-label={`Insert ${KIND_LABEL[opt.kind] || 'Beat'} suggestion ${i + 1} at cursor`}
                 >

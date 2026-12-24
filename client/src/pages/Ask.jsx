@@ -115,7 +115,7 @@ function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, o
         <button
           onClick={onNew}
           disabled={streaming}
-          className="flex-1 min-h-[44px] flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-port-accent/15 text-port-accent hover:bg-port-accent/25 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="port-btn port-btn-tint flex-1 min-h-[44px] flex items-center justify-center gap-2 px-3 py-2 rounded-md text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <MessageCircle size={14} /> New conversation
         </button>

@@ -309,7 +309,7 @@ export default function MakingOfStage({ board }) {
           </label>
           {tagFilter && (
             <button type="button" onClick={() => setTagFilter('')}
-              className={`${chipCls} border-port-accent bg-port-accent/15 text-port-accent`}>
+              className={`port-btn port-btn-tint ${chipCls}`}>
               #{tagFilter} ×
             </button>
           )}

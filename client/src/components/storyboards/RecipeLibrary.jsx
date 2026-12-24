@@ -85,7 +85,7 @@ export default function RecipeLibrary({ recipe, onLoad }) {
             <input id="recipe-save-name" autoFocus value={name} maxLength={RECIPE_LIMITS.title} onChange={(e) => setName(e.target.value)}
               placeholder="Pencil frames, two references" className={fieldClass} />
           </div>
-          <button type="submit" disabled={saving || !name.trim()} className={`${actionButton} bg-port-accent/20 border-port-accent/50`}>Save</button>
+          <button type="submit" disabled={saving || !name.trim()} className={`port-btn port-btn-tint ${actionButton}`}>Save</button>
           <button type="button" onClick={close} className={actionButton}>Cancel</button>
         </form>
       )}
@@ -105,7 +105,7 @@ export default function RecipeLibrary({ recipe, onLoad }) {
                   {saved.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.recipe.nodes.length} nodes)</option>)}
                 </select>
               </div>
-              <button type="button" onClick={() => setConfirm('load')} disabled={!picked} className={`${actionButton} bg-port-accent/20 border-port-accent/50`}>Load</button>
+              <button type="button" onClick={() => setConfirm('load')} disabled={!picked} className={`port-btn port-btn-tint ${actionButton}`}>Load</button>
               <button type="button" onClick={() => setConfirm('delete')} disabled={!picked} aria-label={picked ? `Delete ${picked.name}` : 'Delete saved recipe'} className={iconActionButton}>
                 <Trash2 size={16} aria-hidden="true" />
               </button>

@@ -61,7 +61,7 @@ export default function PeerHostEditor({ peer, onRefresh, tailnetInfo }) {
           <button
             type="button"
             onClick={applySuggestion}
-            className="inline-flex items-center rounded border border-port-accent/40 bg-port-accent/10 px-2 py-0.5 text-[11px] text-port-accent hover:bg-port-accent/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent pointer-coarse:min-h-11 pointer-coarse:px-2 pointer-coarse:inline-flex pointer-coarse:items-center transition-colors"
+            className="port-studio-btn port-btn-tint rounded px-2 py-0.5 text-[11px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent pointer-coarse:min-h-11 pointer-coarse:px-2 pointer-coarse:inline-flex pointer-coarse:items-center"
             title={`Use detected DNS: ${suggestion}`}
           >
             use {suggestion}

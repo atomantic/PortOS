@@ -109,7 +109,7 @@ export default function StoryboardFitPanel({ project, board, disabled, onFitted,
       ) : (
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => (existing ? setConfirming(true) : write())} disabled={disabled || writing || !fit.shots.length}
-            className={`${actionButton} bg-port-accent/20 border-port-accent/50`}>
+            className={`port-btn port-btn-tint ${actionButton}`}>
             {writing ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <AudioLines size={16} aria-hidden="true" />} Write {plural(fit.shots.length, 'shot')}
           </button>
           <button type="button" onClick={() => { setOpen(false); setError(null); }} className={actionButton}>Close</button>

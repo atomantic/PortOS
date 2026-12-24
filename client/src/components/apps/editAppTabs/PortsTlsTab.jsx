@@ -90,7 +90,7 @@ export default function PortsTlsTab({ app, formData, setFormData }) {
               type="button"
               onClick={() => handleUpgradeTls(false)}
               disabled={tlsUpgrading}
-              className="ml-auto text-xs px-2 py-1 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded disabled:opacity-50"
+              className="port-studio-btn port-btn-tint ml-auto text-xs px-2 py-1 rounded disabled:opacity-50"
             >
               {tlsUpgrading ? 'Copying helper…' : 'Upgrade to TLS'}
             </button>
