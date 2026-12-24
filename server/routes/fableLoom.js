@@ -54,6 +54,7 @@ import {
   inspectEpisodeProductionReadiness,
 } from '../lib/fableLoom/fableLoomPlayback.js';
 import { findLoomUniverse } from '../services/fableLoom/linkedRecords.js';
+import { listVoiceProfiles } from '../services/voice/profiles.js';
 import {
   applyEpisodeShots,
   addEpisode,
@@ -267,12 +268,12 @@ router.get('/:id/episodes/:episodeId/validate', asyncHandler(async (req, res) =>
   const loom = await getLoom(req.params.id);
   const episode = loom?.episodes.find((e) => e.id === req.params.episodeId);
   if (!episode) throw new ServerError('Episode not found', { status: 404, code: 'NOT_FOUND' });
-  const universe = await findLoomUniverse(loom);
+  const [universe, voiceProfiles] = await Promise.all([findLoomUniverse(loom), listVoiceProfiles()]);
   const graphAnalysis = analyzeEpisodeGraph(episode, {
     participationMode: loom.participationMode,
     requireAudienceIntroduction: episode.id === loom.episodes[0]?.id,
   });
-  const productionReadiness = inspectEpisodeProductionReadiness(episode, { universe, loom });
+  const productionReadiness = inspectEpisodeProductionReadiness(episode, { universe, loom, voiceProfiles });
   res.json({
     ...graphAnalysis,
     productionReadiness,

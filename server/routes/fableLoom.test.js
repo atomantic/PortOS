@@ -60,8 +60,11 @@ vi.mock('../services/fableLoom/index.js', () => ({
 vi.mock('../services/fableLoom/shotRuns.js', () => ({ startEpisodeShotRun: vi.fn(), getEpisodeShotRun: vi.fn(), cancelEpisodeShotRun: vi.fn() }));
 vi.mock('../services/universeBuilder.js', () => ({ getUniverse: vi.fn() }));
 vi.mock('../services/pipeline/series.js', () => ({ getSeries: vi.fn() }));
+vi.mock('../services/voice/profiles.js', () => ({ listVoiceProfiles: vi.fn(async () => []) }));
 import { getUniverse } from '../services/universeBuilder.js';
 import { getSeries } from '../services/pipeline/series.js';
+import { listVoiceProfiles } from '../services/voice/profiles.js';
+import { buildEpisodeProductionPlan } from '../lib/fableLoom/fableLoomProduction.js';
 import * as shotRuns from '../services/fableLoom/shotRuns.js';
 import * as fableLoom from '../services/fableLoom/index.js';
 import routes from './fableLoom.js';
@@ -432,8 +435,31 @@ describe('FableLoom routes', () => {
     const checked = await validate();
     expect(checked.status).toBe(200);
     expect(JSON.stringify(checked.body.productionReadiness)).toContain('PROTAGONIST_NOT_IN_UNIVERSE');
+    expect(JSON.stringify(checked.body.productionReadiness)).not.toContain('LIVE_VOICE');
     getUniverse.mockRejectedValueOnce(new ServerError('down', { status: 503, code: 'DATABASE_UNAVAILABLE' }));
     expect((await validate()).status).toBe(503);
+  });
+
+  it.each([
+    ['no voice', [], 'LIVE_VOICE_MISSING'],
+    ['a voice with live use off', [{ approval: { status: 'approved' }, binding: { characterId: 'char-1', universeId: 'universe-1' } }], 'LIVE_VOICE_USE_OFF'],
+    ['a live voice', [{ approval: { status: 'approved' }, binding: { characterId: 'char-1', universeId: 'universe-1' }, routes: { interactive: { enabled: true } } }], null],
+  ])('GET validate says that the live character has %s, as the production plan does', async (_label, profiles, code) => {
+    const talk = {
+      id: 'n1', title: 'The call', prose: 'A radio hums.', audienceConnection: 'connected', transitions: [],
+      interactionWindow: { enabled: true, protagonistCharacterId: 'char-1', protagonistPresence: 'offscreen' },
+    };
+    const episode = { id: 'ep-1', startNodeId: 'n1', nodes: [talk] };
+    const loom = { id: 'loom-1', universeId: 'universe-1', episodes: [episode] };
+    const universe = { id: 'universe-1', characters: [{ id: 'char-1', name: 'Mara' }] };
+    fableLoom.getLoom.mockResolvedValueOnce(loom);
+    getUniverse.mockResolvedValueOnce(universe);
+    listVoiceProfiles.mockResolvedValueOnce(profiles);
+    const { body: { productionReadiness } } = await request(makeApp()).get('/api/fableloom/loom-1/episodes/ep-1/validate');
+    expect(productionReadiness).toMatchObject({ ready: !code, liveSceneCount: 1 });
+    expect(productionReadiness.findings.filter(({ severity }) => severity === 'error').map((finding) => finding.code)).toEqual(code ? [code] : []);
+    const plan = buildEpisodeProductionPlan({ loom, episode, universe, localVoiceProfiles: profiles });
+    expect(plan.plannedAssets[0].readiness.ready).toBe(productionReadiness.ready);
   });
 
   it('GET /outlines/validate reports whether the complete series beat arc is ready', async () => {

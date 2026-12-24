@@ -115,6 +115,8 @@ describe('LoomValidationPanel', () => {
     validateLoomEpisode.mockResolvedValue({ ...structural, productionReadiness: inspectEpisodeProductionReadiness(episode) });
     renderPanel({ id: 'loom-1', episodes: [episode] });
     expect(await screen.findByText(/All scenes meet audio occupancy/)).toBeInTheDocument();
+    expect(screen.getByText('No live conversation in this episode')).toBeInTheDocument();
+    expect(screen.queryByText('Ready for live voice')).not.toBeInTheDocument();
   });
 
   it('keeps productionReadiness when the AI review result omits it', async () => {
