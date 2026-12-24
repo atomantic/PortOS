@@ -251,13 +251,16 @@ describe('OverviewTab document category tiles', () => {
   it('renders each tile as a native link to the documents page', async () => {
     render(
       <MemoryRouter>
-        <OverviewTab status={{ ...STATUS, documentsByCategory: { core: 1, audio: 3 } }} settings={{}} onRefresh={() => {}} onSettingsChange={() => {}} />
+        <OverviewTab status={{ ...STATUS, documentsByCategory: { core: 1, audio: 3, creative: 0 } }} settings={{}} onRefresh={() => {}} onSettingsChange={() => {}} />
       </MemoryRouter>
     );
     const core = await screen.findByRole('link', { name: 'Core Identity: 1 document' });
     expect(core.tagName).toBe('A');
     expect(core.getAttribute('href')).toBe('/digital-twin/documents');
     expect(screen.getByRole('link', { name: /: 3 documents$/ }).getAttribute('href')).toBe('/digital-twin/documents');
+    // Exactly the categories the server counted: one it left out must not read as "0 documents".
+    expect(screen.getByRole('link', { name: 'Creative: 0 documents' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Lifestyle/ })).toBeNull();
   });
 });
 
