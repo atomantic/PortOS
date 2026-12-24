@@ -130,7 +130,8 @@ export const PIPELINE_TOOLS = [
       },
       required: ['name'],
     },
-    execute: (args) => createSeries(args),
+    // A series commission's Episodes number (`ctx.episodeCount`) wins over the planner's args.
+    execute: (args, ctx) => createSeries(ctx?.episodeCount ? { ...args, issueCountTarget: ctx.episodeCount } : args),
   },
   {
     name: 'pipeline_generateSeriesConcept',

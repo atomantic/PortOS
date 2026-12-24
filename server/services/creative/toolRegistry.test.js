@@ -243,6 +243,13 @@ describe('dispatch gating per mode', () => {
     expect(recordDomainUsage).not.toHaveBeenCalled();
   });
 
+  it('creates a series with the commission episode count over the planner\'s own number', async () => {
+    await dispatchCreativeTool('pipeline_createSeries', { name: 'S', issueCountTarget: 12 }, { episodeCount: 3 });
+    expect(createSeries).toHaveBeenLastCalledWith({ name: 'S', issueCountTarget: 3 });
+    await dispatchCreativeTool('pipeline_createSeries', { name: 'S' }, {});
+    expect(createSeries).toHaveBeenLastCalledWith({ name: 'S' });
+  });
+
   it('dry-run → returns a plan frame with no side effects', async () => {
     setMode('dry-run');
     const out = await dispatchCreativeTool('pipeline_generateStage', { issueId: 'i1', stageId: 'st1' });

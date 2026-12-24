@@ -444,6 +444,18 @@ describe('advanceAfterPlanStepSettled — executor', () => {
     expect(p.failureReason).toMatch(/0\/0 autonomous actions today/);
   });
 
+  it.each([1, 3])('dispatches a series commission of %i episode(s) with that count in the tool ctx', async (episodeCount) => {
+    const { ABILITY_ADAPTERS } = await import('../creativeCommissions/abilityAdapters.js');
+    const directive = ABILITY_ADAPTERS.series.buildDirective({
+      targetAbility: 'series', generation: { episodeCount }, brief: { intent: 'A lighthouse serial' },
+    });
+    makeStore(planProject([step('a', { toolName: 'pipeline_createSeries' })], { directive }));
+    mockDispatch.mockResolvedValue({ ok: true, mode: 'execute', result: { id: 's1' } });
+    await advanceAfterPlanStepSettled('cd-1');
+    expect(mockDispatch).toHaveBeenCalledWith('pipeline_createSeries', {},
+      { projectId: 'cd-1', targetAbility: 'series', episodeCount });
+  });
+
   it('omits budgetCap from dispatchCreativeTool ctx when directive budgetCap is null', async () => {
     makeStore(planProject(
       [step('a', { toolName: 'pipeline_createSeries' })],
