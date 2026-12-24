@@ -9,6 +9,7 @@ const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'record-merge-test-'));
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
 vi.mock('./instances.js', () => mockNoPeers());
+vi.mock('./instanceIdentity.js', async (importOriginal) => ({ ...await importOriginal(), ensureInstanceId: async () => 'example-instance' }));
 vi.mock('./sharing/peerSync.js', () => mockNoPeerSync());
 
 // The catalog links live in PostgreSQL only (recordMerge.db.test.js moves them for real).
@@ -28,6 +29,13 @@ const issuesSvc = await import('./pipeline/issues.js');
 const seasonsSvc = await import('./pipeline/seasons.js');
 const collectionsSvc = await import('./mediaCollections.js');
 const worksSvc = await import('./writersRoom/local.js');
+const commissionsSvc = await import('./creativeCommissions/store.js');
+const { resolveCommissionStyleSource } = await import('./creativeCommissions/styleSource.js');
+const musicVideoSvc = await import('./musicVideo/projects/projects.js');
+const storyboardsSvc = await import('./storyboards/index.js');
+const storyBuilderSvc = await import('./storyBuilder/crud.js');
+const directorSvc = await import('./creativeDirector/local.js');
+const scheduleSvc = await import('./taskSchedule.js');
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
@@ -297,6 +305,65 @@ describe('recordMerge — mergeUniverses (integration)', () => {
     const result = await merge.mergeUniverses(survivor.id, loser.id, {});
     expect(result.merged).toBe(true);
     expect((await seriesSvc.getSeries(childB.id)).universeId).toBe(survivor.id);
+    await expect(universeSvc.getUniverse(loser.id)).rejects.toMatchObject({ code: universeSvc.ERR_NOT_FOUND });
+  });
+
+  // Decks, world projects and continuity entries live in PostgreSQL only (recordMerge.db.test.js).
+  const nameLoser = async (loserId) => {
+    const commission = await commissionsSvc.createCommission({
+      name: 'Daily picture', enabled: false, targetAbility: 'image',
+      brief: { intent: 'A quiet street', constraints: { universeId: loserId, seriesId: 'series-example' } },
+      schedule: { kind: 'DAILY', atLocalTime: '08:00' },
+    });
+    const video = await musicVideoSvc.createProject({ name: 'Video', concept: { universeId: loserId, universeStyle: 'My own words' } });
+    const board = await storyboardsSvc.createStoryboard({ name: 'Board', universeId: loserId });
+    const session = await storyBuilderSvc.createStorySession({ title: 'Session', intakeMode: 'import', universeId: loserId });
+    const film = await directorSvc.createProject({
+      name: 'Film', workspace: 'video', aspectRatio: '16:9', quality: 'draft', modelId: 'example', targetDurationSeconds: 10,
+      videoDraft: { sources: [{ kind: 'universe', id: loserId }], durationRange: { min: 5, max: 20 } },
+      directive: { goal: 'A film', deliverables: [], constraints: { universeId: loserId } },
+    });
+    await scheduleSvc.updateTaskInterval('universe-bible-images', { taskMetadata: { universeId: loserId, maxEntries: 3 } });
+    return { commission, video, board, session, film };
+  };
+
+  it('moves every other record that names the loser, and says so in the preview', async () => {
+    const { survivor, loser } = await seed();
+    const named = await nameLoser(loser.id);
+
+    const { cascade } = await merge.mergeUniverses(survivor.id, loser.id, {}, { dryRun: true });
+    expect(cascade.linkedRecords).toEqual([
+      { label: 'creative commission', count: 1 }, { label: 'music video', count: 1 }, { label: 'storyboard', count: 1 },
+      { label: 'Story Builder session', count: 1 }, { label: 'Creative Director project', count: 1 }, { label: 'scheduled task', count: 1 },
+    ]);
+
+    await merge.mergeUniverses(survivor.id, loser.id, {});
+
+    const commission = await commissionsSvc.getCommission(named.commission.id);
+    expect(commission.brief).toMatchObject({ intent: 'A quiet street', constraints: { universeId: survivor.id, seriesId: 'series-example' } });
+    expect(await resolveCommissionStyleSource(commission)).toMatchObject({ universeId: survivor.id, universeMissing: false, text: expect.stringContaining('moebius') });
+    expect((await musicVideoSvc.getProject(named.video.id)).concept).toMatchObject({ universeId: survivor.id, universeStyle: 'My own words' });
+    expect((await storyboardsSvc.getStoryboard(named.board.id)).universeId).toBe(survivor.id);
+    expect((await storyBuilderSvc.getStorySession(named.session.id)).universeId).toBe(survivor.id);
+    const film = await directorSvc.getProject(named.film.id);
+    expect(film.directive.constraints.universeId).toBe(survivor.id);
+    expect(film.videoDraft.sources).toEqual([{ kind: 'universe', id: survivor.id }]);
+    expect((await scheduleSvc.getTaskInterval('universe-bible-images')).taskMetadata).toMatchObject({ universeId: survivor.id, maxEntries: 3 });
+  });
+
+  it('keeps the loser while one of those records cannot be moved, and a second merge finishes it', async () => {
+    const { survivor, loser } = await seed();
+    const { commission, board } = await nameLoser(loser.id);
+    const spy = vi.spyOn(commissionsSvc, 'updateCommission').mockRejectedValue(new Error('disk full'));
+
+    await expect(merge.mergeUniverses(survivor.id, loser.id, {}))
+      .rejects.toMatchObject({ code: 'MERGE_CASCADE_INCOMPLETE', failed: [{ id: commission.id, name: 'Daily picture', error: 'disk full' }] });
+    expect((await universeSvc.getUniverse(loser.id)).deleted).toBeFalsy();
+    expect((await storyboardsSvc.getStoryboard(board.id)).universeId).toBe(survivor.id);
+
+    spy.mockRestore();
+    await merge.mergeUniverses(survivor.id, loser.id, {});
+    expect((await commissionsSvc.getCommission(commission.id)).brief.constraints.universeId).toBe(survivor.id);
     await expect(universeSvc.getUniverse(loser.id)).rejects.toMatchObject({ code: universeSvc.ERR_NOT_FOUND });
   });
 

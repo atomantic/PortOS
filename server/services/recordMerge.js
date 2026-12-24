@@ -45,6 +45,7 @@ import {
 } from './mediaCollections.js';
 import { isStr } from '../lib/textUtils.js';
 import { codedError } from '../lib/codedError.js';
+import { countLinks, findLinks, moveLinks } from './recordMergeLinks.js';
 
 // Own error code (both the universe-builder and pipeline routers map it to
 // 400). get*() NOT_FOUND errors propagate with their own per-record codes,
@@ -390,8 +391,9 @@ const requireResolved = (conflicts) => {
 
 /**
  * Merge two duplicate universes. `dryRun` returns a preview without writing.
- * On execute: writes the unioned survivor, re-points the loser's child series,
- * media collection and catalog links, then tombstones the loser. A loser whose
+ * On execute: writes the unioned survivor, re-points the loser's child series, the
+ * other records that name it (recordMergeLinks.js), its media collection and its
+ * catalog links, then tombstones the loser. A loser whose
  * deletion would be refused is refused before the first write.
  */
 export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { dryRun = false, fieldOverrides = {} } = {}) {
@@ -403,11 +405,13 @@ export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { d
 
   const { record, conflicts, autoResolved, unionSummary } = buildUniverseUnion(survivor, loser, fieldChoices, fieldOverrides);
 
-  // Cascade preview: which series re-point, how many collection items fold.
+  // Cascade preview: which series and other records re-point, how many collection items fold.
   const childSeries = (await listSeries()).filter((s) => s.universeId === loserId);
   const loserCollection = await findCollectionByUniverseId(loserId);
+  const links = await findLinks('universe', loserId);
   const cascade = {
     seriesToRepoint: childSeries.map((s) => ({ id: s.id, name: s.name })),
+    linkedRecords: countLinks(links),
     loserCollectionItemCount: loserCollection ? (loserCollection.items || []).length : 0,
   };
 
@@ -440,12 +444,8 @@ export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { d
     await updateSeries(s.id, { universeId: survivorId })
       .catch((err) => repointFailed.push({ id: s.id, name: s.name, error: err?.message || String(err) }));
   }
-  // Writers Room works name their universe too; a link to the tombstone would be lost.
-  const { listWorks, updateWork } = await import('./writersRoom/local.js');
-  for (const work of (await listWorks()).filter((w) => w.universeId === loserId)) {
-    await updateWork(work.id, { universeId: survivorId })
-      .catch((err) => repointFailed.push({ id: work.id, name: work.title, error: err?.message || String(err) }));
-  }
+  // The other records that name the universe: a link to the tombstone would be lost.
+  repointFailed.push(...await moveLinks(links, survivorId));
   if (repointFailed.length > 0) {
     throw cascadeError('Universe', survivorId, loserId, repointFailed);
   }
@@ -469,7 +469,7 @@ export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { d
   await moveUniversePrimitives(loserId, survivorId);
   await deleteUniverse(loserId);
 
-  console.log(`🧬 mergeUniverses: folded ${loserId} into ${survivorId} (${cascade.seriesToRepoint.length} series re-pointed, ${cascade.loserCollectionItemCount} collection items)`);
+  console.log(`🧬 mergeUniverses: folded ${loserId} into ${survivorId} (${cascade.seriesToRepoint.length} series and ${links.length} other records re-pointed, ${cascade.loserCollectionItemCount} collection items)`);
   return { survivorId, loserId, merged: true, cascade };
 }
 
