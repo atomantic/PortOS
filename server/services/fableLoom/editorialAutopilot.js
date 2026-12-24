@@ -12,7 +12,7 @@ import { fableLoomRunEvents } from './runEvents.js';
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { LOOM_LIMITS } from '../../lib/fableLoom/fableLoomLimits.js';
-import { getLoom, mutateLoom } from './records.js';
+import { mutateLoom } from './records.js';
 import {
   evaluateAndRemediateFableLoom,
   reviewFableLoomPlaythroughs,
@@ -21,6 +21,7 @@ import {
   runFableLoomEditorialSelfImprove,
   shouldDiagnoseFableLoomEditorial,
 } from './editorialSelfImprove.js';
+import { requireLoom } from './weaveShared.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
@@ -314,7 +315,7 @@ async function runRound(run, guidance) {
 async function runPlanning(run) {
   const { reviewSeriesPlan, feedbackSeriesPlan, generateEpisodeOutline, reviewEpisodeOutline, validateEpisodeOutline } = await import('./weave.js');
   const options = routeOptions(run);
-  const initial = await requireLoomForRun(run.loomId);
+  const initial = await requireLoom(run.loomId);
   if (run.cancelRequested) return finishCanceled(run);
   if (!initial.seriesPlan?.storyArc?.trim() || (initial.seriesPlan?.plotPoints || []).some((item) => !initial.episodes.some((episode) => episode.id === item.episodeId))) {
     return finishPaused(run, 'planning-required', 'Save the story arc and assign every plot point and challenge to an episode before starting planning autopilot.');
@@ -336,7 +337,7 @@ async function runPlanning(run) {
     run.residualFindings = planFindings.map((problem) => ({ severity: 'high', category: 'structure', problem }));
     return finishPaused(run, 'round-limit', 'The series plan still has review findings. No episode outlines, teleplay or media were generated.');
   }
-  let loom = await requireLoomForRun(run.loomId);
+  let loom = await requireLoom(run.loomId);
   const unmapped = (loom.seriesPlan?.plotPoints || []).filter((item) => item.kind === 'challenge' && !loom.episodes.some((episode) => episode.id === item.episodeId));
   if (!loom.seriesPlan?.storyArc?.trim() || unmapped.length) {
     return finishPaused(run, 'planning-required', 'Save a story arc and assign every challenge to an episode before drafting outlines.');
@@ -345,7 +346,7 @@ async function runPlanning(run) {
     let guidance = 'Follow the complete series plan. Each outline scene is a camera-cut beat, not a whole dramatic scene. Preserve each assigned challenge id and represent setup, decision, success, failure and recovery as separate beats. Keep branches purposeful and fail forward. Draft only the outline, never full scene prose.';
     for (let attempt = 1; attempt <= run.maxRounds; attempt += 1) {
       touch(run, { round: attempt, currentStep: 'outline-episode', stepIndex: index + 2, stepLabel: `Plan episode ${episode.number}`, message: `Planning episode ${episode.number} of ${loom.episodes.length} · attempt ${attempt}/${run.maxRounds}…` });
-      const current = await requireLoomForRun(run.loomId);
+      const current = await requireLoom(run.loomId);
       const existing = current.episodes.find((candidate) => candidate.id === episode.id);
       const generated = attempt === 1 && existing?.storyOutline?.scenes?.length
         ? await validateEpisodeOutline(run.loomId, episode.id)
@@ -364,7 +365,7 @@ async function runPlanning(run) {
       guidance = trimTo(`Revise the outline to resolve these findings while preserving the series plan and challenge contracts:\n${findings.join('\n')}`, 4000);
     }
   }
-  loom = await requireLoomForRun(run.loomId);
+  loom = await requireLoom(run.loomId);
   const validation = analyzeSeriesStoryOutlines(loom);
   run.residualFindings = validation.issues.filter((issue) => issue.severity === 'error').map((issue) => ({ ...issue, problem: issue.message }));
   if (!validation.stats.ready) return finishPaused(run, 'planning-required', 'The complete beat arc still needs corrections before expansion. No teleplay or media was generated.');
@@ -376,7 +377,7 @@ export async function startFableLoomEditorialAutopilot(loomId, {
   maxRounds, maxPaths, providerId, model, effort, selfImprove, mode = 'series',
 } = {}) {
   cleanStaleRuns();
-  const loom = await requireLoomForRun(loomId);
+  const loom = await requireLoom(loomId);
   if (mode === 'planning' && (!loom.episodes?.length || loom.episodes.some((episode) => episode.nodes?.length))) {
     throw new ServerError('Planning autopilot requires episode slots with no expanded scenes. Add the planned episodes first.', { status: 409, code: 'PLANNING_SCOPE_REQUIRED' });
   }
@@ -449,12 +450,6 @@ export async function startFableLoomEditorialAutopilot(loomId, {
     });
   return run;
 }
-
-const requireLoomForRun = async (loomId) => {
-  const loom = await getLoom(loomId);
-  if (!loom) throw new ServerError('Loom not found', { status: 404, code: 'NOT_FOUND' });
-  return loom;
-};
 
 export function getFableLoomEditorialAutopilot(runId) {
   cleanStaleRuns();
