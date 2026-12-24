@@ -352,6 +352,14 @@ describe('a test that could not be scored', () => {
       expect((await loadMeta())[historyKey]).toHaveLength(1);
     });
 
+    it('gives the scorer the end of a long answer', async () => {
+      writeFileSync(join(twinDir, filename), content);
+      buildPrompt.mockImplementation(async (_name, data) => JSON.stringify(data));
+      callProviderAI.mockResolvedValue({ text: `${'I see why you ask. '.repeat(150)}The final answer is no.` });
+      await run(REMOTE_PROVIDER.id, 'example-model');
+      expect(callProviderAI.mock.lastCall[2]).toContain('The final answer is no.');
+    });
+
     it('returns the reason and records nothing when every answer call fails', async () => {
       writeFileSync(join(twinDir, filename), twoTests);
       callProviderAI.mockResolvedValue({ error: 'Quota used up' });
