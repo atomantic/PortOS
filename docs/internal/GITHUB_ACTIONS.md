@@ -295,8 +295,9 @@ held update. Tests must pass before merging.
 
 ## Reviewer request workflow (`auto-reviewer.yml`)
 
-This separate workflow requests a human reviewer on PRs opened by the design
-bot from a branch in this repository. Other PRs show a skipped job. It runs on
+This separate workflow requests a reviewer on PRs opened by the design bot from
+a branch in this repository. After a review that requests changes, each push
+requests that reviewer again. Other PRs show a skipped job. It runs on
 `pull_request`, never checks out PR code and grants `pull-requests: write` to
 that one job. No workflow may use `pull_request_target`: GitHub restricts it on
 public repositories and the run ends in `startup_failure`.

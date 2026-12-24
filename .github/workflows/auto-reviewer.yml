@@ -1,16 +1,19 @@
 # Requests a reviewer on pull requests opened by a chosen author, such as a
-# design bot whose PRs always go to the same human reviewer.
+# design bot whose PRs always go to the same reviewer. A push asks again while
+# the reviewer's latest review requests changes: the bot answers a review with a
+# push but never re-requests it, so its finished PRs would wait for hours.
 #
 # SECURITY: the job runs only for branches in this repository and never checks
-# out or runs the PR's code; its only inputs are the author login and head
-# repository GitHub reports for the event. GitHub restricts the
+# out or runs the PR's code; its only inputs are the author login, head
+# repository and action GitHub reports for the event, and the state of the
+# reviewer's latest review. GitHub restricts the
 # target-branch variant of this trigger on public repositories, where it ends
 # in `startup_failure`, so keep `pull_request`.
 name: Auto reviewer
 
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review]
+    types: [opened, reopened, ready_for_review, synchronize]
 
 permissions:
   contents: read
@@ -32,4 +35,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: gh api -X POST "repos/$REPO/pulls/$PR_NUMBER/requested_reviewers" -f 'reviewers[]=picodot'
+          ACTION: ${{ github.event.action }}
+        run: |
+          if [ "$ACTION" = synchronize ]; then
+            latest=$(gh api "repos/$REPO/pulls/$PR_NUMBER/reviews?per_page=100" \
+              --jq 'map(select(.user.login == "picodot")) | last | .state')
+            if [ "$latest" != CHANGES_REQUESTED ]; then
+              echo "picodot requested no changes in the latest review, so this push needs no new one."
+              exit 0
+            fi
+          fi
+          gh api -X POST "repos/$REPO/pulls/$PR_NUMBER/requested_reviewers" -f 'reviewers[]=picodot'
