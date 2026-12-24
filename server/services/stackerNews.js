@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'crypto';
 import { query, withTransaction } from '../lib/db.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { mapPgConstraintErrors } from '../lib/pgConstraintErrors.js';
+import { toPgJson } from '../lib/pgJson.js';
 import { decryptValue, encryptValue, ensureVaultKey } from '../lib/vaultCrypto.js';
 import { executeStackerNewsBrowserRead, executeStackerNewsOperation } from '../integrations/stackerNews/index.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
@@ -50,6 +51,10 @@ const ACTION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const ACTION_EXECUTION_TIMEOUT_MS = 60 * 60 * 1000;
 const DEFAULT_SYNC_ITEM_LIMIT = 30;
 const MAX_SYNC_ITEM_LIMIT = 100;
+// API reads can safely fan out across communities; browser reads share the
+// user's pinned Chrome window via scratch tabs and must stay serialized.
+const API_TERRITORY_SYNC_CONCURRENCY = 3;
+const BROWSER_TERRITORY_SYNC_CONCURRENCY = 1;
 const ITEM_HANDOFF_INTENTS = new Set(['inspect', 'zap', 'moderate']);
 const syncLocks = new Map();
 
@@ -369,11 +374,7 @@ export const inspectUntrustedContent = (text) => {
   };
 };
 
-// `analysisPending` marks content that is due for automatic analysis. It stays set
-// until a policy verdict lands for that content, so a run that threw is retried.
-// Ingest only ever sets it: rows stored before the column existed stay FALSE, and
-// an upgrade never analyzes the back catalogue.
-export async function ingestItem({
+function prepareIngestItem({
   accountId, territoryId = null, remoteId, kind, authorName = '', title = '', body = '', sourceUrl = '', imageUrls = [],
   remoteCreatedAt = null, remoteUpdatedAt = null, analysisPending = false,
 }) {
@@ -384,6 +385,31 @@ export async function ingestItem({
   // not re-stamp `received_at` on every already-stored row and re-sort the whole
   // back catalogue to the top of the triage list. See `legacyItemContentHash`.
   const legacyHash = legacyItemContentHash(content);
+  return {
+    id: randomUUID(),
+    accountId,
+    territoryId,
+    remoteId: String(remoteId),
+    kind,
+    authorName,
+    title: content.title,
+    body: content.body,
+    sourceUrl,
+    imageUrls: safeImageUrls,
+    contentHash,
+    remoteCreatedAt,
+    remoteUpdatedAt,
+    legacyHash,
+    analysisPending: Boolean(analysisPending),
+  };
+}
+
+// `analysisPending` marks content that is due for automatic analysis. It stays set
+// until a policy verdict lands for that content, so a run that threw is retried.
+// Ingest only ever sets it: rows stored before the column existed stay FALSE, and
+// an upgrade never analyzes the back catalogue.
+export async function ingestItem(input) {
+  const row = prepareIngestItem(input);
   const result = await mapPgConstraintErrors(() => query(
     `INSERT INTO stacker_news_items
      (id,account_id,territory_id,remote_id,kind,author_name,title,body,source_url,image_urls,content_hash,remote_created_at,remote_updated_at,analysis_pending)
@@ -396,9 +422,68 @@ export async function ingestItem({
          THEN stacker_news_items.received_at ELSE NOW() END,
        analysis_pending=stacker_news_items.analysis_pending OR EXCLUDED.analysis_pending,
        updated_at=NOW() RETURNING *`,
-    [randomUUID(), accountId, territoryId, String(remoteId), kind, authorName, content.title, content.body, sourceUrl, safeImageUrls, contentHash, remoteCreatedAt, remoteUpdatedAt, legacyHash, analysisPending],
+    [row.id, row.accountId, row.territoryId, row.remoteId, row.kind, row.authorName, row.title, row.body, row.sourceUrl, row.imageUrls, row.contentHash, row.remoteCreatedAt, row.remoteUpdatedAt, row.legacyHash, row.analysisPending],
   ), ITEM_CONSTRAINT_MESSAGES);
   return itemView(result.rows[0]);
+}
+
+async function ingestItems(items) {
+  if (!items.length) return [];
+  // Deduplicate by (account_id, remote_id) within the batch so PostgreSQL
+  // `ON CONFLICT DO UPDATE` never touches the same target row twice.
+  const deduped = new Map();
+  for (const raw of items) {
+    const prepared = prepareIngestItem(raw);
+    const key = `${prepared.accountId}\0${prepared.remoteId}`;
+    const prior = deduped.get(key);
+    deduped.set(key, prior ? { ...prepared, analysisPending: Boolean(prior.analysisPending || prepared.analysisPending) } : prepared);
+  }
+  const rows = [...deduped.values()];
+  const result = await mapPgConstraintErrors(() => query(
+    `WITH incoming AS (
+       SELECT * FROM UNNEST(
+         $1::uuid[],$2::uuid[],$3::uuid[],$4::text[],$5::text[],
+         $6::text[],$7::text[],$8::text[],$9::text[],$10::jsonb[],
+         $11::text[],$12::timestamptz[],$13::timestamptz[],$14::text[],$15::boolean[]
+       ) AS v(
+         id,account_id,territory_id,remote_id,kind,
+         author_name,title,body,source_url,image_urls,
+         content_hash,remote_created_at,remote_updated_at,legacy_hash,analysis_pending
+       )
+     )
+     INSERT INTO stacker_news_items
+     (id,account_id,territory_id,remote_id,kind,author_name,title,body,source_url,image_urls,content_hash,remote_created_at,remote_updated_at,analysis_pending)
+     SELECT id,account_id,territory_id,remote_id,kind,author_name,title,body,source_url,image_urls,content_hash,remote_created_at,remote_updated_at,analysis_pending
+     FROM incoming
+     ON CONFLICT (account_id,remote_id) DO UPDATE SET territory_id=EXCLUDED.territory_id,kind=EXCLUDED.kind,
+       author_name=EXCLUDED.author_name,title=EXCLUDED.title,body=EXCLUDED.body,source_url=EXCLUDED.source_url,
+       image_urls=EXCLUDED.image_urls,content_hash=EXCLUDED.content_hash,remote_created_at=EXCLUDED.remote_created_at,
+       remote_updated_at=EXCLUDED.remote_updated_at,
+       received_at=CASE WHEN stacker_news_items.content_hash IN (
+         EXCLUDED.content_hash,
+         (SELECT incoming.legacy_hash FROM incoming WHERE incoming.account_id=EXCLUDED.account_id AND incoming.remote_id=EXCLUDED.remote_id LIMIT 1)
+       ) THEN stacker_news_items.received_at ELSE NOW() END,
+       analysis_pending=stacker_news_items.analysis_pending OR EXCLUDED.analysis_pending,
+       updated_at=NOW() RETURNING *`,
+    [
+      rows.map((row) => row.id),
+      rows.map((row) => row.accountId),
+      rows.map((row) => row.territoryId),
+      rows.map((row) => row.remoteId),
+      rows.map((row) => row.kind),
+      rows.map((row) => row.authorName),
+      rows.map((row) => row.title),
+      rows.map((row) => row.body),
+      rows.map((row) => row.sourceUrl),
+      rows.map((row) => toPgJson(row.imageUrls)),
+      rows.map((row) => row.contentHash),
+      rows.map((row) => row.remoteCreatedAt),
+      rows.map((row) => row.remoteUpdatedAt),
+      rows.map((row) => row.legacyHash),
+      rows.map((row) => row.analysisPending),
+    ],
+  ), ITEM_CONSTRAINT_MESSAGES);
+  return result.rows.map(itemView);
 }
 
 export async function listItems(accountId) {
@@ -575,19 +660,49 @@ export async function analyzeItem(itemId) {
   }
 
   if (!injectionMatches.length && account.vision_model && item.image_urls?.length) {
+    const candidateUrls = item.image_urls.slice(0, 4);
+    const mediaResults = await Promise.all(
+      candidateUrls.map((url) => fetchAndNormalizeStackerNewsImage(url).then((value) => ({ url, value }), (error) => ({ url, error }))),
+    );
     const normalized = [];
-    for (const url of item.image_urls.slice(0, 4)) {
-      const media = await fetchAndNormalizeStackerNewsImage(url).then((value) => ({ value }), (error) => ({ error }));
+    const mediaByUrlHash = new Map();
+    for (const { url, value, error } of mediaResults) {
+      const sourceUrlHash = value?.sourceUrlHash || hashRemoteMediaUrl(url);
+      mediaByUrlHash.set(sourceUrlHash, {
+        id: randomUUID(),
+        itemId: item.id,
+        sourceUrlHash,
+        contentHash: value?.contentHash || '',
+        mimeType: value?.mimeType || '',
+        width: value?.width || null,
+        height: value?.height || null,
+        byteLength: value?.byteLength || null,
+        status: error ? 'failed' : 'normalized',
+        error: error?.message || '',
+      });
+      if (value) normalized.push(value.base64);
+      if (error) errors.push(`image: ${error.message}`);
+    }
+    const mediaRows = [...mediaByUrlHash.values()];
+    if (mediaRows.length) {
       await query(
         `INSERT INTO stacker_news_media (id,item_id,source_url_hash,content_hash,mime_type,width,height,byte_length,status,error)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         SELECT * FROM UNNEST($1::uuid[],$2::uuid[],$3::text[],$4::text[],$5::text[],$6::integer[],$7::integer[],$8::integer[],$9::text[],$10::text[])
          ON CONFLICT (item_id,source_url_hash) DO UPDATE SET content_hash=EXCLUDED.content_hash,mime_type=EXCLUDED.mime_type,
          width=EXCLUDED.width,height=EXCLUDED.height,byte_length=EXCLUDED.byte_length,status=EXCLUDED.status,error=EXCLUDED.error,updated_at=NOW()`,
-        [randomUUID(), item.id, media.value?.sourceUrlHash || hashRemoteMediaUrl(url), media.value?.contentHash || '', media.value?.mimeType || '',
-          media.value?.width || null, media.value?.height || null, media.value?.byteLength || null, media.error ? 'failed' : 'normalized', media.error?.message || ''],
+        [
+          mediaRows.map((row) => row.id),
+          mediaRows.map((row) => row.itemId),
+          mediaRows.map((row) => row.sourceUrlHash),
+          mediaRows.map((row) => row.contentHash),
+          mediaRows.map((row) => row.mimeType),
+          mediaRows.map((row) => row.width),
+          mediaRows.map((row) => row.height),
+          mediaRows.map((row) => row.byteLength),
+          mediaRows.map((row) => row.status),
+          mediaRows.map((row) => row.error),
+        ],
       );
-      if (media.value) normalized.push(media.value.base64);
-      if (media.error) errors.push(`image: ${media.error.message}`);
     }
     if (normalized.length) {
       const attempt = await runVisionAnalysis(account.vision_model, content, rules, normalized).catch((error) => ({ error }));
@@ -621,6 +736,20 @@ export async function setAnalysisFeedback(analysisId, feedback) {
   return row ? { id: row.id, itemId: row.item_id, accountId: row.account_id, stage: row.stage, moderatorFeedback: row.moderator_feedback, policyVersion: row.policy_version } : null;
 }
 
+async function runWithConcurrency(items, concurrency, worker) {
+  const results = new Array(items.length);
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  let nextIndex = 0;
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await worker(items[index], index);
+    }
+  }));
+  return results;
+}
+
 async function syncAccountUnlocked(accountId, { force = false } = {}) {
   const account = await getAccountRow(accountId);
   if (!account) return null;
@@ -635,14 +764,20 @@ async function syncAccountUnlocked(accountId, { force = false } = {}) {
     throw new ServerError(`${transport === 'api' ? 'API key' : 'Pinned browser'} identity @${me?.name || 'unknown'} does not match configured account`, { status: 409 });
   }
   const monitored = territories.filter((territory) => force || (territory.monitoringEnabled ?? account.monitoring_enabled));
-  const progress = { ingested: 0, analyzed: 0, analysisFailures: [] };
-  const failedCommunities = [];
-  for (const territory of monitored) {
+  const concurrency = transport === 'api' ? API_TERRITORY_SYNC_CONCURRENCY : BROWSER_TERRITORY_SYNC_CONCURRENCY;
+  const territoryOutcomes = await runWithConcurrency(monitored, concurrency, async (territory) => {
     // One unreadable community must not starve the ones after it.
-    const failure = await syncTerritory({ account, territory, me, read, progress }).then(() => null, (error) => error);
-    if (failure) failedCommunities.push({ slug: territory.slug, message: failureMessage(failure), status: failure.status });
-  }
-  const { ingested, analyzed, analysisFailures } = progress;
+    const territoryProgress = { ingested: 0, analyzed: 0, analysisFailures: [] };
+    const failure = await syncTerritory({ account, territory, me, read, progress: territoryProgress }).then(() => null, (error) => error);
+    return {
+      progress: territoryProgress,
+      failure: failure ? { slug: territory.slug, message: failureMessage(failure), status: failure.status } : null,
+    };
+  });
+  const ingested = territoryOutcomes.reduce((sum, outcome) => sum + outcome.progress.ingested, 0);
+  const analyzed = territoryOutcomes.reduce((sum, outcome) => sum + outcome.progress.analyzed, 0);
+  const analysisFailures = territoryOutcomes.flatMap((outcome) => outcome.progress.analysisFailures);
+  const failedCommunities = territoryOutcomes.flatMap((outcome) => (outcome.failure ? [outcome.failure] : []));
   const errorSummary = syncFailureSummary({ failedCommunities, attempted: monitored.length, analysisFailures });
   // Nothing was readable: reject, and leave `last_sync_at` at the last run that read something.
   if (monitored.length && failedCommunities.length === monitored.length) {
@@ -696,34 +831,59 @@ async function syncTerritory({ account, territory, me, read, progress }) {
     const remaining = syncItemLimit - fetchedForTerritory;
     const page = (await read('items', { sub: territory.slug, cursor, limit: remaining }))?.items;
     const remoteItems = [...(page?.items || [])].sort(compareRemoteItems).slice(0, remaining);
-    for (const remoteItem of remoteItems) {
-      const imageUrls = imageUrlsForItem({ body: remoteItem.text || '', url: remoteItem.url || '' });
-      const nextContent = { title: remoteItem.title || '', body: remoteItem.text || '', imageUrls };
-      const previous = await query('SELECT content_hash,analysis_pending FROM stacker_news_items WHERE account_id=$1 AND remote_id=$2', [account.id, String(remoteItem.id)]);
-      const storedHash = previous.rows[0]?.content_hash;
-      // A row we have never seen has no stored hash — that is new, not unchanged.
-      const changed = storedHash === undefined || !contentHashMatches(storedHash, nextContent);
-      const item = await ingestItem({
-        accountId: account.id,
-        territoryId: territory.id,
-        remoteId: remoteItem.id,
-        kind: remoteItem.parentId ? 'comment' : 'post',
-        authorName: remoteItem.user?.name || '',
-        title: remoteItem.title || '',
-        body: remoteItem.text || '',
-        sourceUrl: `https://stacker.news/items/${encodeURIComponent(String(remoteItem.id))}`,
-        imageUrls,
-        remoteCreatedAt: remoteItem.createdAt || null,
-        remoteUpdatedAt: remoteItem.updatedAt || null,
-        analysisPending: Boolean(account.analysis_enabled && changed),
-      });
-      progress.ingested += 1;
-      if (account.analysis_enabled && (changed || previous.rows[0]?.analysis_pending === true)) {
+    if (remoteItems.length) {
+      const uniquePageItems = [];
+      const seenRemoteIds = new Set();
+      for (const remoteItem of remoteItems) {
+        const remoteId = String(remoteItem.id);
+        if (seenRemoteIds.has(remoteId)) continue;
+        seenRemoteIds.add(remoteId);
+        uniquePageItems.push(remoteItem);
+      }
+      const previousResult = await query(
+        'SELECT remote_id,content_hash,analysis_pending FROM stacker_news_items WHERE account_id=$1 AND remote_id = ANY($2::text[])',
+        [account.id, [...seenRemoteIds]],
+      );
+      const previousByRemoteId = new Map(previousResult.rows.map((row) => [String(row.remote_id), row]));
+      const toIngest = [];
+      const toAnalyzeRemoteIds = [];
+      for (const remoteItem of uniquePageItems) {
+        const remoteId = String(remoteItem.id);
+        const imageUrls = imageUrlsForItem({ body: remoteItem.text || '', url: remoteItem.url || '' });
+        const nextContent = { title: remoteItem.title || '', body: remoteItem.text || '', imageUrls };
+        const previous = previousByRemoteId.get(remoteId);
+        const storedHash = previous?.content_hash;
+        // A row we have never seen has no stored hash — that is new, not unchanged.
+        const changed = storedHash === undefined || !contentHashMatches(storedHash, nextContent);
+        toIngest.push({
+          accountId: account.id,
+          territoryId: territory.id,
+          remoteId,
+          kind: remoteItem.parentId ? 'comment' : 'post',
+          authorName: remoteItem.user?.name || '',
+          title: remoteItem.title || '',
+          body: remoteItem.text || '',
+          sourceUrl: `https://stacker.news/items/${encodeURIComponent(remoteId)}`,
+          imageUrls,
+          remoteCreatedAt: remoteItem.createdAt || null,
+          remoteUpdatedAt: remoteItem.updatedAt || null,
+          analysisPending: Boolean(account.analysis_enabled && changed),
+        });
+        if (account.analysis_enabled && (changed || previous?.analysis_pending === true)) {
+          toAnalyzeRemoteIds.push(remoteId);
+        }
+      }
+      const persistedItems = await ingestItems(toIngest);
+      const persistedByRemoteId = new Map(persistedItems.map((item) => [item.remoteId, item]));
+      progress.ingested += persistedItems.length;
+      fetchedForTerritory += remoteItems.length;
+      for (const remoteId of toAnalyzeRemoteIds) {
+        const item = persistedByRemoteId.get(remoteId);
+        if (!item) continue;
         const failure = await analyzeItem(item.id).then(() => null, (error) => error);
         if (failure) progress.analysisFailures.push(failureMessage(failure));
         else progress.analyzed += 1;
       }
-      fetchedForTerritory += 1;
     }
     const nextCursor = page?.cursor || null;
     if (!nextCursor || seenCursors.has(nextCursor) || !remoteItems.length) break;
