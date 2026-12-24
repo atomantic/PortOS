@@ -1,6 +1,7 @@
 // Shared search input for list pages. Controlled and data-free: the caller owns the query
-// (usually via `hooks/useSearchQuery`) and filters its own rows. Pass `results`, the number of rows that match, and it
-// is announced to screen readers while there is a query; leave it null while the matches are still loading.
+// (usually via `hooks/useSearchQuery`) and filters its own rows.
+//
+// Pass `results`, the number of rows that match, to announce it while there is a query; null while matches still load.
 
 import { useRef } from 'react';
 import { Search, X } from '../icons';
