@@ -537,8 +537,11 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         </div>
 
         {contradictionsError && (
-          <div role="alert" className="mt-4 text-port-error text-sm">
-            {contradictionsError}{contradictions ? ' — showing the previous findings.' : ''}
+          <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-port-error text-sm">
+            <span className="min-w-0">{contradictionsError}{contradictions?.issues ? ' Below are the previous findings.' : ''}</span>
+            <button type="button" onClick={checkContradictions} className="port-btn port-btn-secondary">
+              Run again
+            </button>
           </div>
         )}
 
@@ -548,15 +551,16 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
               <TwinContextChip context={contradictions.context} />
               {contradictions.message && <div className="text-sm text-port-warning">{contradictions.message}</div>}
             </div>
-            {contradictions.issues?.length === 0 ? (
-              <div className="flex items-center gap-2 text-port-success">
-                <CheckCircle size={18} />
-                No contradictions detected
-              </div>
-            ) : (
+            {contradictions.issues && (
               <div className="space-y-3">
-                <div className="text-sm text-gray-400">{contradictions.summary}</div>
-                {contradictions.issues?.map((issue, i) => {
+                {contradictions.issues.length === 0 && (
+                  <div className="flex items-center gap-2 text-port-success">
+                    <CheckCircle size={18} />
+                    No contradictions detected
+                  </div>
+                )}
+                {contradictions.summary && <div className="text-sm text-gray-400">{contradictions.summary}</div>}
+                {contradictions.issues.map((issue, i) => {
                   // issue.severity is model output: own keys only, so 'constructor' etc. fall back.
                   const severity = Object.hasOwn(CONTRADICTION_SEVERITY, issue.severity)
                     ? CONTRADICTION_SEVERITY[issue.severity]

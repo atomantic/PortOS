@@ -226,6 +226,24 @@ describe('OverviewTab contradiction context chip', () => {
     expect(screen.getByText(/2 of 5 documents did not fit/)).toBeInTheDocument();
   });
 
+  it('shows only the reason when there was nothing to compare', async () => {
+    await check({ message: 'Need at least 2 documents to detect contradictions' });
+    expect(await screen.findByText('Need at least 2 documents to detect contradictions')).toBeInTheDocument();
+    expect(screen.queryByText('No contradictions detected')).toBeNull();
+  });
+
+  it('shows no success for a reply that could not be read, and runs again', async () => {
+    await check({ error: 'The reply could not be read' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The reply could not be read');
+    expect(screen.queryByText('No contradictions detected')).toBeNull();
+
+    detectDigitalTwinContradictions.mockResolvedValue({ issues: [], summary: 'The documents are consistent.' });
+    fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
+    expect(await screen.findByText('No contradictions detected')).toBeInTheDocument();
+    expect(screen.getByText('The documents are consistent.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('shows no chip when every document was compared', async () => {
     await check({
       issues: [],

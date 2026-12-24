@@ -136,12 +136,15 @@ export async function validateCompleteness() {
   };
 }
 
+const UNREADABLE_REPLY = "The model's reply could not be read, so there is no result. Run it again, or pick another model.";
+
+/** A result without an `issues` list means nothing was compared; `message` or `error` says why. */
 export async function detectContradictions(providerId, model) {
   const meta = await loadMeta();
   const enabledDocs = enabledNonBehavioralDocs(meta);
 
   if (enabledDocs.length < 2) {
-    return { issues: [], message: 'Need at least 2 documents to detect contradictions' };
+    return { message: 'Need at least 2 documents to detect contradictions' };
   }
 
   const { text: combinedContent, ...context } = await getTwinContext({
@@ -150,7 +153,7 @@ export async function detectContradictions(providerId, model) {
   });
 
   if (context.documentsUsed.length < 2 && !context.truncated) {
-    return { issues: [], message: 'Need at least 2 documents to detect contradictions' };
+    return { message: 'Need at least 2 documents to detect contradictions' };
   }
 
   const prompt = await buildPrompt('soul-contradiction-detector', {
@@ -158,18 +161,20 @@ export async function detectContradictions(providerId, model) {
   }).catch(() => null);
 
   if (!prompt) {
-    return { issues: [], error: 'Contradiction detector prompt template not found' };
+    return { error: 'Contradiction detector prompt template not found' };
   }
 
   const provider = await getProviderById(providerId);
   if (!provider || !provider.enabled) {
-    return { issues: [], error: 'Provider not found or disabled' };
+    return { error: 'Provider not found or disabled' };
   }
 
   const result = await callProviderAI(provider, model, prompt);
   if (!result.error && result.text) {
+    const findings = parseContradictionResponse(result.text, prompt);
+    if (!findings) return { error: UNREADABLE_REPLY };
     return {
-      ...parseContradictionResponse(result.text, prompt),
+      ...findings,
       context,
       ...(context.documentsOmitted > 0 && {
         message: `${context.documentsOmitted} of ${enabledDocs.length} documents did not fit the ${CONTRADICTION_MAX_CHARS.toLocaleString('en-US')}-character budget and were not compared`
@@ -177,7 +182,16 @@ export async function detectContradictions(providerId, model) {
     };
   }
 
-  return { issues: [], error: result.error || 'Failed to analyze contradictions' };
+  return { error: result.error || 'Failed to analyze contradictions' };
+}
+
+// `null` when any finding is unusable: dropping it could turn a real finding into "no contradictions".
+function readContradictions(list, summary) {
+  if (!Array.isArray(list) || !list.every((issue) => typeof issue?.explanation === 'string')) return null;
+  return {
+    issues: list.map((issue) => ({ ...issue, docs: [issue.docs].flat().filter((doc) => typeof doc === 'string') })),
+    summary: typeof summary === 'string' ? summary : undefined,
+  };
 }
 
 function parseContradictionResponse(response, promptToStrip = '') {
@@ -189,20 +203,15 @@ function parseContradictionResponse(response, promptToStrip = '') {
   // the first item inside the array.
   if (typeof source === 'string' && /^\s*(?:```(?:json)?\s*)?\[/.test(source)) {
     const arrayResult = extractJson(source, { blockType: 'array', skipInnerFence: true });
-    if (Array.isArray(arrayResult.value)) return { issues: arrayResult.value, summary: undefined };
+    if (Array.isArray(arrayResult.value)) return readContradictions(arrayResult.value);
   }
   const { value: parsed } = extractJson(source, {
     skipInnerFence: true,
     shapePredicate: (value) => value && typeof value === 'object'
       && (Array.isArray(value.issues) || typeof value.summary === 'string'),
   });
-  if (parsed && typeof parsed === 'object') {
-    return {
-      issues: parsed.issues || parsed || [],
-      summary: parsed.summary,
-    };
-  }
-  return { issues: [], rawResponse: response };
+  if (!parsed) return null;
+  return readContradictions(Object.hasOwn(parsed, 'issues') ? parsed.issues : [], parsed.summary);
 }
 
 export async function generateDynamicTests(providerId, model) {
@@ -288,7 +297,7 @@ export async function analyzeWritingSamples(samples, providerId, model) {
 
   const result = await callProviderAI(provider, model, prompt);
   if (!result.error && result.text) {
-    return parseWritingAnalysis(result.text, prompt);
+    return parseWritingAnalysis(result.text, prompt) ?? { error: UNREADABLE_REPLY };
   }
 
   return { error: result.error || 'Failed to analyze writing samples' };
@@ -303,21 +312,13 @@ function parseWritingAnalysis(response, promptToStrip = '') {
     shapePredicate: (value) => value && typeof value === 'object' && !Array.isArray(value)
       && ('analysis' in value || 'suggestedContent' in value || 'document' in value),
   });
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    return {
-      analysis: parsed.analysis || parsed,
-      suggestedContent: parsed.suggestedContent || parsed.document || ''
-    };
-  }
-
-  // Extract markdown content for document if present
-  const mdMatch = source.match(/```markdown\s*([\s\S]*?)\s*```/);
-  const suggestedContent = mdMatch ? mdMatch[1] : '';
-
-  return {
-    analysis: { rawResponse: response },
-    suggestedContent
-  };
+  // Some models put the fields beside `suggestedContent` instead of under `analysis`.
+  const { analysis: nested, suggestedContent: suggested, document, ...flat } = parsed ?? {};
+  const analysis = isPlainObject(nested) ? nested : flat;
+  const markdown = source.match(/```markdown\s*([\s\S]*?)\s*```/)?.[1];
+  const suggestedContent = [suggested, document, parsed ? null : markdown]
+    .find((text) => typeof text === 'string' && text.trim()) ?? '';
+  return Object.keys(analysis).length || suggestedContent ? { analysis, suggestedContent } : null;
 }
 
 // =============================================================================
