@@ -37,6 +37,19 @@ function AutoStartRecommendation({ action, onConsumed, onNavigate }) {
   return <div className="text-center text-gray-400 py-12">Starting your next lesson...</div>;
 }
 
+function AutoStartBenchmark({ onConsumed, onStart }) {
+  const startedRef = useRef(false);
+
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    onConsumed?.();
+    onStart();
+  }, [onConsumed, onStart]);
+
+  return <div role="status" className="text-center text-port-text-muted py-12">Starting fixed benchmark...</div>;
+}
+
 const STARTING_ONE = <div role="status" className="text-center text-port-text-muted py-12">Starting one drill…</div>;
 
 /** Hands the picked drill (null when none can run) to `onReady` once; the page stays on the starting line until the run opens. */
@@ -60,6 +73,8 @@ export default function PostSessionLauncher({
   onStart,
   startOne = false,
   onStartOne,
+  startBenchmark = false,
+  onBenchmarkStartConsumed,
   autoStartRecommendationId,
   onAutoStartConsumed,
   onNavigate,
@@ -78,6 +93,7 @@ export default function PostSessionLauncher({
   const [quickDurationSaveState, setQuickDurationSaveState] = useState('idle');
   const [benchmarkState, setBenchmarkState] = useState('idle');
   const [benchmarkError, setBenchmarkError] = useState(null);
+  const benchmarkLoadingRef = useRef(false);
   // Drill TYPE whose how-to card is open, or null (issue #4732) — same shape as
   // PostDrillConfig, with the payload derived at render so the card can never
   // show a config snapshot that has since moved. Nothing mounts a runner, so no
@@ -144,6 +160,8 @@ export default function PostSessionLauncher({
   }
 
   function handleBenchmarkSession() {
+    if (benchmarkLoadingRef.current) return;
+    benchmarkLoadingRef.current = true;
     setBenchmarkState('loading');
     setBenchmarkError(null);
     getPostBenchmarkProtocol({ silent: true })
@@ -168,7 +186,10 @@ export default function PostSessionLauncher({
         });
       })
       .catch(error => setBenchmarkError(error.message || 'Benchmark could not be loaded'))
-      .finally(() => setBenchmarkState('idle'));
+      .finally(() => {
+        benchmarkLoadingRef.current = false;
+        setBenchmarkState('idle');
+      });
   }
 
   // Focused practice on a single domain: run every enabled drill in that domain
@@ -228,6 +249,7 @@ export default function PostSessionLauncher({
   // (issue #3249). Returns null when the rec isn't actionable right now.
   function recAction(rec) {
     if (!rec) return null;
+    if (rec.kind === 'benchmark-due') return { onClick: handleBenchmarkSession };
     if (rec.deepLink && rec.deepLink !== '/post/launcher') return { to: rec.deepLink };
     // Launch the actual review rep (with its markers), not plain practice.
     if (rec.kind === 'skill-review') return { onClick: () => startReviewRep(rec) };
@@ -260,6 +282,15 @@ export default function PostSessionLauncher({
     : (hasSessionDrills
       ? { onClick: handleStart, label: `Start: ${mode === 'train' ? 'Full Training' : 'Full POST'}`, detail: null }
       : null);
+
+  if (startBenchmark) {
+    return (
+      <AutoStartBenchmark
+        onConsumed={onBenchmarkStartConsumed}
+        onStart={handleBenchmarkSession}
+      />
+    );
+  }
 
   // A default/full recommendation may include memory drills, so wait until the
   // item pool is known before deciding whether its session is runnable.

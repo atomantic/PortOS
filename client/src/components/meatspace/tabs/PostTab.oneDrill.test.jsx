@@ -8,7 +8,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from
 const api = vi.hoisted(() => ({
   config: null, sessions: [], reps: [], recommendations: [], recentPractice: null,
   generatePostDrill: vi.fn(), submitPostSession: vi.fn(), reportPostFunnelStep: vi.fn(),
-  getPostRecommendations: vi.fn(),
+  getPostRecommendations: vi.fn(), getPostBenchmarkProtocol: vi.fn(),
 }));
 vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: api.reportPostFunnelStep }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: async () => ({ activeProvider: null, providers: [] }) }));
@@ -23,6 +23,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getLearnDecks: async () => [],
   getPostCognitiveProgress: async () => ({}),
   getPostSession: async (id) => ({ id, date: '2026-05-06', score: 100, tasks: [] }),
+  getPostBenchmarkProtocol: api.getPostBenchmarkProtocol,
   generatePostDrill: api.generatePostDrill,
   submitPostSession: api.submitPostSession,
 }));
@@ -91,6 +92,21 @@ beforeEach(() => {
     recommendations: api.recommendations,
     recentPractice: api.recentPractice,
   }));
+  api.getPostBenchmarkProtocol.mockResolvedValue({
+    protocolId: 'post-foundation-battery',
+    protocolVersion: 1,
+    scorerVersion: 'post-deterministic-v2',
+    nextFormId: 'b',
+    forms: [
+      {
+        formId: 'b',
+        tasks: [
+          { type: 'doubling-chain', domain: 'mental-math', config: { startValue: 7, steps: 8 }, timeLimitSec: 60 },
+          { type: 'task-switching', domain: 'cognitive', config: { seed: 'post-foundation-b', count: 12 } },
+        ],
+      },
+    ],
+  });
 });
 
 describe('PostTab one-tap drill', () => {
@@ -257,5 +273,19 @@ describe('PostTab one-tap drill', () => {
     arrange();
     await open();
     expect(api.generatePostDrill.mock.calls.map(([picked]) => picked)).toEqual([type]);
+  });
+
+  it('starts the fixed benchmark once for ?start=benchmark and clears the query param so Back does not restart it', async () => {
+    await open('/post/launcher?start=benchmark');
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    expect(api.getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('doubling-chain');
+
+    // Navigating back lands on /post/launcher (query param replaced), not ?start=benchmark.
+    fireEvent.click(screen.getByRole('button', { name: 'browser back' }));
+    await settle();
+    expect(loc()).toBe('/post/launcher');
+    expect(api.getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
   });
 });

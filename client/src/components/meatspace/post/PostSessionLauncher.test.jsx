@@ -1347,3 +1347,129 @@ describe('PostSessionLauncher — POST section discoverability', () => {
     warn.mockRestore();
   });
 });
+
+describe('PostSessionLauncher — benchmark recommendation dispatch & ?start=benchmark', () => {
+  const baseConfig = {
+    mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: true, count: 10, timeLimitSec: 120 } } },
+    llmDrills: { enabled: false, drillTypes: {} },
+    cognitive: { enabled: true, drillTypes: { 'task-switching': { enabled: false } } },
+    goals: {},
+  };
+  const benchmarkRec = {
+    id: 'benchmark:foundation',
+    kind: 'benchmark-due',
+    title: 'Run baseline benchmark',
+    detail: 'Optional two-drill fixed battery to set your baseline score',
+    deepLink: '/post/launcher?start=benchmark',
+    drillType: null,
+    priority: 0,
+    practicedToday: false,
+  };
+  const protocolFormB = {
+    protocolId: 'post-foundation-battery',
+    protocolVersion: 1,
+    scorerVersion: 'post-deterministic-v2',
+    nextFormId: 'b',
+    forms: [
+      { formId: 'a', tasks: [{ type: 'doubling-chain', domain: 'mental-math', config: { startValue: 5, steps: 8 }, timeLimitSec: 60 }] },
+      {
+        formId: 'b',
+        tasks: [
+          { type: 'doubling-chain', domain: 'mental-math', config: { startValue: 7, steps: 8 }, timeLimitSec: 60 },
+          { type: 'task-switching', domain: 'cognitive', config: { seed: 'post-foundation-b', count: 12 } },
+        ],
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getPostRecommendations.mockResolvedValue({ recommendations: [benchmarkRec] });
+    getPostReviewReps.mockResolvedValue({ reps: [] });
+    getMorseProgress.mockResolvedValue({ settings: { wpm: 18, farnsworthWpm: 12 } });
+    getPostProgress.mockResolvedValue({ series: { byDay: [] } });
+    getPostCognitiveProgress.mockResolvedValue({});
+    getLearnDecks.mockResolvedValue([]);
+    getPostBenchmarkProtocol.mockResolvedValue(protocolFormB);
+  });
+
+  const renderLauncher = (props = {}) => render(
+    <MemoryRouter>
+      <PostSessionLauncher
+        config={baseConfig}
+        recentSessions={[]}
+        stats={{ sessionCount: 2, overall: 75, currentStreak: 2, longestStreak: 5, byDrill: {} }}
+        statsWeek={{ sessionCount: 2 }}
+        onStart={vi.fn()}
+        {...props}
+      />
+    </MemoryRouter>,
+  );
+
+  it('starts the next alternating benchmark form when clicking benchmark:foundation in PostStartCard without changing saved config', async () => {
+    const onStart = vi.fn();
+    renderLauncher({ onStart });
+    await waitFor(() => expect(screen.getByText('Start: Run baseline benchmark')).toBeTruthy());
+
+    fireEvent.click(screen.getByText('Start: Run baseline benchmark'));
+
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(getPostBenchmarkProtocol).toHaveBeenCalledWith({ silent: true });
+    expect(updatePostConfig).not.toHaveBeenCalled();
+    expect(onStart.mock.calls[0][0].benchmark).toEqual({
+      protocolId: 'post-foundation-battery',
+      protocolVersion: 1,
+      scorerVersion: 'post-deterministic-v2',
+      formId: 'b',
+    });
+    expect(onStart.mock.calls[0][0].drills.map(d => d.type)).toEqual(['doubling-chain', 'task-switching']);
+  });
+
+  it('starts the benchmark when clicking benchmark:foundation in Up next', async () => {
+    const onStart = vi.fn();
+    renderLauncher({ onStart });
+    await waitFor(() => expect(screen.getByText('Up next')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: /^Run baseline benchmark/ }));
+
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(onStart.mock.calls[0][0].benchmark.formId).toBe('b');
+  });
+
+  it('starts the benchmark via autoStartRecommendationId (Continue Today\'s Routine)', async () => {
+    const onStart = vi.fn();
+    const onAutoStartConsumed = vi.fn();
+    renderLauncher({
+      onStart,
+      autoStartRecommendationId: 'benchmark:foundation',
+      onAutoStartConsumed,
+      onNavigate: vi.fn(),
+    });
+
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(onAutoStartConsumed).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][0].benchmark.formId).toBe('b');
+  });
+
+  it('consumes ?start=benchmark before launching the benchmark session once', async () => {
+    const callOrder = [];
+    const onBenchmarkStartConsumed = vi.fn(() => callOrder.push('consumed'));
+    getPostBenchmarkProtocol.mockImplementation(async () => {
+      callOrder.push('protocol');
+      return protocolFormB;
+    });
+    const onStart = vi.fn();
+
+    renderLauncher({
+      onStart,
+      startBenchmark: true,
+      onBenchmarkStartConsumed,
+    });
+
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(onBenchmarkStartConsumed).toHaveBeenCalledTimes(1);
+    expect(getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+    expect(callOrder).toEqual(['consumed', 'protocol']);
+    expect(onStart.mock.calls[0][0].benchmark.formId).toBe('b');
+  });
+});

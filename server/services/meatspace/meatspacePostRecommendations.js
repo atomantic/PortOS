@@ -29,6 +29,8 @@ import { getMorseProgress, MAX_KOCH_LEVEL } from './meatspacePostMorse.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { loadPostHistory } from './postSessionHistory.js';
+import { benchmarkCompatibility } from './postBenchmark.js';
+import { normalizeYmd, recordDayKey, ymdToUTC } from '../../lib/post/postStreak.js';
 
 export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, history } = {}) {
   const postHistory = history ?? await loadPostHistory();
@@ -98,6 +100,33 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   // today in the pool after their due date advances, so completion cannot swap
   // another challenge into the day's fixed five slots.
   const practicedToday = practicedTodayFromActivity(sessions, training, todayStr, timezone);
+
+  let compatibleBenchmarkCount = 0;
+  let latestCompatibleBenchmarkDate = null;
+  let benchmarkRanToday = false;
+  const normalizedToday = normalizeYmd(todayStr, timezone);
+  for (const session of sessions || []) {
+    if (benchmarkCompatibility(session) !== 'compatible') continue;
+    compatibleBenchmarkCount += 1;
+    const dayKey = recordDayKey(session, timezone);
+    if (!dayKey) continue;
+    if (!latestCompatibleBenchmarkDate || dayKey > latestCompatibleBenchmarkDate) {
+      latestCompatibleBenchmarkDate = dayKey;
+    }
+    if (normalizedToday && dayKey === normalizedToday) {
+      benchmarkRanToday = true;
+    }
+  }
+  const normalizedLatestBenchmark = normalizeYmd(latestCompatibleBenchmarkDate, timezone);
+  const daysSinceLatestBenchmark = normalizedToday && normalizedLatestBenchmark
+    ? Math.floor((ymdToUTC(normalizedToday) - ymdToUTC(normalizedLatestBenchmark)) / 86400000)
+    : null;
+  const benchmark = {
+    compatibleCount: compatibleBenchmarkCount,
+    latestDate: normalizedLatestBenchmark,
+    daysSinceLatest: daysSinceLatestBenchmark,
+    ranToday: benchmarkRanToday,
+  };
   const memoryItems = await getMemoryItems();
   const learnDecksLoaded = Array.isArray(learnDecks);
   const learnEnabled = isRecDrillRunnable(config, 'learn', 'learn-cards');
@@ -159,10 +188,11 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
       dueMemoryItems: enabledDueMemoryItems,
       dueLearnCards,
       dueReviews: enabledDueReviews,
+      benchmark,
       weakestSkill,
       stalled,
       hasHistory: sessions.length > 0,
-      practicedToday,
+      practicedToday: { ...practicedToday, completedBenchmark: benchmarkRanToday },
       limit,
     }),
     // The client's Quick-session composer rotates its own domain picks off the

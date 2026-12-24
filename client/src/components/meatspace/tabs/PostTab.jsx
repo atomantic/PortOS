@@ -89,6 +89,9 @@ const RUN_PARAM = 'run';
 // ran out while nobody was there. The run keeps the params in its URL, so a reload still
 // saves and still knows `?returnTo=`.
 const isOneDrillRun = (search) => new URLSearchParams(search).get('start') === 'one';
+// `?start=benchmark` launches the next alternating fixed benchmark form once;
+// the launcher consumes and clears the param before starting so reload/Back never restarts it.
+const isBenchmarkRun = (search) => new URLSearchParams(search).get('start') === 'benchmark';
 
 export default function PostTab({ tab = 'launcher', subtab, mode }) {
   const navigate = useNavigate();
@@ -586,6 +589,13 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               onStart={handleStart}
               startOne={isOneDrillRun(location.search)}
               onStartOne={handleStartOne}
+              startBenchmark={isBenchmarkRun(location.search)}
+              onBenchmarkStartConsumed={() => {
+                const params = new URLSearchParams(location.search);
+                params.delete('start');
+                const rest = params.toString();
+                navigate(`${location.pathname}${rest ? `?${rest}` : ''}`, { replace: true });
+              }}
               autoStartRecommendationId={new URLSearchParams(location.search).get('continue')}
               onAutoStartConsumed={() => navigate('/post/launcher', { replace: true })}
               onNavigate={navigate}

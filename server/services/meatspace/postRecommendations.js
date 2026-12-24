@@ -75,6 +75,8 @@ export async function getPostReviewReps(now = new Date(), limit = 2) {
 // Cap on how many recommendations the launcher/widget surface — enough to fill
 // an "Up next" panel without becoming a wall of tasks.
 export const RECOMMENDATION_LIMIT = 5;
+// Periodic check-in interval in local calendar days for the fixed benchmark battery.
+export const BENCHMARK_CADENCE_DAYS = 14;
 // Coarse module → domain routing for weak-skill recommendations. Only the
 // domains a weak-skill rec can name are needed here; the full map lives on the
 // client (constants.js DRILL_TO_DOMAIN). Prettify falls back to the drill type.
@@ -327,6 +329,7 @@ export function composePostRecommendations({
   dueMemoryItems = [],
   dueLearnCards = 0,
   dueReviews = [],
+  benchmark = null,
   weakestSkill = null,
   stalled = [],
   hasHistory = false,
@@ -384,6 +387,24 @@ export function composePostRecommendations({
     });
   }
 
+  const benchmarkCount = typeof benchmark?.compatibleCount === 'number' ? benchmark.compatibleCount : null;
+  const benchmarkDaysSince = typeof benchmark?.daysSinceLatest === 'number' ? benchmark.daysSinceLatest : null;
+  const benchmarkDue = benchmarkCount === 0
+    || (benchmarkCount != null && benchmarkCount > 0 && benchmarkDaysSince != null && benchmarkDaysSince >= BENCHMARK_CADENCE_DAYS);
+  if (benchmarkDue) {
+    const isBaseline = benchmarkCount === 0;
+    recs.push({
+      id: 'benchmark:foundation',
+      kind: 'benchmark-due',
+      title: isBaseline ? 'Run baseline benchmark' : 'Run benchmark check-in',
+      detail: isBaseline
+        ? 'Optional two-drill fixed battery to set your baseline score'
+        : `Optional ${BENCHMARK_CADENCE_DAYS}-day check-in — ${benchmarkDaysSince} days since your last compatible run`,
+      deepLink: '/post/launcher?start=benchmark',
+      drillType: null,
+    });
+  }
+
   if (weakestSkill) {
     recs.push({
       id: `weak-skill:${weakestSkill.key}`,
@@ -428,6 +449,9 @@ export function composePostRecommendations({
   // recs, a drill TYPE for the ladder/weak-skill ones, and — for the "run a full
   // self-test" fallback, which names neither — any scored session at all.
   const isPracticedToday = (rec) => {
+    if (rec.kind === 'benchmark-due') {
+      return Boolean(practicedToday?.completedBenchmark || benchmark?.ranToday);
+    }
     if (rec.memoryItemId) return doneItems.has(rec.memoryItemId);
     if (rec.drillType) return doneTypes.has(rec.drillType);
     return Boolean(practicedToday?.completedSession);

@@ -48,6 +48,7 @@ import {
   weakestSkillsFromStats,
 } from './meatspacePost.js';
 import { getPostRecommendations } from './meatspacePostRecommendations.js';
+import { POST_BENCHMARK_PROTOCOL } from './postBenchmark.js';
 import { atomicWrite } from '../../lib/fileUtils.js';
 
 beforeEach(() => {
@@ -760,8 +761,26 @@ describe('getPostRecommendations drill rotation (issue #5319)', () => {
   it('advances the top recommendation across days instead of repeating one drill', async () => {
     vi.useFakeTimers();
     // Baseline history OUTSIDE the three-day window, so both drills carry an
-    // accuracy signal and neither starts out "recently practiced".
-    state.sessions = [scored('2026-03-04', 'digit-span', 0.4), scored('2026-03-04', 'n-back', 0.4)];
+    // accuracy signal and neither starts out "recently practiced". Seed a
+    // recent compatible benchmark (< 14 days old) so the benchmark tier stays
+    // satisfied and this test isolates heuristic-tier rotation.
+    state.sessions = [
+      scored('2026-03-04', 'digit-span', 0.4),
+      scored('2026-03-04', 'n-back', 0.4),
+      {
+        id: 'bench-recent',
+        date: '2026-03-05',
+        score: 80,
+        durationMs: 60000,
+        benchmark: {
+          protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+          protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+          scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+          formId: 'a',
+        },
+        tasks: [],
+      },
+    ];
 
     const heads = [];
     // Three consecutive days. Each day the user practices whatever was
@@ -936,5 +955,136 @@ describe('daily challenge mix', () => {
     const { dailyRecommendations } = await getPostRecommendations();
     expect(dailyRecommendations.some(r => r.kind === 'learn-setup')).toBe(false);
     expect(dailyRecommendations.some(r => r.id === 'daily:learn-cards')).toBe(false);
+  });
+});
+
+describe('benchmark cadence recommendations', () => {
+  const compatibleBenchmarkSession = (date, formId = 'a') => ({
+    id: `bench-${date}-${formId}`,
+    date,
+    score: 84,
+    durationMs: 90000,
+    benchmark: {
+      protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+      protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+      scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+      formId,
+    },
+    tasks: [],
+  });
+
+  const legacyBenchmarkSession = (date) => ({
+    id: `bench-legacy-${date}`,
+    date,
+    score: 80,
+    durationMs: 90000,
+    benchmark: {
+      protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+      protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+      scorerVersion: 'post-deterministic-v1',
+      formId: 'a',
+    },
+    tasks: [],
+  });
+
+  it('places benchmark-due below recall tiers and above heuristic tiers in composePostRecommendations', () => {
+    const recs = composePostRecommendations({
+      dueMemoryItems: [{ id: 'song', title: 'Elements' }],
+      dueLearnCards: 3,
+      dueReviews: [{ skillId: 'multiplication:L1', label: 'Multiplication 1×2', drillType: 'multiplication', kind: 'multiplication', status: 'due' }],
+      benchmark: { compatibleCount: 0, latestDate: null, daysSinceLatest: null, ranToday: false },
+      weakestSkill: { key: 'cognitive:n-back', type: 'n-back', accuracy: 0.5 },
+      stalled: [{ drillType: 'powers', label: 'Powers', remaining: 3, nextLabel: 'Level 2', deepLink: '/post/launcher' }],
+      hasHistory: true,
+      limit: 10,
+    });
+    expect(recs.map(r => r.kind)).toEqual([
+      'memory-due',
+      'learn-due',
+      'skill-review',
+      'benchmark-due',
+      'weak-skill',
+      'stalled-progression',
+    ]);
+    const bench = recs.find(r => r.kind === 'benchmark-due');
+    expect(bench).toMatchObject({
+      id: 'benchmark:foundation',
+      kind: 'benchmark-due',
+      deepLink: '/post/launcher?start=benchmark',
+      drillType: null,
+      practicedToday: false,
+    });
+  });
+
+  it('does not demote benchmark-due for a regular daily session, and demotes it when a compatible benchmark ran today', () => {
+    const afterRegularSession = composePostRecommendations({
+      benchmark: { compatibleCount: 0, latestDate: null, daysSinceLatest: null, ranToday: false },
+      weakestSkill: { key: 'cognitive:n-back', type: 'n-back', accuracy: 0.5 },
+      practicedToday: { drillTypes: ['n-back'], completedSession: true, completedBenchmark: false },
+    });
+    expect(afterRegularSession[0]).toMatchObject({ id: 'benchmark:foundation', practicedToday: false });
+
+    const afterBenchmarkToday = composePostRecommendations({
+      benchmark: { compatibleCount: 0, latestDate: null, daysSinceLatest: null, ranToday: true },
+      weakestSkill: { key: 'cognitive:n-back', type: 'n-back', accuracy: 0.5 },
+      practicedToday: { drillTypes: [], completedSession: true, completedBenchmark: true },
+    });
+    expect(afterBenchmarkToday.map(r => r.kind)).toEqual(['weak-skill', 'benchmark-due']);
+    expect(afterBenchmarkToday[1]).toMatchObject({ id: 'benchmark:foundation', practicedToday: true });
+  });
+
+  it('includes baseline benchmark:foundation when zero compatible runs exist (even with legacy runs)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T12:00:00.000Z'));
+    state.memoryItems = [{
+      id: 'raven', title: 'The Raven', type: 'poem', content: { chunks: [] },
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-12-22T00:00:00.000Z' },
+      mastery: { overallPct: 40, chunks: {} },
+    }];
+    state.sessions = [legacyBenchmarkSession('2026-12-22')];
+
+    const { recommendations } = await getPostRecommendations({ limit: 10 });
+    const memoryIdx = recommendations.findIndex(r => r.kind === 'memory-due');
+    const benchIdx = recommendations.findIndex(r => r.id === 'benchmark:foundation');
+    expect(memoryIdx).toBeGreaterThanOrEqual(0);
+    expect(benchIdx).toBeGreaterThan(memoryIdx);
+    expect(recommendations[benchIdx]).toMatchObject({
+      id: 'benchmark:foundation',
+      kind: 'benchmark-due',
+      deepLink: '/post/launcher?start=benchmark',
+      practicedToday: false,
+    });
+  });
+
+  it('omits benchmark:foundation when a compatible run completed fewer than 14 days ago', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T12:00:00.000Z'));
+    state.config = { memory: { enabled: false }, topics: { memory: { enabled: false } } };
+
+    // 13 days ago → omit
+    state.sessions = [compatibleBenchmarkSession('2026-12-10')];
+    const recent = await getPostRecommendations();
+    expect(recent.recommendations.some(r => r.id === 'benchmark:foundation')).toBe(false);
+
+    // Same day → omit
+    state.sessions = [compatibleBenchmarkSession('2026-12-23')];
+    const today = await getPostRecommendations();
+    expect(today.recommendations.some(r => r.id === 'benchmark:foundation')).toBe(false);
+  });
+
+  it('includes periodic check-in benchmark:foundation when 14 or more local days have elapsed', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T12:00:00.000Z'));
+    state.config = { memory: { enabled: false }, topics: { memory: { enabled: false } } };
+    state.sessions = [compatibleBenchmarkSession('2026-12-09')];
+
+    const { recommendations } = await getPostRecommendations();
+    expect(recommendations[0]).toMatchObject({
+      id: 'benchmark:foundation',
+      kind: 'benchmark-due',
+      deepLink: '/post/launcher?start=benchmark',
+      practicedToday: false,
+    });
+    expect(recommendations[0].detail).toMatch(/14 days/);
   });
 });
