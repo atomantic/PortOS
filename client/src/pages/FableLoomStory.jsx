@@ -46,6 +46,7 @@ import LoomEpisodeFeedback from '../components/fableloom/LoomEpisodeFeedback';
 import LoomMediaJobWatchers from '../components/fableloom/LoomMediaJobWatchers';
 import LoomNodeEditor from '../components/fableloom/LoomNodeEditor';
 import useSceneVideo from '../components/fableloom/useSceneVideo';
+import useRecordForm from '../components/fableloom/useRecordForm';
 import LoomValidationPanel from '../components/fableloom/LoomValidationPanel';
 import LoomAiRunStatus from '../components/fableloom/LoomAiRunStatus';
 import { lazyWithReload } from '../lib/lazyWithReload.js';
@@ -979,12 +980,18 @@ export default function FableLoomStory({ view = 'graph' }) {
   );
 }
 
+const toEpisodeForm = (episode) => ({
+  title: episode.title || '', synopsis: episode.synopsis || '', guidance: '',
+});
+
 /**
  * Episode setup drawer — title/synopsis (the weave inputs), the AI weave
  * controls, and episode deletion.
  */
 function EpisodeSetupDrawer({ open, onClose, loom, episode, onLoomUpdate, onFeedbackStarted, onDeleted }) {
-  const [form, setForm] = useState({ title: '', synopsis: '', guidance: '' });
+  // Guidance is episode-local scratch input, never on the record: carrying it into
+  // the next episode can contradict that episode's graph.
+  const [form, setForm, settle] = useRecordForm(episode.id, toEpisodeForm(episode));
   // The weave reads server-side state (title/synopsis), so it gates on
   // in-flight meta saves per the client save-gating convention.
   const [metaSaving, setMetaSaving] = useState(0);
@@ -995,20 +1002,15 @@ function EpisodeSetupDrawer({ open, onClose, loom, episode, onLoomUpdate, onFeed
   const expansionRouteRef = useRef({});
   const hasScenes = episode.nodes.length > 0;
 
-  // Sync from the record on episode switch ONLY — re-syncing on every server
-  // echo would clobber typing in a sibling field while a blur-save
-  // round-trips (same rule as the scene editor). Guidance is intentionally
-  // episode-local scratch input; carrying it into the next episode can make an
-  // otherwise valid outline request contradict that episode's graph.
-  useEffect(() => {
-    setForm({ title: episode.title || '', synopsis: episode.synopsis || '', guidance: '' });
-  }, [episode.id]);
-
   const saveMeta = async (key) => {
     if (form[key] === (episode[key] || '')) return;
     setMetaSaving((n) => n + 1);
     await updateLoomEpisode(loom.id, episode.id, { [key]: form[key] }, { silent: true })
-      .then(onLoomUpdate)
+      .then((updated) => {
+        const saved = updated?.episodes?.find((e) => e.id === episode.id);
+        if (saved) settle({ [key]: form[key] }, toEpisodeForm(saved));
+        onLoomUpdate(updated);
+      })
       .catch((err) => toast.error(`Save failed: ${err.message}`));
     setMetaSaving((n) => n - 1);
   };

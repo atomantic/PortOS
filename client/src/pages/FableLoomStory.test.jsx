@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { generateImage, generateVideo } from '../services/apiImageVideo.js';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from '../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
 import { findEnabledByRole } from '../test/enabledBarrier.js';
@@ -129,7 +129,13 @@ vi.mock('../components/fableloom/LoomEpisodeOutlinePlanner', () => ({
     <button type="button" onClick={() => onExpand({ providerId: 'writer', model: 'example-model', effort: 'low' })}>Expand validated outline to teleplay</button>
   ),
 }));
-vi.mock('../components/fableloom/LoomEpisodeFeedback', () => ({ default: () => null }));
+const feedbackPanel = vi.hoisted(() => ({ onLoomUpdate: null }));
+vi.mock('../components/fableloom/LoomEpisodeFeedback', () => ({
+  default: ({ onLoomUpdate }) => {
+    feedbackPanel.onLoomUpdate = onLoomUpdate;
+    return null;
+  },
+}));
 vi.mock('../components/fableloom/LoomNodeEditor', () => ({
   default: ({ node }) => <div>Editing scene: {node.title}</div>,
 }));
@@ -155,7 +161,7 @@ vi.mock('../components/fableloom/LoomValidationPanel', () => ({
   },
 }));
 
-import { addLoomNode, getLoom, weaveLoomEpisode, updateLoomNode, startLoomFalVideo, listLoomFalVideos } from '../services/apiFableLoom.js';
+import { addLoomNode, getLoom, weaveLoomEpisode, updateLoomEpisode, updateLoomNode, startLoomFalVideo, listLoomFalVideos } from '../services/apiFableLoom.js';
 import { getUniverse } from '../services/apiUniverseBuilder.js';
 import { getPipelineSeries } from '../services/apiPipeline.js';
 import { listStoryboards, makeStoryboardFromFableLoom } from '../services/apiStoryboards.js';
@@ -431,6 +437,26 @@ describe('FableLoomStory episode expansion safety', () => {
     expect(screen.getByRole('heading', { name: 'Episode setup' })).toBeInTheDocument();
     expect(screen.getByLabelText('Title')).toHaveValue('The First Door');
     expect(screen.getByLabelText('Synopsis (feeds the weave)')).toHaveValue('A choice waits in the dark.');
+  });
+
+  it('follows an AI edit to title and synopsis without saving the old text back', async () => {
+    const user = userEvent.setup();
+    getLoom.mockResolvedValue(loom({ episodes: [episode()] }));
+    renderEditor('/fableloom/loom-1/ep-1');
+    await user.click(await screen.findByRole('button', { name: 'Edit episode' }));
+    await user.type(screen.getByLabelText('Guidance (optional)'), 'lean into dread');
+
+    act(() => feedbackPanel.onLoomUpdate(loom({
+      episodes: [episode({ title: 'The Second Door', synopsis: 'The dark answers.' })],
+    })));
+
+    expect(screen.getByLabelText('Title')).toHaveValue('The Second Door');
+    expect(screen.getByLabelText('Synopsis (feeds the weave)')).toHaveValue('The dark answers.');
+    expect(screen.getByLabelText('Guidance (optional)')).toHaveValue('lean into dread');
+    await user.click(screen.getByLabelText('Title'));
+    await user.tab();
+    await user.tab();
+    expect(updateLoomEpisode).not.toHaveBeenCalled();
   });
 
   it('clears outline guidance when the editor switches episodes', async () => {

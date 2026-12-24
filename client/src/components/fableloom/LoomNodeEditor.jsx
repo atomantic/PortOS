@@ -41,7 +41,6 @@ export default function LoomNodeEditor({
     onAutomateFalVideo,
   });
 
-  if (!form) return null;
   const aiBlocked = pendingSaves > 0;
   const helperMode = loom.participationMode === 'helper';
   const audienceConnected = !helperMode || form.audienceConnection === 'connected';

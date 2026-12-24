@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
 import { findEnabledByRole } from '../../test/enabledBarrier.js';
@@ -83,6 +84,32 @@ const renderEditor = (transitions = [existingPath]) => {
   );
   return { onLoomUpdate, onGenerateImage, onGenerateVideo, onAutomateFalVideo };
 };
+
+const loomWith = (...nodes) => ({ ...loom, episodes: [{ id: 'ep-1', nodes }] });
+
+// Folds loom updates back into props the way the story page does.
+function LiveEditor({ nodes }) {
+  const [current, setCurrent] = useState(nodes);
+  return (
+    <LoomNodeEditor
+      loom={loom}
+      episode={{ id: 'ep-1', nodes: current }}
+      node={current[0]}
+      onLoomUpdate={(next) => { if (next?.episodes) setCurrent(next.episodes[0].nodes); }}
+      onClearSelection={() => {}}
+    />
+  );
+}
+
+const editorFor = (node) => (
+  <LoomNodeEditor
+    loom={loom}
+    episode={{ id: 'ep-1', nodes: [node, makeNodes([])[1]] }}
+    node={node}
+    onLoomUpdate={vi.fn()}
+    onClearSelection={() => {}}
+  />
+);
 
 const renderHelperEditor = () => {
   const nodes = makeNodes([existingPath]);
@@ -492,18 +519,8 @@ describe('LoomNodeEditor scene media', () => {
     const user = userEvent.setup();
     const nodes = makeNodes([existingPath]);
     nodes[0].playbackMode = 'cut';
-    branchLoomNode.mockResolvedValue({
-      loom: { ...loom, episodes: [{ id: 'ep-1', nodes: [{ ...nodes[0], playbackMode: 'decision' }] }] },
-    });
-    render(
-      <LoomNodeEditor
-        loom={loom}
-        episode={{ id: 'ep-1', nodes }}
-        node={nodes[0]}
-        onLoomUpdate={vi.fn()}
-        onClearSelection={() => {}}
-      />,
-    );
+    branchLoomNode.mockResolvedValue({ loom: loomWith({ ...nodes[0], playbackMode: 'decision' }, nodes[1]) });
+    render(<LiveEditor nodes={nodes} />);
 
     await user.click(screen.getByRole('button', { name: 'Branch with AI' }));
 
@@ -573,5 +590,120 @@ describe('LoomNodeEditor scene media', () => {
 
     expect(screen.getByText(/contains rendered character dialogue/)).toBeInTheDocument();
     expect(screen.getByText(/Tip: Render dialogue separately/)).toBeInTheDocument();
+  });
+});
+
+describe('LoomNodeEditor following the record', () => {
+  it('shows text and path labels changed elsewhere, and leaving a field saves nothing', async () => {
+    const user = userEvent.setup();
+    const [node] = makeNodes([existingPath]);
+    const { rerender } = render(editorFor(node));
+
+    rerender(editorFor({ ...node, prose: 'The wind rises.', transitions: [{ ...existingPath, intent: 'retreat' }] }));
+
+    expect(screen.getByDisplayValue('The wind rises.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Intent')).toHaveValue('retreat');
+    await user.click(screen.getByDisplayValue('The wind rises.'));
+    await user.tab();
+    await user.click(screen.getByLabelText('Intent'));
+    await user.tab();
+    expect(updateLoomNode).not.toHaveBeenCalled();
+    expect(updateLoomTransition).not.toHaveBeenCalled();
+  });
+
+  it('keeps unsaved typing when the update changes another field', async () => {
+    const user = userEvent.setup();
+    const [node] = makeNodes([existingPath]);
+    const { rerender } = render(editorFor(node));
+    await user.type(screen.getByLabelText('Video prompt'), ' Then dark.');
+    await user.type(screen.getByLabelText('Intent'), ' slowly');
+    // Typing in the path field blurred the prompt; only what follows is under test.
+    await user.type(screen.getByLabelText('Image prompt'), ' at dusk');
+
+    rerender(editorFor({ ...node, prose: 'The wind rises.', title: 'The Door' }));
+
+    expect(screen.getByLabelText('Image prompt')).toHaveValue('an ancient gate at dusk');
+    expect(screen.getByDisplayValue('The wind rises.')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('The Door')).toBeInTheDocument();
+  });
+
+  it('adds paths from Branch without discarding an unsaved path label', async () => {
+    const user = userEvent.setup();
+    const nodes = makeNodes([existingPath]);
+    let finishBranch;
+    branchLoomNode.mockImplementation(() => new Promise((resolve) => { finishBranch = resolve; }));
+    render(<LiveEditor nodes={nodes} />);
+
+    await user.click(screen.getByRole('button', { name: 'Branch with AI' }));
+    await user.type(screen.getByLabelText('Intent'), ' quietly');
+    const added = { id: 'tr-2', targetNodeId: 'n2', intent: 'climb over', triggers: [], description: '' };
+    await act(async () => finishBranch({
+      loom: loomWith({ ...nodes[0], transitions: [existingPath, added] }, nodes[1]),
+    }));
+
+    expect(screen.getByText('Viewer paths (2)')).toBeInTheDocument();
+    expect(screen.getAllByLabelText('Intent').map((input) => input.value)).toEqual(['enter quietly', 'climb over']);
+  });
+
+  it('takes the stored form of its own save, then follows later changes', async () => {
+    const user = userEvent.setup();
+    const nodes = makeNodes([existingPath]);
+    updateLoomNode.mockResolvedValue(loomWith({ ...nodes[0], imagePrompt: 'a red door' }, nodes[1]));
+    render(<LiveEditor nodes={nodes} />);
+    const prompt = screen.getByLabelText('Image prompt');
+
+    await user.clear(prompt);
+    await user.type(prompt, '  a red door  ');
+    await user.tab();
+
+    await waitFor(() => expect(prompt).toHaveValue('a red door'));
+    updateLoomNode.mockClear();
+    await user.click(prompt);
+    await user.tab();
+    expect(updateLoomNode).not.toHaveBeenCalled();
+  });
+
+  it('lets a path follow the record after typing that changes nothing', async () => {
+    const user = userEvent.setup();
+    const [node] = makeNodes([existingPath]);
+    const { rerender } = render(editorFor(node));
+    const triggers = screen.getByDisplayValue('go in');
+
+    await user.type(triggers, ';');
+    await user.tab();
+    rerender(editorFor({ ...node, transitions: [{ ...existingPath, triggers: ['retreat'] }] }));
+
+    expect(triggers).toHaveValue('retreat');
+    expect(updateLoomTransition).not.toHaveBeenCalled();
+  });
+
+  it('keeps what was typed while the field was saving', async () => {
+    const user = userEvent.setup();
+    const nodes = makeNodes([existingPath]);
+    let finishSave;
+    updateLoomNode.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
+    render(<LiveEditor nodes={nodes} />);
+    const prompt = screen.getByLabelText('Image prompt');
+
+    await user.type(prompt, ' at dusk');
+    await user.tab();
+    // Back to exactly what the record held before the save went out.
+    await user.clear(prompt);
+    await user.type(prompt, 'an ancient gate');
+    await act(async () => finishSave(loomWith({ ...nodes[0], imagePrompt: 'an ancient gate at dusk' }, nodes[1])));
+
+    expect(prompt).toHaveValue('an ancient gate');
+  });
+
+  it('replaces the whole form when the scene changes', async () => {
+    const user = userEvent.setup();
+    const [node, other] = makeNodes([existingPath]);
+    const { rerender } = render(editorFor(node));
+    await user.type(screen.getByLabelText('Image prompt'), ' at dusk');
+
+    rerender(editorFor({ ...other, imagePrompt: 'torches' }));
+
+    expect(screen.getByLabelText('Image prompt')).toHaveValue('torches');
+    expect(screen.getByText('Viewer paths (0)')).toBeInTheDocument();
   });
 });
