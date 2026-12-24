@@ -85,8 +85,9 @@ change. For an intentional migration:
    repository ruleset. GitHub omits bypass actors from the preview API unless
    that account has ruleset write access; PortOS refuses to guess them. Applying is off by default. An operator must export
    `PORTOS_GITHUB_RULESET_MIGRATION_REPOS` with an exact comma-separated list
-   of `owner/repo` names in the server launch environment, then restart the
-   server to pick it up. This opt-in cannot be set through the agent API.
+   of `owner/repo` names and apply it as
+   [Change a Server Setting](../TROUBLESHOOTING.md#change-a-server-setting)
+   describes for exported settings. This opt-in cannot be set through the agent API.
    No new credentials are issued to agents. The approval
    endpoint refuses agent sessions, API bearer credentials, peers and
    password-free installs. This is an application boundary, not OS isolation

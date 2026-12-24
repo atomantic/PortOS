@@ -6,7 +6,8 @@
  * never looks like "no taste". One media item gives one row, the strongest.
  *
  * Strength says how much a row proves:
- *   3  an explicit like or dislike, a written note, how a release was received
+ *   3  an explicit like or dislike (on media, a track or take, a DAW project, an HTML page
+ *      or a code animation), a written note, how a release was received
  *   2  a star, a composed board, a pin of the user's own render, an `ingredient` mark, a kept sketch,
  *      a take rejected for its era or look
  *   1  a take chosen over others in a finished video, a `bad` mark, a note on a take, a pinned import
@@ -58,14 +59,21 @@ async function commissionRows() {
 }
 
 async function annotationRows() {
-  const { listAnnotations } = await import('../mediaAnnotations.js');
+  const [{ listAnnotations }, { describeCreativeKeys }] = await Promise.all([
+    import('../mediaAnnotations.js'), import('../creativeAnnotationSubjects.js'),
+  ]);
+  const annotations = Object.entries(await listAnnotations());
+  // Tracks, takes, DAW projects, HTML pages and animations say what they are from their own stores.
+  const creative = await describeCreativeKeys(annotations.map(([key]) => key));
   // Another author is another machine of the same user.
-  return Object.entries(await listAnnotations()).map(([key, { own, others }]) => {
+  return annotations.map(([key, { own, others }]) => {
     const { starred, rating, note, updatedAt } = own || others[0];
-    return mediaRow(key, {
+    const reaction = {
       verdict: rating === 'bad' ? 'dislike' : rating === 'good' || starred ? 'like' : 'picked',
       strength: rating || note ? 3 : 2, at: updatedAt, note,
-    });
+    };
+    const item = creative.get(key);
+    return item ? { key, ...item, ...reaction } : mediaRow(key, reaction);
   });
 }
 
@@ -275,7 +283,8 @@ export async function readTasteReactions({ since = null, limit = 60 } = {}) {
       const date = row.at || assets?.get(row.datedBy || row.mediaKey)?.createdAt || row.madeAt;
       return { ...row, at: isoTime(date), subject: text(row.subject) || text(asset?.prompt), note: text(row.note) };
     }).filter(inWindow);
-    sources.push({ source, state: 'ready', count: dated.length });
+    // A row whose own store failed is shown as far as it goes, but the source is not whole.
+    sources.push({ source, state: 'ready', count: dated.length, ...(rows.some((row) => row.unread) && { incomplete: true }) });
     // Without the text of the thing, only the user's own words still say something.
     found.push(...dated.filter((row) => row.subject || (row.strength === 3 && row.note)));
   }

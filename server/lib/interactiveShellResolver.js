@@ -30,6 +30,7 @@
 import { existsSync, readdirSync } from 'fs';
 import { win32 } from 'path';
 import { findCommandOnPath, windowsPowerShell51Path } from './processEnv.js';
+import { ENV_SETTING_STEPS } from './ui/copyGlossary.js';
 
 // The Windows branch assembles WINDOWS paths, so it joins with win32 semantics
 // even on a POSIX host (otherwise `C:\Program Files/PowerShell/7/pwsh.exe`, and
@@ -122,7 +123,7 @@ function resolvePosixShell(env, exists, findOnPath) {
   // Bare name last: node-pty will search PATH.
   console.warn(
     '🐚 No interactive shell binary found on disk or PATH — falling back to bare `sh`. '
-    + 'Install bash/zsh or set PORTOS_SHELL to an existing shell.',
+    + `Install bash/zsh, or set PORTOS_SHELL to an existing shell ${ENV_SETTING_STEPS}.`,
   );
   return 'sh';
 }

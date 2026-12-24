@@ -138,9 +138,16 @@ router.post('/:id/launch-videos', loadApp, asyncHandler(async (req, res) => {
   if (options.generateMusic && options.musicTrack) throw new ServerError('Choose generated music or a library track, not both', { status: 400 });
   if (options.motionSkills) {
     // The prompt names only skills that are actually installed for the agent.
-    const { detectMotionSkills } = await import('../../lib/motionSkills.js');
-    const installed = detectMotionSkills().flatMap(pack => pack.found);
-    if (!installed.length) throw new ServerError('No motion skills are installed; run npm run setup:motion -- --skills', { status: 400, code: 'MOTION_SKILLS_MISSING' });
+    const { detectMotionSkills, installMissingMotionSkills, motionSkillFailureMessage } = await import('../../lib/motionSkills.js');
+    let installed = detectMotionSkills().flatMap(pack => pack.found);
+    if (!installed.length) {
+      // Asking for motion skills is the request to have them: install the missing packs now.
+      const { failed } = await installMissingMotionSkills();
+      installed = detectMotionSkills().flatMap(pack => pack.found);
+      if (!installed.length) {
+        throw new ServerError(failed.length ? motionSkillFailureMessage(failed) : 'No motion skills could be installed.', { status: 502, code: 'MOTION_SKILLS_MISSING' });
+      }
+    }
     options.installedMotionSkills = installed;
   }
   const { getInstanceId } = await import('../../services/instanceIdentity.js');

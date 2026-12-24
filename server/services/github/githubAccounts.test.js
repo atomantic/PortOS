@@ -194,14 +194,14 @@ describe('GitHub accounts API', () => {
       const { body: account } = await request(app).post('/api/github/accounts').send({ host: 'github.example.com', login: 'alice' });
       vi.mocked(execGh).mockRejectedValue(ghError('no oauth token found for github.example.com account alice'));
       const res = await request(app).get(`/api/github/accounts/${account.id}/status`);
-      expect(res.body).toEqual(expect.objectContaining({ status: 'not-authenticated', command: 'gh auth login --hostname github.example.com --web --clipboard' }));
+      expect(res.body).toEqual(expect.objectContaining({ status: 'not-authenticated', canSignIn: true }));
     });
 
     it('reports a missing gh binary instead of a sign-out for a named login', async () => {
       const { body: account } = await request(app).post('/api/github/accounts').send({ host: 'github.example.com', login: 'alice' });
       vi.mocked(execGh).mockRejectedValue(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }));
       const res = await request(app).get(`/api/github/accounts/${account.id}/status`);
-      expect(res.body).toEqual(expect.objectContaining({ status: 'not-installed', command: null }));
+      expect(res.body).toEqual(expect.objectContaining({ status: 'not-installed', canSignIn: false }));
     });
 
     it('flags an active login that differs from the configured one', async () => {

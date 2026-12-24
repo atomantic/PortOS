@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDawSession, patchDawSession } from '../../../services/apiDaw.js';
-import { emptyHistory, pushHistory, redoHistory, sessionPatch, undoHistory } from './dawArrangement.js';
+import { emptyHistory, pushHistory, redoHistory, rewriteHistory, sessionPatch, undoHistory } from './dawArrangement.js';
 
 export const AUTOSAVE_DELAY_MS = 700;
 
@@ -118,6 +118,8 @@ export default function useDawSession(id) {
     canRedo: !!history?.future.length,
     edit,
     replace,
+    /** Change every undo step, for a reference that undo must not bring back. Saves like an edit. */
+    rewrite: useCallback((change) => setHistory((current) => current && rewriteHistory(current, change)), []),
     undo: useCallback(() => setHistory((current) => current && undoHistory(current)), []),
     redo: useCallback(() => setHistory((current) => current && redoHistory(current)), []),
     save,

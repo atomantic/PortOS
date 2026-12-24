@@ -50,7 +50,13 @@ const SERVER_OPTIONAL_SETTINGS = {
   PORTOS_PSQL: optionalSetting('PORTOS_PSQL'),
   PORTOS_VNC_PORT: optionalSetting('PORTOS_VNC_PORT'),
   PORTOS_WORKSPACE_ROOTS: optionalSetting('PORTOS_WORKSPACE_ROOTS'),
-  FFLF_LTX2_PIXEL_BUDGET: optionalSetting('FFLF_LTX2_PIXEL_BUDGET')
+  FFLF_LTX2_PIXEL_BUDGET: optionalSetting('FFLF_LTX2_PIXEL_BUDGET'),
+  LM_STUDIO_MODELS_DIR: optionalSetting('LM_STUDIO_MODELS_DIR'),
+  PORTOS_SHELL: optionalSetting('PORTOS_SHELL'),
+  SLOTSTREAM_MODEL_DIR: optionalSetting('SLOTSTREAM_MODEL_DIR'),
+  VLLM_QWEN_WEIGHTS_DIR: optionalSetting('VLLM_QWEN_WEIGHTS_DIR'),
+  SGLANG_QWEN_WEIGHTS_DIR: optionalSetting('SGLANG_QWEN_WEIGHTS_DIR'),
+  PUBLIC_HOST: optionalSetting('PUBLIC_HOST')
 };
 
 // The Node binary every PortOS app runs on. A bare 'node' is resolved against

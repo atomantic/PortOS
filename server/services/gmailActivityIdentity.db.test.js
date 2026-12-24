@@ -238,7 +238,7 @@ describe.skipIf(!runDb)('Gmail activity identity (#15308)', () => {
   it('still erases a deleted account\'s re-keyed live rows', async () => {
     const acct = account('erase');
     await recordMessageActivity(acct, [liveMessage('erase')]);
-    expect(await deleteEvents({ accountId: acct.id })).toEqual({ deleted: 1 });
+    expect(await deleteEvents({ accountId: acct.id })).toMatchObject({ deleted: 1 });
     expect(await rowsFor('erase', acct)).toEqual([]);
   });
 });

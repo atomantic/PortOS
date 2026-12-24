@@ -1,5 +1,4 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Link } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import {
   getGitHubRepos,
@@ -23,10 +22,10 @@ import { FormField } from '../ui/FormField';
 import LoadFailedState from '../ui/LoadFailedState';
 import ListLoadError from '../ui/ListLoadError';
 import ToggleChip from '../ui/ToggleChip';
+import GitHubAccountSwitch from './GitHubAccountSwitch';
+import GitHubSignIn from './GitHubSignIn';
 
 const FILTERS = ['all', 'npm', 'secrets', 'archived'];
-const GITHUB_LOGIN_COMMAND = 'gh auth login --hostname github.com --web --clipboard';
-const GITHUB_SWITCH_COMMAND = 'gh auth switch --hostname github.com';
 const UNAVAILABLE_AUTH_STATUS = Object.freeze({
   authenticated: false,
   status: 'unavailable',
@@ -344,12 +343,7 @@ export default function GitHubReposTab() {
               )}
             </div>
             {!authStatusUnavailable && !environmentCredential && authStatus?.status !== 'not-installed' && (
-              <Link
-                to={`/shell?cmd=${encodeURIComponent(GITHUB_LOGIN_COMMAND)}`}
-                className="port-btn port-btn-primary min-h-[44px] shrink-0 pointer-fine:sm:min-h-0"
-              >
-                Sign in with GitHub
-              </Link>
+              <GitHubSignIn host="github.com" label="Sign in with GitHub" onSignedIn={loadData} className="port-btn port-btn-primary min-h-[44px] shrink-0 pointer-fine:sm:min-h-0" />
             )}
             {authStatusUnavailable && (
               <button
@@ -436,18 +430,8 @@ export default function GitHubReposTab() {
                     <span aria-hidden="true">&#9662;</span>
                   </summary>
                   <div className="absolute left-0 z-20 mt-2 w-52 rounded-lg border border-port-border bg-port-card p-1 shadow-xl sm:left-auto sm:right-0">
-                    <Link
-                      to={`/shell?cmd=${encodeURIComponent(GITHUB_LOGIN_COMMAND)}`}
-                      className="flex min-h-[44px] items-center rounded px-3 py-2 text-sm text-gray-300 hover:bg-port-border/50 hover:text-white"
-                    >
-                      Add GitHub account
-                    </Link>
-                    <Link
-                      to={`/shell?cmd=${encodeURIComponent(GITHUB_SWITCH_COMMAND)}`}
-                      className="flex min-h-[44px] items-center rounded px-3 py-2 text-sm text-gray-300 hover:bg-port-border/50 hover:text-white"
-                    >
-                      Switch GitHub account
-                    </Link>
+                    <GitHubSignIn host="github.com" label="Add GitHub account" onSignedIn={loadData} className="flex min-h-[44px] w-full items-center rounded px-3 py-2 text-left text-sm text-gray-300 hover:bg-port-border/50 hover:text-white" />
+                    <GitHubAccountSwitch host="github.com" onSwitched={loadData} />
                   </div>
                 </details>
               )}

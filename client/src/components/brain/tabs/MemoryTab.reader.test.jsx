@@ -32,7 +32,7 @@ vi.mock('../../../services/apiBrainIdeas.js', () => ({ getIdeaMatches: vi.fn().m
 vi.mock('../../../services/socket', () => ({ default: socketMock }));
 vi.mock('../../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
-function Location() { return <output data-testid="location">{useLocation().pathname}</output>; }
+function Location() { return <output data-testid="location">{useLocation().pathname}{useLocation().search}</output>; }
 function mount(path = '/brain/memory', fixedType = null) {
   vi.stubGlobal('IntersectionObserver', class {
     constructor(callback) { this.callback = callback; }
@@ -176,6 +176,46 @@ describe('Brain memory reader', () => {
     expect(await screen.findByRole('heading', { name: 'Complete conversation' })).toBeTruthy();
     expect(await screen.findByAltText('Archive thumbnail')).toBeTruthy();
     expect(screen.getByAltText('Full image')).toBeTruthy();
+  });
+
+  it('opens a search match at its message and leaves that message out of the list address', async () => {
+    const memory = { id: 'import-1', title: 'Example import', source: 'chatgpt-import', sourceRef: 'example.json', content: 'Short preview' };
+    api.getBrainMemories.mockResolvedValue({
+      items: [{ ...memory, textMatch: { messageId: 'm2', snippet: '...a lighthouse above...' } }],
+      total: 1, nextCursor: null, fullTextUnavailable: false,
+    });
+    api.getChatgptArchive.mockImplementation((_ref, options) => Promise.resolve(options?.preview ? { images: [] } : {
+      transcript: 'All of it',
+      messages: [{ id: 'm1', role: 'user', text: 'The beginning' }, { id: 'm2', role: 'assistant', text: 'There is a lighthouse above' }],
+    }));
+    // jsdom lays nothing out: give the message a position inside its scrolling box.
+    Object.defineProperties(HTMLLIElement.prototype, {
+      offsetTop: { configurable: true, get: () => 480 },
+      offsetParent: { configurable: true, get() { return this.parentElement.parentElement; } },
+    });
+    mount();
+    expect(await screen.findByText(/Match in the conversation: \.\.\.a lighthouse above/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read Example import' }));
+
+    const reader = await screen.findByRole('complementary', { name: 'Preview: Example import' });
+    const match = await within(reader).findByText('There is a lighthouse above', { exact: false });
+    const message = match.closest('li');
+    expect(message).toHaveAttribute('aria-current', 'location');
+    expect(message.parentElement.parentElement.scrollTop).toBe(480);
+    delete HTMLLIElement.prototype.offsetTop;
+    delete HTMLLIElement.prototype.offsetParent;
+
+    fireEvent.click(within(reader).getByRole('button', { name: 'Close entry reader' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.getByTestId('location').textContent).toBe('/brain/memory');
+  });
+
+  it('says when the full text of imported conversations could not be searched', async () => {
+    api.getBrainMemories.mockResolvedValue({ items: [], total: 0, nextCursor: null, fullTextUnavailable: true });
+    mount();
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Search memories' }), { target: { value: 'harbor' } });
+    expect(await screen.findByText(/could not be searched/)).toBeTruthy();
   });
 
   describe('opening the story of an imported conversation', () => {

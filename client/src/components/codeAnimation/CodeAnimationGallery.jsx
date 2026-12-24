@@ -1,7 +1,7 @@
 import ListLoadError from '../ui/ListLoadError';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Ban, CheckCircle2, Clock3, FileCode2, ImageOff, LoaderCircle, Sparkles, Trash2, X } from '../icons';
-import { Link } from '../../lib/router/index.js';
+import { Link, useSearchParams } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
@@ -20,6 +20,14 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import BenchmarkFilmGallery from './BenchmarkFilmGallery';
 import toast from '../ui/Toast';
 import { jobStatusTone } from '../../lib/jobStatusTone.js';
+import { useAnnotationMap } from '../../hooks/useMediaAnnotations';
+import useRatedViewReconcile from '../../hooks/useRatedViewReconcile';
+import { CREATIVE_ANNOTATION_KINDS, codeAnimationAnnotationKey } from '../../lib/creativeAnnotationKeys.js';
+import CreativeRating from '../media/CreativeRating';
+import RatingFilterChips from '../media/RatingFilterChips';
+
+const animationKeyOf = (item) => codeAnimationAnnotationKey(item.id);
+const ANIMATION_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.codeAnimation];
 
 const STATUS = {
   running: { icon: Clock3, label: 'In progress' },
@@ -48,7 +56,7 @@ function PosterPlaceholder({ item, capturing }) {
   return <ImageOff className="h-8 w-8 text-port-text-muted" aria-hidden="true" />;
 }
 
-function GalleryCard({ item, capturing, canceling, confirming, deleting, onCancel, onRequestDelete, onCancelDelete, onConfirmDelete }) {
+function GalleryCard({ item, capturing, canceling, confirming, deleting, onCancel, onRequestDelete, onCancelDelete, onConfirmDelete, ratings }) {
   const status = STATUS[item.status] || STATUS.failed;
   const StatusIcon = status.icon;
   const title = item.title || 'Untitled animation';
@@ -76,6 +84,12 @@ function GalleryCard({ item, capturing, canceling, confirming, deleting, onCance
           </div>
         </div>
       </Link>
+      {item.status === 'completed' && (
+        <div className="mt-1 flex flex-wrap items-center gap-1">
+          <CreativeRating annotationKey={codeAnimationAnnotationKey(item.id)} annotations={ratings.annotations}
+            onUpdate={ratings.updateAnnotation} label={title} />
+        </div>
+      )}
       {item.status === 'running' && (
         <button type="button" onClick={() => onCancel(item)} disabled={canceling}
           aria-label={`Cancel ${title}`}
@@ -108,12 +122,21 @@ function GalleryCard({ item, capturing, canceling, confirming, deleting, onCance
 
 /** Benchmark films, then every saved Run generation, newest first, each opening its job route. */
 export default function CodeAnimationGallery() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const ratingParam = searchParams.get('rating');
+  const ratingFilter = ratingParam === 'good' || ratingParam === 'bad' ? ratingParam : null;
+  const setRatingFilter = (next) => {
+    const params = new URLSearchParams(searchParams);
+    if (next) params.set('rating', next); else params.delete('rating');
+    setSearchParams(params, { replace: true });
+  };
+  // The server filters by rating, so every page of a rated view holds only rated generations.
   const fetchPage = useCallback(async ({ cursor, signal }) => {
-    const page = await listCodeAnimationJobPage({ cursor, signal });
+    const page = await listCodeAnimationJobPage({ cursor, signal, rating: ratingFilter });
     return { ...page, meta: page.counts };
-  }, []);
+  }, [ratingFilter]);
   const gallery = usePagedCollection(fetchPage);
-  const { items, setItems, removeItem, refreshFirst, replaceFirst } = gallery;
+  const { items, setItems, removeItem, refreshFirst, replaceFirst, reconcileFirst } = gallery;
   useSocketSubscription('code-animation', { onResubscribe: replaceFirst });
   useEffect(() => {
     const refresh = (event) => {
@@ -154,6 +177,12 @@ export default function CodeAnimationGallery() {
     }
   }, [items, setItems, mounted]);
 
+  const ratings = useAnnotationMap({ kinds: ANIMATION_RATING_KINDS });
+  const rate = useRatedViewReconcile({
+    filter: ratingFilter, annotations: ratings.annotations, loaded: ratings.loaded,
+    keyOf: animationKeyOf, items, setItems, reconcile: reconcileFirst, update: ratings.updateAnnotation,
+  });
+  const cardRatings = { annotations: ratings.annotations, updateAnnotation: rate };
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const [canceling, setCanceling] = useState(() => new Set());
   const [deleting, setDeleting] = useState(() => new Set());
@@ -182,9 +211,14 @@ export default function CodeAnimationGallery() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-port-text-muted">
-          {formatCount(counts?.completed)} completed · {formatCount(counts?.running)} in progress
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm text-port-text-muted">
+            {formatCount(counts?.completed)} completed · {formatCount(counts?.running)} in progress
+          </p>
+          <div className="flex items-center gap-1" role="group" aria-label="Filter by rating">
+            <RatingFilterChips value={ratingFilter} onChange={setRatingFilter} />
+          </div>
+        </div>
         <Link
           to="/code-animation/run"
           className="port-btn port-btn-primary gap-2"
@@ -192,12 +226,14 @@ export default function CodeAnimationGallery() {
           <Sparkles className="h-4 w-4" /> New animation
         </Link>
       </div>
-      <BenchmarkFilmGallery />
+      {!ratingFilter && <BenchmarkFilmGallery />}
       {!gallery.loaded && !gallery.error && <p className="text-sm text-port-text-muted">Loading animations…</p>}
       {gallery.loaded && items.length === 0 && !gallery.error && (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-port-border p-10 text-center">
           <FileCode2 className="h-8 w-8 text-port-text-muted" aria-hidden="true" />
-          <p className="text-sm text-port-text-muted">Animations you generate in Run appear here.</p>
+          <p className="text-sm text-port-text-muted">
+            {ratingFilter ? `No animations rated ${ratingFilter} yet.` : 'Animations you generate in Run appear here.'}
+          </p>
         </div>
       )}
       {items.length > 0 && (
@@ -205,7 +241,7 @@ export default function CodeAnimationGallery() {
           {items.map((item) => (
             <GalleryCard key={item.id} item={item} capturing={capturing.has(item.id)}
               canceling={canceling.has(item.id)} confirming={isConfirming(item.id)} deleting={deleting.has(item.id)}
-              onCancel={handleCancel} onRequestDelete={requestDelete} onCancelDelete={cancelDelete} onConfirmDelete={handleDelete} />
+              onCancel={handleCancel} onRequestDelete={requestDelete} onCancelDelete={cancelDelete} onConfirmDelete={handleDelete} ratings={cardRatings} />
           ))}
         </div>
       )}

@@ -316,7 +316,8 @@ describe('ecosystem.config.cjs server bind HOST (#10946)', () => {
 });
 
 describe('ecosystem.config.cjs settings added to .env on a running install (#26005)', () => {
-  const NAMES = ['PORTOS_ALLOWED_HOSTS', 'PORTOS_PGDUMP', 'PORTOS_VNC_PORT', 'PORTOS_WORKSPACE_ROOTS', 'FFLF_LTX2_PIXEL_BUDGET'];
+  const NAMES = ['PORTOS_ALLOWED_HOSTS', 'PORTOS_PGDUMP', 'PORTOS_VNC_PORT', 'PORTOS_WORKSPACE_ROOTS', 'FFLF_LTX2_PIXEL_BUDGET',
+    'LM_STUDIO_MODELS_DIR', 'PORTOS_SHELL', 'SLOTSTREAM_MODEL_DIR', 'VLLM_QWEN_WEIGHTS_DIR', 'SGLANG_QWEN_WEIGHTS_DIR', 'PUBLIC_HOST'];
   const unset = Object.fromEntries([...NAMES, 'PORTOS_COS_TRUSTED_BIN_DIRS'].map((name) => [name, undefined]));
   const envs = (content, exported = {}) => Object.fromEntries(
     loadConfig(content, { ...unset, ...exported }).apps.map((app) => [app.name, app.env]),

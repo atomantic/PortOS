@@ -97,6 +97,40 @@ describe('ProcessesTab', () => {
     expect(screen.getByRole('button', { name: 'Collapse details for example-api' })).toHaveAttribute('aria-controls', panel.id);
   });
 
+  it('leaves a reader who scrolled up where they are, inline and full screen, and follows again at the bottom (#26052)', async () => {
+    const user = userEvent.setup();
+    const write = (count) => useProcessLogs.mockReturnValue({
+      logs: Array.from({ length: count }, (_, i) => ({ line: `line ${i}`, type: 'stdout', timestamp: i })), status: 'live', retry: vi.fn(), clear: vi.fn(),
+    });
+    // The test DOM has no layout: every line is 20px high in a 200px pane.
+    const lay = (pane) => {
+      Object.defineProperty(pane, 'clientHeight', { value: 200 });
+      Object.defineProperty(pane, 'scrollHeight', { get: () => pane.childElementCount * 20 });
+      return pane;
+    };
+    const scrollTo = (pane, top) => { pane.scrollTop = top; fireEvent.scroll(pane); };
+    write(50);
+    const { rerender } = render(<ProcessesTab appId="app-1" />);
+    const show = (count) => { write(count); rerender(<ProcessesTab appId="app-1" />); };
+    await user.click(screen.getByRole('button', { name: 'Expand details for example-api' }));
+    const readBack = (pane, count) => {
+      show(count);
+      expect(pane.scrollTop).toBe(count * 20);
+      scrollTo(pane, 100);
+      show(count + 1);
+      expect(pane.scrollTop).toBe(100);
+      scrollTo(pane, (count + 1) * 20 - 200);
+      show(count + 2);
+      expect(pane.scrollTop).toBe((count + 2) * 20);
+    };
+    const inline = lay(screen.getByText('line 0').closest('[data-scroll-restore]'));
+    readBack(inline, 60);
+
+    await user.click(screen.getByRole('button', { name: 'Fullscreen' }));
+    const full = lay(within(screen.getByRole('dialog')).getByText('line 0').closest('[data-scroll-restore]'));
+    readBack(full, 70);
+  });
+
   it('stops processes for other managed apps immediately', async () => {
     const user = userEvent.setup();
     render(<ProcessesTab appId="app-1" />);

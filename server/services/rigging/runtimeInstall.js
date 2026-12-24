@@ -22,6 +22,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveCondaExecutable } from '../../lib/condaEnv.js';
 import { findCommandOnPath, softwareInstallerEnv } from '../../lib/processEnv.js';
+import { createFeatureRuntimeDriver } from '../../lib/featureRuntimeDriver.js';
 import { createSoftwareJobRunner } from '../../lib/softwareJobLog.js';
 import { runStreamingCommand } from '../../lib/streamingSpawn.js';
 import { recordSoftwareMaintenance } from '../softwareHistory.js';
@@ -211,17 +212,10 @@ export async function uninstallRiggingRuntime({ onProgress = () => {}, home = ho
   });
 }
 
-// The latest explicit toggle. `null` until one arrives in this process.
-let desired = null;
 let runtimeHome = null;
-/** Test-only seam: forget the toggle and, optionally, point the jobs at a disposable home. */
-export const __resetRiggingDesiredState = (home = null) => {
-  desired = null;
-  runtimeHome = home;
-};
 const jobHome = () => runtimeHome ?? homedir();
 
-function start({ io, goal }) {
+function launch({ io, goal, onSettled }) {
   const install = goal === true;
   const changed = () => emitToOperatorsOn(io, 'software:changed', { reason: 'rigging' });
   const job = riggingRuntimeJobs.start({
@@ -236,46 +230,38 @@ function start({ io, goal }) {
     emit: (frame) => emitToOperatorsOn(io, RIGGING_RUNTIME_EVENT, frame),
     onSettled: async () => {
       changed();
-      // The toggle moved while this job ran: drive to the latest state.
-      if (desired !== null && desired !== goal) await drive({ io });
+      await onSettled();
     },
   });
   changed();
   return job;
 }
 
-async function drive({ io }) {
-  try {
-    if (desired) {
-      const readiness = await getRiggingReadiness({ refresh: true });
-      adoptVerifiedInstall(jobHome(), readiness);
-      if (!readiness.installable || !riggingInstallPlan().canInstall) return null;
-      return start({ io, goal: true });
-    }
-    // The removal job itself verifies ownership (with a fresh readiness probe) and names a
-    // folder it refuses; here only "nothing at the path" skips it.
-    const prefix = riggingOwnedPrefix(jobHome());
-    if (!existsSync(prefix) && !isSymlink(prefix)) return null;
-    return start({ io, goal: false });
-  } catch (error) {
-    // A busy job settles later and re-drives from its onSettled.
-    console.log(`⏭️ Rigging runtime ${desired ? 'install' : 'removal'} not started: ${error.message}`);
-    return null;
+async function needed(goal) {
+  if (goal) {
+    const readiness = await getRiggingReadiness({ refresh: true });
+    adoptVerifiedInstall(jobHome(), readiness);
+    return readiness.installable === true && riggingInstallPlan().canInstall;
   }
+  // The removal job itself verifies ownership (with a fresh readiness probe) and names a
+  // folder it refuses; here only "nothing at the path" skips it.
+  const prefix = riggingOwnedPrefix(jobHome());
+  return existsSync(prefix) || isSymlink(prefix);
 }
+
+const driver = createFeatureRuntimeDriver({ label: 'Rigging runtime', jobs: riggingRuntimeJobs, needed, launch });
+
+/** Test-only seam: forget the toggle and, optionally, point the jobs at a disposable home. */
+export const __resetRiggingDesiredState = (home = null) => {
+  driver.reset();
+  runtimeHome = home;
+};
 
 /**
  * Feature toggle hook: on installs a missing runtime, off removes the PortOS-owned one.
  * Never throws (the toggle itself already saved); the card shows the state.
  */
-export async function reconcileRiggingRuntime({ io, enabled }) {
-  desired = enabled === true;
-  if (riggingRuntimeJobs.status().job) return null;
-  return drive({ io });
-}
+export const reconcileRiggingRuntime = ({ io, enabled }) => driver.reconcile({ io, enabled });
 
 /** The card's Install/Retry: accepted only while the feature is on. */
-export function startRiggingInstall({ io }) {
-  desired = true;
-  return start({ io, goal: true });
-}
+export const startRiggingInstall = ({ io }) => driver.install({ io });

@@ -99,8 +99,9 @@ completeness, a fresh SHA-256 check of every manifest data file, and an rsync
 dry run against an empty temporary directory. The dry run plans a transfer
 without copying media. The report shows how many manifest files were checked.
 For older snapshots without recorded exclusion metadata, current defaults are
-shown for reference. PortOS dumps exclude row data from `restore_receipts` and
-`media_assets`. Time Machine and other external backups have their own
+shown for reference. PortOS dumps exclude row data from `restore_receipts`,
+`media_assets` and `conversation_text`, the full-text index of imported
+conversations, which PortOS rebuilds from the archives. Time Machine and other external backups have their own
 verification procedures.
 
 Database replay needs a local Docker engine in Linux container mode, with the

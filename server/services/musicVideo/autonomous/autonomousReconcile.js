@@ -6,7 +6,7 @@ import { trimTo } from '../../../lib/textUtils.js';
 import { productionTargets } from '../production/productionPlan.js';
 import { AUTONOMOUS_LIMIT_BOUNDS, AUTONOMOUS_MAINTENANCE_STEP, isOrchestratedRun } from '../../../lib/musicVideo/musicVideoAutonomous.js';
 import { getProject } from '../projects/projects.js';
-import { isMaintenanceHold, maintenance } from '../../../lib/maintenanceAdmission.js';
+import { maintenance, refusedByHold } from '../../../lib/maintenanceAdmission.js';
 import { musicVideoEvents } from '../events.js';
 import { musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
 import {
@@ -21,7 +21,7 @@ import {
   park,
   logParkedRun,
   parkReconcileFailure,
-  resumeAfterMaintenance,
+  waitForMaintenance,
 } from './autonomousRunStore.js';
 import {
   rendersFromCode,
@@ -127,15 +127,26 @@ export async function onProductionEvent({ projectId, runId, run: production }) {
     // the director's replacement run or start a new one.
     await park(projectId, 'needs-human', { error: reason || 'Production was canceled', errorCode: 'PRODUCTION_CANCELED' });
   } else if (production.status === 'awaiting-video') {
-    if (run.status === 'running') await settleStills(projectId, run, runId);
+    if (run.status === 'running') await settleStills(projectId, run, runId, replayProduction(projectId, runId));
   } else if (production.status === 'limit-reached' && run.status === 'running' && await raiseSizedLimit(projectId, runId, run, project, production)) {
     // The default generation limit grew to the planned shots and production goes on.
-  } else if (['blocked', 'stopped'].includes(production.status) && run.status === 'running' && await settleBlockedProduction(projectId, run, runId)) {
+  } else if (['blocked', 'stopped'].includes(production.status) && run.status === 'running' && await settleBlockedProduction(projectId, run, runId, replayProduction(projectId, runId))) {
     // A run set to approve settled the stop itself and production goes on.
   } else if (PRODUCTION_PARKED.has(production.status) && run.status === 'running') {
     await park(projectId, 'needs-human', { error: reason || `Production is ${production.status}`, errorCode: production.stopCode === 'MUSIC_VIDEO_APPROVAL_REQUIRED' ? 'MUSIC_VIDEO_APPROVAL_REQUIRED' : 'PRODUCTION_PARKED' });
   }
 }
+
+/**
+ * After a maintenance hold: handle the production run's state as it is now, so a settle
+ * that was refused runs again (or parks as it would have), and one overtaken meanwhile does not.
+ */
+export const replayProduction = (projectId, runId) => async () => {
+  await patchRun(projectId, (r) => (r.status === 'running' && r.stages.produce?.step === AUTONOMOUS_MAINTENANCE_STEP
+    ? stagePatch(r, 'produce', { step: r.stages.produce.heldStep ?? null }) : {}));
+  const production = (await getProject(projectId))?.productionRuns?.find((r) => r.id === runId);
+  if (production) await onProductionEvent({ projectId, runId, run: production });
+};
 
 /**
  * The job id of a completed production run's own final render (code-first runs
@@ -188,14 +199,19 @@ export async function reconcileCastAndSets(projectId, advanceInBackground) {
 
 // ---- final render completion -----------------------------------------------------
 
+const FINAL_REVIEW_STEP = 'final-review';
+
 const matchesFinalRender = (current, run) => current?.id === run.id && current.status === 'running'
   && current.stage === 'produce' && current.output.renderJobId === run.output.renderJobId;
 
 // The revision step outlives the child ID while the replacement render starts, and a
-// refused render is still owed: in both the recorded job is the earlier film.
-const ownsFinalRender = (current, run) => matchesFinalRender(current, run)
-  && !current.output.finalAutoReviewId
-  && ![FINAL_REVISION_STEP, AUTONOMOUS_MAINTENANCE_STEP].includes(current.stages.produce?.step);
+// refused render is still owed: in both the recorded job is the earlier film. A refused
+// final review holds the recorded film itself.
+const ownsFinalRender = (current, run) => {
+  const { step, heldStep } = current?.stages?.produce || {};
+  return matchesFinalRender(current, run) && !current.output.finalAutoReviewId && step !== FINAL_REVISION_STEP
+    && (step !== AUTONOMOUS_MAINTENANCE_STEP || heldStep === FINAL_REVIEW_STEP);
+};
 
 /** Park the run as failed on its final render, with the stage marked failed so Retry re-renders only. */
 async function failFinalRender(projectId, message, ownsCheckpoint, errorCode = 'FINAL_RENDER_FAILED') {
@@ -229,7 +245,7 @@ async function settleRenderedFilm(projectId, run) {
   await patchRun(projectId, (current) => {
     if (!ownsFinalRender(current, run)) return {};
     review = isOrchestratedRun(current) && current.output.finalReviewedJobId !== jobId;
-    if (review) return stagePatch(current, 'produce', { status: 'running', step: 'final-review' });
+    if (review) return stagePatch(current, 'produce', { status: 'running', step: FINAL_REVIEW_STEP });
     accepted = true;
     return acceptedRenderPatch(current);
   });
@@ -237,6 +253,11 @@ async function settleRenderedFilm(projectId, run) {
   if (!review) return;
 
   const next = await orchestrateFinal(projectId, run);
+  if (next === 'held') {
+    await waitForMaintenance(projectId, (current) => matchesFinalRender(current, run),
+      () => reconcileFinalRender(projectId, { restart: true }), { heldStep: FINAL_REVIEW_STEP });
+    return;
+  }
   let settled = false;
   await patchRun(projectId, (current) => {
     if (!matchesFinalRender(current, run)) return {};
@@ -302,7 +323,7 @@ export async function reconcileFinalRender(projectId, { restart = false } = {}) 
   }
   const jobId = run.output.renderJobId || null;
   if (jobId && (project.status === 'rendering' || (await deps.activeRenderJobId(projectId)) === jobId)) {
-    await patchRun(projectId, (current) => ownsFinalRender(current, run) && current.stages.produce?.step !== 'final-review'
+    await patchRun(projectId, (current) => ownsFinalRender(current, run) && current.stages.produce?.step !== FINAL_REVIEW_STEP
       ? stagePatch(current, 'produce', { status: 'running', step: RENDER_STEP }) : {});
     return;
   }
@@ -314,18 +335,14 @@ export async function reconcileFinalRender(projectId, { restart = false } = {}) 
 
 /** Render the film (again) and wait for the render's own event. */
 export async function startFinalRender(projectId, run) {
-  if (!await settleOverlayText(projectId, run)) return;
+  const text = await settleOverlayText(projectId, run);
+  if (!text) return;
+  const awaitRender = () => waitForMaintenance(projectId, (r) => matchesFinalRender(r, run),
+    () => reconcileFinalRender(projectId, { restart: true }));
+  if (text === 'held') return awaitRender();
   if (!rendersFromCode(await getProject(projectId), run)) await ensureFootageComposition(projectId);
   const render = await deps.renderVideo(projectId).catch((err) => ({ error: err }));
-  if (render.error && isMaintenanceHold(render.error) && maintenance.held()) {
-    let waiting = false;
-    await patchRun(projectId, (r) => {
-      waiting = matchesFinalRender(r, run);
-      return waiting ? stagePatch(r, 'produce', { status: 'running', error: null, step: AUTONOMOUS_MAINTENANCE_STEP }) : {};
-    });
-    if (waiting) resumeAfterMaintenance(projectId, () => reconcileFinalRender(projectId, { restart: true }));
-    return;
-  }
+  if (render.error && refusedByHold(maintenance, render.error)) return awaitRender();
   if (render.error) return failFinalRender(projectId, `The final render did not start: ${render.error.message}`,
     (current) => matchesFinalRender(current, run), render.error.code || 'FINAL_RENDER_FAILED');
   let stopped = false;

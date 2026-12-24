@@ -35,6 +35,7 @@ vi.mock('../services/apiImageVideo.js', () => ({
     referenceImages: [{ filename: 'example-canon.png', status: 'included', source: 'character-neutral' }],
   })),
   generateVideo: vi.fn(),
+  getVideoGenModelContext: vi.fn(async () => ({ models: [], defaultBackend: 'vivix' })),
 }));
 vi.mock('../services/apiPipeline.js', () => ({
   getPipelineSeries: vi.fn(),
@@ -894,7 +895,7 @@ describe('FableLoomStory scene media lifecycle', () => {
     );
   });
 
-  it('reports one toast and marks the scene failed on video POST failure', async () => {
+  it('renders a scene on the install default, and reports one toast and a failed scene when the POST fails', async () => {
     const actual = await vi.importActual('../services/apiImageVideo.js');
     generateVideo.mockImplementationOnce(actual.generateVideo);
     getLoom.mockResolvedValue(loom({
@@ -913,6 +914,7 @@ describe('FableLoomStory scene media lifecycle', () => {
       await waitFor(() => expect(screen.getByTestId('canvas-video-status')).toHaveTextContent('failed'));
       expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('Could not start scene video: Video service unavailable');
       expect(fetchMock).toHaveBeenCalledWith('/api/video-gen', expect.objectContaining({ method: 'POST' }));
+      expect(generateVideo).toHaveBeenCalledWith(expect.objectContaining({ backend: 'vivix' }), { silent: true });
     } finally {
       fetchMock.mockRestore();
     }

@@ -484,7 +484,8 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/lib/{brain,rapid}*',
       'client/src/services/apiBrain*.js',
       'client/src/services/api{Memory,Notes,RapidReader,Timeline}.js',
-      'server/services/{chatgptImport,chatgptZipImport,search,searchLocal,takeoutLocationImport}*',
+      'server/services/{chatgptArchive,chatgptImport,chatgptZipImport,search,searchLocal,takeoutLocationImport}*',
+      'server/lib/db/schema/conversationText.js',
     ],
   }),
   area({
@@ -722,6 +723,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/lib/{backup,database,pg,settings,credential,security,secret,update,ports,instance}*',
       'server/lib/backup/**',
       'server/lib/databaseMaintenance/**',
+      'server/lib/settings/**',
       'server/lib/db/extensions.js',
       'server/lib/db/schema/{core,index,syncFeed}.*',
       'server/services/auth!(ors*)',

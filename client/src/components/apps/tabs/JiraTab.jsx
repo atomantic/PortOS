@@ -44,10 +44,7 @@ export default function JiraTab({ app, onRefresh }) {
     <div className="space-y-6">
       <div>
         <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">JIRA Configuration</h2>
-        {/* The panel seeds its form once, so a change to the stored JIRA settings
-            (a peer sync, another browser tab) remounts it: saving stale values
-            would undo that change. Any other change to the app keeps the edit. */}
-        <JiraConfigPanel key={`${app.id}:${JSON.stringify(app.jira)}`} app={app} onSaved={onRefresh} />
+        <JiraConfigPanel app={app} onSaved={onRefresh} />
       </div>
 
       {configured && (

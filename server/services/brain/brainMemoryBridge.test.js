@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { DIGEST_MARKERS, joinDigestParts } from '../../lib/brain/activityDigestSection.js';
+import { replaceMarkedSection } from '../../lib/markedSection.js';
 
 // The bridge memoizes its parsed bridge-map in a module-level variable
 // (loadBridgeMap caches), so each test resets the module registry and
@@ -142,6 +144,21 @@ describe('brainMemoryBridge — resyncBrainRecord (issue #1080)', () => {
     expect(getJournal).toHaveBeenCalledWith('2026-06-09');
     expect(getById).not.toHaveBeenCalled();
     expect(createMemory).toHaveBeenCalledTimes(1);
+  });
+
+  it('copies a day into memory without the digest lines that come from Google', async () => {
+    const bridge = await loadBridge();
+    const digest = joinDigestParts({ forModels: '- Example design review', google: '- Example clinic visit' });
+    getJournal.mockResolvedValue({
+      id: '2026-06-09', date: '2026-06-09', content: replaceMarkedSection('a good day', digest, DIGEST_MARKERS),
+    });
+
+    await bridge.resyncBrainRecord('journals', '2026-06-09');
+
+    const [memory] = createMemory.mock.lastCall;
+    expect(memory.content).toContain('a good day');
+    expect(memory.content).toContain('- Example design review');
+    expect(JSON.stringify(createMemory.mock.lastCall)).not.toContain('Example clinic visit');
   });
 
   it('no-ops for a type the bridge does not mirror (links/buckets/inbox)', async () => {

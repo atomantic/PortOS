@@ -724,6 +724,8 @@ export function mergeProjectRecord(local, remoteRaw) {
   if (Object.hasOwn(local, 'castAndSets')) remote.castAndSets = local.castAndSets;
   if (Object.hasOwn(local, 'autonomousRun')) remote.autonomousRun = local.autonomousRun;
   if (Object.hasOwn(local, 'renderError')) remote.renderError = local.renderError;
+  // A pending resume survives a peer edit, but not another install's render taking or clearing the mark.
+  if (local.renderResume && remote.renderingOn === local.renderingOn) remote.renderResume = local.renderResume;
   // A peer's trust decision never replaces this installation's imported-source boundary.
   if (local.bundleImport?.requiresCodeTrust === true) {
     remote.bundleImport = local.bundleImport;

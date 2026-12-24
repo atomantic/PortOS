@@ -67,7 +67,8 @@ const PROJECTED_FIELDS = Object.freeze({
   // to a calendar date without walking the stores.
   ideas: Object.freeze([...GRAPH_PROJECTION_FIELDS, 'createdAt']),
   admin: Object.freeze([...GRAPH_PROJECTION_FIELDS, 'nextAction']),
-  memories: Object.freeze([...GRAPH_PROJECTION_FIELDS, 'mood', 'createdAt', 'sourceCreatedAt']),
+  // `sourceRef` names an imported conversation's archive, which search matches by its whole text.
+  memories: Object.freeze([...GRAPH_PROJECTION_FIELDS, 'mood', 'createdAt', 'sourceCreatedAt', 'sourceRef']),
   links: Object.freeze(['title', 'url', 'description']),
   journals: Object.freeze(['date']),
   songs: GRAPH_PROJECTION_FIELDS,

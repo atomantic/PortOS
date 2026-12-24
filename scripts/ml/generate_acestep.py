@@ -57,9 +57,8 @@ def _import_pipeline(runtime_dir):
         return ACEStepPipeline
     except ImportError as exc:
         raise ImportError(
-            "Could not import ACEStepPipeline from the acestep package. Run "
-            "`INSTALL_ACESTEP=1 bash scripts/setup-image-video.sh` to build the "
-            f"venv (acestep + torch). (runtime-dir: {runtime_dir})"
+            "Could not import ACEStepPipeline from the acestep package. Open Music → Generate → Render, "
+            f"pick ACE-Step and use Install runtime. (runtime-dir: {runtime_dir})"
         ) from exc
 
 

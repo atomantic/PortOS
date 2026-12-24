@@ -30,13 +30,6 @@ export async function captureCanonImages(assets, paths) {
   })));
 }
 
-/** Image canon assets recorded before canon fingerprints existed cannot prove what was sent. */
-export function unfingerprintedCanonImages(manifest) {
-  if (manifest?.capability?.kind === 'video') return [];
-  return (manifest?.assets || []).filter(asset => isCanonImage(asset) && !hasFingerprint(asset))
-    .map(asset => asset.filename || 'unknown');
-}
-
 function adapterPath(adapter) {
   if (adapter?.source === 'Request adapter' && typeof adapter.relativePath !== 'string') return null;
   const name = adapter?.relativePath || adapter?.filename;
@@ -53,7 +46,7 @@ async function checkedDigest(path, expected) {
 }
 
 /** Reconstruct only recorded explicit inputs, preserving root identity and fresh content hashes. */
-export async function restoreRequestInputs(manifest) {
+async function restoreRequestInputs(manifest) {
   const refs = [];
   const strengths = [];
   const canon = [];
@@ -95,24 +88,6 @@ export async function restoreRequestInputs(manifest) {
     scales.push(adapter.scale);
   }
   return { refs, strengths, init, initStrength, adapters, scales, canon };
-}
-
-/** Hash only the adapters named by a recorded manifest, never the entire library. */
-export async function recordedAdapterFiles(episode) {
-  const manifests = (episode?.nodes || []).flatMap(node => [
-    node.visualConditioning, node.playbackAssets?.provenance,
-    ...Object.values(node.playbackAssets?.visualConditioningByAsset || {}),
-  ]).filter(Boolean);
-  const adapters = manifests.flatMap(manifest => [
-    ...(manifest.adapters || []),
-    ...(manifest.characters || []).flatMap(character => character.lora ? [character.lora] : []),
-  ]);
-  const unique = new Map(adapters.map(adapter => [`${adapter.relativePath || adapter.filename}`, adapter]));
-  return Promise.all([...unique.values()].map(async adapter => {
-    const path = adapterPath(adapter);
-    const sha256 = path ? await sha256File(path).catch(() => null) : null;
-    return { filename: adapter.filename, ...(adapter.relativePath ? { relativePath: adapter.relativePath } : {}), sha256 };
-  }));
 }
 
 /** Verify captured evidence against the actual queue request just before dispatch. */

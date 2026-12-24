@@ -39,10 +39,12 @@ const joinBlocks = (blocks, separator) => blocks.filter(Boolean).map((item) => i
  * Compose prompts from already resolved bindings and allocated references, without I/O or mutation.
  * Returns `{ prompt, negativePrompt, promptAdditions }`: the scene's own text plus each
  * block the compiler adds around it, listed so the render shows what was added (#11317).
+ * `clipSeconds` is the length the provider makes, which can differ from the planned shot.
  */
 export function buildFableLoomVisualPrompts({
   node, universe, series, bindings, references, temporalSourceNode,
   adapterTriggerWords, kind, capability, authoredPrompt, authoredNegativePrompt, supportsNegativePrompt = true,
+  clipSeconds = null,
 }) {
   const characterPrompts = bindings.boundCharacters.map(({ character, appearance }) => visualPromptForCharacter(
     character, appearance, adapterTriggerWords.get(character.id) || [],
@@ -89,7 +91,7 @@ export function buildFableLoomVisualPrompts({
       return `Character reference ${asset.filename}: preserve ${character?.name || 'the bound character'} identity, face, hair or fur, clothing and accessories. Use the authored shot for staging; do not copy reference scene events or other figures.`;
     }).join('\n')),
     authored ? { authored: true, text: authored } : null,
-    block('shot-script', 'Shot length and script', kind === 'video' && node.shot && `Shot duration: ${node.shot.durationSeconds} seconds. Play only this shot's current script, preserving each named speaker's voice: ${node.prose}`),
+    block('shot-script', 'Shot length and script', kind === 'video' && node.shot && `Shot duration: ${Math.round((clipSeconds ?? node.shot.durationSeconds) * 10) / 10} seconds. Play only this shot's current script, preserving each named speaker's voice: ${node.prose}`),
     block('shot-continuity', 'Shot continuity', node.visualCanon?.shotNotes && `Shot continuity: ${node.visualCanon.shotNotes}`),
   ];
   if (kind === 'video' && capability.backend === 'reactor') {

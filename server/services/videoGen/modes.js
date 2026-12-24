@@ -37,6 +37,9 @@ export function isVideoModeUsable(settings, mode) {
   ));
 }
 
+/** The backend this install renders video on when a caller names none, whether or not it can run now. */
+export const defaultVideoMode = (settings) => normalizeRenderPinValue(settings?.videoGen?.mode) || VIDEO_GEN_MODE.LOCAL;
+
 /**
  * Resolve the video backend for a render through the video pin ladder (#3231
  * Phase 4): per-request/per-record override → the surface's saved

@@ -228,9 +228,11 @@ export const ENGINES = Object.freeze({
     // Windows/Linux path at all. Mirrors the is_macos guard in
     // scripts/setup-image-video.sh's INSTALL_MUSICGEN block.
     requiresPlatform: { platform: 'darwin', arch: 'arm64', label: 'macOS on Apple Silicon (MLX)' },
-    // Mirrors the setup script's MusicGen assertion — the class lives in the
-    // mlx-examples clone, so the probe re-creates the sidecar's sys.path insert.
-    healthProbe: 'import sys; sys.path.insert(0, r"' + MUSICGEN_RUNTIME_DIR + '"); import torch; from musicgen import MusicGen',
+    // The class lives in the mlx-examples clone, so the probe re-creates the
+    // sidecar's sys.path insert, then checks every name the sidecar and
+    // _musicgen_dependencies.py reach for. No torch: the MusicGen lock has none.
+    healthProbe: 'import sys; sys.path.insert(0, r"' + MUSICGEN_RUNTIME_DIR + '"); from musicgen import MusicGen; '
+      + 'runtime = sys.modules[MusicGen.__module__]; MusicGen.sanitize; runtime.EncodecModel; sys.modules[runtime.T5.__module__].Tokenizer',
     // The MLX loader also supports user-selected MusicGen repos.
     customModels: true,
     supportsModelRevision: true,
@@ -857,6 +859,8 @@ async function generateMusicAdmitted({ prompt, lyrics, engine: engineId = DEFAUL
     ? parsed.executionProfile
     : null;
   if (!result.ok || !parsed || !wroteFile) {
+    // The venv may have broken since it last passed; probe it again so the page can offer the repair.
+    invalidateEngineHealth(engine.id);
     await unlink(outputPath).catch(error => { if (error.code !== 'ENOENT') maintenance.markCurrentUnsettled(); });
     const reason = !result.ok ? result.reason : (!wroteFile ? 'sidecar wrote no audio' : 'sidecar returned no result');
     throw new ServerError(`Music generation failed: ${reason}`, {

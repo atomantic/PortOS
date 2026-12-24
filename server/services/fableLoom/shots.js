@@ -37,7 +37,7 @@ function compile(loom, episode, groups) {
     return {
       ...scene, id: ids.get(scene.id)[index], title: shot.title, prose: script(shot),
       shot: { dramaticSceneId: scene.shot?.dramaticSceneId || scene.id, dramaticSceneTitle: scene.shot?.dramaticSceneTitle || scene.title, durationSeconds: shot.durationSeconds, framing: shot.framing },
-      imagePrompt: shot.imagePrompt, videoPrompt: `${shot.durationSeconds}-second continuous shot. ${shot.videoPrompt}`, cameraMovement: 'static',
+      imagePrompt: shot.imagePrompt, videoPrompt: `One continuous shot. ${shot.videoPrompt}`, cameraMovement: 'static',
       image: null, imageJobId: null, videoHistoryId: null, visualConditioning: null, playbackAssets: {}, pos: null,
       protagonistPresence: shot.protagonistPresence || scene.protagonistPresence,
       visualCanon: scene.visualCanon ? { ...scene.visualCanon, characterAppearances: shot.visibleCharacterIds ? appearances.filter((appearance) => shot.visibleCharacterIds.includes(appearance.characterId)) : appearances, storyboardImageApproved: false, continuitySourceNodeId: null } : null,

@@ -682,14 +682,17 @@ describe('DailyLogTab draft/append date guard', () => {
     expect(mockToast.success).toHaveBeenCalledWith('Drafted with AI narrative');
   });
 
-  // The server refuses a provider that cannot run tool-free; the draft must
-  // say why no narrative appeared instead of reporting a plain success.
-  it('says why a Draft has no AI narrative when the provider cannot run tool-free', async () => {
+  // The server refuses a provider that cannot run tool-free and sends it no Google event; the
+  // draft must say why no narrative appeared instead of reporting a plain success.
+  it.each([
+    ['provider-not-tool-free', /cannot run tool-free/],
+    ['google-only', /only Google Calendar and Gmail events/],
+  ])('says why a Draft has no AI narrative: %s', async (narrativeSkipped, reason) => {
     api.draftActivityDigest.mockResolvedValue({
       entry: entryFor(TODAY, 'drafted content'),
       drafted: true,
       usedLlm: false,
-      narrativeSkipped: 'provider-not-tool-free',
+      narrativeSkipped,
     });
     await renderTab();
 
@@ -697,6 +700,7 @@ describe('DailyLogTab draft/append date guard', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 
     expect(mockToast).toHaveBeenCalledWith(expect.stringMatching(/^Drafted from your timeline without an AI narrative/), expect.anything());
+    expect(mockToast.mock.lastCall[0]).toMatch(reason);
     expect(mockToast.success).not.toHaveBeenCalled();
   });
 

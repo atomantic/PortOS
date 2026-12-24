@@ -21,10 +21,12 @@ import { timeAgo } from '../components/feature-agents/constants';
 import { formatCount, formatDurationMs } from '../lib/formatters';
 import BrailleSpinner from '../components/BrailleSpinner';
 import { useSocketResource } from '../hooks/useSocketResource';
+import useStickToBottom from '../hooks/useStickToBottom';
+import { entryKey } from '../lib/entryKey';
 import EmptyState from '../components/EmptyState';
 import ListLoadError from '../components/ui/ListLoadError';
 import ProviderModelSelector from '../components/ProviderModelSelector';
-import InlineStatus from '../components/ui/InlineStatus';
+import { CardGridSkeleton } from '../components/ui/TabSkeleton';
 import useSwapFocus from '../hooks/useSwapFocus.js';
 
 function formatLoopInterval(ms) {
@@ -294,11 +296,7 @@ function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onTo
     };
   }, [loop.id]);
 
-  useEffect(() => {
-    if (outputRef.current && expanded) {
-      outputRef.current.scrollTop = outputRef.current.scrollHeight;
-    }
-  }, [liveOutput, expanded]);
+  useStickToBottom(outputRef, { enabled: expanded, revision: liveOutput });
 
   return (
     <div className="bg-port-card border border-port-border rounded-lg overflow-hidden">
@@ -403,9 +401,9 @@ function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onTo
               {liveOutput.length === 0 ? (
                 <div className="text-gray-600 italic">Waiting for output...</div>
               ) : (
-                liveOutput.map((entry, i) => (
+                liveOutput.map(entry => (
                   <div
-                    key={i}
+                    key={entryKey(entry)}
                     className={
                       entry.system
                         ? entry.error ? 'text-port-error' : 'text-gray-500 italic'
@@ -503,7 +501,7 @@ function LoopsContent() {
       {data !== null && <LoopForm providers={providers} onCreated={fetchLoops} promptRef={promptRef} />}
 
       {loading ? (
-        <InlineStatus as="div" iconSize={20} className="flex items-center justify-center py-12 text-gray-500">Loading loops...</InlineStatus>
+        <CardGridSkeleton label="Loading loops" cards={3} gridColsClass="lg:grid-cols-2 xl:grid-cols-3" />
       ) : error && data === null ? (
         <ListLoadError what="loops" error={error} onRetry={fetchLoops} />
       ) : (

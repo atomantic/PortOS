@@ -22,6 +22,7 @@ const UNAUDITED_SYSTEM = [
   'peer_execution_operations', 'peer_execution_generation_floors',
   // Derived links, versions, caches, cursors, ledgers
   'brain_memory_links', 'memory_versions', 'tribe_memory_links', 'app_quality_measurements',
+  'conversation_text', // Full-text index rebuilt from the conversation archives on disk.
   'usage_ledger_buckets', 'usage_ledger_markers', 'music_video_render_spend',
   'media_prompt_examinations',
   'github_notification_sync', 'github_notification_events', 'github_notification_audit_changes',

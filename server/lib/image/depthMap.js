@@ -90,9 +90,9 @@ export function depthModelInputSize(width, height, { inputSize = DEPTH_MAP_MODEL
 
 // ── Format check for a depth map the image model returned ────────────────────
 // A cheap plausibility check: right aspect ratio, grayscale, real range, not
-// blown out. It does not prove the map registers with the subject's outline,
-// so a pass means "usable as a candidate", and the modeling stage or a person
-// still chooses among candidates.
+// blown out, not a copy of the image's surface detail. It does not prove the
+// map registers with the subject's outline, so a pass means "usable as a
+// candidate", and the modeling stage or a person still chooses among candidates.
 
 export const DEPTH_MAP_CHECK = Object.freeze({
   // Image models round output sizes, so an exact match is not required; the
@@ -107,7 +107,91 @@ export const DEPTH_MAP_CHECK = Object.freeze({
   // Near surfaces are light, so a map mostly blown out to white is clipped. A
   // black (far) background may legitimately fill most of a cutout subject's frame.
   maxClippedFraction: 0.6,
+  // Fine detail a depth map may share with its image, as the absolute value of a
+  // correlation: an inverted grayscale copy is no more depth than an upright one.
+  maxDetailCorrelation: 0.8,
+  // Both are compared at this size on the long side.
+  detailSamplePx: 128,
+  // Detail is each pixel minus the mean of the square this far around it.
+  detailBlurRadius: 2,
+  // The map's strongest edges are left out. Depth and image share outlines, and
+  // for a flat-shaded image the outlines alone correlate almost perfectly.
+  detailOutlineFraction: 0.1,
+  // Below this spread (0-255 scale), or with fewer pixels than this left, there
+  // is no surface detail to compare.
+  minDetailStdev: 1,
+  minDetailFraction: 0.05,
 });
+
+function highPass(luma, width, height, radius) {
+  const blur = (source, lineStep, lines, pixelStep, length) => {
+    const out = new Float64Array(source.length);
+    for (let line = 0; line < lines; line++) {
+      for (let i = 0; i < length; i++) {
+        let sum = 0;
+        for (let k = -radius; k <= radius; k++) sum += source[line * lineStep + Math.min(length - 1, Math.max(0, i + k)) * pixelStep];
+        out[line * lineStep + i * pixelStep] = sum / (2 * radius + 1);
+      }
+    }
+    return out;
+  };
+  const blurred = blur(blur(luma, width, height, 1, width), 1, width, width, height);
+  return Float64Array.from(luma, (value, i) => value - blurred[i]);
+}
+
+/** 1 for each pixel away from the map's strongest edges, else 0. */
+function awayFromOutlines(luma, width, height, { detailOutlineFraction, detailBlurRadius }) {
+  const at = (x, y) => luma[Math.min(height - 1, Math.max(0, y)) * width + Math.min(width - 1, Math.max(0, x))];
+  const gradient = Float64Array.from(luma, (_, i) => {
+    const x = i % width;
+    const y = (i - x) / width;
+    return Math.hypot(at(x + 1, y) - at(x - 1, y), at(x, y + 1) - at(x, y - 1));
+  });
+  const threshold = gradient.slice().sort()[Math.floor((1 - detailOutlineFraction) * (gradient.length - 1))];
+  const keep = new Uint8Array(luma.length).fill(1);
+  // An edge spreads as far as the blur reaches, so that much around it goes too.
+  for (let i = 0; i < gradient.length; i++) {
+    if (!(gradient[i] > threshold)) continue;
+    const x = i % width;
+    const y = (i - x) / width;
+    for (let row = Math.max(0, y - detailBlurRadius); row <= Math.min(height - 1, y + detailBlurRadius); row++) {
+      keep.fill(0, row * width + Math.max(0, x - detailBlurRadius), row * width + Math.min(width - 1, x + detailBlurRadius) + 1);
+    }
+  }
+  return keep;
+}
+
+/**
+ * How closely the fine detail of a map follows that of its image, 0 to 1, from
+ * two 8-bit luma planes of the same `width` x `height`. A grayscale copy keeps
+ * the image's texture and scores near 1; depth is smooth inside surfaces.
+ * Null when either has no detail away from the outlines, where a correlation
+ * is undefined.
+ */
+export function detailCorrelation({ width, height, image, map }, limits = DEPTH_MAP_CHECK) {
+  const imageDetail = highPass(image, width, height, limits.detailBlurRadius);
+  const mapDetail = highPass(map, width, height, limits.detailBlurRadius);
+  const keep = awayFromOutlines(map, width, height, limits);
+  let count = 0;
+  let sumA = 0;
+  let sumB = 0;
+  let sumAA = 0;
+  let sumBB = 0;
+  let sumAB = 0;
+  for (let i = 0; i < keep.length; i++) {
+    if (!keep[i]) continue;
+    const a = imageDetail[i];
+    const b = mapDetail[i];
+    count += 1;
+    sumA += a; sumB += b; sumAA += a * a; sumBB += b * b; sumAB += a * b;
+  }
+  if (!count || count < keep.length * limits.minDetailFraction) return null;
+  const varianceA = sumAA / count - (sumA / count) ** 2;
+  const varianceB = sumBB / count - (sumB / count) ** 2;
+  const floor = limits.minDetailStdev ** 2;
+  if (!(varianceA >= floor && varianceB >= floor)) return null;
+  return Math.abs(sumAB / count - (sumA / count) * (sumB / count)) / Math.sqrt(varianceA * varianceB);
+}
 
 /** A sentence when a derived map's aspect ratio does not match its image, else null. */
 export function aspectMismatchReason(label, { imageWidth, imageHeight, stats }, limits = DEPTH_MAP_CHECK) {
@@ -119,14 +203,18 @@ export function aspectMismatchReason(label, { imageWidth, imageHeight, stats }, 
 /**
  * Judge a candidate depth map from measured facts. `stats` is
  * `{ width, height, colorFraction, stdev, min, max, clippedFraction }` on the
- * 0-255 scale (luma for stdev/min/max; `clippedFraction` counts near-white pixels). Returns `{ ok, reasons }`; each
- * reason is one sentence a person can act on.
+ * 0-255 scale (luma for stdev/min/max; `clippedFraction` counts near-white pixels).
+ * `luma` is `detailCorrelation`'s input; without it (the image's pixels could not
+ * be read) the content is not compared. Returns `{ ok, reasons }`; each reason
+ * is one sentence a person can act on.
  */
-export function assessDepthMap({ imageWidth, imageHeight, stats }, limits = DEPTH_MAP_CHECK) {
+export function assessDepthMap({ imageWidth, imageHeight, stats, luma }, limits = DEPTH_MAP_CHECK) {
   if (!stats || !(stats.width > 0 && stats.height > 0)) return { ok: false, reasons: ['The depth map could not be read as an image.'] };
   const reasons = [aspectMismatchReason('depth map', { imageWidth, imageHeight, stats }, limits)].filter(Boolean);
   if (!(stats.colorFraction <= limits.maxColorFraction)) {
     reasons.push('The depth map is in color, so it is probably another render of the image rather than depth.');
+  } else if (luma && detailCorrelation(luma, limits) > limits.maxDetailCorrelation) {
+    reasons.push('The depth map copies the image\'s surface detail, so it is probably a grayscale copy of the image rather than depth.');
   }
   if (!(stats.stdev >= limits.minStdev) || !(stats.max - stats.min >= limits.minRange)) {
     reasons.push('The depth map is nearly flat, so it carries no usable shape.');

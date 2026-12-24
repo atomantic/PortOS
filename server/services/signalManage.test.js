@@ -2,17 +2,26 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { chmodSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createTempDataRoot } from '../lib/mockPathsDataRoot.js';
-const mocks = vi.hoisted(() => ({ root: '', listConversations: vi.fn(), deleteEvents: vi.fn(), deleteAutoTouchpoints: vi.fn(), query: vi.fn() }));
+const mocks = vi.hoisted(() => ({ root: '', listConversations: vi.fn(), deleteEvents: vi.fn(), deleteAutoTouchpoints: vi.fn(), query: vi.fn(), refreshDigests: vi.fn(), deleteDrafts: vi.fn(), order: [] }));
 vi.mock('../lib/fileUtils.js', async (original) => ({ ...await original(), dataPath: (...parts) => join(mocks.root, ...parts) }));
 vi.mock('./messageAccounts.js', () => ({ listAccounts: async () => [] }));
 vi.mock('./signalSync.js', () => ({ resolveSignalConversationAliases: async () => ({}) }));
-vi.mock('../lib/db.js', () => ({ ensureSchema: vi.fn(), withTransaction: async (work) => work({ query: mocks.query }) }));
+vi.mock('../lib/db.js', () => ({ ensureSchema: vi.fn(), withTransaction: async (work) => {
+  const result = await work({ query: mocks.query });
+  mocks.order.push('commit');
+  return result;
+} }));
+vi.mock('./activityDigest.js', () => ({ refreshDigestsAfterErase: mocks.refreshDigests }));
+vi.mock('./messageDrafts.js', () => ({ deleteErasedOutreachDrafts: mocks.deleteDrafts }));
 vi.mock('./humanActivity.js', () => ({ listConversations: mocks.listConversations, deleteEvents: mocks.deleteEvents }));
 vi.mock('./tribe.js', () => ({ deleteAutoTouchpoints: mocks.deleteAutoTouchpoints }));
 import { listConversations, setBlocklist, blockConversation, purgeConversation, readBlocklist, addBlockedHandles } from './signalManage.js';
 beforeEach(() => {
   mocks.root = createTempDataRoot('signal-manage-');
   mocks.query.mockReset();
+  mocks.order.length = 0;
+  mocks.refreshDigests.mockImplementation(async () => { mocks.order.push('refresh'); });
+  mocks.deleteDrafts.mockImplementation(async () => { mocks.order.push('drafts'); });
   mocks.deleteEvents.mockResolvedValue({ deleted: 2 });
   mocks.deleteAutoTouchpoints.mockResolvedValue({ touchpoints: 1, auditRows: 1 });
 });
@@ -34,6 +43,17 @@ it('blocks and purges both stores for the exact opaque identifier, including rep
   expect(mocks.deleteEvents).toHaveBeenCalledWith({ source: 'signal', conversationId, client: { query: mocks.query } });
   expect(mocks.deleteAutoTouchpoints).toHaveBeenCalledWith({ signalConversationId: conversationId, client: { query: mocks.query } });
   await expect(purgeConversation(conversationId)).resolves.toMatchObject({ deleted: 2, touchpoints: 1 });
+});
+
+it('refreshes the digests of the erased days and deletes outreach drafts only after a conversation or handle purge commits', async () => {
+  mocks.deleteEvents.mockResolvedValue({ deleted: 1, days: ['2026-07-04'] });
+  expect(await purgeConversation('private')).not.toHaveProperty('days');
+  mocks.query
+    .mockResolvedValueOnce({ rows: [{ id: 'received', conversation_id: 'private', handle: '+15551234567', participants: [] }] })
+    .mockResolvedValueOnce({ rows: [] });
+  await addBlockedHandles(['+15551234567'], { purgeExisting: true });
+  expect(mocks.refreshDigests.mock.calls).toEqual([[['2026-07-04']], [['2026-07-04']]]);
+  expect(mocks.order).toEqual(['commit', 'refresh', 'drafts', 'commit', 'refresh', 'drafts']);
 });
 
 it('refuses to overwrite an unreadable blocklist or start a handle purge', async () => {

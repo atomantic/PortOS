@@ -11,7 +11,7 @@ import { getSettings } from '../services/settings.js';
 import { isAllowedPython } from '../lib/pythonSetup.js';
 import { getSetupCheck, invalidateSetupCheck } from '../services/imageGen/setup.js';
 import { listVideoModels, defaultVideoModelId, BYOV_RUNTIME_INFO, warmByovLoraCapabilities, resolveRuntimeFingerprint, resolveFflfLtx2PixelBudget } from '../services/videoGen/local.js';
-import { isVideoModeUsable } from '../services/videoGen/modes.js';
+import { VIDEO_GEN_MODES, defaultVideoMode, isVideoModeUsable } from '../services/videoGen/modes.js';
 import { HOSTED_MEDIA_BACKENDS } from '../lib/generationModes.js';
 import { detectSystemCapabilities, isHardwareCompatible, withHardwareCompatibility } from '../lib/systemCapabilities.js';
 import { inspectModelCache } from '../lib/hfCache.js';
@@ -98,6 +98,9 @@ const videoModelContext = async (loadedSettings = null) => {
     // The client needs the renderer's usability decision even for env-only keys.
     // Grok's shared settings toggle is already visible to it.
     ...Object.fromEntries(videoStatusBackends.map(({ id }) => [`${id}Enabled`, isVideoModeUsable(settings, id)])),
+    // The backends a picker may offer, and the one its Auto stands for.
+    usableBackends: VIDEO_GEN_MODES.filter((mode) => isVideoModeUsable(settings, mode)),
+    defaultBackend: defaultVideoMode(settings),
     // Server-owned execution + policy scope per render backend (#3674). The
     // client renders these strings verbatim so the wording can't drift between
     // the two surfaces.

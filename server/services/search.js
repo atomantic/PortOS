@@ -11,6 +11,7 @@
  */
 
 import { getBrainProjections } from './brain/brainSearchIndex.js';
+import { findConversationMatches } from './brain/conversationText.js';
 import { searchBM25 } from './memory/memoryBM25.js';
 import { getMemories, ensureBackend, hybridSearchMemories } from './memory/memoryBackend.js';
 import { getAllApps } from './apps.js';
@@ -125,6 +126,43 @@ const BRAIN_SOURCES = Object.freeze([
   },
 ]);
 
+const brainResult = (source, record, query) => ({
+  id: record.id,
+  title: source.title(record),
+  snippet: extractSnippet(source.snippet(record), query),
+  url: source.url(record),
+  type: source.resultType
+});
+
+const MEMORY_SOURCE = BRAIN_SOURCES.find((source) => source.type === 'memories');
+const CONVERSATION_MATCH_LIMIT = 5;
+
+/**
+ * Adds imported conversations that match by their whole archived text, of which the memory holds only the
+ * beginning, and points every such result at the first matching message. `memories` is newest first.
+ */
+async function withConversationMatches(results, memories, query) {
+  const matches = await findConversationMatches(query);
+  if (!matches?.names.size) return results;
+  const archiveOf = new Map(memories.map((record) => [record.id, record.sourceRef]));
+  const isMemory = (result) => result.type === MEMORY_SOURCE.resultType;
+  const shown = new Set(results.filter(isMemory).map((result) => result.id));
+  const added = memories
+    .filter((record) => !record.archived && !shown.has(record.id) && matches.names.has(record.sourceRef))
+    .slice(0, CONVERSATION_MATCH_LIMIT)
+    .map((record) => brainResult(MEMORY_SOURCE, record, query));
+  const lastMemory = results.findLastIndex(isMemory);
+  const merged = results.toSpliced(lastMemory < 0 ? results.length : lastMemory + 1, 0, ...added);
+
+  return Promise.all(merged.map(async (result) => {
+    const name = isMemory(result) ? archiveOf.get(result.id) : null;
+    const match = matches.names.has(name) ? await matches.locate(name) : null;
+    return match
+      ? { ...result, snippet: match.snippet, url: `${result.url}?message=${encodeURIComponent(match.messageId)}` }
+      : result;
+  }));
+}
+
 /**
  * Search the brain entity stores.
  *
@@ -138,7 +176,7 @@ async function searchBrain(query) {
   const q = query.toLowerCase();
   // allSettled per source: one unreadable store never blanks the others.
   const settled = await Promise.allSettled(BRAIN_SOURCES.map((s) => getBrainProjections(s.type)));
-  const failedRead = settled.find((outcome) => outcome.status === 'rejected');
+  let failedRead = settled.find((outcome) => outcome.status === 'rejected');
   if (failedRead && settled.every((outcome) => outcome.status === 'rejected')) throw failedRead.reason;
 
   const results = BRAIN_SOURCES.flatMap((source, i) => {
@@ -148,16 +186,16 @@ async function searchBrain(query) {
       .filter((r) => (!source.detail || !r.archived)
         && (source.type !== 'inbox' || r.status !== 'filed')
         && r.searchText.includes(q))
-      .map((r) => ({
-        id: r.id,
-        title: source.title(r),
-        snippet: extractSnippet(source.snippet(r), query),
-        url: source.url(r),
-        type: source.resultType
-      }));
+      .map((r) => brainResult(source, r, query));
   }).slice(0, 8);
 
-  return { results, failedRead };
+  const memories = settled[BRAIN_SOURCES.indexOf(MEMORY_SOURCE)].value ?? [];
+  const withConversations = await withConversationMatches(results, memories, query).catch((reason) => {
+    failedRead ??= { reason };
+    return results;
+  });
+
+  return { results: withConversations, failedRead };
 }
 
 async function searchMemory(query) {
