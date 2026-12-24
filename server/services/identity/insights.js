@@ -1,5 +1,5 @@
 import { GOALS_FILE, DEFAULT_GOALS, loadJSON } from './store.js';
-import { readChronotype } from './chronotype.js';
+import { caffeineResponse, readChronotype } from './chronotype.js';
 import { applyGoalTimeHorizons, readStoredLongevity } from './longevity.js';
 import { getHorizonYears } from './goalHorizons.js';
 
@@ -14,20 +14,23 @@ const INSIGHT_RULES = [
 
       const markers = [cyp1a2?.rsid, ada?.rsid].filter(Boolean);
       const sources = ['genome', 'chronotype'];
-      const isSlowMetabolizer = [cyp1a2, ada].some((marker) => ['concern', 'major_concern'].includes(marker?.status));
       const cutoff = chronotype.recommendations.caffeineCutoff;
       const type = chronotype.type || 'intermediate';
+      const response = caffeineResponse(chronotype.caffeineMarkers);
 
-      if (isSlowMetabolizer) {
+      if (response === 'slow' || response === 'sensitive') {
+        const finding = response === 'slow'
+          ? 'Your caffeine metabolism markers suggest slower processing.'
+          : 'Your ADA marker suggests that caffeine disturbs your sleep more than usual.';
         return {
           severity: 'warning', title: 'Caffeine Sensitivity', markers, sources,
-          text: `Your caffeine metabolism markers suggest slower processing. Combined with your ${type} chronotype, cut caffeine by ${cutoff} to protect sleep quality.`
+          text: `${finding} Combined with your ${type} chronotype, cut caffeine by ${cutoff} to protect sleep quality.`
         };
       }
 
       return {
         severity: 'info', title: 'Caffeine Timing', markers, sources,
-        text: `Your caffeine metabolism is typical. With your ${type} chronotype, a ${cutoff} cutoff keeps caffeine from interfering with your sleep window.`
+        text: `${response === 'fast' ? 'You process caffeine faster than usual.' : 'Your caffeine metabolism is typical.'} With your ${type} chronotype, a ${cutoff} cutoff keeps caffeine from interfering with your sleep window.`
       };
     }
   },

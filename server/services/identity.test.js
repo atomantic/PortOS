@@ -367,6 +367,13 @@ describe('computeRecommendations', () => {
       expect(result.caffeineCutoff).toBe('14:00');
     });
 
+    it('gives the early cutoff for ADA sensitivity, also beside a fast CYP1A2', () => {
+      for (const cyp1a2 of [undefined, { status: 'beneficial' }]) {
+        expect(computeRecommendations('intermediate', { cyp1a2, ada: { status: 'concern' } }, null))
+          .toMatchObject({ caffeineCutoff: '12:00', caffeineNote: 'Sensitive to caffeine — limit afternoon caffeine' });
+      }
+    });
+
     it('should handle major_concern same as concern', () => {
       const result = computeRecommendations('intermediate', {
         cyp1a2: { status: 'major_concern' }

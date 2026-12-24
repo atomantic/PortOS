@@ -234,7 +234,8 @@ describe('genome capture', () => {
       lastScanAt: '2026-01-02T00:00:00.000Z',
       savedMarkers: {
         rs1: { rsid: 'rs1', genotype: 'GG', status: 'beneficial', notes: 'private-note' },
-        rs2: { rsid: 'rs2', genotype: 'CT', status: 'concern' }
+        rs2: { rsid: 'rs2', genotype: 'CT', status: 'concern' },
+        rs3: { rsid: 'rs3', genotype: null, status: 'not_found' }
       }
     });
 
@@ -248,7 +249,7 @@ describe('genome capture', () => {
       snpCount: 500000,
       build: 'Build 37',
       markerCount: 2,
-      statusCounts: { beneficial: 1, typical: 0, concern: 1, major_concern: 0, not_found: 0 },
+      statusCounts: { beneficial: 1, typical: 0, concern: 1, major_concern: 0, not_found: 1 },
       lastScanAt: '2026-01-02T00:00:00.000Z'
     });
     expect(stored.data['genome.json'].savedMarkers).toBeUndefined();

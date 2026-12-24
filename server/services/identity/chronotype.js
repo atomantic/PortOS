@@ -142,21 +142,27 @@ function withSavedTimes(schedule, behavioralData) {
   return result;
 }
 
-export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus, behavioralData) {
-  const schedule = withSavedTimes(SCHEDULE_TEMPLATES[type], behavioralData);
+const CONCERNS = ['concern', 'major_concern'];
 
-  // Caffeine cutoff based on CYP1A2 metabolism
-  const cyp1a2 = caffeineMarkers?.cyp1a2;
-  if (cyp1a2?.status === 'beneficial') {
-    schedule.caffeineCutoff = '16:00';
-    schedule.caffeineNote = 'Fast metabolizer — caffeine clears quickly';
-  } else if (cyp1a2?.status === 'concern' || cyp1a2?.status === 'major_concern') {
-    schedule.caffeineCutoff = '12:00';
-    schedule.caffeineNote = 'Slow metabolizer — limit afternoon caffeine';
-  } else {
-    schedule.caffeineCutoff = '14:00';
-    schedule.caffeineNote = 'Typical metabolism — moderate afternoon cutoff';
-  }
+/** What the caffeine markers say: 'sensitive' is ADA without slow CYP1A2 processing, which counts first. */
+export function caffeineResponse({ cyp1a2, ada } = {}) {
+  if (CONCERNS.includes(cyp1a2?.status)) return 'slow';
+  if (CONCERNS.includes(ada?.status)) return 'sensitive';
+  return cyp1a2?.status === 'beneficial' ? 'fast' : 'typical';
+}
+
+const CAFFEINE_ADVICE = {
+  slow: { caffeineCutoff: '12:00', caffeineNote: 'Slow metabolizer — limit afternoon caffeine' },
+  sensitive: { caffeineCutoff: '12:00', caffeineNote: 'Sensitive to caffeine — limit afternoon caffeine' },
+  fast: { caffeineCutoff: '16:00', caffeineNote: 'Fast metabolizer — caffeine clears quickly' },
+  typical: { caffeineCutoff: '14:00', caffeineNote: 'Typical metabolism — moderate afternoon cutoff' },
+};
+
+export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus, behavioralData) {
+  const schedule = {
+    ...withSavedTimes(SCHEDULE_TEMPLATES[type], behavioralData),
+    ...CAFFEINE_ADVICE[caffeineResponse(caffeineMarkers ?? undefined)]
+  };
 
   // Late-eating cutoff based on MTNR1B
   if (mtnr1bStatus === 'concern' || mtnr1bStatus === 'major_concern') {
@@ -173,11 +179,13 @@ export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus, beha
 // === Service Functions ===
 
 const needsCorrection = (record) => holdsMissingMarkers(record.geneticMarkers, record.caffeineMarkers)
-  || holdsOldSignals(record.geneticMarkers);
+  || holdsOldSignals(record.geneticMarkers)
+  // Derived before the ADA marker alone gave the early cutoff.
+  || (caffeineResponse(record.caffeineMarkers) === 'sensitive' && record.recommendations?.caffeineCutoff !== CAFFEINE_ADVICE.sensitive.caffeineCutoff);
 
 /**
  * The stored record. One that counted markers the genome file does not contain, or that holds a signal
- * its marker no longer has, is derived again from the stored markers. It keeps its `derivedAt`: a newer derivation on a peer must still win the sync.
+ * or a caffeine cutoff its markers no longer give, is derived again from the stored markers. It keeps its `derivedAt`: a newer derivation on a peer must still win the sync.
  */
 export async function readChronotype() {
   const existing = await loadJSON(CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE);

@@ -66,6 +66,10 @@ const isFound = (marker) => marker?.status !== 'not_found';
 export const foundMarkers = (markers) =>
   Object.fromEntries(Object.entries(markers ?? {}).filter(([, marker]) => isFound(marker)));
 
+/** How many curated markers the genome file holds, from a `getGenomeSummary()` result. */
+export const foundMarkerCount = (genomeSummary) =>
+  (genomeSummary?.markerCount ?? 0) - (genomeSummary?.statusCounts?.not_found ?? 0);
+
 /** True for a record derived before such markers were left out. */
 export const holdsMissingMarkers = (...markerMaps) =>
   markerMaps.some((markers) => !Object.values(markers ?? {}).every(isFound));

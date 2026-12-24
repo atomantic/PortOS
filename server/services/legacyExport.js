@@ -29,6 +29,7 @@ import { getTasteProfile } from './taste-questionnaire.js';
 import { getChronotype, getLongevity } from './identity.js';
 import { isStatedLongevity } from './identity/longevity.js';
 import { isStatedChronotype } from './identity/chronotype.js';
+import { foundMarkerCount } from './identity/markers.js';
 import { getTraits } from './digitalTwin/digital-twin-analysis.js';
 import { autobiographyMd, longevityMd, tasteMd, traitCount, traitsMd } from '../lib/digitalTwin/identityPortraitMarkdown.js';
 import { getAll as getBrainAll } from './brain/brainStorage.js';
@@ -327,7 +328,8 @@ function buildIdentityProfileMd(d) {
   if (d.genome?.uploaded) {
     out.push('## Genome\n');
     const g = [`- **SNPs analyzed**: ${num(d.genome.snpCount) != null ? d.genome.snpCount.toLocaleString() : 'unknown'}`];
-    if (d.genome.markerCount) g.push(`- **Markers tracked**: ${d.genome.markerCount}`);
+    const markers = foundMarkerCount(d.genome);
+    if (markers > 0) g.push(`- **Markers tracked**: ${markers}`);
     out.push(g.join('\n'));
   }
   const longevityBlocks = isStatedLongevity(d.longevity) ? longevityMd(d.longevity) : [];
