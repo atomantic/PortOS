@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from '../icons';
+import { returnFocus } from '../../lib/a11yKeyboard.js';
 import OverflowMenu from './OverflowMenu.jsx';
 
 const COMPACT_TRIGGER_CLASS = 'min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-7 pointer-fine:sm:min-w-7 inline-flex items-center justify-center rounded border border-transparent text-gray-400 hover:text-white hover:bg-port-border/70 transition-colors focus:outline-hidden focus:ring-2 focus:ring-port-accent disabled:opacity-30 disabled:pointer-events-none';
@@ -31,14 +32,14 @@ export function useReorderFeedback() {
     if (!entry) return false;
     if (typeof entry.focus === 'function') {
       if (entry.disabled) return false;
-      entry.focus();
+      returnFocus(entry);
       return true;
     }
     // Group wrapper for button variant: prefer the last-used enabled button,
     // falling back to whichever move button is still enabled at a list boundary.
     const buttons = Array.from(entry.querySelectorAll?.('button:not(:disabled)') || []);
     if (buttons.length > 0) {
-      buttons[0].focus();
+      returnFocus(buttons[0]);
       return true;
     }
     return false;
