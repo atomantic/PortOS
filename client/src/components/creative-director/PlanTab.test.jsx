@@ -277,3 +277,20 @@ it('shows a recoverable tool-catalog error and restores approval and mode after 
   expect(screen.getByText('dry-run')).toBeInTheDocument();
   expect(screen.getByText('unknown tool')).toBeInTheDocument();
 });
+
+describe('PlanTab on a device that may not read the goal (#26473)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getCreativeToolCatalog.mockResolvedValue(CATALOG);
+  });
+
+  it('says where the goal is shown and offers no editor that could save a blank one', async () => {
+    const hidden = directiveProject({ directive: { deliverables: ['story'], constraints: {} } });
+    render(<MemoryRouter initialEntries={['/?directive=edit']}><PlanTab project={hidden} onProjectUpdate={() => {}} /></MemoryRouter>);
+    await settle();
+    expect(screen.getByText(/shown on the PortOS computer or after you sign in/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('series')).toBeInTheDocument();
+  });
+});

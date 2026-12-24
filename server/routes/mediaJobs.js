@@ -27,18 +27,14 @@ import { listJobs, listQueueJobs, getJob, cancelJob, cancelQueuedJobs, moveJobTo
 import { refineMediaPrompt } from '../services/mediaPromptRefiner.js';
 import { saveMediaPromptExamination, listMediaPromptExaminations, getMediaPromptExamination } from '../services/mediaPromptHistory.js';
 import { promptFromMedia, promptFromNativeVideo } from '../services/mediaPromptFromMedia.js';
-import { sanitizeJob } from '../services/mediaJobQueue/sanitizeJob.js';
+import { sanitizeJobFor } from '../services/mediaJobQueue/sanitizeJob.js';
 import { isRemoteMediaJob } from '../services/mediaJobQueue/remoteMediaJob.js';
 
 const { listQuerySchema, refinePromptSchema, queueQuerySchema, cancelQueuedSchema } = createMediaJobQueueSchemas(JOB_KINDS, JOB_STATUSES);
 
 const router = Router();
 
-function presentJob(req, job) {
-  if (job.kind !== 'daw-bounce' || requestHasHostControl(req)) return sanitizeJob(job);
-  // Keep queue position visible while protecting private render details.
-  return sanitizeJob({ ...job, result: null, error: null, statusMsg: null });
-}
+const presentJob = (req, job) => sanitizeJobFor(job, { hostControl: requestHasHostControl(req) });
 
 router.get('/', asyncHandler(async (req, res) => {
   const filters = validateRequest(listQuerySchema, req.query);

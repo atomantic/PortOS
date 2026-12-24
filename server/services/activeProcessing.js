@@ -4,7 +4,7 @@ import { isAppleSilicon } from '../lib/platform.js';
 import { summarizeSystemActivity } from '../lib/systemIdle.js';
 import { runningAgentsByTaskId, unclaimedTaskIds } from '../lib/cos/cosSpawnWindow.js';
 import { listJobs, getRunningJob, getQueueCapacity } from './mediaJobQueue/index.js';
-import { sanitizeJob } from './mediaJobQueue/sanitizeJob.js';
+import { sanitizeJobFor } from './mediaJobQueue/sanitizeJob.js';
 import { listGeneratingModelSummaries } from './imageTo3d/db.js';
 import { getActiveModelOperationCount } from './imageTo3d/operations.js';
 import { getLoadedModels, getLastLoadedModelsError } from './ollamaManager.js';
@@ -205,7 +205,7 @@ export async function getAgentWorkActivity() {
  * nvidia-smi and reads Ollama residency. Neither feeds the verdict.
  * The HTTP inspector opts into cached residency; safety checks omit it.
  */
-export async function getSystemActivity({ includeOllama = false, includeUpdateOwnership = false, ignoreRender } = {}) {
+export async function getSystemActivity({ includeOllama = false, includeUpdateOwnership = false, includePrivateJobDetails = false, ignoreRender } = {}) {
   const [jobs, models, pendingTaskIds, agents, mindState, llmState, backupInProgress, ollama, retiredTrainer] = await Promise.all([
     Promise.resolve(listJobs()).then((items) => items.filter((job) => LIVE_STATUSES.has(job.status))),
     // `null` = the read FAILED, distinct from `[]` = read fine, nothing
@@ -235,7 +235,7 @@ export async function getSystemActivity({ includeOllama = false, includeUpdateOw
   const cosStatus = agents === null ? await getStatus().catch(() => null) : null;
   const shell = await importShell().catch(() => null);
   const slices = {
-    jobs: jobs.map(sanitizeJob),
+    jobs: jobs.map((job) => sanitizeJobFor(job, { hostControl: includePrivateJobDetails })),
     // `null` survives to the verdict as a blocker; the widget's own
     // `extras?.imageTo3d || []` already reads it as an empty list.
     extras: { imageTo3d: models === null ? null : models.map((model) => ({ id: model.id, name: model.name || model.id, ...(model.waitingFor ? { waitingFor: model.waitingFor } : {}) })) },
@@ -299,10 +299,10 @@ export async function getGpuTelemetry() {
   };
 }
 
-export async function getActiveProcessing() {
+export async function getActiveProcessing({ includePrivateJobDetails = false } = {}) {
   const [telemetry, activity] = await Promise.all([
     getGpuTelemetry(),
-    getSystemActivity(),
+    getSystemActivity({ includePrivateJobDetails }),
   ]);
   return {
     ...activity,

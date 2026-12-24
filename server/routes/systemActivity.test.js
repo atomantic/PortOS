@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { activeRenderSummarySchema } from '../lib/systemHealthValidation.js';
 import { request } from '../lib/testHelper.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 
-const deps = vi.hoisted(() => ({ loaded: vi.fn(), loadedError: vi.fn(), runs: vi.fn(), count: vi.fn(), runnerAgents: vi.fn() }));
+const deps = vi.hoisted(() => ({ loaded: vi.fn(), loadedError: vi.fn(), runs: vi.fn(), count: vi.fn(), runnerAgents: vi.fn(), jobs: vi.fn() }));
 // Activity collects 3D model jobs from the database; answer that there are none.
 vi.mock('../lib/db.js', async (load) => (await import('../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
 vi.mock('../lib/cudaCapability.js', () => ({ getCudaCapability: async () => ({ status: 'absent', gpus: [] }) }));
-vi.mock('../services/mediaJobQueue/index.js', () => ({ listJobs: () => [], getRunningJob: () => null, getQueueCapacity: () => ({ byKind: {} }) }));
+vi.mock('../services/mediaJobQueue/index.js', () => ({ listJobs: deps.jobs, getRunningJob: () => null, getQueueCapacity: () => ({ byKind: {} }) }));
 vi.mock('../services/imageTo3d/models.js', () => ({ listGeneratingModelSummaries: async () => [], getActiveModelOperationCount: () => 0 }));
 vi.mock('../services/persistent/persistentMindSupervisor.js', () => ({ isPersistentMindTurnRunning: () => false }));
 vi.mock('../services/cos/cosRunnerClient.js', () => ({ getActiveAgentsFromRunner: deps.runnerAgents }));
@@ -33,6 +34,7 @@ describe('system activity routes', () => {
     deps.loaded.mockResolvedValue([{ id: 'example:7b', name: 'example:7b', size: 1000, sizeVram: 1000, expiresAt: null }]);
     deps.loadedError.mockReturnValue(null);
     deps.runnerAgents.mockResolvedValue([]);
+    deps.jobs.mockReturnValue([]);
     app = express();
     app.use((req, _res, next) => { req.portosAuthContext = authContext; next(); });
     const { default: routes } = await import('./systemActivity.js');
@@ -106,6 +108,22 @@ describe('system activity routes', () => {
     expect(response.status).toBe(200);
     expect(response.body.ollama).toEqual({ trusted: false, models: [] });
   });
+
+  it.each([['/activity', './systemActivity.js'], ['/processing', './systemHealth.js']])(
+    'leaves the prompt of a taste-based track out of %s for another device (#26473)',
+    async (path, module) => {
+      deps.jobs.mockReturnValue([
+        { id: 'track-taste', kind: 'audio', status: 'running', params: { prompt: 'Likes example-taste by Example Artist',
+          provenance: { kind: 'creative-commission-music-taste', commissionId: 'commission-example', runId: 'run-example' } } },
+        { id: 'track-plain', kind: 'audio', status: 'queued', params: { prompt: 'a plain example tune' } },
+      ]);
+      const { default: router } = await import(module);
+      const { device } = await expectHostDetailsHidden(['/api/system', router], path, /example-taste|Example Artist/);
+      expect(device.jobs).toMatchObject([
+        { id: 'track-taste', status: 'running' }, { id: 'track-plain', params: { prompt: 'a plain example tune' } },
+      ]);
+    },
+  );
 
   it('omits update ownership and skips the credentialed runner probe without host control', async () => {
     authContext = { enabled: true, authenticated: false };

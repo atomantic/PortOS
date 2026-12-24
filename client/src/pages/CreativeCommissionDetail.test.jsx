@@ -501,3 +501,14 @@ describe('CreativeCommissionDetail Run now gating', () => {
     expect(runButton().disabled).toBe(false);
   });
 });
+
+describe('CreativeCommissionDetail on a device without host control (#26473)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('shows why the read was refused and offers a retry', async () => {
+    getCommission.mockRejectedValue(Object.assign(new Error('Use the PortOS computer or sign in'), { status: 403 }));
+    await act(async () => { render(<MemoryRouter><CreativeCommissionDetail /></MemoryRouter>); });
+    expect(await screen.findByText('Use the PortOS computer or sign in')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+});
