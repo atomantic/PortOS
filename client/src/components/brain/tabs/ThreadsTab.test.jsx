@@ -310,7 +310,38 @@ describe('ThreadsTab', () => {
 
     fireEvent.change(screen.getByDisplayValue('Post the clip'), { target: { value: 'Post the opening clip' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
-    expect(updateThread).toHaveBeenCalledWith('act', expect.objectContaining({ title: 'Post the opening clip', dueAt: DUE }), { silent: true });
+    expect(updateThread).toHaveBeenCalledWith('act', { title: 'Post the opening clip' }, { silent: true });
+  });
+
+  it('saves only what was changed here, over a thread that changed elsewhere, and keeps what is typed meanwhile', async () => {
+    const elsewhere = { ...ROWS[2], notes: 'written on the other machine', resolvedRefs: RESOLVED };
+    const pending = deferred();
+    updateThread.mockReturnValue(pending.promise);
+    renderTab('/brain/threads?thread=op');
+    const title = await screen.findByLabelText('Title');
+
+    fireEvent.change(title, { target: { value: 'Renamed' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    expect(updateThread).toHaveBeenCalledWith('op', { title: 'Renamed' }, { silent: true });
+    fireEvent.change(title, { target: { value: 'Renamed again' } });
+    await act(async () => pending.resolve({ ...elsewhere, title: 'Renamed' }));
+    expect(title).toHaveValue('Renamed again');
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    expect(updateThread).toHaveBeenLastCalledWith('op', { title: 'Renamed again' }, { silent: true });
+  });
+
+  it('does not save old text back after a link was added to a thread that changed elsewhere', async () => {
+    const elsewhere = { ...ROWS[2], notes: 'written on the other machine', resolvedRefs: RESOLVED };
+    addThreadRef.mockResolvedValue(elsewhere);
+    updateThread.mockImplementation(async (_id, patch) => ({ ...elsewhere, ...patch }));
+    renderTab('/brain/threads?thread=op');
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Links' }));
+    fireEvent.change(screen.getByLabelText('Id or URL'), { target: { value: 'https://example.com/x' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add link' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    expect(updateThread).toHaveBeenCalledWith('op', { title: 'Renamed' }, { silent: true });
   });
 
   it('renders the threads view when Brain opens /brain/threads', async () => {
