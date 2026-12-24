@@ -27,8 +27,8 @@ import { isUncertainRenderError } from '../../lib/provider/remoteMediaJobPoll.js
 import { CD_MAX_SCENE_RETRIES } from '../../lib/creative/creativeDirectorPresets.js';
 
 const QUOTA_ERROR = /quota|credit|balance|429/i;
-// Reactor's runtime and connection phases end before it submits a clip.
-const RUNTIME_ERROR = /runtime (?:preparation|verification) failed|custom Reactor Python runtime|Reactor (?:connecting|session connection) failed/i;
+// Reactor's runtime and connection phases end before it submits a clip, and a clip it rejects is never rendered.
+const RUNTIME_ERROR = /runtime (?:preparation|verification) failed|custom Reactor Python runtime|Reactor (?:(?:connecting|session connection) failed|did not (?:connect|answer) in time|rejected the clip)/i;
 
 export const isMeteredBackend = (mode) => mediaBackendDefinition(mode)?.metered === true;
 // Local jobs carry 'text' or 'image' as their mode, which names no backend.

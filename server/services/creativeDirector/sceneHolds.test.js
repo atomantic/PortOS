@@ -110,6 +110,18 @@ describe('a failed render on a billed backend', () => {
     expect(submits()).toBe(1);
   });
 
+  it.each([
+    'Reactor video generation failed: Reactor did not connect in time, before any clip was submitted; check provider availability and network access, then retry',
+    'Reactor video generation failed: Reactor rejected the clip',
+  ])('is not called billed when Reactor never took the clip: %s', async (error) => {
+    setup();
+    await advanceAfterSceneSettled('cd-1');
+    settle(0, 'failed', { error });
+    await vi.waitFor(() => expect(world.project.status).toBe('paused'));
+    expect(submits()).toBe(1);
+    expect(sceneAt(0)).toMatchObject({ status: 'pending', renderHold: { kind: 'blocked', reason: expect.stringMatching(/was not rendered/) } });
+  });
+
   it('is tried again within the limit when the provider refused the submit', async () => {
     setup();
     await advanceAfterSceneSettled('cd-1');
