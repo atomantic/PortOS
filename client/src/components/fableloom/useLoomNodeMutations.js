@@ -11,6 +11,7 @@ import {
   updateLoomNode,
   updateLoomTransition,
 } from '../../services/apiFableLoom.js';
+import { liveCharacterId } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
 
 const toRow = (t) => ({ ...t, triggersText: (t.triggers || []).join('; ') });
 const rowToPatch = ({ targetNodeId, intent, triggersText, description }) => ({
@@ -253,9 +254,8 @@ export default function useLoomNodeMutations({
 
   const setScenePresence = (value, recommendedPresence) => {
     const canonicalProtagonistId = loom.protagonistCharacterId;
-    const interactionProtagonistId = form.interactionWindow?.protagonistCharacterId;
     const nextPresence = value || null;
-    const protagonistIds = new Set([canonicalProtagonistId, interactionProtagonistId].filter(Boolean));
+    const protagonistIds = new Set([canonicalProtagonistId, liveCharacterId(form, loom)].filter(Boolean));
     let nextVisualCanon = form.visualCanon;
     if (form.visualCanon && value === 'offscreen') {
       nextVisualCanon = {

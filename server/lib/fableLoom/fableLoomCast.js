@@ -6,7 +6,7 @@
  */
 
 import { characterIdentityPackReadiness } from '../story/storyBibleIdentityPack.js';
-import { resolveFableLoomProtagonistPresence } from './fableLoomPlayback.js';
+import { liveCharacterId, resolveFableLoomProtagonistPresence } from './fableLoomPlayback.js';
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 
@@ -18,7 +18,7 @@ const text = (value) => (typeof value === 'string' ? value.trim() : '');
 export function resolveSceneCast(named, { node, loom, characterById }) {
   const storyProtagonistId = loom?.protagonistCharacterId;
   const protagonistIds = [...new Set([
-    storyProtagonistId, node.interactionWindow?.protagonistCharacterId,
+    storyProtagonistId, liveCharacterId(node, loom),
   ].map(text).filter(Boolean))];
   const protagonistPresence = resolveFableLoomProtagonistPresence(node, loom);
   const addsProtagonist = storyProtagonistId

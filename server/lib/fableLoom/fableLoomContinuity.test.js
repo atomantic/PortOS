@@ -5,7 +5,8 @@ import {
   analyzeEpisodeContinuity,
 } from './fableLoomContinuity.js';
 import { resolveSceneCast } from './fableLoomCast.js';
-import { inspectNodeProductionReadiness } from './fableLoomPlayback.js';
+import { inspectFableLoomExportCharacters } from './fableLoomExport.js';
+import { inspectNodeProductionReadiness, liveCharacterId } from './fableLoomPlayback.js';
 import { buildEpisodeProductionPlan } from './fableLoomProduction.js';
 
 describe('fableLoomContinuity', () => {
@@ -384,6 +385,28 @@ describe('fableLoomContinuity', () => {
       const drift = analyzeEpisodeContinuity({ loom, universe: graphUniverse, episode: { id: 'ep-1', startNodeId: 'a', nodes: [node] } })
         .findings.filter(({ code }) => code === CONTINUITY_CODES.CANONICAL_WARDROBE_DRIFT);
       expect(drift.map(({ severity }) => severity)).toEqual(worn === 'wardrobe-explorer' ? [] : ['info']);
+    });
+
+    it('forgets the character of a live conversation that was turned off', () => {
+      const guest = { id: 'char-guest', name: 'Guest' };
+      const universe = { ...graphUniverse, characters: [...graphUniverse.characters, guest] };
+      const loom = { protagonistCharacterId: 'char-elena' };
+      const node = (characterId) => ({
+        id: 'a', title: 'A', prose: 'A door.', transitions: [], protagonistPresence: 'offscreen',
+        interactionWindow: { enabled: false, protagonistCharacterId: characterId, protagonistPresence: 'offscreen' },
+        visualCanon: { mode: 'draft', characterAppearances: [{ characterId: 'char-guest' }] },
+      });
+      const input = { loom, universe, episode: { id: 'ep-1', startNodeId: 'a', nodes: [node('char-guest')] } };
+      expect(liveCharacterId(node('char-guest'), loom)).toBe('char-elena');
+      const { appearances } = resolveSceneCast(node('char-guest').visualCanon.characterAppearances, {
+        node: node('char-guest'), loom, characterById: new Map(universe.characters.map((character) => [character.id, character])),
+      });
+      expect(appearances).toEqual([{ characterId: 'char-guest' }]);
+      expect(buildEpisodeProductionPlan(input).blockedAssetsCount).toBe(0);
+      expect(analyzeEpisodeContinuity(input).findings.filter(({ nodeId }) => nodeId)).toEqual([]);
+      const gone = { ...input.episode, nodes: [{ ...node('char-gone'), visualCanon: null }] };
+      expect(inspectFableLoomExportCharacters(loom, [gone], universe, { allowDraft: true }).characters.map(({ id }) => id)).toEqual(['char-elena']);
+      expect(inspectFableLoomExportCharacters(loom, [gone], universe, { allowDraft: true }).findings.filter(({ severity }) => severity === 'error')).toEqual([]);
     });
 
     it('keeps finding order, ids, and category counts stable across domains', () => {

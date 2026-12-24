@@ -6,6 +6,7 @@
 import { asArray } from '../../lib/arrayUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
+import { liveCharacterId } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { describeStoryOutlineForPrompt } from '../../lib/fableLoom/fableLoomOutline.js';
 import { buildLoomPlaythroughPromptDigest } from '../../lib/fableLoom/fableLoomPlaytest.js';
 import { buildCastIntegrityReport } from '../../lib/characterIntegrity.js';
@@ -182,9 +183,8 @@ export const loomCastCharacterIds = (loom) => {
       for (const appearance of asArray(node.visualCanon?.characterAppearances)) {
         if (isNonBlankStr(appearance?.characterId)) ids.add(appearance.characterId);
       }
-      if (isNonBlankStr(node.interactionWindow?.protagonistCharacterId)) {
-        ids.add(node.interactionWindow.protagonistCharacterId);
-      }
+      const speaker = liveCharacterId(node, loom);
+      if (speaker) ids.add(speaker);
     }
   }
   return ids;

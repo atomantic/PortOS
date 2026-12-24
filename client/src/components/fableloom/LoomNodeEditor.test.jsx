@@ -412,6 +412,22 @@ describe('LoomNodeEditor scene media', () => {
     expect(screen.getByText(/Side-device conversation/)).toBeInTheDocument();
   });
 
+  it('keeps the character of a live conversation that is off in the scene when it becomes off-screen', async () => {
+    const user = userEvent.setup();
+    updateLoomNode.mockResolvedValue({ id: 'loom-1' });
+    renderCanonicalEditor('offscreen', {}, {
+      loomFields: { protagonistCharacterId: 'char-2' },
+      nodeFields: { interactionWindow: { enabled: false, protagonistCharacterId: 'char-1', protagonistPresence: 'offscreen' } },
+    });
+
+    await user.selectOptions(screen.getByLabelText('Visual protagonist presence'), 'offscreen');
+
+    await waitFor(() => expect(updateLoomNode).toHaveBeenCalledWith('loom-1', 'ep-1', 'n1', {
+      protagonistPresence: 'offscreen',
+      visualCanon: expect.objectContaining({ characterAppearances: [{ characterId: 'char-1', wardrobeId: 'coat' }] }),
+    }, { silent: true }));
+  });
+
   it('queues a local video from the teleplay scene and rendered still', async () => {
     const user = userEvent.setup();
     const { onGenerateVideo } = renderEditor();

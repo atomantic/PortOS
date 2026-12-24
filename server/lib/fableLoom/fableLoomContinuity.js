@@ -565,7 +565,7 @@ export function analyzeEpisodeContinuity({
     const visualCanon = node.visualCanon || {};
     const interaction = node.interactionWindow || {};
     const assets = node.playbackAssets || {};
-    const interactionProtagonistId = isNonBlankStr(interaction.protagonistCharacterId)
+    const interactionProtagonistId = interaction.enabled && isNonBlankStr(interaction.protagonistCharacterId)
       ? interaction.protagonistCharacterId
       : null;
 
