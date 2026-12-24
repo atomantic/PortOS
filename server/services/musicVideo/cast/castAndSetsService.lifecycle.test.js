@@ -224,6 +224,18 @@ describe('Cast & Sets production accounting', () => {
     expect(jobs).toHaveLength(previousJobs);
   });
 
+  it('stops instead of rendering an image again when its provider may have billed it', async () => {
+    const { project, run } = await productionCheckin({ maxGenerations: 20 });
+    await until(() => jobs.length > 0, 'the first image job');
+    const [job] = jobs;
+    const { castAndSets, productionStepKey } = job.params.musicVideo;
+    const error = 'fal.ai did not finish within 600s. This render may be billed: look for request-1 in your fal.ai account before you render it again';
+    await service.onCastAndSetsImageSettled({ projectId: project.id, key: keyOf(job), revision: castAndSets.revision, jobId: job.id, error, status: 'failed', productionRunId: run.id, productionStepKey });
+    await service.__settleCastAndSetsForTests();
+    expect(jobs.filter((entry) => keyOf(entry) === keyOf(job))).toHaveLength(1);
+    expect((await current(project.id)).castAndSets).toMatchObject({ status: 'failed', stopReason: expect.stringContaining('may be billed') });
+  });
+
   it.each([1, 2])('settles the final pending image after %i transient queue refusal(s)', async (refusals) => {
     const { project } = await productionCheckin({ maxGenerations: 20 });
     await runTo(project.id, 'review');
