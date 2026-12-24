@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -241,5 +241,75 @@ describe.skipIf(process.platform === 'win32')('shellcheck launcher version note'
     expect(result.stdout).toContain('In scripts/fixtures/shellcheck/unquoted-composite-action.yml line 17:');
     expect(result.stdout).toContain('SC2086');
     expect(readdirSync(isolatedTmp)).toEqual([]);
+  });
+
+  it('extracts flow-style, detached-dash, and folded composite action steps and fails closed on unsupported YAML', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shellcheck-yaml-forms-'));
+    roots.push(dir);
+    const isolatedTmp = join(dir, 'tmp');
+    mkdirSync(isolatedTmp, { recursive: true });
+
+    const actionPath = join(dir, 'tricky-action.yml');
+    writeFileSync(actionPath, [
+      'name: Tricky',
+      'inputs:',
+      '  x:',
+      '    required: true',
+      'runs:',
+      '  using: composite',
+      '  steps:',
+      "    - { shell: bash, run: 'echo $X' }",
+      '    -',
+      '      shell: bash',
+      '      run: >',
+      '        echo',
+      '        $Y',
+      '',
+      '        echo $Z',
+      '',
+    ].join('\n'));
+
+    // Fake shellcheck that records each extracted temp script's contents and reports line 2/3.
+    const capturedPath = join(dir, 'captured.txt');
+    const bin = join(dir, 'shellcheck');
+    writeFileSync(bin, [
+      '#!/bin/sh',
+      'if [ "$1" = "--version" ]; then',
+      `  printf 'version: %s\\n' '${SHELLCHECK_HOSTED_VERSION}'`,
+      '  exit 0',
+      'fi',
+      `for f in "$@"; do printf '===\\n' >> '${capturedPath}'; cat "$f" >> '${capturedPath}'; done`,
+      'printf "In %s line 2:\\nSC2086\\n" "$1"',
+      'printf "In %s line 3:\\nSC2086\\n" "$2"',
+      'exit 1',
+      '',
+    ].join('\n'));
+    chmodSync(bin, 0o755);
+
+    const base = { ...process.env, CI_LINT_MODE: 'files', TMPDIR: isolatedTmp, TMP: isolatedTmp, TEMP: isolatedTmp };
+    delete base.PORTOS_PREGATE_SHELLCHECK_BIN;
+    delete base.PORTOS_PREGATE_SHELLCHECK_VERSION;
+    const result = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/run-shellcheck.js'), actionPath],
+      { cwd: REPO_ROOT, encoding: 'utf8', env: { ...base, SHELLCHECK_BIN: bin } },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('line 8:');
+    expect(result.stdout).toContain('line 15:');
+    expect(readdirSync(isolatedTmp)).toEqual([]);
+    const captured = readFileSync(capturedPath, 'utf8');
+    expect(captured).toContain('#!/usr/bin/env bash\necho $X\n');
+    expect(captured).toContain('#!/usr/bin/env bash\necho $Y\necho $Z\n');
+
+    const badPath = join(dir, 'bad-action.yml');
+    writeFileSync(badPath, 'name: Bad\nruns:\n  using: composite\n  steps:\n    - &a { shell: bash, run: echo hi }\n');
+    const badResult = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/run-shellcheck.js'), badPath],
+      { cwd: REPO_ROOT, encoding: 'utf8', env: { ...base, SHELLCHECK_BIN: bin } },
+    );
+    expect(badResult.status).toBe(1);
+    expect(badResult.stderr).toContain('tags and anchors');
   });
 });

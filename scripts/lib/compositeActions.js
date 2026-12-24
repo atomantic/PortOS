@@ -1,16 +1,36 @@
 /**
  * Builtins-only GitHub composite action YAML parser and shell-block extractor.
  *
+ * Uses the repository's owned YAML 1.2 CORE-schema loader (`server/lib/yamlLoad.js`)
+ * with source-line tracking so block/flow mappings, detached sequence items,
+ * folded/literal block scalars, and single/double-quoted scalars are decoded
+ * faithfully and unsupported or malformed YAML fails closed with source lines.
+ *
  * Used by shellcheck, the CI impact planner, pregate, and repository guards.
  */
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { loadYamlWithLocations } from '../../server/lib/yamlLoad.js';
 
 export const COMPOSITE_ACTION_FILE_RE = /^\.github\/actions\/[^/]+\/action\.ya?ml$/;
 export const YAML_FILE_RE = /\.ya?ml$/i;
 
-const BLOCK_SCALAR_RE = /^([|>])([+-]?\d*|\d*[+-]?)(?:\s+#.*)?$/;
 const INPUT_REF_RE = /(?<![A-Za-z0-9_.-])inputs\.([A-Za-z_][A-Za-z0-9_-]*)/g;
+
+const isPlainObject = (value) => Object.prototype.toString.call(value) === '[object Object]';
+
+function parseError(reason, line = 1) {
+  return Object.assign(new Error(`${reason} (line ${line})`), { reason, line });
+}
+
+/** Resolve a 0-based line index within a scalar's decoded content to its 1-based YAML source line. */
+export function resolveSourceLine(lineMap, fallbackLine, contentLineIndex) {
+  if (Array.isArray(lineMap) && lineMap.length > 0) {
+    const clamped = Math.max(0, Math.min(contentLineIndex, lineMap.length - 1));
+    return lineMap[clamped];
+  }
+  return fallbackLine + Math.max(0, contentLineIndex);
+}
 
 /** True when a repo-relative path names a shared composite action file. */
 export function isCompositeActionFile(relPath) {
@@ -44,261 +64,156 @@ export function discoverCompositeActions(repoRoot) {
   return found.sort();
 }
 
-function indentOf(line) {
-  let i = 0;
-  while (i < line.length && line[i] === ' ') i += 1;
-  return i;
-}
-
-function stripInlineCommentAndQuotes(raw) {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (trimmed.startsWith("'") && trimmed.length >= 2) {
-    const end = trimmed.indexOf("'", 1);
-    if (end !== -1) return trimmed.slice(1, end);
-  }
-  if (trimmed.startsWith('"') && trimmed.length >= 2) {
-    const end = trimmed.indexOf('"', 1);
-    if (end !== -1) return trimmed.slice(1, end);
-  }
-  return trimmed.replace(/\s+#.*$/, '').trim();
-}
-
-function stripYamlScalarQuotes(raw) {
-  const trimmed = raw.trim();
-  if (
-    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
-    || (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2)
-  ) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
-}
-
-function parseKeyLine(text) {
-  const match = text.match(/^(['"]?)([A-Za-z0-9_.-]+)\1\s*:(?:\s+(.*))?$/);
-  if (!match) return null;
-  return { key: match[2], rest: match[3] ?? '' };
-}
-
-function collectInputRefs(lines, startLine) {
-  const refs = [];
+function collectInputRefsFromString(text, lineMap, fallbackLine, refs) {
+  const lines = text.split('\n');
   for (let i = 0; i < lines.length; i += 1) {
-    const trimmed = lines[i].trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
     for (const match of lines[i].matchAll(INPUT_REF_RE)) {
-      refs.push({ name: match[1], line: startLine + i });
+      refs.push({ name: match[1], line: resolveSourceLine(lineMap, fallbackLine, i) });
     }
   }
-  return refs;
 }
 
-function parseStepBlock(stepLines, startLine, index) {
-  const stepIndent = indentOf(stepLines[0]);
-  // Normalize the leading `- ` on the first line so its key aligns with sibling step keys.
-  const normalized = stepLines.map((line, i) => {
-    if (i !== 0) return line;
-    return `${' '.repeat(stepIndent)}  ${line.slice(stepIndent + 2)}`;
-  });
+function collectInputRefs(node, locations, fallbackLine, refs) {
+  if (Array.isArray(node)) {
+    const meta = locations.get(node);
+    for (let i = 0; i < node.length; i += 1) {
+      const item = node[i];
+      const itemMeta = meta?.items[i];
+      const itemLine = itemMeta?.line ?? fallbackLine;
+      if (typeof item === 'string') {
+        collectInputRefsFromString(item, itemMeta?.lineMap ?? null, itemLine, refs);
+      } else if (item && typeof item === 'object') {
+        collectInputRefs(item, locations, itemLine, refs);
+      }
+    }
+    return;
+  }
+  if (!isPlainObject(node)) return;
+  const meta = locations.get(node);
+  for (const [key, val] of Object.entries(node)) {
+    const entryMeta = meta?.keys.get(key);
+    const valLine = entryMeta?.valueLine ?? entryMeta?.keyLine ?? fallbackLine;
+    if (typeof val === 'string') {
+      collectInputRefsFromString(val, entryMeta?.lineMap ?? null, valLine, refs);
+    } else if (val && typeof val === 'object') {
+      collectInputRefs(val, locations, valLine, refs);
+    }
+  }
+}
 
-  const step = {
+function parseStep(rawStep, index, locations, fallbackLine) {
+  if (!isPlainObject(rawStep)) {
+    throw parseError(`step #${index + 1} must be a mapping`, fallbackLine);
+  }
+  const stepMeta = locations.get(rawStep);
+  const startLine = stepMeta?.line ?? fallbackLine;
+  const name = Object.hasOwn(rawStep, 'name') && rawStep.name !== null && rawStep.name !== undefined
+    ? String(rawStep.name)
+    : null;
+  const id = Object.hasOwn(rawStep, 'id') && rawStep.id !== null && rawStep.id !== undefined
+    ? String(rawStep.id)
+    : null;
+  const uses = Object.hasOwn(rawStep, 'uses') && rawStep.uses !== null && rawStep.uses !== undefined
+    ? String(rawStep.uses)
+    : null;
+  const label = name ? `"${name}"` : `#${index + 1}`;
+
+  let shell = null;
+  let shellLine = null;
+  if (Object.hasOwn(rawStep, 'shell')) {
+    const shellMeta = stepMeta?.keys.get('shell');
+    shellLine = shellMeta?.valueLine ?? shellMeta?.keyLine ?? startLine;
+    if (typeof rawStep.shell !== 'string') {
+      throw parseError(`step ${label} shell: must be a string`, shellLine);
+    }
+    shell = rawStep.shell;
+  }
+
+  let run = null;
+  if (Object.hasOwn(rawStep, 'run')) {
+    const runMeta = stepMeta?.keys.get('run');
+    const runLine = runMeta?.valueLine ?? runMeta?.keyLine ?? startLine;
+    if (typeof rawStep.run !== 'string') {
+      throw parseError(`step ${label} run: must be a string`, runLine);
+    }
+    run = {
+      content: rawStep.run,
+      startLine: runLine,
+      isBlock: Boolean(runMeta?.isBlock),
+      lineMap: runMeta?.lineMap ?? [runLine],
+    };
+  }
+
+  const inputRefs = [];
+  collectInputRefs(rawStep, locations, startLine, inputRefs);
+
+  return {
     index,
     startLine,
-    name: null,
-    id: null,
-    uses: null,
-    shell: null,
-    shellLine: null,
-    run: null,
-    inputRefs: collectInputRefs(stepLines, startLine),
+    name,
+    id,
+    uses,
+    shell,
+    shellLine,
+    run,
+    inputRefs,
   };
-
-  let propIndent = null;
-  let i = 0;
-  while (i < normalized.length) {
-    const line = normalized[i];
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) {
-      i += 1;
-      continue;
-    }
-    const indent = indentOf(line);
-    if (propIndent === null) propIndent = indent;
-    if (indent !== propIndent) {
-      i += 1;
-      continue;
-    }
-    const parsed = parseKeyLine(trimmed);
-    if (!parsed) {
-      i += 1;
-      continue;
-    }
-    const { key, rest } = parsed;
-    const lineNo = startLine + i;
-
-    if (key === 'name') {
-      step.name = stripInlineCommentAndQuotes(rest);
-      i += 1;
-      continue;
-    }
-    if (key === 'id') {
-      step.id = stripInlineCommentAndQuotes(rest);
-      i += 1;
-      continue;
-    }
-    if (key === 'uses') {
-      step.uses = stripInlineCommentAndQuotes(rest);
-      i += 1;
-      continue;
-    }
-    if (key === 'shell') {
-      step.shell = stripInlineCommentAndQuotes(rest);
-      step.shellLine = lineNo;
-      i += 1;
-      continue;
-    }
-    if (key === 'run') {
-      const blockMatch = rest.trim().match(BLOCK_SCALAR_RE);
-      if (blockMatch) {
-        const explicitIndentMatch = blockMatch[2].match(/\d+/);
-        const explicitIndent = explicitIndentMatch ? Number(explicitIndentMatch[0]) : null;
-        const bodyLines = [];
-        const bodyStartLine = lineNo + 1;
-        i += 1;
-        while (i < normalized.length) {
-          const next = normalized[i];
-          if (next.trim() === '') {
-            bodyLines.push('');
-            i += 1;
-            continue;
-          }
-          if (indentOf(next) <= propIndent) break;
-          bodyLines.push(next);
-          i += 1;
-        }
-        // Trim trailing empty lines that belong to inter-step spacing.
-        while (bodyLines.length > 0 && bodyLines[bodyLines.length - 1] === '') {
-          bodyLines.pop();
-        }
-        const firstNonEmpty = bodyLines.find((l) => l.trim() !== '');
-        const contentIndent = explicitIndent !== null
-          ? propIndent + explicitIndent
-          : (firstNonEmpty ? indentOf(firstNonEmpty) : propIndent + 2);
-        const dedented = bodyLines.map((l) => (l === '' ? '' : l.slice(Math.min(contentIndent, indentOf(l)))));
-        step.run = {
-          content: dedented.join('\n'),
-          startLine: bodyStartLine,
-          isBlock: true,
-        };
-        continue;
-      }
-      step.run = {
-        content: stripYamlScalarQuotes(rest),
-        startLine: lineNo,
-        isBlock: false,
-      };
-      i += 1;
-      continue;
-    }
-
-    i += 1;
-  }
-
-  return step;
 }
 
 /**
  * Parse a GitHub composite action YAML string into declared `inputs`,
- * `runs.using`, and `runs.steps` with 1-based line numbers.
+ * `runs.using`, and `runs.steps` with 1-based source line numbers.
+ *
+ * Throws an Error with `.line` on malformed YAML, unsupported YAML constructs
+ * (anchors, aliases, tags, directives, explicit keys, multi-document streams),
+ * or invalid action/step field types.
  */
 export function parseCompositeAction(yamlText) {
-  const lines = String(yamlText ?? '').replace(/\r\n/g, '\n').split('\n');
+  const { value: doc, locations } = loadYamlWithLocations(String(yamlText ?? ''));
+  if (!isPlainObject(doc)) {
+    throw parseError('composite action YAML must be a mapping', 1);
+  }
+  const docMeta = locations.get(doc);
   const inputs = new Set();
+
+  if (Object.hasOwn(doc, 'inputs') && doc.inputs !== null && doc.inputs !== undefined) {
+    const inputsMeta = docMeta?.keys.get('inputs');
+    if (!isPlainObject(doc.inputs)) {
+      throw parseError('inputs must be a mapping', inputsMeta?.valueLine ?? inputsMeta?.keyLine ?? 1);
+    }
+    for (const key of Object.keys(doc.inputs)) inputs.add(key);
+  }
+
   let using = null;
   let usingLine = null;
   const steps = [];
 
-  let section = null;
-  let inputChildIndent = null;
-  let runsChildIndent = null;
-  let inSteps = false;
-  let stepsIndent = -1;
-  let stepIndent = -1;
-  let currentStep = null;
-
-  const flushStep = () => {
-    if (!currentStep) return;
-    steps.push(parseStepBlock(currentStep.lines, currentStep.startLine, steps.length));
-    currentStep = null;
-  };
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    const indent = indentOf(line);
-
-    if (inSteps) {
-      if (!trimmed || trimmed.startsWith('#')) {
-        if (currentStep) currentStep.lines.push(line);
-        continue;
-      }
-      if (stepIndent === -1) {
-        if (indent >= stepsIndent && trimmed.startsWith('- ')) {
-          stepIndent = indent;
-          currentStep = { startLine: i + 1, lines: [line] };
-          continue;
-        }
-        inSteps = false;
-      } else if (indent < stepIndent) {
-        flushStep();
-        inSteps = false;
-        stepIndent = -1;
-      } else if (indent === stepIndent && trimmed.startsWith('- ')) {
-        flushStep();
-        currentStep = { startLine: i + 1, lines: [line] };
-        continue;
-      } else {
-        currentStep.lines.push(line);
-        continue;
-      }
+  if (Object.hasOwn(doc, 'runs') && doc.runs !== null && doc.runs !== undefined) {
+    const runsEntryMeta = docMeta?.keys.get('runs');
+    const runsLine = runsEntryMeta?.valueLine ?? runsEntryMeta?.keyLine ?? 1;
+    if (!isPlainObject(doc.runs)) {
+      throw parseError('runs must be a mapping', runsLine);
     }
-
-    if (!trimmed || trimmed.startsWith('#')) continue;
-
-    if (indent === 0) {
-      const top = parseKeyLine(trimmed);
-      section = top ? top.key : null;
-      inputChildIndent = null;
-      runsChildIndent = null;
-      continue;
+    const runsMeta = locations.get(doc.runs);
+    if (Object.hasOwn(doc.runs, 'using')) {
+      const usingMeta = runsMeta?.keys.get('using');
+      usingLine = usingMeta?.valueLine ?? usingMeta?.keyLine ?? runsLine;
+      using = doc.runs.using === null || doc.runs.using === undefined ? null : String(doc.runs.using);
     }
-
-    if (section === 'inputs') {
-      if (inputChildIndent === null) inputChildIndent = indent;
-      if (indent === inputChildIndent) {
-        const parsed = parseKeyLine(trimmed);
-        if (parsed) inputs.add(parsed.key);
+    if (Object.hasOwn(doc.runs, 'steps') && doc.runs.steps !== null && doc.runs.steps !== undefined) {
+      const stepsEntryMeta = runsMeta?.keys.get('steps');
+      const stepsLine = stepsEntryMeta?.valueLine ?? stepsEntryMeta?.keyLine ?? runsLine;
+      if (!Array.isArray(doc.runs.steps)) {
+        throw parseError('runs.steps must be a sequence', stepsLine);
       }
-      continue;
-    }
-
-    if (section === 'runs') {
-      if (runsChildIndent === null) runsChildIndent = indent;
-      if (indent === runsChildIndent) {
-        const parsed = parseKeyLine(trimmed);
-        if (parsed?.key === 'using') {
-          using = stripInlineCommentAndQuotes(parsed.rest);
-          usingLine = i + 1;
-        } else if (parsed?.key === 'steps') {
-          inSteps = true;
-          stepsIndent = indent;
-          stepIndent = -1;
-        }
+      const stepsMeta = locations.get(doc.runs.steps);
+      for (let i = 0; i < doc.runs.steps.length; i += 1) {
+        const itemLine = stepsMeta?.items[i]?.line ?? stepsLine;
+        steps.push(parseStep(doc.runs.steps[i], i, locations, itemLine));
       }
     }
   }
 
-  flushStep();
   return { inputs, inputNames: [...inputs], using, usingLine, steps };
 }
 
@@ -326,6 +241,7 @@ export function extractShellBlocks(yamlText, sourcePath) {
       dialect,
       content: step.run.content,
       startLine: step.run.startLine,
+      lineMap: step.run.lineMap,
     });
   }
   return blocks;
@@ -346,6 +262,7 @@ export function writeExtractedShellBlocks(blocks, tempDir) {
       tempPath,
       sourcePath: block.sourcePath,
       startLine: block.startLine,
+      lineMap: block.lineMap ?? null,
       lineOffset: 1,
       stepIndex: block.stepIndex,
       stepName: block.stepName,
@@ -368,7 +285,8 @@ export function remapShellcheckOutput(output, entries) {
     const escaped = escapeRegExp(entry.tempPath);
     const mapLine = (lineStr) => {
       const tempLine = Number(lineStr);
-      return entry.startLine + Math.max(0, tempLine - 1 - entry.lineOffset);
+      const contentIndex = Math.max(0, tempLine - 1 - entry.lineOffset);
+      return resolveSourceLine(entry.lineMap, entry.startLine, contentIndex);
     };
     remapped = remapped.replace(
       new RegExp(`In ${escaped} line (\\d+):`, 'g'),

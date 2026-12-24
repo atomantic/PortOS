@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadYaml } from './yamlLoad.js';
+import { loadYaml, loadYamlWithLocations } from './yamlLoad.js';
 
 // Expected values are what js-yaml 4 (CORE schema) produced for the same input,
 // the loader this module replaced for SKILL.md frontmatter and forge CLI configs.
@@ -167,5 +167,41 @@ describe('loadYaml — refusals', () => {
 
   it('reports the line and column in the message', () => {
     expect(() => loadYaml('a: 1\nb: [x')).toThrow('unexpected end of the stream within a flow collection (3:1)');
+  });
+});
+
+describe('loadYamlWithLocations', () => {
+  it('tracks 1-based lines and per-line scalar maps across block/flow collections and block/quoted scalars', () => {
+    const yaml = [
+      'runs:',
+      '  using: composite',
+      '  steps:',
+      "    - { shell: bash, run: 'echo hi' }",
+      '    -',
+      '      shell: bash',
+      '      run: >',
+      '        echo',
+      '        one',
+      '',
+      '        echo two',
+      '    - shell: sh',
+      '      run: "a\\nb"',
+    ].join('\n');
+    const { value, locations } = loadYamlWithLocations(yaml);
+    const runsMeta = locations.get(value.runs);
+    expect(runsMeta.keys.get('using')).toMatchObject({ keyLine: 2, valueLine: 2 });
+
+    const flowMeta = locations.get(value.runs.steps[0]);
+    expect(flowMeta.line).toBe(4);
+    expect(flowMeta.keys.get('run')).toMatchObject({ keyLine: 4, valueLine: 4, isBlock: false, lineMap: [4] });
+
+    const foldedMeta = locations.get(value.runs.steps[1]);
+    expect(foldedMeta.line).toBe(6);
+    expect(foldedMeta.keys.get('run')).toMatchObject({ keyLine: 7, valueLine: 8, isBlock: true, lineMap: [8, 11] });
+    expect(value.runs.steps[1].run).toBe('echo one\necho two\n');
+
+    const quotedMeta = locations.get(value.runs.steps[2]);
+    expect(quotedMeta.keys.get('run')).toMatchObject({ keyLine: 13, valueLine: 13, isBlock: false, lineMap: [13, 13] });
+    expect(value.runs.steps[2].run).toBe('a\nb');
   });
 });

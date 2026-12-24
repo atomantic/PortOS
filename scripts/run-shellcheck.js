@@ -19,8 +19,7 @@ const repoRoot = join(import.meta.dirname, '..');
 
 /** Every tracked POSIX sh / bash script and composite action eligible for shellcheck, for a full run. */
 export function allShellFiles({ root = repoRoot } = {}) {
-  const candidates = trackedFiles(root, ['*.sh', '.github/actions/*/action.yml', '.github/actions/*/action.yaml']);
-  return selectShellFiles(candidates, { repoRoot: root }).sort();
+  return selectShellFiles(trackedFiles(root), { repoRoot: root }).sort();
 }
 
 /**
@@ -53,13 +52,24 @@ function main() {
 
   const extractedBlocks = [];
   let actionsWithShellBlocks = 0;
+  const parseErrors = [];
   for (const actionFile of actionFiles) {
     const content = readFileSync(join(repoRoot, actionFile), 'utf8');
-    const blocks = extractShellBlocks(content, actionFile);
-    if (blocks.length > 0) {
-      actionsWithShellBlocks += 1;
-      extractedBlocks.push(...blocks);
+    try {
+      const blocks = extractShellBlocks(content, actionFile);
+      if (blocks.length > 0) {
+        actionsWithShellBlocks += 1;
+        extractedBlocks.push(...blocks);
+      }
+    } catch (error) {
+      parseErrors.push(`${actionFile}: ${error.message}`);
     }
+  }
+  if (parseErrors.length > 0) {
+    for (const message of parseErrors) {
+      console.error(`❌ ${message}`);
+    }
+    process.exit(1);
   }
 
   if (scriptFiles.length === 0 && extractedBlocks.length === 0) {

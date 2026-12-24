@@ -83,13 +83,13 @@ describe('compositeActions', () => {
     expect(parsed.steps[0]).toMatchObject({
       name: 'Multi-line bash',
       shell: 'bash',
-      run: { content: '# bash comment\necho "$SHARD"', startLine: 15, isBlock: true },
+      run: { content: '# bash comment\necho "$SHARD"\n', startLine: 15, isBlock: true, lineMap: [15, 16] },
       inputRefs: [{ name: 'shard', line: 13 }],
     });
     expect(parsed.steps[1]).toMatchObject({
       name: 'Single-line sh',
       shell: 'sh',
-      run: { content: 'echo ok', startLine: 21, isBlock: false },
+      run: { content: 'echo ok', startLine: 21, isBlock: false, lineMap: [21] },
       inputRefs: [{ name: 'mode', line: 19 }],
     });
 
@@ -99,6 +99,81 @@ describe('compositeActions', () => {
       ['bash', 15],
       ['sh', 21],
     ]);
+  });
+
+  it('parses flow-style steps, detached dash entries, folded scalars, and quoted scalars faithfully', () => {
+    const yaml = [
+      'name: Tricky YAML',
+      'inputs:',
+      '  x:',
+      '    required: true',
+      'runs:',
+      '  using: composite',
+      '  steps:',
+      "    - { shell: bash, run: 'echo ${{ inputs.x }}' }",
+      '    -',
+      '      name: Detached dash',
+      '      shell: bash',
+      '      run: >',
+      '        echo',
+      '        $TARGET',
+      '',
+      '        echo "$SECOND"',
+      '    - name: Double quoted with escape',
+      '      shell: sh',
+      '      run: "echo \\"hi\\"\\necho $UNQUOTED"',
+      '    - name: Single quoted with escaped quote',
+      '      shell: bash',
+      "      run: 'echo ''quoted'' ${{ inputs.x }}'",
+    ].join('\n');
+
+    const parsed = parseCompositeAction(yaml);
+    expect(parsed.steps).toHaveLength(4);
+
+    expect(parsed.steps[0]).toMatchObject({
+      shell: 'bash',
+      shellLine: 8,
+      run: { content: 'echo ${{ inputs.x }}', startLine: 8, isBlock: false, lineMap: [8] },
+      inputRefs: [{ name: 'x', line: 8 }],
+    });
+
+    expect(parsed.steps[1]).toMatchObject({
+      name: 'Detached dash',
+      shell: 'bash',
+      run: { content: 'echo $TARGET\necho "$SECOND"\n', startLine: 13, isBlock: true, lineMap: [13, 16] },
+    });
+
+    expect(parsed.steps[2]).toMatchObject({
+      name: 'Double quoted with escape',
+      shell: 'sh',
+      run: { content: 'echo "hi"\necho $UNQUOTED', startLine: 19, isBlock: false, lineMap: [19, 19] },
+    });
+
+    expect(parsed.steps[3]).toMatchObject({
+      name: 'Single quoted with escaped quote',
+      shell: 'bash',
+      run: { content: "echo 'quoted' ${{ inputs.x }}", startLine: 22, isBlock: false, lineMap: [22] },
+      inputRefs: [{ name: 'x', line: 22 }],
+    });
+
+    const blocks = extractShellBlocks(yaml, '.github/actions/tricky/action.yml');
+    expect(blocks).toHaveLength(4);
+    expect(blocks[0]).toMatchObject({ dialect: 'bash', content: 'echo ${{ inputs.x }}', startLine: 8, lineMap: [8] });
+    expect(blocks[1]).toMatchObject({ dialect: 'bash', content: 'echo $TARGET\necho "$SECOND"\n', startLine: 13, lineMap: [13, 16] });
+    expect(blocks[2]).toMatchObject({ dialect: 'sh', content: 'echo "hi"\necho $UNQUOTED', startLine: 19, lineMap: [19, 19] });
+  });
+
+  it('fails closed with explicit line-numbered errors on malformed or unsupported YAML', () => {
+    expect(() => parseCompositeAction('name: Bad\nruns:\n  using: composite\n  steps:\n    - &a { shell: bash, run: echo hi }\n'))
+      .toThrow(/tags and anchors.*\(5:/);
+    expect(() => parseCompositeAction('name: Bad\nruns:\n  using: composite\n  steps:\n    - [unclosed\n'))
+      .toThrow(/flow collection/);
+    expect(() => parseCompositeAction('name: Bad\nruns:\n  using: composite\n  steps:\n    - echo not-a-mapping\n'))
+      .toThrow(/step #1 must be a mapping \(line 5\)/);
+    expect(() => parseCompositeAction('name: Bad\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run:\n        - echo array\n'))
+      .toThrow(/run: must be a string \(line 7\)/);
+    expect(() => parseCompositeAction('name: Bad\nruns:\n  using: composite\n  steps: "not-a-sequence"\n'))
+      .toThrow(/runs\.steps must be a sequence \(line 4\)/);
   });
 
   it('recognizes bash and sh dialects and ignores non-POSIX shells', () => {
