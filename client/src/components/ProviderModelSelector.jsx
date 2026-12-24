@@ -103,7 +103,6 @@
  *   be cleared without hiding a stale saved pin. A `modes` list (as
  *   `providerModeSelectionPolicy` publishes) also restricts the compose flow
  *   to those execution methods, unless `composeMethods` overrides it.
- * @param {boolean} [props.showExecutionOptions] - Show route-level execution controls (default true).
  * @param {boolean} [props.compose] - Offer "Custom combination…" (default
  *   `true`). Pass `false` on a surface whose stored value must be a PRESET id
  *   — the install's `activeProvider`, or a field validated by
@@ -301,7 +300,7 @@ export default function ProviderModelSelector(props) {
     compact = false, dense = false, emptyProviderOption, emptyModelOption,
     alwaysShowModel = false, includeDefaultModel = false, compose = true, composeMethods,
     layout = 'row', highlightToolUse = false, highlightVision = false,
-    effort, onEffortChange, executionOptions, onExecutionOptionsChange, selectionPolicy, showExecutionOptions = true,
+    effort, onEffortChange, executionOptions, onExecutionOptionsChange, selectionPolicy,
   } = props;
   const generatedProviderSelectId = useId();
   const providerSelectId = idProp || generatedProviderSelectId;
@@ -367,9 +366,9 @@ export default function ProviderModelSelector(props) {
         effectiveModel, modelOptions, unlistedModel, showModel, modelLoading, showEffort, emptyModelOption, modelAllowed,
         capability, toolHint, effort, effortAllowed, disabled, modelDisabled, loading }} onModelChange={handleModelChange}
         onEffortChange={(value) => { beginSelection(); onEffortChange(value); }} />
-      {showExecutionOptions && <ProviderExecutionOptions {...{ compact, loading, catalogLoading: catalog.loading,
+      <ProviderExecutionOptions {...{ compact, loading, catalogLoading: catalog.loading,
         fieldClass, selectClass, selectedProvider, effectiveModel, onExecutionOptionsChange, executionOptions,
-        changeExecutionOptions, disabled, executionOptionsSaving, composingSelection, providerAllowed }} />}
+        changeExecutionOptions, disabled, executionOptionsSaving, composingSelection, providerAllowed }} />
       {composeEnabled && (
         <ProviderComposePopover
           open={composeOpen}

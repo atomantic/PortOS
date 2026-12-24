@@ -10,14 +10,14 @@ const tile = (m) => <CatalogMediaTile m={m} />;
 
 describe('Explore link on catalog media', () => {
   it('opens an image tile in the Explorer as the record kind', () => {
-    render(<MemoryRouter><ExploreKindContext.Provider value="place">{tile({ mediaKey: 'a b.png', kind: 'reference' })}</ExploreKindContext.Provider></MemoryRouter>);
+    render(<MemoryRouter><ExploreKindContext value="place">{tile({ mediaKey: 'a b.png', kind: 'reference' })}</ExploreKindContext></MemoryRouter>);
     expect(screen.getByRole('link', { name: 'Explore' }).getAttribute('href')).toBe('/explorer/a%20b.png?kind=place');
   });
 
   it('leaves the kind out for a record type the Explorer does not cover, and skips non-image media', () => {
-    render(<MemoryRouter><ExploreKindContext.Provider value="voice">
+    render(<MemoryRouter><ExploreKindContext value="voice">
       {tile({ mediaKey: 'a.png', kind: 'portrait' })}{tile({ mediaKey: 'memo.wav', kind: 'audio' })}
-    </ExploreKindContext.Provider></MemoryRouter>);
+    </ExploreKindContext></MemoryRouter>);
     expect(screen.getAllByRole('link', { name: 'Explore' }).map((link) => link.getAttribute('href'))).toEqual(['/explorer/a.png']);
   });
 

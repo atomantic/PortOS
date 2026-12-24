@@ -107,6 +107,17 @@ export const RETIRED_FEATURES = Object.freeze([
     dataDirs: Object.freeze(['skills']),
     tables: Object.freeze([]),
   }),
+  // The two prompt files exist only where the user edited a removed job's prompt on disk.
+  Object.freeze({
+    id: 'daily-briefing',
+    label: 'Daily Briefing',
+    retiredIn: 'v10.0.0',
+    description: 'Saved briefings, your edited prompt files for the Daily Briefing and Brain Review jobs, and the Claude Code release list the briefing read. The notification center shows alerts and action items instead.',
+    dataDirs: Object.freeze([
+      'cos/reports', 'prompts/skills/jobs/daily-briefing.md', 'prompts/skills/jobs/brain-review.md', 'claude-changelog.json',
+    ]),
+    tables: Object.freeze([]),
+  }),
   // Not listed: cos/quota-burn-inflight.json, which the universe bible handlers still use
   // (services/scheduledHandlers/universeInFlight.js).
   Object.freeze({

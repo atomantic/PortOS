@@ -33,11 +33,12 @@ export const createNote = (vaultId, path, content = '', options = {}) => request
 
 // `force` bypasses the server's iCloud dataless screen (#3717). Only ever pass
 // it from an explicit user click on the "Save anyway" override — never as an
-// automatic retry.
-export const updateNote = (vaultId, path, content, { force = false, ...options } = {}) =>
+// automatic retry. `ifMatch` is the `contentHash` of the note as it was opened: the
+// server answers 409 `NOTE_CHANGED` and writes nothing when the file changed since.
+export const updateNote = (vaultId, path, content, { force = false, ifMatch, ...options } = {}) =>
   request(`/notes/vaults/${encodeURIComponent(vaultId)}/note?${new URLSearchParams({ path })}`, {
     method: 'PUT',
-    body: JSON.stringify({ content, force }),
+    body: JSON.stringify({ content, force, ifMatch }),
     ...options
   });
 

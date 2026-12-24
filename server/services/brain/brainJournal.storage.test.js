@@ -23,10 +23,11 @@ import { applyRemoteChanges } from './brainSync.js';
 import { appendLocalChanges } from './brainSyncLog.js';
 import * as obsidian from '../obsidian.js';
 import { PATHS } from '../../lib/fileUtils.js';
+import { DIGEST_MARKERS } from '../../lib/brain/activityDigestSection.js';
 import { ICLOUD_NOT_MATERIALIZED, readIfMaterialized } from '../../lib/icloudFile.js';
 
 const store = storage.brainCollectionStores().find(item => item.type === 'journals');
-const markers = { start: '<!-- test:start -->', end: '<!-- test:end -->' };
+const markers = DIGEST_MARKERS;
 const peerTimestamp = '2026-04-17T12:00:01.000Z';
 
 beforeEach(async () => {
@@ -50,7 +51,7 @@ function applyPeerBeforeAdmission(date, base) {
   const peer = {
     ...base,
     content: 'Initial text\n\nPeer contribution',
-    segments: [{ text: 'Peer contribution', at: peerTimestamp, source: 'text' }],
+    segments: [...base.segments, { text: 'Peer contribution', at: peerTimestamp, source: 'text' }],
     updatedAt: peerTimestamp,
   };
   delete peer.id;
@@ -73,7 +74,7 @@ describe('journal writes sharing the Brain record queue', () => {
     const entry = await journal.appendJournal(date, 'Local contribution', { source: 'voice' });
 
     expect(entry.content).toBe('Initial text\n\nPeer contribution\n\nLocal contribution');
-    expect(entry.segments.map(segment => segment.text)).toEqual(['Peer contribution', 'Local contribution']);
+    expect(entry.segments.map(segment => segment.text)).toEqual(['Initial text', 'Peer contribution', 'Local contribution']);
     expect(JSON.parse(readFileSync(store.recordPath(date), 'utf8')).content).toBe(entry.content);
   });
 

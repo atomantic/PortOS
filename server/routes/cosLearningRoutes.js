@@ -9,6 +9,7 @@ import { summarizeTaskTypes } from '../services/taskLearning/performance.js';
 import { getReviewerVerdictStats } from '../services/reviewerVerdicts.js';
 import * as weeklyDigest from '../services/weeklyDigest.js';
 import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { generateWeeklyDigestSchema } from '../lib/cos/cosValidation.js';
 
 const router = Router();
@@ -21,6 +22,8 @@ router.get('/learning/dashboard', asyncHandler(async (req, res) => {
   ]);
   const { completed, succeeded, failed, avgDurationMs } = data.totals;
 
+  const tasks = summarizeTaskTypes(data);
+
   // A failed auxiliary read is distinct from a successful empty section.
   res.json({
     lastUpdated: data.lastUpdated,
@@ -31,7 +34,10 @@ router.get('/learning/dashboard', asyncHandler(async (req, res) => {
       successRate: completed > 0 ? Math.round((succeeded / completed) * 100) : 0,
       avgDurationMin: Math.round(avgDurationMs / 60000),
     },
-    tasks: summarizeTaskTypes(data),
+    // The failure message is raw agent output, which can quote host paths and file content.
+    tasks: requestHasHostControl(req) ? tasks : tasks.map(({ lastFailure, ...task }) => ({
+      ...task, lastFailure: lastFailure && { ...lastFailure, message: undefined },
+    })),
     reviewerVerdicts: reviewerVerdicts.status === 'fulfilled' ? reviewerVerdicts.value : null,
   });
 }));

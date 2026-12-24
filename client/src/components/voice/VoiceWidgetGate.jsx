@@ -238,12 +238,12 @@ export default function VoiceWidgetGate({ children }) {
   }, []);
 
   return (
-    <VoiceEnabledContext.Provider value={enabled}>
-      <VoiceCallLiveContext.Provider value={enabled && callLive}>
-        <VoiceConsoleContext.Provider value={setConsoleHost}>
+    <VoiceEnabledContext value={enabled}>
+      <VoiceCallLiveContext value={enabled && callLive}>
+        <VoiceConsoleContext value={setConsoleHost}>
           {children}
-        </VoiceConsoleContext.Provider>
-      </VoiceCallLiveContext.Provider>
+        </VoiceConsoleContext>
+      </VoiceCallLiveContext>
       {Widget && (
         <Widget
           config={config}
@@ -253,6 +253,6 @@ export default function VoiceWidgetGate({ children }) {
           onCallLive={setCallLive}
         />
       )}
-    </VoiceEnabledContext.Provider>
+    </VoiceEnabledContext>
   );
 }

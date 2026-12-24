@@ -113,7 +113,7 @@ export function TrackHeader({ name, trackKey, layer, onMute, onRemove, onEdit })
 export default function VideoEditorWorkspace({ monitor, recording, ...dock }) {
   const voice = useVoiceover({ ...recording, setSilent: monitor.setSilent });
   return (
-    <EditorAudioContext.Provider value={{ monitor, voice }}>
+    <EditorAudioContext value={{ monitor, voice }}>
       {voice.capturing && (
         <div className={strip}>
           <Mic size={16} className="text-port-error" aria-hidden="true" />
@@ -132,6 +132,6 @@ export default function VideoEditorWorkspace({ monitor, recording, ...dock }) {
         <DockWorkspace {...dock} interactivePanelId={voice.capturing ? 'timeline' : null}
           mobileOverride={voice.capturing ? 'timeline' : null} />
       </div>
-    </EditorAudioContext.Provider>
+    </EditorAudioContext>
   );
 }

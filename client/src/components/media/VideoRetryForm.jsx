@@ -80,12 +80,14 @@ export default function VideoRetryForm({ job, retrying, onSubmit, onCancel }) {
   // it is idempotent, so re-running as the draft settles cannot loop.
   useEffect(() => {
     if (!currentModel) return;
-    const next = reconcileModelBoundParams(currentModel, { contextFrames, i2vReferenceMode, textEncoderId, speedProfileId });
+    const next = reconcileModelBoundParams(currentModel, { numFrames, fps, contextFrames, i2vReferenceMode, textEncoderId, speedProfileId });
+    setNumFrames(next.numFrames);
+    setFps(next.fps);
     setContextFrames(next.contextFrames);
     setI2vReferenceMode(next.i2vReferenceMode);
     setTextEncoderId(next.textEncoderId);
     setSpeedProfileId(next.speedProfileId);
-  }, [currentModel, contextFrames, i2vReferenceMode, textEncoderId, speedProfileId]);
+  }, [currentModel, numFrames, fps, contextFrames, i2vReferenceMode, textEncoderId, speedProfileId]);
   // Hosted backends (grok / fal / reactor) own their params: `mode` is the
   // dispatch discriminator and `modelId` is a provider id the local catalog
   // doesn't know, so the local model / size / sampler / chaining controls don't apply.

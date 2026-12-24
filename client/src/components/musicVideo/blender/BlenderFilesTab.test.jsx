@@ -20,7 +20,7 @@ it('indents Python blocks, leaves Tab available and saves dirty text with either
       discardFile: () => setDrafts({}),
       saveFile,
     };
-    return <FilmApiContext.Provider value={api}><BlenderFilesTab blender={blender} copy={{ models: false }} /></FilmApiContext.Provider>;
+    return <FilmApiContext value={api}><BlenderFilesTab blender={blender} copy={{ models: false }} /></FilmApiContext>;
   }
   const router = createMemoryRouter([{ path: '/', element: <Editor /> }], { initialEntries: ['/?bfile=film.py'] });
   render(<RouterProvider router={router} />);

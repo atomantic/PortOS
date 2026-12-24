@@ -69,7 +69,7 @@ export function DawIntelScope({ target, session, edit, importTake, sources, chil
     };
   }
   return (
-    <DawIntelStoreContext.Provider value={storeRef.current}>
+    <DawIntelStoreContext value={storeRef.current}>
       <DawIntelProvider
         key={intelTargetKey(target)}
         target={target}
@@ -81,7 +81,7 @@ export function DawIntelScope({ target, session, edit, importTake, sources, chil
         <DawIntelRelay store={storeRef.current} />
       </DawIntelProvider>
       {children}
-    </DawIntelStoreContext.Provider>
+    </DawIntelStoreContext>
   );
 }
 
@@ -254,5 +254,5 @@ export default function DawIntelProvider({ target, session, edit, importTake, so
       return saved.lyricCues;
     },
   };
-  return <DawIntelContext.Provider value={value}>{children}</DawIntelContext.Provider>;
+  return <DawIntelContext value={value}>{children}</DawIntelContext>;
 }

@@ -51,16 +51,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: v${{ steps.version.outputs.version }}
-        run: |
-          if published=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --json isDraft,isPrerelease,publishedAt \
-            --jq '.isDraft == false and .isPrerelease == false and (.publishedAt | length > 0)'); then
-            if [ "$published" != "true" ]; then
-              echo "::error::$RELEASE_TAG already has a release that is not stable and published (see docs/VERSIONING.md#recovering-from-a-failed-release-upload)"
-              exit 1
-            fi
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: node scripts/check-published-release.js
 
       - name: Verify an already published release targets this commit
         if: steps.published.outputs.exists == 'true'
@@ -139,29 +130,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: v${{ needs.version.outputs.version }}
-        run: |
-          err_file=$(mktemp)
-          trap 'rm -f "$err_file"' EXIT
-          if published=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --json isDraft,isPrerelease,publishedAt \
-            --jq '.isDraft == false and .isPrerelease == false and (.publishedAt | length > 0)' 2>"$err_file"); then
-            if [ "$published" != "true" ]; then
-              echo "::error::$RELEASE_TAG already has a release that is not stable and published (see docs/VERSIONING.md#recovering-from-a-failed-release-upload)"
-              exit 1
-            fi
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            err=$(cat "$err_file")
-            if grep -Eiq 'release not found|HTTP 404' "$err_file"; then
-              echo "exists=false" >> "$GITHUB_OUTPUT"
-            else
-              if [ -n "$err" ]; then
-                printf '%s\n' "$err" >&2
-              fi
-              echo "::error::Failed to check release $RELEASE_TAG: ${err:-unknown error}"
-              exit 1
-            fi
-          fi
+        run: node scripts/check-published-release.js
 
       # A tag that already exists is never retargeted by the release action, so
       # it must already point to the main commit CI verified. Fails closed, read-only.

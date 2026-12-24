@@ -11,7 +11,7 @@ import { insightProvenance } from './ActionableInsightsBanner';
 // regress back to a single hardcoded level.
 describe('ActionableInsightsBanner insightProvenance', () => {
   it('marks direct-count insight types as data-backed', () => {
-    for (const type of ['approval', 'blocked', 'health', 'briefing', 'tasks']) {
+    for (const type of ['approval', 'blocked', 'health', 'tasks']) {
       expect(insightProvenance(type).level).toBe('data-backed');
     }
   });

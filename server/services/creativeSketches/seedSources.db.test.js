@@ -18,8 +18,10 @@ vi.mock('../writersRoom/local.js', () => ({ listWorks: async () => [
 ] }));
 vi.mock('../writersRoom/search/scriptText.js', () => ({ readScriptText: async () => 'INT. BOAT SHED - DAWN' }));
 vi.mock('../taste-questionnaire.js', () => ({ getTasteProfile: async () => ({ sections: [
-  { id: 'movies', label: 'Movies', description: 'What resonates', summary: 'Likes long takes.' },
-  { id: 'food', label: 'Food', description: 'What you cook', summary: null },
+  { id: 'movies', label: 'Movies', description: 'What resonates', status: 'completed', summary: 'Likes long takes.' },
+  { id: 'music', label: 'Music', description: 'What you play', status: 'completed', summary: null },
+  { id: 'art', label: 'Art', description: 'What you hang up', status: 'in_progress', summary: null },
+  { id: 'food', label: 'Food', description: 'What you cook', status: 'pending', summary: null },
 ] }) }));
 
 const { readSeedCandidates } = await import('./seedSources.js');

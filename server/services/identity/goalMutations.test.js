@@ -26,6 +26,7 @@ vi.mock('../mortalLoomStore.js', () => ({
   mlArrayIfEnabled: async () => structuredClone(h.mirror),
   mlApplyGoalChanges: vi.fn(async (_before, goals) => { h.mirror = structuredClone(goals); })
 }));
+vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'instance-a', UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../askConversations.js', () => ({ eraseSourceIds: async () => 0 }));
 vi.mock('../userTimezone.js', () => ({ userLocalToday: async () => '2026-01-01' }));
 vi.mock('../meatspace/meatspaceCalendar.js', () => ({ getActivities: async () => [] }));

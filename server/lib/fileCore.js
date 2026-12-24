@@ -6,7 +6,7 @@
  * directory helpers, `parseFilesystemStats(stats)` → canonical/byte-alias metrics or `null`, bounded
  * tail reads/watchers), time/format helpers, directory sizing, and SHA-256 helpers.
  */
-import { access, appendFile, chmod, copyFile, lstat, mkdir, open, readFile, readdir, stat, writeFile, rename, unlink, rm } from 'fs/promises';
+import { access, appendFile, chmod, copyFile, lstat, mkdir, open, readFile, readdir, stat, utimes, writeFile, rename, unlink, rm } from 'fs/promises';
 import { createReadStream, createWriteStream, existsSync, statSync, watch as watchFileSystem } from 'fs';
 import { createHash, randomUUID } from 'crypto';
 import { basename, dirname, extname, join } from 'path';
@@ -276,6 +276,13 @@ export async function ensureDirs(dirs) {
   }
 }
 
+// macOS moves a file's creation date back to any earlier modification date it is given, and leaves it there afterward.
+async function setCreationDate(filePath, date) {
+  await utimes(filePath, date, date);
+  const now = new Date();
+  await utimes(filePath, now, now);
+}
+
 /**
  * Atomically write data to a file via temp-file + rename.
  * Guarantees readers never see a partial write. Accepts a string or any JSON-
@@ -300,10 +307,11 @@ export async function ensureDirs(dirs) {
  *
  * @param {string} filePath - Destination file path
  * @param {string|object} data - String or JSON-serializable value
- * @param {{ createParent?: boolean, mode?: number, dirMode?: number, bestEffortMode?: boolean, onStage?: (stage: 'write'|'replace'|'dirSync') => void }} [options] -
+ * @param {{ createParent?: boolean, mode?: number, dirMode?: number, bestEffortMode?: boolean, keepCreationDate?: boolean, onStage?: (stage: 'write'|'replace'|'dirSync') => void }} [options] -
  *   Set `createParent: false` for writes to directories owned by another lifecycle.
  *   Use `dirMode` to restrict the containing directory before writing.
  *   `bestEffortMode` tolerates unsupported chmod on external backup volumes.
+ *   `keepCreationDate` is for a file the user owns: the replacement keeps the creation date other apps show (macOS).
  *   `onStage` is called as each durable stage begins, for slow-write diagnostics.
  * @returns {Promise<void>}
  *
@@ -311,7 +319,7 @@ export async function ensureDirs(dirs) {
  * await atomicWrite(FILE, { version: 1, items: [] });
  * await atomicWrite(LOG_FILE, 'raw string content');
  */
-export async function atomicWrite(filePath, data, { onStage, mode, dirMode, bestEffortMode, createParent = true } = {}) {
+export async function atomicWrite(filePath, data, { onStage, mode, dirMode, bestEffortMode, keepCreationDate = false, createParent = true } = {}) {
   // #6176 — the filesystem analogue of db.js's pool-admission backstop. Refuses
   // before any bytes are produced, so a leaking suite cannot even leave a temp
   // file behind in the real tree.
@@ -333,14 +341,15 @@ export async function atomicWrite(filePath, data, { onStage, mode, dirMode, best
   // the exact mode in case the umask tightened the create below it. New files
   // (stat fails with ENOENT) keep the umask default. An explicit mode applies
   // before bytes are written, including when replacing an existing file.
-  const existingMode = await stat(filePath).then((s) => s.mode & 0o777, (err) => {
+  const existing = await stat(filePath).catch((err) => {
     // An unreadable mode is not an absent file: defaulting here could replace
     // an owner-only store with a more permissive inode.
     if (err.code === 'ENOENT') return null;
     throw err;
   });
-  const writeMode = mode ?? existingMode;
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`;
+  const writeMode = mode ?? (existing ? existing.mode & 0o777 : null);
+  // Only the start of a long name: with all of it the temp name could pass the 255 bytes a file system allows.
+  const tmp = join(dirname(filePath), `${basename(filePath).slice(0, 60)}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`);
   const renameWithWindowsRetries = async (from, to, {
     attempts = WIN_RETRY_ATTEMPTS,
     delayMs = WIN_RETRY_DELAY_MS,
@@ -379,6 +388,7 @@ export async function atomicWrite(filePath, data, { onStage, mode, dirMode, best
     // rename below never publishes an inode the disk has not yet received.
     await writeFile(tmp, payload, { ...(writeMode !== null ? { mode: writeMode } : {}), flush: durableWrites });
     if (writeMode !== null) await chmodWithPolicy(tmp, writeMode, bestEffortMode);
+    if (keepCreationDate && existing && process.platform === 'darwin') await setCreationDate(tmp, existing.birthtime);
     onStage?.('replace');
     await replace();
   } catch (err) {
@@ -395,9 +405,7 @@ export async function atomicWrite(filePath, data, { onStage, mode, dirMode, best
  * `atomicWrite` is the primitive almost every writer should use, and it is
  * guarded. These exist for the writers that genuinely cannot: an append (which
  * replaces nothing), an exclusive `{ flag: 'wx' }` create (where the flag IS
- * the mechanism), a byte-for-byte copy, and a destination whose name is already
- * clamped to NAME_MAX (atomicWrite's `.<pid>.<ts>.<uuid>.tmp` suffix would push
- * the temp file past it).
+ * the mechanism), and a byte-for-byte copy.
  *
  * Exported as wrappers rather than left as an `assertNotRealDataWrite` call at
  * each site, so the NEXT raw writer inherits the guard instead of having to

@@ -56,63 +56,6 @@ describe('GitHub Repo Maintenance shipped default', () => {
   })
 })
 
-describe('Daily Briefing shipped default', () => {
-  const shipped = DEFAULT_JOBS.find(j => j.id === 'job-daily-briefing')
-  const SAVE_PARAGRAPH = shipped.promptTemplate.slice(shipped.promptTemplate.indexOf('Write the briefing as markdown'))
-  const OLD_ENDING = 'Write the briefing in a concise, actionable format. Save it as a CoS report. Note which tasks were created.'
-  // Retired bodies also read the Brain digest and, before that, the learning insights route. Neither exists now.
-  const withDigestStep = (body) => body.replace('Check the latest Brain captures (GET /api/brain/inbox?limit=20)', 'Check brain digest (GET /api/brain/digest/latest)')
-  const withInsightsStep = (body) => withDigestStep(body)
-    .replace('Review CoS learning health (GET /api/cos/learning/summary)', 'Review CoS learning insights (GET /api/cos/learning/insights)')
-  const withOldSaveLine = (body) => withInsightsStep(body).replace(SAVE_PARAGRAPH, OLD_ENDING)
-
-  it('names the authenticated route that saves the briefing and the date to use', () => {
-    expect(shipped.promptTemplate).toContain('-X PUT {portosApiUrl}/api/cos/briefings/<date>')
-    expect(shipped.promptTemplate).toContain('Authorization: Bearer ${PORTOS_API_TOKEN:-}')
-    expect(shipped.promptTemplate).not.toContain('CoS report')
-  })
-
-  it.each([
-    ['never said how to save', withOldSaveLine],
-    ['read the removed learning insights', withInsightsStep],
-    ['read the removed Brain digest', withDigestStep],
-  ])('upgrades an untouched copy of the prompt that %s', (_name, retire) => {
-    const retired = retire(shipped.promptTemplate)
-    expect(retired).not.toBe(shipped.promptTemplate)
-    const merged = (promptTemplate) => mergeWithDefaults({ version: 1, jobs: [{ ...shipped, promptTemplate }] })
-      .data.jobs.find(j => j.id === shipped.id).promptTemplate
-    expect(merged(retired)).toBe(shipped.promptTemplate)
-    expect(merged(`${retired}\nMine.`)).toBe(`${retired}\nMine.`)
-  })
-
-  it('uses compact task and activity reads for the briefing', () => {
-    const endpoints = Array.from(shipped.promptTemplate.matchAll(/GET (\/api\/[\w/-]+)/g), match => match[1])
-    expect(endpoints).toEqual([
-      '/api/cos/tasks/user',
-      '/api/cos/tasks/internal',
-      '/api/brain/inbox',
-      '/api/cos/learning/summary',
-      '/api/cos/activity/today',
-      '/api/cos/claude-changelog',
-    ])
-    expect(shipped.promptTemplate).toContain('tasks arrays from both steps 1-2')
-  })
-
-  it('upgrades an untouched retired job prompt and preserves an edited prompt', () => {
-    const retired = withOldSaveLine(shipped.promptTemplate)
-      .replace('Review the open user tasks', 'Review pending user tasks')
-      .replace('Review the open internal CoS tasks', 'Check internal CoS tasks')
-      .replace("Review today's CoS activity and accomplishments (GET /api/cos/activity/today)",
-        'Check which agents completed work recently (GET /api/cos/agents)')
-      .replace('tasks arrays from both steps 1-2', 'pending tasks from steps 1-2')
-    const mergePrompt = (promptTemplate) => mergeWithDefaults({ version: 1, jobs: [{ ...shipped, promptTemplate }] })
-      .data.jobs.find(j => j.id === shipped.id).promptTemplate
-
-    expect(mergePrompt(retired)).toBe(shipped.promptTemplate)
-    expect(mergePrompt(`${retired}\nInclude my calendar events.`)).toBe(`${retired}\nInclude my calendar events.`)
-  })
-})
-
 describe('DataDog Error Monitor shipped default', () => {
   const DD_ID = 'job-datadog-error-monitor'
   const shipped = () => DEFAULT_JOBS.find(j => j.id === DD_ID)
@@ -180,39 +123,5 @@ describe('Automation Schedule Optimizer shipped default', () => {
   it('preserves a customized version of the retired prompt', () => {
     const custom = `${retired}\nPrefer mid-morning review for my apps.`
     expect(mergedOptimizer(custom).promptTemplate).toBe(custom)
-  })
-})
-
-describe('Goal Check-in shipped default', () => {
-  it('adds the provider capability to an existing job and preserves its pins', () => {
-    const saved = {
-      id: 'job-goal-check-in',
-      type: 'script',
-      scriptHandler: 'goal-check-in',
-      providerId: 'example-api',
-      model: 'example-model'
-    }
-    const { data } = mergeWithDefaults({ version: 1, jobs: [saved] })
-    expect(data.jobs.find(job => job.id === saved.id)).toMatchObject({
-      usesProvider: true,
-      providerId: 'example-api',
-      model: 'example-model'
-    })
-  })
-})
-
-
-describe('Goal Check-in shipped summary', () => {
-  const shipped = DEFAULT_JOBS.find(job => job.id === 'job-goal-check-in')
-  const oldDescription = 'Weekly check-in on active goals with target dates. Computes progress, determines status, and sends assessment via Telegram.'
-
-  it('updates the untouched shipped summary and keeps a user edit', () => {
-    const untouched = mergeWithDefaults({ version: 1, jobs: [{ ...shipped, description: oldDescription, _shippedDefaults: { description: oldDescription } }] })
-    const editedDescription = 'My check-in wording'
-    const edited = mergeWithDefaults({ version: 1, jobs: [{ ...shipped, description: editedDescription, _shippedDefaults: { description: oldDescription } }] })
-
-    expect(untouched.data.jobs.find(job => job.id === shipped.id).description).toBe(shipped.description)
-    expect(edited.data.jobs.find(job => job.id === shipped.id).description).toBe(editedDescription)
-    expect(shipped.description).not.toContain('Telegram')
   })
 })

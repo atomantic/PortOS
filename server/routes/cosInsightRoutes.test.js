@@ -43,9 +43,6 @@ vi.mock('../services/branchReconcile.js', () => ({
 vi.mock('../services/git/status.js', () => ({ getDefaultBranch: async () => 'main' }));
 vi.mock('../services/userActions.js', () => ({ listUserActions: async () => [] }));
 
-vi.mock('../services/notifications.js', () => ({
-  getNotifications: vi.fn().mockResolvedValue([])
-}));
 
 const space = vi.hoisted(() => ({ state: { level: null, freeBytes: null, plan: null } }));
 vi.mock('../services/spaceRecovery/spaceRecovery.js', () => ({
@@ -66,7 +63,6 @@ import { getRecentTasks, getTodayActivity } from '../services/cos/cosReports.js'
 import { getActivityCalendar } from '../services/cos/cosActivityCalendar.js';
 import * as goalProgress from '../services/goalProgress.js';
 import * as decisionLog from '../services/decisionLog.js';
-import * as notifications from '../services/notifications.js';
 
 describe('CoS Insight Routes', () => {
   let app;
@@ -93,7 +89,6 @@ describe('CoS Insight Routes', () => {
     gatherBranchState.mockResolvedValue([]);
     // clearAllMocks keeps implementations, so a per-test override would leak
     // into later tests — restore the default empty notification list here.
-    notifications.getNotifications.mockResolvedValue([]);
   });
 
   afterEach(async () => {
@@ -476,7 +471,6 @@ describe('CoS Insight Routes', () => {
         cos: { awaitingApproval: [{ id: 'a1', description: 'Approve me' }], grouped: { pending: [], blocked: [] } }
       });
       peekIdleLeftoverBranches.mockReturnValueOnce([{ appId: 'app-acme', appName: 'Acme', leftoverCount: 1 }]);
-      notifications.getNotifications.mockResolvedValue([{ type: 'briefing_ready' }]);
       getHealthStatus.mockResolvedValue({
         issues: [{ type: 'error', category: 'processes', message: 'example-app failed to auto-restart' }]
       });
@@ -484,9 +478,9 @@ describe('CoS Insight Routes', () => {
       const response = await request(app).get('/api/cos/actionable-insights');
 
       expect(response.status).toBe(200);
-      expect(response.body.totalCount).toBe(5);
+      expect(response.body.totalCount).toBe(4);
       expect(response.body.insights[0]).toMatchObject({ type: 'health', priority: 'critical' });
-      expect(response.body.insights.map(i => i.priority)).toEqual(['critical', 'high', 'high', 'medium', 'low']);
+      expect(response.body.insights.map(i => i.priority)).toEqual(['critical', 'high', 'high', 'medium']);
     });
 
     it('keeps health observation failure visible when parallel calls fail', async () => {

@@ -76,6 +76,13 @@ describe('replaceMarkedSection', () => {
     expect(replaceMarkedSection('Just notes.', '', M)).toBe('Just notes.');
   });
 
+  it('keeps text after a start marker whose end the user deleted', () => {
+    const damaged = `${M.start}\nMy own text`;
+    const drafted = replaceMarkedSection(damaged, 'FIRST', M);
+    expect(replaceMarkedSection(drafted, 'SECOND', M)).toBe(`${damaged}\n\n${M.start}\nSECOND\n${M.end}`);
+    expect(replaceMarkedSection(drafted, '', M)).toBe(damaged);
+  });
+
   it('does not swallow content between two different regions (non-greedy)', () => {
     const other = buildMarkers('other');
     let content = replaceMarkedSection('top', 'A', M);

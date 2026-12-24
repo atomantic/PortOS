@@ -188,7 +188,7 @@ describe('GET /api/cos/tasks/:id', () => {
   });
 });
 
-describe('Daily Briefing task routes', () => {
+describe('Compact task routes', () => {
   it('returns every open task and at most ten recent completions from each source', async () => {
     const metadata = {
       app: 'example-app',
@@ -230,7 +230,7 @@ describe('Daily Briefing task routes', () => {
         recentCompleted: completed.slice(-10).reverse().map(({ status, ...task }) => task),
       });
       expect(Buffer.byteLength(JSON.stringify(res.body))).toBeLessThan(20_000);
-      expect(getTaskView).toHaveBeenLastCalledWith({ kind: 'briefing', source: type });
+      expect(getTaskView).toHaveBeenLastCalledWith({ kind: 'compact', source: type });
     }
   });
 });

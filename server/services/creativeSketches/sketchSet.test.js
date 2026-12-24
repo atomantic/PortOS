@@ -49,6 +49,7 @@ vi.mock('../mediaJobQueue/index.js', () => ({
   },
 }));
 vi.mock('../videoGen/submitJob.js', () => ({ submitVideoGenJob: f.video }));
+vi.mock('../videoGen/modelSelection.js', () => ({ resolveVideoModelSelection: async () => ({ model: { frameOptions: [107, 124], fpsOptions: [24] } }) }));
 vi.mock('../musicCode.js', () => ({ writeMusicCode: f.code, saveCodeTakeToTrack: f.saveTake }));
 vi.mock('../../lib/songSynth/songSynthLocalRenderer.js', () => ({ renderLocalSongSynth: f.wav }));
 vi.mock('../tracks/index.js', () => ({ createTrack: async ({ title }) => ({ id: `track-${title}` }), deleteTrack: f.deleteTrack }));
@@ -196,6 +197,23 @@ describe('a sketch set', () => {
     expect(f.run.mock.calls[0][0].prompt).not.toContain("## The owner's brief");
   });
 
+  it('spends no text call on clips in a shape their backend does not make', async () => {
+    f.settings = { imageGen: { grok: { enabled: true } }, videoGen: { google: { apiKey: 'example-key' } } };
+    f.reply = items('clip');
+    const make = async (clipMode, aspectRatio) => {
+      const { id } = await createCommission({ ...input({ clip: 1 }, { clipMode }), generation: { aspectRatio } });
+      return runCommissionNow(id);
+    };
+    expect(await make('gemini', '1:1')).toMatchObject({ status: 'failed', error: expect.stringContaining('Gemini renders 16:9 or 9:16 video only, not 1:1') });
+    expect(await make('google', '1:1')).toMatchObject({ status: 'failed', error: expect.stringContaining('Google renders 16:9 or 9:16 video only, not 1:1') });
+    expect(f.run).not.toHaveBeenCalled();
+    expect(f.sketches).toEqual([]);
+
+    expect(await make('google', '9:16')).toMatchObject({ status: 'completed' });
+    expect(await make('grok', '1:1')).toMatchObject({ status: 'completed' });
+    expect(f.video).toHaveBeenLastCalledWith(expect.objectContaining({ backend: 'grok', width: 512, height: 512 }), {});
+  });
+
   it('spends no text call when a renderer cannot run', async () => {
     f.settings = { imageGen: { mode: 'codex', codex: { enabled: false } } };
     const image = await runSet({ image: 1 }, { imageMode: 'grok' });
@@ -253,13 +271,14 @@ describe('a sketch set', () => {
     expect(surfaceCommissionBlocked).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id }), expect.objectContaining({ status: 'failed' }));
   });
 
-  it('renders clips on the backend of this commission, whatever the install default is', async () => {
+  it('renders clips on the backend of this commission, whatever the install default is, at a length its model makes', async () => {
     f.settings = { videoGen: { mode: 'grok' }, imageGen: { grok: { enabled: true } } };
     f.reply = items('clip');
     await runSet({ clip: 1 });
-    expect(f.video).toHaveBeenLastCalledWith(expect.objectContaining({ backend: 'local', mode: 'text', numFrames: 97, creativeSketch: { sketchId: 'sketch-1' } }), {});
+    expect(f.video).toHaveBeenLastCalledWith(expect.objectContaining({ backend: 'local', mode: 'text', numFrames: 107, fps: 24, creativeSketch: { sketchId: 'sketch-1' } }), {});
     await runSet({ clip: 1 }, { clipMode: 'grok' });
     expect(f.video).toHaveBeenLastCalledWith(expect.objectContaining({ backend: 'grok' }), {});
+    expect(f.video.mock.lastCall[0]).not.toHaveProperty('numFrames');
   });
 
   it('keeps an idea whose render was refused, with the reason', async () => {

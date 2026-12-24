@@ -7,7 +7,6 @@ import {
   Clock,
   GraduationCap,
   Bot,
-  Newspaper,
   ChartGantt,
   Play,
   ScrollText,
@@ -27,7 +26,6 @@ import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.
 // file owns only how each tab looks. Throws at import time on drift.
 const TAB_PRESENTATION = {
   dashboard: { icon: Gauge },
-  briefing: { icon: Newspaper },
   tasks: { icon: FileText },
   agents: { icon: Cpu },
   jobs: { icon: Bot },

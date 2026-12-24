@@ -12,6 +12,7 @@ import {
 } from '../../lib/musicVideoCoverOverlay.js';
 import { musicVideoCoverFontUrl } from '../../services/apiMusicVideo.js';
 import ListLoadError from '../ui/ListLoadError';
+import FilePickerButton from '../ui/FilePickerButton';
 
 const FIELDS = [
   ['layout', 'Position'],
@@ -89,7 +90,6 @@ export default function CoverLetteringPanel({ project, art, source, title, tag, 
   const choiceLabel = (key, value) => (key === 'typeface' ? (fonts.find((f) => `font:${f.id}` === value)?.family || humanize(value)) : humanize(value));
   const onFontFile = (e) => {
     const file = e.target.files?.[0];
-    e.target.value = '';
     if (file) lettering.uploadFont(file);
   };
 
@@ -186,10 +186,9 @@ export default function CoverLetteringPanel({ project, art, source, title, tag, 
           <div className="space-y-1 rounded border border-port-border p-2">
             <span className="text-port-text-muted">Your own typefaces (.ttf, .otf, .woff2)</span>
             <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor={idFor('font-file')} className={`${button} cursor-pointer ${lettering.uploading ? 'opacity-50' : ''}`}>
+              <FilePickerButton id={idFor('font-file')} accept=".ttf,.otf,.woff2" disabled={lettering.uploading} onChange={onFontFile} className={button}>
                 <Upload size={13} /> {lettering.uploading ? 'Adding the font…' : 'Upload a font'}
-              </label>
-              <input id={idFor('font-file')} type="file" accept=".ttf,.otf,.woff2" disabled={lettering.uploading} onChange={onFontFile} className="sr-only" />
+              </FilePickerButton>
               {fonts.map((f) => (
                 <span key={f.id} className="flex items-center gap-1 rounded bg-port-bg border border-port-border px-1.5 py-1">
                   {f.family}

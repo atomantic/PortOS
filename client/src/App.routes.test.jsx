@@ -99,7 +99,8 @@ describe('previous-path redirects', () => {
   it.each([
     ['/cos/run-events?run=example#events', '/cos/runs/events?run=example#events', 'ChiefOfStaff'],
     ['/cos/workflow?hours=24', '/cos/schedule/timeline?hours=24', 'ChiefOfStaff'],
-    ['/cos/digest', '/cos/briefing/digest', 'ChiefOfStaff'],
+    ['/cos/briefing', '/cos/digest', 'ChiefOfStaff'],
+    ['/cos/briefing/digest?week=2026-W01', '/cos/digest?week=2026-W01', 'ChiefOfStaff'],
     ['/casting?scope=example', '/catalog/casting?scope=example', 'CreativeLibrary'],
     ['/environments', '/catalog/environments', 'CreativeLibrary'],
     ['/objects', '/catalog/objects', 'CreativeLibrary'],

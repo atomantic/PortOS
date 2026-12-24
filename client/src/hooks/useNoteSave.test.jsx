@@ -19,9 +19,11 @@ const { useNoteSave } = await import('./useNoteSave.js');
 const evicted = ({ stalled = true } = {}) =>
   Object.assign(new Error('evicted'), { code: 'NOTE_EVICTED', context: { stalled } });
 
-const setup = (notePath = 'a.md') =>
+const A = { path: 'a.md', contentHash: 'hash of a' };
+const B = { path: 'b.md', contentHash: 'hash of b' };
+const setup = (note = A) =>
   renderHook(props => useNoteSave(props), {
-    initialProps: { vaultId: 'v1', notePath, content: 'body' },
+    initialProps: { vaultId: 'v1', note, content: 'body' },
   });
 
 const failTwice = async (result) => {
@@ -39,7 +41,7 @@ describe('useNoteSave', () => {
     let data;
     await act(async () => { data = await result.current.save(); });
 
-    expect(api.updateNote).toHaveBeenCalledWith('v1', 'a.md', 'body', { force: false });
+    expect(api.updateNote).toHaveBeenCalledWith('v1', 'a.md', 'body', { force: false, ifMatch: 'hash of a', silent: true });
     expect(data).toEqual({ path: 'a.md' });
     expect(result.current.forceOffered).toBe(false);
   });
@@ -77,10 +79,10 @@ describe('useNoteSave', () => {
 
   it('restarts the count when the open note changes', async () => {
     api.updateNote.mockRejectedValue(evicted());
-    const { result, rerender } = setup('a.md');
+    const { result, rerender } = setup();
 
     await act(async () => { await result.current.save(); });
-    rerender({ vaultId: 'v1', notePath: 'b.md', content: 'body' });
+    rerender({ vaultId: 'v1', note: B, content: 'body' });
     await act(async () => { await result.current.save(); });
 
     // Two refusals total, but not two in a row on either note.
@@ -93,26 +95,26 @@ describe('useNoteSave', () => {
     // never screened, and confirming it would force-write THAT one.
     api.updateNote.mockRejectedValue(evicted());
     const { result, rerender } = renderHook(props => useNoteSave(props), {
-      initialProps: { vaultId: 'v1', notePath: 'index.md', content: 'body' },
+      initialProps: { vaultId: 'v1', note: A, content: 'body' },
     });
 
     await failTwice(result);
     expect(result.current.forceOffered).toBe(true);
 
-    rerender({ vaultId: 'v2', notePath: 'index.md', content: 'body' });
+    rerender({ vaultId: 'v2', note: A, content: 'body' });
 
     expect(result.current.forceOffered).toBe(false);
   });
 
   it('disarms when the editor reopens the note, so a stale override never greets the user', async () => {
     api.updateNote.mockRejectedValue(evicted());
-    const { result, rerender } = setup('a.md');
+    const { result, rerender } = setup();
     await failTwice(result);
     expect(result.current.forceOffered).toBe(true);
 
     // Close the note, then reopen it — no save has been attempted since.
-    rerender({ vaultId: 'v1', notePath: null, content: '' });
-    rerender({ vaultId: 'v1', notePath: 'a.md', content: 'body' });
+    rerender({ vaultId: 'v1', note: null, content: '' });
+    rerender({ vaultId: 'v1', note: A, content: 'body' });
 
     expect(result.current.forceOffered).toBe(false);
   });
@@ -160,7 +162,7 @@ describe('useNoteSave', () => {
     api.updateNote.mockResolvedValue({ path: 'a.md' });
     await act(async () => { await result.current.save({ force: true }); });
 
-    expect(api.updateNote).toHaveBeenLastCalledWith('v1', 'a.md', 'body', { force: true });
+    expect(api.updateNote).toHaveBeenLastCalledWith('v1', 'a.md', 'body', { force: true, ifMatch: 'hash of a', silent: true });
     expect(result.current.forceOffered).toBe(false);
   });
 

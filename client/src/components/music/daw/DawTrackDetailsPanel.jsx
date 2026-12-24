@@ -24,7 +24,7 @@ import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useCoalescedRead from '../../../hooks/useCoalescedRead';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { focusGroup } from '../../../lib/a11yKeyboard';
-import { formatBytes } from '../../../lib/formatters';
+import { formatBytes, libraryAudioName } from '../../../lib/formatters';
 import { useAnnotationMap } from '../../../hooks/useMediaAnnotations';
 import { CREATIVE_ANNOTATION_KINDS, trackAnnotationKey } from '../../../lib/creativeAnnotationKeys.js';
 import CreativeRating from '../../media/CreativeRating';
@@ -613,7 +613,7 @@ export default function DawTrackDetailsPanel({
                       <button type="button" onClick={(event) => { focusGroup(event.currentTarget.closest('[role="group"]')); attachFromLibrary(item.filename); }}
                         className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-port-text hover:bg-port-card">
                         <Music2 className="h-3 w-3 shrink-0 text-port-text-muted" />
-                        <span className="min-w-0 flex-1 truncate">{item.label || item.filename}</span>
+                        <span className="min-w-0 flex-1 truncate">{libraryAudioName(item)}</span>
                       </button>
                     </li>
                   ))}

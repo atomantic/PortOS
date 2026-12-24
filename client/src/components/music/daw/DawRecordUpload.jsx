@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Square, Upload } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters';
+import FilePickerButton from '../../ui/FilePickerButton';
 import { GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
 import { audioBufferToWav, isLibraryAudioName } from './dawWav.js';
 
@@ -84,11 +85,10 @@ export default function DawRecordUpload({ busy, add, decode, playhead, onAudio }
     <div className="space-y-3 text-sm text-gray-300">
       <div className="space-y-1">
         <p>Upload an audio file. It is saved to the music library as a track and laid on a new lane at bar 1.</p>
-        <label className={`${GHOST_BTN} cursor-pointer`}>
+        <FilePickerButton accept="audio/*,.aif,.aiff" className={GHOST_BTN} disabled={busy || !!recording}
+          onChange={(event) => upload(event.target.files?.[0])}>
           <Upload className="h-4 w-4" /> Choose audio file
-          <input type="file" accept="audio/*,.aif,.aiff" className="sr-only" disabled={busy || !!recording}
-            onChange={(event) => { upload(event.target.files?.[0]); event.target.value = ''; }} />
-        </label>
+        </FilePickerButton>
       </div>
       <div className="space-y-1">
         <p>Record the microphone. The take starts where the playhead is now ({formatTimecode(playhead())}).</p>

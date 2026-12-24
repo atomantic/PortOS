@@ -191,9 +191,3 @@ export function browserShardSlice(files, { index, count }, profile) {
     selected.has(file) && (overrides[file] ?? (owners ? owners[file] : (position % count) + 1)) === index
   ));
 }
-
-/** Full-run memo partitions needed by the selected suites owned by a seven-shard smoke runner. */
-export function browserSmokeMemoDonors(files, index) {
-  const owned = browserShardSlice(files, { index, count: FULL_BROWSER_SHARD_COUNT }, 'smoke');
-  return [...new Set(owned.map(file => FULL_SHARD_OWNERS[file]).filter(owner => owner !== index))].sort((a, b) => a - b);
-}

@@ -92,6 +92,7 @@ import { getTrackUsage } from '../services/tracks/usage.js';
 import { renderChimera } from '../services/tracks/chimera.js';
 import { listCodeSongs } from '../services/tracks/codeSongs.js';
 import { listRatedTakes } from '../services/tracks/ratedTakes.js';
+import { withLibraryNames } from '../services/tracks/libraryNames.js';
 import { readFile, unlink } from 'fs/promises';
 import { join } from 'path';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -229,24 +230,7 @@ router.get('/', asyncHandler(async (req, res) => {
 // before /:id so the literal `library` segment can't be read as a track id.
 router.get('/library', asyncHandler(async (req, res) => {
   const page = validateRequest(paginationQuerySchema, req.query);
-  const [files, records] = await Promise.all([listMusicLibrary(), tracks.listTracks()]);
-  // A file can be shared by multiple records. Use the first in creation order.
-  const byFilename = new Map();
-  for (const record of records) {
-    if (record.audioFilename && !byFilename.has(record.audioFilename)) {
-      byFilename.set(record.audioFilename, record);
-    }
-  }
-  const libraryTracks = files.map((file) => {
-    const record = byFilename.get(file.filename);
-    if (!record) return file;
-    return {
-      ...file,
-      title: record.title,
-      ...(record.artist && { artist: record.artist }),
-      ...(file.durationSec == null && record.durationSec != null && { durationSec: record.durationSec }),
-    };
-  });
+  const libraryTracks = await withLibraryNames(await listMusicLibrary(), () => tracks.listTracks());
   if (!isPaginationRequested(page)) return res.json({ tracks: libraryTracks });
   res.json(paginateArray(libraryTracks, page, { maxLimit: 500 }));
 }));

@@ -98,7 +98,7 @@ async function readBareView() {
 }
 
 /** Compact agent view. The working set already retains the newest completed tasks. */
-async function readBriefingView(type) {
+async function readCompactView(type) {
   const { open, completed } = snapshotPartitions(await readTaskSnapshot(type));
   const tasks = open.map(({ id, status, priority, description, section, metadata }) => ({
     id, status, priority, description, section,
@@ -142,7 +142,7 @@ async function readWindowView({ offset, limit }) {
  * Read-only, bounded task view for the HTTP layer. `kind`:
  *   - 'queue'     { selected? } open tasks (+ the selected historical one) + completedCount
  *   - 'bare'      open tasks + first completed page (+ completedCount/completedNextCursor)
- *   - 'briefing'  { source } one source's compact open queue and recent completions
+ *   - 'compact'   { source } one source's compact open queue and recent completions
  *   - 'completed' { source, cursor?, limit } one source's page → { items, total, nextCursor }
  *   - 'window'    { offset, limit } legacy slice of the working set → { user, cos, totals }
  * Sources come back unsettled for the spawn window; `getAllTasks()` stays the raw
@@ -151,7 +151,7 @@ async function readWindowView({ offset, limit }) {
 export async function getTaskView({ kind, ...options }) {
   if (kind === 'queue') return readQueueView(options.selected);
   if (kind === 'bare') return readBareView();
-  if (kind === 'briefing') return readBriefingView(options.source);
+  if (kind === 'compact') return readCompactView(options.source);
   if (kind === 'completed') return readCompletedView(options);
   if (kind === 'window') return readWindowView(options);
   throw new Error(`Unknown task view: ${kind}`);

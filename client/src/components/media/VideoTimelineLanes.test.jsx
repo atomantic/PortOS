@@ -21,7 +21,8 @@ vi.mock('../../lib/dnd/index.js', async () => {
   };
 });
 
-import { TimelineBlock, LaneBlock, FloatingLane, BedAudio } from './VideoTimelineLanes';
+import { TimelineBlock, LaneBlock, FloatingLane, BedAudio, AudioRow } from './VideoTimelineLanes';
+import { formatDateTime } from '../../lib/formatters';
 
 const clip = { _key: 'clip-key', clipId: 'clip-1', inSec: 0, outSec: 2 };
 const clipMeta = { prompt: 'A dramatic sunrise' };
@@ -309,5 +310,23 @@ describe('BedAudio — registration is tied to the element lifetime', () => {
     const { container } = render(<BedAudio trackKey="bed-1" src={null} registry={registry} />);
     expect(container.querySelector('audio')).toBeNull();
     expect(registry.size).toBe(0);
+  });
+});
+
+describe('AudioRow', () => {
+  const file = { filename: 'music-0000.wav', label: 'music-0000', updatedAt: '2026-01-02T03:04:00.000Z' };
+
+  it('shows when an unnamed file arrived, with the file name only in the tooltip', () => {
+    render(<AudioRow track={file} isPlaying={false} onToggleAudition={vi.fn()} onAdd={vi.fn()} />);
+    const name = `Audio from ${formatDateTime(file.updatedAt)}`;
+    expect(screen.getByText(name)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Play ${name}` })).toBeInTheDocument();
+    expect(screen.getByTitle(file.filename)).not.toHaveTextContent('music-0000');
+  });
+
+  it('shows the title when the file has one', () => {
+    render(<AudioRow track={{ ...file, title: 'Door slam' }} isPlaying={false} onToggleAudition={vi.fn()} onAdd={vi.fn()} />);
+    expect(screen.getByText('Door slam')).toBeInTheDocument();
+    expect(screen.queryByText(/Audio from/)).toBeNull();
   });
 });

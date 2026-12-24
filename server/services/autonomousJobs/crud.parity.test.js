@@ -39,7 +39,6 @@ const sampleValues = {
   model: 'example-model',
   effort: 'high',
   executionOptions: { serviceTier: 'standard' },
-  config: { dailyJoke: true },
   appId: 'example-app',
   taskMetadata: { useWorktree: true },
 };
@@ -67,7 +66,7 @@ describe('autonomous job schema and CRUD parity', () => {
   });
 
   it('allows saving a stored script type but refuses type changes to or from script', async () => {
-    const stored = { ...sampleValues, id: 'stored-script', type: 'script', scriptHandler: 'goal-check-in' }
+    const stored = { ...sampleValues, id: 'stored-script', type: 'script', scriptHandler: 'agent-data-cleanup' }
     data = { jobs: [stored] }
     const saved = await updateJob(stored.id, { type: 'script', name: 'Renamed script' })
     expect(saved).toMatchObject({ type: 'script', name: 'Renamed script' })
@@ -97,7 +96,6 @@ describe('autonomous job schema and CRUD parity', () => {
     expect(updated).toMatchObject({
       name: 'Updated parity job',
       description: sampleValues.description,
-      config: sampleValues.config,
       providerId: null,
       model: null,
       effort: null,
