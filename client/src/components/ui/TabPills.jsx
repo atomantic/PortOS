@@ -39,6 +39,7 @@
 // count (e.g. PipelineIssue's per-stage status dot).
 import { useRef, useEffect, useLayoutEffect, useState, useCallback, useId } from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from '../icons';
+import SectionErrorBoundary from '../SectionErrorBoundary';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 
 const SIZE = {
@@ -59,11 +60,15 @@ export const tabPanelId = (prefix, id) => `${prefix}-${id}`;
 // existing content wrapper can become the panel by swapping its tag. A null
 // `tabId` means the strip is not showing (a record kind with no tab bar), so
 // the wrapper stays a plain `div` rather than a panel naming a missing tab.
-export function TabPanel({ prefix, tabId, children, ...rest }) {
+export function TabPanel({ prefix, tabId, children, errorLabel, isolate = true, resetKey, ...rest }) {
   if (tabId == null) return <div {...rest}>{children}</div>;
   return (
     <div {...rest} role="tabpanel" id={tabPanelId(prefix, tabId)} aria-labelledby={tabButtonId(prefix, tabId)}>
-      {children}
+      {isolate ? (
+        <SectionErrorBoundary variant="panel" label={errorLabel} resetKey={resetKey ?? tabId}>
+          {children}
+        </SectionErrorBoundary>
+      ) : children}
     </div>
   );
 }

@@ -65,6 +65,7 @@ export default function Explorer() {
         </div>
       )}
       bodyKey={filename || 'board'}
+      isolateBody={false}
     >
       {filename
         ? <ExplorerFocus key={filename} filename={filename} kind={kind} options={options} onOptionsChange={saveOptions} />

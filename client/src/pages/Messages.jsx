@@ -196,7 +196,7 @@ export default function Messages() {
 
       <TabPills tabs={visibleTabs} activeTab={activeTab} onChange={handleTabChange} ariaLabel="Messages sections" controlsIdPrefix="messages-panel" />
 
-      <TabPanel prefix="messages-panel" tabId={activeTab} className={`flex-1 min-h-0 ${fullBleed ? 'overflow-hidden' : 'overflow-auto p-4'}`}>
+      <TabPanel prefix="messages-panel" tabId={activeTab} isolate={false} className={`flex-1 min-h-0 ${fullBleed ? 'overflow-hidden' : 'overflow-auto p-4'}`}>
         <SectionErrorBoundary
           variant="panel"
           label={TABS.find(({ id }) => id === activeTab)?.label || activeTab}

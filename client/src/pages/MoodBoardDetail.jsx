@@ -8,6 +8,7 @@ import MediaImage from '../components/MediaImage';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import { PromptFromMediaModal } from '../components/media/PromptFromMedia';
 import MediaLightbox from '../components/media/MediaLightbox';
@@ -483,12 +484,16 @@ function MoodBoardEditor({ id }) {
                 controlsIdPrefix="board-tool"
               />
             )}
-            {BOARD_TOOLS.map(({ id: toolId }) => {
+            {BOARD_TOOLS.map(({ id: toolId, label }) => {
               const isCurrent = activeTool === toolId;
               const mounted = (toolsVisible && isCurrent) || visitedTools.has(toolId);
               return (
                 <div key={toolId} id={`board-tool-${toolId}`} {...(wide ? {} : { role: 'tabpanel', 'aria-labelledby': tabButtonId('board-tool', toolId) })} hidden={!isCurrent}>
-                  {mounted ? renderToolPanel(toolId) : null}
+                  {mounted ? (
+                    <TabbedSectionOutlet label={label} resetKey={toolId}>
+                      {renderToolPanel(toolId)}
+                    </TabbedSectionOutlet>
+                  ) : null}
                 </div>
               );
             })}

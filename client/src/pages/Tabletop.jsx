@@ -27,6 +27,7 @@ import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import TabPills, { tabButtonId } from '../components/ui/TabPills.jsx';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import toast from '../components/ui/Toast';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import useCoalescedRead from '../hooks/useCoalescedRead';
@@ -412,13 +413,18 @@ function TabletopEditor({ id }) {
       {tab !== 'components' && discardPrompt}
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div key={pathname} id={`tabletop-panel-${tab}`} role="tabpanel" aria-labelledby={tabButtonId('tabletop-panel', tab)}>
-          {tab === 'overview' && <TabletopOverview game={game} mutate={mutate} onDirtyChange={onDirtyChange} />}
-          {tab === 'components' && <TabletopComponentsPanel game={game} setGame={setGame} mutate={mutate} onDirtyChange={onDirtyChange} discardPrompt={discardPrompt} guardBlocked={routeGuard.blocked} writer={panel('componentsWriter')} newComponent={panel('newComponent')} />}
-          {tab === 'rulebook' && <TabletopRulebookPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} writer={panel('rulebookWriter')} newSection={panel('newSection')} />}
-          {tab === 'rules' && <TabletopRulesPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} writer={panel('rulesWriter')} />}
-          {tab === 'play' && <TabletopPlayPanel game={game} play={panel('play')} />}
-          {tab === 'simulate' && <TabletopSimulatePanel game={game} simulation={panel('simulation')} />}
-          {tab === 'print' && <TabletopPrintPanel game={game} />}
+          <TabbedSectionOutlet
+            label={TABS.find((t) => t.id === tab)?.label || tab}
+            resetKey={tab}
+          >
+            {tab === 'overview' && <TabletopOverview game={game} mutate={mutate} onDirtyChange={onDirtyChange} />}
+            {tab === 'components' && <TabletopComponentsPanel game={game} setGame={setGame} mutate={mutate} onDirtyChange={onDirtyChange} discardPrompt={discardPrompt} guardBlocked={routeGuard.blocked} writer={panel('componentsWriter')} newComponent={panel('newComponent')} />}
+            {tab === 'rulebook' && <TabletopRulebookPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} writer={panel('rulebookWriter')} newSection={panel('newSection')} />}
+            {tab === 'rules' && <TabletopRulesPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} writer={panel('rulesWriter')} />}
+            {tab === 'play' && <TabletopPlayPanel game={game} play={panel('play')} />}
+            {tab === 'simulate' && <TabletopSimulatePanel game={game} simulation={panel('simulation')} />}
+            {tab === 'print' && <TabletopPrintPanel game={game} />}
+          </TabbedSectionOutlet>
         </div>
       </div>
     </div>

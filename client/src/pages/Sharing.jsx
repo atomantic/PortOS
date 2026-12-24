@@ -46,6 +46,7 @@ import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 
 const emptyForm = () => ({ name: '', path: '', mode: 'inbox', displayNameOverride: '', bioOverride: '' });
 
@@ -98,7 +99,8 @@ const BUCKET_TABS = [
   { id: 'settings', label: 'Settings', icon: Save },
 ];
 
-function SharingHeader({ active, children }) {
+function SharingHeader({ active, resetKey, children }) {
+  const sectionLabel = SECTIONS.find((item) => item.id === active)?.label || active;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader icon={Share2} title="Sharing" />
@@ -106,7 +108,9 @@ function SharingHeader({ active, children }) {
         <RouteTabsHeader tabs={SECTIONS} activeTab={active} ariaLabel="Sharing sections" />
       </div>
       <div className="flex-1 min-h-0 overflow-auto p-4">
-        {children}
+        <TabbedSectionOutlet label={sectionLabel} resetKey={resetKey ?? active}>
+          {children}
+        </TabbedSectionOutlet>
       </div>
     </div>
   );
@@ -275,7 +279,7 @@ function SharingBuckets({ selectedId }) {
   const bucketNotFound = !!selectedId && bucketsState === 'ready' && !selected;
 
   return (
-    <SharingHeader active="buckets">
+    <SharingHeader active="buckets" resetKey={`buckets:${selectedId || ''}:${activeTab}`}>
       {/* RouteTabsHeader passes no `controlsIdPrefix`, so the panel names
           itself with its own heading rather than an `aria-labelledby`
           borrowed from a tab id that doesn't exist (#7420). */}

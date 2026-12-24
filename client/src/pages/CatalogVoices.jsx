@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from '../lib/router/index.js';
 import { AudioLines, Plus } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import { CATALOG_NAV_TABS } from '../lib/creativeLibraries';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { getVoiceDesign } from '../services/apiCatalog';
@@ -26,6 +27,7 @@ export default function CatalogVoices() {
       actions={<Link to={`${base}/new`} className={voiceDesignButton}><Plus size={16} aria-hidden="true" /> New voice</Link>} />
     <RouteTabsHeader tabs={CATALOG_NAV_TABS} activeTab="voices" ariaLabel="Catalog sections" />
     <div className="@container min-h-0 flex-1 overflow-auto p-4">
+      <TabbedSectionOutlet label="Voices" resetKey={designId || 'voices'}>
       <div className="mx-auto grid max-w-6xl gap-4 @[760px]:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)] items-start">
         <aside className={`min-w-0 rounded-lg border border-port-border p-3 ${designId ? 'order-2 @[760px]:order-0' : ''}`}>
           <VoiceDesignList change={listChange} renderRow={row => <Link to={`${base}/${encodeURIComponent(row.id)}`}
@@ -46,6 +48,7 @@ export default function CatalogVoices() {
             : <p role="status">Loading voice design…</p>)
             : <p className="text-sm text-port-text-muted">Choose a saved voice or start a new design. Nothing is sent to a provider until you ask for a draft.</p>}
       </div>
+      </TabbedSectionOutlet>
     </div>
   </div>;
 }

@@ -140,6 +140,7 @@ function BlenderModelPage({ id }) {
         header={<PageHeader icon={Boxes} title={state.name} subtitle={state.description || 'Blender model'} actions={actions} />}
         navigation={<TabPills tabs={TABS} activeTab={tab} onChange={(next) => openTab(next)} mobileCompact ariaLabel="Blender model" controlsIdPrefix="blender-model-panel" runningKind={building ? 'builds' : null} />}
         bodyClassName="overflow-auto space-y-3 p-4 md:p-6"
+        isolateBody={false}
       >
         <Link to="/3d" className={buttonCls}><ArrowLeft size={14} aria-hidden="true" /> Back to 3D</Link>
         <UnsavedChangesConfirm guard={routeGuard} when={!Object.keys(pending).some((key) => key.startsWith('file:'))}

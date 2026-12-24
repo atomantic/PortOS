@@ -2,6 +2,7 @@ import { useLocation, Outlet } from '../lib/router/index.js';
 import { Archive, Layers, Image as ImageIcon, Film, Repeat2, History, Scissors, FolderOpen, Pencil, ScanEye, LayoutGrid, UserRound } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs, buildPageNavGroups } from '../lib/pageNavTabs.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
@@ -47,7 +48,12 @@ export default function MediaGen() {
       <div
         className={`min-w-0 flex-1 overflow-auto px-3 sm:px-4 ${activeTab === 'video' ? 'py-2' : 'py-3 sm:py-4'}`}
       >
-        <Outlet />
+        <TabbedSectionOutlet
+          label={TABS.find((item) => item.id === activeTab)?.label || activeTab}
+          resetKey={activeTab}
+        >
+          <Outlet />
+        </TabbedSectionOutlet>
       </div>
     </div>
   );

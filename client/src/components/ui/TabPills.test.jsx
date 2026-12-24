@@ -3,7 +3,7 @@ import { render, screen, within, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Users, MapPin, Package } from '../icons';
 
-import TabPills from './TabPills';
+import TabPills, { TabPanel } from './TabPills';
 
 const sampleTabs = [
   { id: 'cast', label: 'Cast', icon: Users, count: 3 },
@@ -520,5 +520,72 @@ describe('TabPills roving tabindex fallback', () => {
     const tabs = [{ ...sampleTabs[0], disabled: true }, sampleTabs[1], sampleTabs[2]];
     rerender(<TabPills tabs={tabs} activeTab="cast" onChange={() => {}} />);
     expect(screen.getAllByRole('tab').map((t) => t.tabIndex)).toEqual([-1, 0, -1]);
+  });
+});
+
+describe('TabPanel error isolation', () => {
+  it('isolates panel errors with variant="panel", recovers on Retry, and resets on tabId change', () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let fail = true;
+    function PanelBody() {
+      if (fail) throw new Error('Panel crash');
+      return <div data-testid="panel-ok">Panel healthy</div>;
+    }
+
+    const { rerender } = render(
+      <TabPanel prefix="demo" tabId="cast" errorLabel="Cast">
+        <PanelBody />
+      </TabPanel>,
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveAttribute('data-error-variant', 'panel');
+    expect(alert).toHaveTextContent('Cast hit an error');
+    expect(alert).toHaveTextContent('Panel crash');
+
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('panel-ok')).toBeInTheDocument();
+
+    fail = true;
+    rerender(
+      <TabPanel prefix="demo" tabId="places" errorLabel="Places">
+        <PanelBody />
+      </TabPanel>,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Places hit an error');
+
+    fail = false;
+    rerender(
+      <TabPanel prefix="demo" tabId="objects" errorLabel="Objects">
+        <PanelBody />
+      </TabPanel>,
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('panel-ok')).toBeInTheDocument();
+    consoleErrorSpy.mockRestore();
+  });
+
+  it('allows opting out via isolate={false} and passes through when tabId is null', () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    function Boom() {
+      throw new Error('Uncaught panel boom');
+    }
+
+    expect(() => render(
+      <TabPanel prefix="demo" tabId="cast" isolate={false}>
+        <Boom />
+      </TabPanel>,
+    )).toThrow('Uncaught panel boom');
+
+    render(
+      <TabPanel prefix="demo" tabId={null}>
+        <div data-testid="plain-div">No tab strip</div>
+      </TabPanel>,
+    );
+    expect(screen.getByTestId('plain-div')).toBeInTheDocument();
+    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
+    consoleErrorSpy.mockRestore();
   });
 });
