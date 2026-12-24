@@ -105,8 +105,8 @@ export default function InterviewTab({ onRefresh }) {
     <div className="space-y-6 max-w-4xl mx-auto">
       {/* Section 1: Paste & Analyze */}
       <div className="bg-port-card rounded-lg border border-port-border p-6">
-        <div className="flex items-center gap-3 mb-4">
-          <ClipboardPaste className="w-6 h-6 text-port-accent" />
+        <div className="flex items-start gap-3 mb-4">
+          <ClipboardPaste className="w-6 h-6 shrink-0 text-port-accent" />
           <div>
             <h2 className="text-lg font-semibold text-white">Analyze Personality Assessment</h2>
             <p className="text-sm text-gray-400">
