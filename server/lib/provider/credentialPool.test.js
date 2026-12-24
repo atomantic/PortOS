@@ -214,6 +214,66 @@ describe('cooldowns', () => {
     expect(createCredentialSession({ entries, strategy, slug: 's', ledger, model: 'm', modelScoped: true, clock: () => now }).credentialId).toBe('primary');
   });
 
+  it('a key that worked again is not retired by the refusals it took before it worked', async () => {
+    const { entries, strategy } = resolve(routerConnection({ entries: [storedEntry(2)] }));
+    const ledger = createPoolLedger();
+    let now = NOW;
+    const open = () => createCredentialSession({ entries, strategy, slug: 's', ledger, model: 'm', modelScoped: true, clock: () => now, delay: noDelay });
+    for (let i = 0; i < AUTH_DEAD_AFTER; i += 1) {
+      const failing = open();
+      expect(failing.credentialId).toBe('primary');
+      await failing.onFailure({ status: 401, body: 'invalid api key' });
+      now += 16 * 60 * 1000;
+      const working = open();
+      expect(working.credentialId).toBe('primary');
+      working.onSuccess();
+    }
+    expect(peekPoolStatus(entries, { ledger, slug: 's', now })[0].dead).toBe(false);
+  });
+
+  it('after a success, the next rate limit on that model retries the same key before cooling it', async () => {
+    const { entries, strategy } = resolve(routerConnection({ entries: [storedEntry(2)] }));
+    const ledger = createPoolLedger();
+    const open = () => createCredentialSession({ entries, strategy, slug: 's', ledger, model: 'model-a', modelScoped: true, clock: () => NOW, delay: noDelay });
+    const first = open();
+    expect(await first.onFailure({ status: 429, body: 'rate limited' })).toBe(true);
+    first.onSuccess();
+    const next = open();
+    expect(await next.onFailure({ status: 429, body: 'rate limited' })).toBe(true);
+    expect(next.credentialId).toBe('primary');
+  });
+
+  it('resetting one key clears its single-model cooldown but leaves the service\'s other keys and another service benched', async () => {
+    const { entries, strategy } = resolve(routerConnection({ entries: [storedEntry(2)] }));
+    const other = resolve(routerConnection({ entries: [storedEntry(3)] }));
+    const ledger = createPoolLedger();
+    const open = (slug, model, pool) => createCredentialSession({ entries: pool.entries, strategy: pool.strategy, slug, ledger, model, modelScoped: true, clock: () => NOW, delay: noDelay });
+    // primary cools for model-a only; key-2 is then benched for every model.
+    const cooling = open('s', 'model-a', { entries, strategy });
+    await cooling.onFailure({ status: 429, body: 'rate limited' });
+    await cooling.onFailure({ status: 429, body: 'rate limited' });
+    expect(cooling.credentialId).toBe('key-2');
+    await cooling.onFailure({ status: 402, body: '' });
+    await open('other', 'model-a', other).onFailure({ status: 402, body: '' });
+    expect(open('s', 'model-a', { entries, strategy })).toBeNull();
+
+    resetPoolCooldowns(ledger, 's', 'primary');
+    expect(open('s', 'model-a', { entries, strategy })?.credentialId).toBe('primary');
+    expect(peekPoolStatus(entries, { ledger, slug: 's', now: NOW })[1].cooldown).not.toBeNull();
+    expect(peekPoolStatus(other.entries, { ledger, slug: 'other', now: NOW })[0].cooldown).not.toBeNull();
+  });
+
+  it('resetting a whole service leaves another service\'s benched keys alone', async () => {
+    const { entries, strategy } = resolve(routerConnection({ entries: [storedEntry(2)] }));
+    const other = resolve(routerConnection({ entries: [storedEntry(3)] }));
+    const ledger = createPoolLedger();
+    await createCredentialSession({ entries, strategy, slug: 's', ledger, model: 'm', modelScoped: false, clock: () => NOW, delay: noDelay }).onFailure({ status: 402, body: '' });
+    await createCredentialSession({ entries: other.entries, strategy: other.strategy, slug: 'other', ledger, model: 'm', modelScoped: false, clock: () => NOW, delay: noDelay }).onFailure({ status: 402, body: '' });
+    resetPoolCooldowns(ledger, 's');
+    expect(peekPoolStatus(entries, { ledger, slug: 's', now: NOW }).map((status) => status.cooldown)).toEqual([null, null]);
+    expect(peekPoolStatus(other.entries, { ledger, slug: 'other', now: NOW })[0].cooldown).not.toBeNull();
+  });
+
   it('falls through once every key is cooling, and leaves non-key failures alone', async () => {
     const { entries, strategy } = resolve(routerConnection({ entries: [storedEntry(2)] }));
     const ledger = createPoolLedger();

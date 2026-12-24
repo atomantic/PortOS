@@ -138,6 +138,17 @@ describe('refusedDerivedEdits', () => {
   });
 });
 
+describe('derivedPresetDrift', () => {
+  const harness = harnessById('claude');
+  const { record: derived } = materializeDerivedPreset({ record: claudePreset(), harness, instance: OLLAMA, catalog: KNOWN });
+
+  it('reports a key or an address the service would not write, so the record is not converted over it', () => {
+    expect(derivedPresetDrift(derived, derived, harness)).toEqual([]);
+    expect(derivedPresetDrift({ ...derived, apiKey: 'sk-test-other-key' }, derived, harness)).toEqual(['apiKey']);
+    expect(derivedPresetDrift({ ...derived, endpoint: 'http://elsewhere.test/v1' }, derived, harness)).toEqual(['endpoint']);
+  });
+});
+
 describe('derivedPresetPatch', () => {
   it('is only what changed, with a dropped key written as undefined', () => {
     const before = claudePreset({ credentialBootstrap: { command: 'gone' } });
