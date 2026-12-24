@@ -1,4 +1,4 @@
-import { useState, Fragment } from 'react';
+import { useCallback, useState, Fragment } from 'react';
 import { Plus, Edit2, Trash2, Save, X, Check, GripVertical } from '../../icons';
 import { useDraggable, useDroppable } from '../../../lib/dnd/index.js';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -49,6 +49,7 @@ export default function BucketCard({
     id: bucketDropId(bucket.id),
     data: { kind: BUCKET_KIND, bucketId: bucket.id, bucketName: bucket.name, bucketIndex },
   });
+  const setCardRef = useCallback((node) => { setCardDropRef(node); cardRef.current = node; }, [setCardDropRef, cardRef]);
   const {
     attributes: bucketDragAttrs, listeners: bucketDragListeners,
     setNodeRef: setBucketDragRef, setActivatorNodeRef: setBucketActivatorRef,
@@ -86,7 +87,7 @@ export default function BucketCard({
 
   return (
     <div
-      ref={(node) => { setCardDropRef(node); cardRef.current = node; }}
+      ref={setCardRef}
       role="group"
       aria-label={bucket.name}
       className={`flex flex-col bg-port-card border rounded-lg overflow-hidden transition-colors ${
