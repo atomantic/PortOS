@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join, extname } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { REFERENCE_AUDIO_FIELDS, REFERENCE_IMAGE_UPLOAD_FIELDS, VIDEO_REFERENCE_IMAGE_FIELDS } from './requestFields.js';
+import { REFERENCE_AUDIO_FIELDS, REFERENCE_IMAGE_UPLOAD_FIELDS, VIDEO_REFERENCE_IMAGE_FIELDS, referenceImageUploadFiles } from './requestFields.js';
 import { PATHS, ensureDir, resolveGalleryImage, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { assertFileNotMediaManifest } from '../../lib/uploads.js';
 import { probeFirstAudioStream, probeVideoDuration, safeUnder } from '../../lib/ffmpeg.js';
@@ -229,6 +229,16 @@ async function stageOpeningFrame({
       'Music Video scene render needs a resolvable reference frame (sourceImageFile) — the scene\'s frame is missing or could not be resolved.',
       { status: 400, code: 'MUSIC_VIDEO_SOURCE_REQUIRED' },
     );
+  }
+  // Without its frame an Image render would become a (paid) text-to-video clip.
+  if (body.sourceImageFile && !sourceImagePath) {
+    throw new ServerError(`The start frame ${body.sourceImageFile} is no longer in the gallery. Choose another start frame.`,
+      { status: 400, code: 'VIDEO_SOURCE_IMAGE_MISSING' });
+  }
+  if (body.mode === 'image' && !sourceImagePath && !body.guidanceImageFile && !body.keyframes?.length
+    && !body.referenceImageFiles?.length && !referenceImageUploadFiles(uploads).length) {
+    throw new ServerError('Image to video needs a start frame. Choose one, or switch to Text mode.',
+      { status: 400, code: 'VIDEO_SOURCE_IMAGE_REQUIRED' });
   }
   const discardSourceImage = async () => {
     if (uploadedTempPath) {
