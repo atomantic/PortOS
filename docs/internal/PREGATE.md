@@ -117,9 +117,11 @@ Dispatch that job with
 
 ## Concurrent pregates on macOS
 
-With `--tests`, linked worktrees sharing a Git repository queue
-the filesystem-heavy repository and runtime aggregate guards for one shared
-test slot, and the repository hygiene scan takes the same slot. One stage runs whichever of the two guards the plan selected, each once;
+The default `npm run pregate`, which the push hook runs, never takes the shared
+slot and never waits for it. With `--tests`, `--full` or `--guards-only`, linked
+worktrees sharing a Git repository queue the filesystem-heavy repository and
+runtime aggregate guards for one shared test slot. With `--tests` and `--full`,
+the repository hygiene scan takes the same slot. One stage runs whichever of the two guards the plan selected, each once;
 a plan that selects neither adds no stage. Each gate runs the rest of its
 selected tests after that stage, using the existing per-workspace worker cap,
 so ordinary suites from different gates can still overlap. The digest search

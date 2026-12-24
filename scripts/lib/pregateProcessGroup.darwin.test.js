@@ -42,7 +42,7 @@ describe('stage process ownership', () => {
     const start = (cwd, hold = false) => {
       const env = { ...process.env, FIXTURE_HOLD_TEST_SLOT: hold ? '1' : '0' };
       delete env.CI;
-      const child = spawn(process.execPath, ['scripts/pregate.js', '--base', fixture.base, '--skip-lint'], {
+      const child = spawn(process.execPath, ['scripts/pregate.js', '--base', fixture.base, '--tests', '--skip-lint'], {
         cwd, env, stdio: ['pipe', 'pipe', 'pipe'],
       });
       let output = '';
