@@ -344,7 +344,7 @@ export const listFilmClipJobs = workId => listFilmShotJobs(workId, 'video');
 export const cancelQueuedFilmClips = workId => cancelQueuedFilmShotJobs(workId, 'video');
 
 /**
- * Re-queue each shot's newest failed clip; a shot that has a usable (not rejected) clip take now is skipped (see `retryFailedFilmShotJobs`),
+ * Re-queue each shot's failed clip, an accepted render that can still be collected first; a shot that has a usable (not rejected) clip take now is skipped (see `retryFailedFilmShotJobs`),
  * as is one whose clip prompt changed since (an edited motion text or visual prompt, or Motion from still switched).
  */
 export const retryFailedFilmClips = (workId, options) => retryFailedFilmShotJobs(

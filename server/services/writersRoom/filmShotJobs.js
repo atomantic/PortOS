@@ -70,17 +70,19 @@ export function draftLineage(drafts, draftId) {
 const expectationChanged = (expected, current) => Boolean(expected) && Object.entries(expected).some(([key, value]) => current?.[key] !== value);
 
 /**
- * Re-queue the newest failed (not canceled) job of each shot through the shared retry. A shot that
+ * Re-queue one job of each shot whose newest job failed (not canceled) through the shared retry: a render that its
+ * provider accepted and that can still be collected, which costs nothing, or else that newest job. A shot that
  * `hasPicture` now (the board offers a retry only for shots without one) or that left the script is skipped, as is
  * a job from a draft outside the active lineage and one whose recorded `filmShot.expected` (the prompt or clip length it
  * was queued for) differs from `currentExpectation(shot, { work, active, ...cast })` now: re-sending it would bill the
  * old input. Answers `{ retried, skipped, failed, jobs, changed, reason? }`: `jobs` are the new queue entries,
  * `changed` the shot ids skipped for a changed shot, `failed` the retries the queue refused
- * (`reason` is the first refusal), so one refusal never strands the rest.
+ * (`reason` is the first refusal), so one refusal never strands the rest. A newest job passed over for an accepted
+ * render counts as skipped.
  */
 export async function retryFailedFilmShotJobs(workId, kind, hasPicture, currentExpectation) {
-  const [{ getWorkWithBody }, { loadWorkCast }, { retryMediaJob }] = await Promise.all([
-    import('./local.js'), import('./workCast.js'), import('../mediaJobRetry/retryMediaJob.js'),
+  const [{ getWorkWithBody }, { loadWorkCast }, { retryMediaJob }, { canCheckAgain }] = await Promise.all([
+    import('./local.js'), import('./workCast.js'), import('../mediaJobRetry/retryMediaJob.js'), import('../mediaJobQueue/index.js'),
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
   const shots = new Map(filmScript(body).scenes.map(shot => [shot.sceneId, shot]));
@@ -89,15 +91,28 @@ export async function retryFailedFilmShotJobs(workId, kind, hasPicture, currentE
   const cast = await loadWorkCast(workId);
   const out = { retried: 0, skipped: 0, failed: 0, jobs: [], changed: [] };
   let reason = null;
-  for (const job of newestPerShot(await workFilmJobs(workId, kind))) {
-    if (job.status !== 'failed') continue;
-    const { shotId } = job.params.filmShot;
+  const jobs = await workFilmJobs(workId, kind);
+  for (const newest of newestPerShot(jobs)) {
+    if (newest.status !== 'failed') continue;
+    const { shotId } = newest.params.filmShot;
     const shot = shots.get(shotId);
-    if (!shot || hasPicture(shot) || !lineage.has(job.params.filmShot.draftId)) {
+    if (!shot || hasPicture(shot)) {
       out.skipped += 1;
       continue;
     }
-    if (expectationChanged(job.params.filmShot.expected, currentExpectation(shot, { work: manifest, active, ...cast }))) {
+    const isInLineage = job => lineage.has(job.params.filmShot.draftId);
+    const expectation = currentExpectation(shot, { work: manifest, active, ...cast });
+    const isChanged = job => expectationChanged(job.params.filmShot.expected, expectation);
+    // An accepted render of an earlier version of the shot does not fill it.
+    const [collectable] = newestPerShot(jobs.filter(job => job.params.filmShot.shotId === shotId
+      && canCheckAgain(job) && isInLineage(job) && !isChanged(job)));
+    const job = collectable ?? newest;
+    if (job !== newest) out.skipped += 1;
+    if (!isInLineage(job)) {
+      out.skipped += 1;
+      continue;
+    }
+    if (isChanged(job)) {
       out.skipped += 1;
       out.changed.push(shotId);
       continue;

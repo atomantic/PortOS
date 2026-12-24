@@ -229,7 +229,7 @@ async function persistImpl({ onSnapshotWritten, trimArchive = true } = {}) {
 }
 
 // A failed job whose accepted render is still to be collected.
-const canCheckAgain = (job) => job.status === 'failed' && continuesRemoteRequest(job);
+export const canCheckAgain = (job) => job.status === 'failed' && continuesRemoteRequest(job);
 
 function trimArchiveForSnapshot() {
   const cutoff = Date.now() - COMPLETED_TTL_MS;

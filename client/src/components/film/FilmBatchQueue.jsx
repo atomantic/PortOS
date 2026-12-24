@@ -30,7 +30,7 @@ export function useBatchQueueActions({ noun, done, cancel, retry, onQueued }) {
     const { retried, skipped, failed, reason, jobs, changed = [] } = await retry();
     onQueued(jobs);
     const parts = [`Retrying ${plural(retried, noun)}`];
-    if (skipped > 0) parts.push(`${formatCount(skipped)} skipped (already has ${done}, left the script or changed)`);
+    if (skipped > 0) parts.push(`${formatCount(skipped)} skipped (already has ${done}, left the script, changed, or another ${noun} of the shot is retried)`);
     if (failed > 0) parts.push(`${formatCount(failed)} could not be queued${reason ? ` (${reason})` : ''}`);
     (failed > 0 ? toast.error : toast.success)(parts.join(' · '));
     if (changed.length > 0) toast.info(`${plural(changed.length, 'shot')} changed since they failed. Queue them again from the batch.`);

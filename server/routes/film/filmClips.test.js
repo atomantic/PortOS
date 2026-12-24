@@ -30,7 +30,8 @@ vi.mock('../../lib/mediaModels.js', async (original) => ({
   ...await original(), getVideoModels: () => [{ id: 'ltx23_unified', name: 'Example local model', supportedModes: ['text', 'image'] }],
 }));
 vi.mock('../../services/mediaJobQueue/index.js', async (original) => ({
-  ...await original(), assertMediaQueueRoom: state.room, enqueueJob: async () => ({ jobId: 'retry-job' }), listJobs: ({ kind } = {}) => state.jobs.filter(job => !kind || job.kind === kind),
+  ...await original(), assertMediaQueueRoom: state.room, enqueueJob: async () => ({ jobId: 'retry-job' }),
+  checkRemoteRequestAgain: async (jobId) => ({ jobId }), listJobs: ({ kind } = {}) => state.jobs.filter(job => !kind || job.kind === kind),
   cancelQueuedJobs: async ({ kind, match }) => {
     const waiting = state.jobs.filter(job => job.status === 'queued' && (!kind || job.kind === kind) && (!match || match(job)));
     waiting.forEach((job) => { job.status = 'canceled'; });
@@ -276,6 +277,20 @@ describe('Film clips batch', () => {
     expect(res.body).toMatchObject({ retried: 1, skipped: 0, failed: 0 });
     expect(res.body.jobs).toEqual([{ jobId: 'retry-job', shotId: 'D1', retriedFrom: 'fail' }]);
   });
+
+  it('collects an accepted clip instead of paying for a newer failure of the same shot, unless the shot changed since', async () => {
+    const { workId, snapshot } = await screenplay();
+    const accepted = videoJob('accepted', 'failed', workId, snapshot, 'A1', { completedAt: '2026-12-01T09:10:00.000Z', remoteRequest: { request: { requestId: 'req-1' }, meta: {} } });
+    const newer = videoJob('newer', 'failed', workId, snapshot, 'A1');
+    newer.params.modelId = LOCAL;
+    state.jobs = [newer, accepted];
+    const retry = async () => (await request(app).post(url(workId, '/retry-failed'))).body;
+    expect(await retry()).toMatchObject({ retried: 1, skipped: 1, failed: 0, jobs: [{ jobId: 'accepted', retriedFrom: 'accepted' }] });
+
+    accepted.params.filmShot.expected = { seconds: 9 };
+    expect(await retry()).toMatchObject({ retried: 1, skipped: 0, jobs: [{ jobId: 'retry-job', retriedFrom: 'newer' }] });
+  });
+
   describe('Retry failed after the shot changed (#24979)', () => {
     const expectedJob = (id, workId, snapshot, shotId, expected, draftId = snapshot.draftVersionId) => {
       const job = videoJob(id, 'failed', workId, snapshot, shotId);
