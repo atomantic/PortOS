@@ -79,13 +79,13 @@ describe('evaluateSuccessCriteria (#2344)', () => {
   });
 
   it('never applies the commit criterion to a programmatic-I/O task (#2700)', async () => {
-    // An issue-watcher run is explicitly told NOT to commit or open a PR: it
+    // A pr-reviewer run is explicitly told NOT to commit or open a PR: it
     // writes `.agent-done` and its output hook does the filing. Checking for a
     // commit would stamp validationPassed:false on every correct run —
     // and since a declared verdict OVERRIDES the runner's exit code in task-learning,
     // that recorded successful runs as failures and drove the type's success rate
     // to ~0.
-    const task = { id: 't1', taskType: 'internal', metadata: { analysisType: 'issue-watcher', selfImprovement: true } };
+    const task = { id: 't1', taskType: 'internal', metadata: { analysisType: 'pr-reviewer', selfImprovement: true } };
     await evaluateSuccessCriteria({ task, workspacePath: '/w', success: true, hookResult: { ran: true, outcome: { action: 'filed' } } });
     expect(committedDuringRun).not.toHaveBeenCalled();
   });
@@ -163,7 +163,7 @@ describe('evaluateSuccessCriteria — tracker-filing tasks (#3273)', () => {
 describe('evaluateSuccessCriteria — programmatic-I/O criterion (#2727)', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  const ioTask = { id: 't1', taskType: 'internal', metadata: { analysisType: 'issue-watcher' } };
+  const ioTask = { id: 't1', taskType: 'internal', metadata: { analysisType: 'pr-reviewer' } };
 
   it('records an exit-0 run with a missing/malformed sentinel as a FAILURE', async () => {
     // The hook reports `unparseable-response` when the `.agent-done` payload is
@@ -226,7 +226,7 @@ describe('evaluateSuccessCriteria — programmatic-I/O criterion (#2727)', () =>
     // (resolveTaskHookType), so a task shaped with the scheduled type at the top
     // level can't run a hook AND still get commit-checked (the #2700 bug, one shape
     // over).
-    const task = { id: 't9', taskType: 'issue-watcher' };
+    const task = { id: 't9', taskType: 'pr-reviewer' };
     expect(await evaluateSuccessCriteria({
       task, workspacePath: '/w', success: true, hookResult: { ran: true, threw: true }
     })).toBe(false);
@@ -317,7 +317,7 @@ describe('resolveProgrammaticIoVerdict (#2727)', () => {
     // finalizeAgent stamps whatever this returns onto `result.validationPassed`,
     // which is the only channel the learning writer reads — so the sentinel has to
     // survive the wrapper, not just the pure criterion.
-    const task = { id: 't10', taskType: 'issue-watcher' };
+    const task = { id: 't10', taskType: 'pr-reviewer' };
     expect(await evaluateSuccessCriteria({
       task, workspacePath: '/w', success: true,
       hookResult: { ran: true, outcome: { action: 'no-op', reason: 'app-not-found' } }
