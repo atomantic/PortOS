@@ -36,7 +36,7 @@ export default function BlenderModelSettingsTab({ model }) {
     <div className="@container min-w-0 space-y-4">
       <section aria-label="Blender readiness" className="space-y-1.5">
         <h2 className="text-sm font-medium">Blender</h2>
-        <BlenderModelReadiness tool={state.tool} />
+        <BlenderModelReadiness tool={state.tool} onReady={model.refetch} />
       </section>
       <section aria-label="Workspace" className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
         <h2 className="w-full text-sm font-medium">Workspace</h2>

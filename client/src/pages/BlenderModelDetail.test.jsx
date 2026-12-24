@@ -31,7 +31,7 @@ vi.mock('../services/apiBlenderModels.js', () => ({
   blenderModelBuildFileUrl: (id, buildId, name) => `/api/blender-models/${id}/builds/${buildId}/files/${name}`,
   blenderModelAssetUrl: (id) => `/api/blender-models/${id}/asset`,
 }));
-vi.mock('../services/apiCodeAnimation.js', () => ({ createShowcaseFilm: vi.fn() }));
+vi.mock('../services/apiCodeAnimation.js', () => ({ createShowcaseFilm: vi.fn(), getCodeAnimationExecution: vi.fn(async () => ({ tools: { blender: {} } })) }));
 vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => []), getMoodBoard: vi.fn() }));
 import * as api from '../services/apiBlenderModels.js';
 import { createShowcaseFilm } from '../services/apiCodeAnimation.js';

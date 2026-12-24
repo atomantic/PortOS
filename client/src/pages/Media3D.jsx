@@ -229,7 +229,7 @@ export default function Media3D() {
         </button>
       </div>
       <div className="flex-1 min-h-0 overflow-auto p-4">
-        {creatingBlender && <NewBlenderModelForm tool={blender.data?.tool} onCancel={() => updateParams({ new: '' })} />}
+        {creatingBlender && <NewBlenderModelForm tool={blender.data?.tool} onToolReady={blender.refetch} onCancel={() => updateParams({ new: '' })} />}
 
         {/* Generation workspace — source image + target selection → on-device render. */}
         <section className="mb-6 grid gap-4 rounded-xl border border-port-border bg-port-card p-4 sm:grid-cols-[200px_1fr]">

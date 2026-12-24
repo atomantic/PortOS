@@ -35,7 +35,10 @@ vi.mock('../services/apiTracks.js', () => ({ listTrackSummaries: vi.fn(async () 
 ]) }));
 vi.mock('../components/music/AlbumTrackPicker', () => ({ default: ({ open, tracks, onAdd }) => (open
   ? <div>{tracks.map((track) => <button key={track.id} type="button" onClick={() => onAdd([track])}>song {track.title}</button>)}</div> : null) }));
-vi.mock('../services/apiCodeAnimation.js', async (original) => ({ ...await original(), promoteFilm: vi.fn() }));
+vi.mock('../services/apiCodeAnimation.js', async (original) => ({
+  ...await original(), promoteFilm: vi.fn(),
+  getCodeAnimationExecution: vi.fn(), findCodeAnimationBlender: vi.fn(), updateCodeAnimationExecutionTools: vi.fn(), probeCodeAnimationExecution: vi.fn(),
+}));
 vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({
   backends: [{ id: 'codex', label: 'Codex' }, { id: 'gemini', label: 'Gemini' }], imageCfg: { mode: 'codex' },
 }) }));
@@ -45,7 +48,7 @@ vi.mock('../services/apiUniverseBuilder.js', () => ({
 vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => [{ id: 'b1', name: 'Dusk' }]) }));
 import { listCatalogIngredients } from '../services/apiCatalog';
 import * as api from '../services/apiWorldBuilder.js';
-import { promoteFilm } from '../services/apiCodeAnimation.js';
+import { findCodeAnimationBlender, getCodeAnimationExecution, probeCodeAnimationExecution, promoteFilm, updateCodeAnimationExecutionTools } from '../services/apiCodeAnimation.js';
 import { getProviderCatalog } from '../services/apiProviders.js';
 import { __resetProviderCatalogCache } from '../hooks/useProviderCatalog';
 import WorldBuilderRoutes from '../routes/WorldBuilderRoutes';
@@ -213,11 +216,35 @@ describe('World Project workspace', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('Reading room two');
   });
 
-  it('says why Blender is not ready and links to its setup', async () => {
-    api.getWorldProject.mockResolvedValue(project({ tool: { ready: false, reason: 'Needs Trusted local mode.' } }));
-    renderAt(`/world-builder/${ID}/scene`);
-    expect(await screen.findByText(/Needs Trusted local mode/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Blender setup' })).toHaveAttribute('href', '/code-animation/production#blender-execution');
+  describe('Blender is not ready', () => {
+    const execution = (blender, ready = false) => ({ platform: 'darwin', tools: { blender: { engine: 'CYCLES', ...blender } }, lanes: { blender: { ready, reason: ready ? null : 'Blender did not render the test scene.' } } });
+    beforeEach(() => api.getWorldProject.mockResolvedValue(project({ tool: { ready: false, reason: 'Needs Trusted local mode.' } })));
+
+    it('says why and links to its setup when there is nothing to offer', async () => {
+      // Someone who may not change the setup gets no path.
+      getCodeAnimationExecution.mockResolvedValue(execution({}));
+      renderAt(`/world-builder/${ID}/scene`);
+      expect(await screen.findByText(/Needs Trusted local mode/)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Open Blender setup' })).toHaveAttribute('href', '/code-animation/production#blender-execution');
+      expect(screen.queryByRole('button', { name: /Blender/ })).toBeNull();
+      expect(findCodeAnimationBlender).not.toHaveBeenCalled();
+    });
+
+    it('sets up the Blender on this computer in one click, and says when its check fails', async () => {
+      getCodeAnimationExecution.mockResolvedValue(execution({ executable: null }));
+      findCodeAnimationBlender.mockResolvedValue({ candidates: [{ executable: '/Applications/Example.app/Blender', version: '5.2.3' }] });
+      probeCodeAnimationExecution.mockResolvedValueOnce(execution({}));
+      renderAt(`/world-builder/${ID}/scene`);
+      await userEvent.click(await screen.findByRole('button', { name: 'Use Blender 5.2.3' }));
+      expect(updateCodeAnimationExecutionTools).toHaveBeenCalledWith(
+        { blender: { executable: '/Applications/Example.app/Blender', executionMode: 'trusted-local', engine: 'CYCLES' } }, { silent: true });
+      expect(await screen.findByRole('alert')).toHaveTextContent('Blender did not render the test scene.');
+
+      probeCodeAnimationExecution.mockResolvedValueOnce(execution({}, true));
+      api.getWorldProject.mockResolvedValue(project());
+      await userEvent.click(screen.getByRole('button', { name: 'Use Blender 5.2.3' }));
+      await waitFor(() => expect(screen.queryByText(/Blender cannot build models yet/)).toBeNull());
+    });
   });
 
   it('deletes after a confirmation and returns to the list, with unsaved edits too', async () => {

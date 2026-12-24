@@ -75,7 +75,7 @@ function WorldProjectPage({ id }) {
       header={(
         <>
           <PageHeader icon={Boxes} title={project.name} subtitle="World Builder" actions={back} />
-          <div className="shrink-0 px-3 py-1.5 sm:px-4"><BlenderModelReadiness quiet tool={project.tool} />
+          <div className="shrink-0 px-3 py-1.5 sm:px-4"><BlenderModelReadiness quiet tool={project.tool} onReady={refetch} />
             <UnsavedChangesConfirm guard={leaveGuard} question={`Leave and discard your unsaved ${unsaved.join(' and ')}?`}
               label={`Discard unsaved changes to ${project.name}`} onDiscard={() => { discardEdits(); leaveGuard.proceed(); }} />
           </div>
