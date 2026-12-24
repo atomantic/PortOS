@@ -36,6 +36,12 @@ function GifForm({ videoId, initialDuration }) {
     if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
   }, []);
 
+  function dropResult() {
+    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+    objectUrl.current = null;
+    setResult(null);
+  }
+
   async function submit(event) {
     event.preventDefault();
     if (controller.current) return;
@@ -43,9 +49,7 @@ function GifForm({ videoId, initialDuration }) {
     controller.current = encode;
     setBusy(true);
     setError('');
-    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
-    objectUrl.current = null;
-    setResult(null);
+    dropResult();
     try {
       const blob = await request(`/video-gen/history/${encodeURIComponent(videoId)}/gif`, {
         method: 'POST',
@@ -71,7 +75,7 @@ function GifForm({ videoId, initialDuration }) {
       {fields.map(({ key, label, step }) => <label key={key} htmlFor={`${fieldId}-${key}`} className="text-xs text-port-text-muted">
         {label}
         <input id={`${fieldId}-${key}`} type="number" min={GIF_LIMITS[key][0]} max={GIF_LIMITS[key][1]} step={step} required value={settings[key]}
-          disabled={busy} onChange={(e) => setSettings((old) => ({ ...old, [key]: e.target.value }))}
+          disabled={busy} onChange={(e) => { dropResult(); setSettings((old) => ({ ...old, [key]: e.target.value })); }}
           className="mt-1 block w-full min-w-0 rounded border border-port-border bg-port-bg p-1.5 text-port-text" />
       </label>)}
     </div>

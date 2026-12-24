@@ -59,6 +59,20 @@ describe('ExportTab', () => {
     expect(screen.queryByText(/Export ready/)).toBeNull();
   });
 
+  it('drops the last export when the documents change', async () => {
+    getDigitalTwinDocuments.mockResolvedValue([{ id: 'doc-1', enabled: true, title: 'Values' }, { id: 'doc-2', enabled: true, title: 'Diary' }]);
+    exportDigitalTwin.mockResolvedValue({ content: 'text of both', documentCount: 2 });
+    render(<ExportTab />);
+    const exportButton = await screen.findByRole('button', { name: 'Generate Export' });
+    await waitFor(() => expect(exportButton).toBeEnabled());
+    fireEvent.click(exportButton);
+    expect(await screen.findByText('text of both')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Diary/ }));
+    expect(screen.queryByText('text of both')).toBeNull();
+    expect(screen.queryByText(/Export ready/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+  });
+
   it('fails into a retry when only the formats read fails', async () => {
     getDigitalTwinExportFormats.mockRejectedValueOnce(new Error('boom'));
 
