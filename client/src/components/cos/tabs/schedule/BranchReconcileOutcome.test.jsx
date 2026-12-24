@@ -93,11 +93,11 @@ describe('BranchReconcileOutcome checkout retirement', () => {
     expect(retire).not.toHaveBeenCalled();
   });
 
-  it('shows peer remote inventory separately from drained local work without offering retirement', () => {
-    render(<BranchReconcileOutcome outcomes={{ 'app-1': { status: 'drained', remaining: [], remoteInventory: {
+  it('shows peer remote inventory separately from local work without counting it or offering retirement', () => {
+    render(<BranchReconcileOutcome outcomes={{ 'app-1': { status: 'incomplete', remaining: [{ branch: 'fix/local', reason: 'actionable' }], remoteInventory: {
       reported: [{ branch: 'feature/peer-only', reason: 'unmerged-remote-only' }],
     } } }} apps={[{ id: 'app-1', name: 'Example App' }]} />);
-    expect(screen.getByText(/Example App · No remaining work in last scan · 0 remaining/)).toBeInTheDocument();
+    expect(screen.getByText(/Example App · Incomplete · 1 remaining/)).toBeInTheDocument();
     expect(screen.getByText('Remote-only inventory · 1 informational')).toBeInTheDocument();
     expect(screen.getByText('feature/peer-only: unmerged-remote-only')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Retire checkout/ })).toBeNull();
@@ -166,11 +166,11 @@ it('refreshes one app immediately, excludes legacy remote holds, and restores au
   fireEvent.click(screen.getByRole('button', { name: 'Refresh inventory' }));
   expect(screen.getByRole('button', { name: 'Refreshing inventory…' })).toBeDisabled();
   finish({ appId: 'app-1', outcome: { status: 'drained', remaining: [], observedAt: '2026-10-02T00:00:00Z' } });
-  expect(await screen.findByText(/app-1 · No remaining work in last scan · 0 remaining/)).toBeVisible();
+  await waitFor(() => expect(screen.queryByText(/app-1 ·/)).toBeNull());
   expect(screen.queryByText('/example/held')).toBeNull();
   expect(refresh).toHaveBeenCalledWith('app-1', { silent: true });
   rerender(<BranchReconcileOutcome outcomes={{ ...stale }} apps={[]} />);
-  expect(screen.getByText('/example/held')).toBeVisible();
+  expect(screen.getByText('/example/held')).toBeInTheDocument();
 });
 
 it('keeps the previous inventory and permits retry when a refresh fails', async () => {
@@ -193,14 +193,30 @@ it('ignores a late refresh from an older schedule generation without discarding 
   fireEvent.click(within(screen.getByText(/app-1 · Incomplete/).closest('details')).getByRole('button', { name: 'Refresh inventory', hidden: true }));
   rerender(<BranchReconcileOutcome outcomes={{ ...source }} apps={[]} />);
   fireEvent.click(within(screen.getByText(/app-2 · Incomplete/).closest('details')).getByRole('button', { name: 'Refresh inventory', hidden: true }));
-  await act(async () => finishNew({ appId: 'app-2', outcome: { status: 'drained', remaining: [] } }));
-  expect(screen.getByText(/app-2 · No remaining work in last scan/)).toBeInTheDocument();
-  await act(async () => finishOld({ appId: 'app-1', outcome: { status: 'drained', remaining: [] } }));
-  expect(screen.getByText(/app-2 · No remaining work in last scan/)).toBeInTheDocument();
+  await act(async () => finishNew({ appId: 'app-2', outcome: { status: 'incomplete', remaining: [held] } }));
+  expect(screen.getByText(/app-2 · Incomplete · 1 remaining/)).toBeInTheDocument();
+  await act(async () => finishOld({ appId: 'app-1', outcome: { status: 'incomplete', remaining: [held] } }));
+  expect(screen.getByText(/app-2 · Incomplete · 1 remaining/)).toBeInTheDocument();
   expect(screen.getByText(/app-1 · Incomplete · 2 remaining/)).toBeInTheDocument();
 });
 
 describe('BranchReconcileOutcome on-demand inventory', () => {
+  it('lists only apps with branches or unresolved missing checkouts to reconcile', () => {
+    const summary = { status: 'incomplete', updatedAt: 'u1', observedAt: '2026-10-01T00:00:00Z', remainingCount: 0, historicalCount: 0 };
+    const { container } = render(<BranchReconcileOutcome apps={[]} outcomes={{
+      drained: { ...summary, status: 'drained' },
+      interrupted: { ...summary, reason: 'agent-failed' },
+      busy: { ...summary, remainingCount: 5 },
+      missing: { ...summary, historicalCount: 1 },
+      unknown: { ...summary, remainingCount: null },
+    }} />);
+    expect([...container.querySelectorAll('summary')].map(row => row.textContent)).toEqual([
+      'busy · Incomplete · 5 remaining',
+      'missing · Incomplete · 0 remaining · 1 unresolved missing checkouts',
+      'unknown · Incomplete',
+    ]);
+  });
+
   it('shows counts from the compact list row and loads the full inventory when opened', async () => {
     const summary = { status: 'incomplete', updatedAt: 'u1', observedAt: '2026-10-01T00:00:00Z', remainingCount: 1, historicalCount: 0, remoteCount: 0, retiredCount: 0 };
     loadOutcomes.mockResolvedValue({ outcomes: { 'app-1': { ...summary, remaining: [{ branch: 'fix/loaded', reason: 'actionable' }] } } });
