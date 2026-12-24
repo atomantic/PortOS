@@ -110,6 +110,10 @@ export default function MediaCollections() {
   // search and sort, but only collections still present in the list can join.
   const selecting = selectedIds !== null;
   const selectionRef = useSwapFocus(selecting);
+  const setJoinFormRef = useCallback((node) => {
+    selectionRef.current = node;
+    joinBarRef(node);
+  }, [selectionRef, joinBarRef]);
   const selected = selecting ? collections?.filter((c) => selectedIds.has(c.id)) ?? [] : [];
   const deleting = deletingId !== null || removedId !== null;
 
@@ -375,11 +379,10 @@ export default function MediaCollections() {
       {/* Stays in view while the grid scrolls, so the button that finishes the selection is always reachable. */}
       {selecting && (
         <form
-          ref={selectionRef}
+          ref={setJoinFormRef}
           aria-label="Join collections"
           aria-describedby="join-collections-help"
           onSubmit={handleJoin}
-          ref={joinBarRef}
           className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card p-3"
         >
           <span role="status" className="text-sm text-port-text-muted">{formatCount(selected.length)} selected</span>

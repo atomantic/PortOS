@@ -558,19 +558,19 @@ describe('MusicVideo deep-linking and drawer URL routing (#10168)', () => {
   it('opens scene expanded when loaded via /music-video/:projectId/:stage/scene/:sceneId', async () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
     renderMV(`/music-video/${PROJECT_WITH_CLIP.id}/board/scene/s1`);
-    await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
-    const shot = document.getElementById('scene-s1');
-    expect(shot).toBeInTheDocument();
-    expect(modalDialog.get()).toContainElement(shot);
+    // The open drawer makes the project header inert, so wait for the drawer itself.
+    const dialog = await modalDialog.find();
+    await waitFor(() => expect(dialog).toContainElement(document.getElementById('scene-s1')));
+    expect(document.getElementById('mv-project-picker')).toHaveValue(PROJECT_WITH_CLIP.id);
   });
 
   it('routes /music-video/:projectId/scene/:sceneId directly to board stage with scene expanded', async () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
     renderMV(`/music-video/${PROJECT_WITH_CLIP.id}/scene/s1`);
-    await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
-    const shot = document.getElementById('scene-s1');
-    expect(shot).toBeInTheDocument();
-    expect(modalDialog.get()).toContainElement(shot);
+    // The open drawer makes the project header inert, so wait for the drawer itself.
+    const dialog = await modalDialog.find();
+    await waitFor(() => expect(dialog).toContainElement(document.getElementById('scene-s1')));
+    expect(document.getElementById('mv-project-picker')).toHaveValue(PROJECT_WITH_CLIP.id);
   });
 
   it('opens create project drawer via ?new=project and autonomous drawer via ?new=autonomous', async () => {
@@ -668,9 +668,9 @@ describe('MusicVideo deep-linking and drawer URL routing (#10168)', () => {
     const first = { ...PROJECT_WITH_CLIP.scenes[0], sceneId: 's1', order: 0 };
     listMusicVideoProjects.mockResolvedValue([{ ...PROJECT_WITH_CLIP, scenes: [first, { ...first, sceneId: 's2', order: 1 }] }]);
     renderMV(`/music-video/${PROJECT_WITH_CLIP.id}/produce/scene/s1`, <LocationProbe />);
-    await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
-    // The heading can land a commit before the inspector; wait for the scene the keys act on.
+    // The project header is inert as soon as the inspector opens; wait for the scene itself.
     await waitFor(() => expect(shotHeading('s1')).not.toBeNull());
+    expect(document.getElementById('mv-project-picker')).toHaveValue(PROJECT_WITH_CLIP.id);
     shotHeading('s1').focus();
     await act(async () => fireEvent.keyDown(document.activeElement, { key: 'j' }));
     expect(locationReadout.get()).toHaveTextContent(`/music-video/${PROJECT_WITH_CLIP.id}/produce/scene/s2`);
