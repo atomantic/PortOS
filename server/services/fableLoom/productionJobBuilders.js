@@ -20,7 +20,7 @@ import { REACTOR_MODEL_ID, validateReactorRequest } from '../videoGen/reactor.js
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { fableLoomImageCapabilities, fableLoomVideoCapabilities } from './visualConditioning.js';
 import { sceneRender, sceneRenderChanged } from '../../lib/fableLoom/fableLoomClips.js';
-import { LOCKED_STORYBOARD_APPROVAL_BLOCKER, needsStoryboardApproval } from '../../lib/fableLoom/fableLoomProduction.js';
+import { LOCKED_STORYBOARD_APPROVAL_BLOCKER, needsStoryboardApproval, plannedAssetPrompt } from '../../lib/fableLoom/fableLoomProduction.js';
 import { findEpisode } from './records.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
@@ -198,9 +198,17 @@ function localVideoModel(settings, render) {
   return model;
 }
 
-const sceneNow = async (run, asset) => (
-  findEpisode(await loadRunLoom(run), run.episodeId)?.nodes.find((node) => node.id === asset.nodeId)
-);
+/** Puts the text the scene has now on the asset, or fails the asset when that text was removed. */
+function refreshPrompt(loom, node, asset) {
+  const transition = asset.transitionId ? node.transitions.find(({ id }) => id === asset.transitionId) : null;
+  const { prompt, promptAdditions, missing } = plannedAssetPrompt(loom, node, { role: asset.role, transition });
+  if (missing) {
+    asset.status = 'failed';
+    asset.error = missing;
+    throw new ServerError(missing, { status: 409, code: 'PRODUCTION_NOT_READY' });
+  }
+  Object.assign(asset, { prompt, promptAdditions });
+}
 
 /** Why the scene, as it is now, needs nothing for this asset any more, or null. */
 function skipReasonNow(node, asset) {
@@ -238,8 +246,10 @@ async function prepareVideoJob(run, asset, node) {
 /** The queue job for one asset, or null when there is nothing to render for it. */
 export async function prepareJob(run, asset) {
   if (asset.type === 'dialogue') return null;
-  const node = await sceneNow(run, asset);
+  const loom = await loadRunLoom(run);
+  const node = findEpisode(loom, run.episodeId)?.nodes.find(({ id }) => id === asset.nodeId);
   asset.skipReason = skipReasonNow(node, asset);
   if (asset.skipReason) return null;
+  refreshPrompt(loom, node, asset);
   return asset.type === 'image' ? prepareImageJob(run, asset) : prepareVideoJob(run, asset, node);
 }
