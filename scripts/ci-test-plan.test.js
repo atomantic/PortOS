@@ -499,7 +499,7 @@ it('projects test-only shared re-exports and retains unresolved consumers withou
 
 it('resolves the bounded dynamic imports so an unrelated edit does not poison DB or browser dependencies', () => {
   const inputs = realTree();
-  expect(inputs.dbDependencies).not.toBeNull();
+  expect(inputs.dbLiveRestoreInputs).not.toBeNull();
   expect(Object.entries(inputs.browserDependencies).filter(([, deps]) => deps === null)).toEqual([]);
 });
 
@@ -605,13 +605,10 @@ describe('late-bound hubs keep unrelated suites out of browser and DB plans (#17
     ]));
     // Reached only through a lazy import, several modules below the suite.
     expect(inputs.browserDependencies['server/services/musicVideo/composition/documentVignette.browser.test.js']).toContain('server/services/htmlComposition/index.js');
-    expect(inputs.dbDependencies).toEqual(expect.arrayContaining([
-      'server/services/catalog/catalogSync.js', 'server/services/syncCursors.js', 'server/services/instanceFeatures.js',
-    ]));
   });
 });
 
-it('follows DB-only deferred dependencies through the pre-install CLI and preserves conservative and unrelated plans', () => {
+it('plans the DB job for what the live restore test can load, never for what another database test imports (#26153)', () => {
   const root = mkdtempSync(join(tmpdir(), 'portos-ci-db-deps-'));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
   const write = (path, source) => {
@@ -634,15 +631,18 @@ it('follows DB-only deferred dependencies through the pre-install CLI and preser
       "export const load = () => import('./example/leaf.js');",
     ].join('\n'));
     write(contract, "import '../services/bridge.js';\n");
-    write(liveRestore, '// No shared dependencies.\n');
+    write(liveRestore, "import './bridge.js';\n");
     write('server/services/unrelated.js', 'export const value = 2;\n');
     git('add', '--all');
 
-    // The contract neither names leaf.js nor shares its feature; only the
-    // dependency walk can request the otherwise excluded database suite.
+    // Nothing names leaf.js or shares its feature; only the live restore
+    // test's deferred import can request the DB job.
     const related = plan([leaf]);
-    expect(related).toMatchObject({ full: false, db: true, db_live_restore: false, server_mode: 'related' });
+    expect(related).toMatchObject({ full: false, db: true, db_live_restore: true, server_mode: 'related' });
     expect(related.server_files).not.toContain(contract);
+    write(liveRestore, '// No shared dependencies.\n');
+    expect(plan([leaf])).toMatchObject({ full: false, db: false, db_live_restore: false, server_mode: 'related' });
+    expect(plan([contract])).toMatchObject({ full: false, db: true, db_live_restore: false });
     expect(plan(['server/services/unrelated.js'])).toMatchObject({ full: false, db: false });
     expect(plan(['docs/README.md'])).toMatchObject({ full: false, db: false });
 
@@ -664,9 +664,12 @@ it('follows DB-only deferred dependencies through the pre-install CLI and preser
     expect(plan(['server/services/decks/leaf.js'])).toMatchObject({ full: false, db: true });
 
     for (const importExpression of ["'./missing.js'", 'modulePath']) {
-      write(contract, "import '../services/bridge.js';\n");
       write('server/services/bridge.js', `export const load = () => import(${importExpression});\n`);
-      expect(plan([leaf])).toMatchObject({ full: false, db: true });
+      write(contract, "import '../services/bridge.js';\n");
+      write(liveRestore, '// No shared dependencies.\n');
+      expect(plan([leaf])).toMatchObject({ full: false, db: false });
+      write(liveRestore, "import './bridge.js';\n");
+      expect(plan([leaf])).toMatchObject({ full: false, db: true, db_live_restore: true });
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -1708,7 +1711,6 @@ describe('tiered CI placement (docs/TESTING_STRATEGY.md)', () => {
       {
         trackedFiles,
         ciTier: 'pr',
-        dbDependencies: ['server/lib/bufferedSpawn.js'],
         browserDependencies: { [BROWSER_SUITES[0]]: ['server/lib/bufferedSpawn.js'] },
       },
     );

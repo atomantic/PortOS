@@ -231,8 +231,9 @@ function buildSuitePlan(changedFiles, {
   // Client test → shared dependencies; null conservatively retains that test.
   // Kept separate from production dependencies so fixtures never force a build.
   clientTestDependencies = {},
-  // Includes literal deferred imports; null means discovery was inconclusive.
-  dbDependencies = [],
+  // What the live restore test can load, literal deferred imports included; null means
+  // discovery was inconclusive. The other database tests' imports never select the DB job
+  // (docs/TESTING_STRATEGY.md, decision 3).
   dbLiveRestoreInputs = [],
   // Changed sources that delete files or rows, which a pull request traces.
   deletingSources = [],
@@ -294,8 +295,7 @@ function buildSuitePlan(changedFiles, {
   const dbTests = new Set(resolveDbTestFiles(trackedFiles));
   const dbLiveRestore = executable.some((path) => DB_RISK_RULES.some((rule) => rule.test(path)))
     || serverSources.some((path) => dbLiveRestoreInputs === null || dbLiveRestoreInputs.includes(path));
-  const db = dbLiveRestore || selectedTests.some((path) => dbTests.has(path))
-    || serverSources.some((path) => dbDependencies === null || dbDependencies.includes(path));
+  const db = dbLiveRestore || selectedTests.some((path) => dbTests.has(path));
 
   const windows = hasWindowsRiskFile(changed);
 
@@ -642,7 +642,7 @@ async function main() {
   let moduleGraph = null;
   const {
     changedFiles, trackedFiles, pathContractTests, clientDependencies, clientTestDependencies,
-    dbDependencies, dbLiveRestoreInputs, deletingSources, browserDependencies,
+    dbLiveRestoreInputs, deletingSources, browserDependencies,
     dependencyChanges, linuxContainmentInputs, supercolliderLiveInputs, dockerContainmentLiveInputs, serverReach,
     clientReach, clientBrowserReach, gatedChangedFiles, gatedDependencyChanges,
   } = collectPlanInputs({
@@ -663,7 +663,6 @@ async function main() {
     pathContractTests,
     clientDependencies,
     clientTestDependencies,
-    dbDependencies,
     dbLiveRestoreInputs,
     deletingSources,
     browserDependencies,
