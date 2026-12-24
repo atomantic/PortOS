@@ -103,6 +103,17 @@ describe('durable remote source-audio settlement', () => {
     }
   });
 
+  it('keeps a failed peer render longer than a day while the peer may still work on it', async () => {
+    const { jobId } = await startAudioJob();
+    videoGenEvents.emit('failed', { generationId: jobId, error: 'Unknown receipt', remoteInputsDisposable: false });
+    await waitFor(() => mediaJobQueue.getJob(jobId).status === 'failed');
+    await flush();
+    mediaJobQueue.getJob(jobId).completedAt = new Date(Date.now() - 48 * 3_600_000).toISOString();
+    await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'a later save drops old rows' } });
+    expect(persistedJobs().find((job) => job.id === jobId)?.params.remotePeerReservation).toBe(true);
+    expect(mediaJobQueue.getJob(jobId)).not.toBeNull();
+  });
+
   it('reconciles a failed reservation in-process, explains the hold, then dispatches the next job to that peer', async () => {
     const first = await startAudioJob();
     stubs.generateVideoRemote.mockClear();
