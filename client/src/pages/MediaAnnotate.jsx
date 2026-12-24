@@ -417,7 +417,7 @@ export default function MediaAnnotate() {
         </div>
 
         {/* Color swatches */}
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {COLOR_SWATCHES.map((c) => (
             <button
               key={c}
