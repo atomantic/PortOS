@@ -154,7 +154,6 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.cos.run-events': { aliases: ['run-events', 'cos-run-events', 'run-event-ledger', 'lifecycle-events'], keywords: ['run events', 'lifecycle', 'ledger', 'replay', 'diagnostics', 'orphaned', 'handoff', 'reconnect', 'interrupted', 'why did this run fail'] },
   'nav.cos.schedule': { aliases: ['schedule', 'cos-schedule'], keywords: ['maintenance run'] },
   'nav.cos.workflow': { aliases: ['workflow', 'cos-workflow', 'cos-timeline', 'chief-of-staff-timeline', 'schedule-timeline'], keywords: ['timeline', 'schedule', 'launch order', 'run order', 'gantt', 'upcoming runs', 'overlap', 'dependencies'] },
-  'nav.cos.digest': { aliases: ['cos-digest'] },
   'nav.cos.learning': { aliases: ['cos-learning'] },
   'nav.cos.memory': { aliases: ['cos-memory'] },
   'nav.cos.mind': { aliases: ['cos-mind', 'persistent-mind', 'mind-chat'], keywords: ['persistent mind', 'chat', 'annotation', 'resident mind', 'conversation'] },

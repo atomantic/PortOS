@@ -35,7 +35,6 @@ const TAB_LOADERS = {
   jobs: () => import('../components/cos/tabs/JobsTab'),
   schedule: () => import('../components/cos/tabs/ScheduleTab'),
   workflow: () => import('../components/cos/tabs/WorkflowTab'),
-  digest: () => import('../components/cos/tabs/DigestTab'),
   learning: () => import('../components/cos/tabs/LearningTab'),
   memory: () => import('../components/cos/tabs/MemoryTab'),
   config: () => import('../components/cos/tabs/ConfigTab'),
@@ -66,7 +65,6 @@ const MindTab = lazyWithReload(TAB_LOADERS.mind);
 const JobsTab = lazyWithReload(TAB_LOADERS.jobs);
 const ScheduleTab = lazyWithReload(TAB_LOADERS.schedule);
 const WorkflowTab = lazyWithReload(TAB_LOADERS.workflow);
-const DigestTab = lazyWithReload(TAB_LOADERS.digest);
 const LearningTab = lazyWithReload(TAB_LOADERS.learning);
 const MemoryTab = lazyWithReload(TAB_LOADERS.memory);
 const ConfigTab = lazyWithReload(TAB_LOADERS.config);
@@ -266,11 +264,6 @@ export default function ChiefOfStaff() {
           {activeTab === 'workflow' && (
             <Suspense fallback={<TabLoadFallback label="workflow" />}>
               <WorkflowTab apps={apps} providers={providers} providersLoaded={providersLoaded} />
-            </Suspense>
-          )}
-          {activeTab === 'digest' && (
-            <Suspense fallback={<TabLoadFallback label="digest" />}>
-              <DigestTab />
             </Suspense>
           )}
           {activeTab === 'learning' && (

@@ -329,12 +329,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/actionable-insights',
   'GET /api/cos/recent-tasks',
   'GET /api/cos/activity/today',
-  // Weekly digests write on read and list private agent tasks and errors; branch-reconcile and
-  // the optimizer inventory return host checkout paths (#24475).
-  'GET /api/cos/digest',
-  'GET /api/cos/digest/list',
-  'GET /api/cos/digest/progress',
-  'GET /api/cos/digest/:weekId',
+  // Branch-reconcile and the optimizer inventory return host checkout paths (#24475).
   'GET /api/cos/schedule/branch-reconcile',
   'GET /api/cos/automation-optimizer/inventory',
   'GET /api/cos/activity/while-away',

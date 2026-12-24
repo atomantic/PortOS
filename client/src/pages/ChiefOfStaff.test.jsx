@@ -206,7 +206,7 @@ describe('ChiefOfStaff grouped tab navigation', () => {
     expect(readGroupedTabs(nav)).toEqual([
       ['Operations', ['Dashboard', 'Tasks', 'Agents', 'System Tasks']],
       ['Diagnostics', ['Runs', 'Run Events', 'Config']],
-      ['Planning', ['Schedule', 'Timeline', 'Digest']],
+      ['Planning', ['Schedule', 'Timeline']],
       ['Intelligence', ['Learning', 'Memory', 'Mind']],
     ]);
   });
@@ -215,7 +215,6 @@ describe('ChiefOfStaff grouped tab navigation', () => {
     ['System Tasks', 'jobs'],
     ['Timeline', 'schedule/timeline'],
     ['Run Events', 'runs/events'],
-    ['Digest', 'digest'],
   ])('navigates straight to %s and marks its link current', async (label, path) => {
     function CurrentPath() {
       const { pathname } = useLocation();
@@ -244,12 +243,6 @@ describe('ChiefOfStaff grouped tab navigation', () => {
       expect(api.getCosWorkflow).toHaveBeenCalled();
       expect(api.getCosWorkflow.mock.results.some(result => result.value)).toBe(true);
     }
-    if (label === 'Digest') {
-      expect(await within(content).findByText(/Complete some tasks and generate a digest/)).toBeInTheDocument();
-      expect(api.getCosWeeklyDigest).toHaveBeenCalled();
-      expect(api.getCosWeekProgress).toHaveBeenCalled();
-      expect(api.listCosWeeklyDigests).toHaveBeenCalled();
-    }
   });
 
   it.each([false, true])('settles lazy child reads after navigation with %s destination preloaded', async (preloadDestination) => {
@@ -257,7 +250,6 @@ describe('ChiefOfStaff grouped tab navigation', () => {
       await Promise.all([
         import('../components/cos/tabs/JobsTab'),
         import('../components/cos/tabs/WorkflowTab'),
-        import('../components/cos/tabs/DigestTab'),
       ]);
     }
     function CurrentPath() {
@@ -276,7 +268,6 @@ describe('ChiefOfStaff grouped tab navigation', () => {
     for (const [label, path, marker] of [
       ['System Tasks', 'jobs', 'System Tasks'],
       ['Timeline', 'schedule/timeline', 'Timeline'],
-      ['Digest', 'digest', 'Complete some tasks and generate a digest'],
     ]) {
       const tab = openGroupedTab(nav, label);
       await act(async () => fireEvent.click(tab));
@@ -287,9 +278,6 @@ describe('ChiefOfStaff grouped tab navigation', () => {
     expect(api.getApps).toHaveBeenCalled();
     expect(api.getProviders).toHaveBeenCalled();
     expect(api.getCosWorkflow).toHaveBeenCalled();
-    expect(api.getCosWeeklyDigest).toHaveBeenCalled();
-    expect(api.getCosWeekProgress).toHaveBeenCalled();
-    expect(api.listCosWeeklyDigests).toHaveBeenCalled();
   });
 
   it('navigates to the tab route when a section link or mobile select is used', async () => {
@@ -708,7 +696,7 @@ describe('ChiefOfStaff route-scoped data', () => {
 // socket listener. Shell data now loads once per visit and each slice (queue +
 // insights, active agents, providers, apps) when it first becomes needed.
 describe('ChiefOfStaff tab switches', () => {
-  const TABS_TO_VISIT = ['digest', 'config', 'tasks', 'agents', 'mind'];
+  const TABS_TO_VISIT = ['run-events', 'config', 'tasks', 'agents', 'mind'];
   function NavProbe() {
     const navigate = useNavigate();
     return TABS_TO_VISIT.map(id => (
@@ -740,7 +728,7 @@ describe('ChiefOfStaff tab switches', () => {
   };
 
   it('reads status, health and learning once and registers listeners once across tabs that need no slice', async () => {
-    await renderWithProbe('digest');
+    await renderWithProbe('run-events');
     expect(shellReads()).toEqual([1, 1, 1]);
     const registrations = { on: hookRegistrations(socketStub.on), off: hookRegistrations(socketStub.off) };
     expect(registrations).toEqual({ on: HOOK_ONLY_EVENTS.length, off: 0 });
@@ -776,7 +764,7 @@ describe('ChiefOfStaff tab switches', () => {
   });
 
   it('reads exactly the queue, agents and insights slices when Tasks is first opened, and no shell data', async () => {
-    await renderWithProbe('digest');
+    await renderWithProbe('run-events');
     const shell = shellReads();
     expect(api.getCosAgents).not.toHaveBeenCalled();
 
@@ -842,7 +830,7 @@ describe('ChiefOfStaff tab switches', () => {
 
   it('still refreshes the queue for an event received just before a tab switch', async () => {
     withFakeTimers();
-    await renderWithProbe('digest');
+    await renderWithProbe('run-events');
     const shell = shellReads();
 
     await act(async () => { getSocketHandler('cos:tasks:changed')({ type: 'internal', action: 'updated' }); });
@@ -863,10 +851,10 @@ describe('ChiefOfStaff tab switches', () => {
   it('drops a slice read that a round trip through another tab has superseded', async () => {
     const task = (description) => ({ user: { tasks: [{ id: 'task-1', description, status: 'pending', metadata: {} }] }, cos: { tasks: [] } });
     let releaseStale;
-    await renderWithProbe('digest');
+    await renderWithProbe('run-events');
     api.getCosTasks.mockReturnValueOnce(new Promise(resolve => { releaseStale = () => resolve(task('STALE first activation')); }));
     await goTo('tasks');
-    await goTo('digest');
+    await goTo('run-events');
     api.getCosTasks.mockResolvedValue(task('FRESH second activation'));
     await goTo('tasks');
     expect(await screen.findByText('FRESH second activation')).toBeInTheDocument();
@@ -891,7 +879,7 @@ describe('ChiefOfStaff tab switches', () => {
   });
 
   it('recovers everything the current tab needs on reconnect, including after a switch', async () => {
-    await renderWithProbe('digest');
+    await renderWithProbe('run-events');
     await goTo('tasks');
     const before = { shell: shellReads(), agents: api.getCosAgents.mock.calls.length, queue: queueReads() };
 
@@ -948,7 +936,7 @@ describe('ChiefOfStaff tab switches', () => {
     await renderWithProbe('config');
     expect(api.getCosLearningDurations).toHaveBeenCalledTimes(1);
 
-    await goTo('digest');
+    await goTo('run-events');
     expect(api.getCosLearningDurations).toHaveBeenCalledTimes(1);
 
     api.getCosLearningDurations.mockResolvedValue({ 'example-task': { avgDurationMs: 60000 } });

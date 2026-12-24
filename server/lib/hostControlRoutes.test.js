@@ -189,7 +189,6 @@ describe('isHostControlRoute (#16018)', () => {
       '/api/cos/mind/signals', '/api/cos/mind/tools', '/api/cos/mind/runtime', '/api/cos/mind/visibility',
       '/api/cos/mind/maintainer', '/api/cos/mind/maintainer/watchdog', '/api/cos/mind/reflection',
       '/api/cos/agents/agent-001', '/api/cos/agents/agent-001/prompt',
-      '/api/cos/digest', '/api/cos/digest/list', '/api/cos/digest/progress', '/api/cos/digest/2026-W01',
       '/api/cos/schedule/branch-reconcile', '/api/cos/automation-optimizer/inventory',
     ]) expect(isHostControlRoute('GET', path), path).toBe(true);
     for (const path of [

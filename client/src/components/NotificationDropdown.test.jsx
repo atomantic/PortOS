@@ -69,13 +69,13 @@ describe('NotificationDropdown', () => {
     });
 
     it('keeps internal links in the app router', () => {
-      const notifications = [{ ...makeNotifications(1)[0], link: '/cos/digest' }];
+      const notifications = [{ ...makeNotifications(1)[0], link: '/cos/tasks' }];
 
       renderDropdown({ notifications, observeLocation: true });
       openPanel();
       fireEvent.click(screen.getByText('Notification 0'));
 
-      expect(screen.getByTestId('location-probe')).toHaveTextContent('/cos/digest');
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/cos/tasks');
       expect(queryPanel()).toBeNull();
     });
   });

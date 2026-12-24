@@ -1,5 +1,5 @@
 /**
- * CoS Learning and Weekly Digest Routes
+ * CoS Learning Routes
  */
 
 import { Router } from '../lib/http/index.js';
@@ -7,10 +7,8 @@ import * as taskLearning from '../services/taskLearning.js';
 import { loadLearningData } from '../services/taskLearning/store.js';
 import { summarizeTaskTypes } from '../services/taskLearning/performance.js';
 import { getReviewerVerdictStats } from '../services/reviewerVerdicts.js';
-import * as weeklyDigest from '../services/weeklyDigest.js';
-import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
+import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
-import { generateWeeklyDigestSchema } from '../lib/cos/cosValidation.js';
 
 const router = Router();
 
@@ -72,56 +70,6 @@ router.post('/learning/reset/:taskType', asyncHandler(async (req, res) => {
 router.get('/learning/summary', asyncHandler(async (req, res) => {
   const summary = await taskLearning.getLearningSummary();
   res.json(summary);
-}));
-
-// ============================================================
-// Weekly Digest Routes
-// ============================================================
-
-// GET /api/cos/digest - Get current week's digest
-router.get('/digest', asyncHandler(async (req, res) => {
-  const digest = await weeklyDigest.getWeeklyDigest();
-  res.json(digest);
-}));
-
-// GET /api/cos/digest/list - List all available weekly digests
-router.get('/digest/list', asyncHandler(async (req, res) => {
-  const digests = await weeklyDigest.listWeeklyDigests();
-  res.json({ digests });
-}));
-
-// GET /api/cos/digest/progress - Get current week's progress (live)
-router.get('/digest/progress', asyncHandler(async (req, res) => {
-  const progress = await weeklyDigest.getCurrentWeekProgress();
-  res.json(progress);
-}));
-
-// GET /api/cos/digest/:weekId - Get digest for specific week
-router.get('/digest/:weekId', asyncHandler(async (req, res) => {
-  const { weekId } = req.params;
-
-  // Validate weekId format (YYYY-WXX)
-  if (!/^\d{4}-W\d{2}$/.test(weekId)) {
-    throw new ServerError('Invalid weekId format. Use YYYY-WXX (e.g., 2026-W02)', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-
-  const digest = await weeklyDigest.getWeeklyDigest(weekId);
-  if (!digest) {
-    throw new ServerError('Digest not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(digest);
-}));
-
-// POST /api/cos/digest/generate - Force generate digest for a week
-router.post('/digest/generate', asyncHandler(async (req, res) => {
-  const parsedDigest = generateWeeklyDigestSchema.safeParse(req.body || {});
-  if (!parsedDigest.success) failValidation(parsedDigest);
-  const { weekId } = parsedDigest.data;
-  const digest = await weeklyDigest.generateWeeklyDigest(weekId || null);
-  if (!digest) {
-    throw new ServerError('Digest not found', { status: 404, code: 'NOT_FOUND' });
-  }
-  res.json(digest);
 }));
 
 export default router;

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
 import toast from '../components/ui/Toast';
-import { startMaintenanceRun, hydrateCosAgentDescription, getCosJobs, triggerCosJob, getFeatureAgents, updateCosTaskInterval, generateCosDigest, getCosTasks, enhanceCosTaskPrompt } from './apiAgents';
+import { startMaintenanceRun, hydrateCosAgentDescription, getCosJobs, triggerCosJob, getFeatureAgents, updateCosTaskInterval, getCosTasks, enhanceCosTaskPrompt } from './apiAgents';
 
 vi.mock('../components/ui/Toast');
 
@@ -122,19 +122,6 @@ it('lets the prompt form own enhancement errors', async () => {
   await expect(enhanceCosTaskPrompt({ description: 'Example' }, { silent: true })).rejects.toThrow('unavailable');
   expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ description: 'Example' });
   expect(toast.error).not.toHaveBeenCalled();
-});
-
-it('omits nullish weekId when generating a digest and preserves explicit weekId', async () => {
-  const fetchMock = okJson({ weekId: '2026-W14' });
-  vi.stubGlobal('fetch', fetchMock);
-
-  await generateCosDigest();
-  expect(fetchMock.mock.calls[0][0]).toContain('/cos/digest/generate');
-  expect(fetchMock.mock.calls[0][1].method).toBe('POST');
-  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({});
-
-  await generateCosDigest('2026-W14');
-  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ weekId: '2026-W14' });
 });
 
 it('forwards limit and offset in getCosTasks query string without leaking them to fetch options', async () => {
