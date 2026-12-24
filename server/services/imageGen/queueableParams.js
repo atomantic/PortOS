@@ -59,7 +59,6 @@ function refuseBackend({ mode, exact }, resolvedMode, { what, message, status = 
  * @param {{ message: string, status: number, code: string }} [route.noLocalModel] - refusal when no local model exists
  * @param {boolean} [route.checkLocalRuntime] - false builds a local job without checking the runtime and inputs, for
  *   a surface that still changes the params afterwards; the worker checks the finished job
- * @param {boolean} [route.savedCleaners] - false leaves the saved cleaner settings off the job
  * @param {object|null} refusal - `{ what | message, code, status, allowExternal }`: how this surface refuses a
  *   backend it cannot queue. Null skips the backend and disabled-provider checks, for a caller that made them
  * @returns {Promise<{ settings, mode, cloud, localModel, route, modelCandidates }>}
@@ -104,8 +103,8 @@ async function selectLocalModel({ settings, localModel, route = {}, modelCandida
  * @returns {Promise<{ mode: string, model: string|null, localModel: object|null, params: object }>}
  */
 export async function imageJob(target, common) {
-  const { settings, mode, cloud, route = {} } = target;
-  const shared = route.savedCleaners === false ? common : { ...common, ...resolveImageCleaners(common, settings, mode) };
+  const { settings, mode, cloud } = target;
+  const shared = { ...common, ...resolveImageCleaners(common, settings, mode) };
   if (cloud) return { mode, model: cloud.modelId || null, localModel: null, params: { ...cloud.jobParams, ...shared } };
   if (mode === IMAGE_GEN_MODE.EXTERNAL) {
     const { externalImageJobParams } = await import('./external.js');

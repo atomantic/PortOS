@@ -11,6 +11,7 @@ import { getSettings } from '../../settings.js';
 import { IMAGE_GEN_MODE, resolveQueueImageMode } from '../../imageGen/modes.js';
 import { renderTargetDefaults } from '../../imageGen/cloudProviderConfig.js';
 import { RENDER_TARGET } from '../../../lib/renderTargets.js';
+import { resolveImageCleaners } from '../../../lib/image/imageCleanDefaults.js';
 import { requestTakesInputImages } from '../../../lib/image/imageGenCapabilities.js';
 import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from '../../videoGen/modes.js';
 import { videoBackendJobParams, resolveVideoBackendPin } from '../../videoGen/backendPin.js';
@@ -267,8 +268,8 @@ function oneClipSeconds(videoPin, params, project) {
  * The queue does NOT apply the install default: a job without a `mode` renders on
  * the local runtime with its built-in model. So an unpinned image step that names
  * no backend takes the saved `imageGen.mode` here, and a local one takes the saved
- * local model. With neither a pin nor a saved default, `params` come back
- * UNTOUCHED. (The video ladder reads its own saved default in
+ * local model. With neither a pin nor a saved default, `params` change only
+ * by a Clean C2PA or Denoise setting that is on. (The video ladder reads its own saved default in
  * `resolveVideoBackendPin`.)
  *
  * A pin is re-resolved against LIVE settings rather than trusted verbatim: the
@@ -280,14 +281,6 @@ function oneClipSeconds(videoPin, params, project) {
  * bundle (`codexPath`/`model`/`effort`, `grokPath`/`aspectRatio`) in the job
  * params, since the queue dispatches straight to the provider module and skips
  * the imageGen dispatcher that would otherwise assemble them.
- *
- * Deliberately NOT resolved here: the saved `cleanC2PA`/`denoise` post-processing
- * settings (which `pipeline/visualStageHelpers.js#enqueueImageJob` does resolve,
- * for the same skips-the-dispatcher reason). No planner-enqueued render has ever
- * carried them — pinned or not — so resolving them only on the pinned path would
- * make the same commission post-process differently depending on whether a
- * backend happens to be pinned. Fixing it for BOTH paths would change the job of
- * an install that saved no default, so it's a separate concern.
  */
 async function enforceRenderBackendPin(kind, params, project) {
   const settings = await getSettings().catch(() => null);
@@ -311,9 +304,11 @@ async function enforceRenderBackendPin(kind, params, project) {
 
   const route = resolveCommissionImageRoute(settings, params, project);
   if (!route) {
-    if (params.mode && params.mode !== IMAGE_GEN_MODE.LOCAL) return params;
+    const cleaners = Object.entries(resolveImageCleaners(params, settings, params.mode || IMAGE_GEN_MODE.LOCAL));
+    const cleaned = { ...params, ...Object.fromEntries(cleaners.filter(([, on]) => on)) };
+    if (params.mode && params.mode !== IMAGE_GEN_MODE.LOCAL) return cleaned;
     const model = (await commissionLocalModelPicker(settings, params, project))();
-    return model ? { ...params, modelId: model.id } : params;
+    return model ? { ...cleaned, modelId: model.id } : cleaned;
   }
   const { imageJob, resolveQueueableImage } = await import('../../imageGen/queueableParams.js');
   const target = await resolveQueueableImage(settings, {
@@ -323,7 +318,6 @@ async function enforceRenderBackendPin(kind, params, project) {
     pickLocalModel: await commissionLocalModelPicker(settings, params, project),
     // A configured peer may render this job, so this machine's runtime cannot refuse it.
     checkLocalRuntime: false,
-    savedCleaners: false,
   }, null);
   const job = await imageJob(target, params);
   // The resolved backend and its settings win over anything the planner wrote.

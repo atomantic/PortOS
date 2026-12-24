@@ -379,14 +379,43 @@ describe('render-backend pin — image (#3135)', () => {
     await run('media_enqueueImageJob', { prompt: 'p', mode: 'grok', model: 'planner-model', codexPath: '/planner/codex' }, { projectId: 'cd-1' });
     expect(enqueued().params).toEqual({
       prompt: 'p', mode: 'codex', model: 'saved-model', codexPath: '/bin/codex', effort: 'low', modelIsShippedDefault: false,
+      cleanC2PA: true, denoise: false,
     });
   });
 
-  it('queues a pinned local render without a local runtime, and adds no saved cleaner settings', async () => {
-    getSettings.mockResolvedValue({ imageGen: { cleanC2PA: true, denoise: true } });
+  it('queues a pinned local render without a local runtime', async () => {
+    getSettings.mockResolvedValue({ imageGen: {} });
     getProject.mockResolvedValue(projectWithPin({ image: { mode: 'local', modelId: 'pinned-model' } }));
     await run('media_enqueueImageJob', { prompt: 'p' }, { projectId: 'cd-1' });
-    expect(enqueued().params).toEqual({ prompt: 'p', mode: 'local', pythonPath: null, modelId: 'pinned-model' });
+    expect(enqueued().params).toEqual({ prompt: 'p', mode: 'local', pythonPath: null, modelId: 'pinned-model', cleanC2PA: false, denoise: false });
+  });
+
+  describe('saved Clean C2PA and Denoise settings', () => {
+    const image = async (imageGen, { params = {}, project = null } = {}) => {
+      getSettings.mockResolvedValue({ imageGen });
+      getProject.mockResolvedValue(project);
+      await run('media_enqueueImageJob', { prompt: 'p', ...params }, { projectId: 'cd-1' });
+      return enqueued().params;
+    };
+    const backends = (saved) => ({ codex: { enabled: true, ...saved }, local: { pythonPath: '/py', ...saved } });
+    // How a render gets its backend: a pin, the saved default, the plan step, or none at all.
+    const routes = [
+      ['a pinned codex', 'codex', {}, { project: projectWithPin({ image: { mode: 'codex' } }) }],
+      ['the saved codex default', 'codex', { mode: 'codex' }, {}],
+      ['codex named by the plan step', 'codex', {}, { params: { mode: 'codex' } }],
+      ['a pinned local model', 'local', {}, { project: projectWithPin({ image: { mode: 'local' } }) }],
+      ['the saved local default', 'local', { mode: 'local' }, {}],
+      ['local named by the plan step', 'local', {}, { params: { mode: 'local' } }],
+      ['no backend at all', 'local', {}, {}],
+    ];
+
+    it.each(routes)('reach an image step on %s', async (_case, mode, imageGen, request) => {
+      expect(await image({ ...imageGen, ...backends({ denoise: true }) }, request)).toMatchObject({ denoise: true });
+      const unsaved = await image({ ...imageGen, ...backends({}) }, request);
+      expect([Boolean(unsaved.cleanC2PA), Boolean(unsaved.denoise)]).toEqual([mode === 'codex', false]);
+      const off = await image({ ...imageGen, ...backends({ cleanC2PA: false }) }, request);
+      expect(Boolean(off.cleanC2PA)).toBe(false);
+    });
   });
 
   // The backend PIN still falls through untouched on an unreadable read — but
@@ -429,7 +458,7 @@ describe('saved image defaults when nothing is pinned', () => {
   });
 
   it('renders on the saved local backend and model, when saved as the default or not', async () => {
-    expect(await image({ mode: 'local', local: local('saved-model') })).toEqual({ prompt: 'p', mode: 'local', pythonPath: '/py', modelId: 'saved-model' });
+    expect(await image({ mode: 'local', local: local('saved-model') })).toMatchObject({ prompt: 'p', mode: 'local', pythonPath: '/py', modelId: 'saved-model' });
     expect(await image({ local: local('saved-model') })).toEqual({ prompt: 'p', modelId: 'saved-model' });
   });
 
