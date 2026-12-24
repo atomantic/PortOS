@@ -14,7 +14,7 @@
  * opens the drawer and gets the finished entry back via `onUpscaled` for its
  * existing reactive local-state update (no refetch).
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION, DEFAULT_REALESRGAN_MODEL } from '../../../../server/lib/video/videoGenRequestFields.js';
 import { Loader2 } from '../icons';
 import Drawer from '../Drawer';
@@ -37,7 +37,11 @@ export default function VideoUpscaleDrawer({
   const [method, setMethod] = useState(initialMethod);
   const [targetResolution, setTargetResolution] = useState(defaultTargetResolution);
   const [realesrganModel, setRealesrganModel] = useState(DEFAULT_REALESRGAN_MODEL);
-  const [submitting, setSubmitting] = useState(false);
+  // The video whose upscale is being sent. Lanczos answers only when it is done, and meanwhile the drawer can show another one.
+  const [submittingId, setSubmittingId] = useState(null);
+  const submitting = submittingId !== null && submittingId === itemId;
+  const shownId = useRef(itemId);
+  shownId.current = itemId;
 
   useEffect(() => {
     setMethod(initialMethod);
@@ -64,7 +68,7 @@ export default function VideoUpscaleDrawer({
   const handleSubmit = useCallback(async () => {
     if (!itemId || submitting || item?.upscaledFrom) return;
     if (methodUnavailable) return;
-    setSubmitting(true);
+    setSubmittingId(itemId);
     const toastId = toast.loading(method === 'topaz'
       ? 'Queueing Topaz upscale…'
       : method === 'fal-seedvr2'
@@ -88,7 +92,8 @@ export default function VideoUpscaleDrawer({
       toast.error(err.message || 'Upscale failed', { id: toastId });
       return null;
     });
-    setSubmitting(false);
+    setSubmittingId((id) => (id === itemId ? null : id));
+    const close = () => { if (shownId.current === itemId) onClose(); };
     // The two methods answer with different keys because they finish at
     // different times (#6511): Lanczos runs inline and hands back the finished
     // row, while the generative pass is a multi-minute GPU render that answers
@@ -96,14 +101,14 @@ export default function VideoUpscaleDrawer({
     if (result?.job) {
       onQueued?.(result.job);
       toast.success('Queued — watch it in the render queue', { id: toastId });
-      onClose();
+      close();
       return;
     }
     if (result?.video) {
       if (result.scene) onUpscaled?.(result.video, result.scene);
       else onUpscaled?.(result.video);
       toast.success('Upscaled 2×', { id: toastId });
-      onClose();
+      close();
       return;
     }
     if (!failed) toast.dismiss(toastId);

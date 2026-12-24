@@ -197,6 +197,24 @@ describe('VideoUpscaleDrawer', () => {
     await waitFor(() => expect(onUpscaled).toHaveBeenCalledWith({ id: 'video-2', upscaledFrom: 'video-1' }));
   });
 
+  it('leaves the drawer of the next video open and ready when an earlier upscale finishes', async () => {
+    let finish;
+    upscaleVideo.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const onClose = vi.fn();
+    const onUpscaled = vi.fn();
+    const view = (item) => <VideoUpscaleDrawer item={item} onClose={onClose} onUpscaled={onUpscaled} />;
+    const { rerender } = render(view(ITEM));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Upscale 2×' }));
+    rerender(view(null));
+    rerender(view({ id: 'video-2' }));
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Upscale 2×' })).toBeEnabled();
+    await act(async () => finish({ video: { id: 'video-1-2x' } }));
+    expect(onUpscaled).toHaveBeenCalledWith({ id: 'video-1-2x' });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('choosing the generative method submits method: "ltx" and closes on the queued job', async () => {
     // The generative pass answers with a QUEUED JOB, not a finished row (#6511),
     // so the drawer must close on `job` instead of waiting for a `video` that
