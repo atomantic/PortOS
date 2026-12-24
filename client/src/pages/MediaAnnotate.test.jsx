@@ -13,7 +13,7 @@ import { formatDateTime } from '../lib/formatters.js';
 vi.mock('../components/media/AnnotationCanvas', async () => {
   const React = await import('react');
   return {
-    default: function StubCanvas({ onImageLoad, onStrokesChange, imageSrc, blankWidth, blankHeight, ref }) {
+    default: function StubCanvas({ onImageLoad, onStrokesChange, imageSrc, blankWidth, blankHeight, fit, ref }) {
       React.useImperativeHandle(ref, () => ({ exportPng: () => 'data:image/png;base64,QQ==' }), []);
       // Defer to a macrotask: the real <img> onLoad fires asynchronously, AFTER
       // the page's own mount effect resets dims to null. Reporting synchronously
@@ -25,7 +25,7 @@ vi.mock('../components/media/AnnotationCanvas', async () => {
         return () => clearTimeout(t);
       }, [onImageLoad, imageSrc, blankWidth, blankHeight]);
       return (
-        <div data-testid="stub-canvas">
+        <div data-testid="stub-canvas" data-fit={fit}>
           <button type="button" onClick={() => onStrokesChange?.([{ mode: 'draw', color: '#000000', size: 2, points: [{ x: 0, y: 0 }] }])}>stub-draw</button>
         </div>
       );
@@ -112,6 +112,17 @@ describe('MediaAnnotate re-render with annotations', () => {
     expect(rerenderWithAnnotations).toHaveBeenCalledWith('foo.png', { strength: 0.5, prompt: undefined });
     expect(toastSuccess).toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith('/media/history');
+  });
+
+  it('opens with the whole picture in view and can switch to the full width', async () => {
+    await renderPage();
+    const canvas = screen.getByTestId('stub-canvas');
+    expect(canvas).toHaveAttribute('data-fit', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Full width' }));
+    expect(screen.getByTestId('stub-canvas')).toBe(canvas);
+    expect(canvas).toHaveAttribute('data-fit', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Fit' }));
+    expect(canvas).toHaveAttribute('data-fit', 'true');
   });
 
   it('links to model setup when local re-rendering is unavailable', async () => {
