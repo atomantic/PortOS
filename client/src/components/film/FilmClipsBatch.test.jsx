@@ -98,6 +98,25 @@ describe('FilmClipsBatch Motion from still (#25114)', () => {
   });
 });
 
+// A clip that fails while the dialog is open is billed again by the batch, so the count and price must include it.
+it('quotes the batch again when a render of the film ends, and keeps the reason of a refused batch', async () => {
+  const quote = (ids) => ({ lane: 'fal', model: 'example', maxBatch: 40, unpriced: 0, skipped: [], collect: [], count: ids.length, estimateUsd: ids.length * 0.27,
+    shots: ids.map((shotId) => ({ shotId, heading: shotId, direction: '', prompt: 'p', sentPrompt: 'p', promptAdditions: [], clipSec: 6, costUsd: 0.27 })) });
+  previewFilmClips.mockReset().mockResolvedValueOnce(quote(['A'])).mockResolvedValue(quote(['A', 'B']));
+  const batch = (rendering) => <FilmClipsBatch workId="wr-1" revision={{ id: 'wr-draft-1', contentHash: 'a'.repeat(64) }} scenes={scenes}
+    stableIds={stableIds} onQueued={vi.fn()} onOpenShot={vi.fn()} rendering={new Set(rendering)} />;
+  const { rerender } = render(batch(['B']));
+  fireEvent.click(screen.getByRole('button', { name: /Clips for shots with a still/ }));
+  fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } });
+  queueFilmClips.mockRejectedValueOnce(new Error('The media queue is full'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Queue 1 clip' }));
+  await screen.findByText('The media queue is full');
+  rerender(batch([]));
+  expect(await screen.findByText(/^Queue 2 clips on .* About \$0\.54\./)).toBeInTheDocument();
+  expect(screen.getByText('The media queue is full')).toBeInTheDocument();
+  previewFilmClips.mockReset();
+});
+
 describe('FilmClipsBatch paid clips that never arrived (#26730)', () => {
   const paid = { shotId: 'B', heading: 'B', direction: 'The keeper turns' };
   const open = async (preview) => {
