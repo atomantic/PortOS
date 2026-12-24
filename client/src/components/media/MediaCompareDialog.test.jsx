@@ -38,6 +38,35 @@ describe('MediaCompareDialog', () => {
     expect(b.muted).toBe(true);
   });
 
+  it('plays the longer video to its end while the shorter one rests on its last frame', async () => {
+    render(<MediaCompareDialog items={[video('a'), video('b')]} {...handlers()} />);
+    const [a, b] = await screen.findAllByLabelText(/video$/);
+    const at = (element, currentTime, duration, ended = false) => Object.defineProperties(element, {
+      currentTime: { value: currentTime, configurable: true, writable: true }, duration: { value: duration, configurable: true }, ended: { value: ended, configurable: true },
+    });
+    at(a, 0, 3); at(b, 0, 8);
+    fireEvent.loadedMetadata(a);
+    fireEvent.loadedMetadata(b);
+    const scrub = screen.getByLabelText('Scrub');
+    expect(scrub).toBeEnabled();
+    expect(scrub.max).toBe('8');
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause' }));
+    at(a, 3, 3, true); at(b, 5, 8);
+    fireEvent.ended(a);
+    fireEvent.timeUpdate(b);
+    expect(scrub.value).toBe('5');
+    played = [];
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    await screen.findByRole('button', { name: 'Pause' });
+    expect(played).toEqual([b.src]);
+    fireEvent.ended(a);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+    at(b, 8, 8, true);
+    fireEvent.ended(b);
+    expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+  });
+
   it('applies one zoom to both images and offers the swipe divider', async () => {
     render(<MediaCompareDialog items={[image('a.png'), image('b.png')]} {...handlers()} />);
     const [a, b] = await screen.findAllByRole('img');
