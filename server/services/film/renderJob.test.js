@@ -398,3 +398,45 @@ it.each([
   expect(planBlenderCut(film, quality)).toMatchObject({ missing: [shotId], stale: [] });
   expect(() => planBlenderWindow(film, { startSec: shot.start, endSec: shot.end })).toThrow(/no video/);
 });
+
+// The job list is lost at a restart; the log is what is left to say why a render failed.
+const jobLog = async (options) => {
+  const entry = createBlenderJob(owner, { kind: 'render', shotId, quality });
+  const error = await runBlenderShotRender(entry, { owner, shotId, quality, ...options }).then(() => null, (failure) => failure);
+  return { error, lines: (await readFile(join(blenderRendersDir(owner), entry.job.logFile), 'utf8')).trim().split('\n') };
+};
+
+it.each([
+  ['a code shot throws', 'the shot has no hero', async () => {
+    await layeredCodeShot();
+    renderFilmCodeFrames.mockRejectedValue(new Error('the shot has no hero'));
+  }],
+  ['a code layer cannot be composited', 'the layer is damaged', async () => {
+    await layeredCodeShot();
+    shot.handles = { in: 1 / fps, out: 0 };
+    await saveManifest();
+    compositeFilmStill.mockRejectedValue(new Error('the layer is damaged'));
+  }],
+  ['frames are missing', 'The shot finished, but 2 of 2 frames are missing', async () => {
+    runBlenderDriver.mockResolvedValue({ ok: true, canceled: false, events: {} });
+  }],
+  ['the video cannot be encoded', 'the disk is full', async () => {
+    renderFrames();
+    encodeBlenderShot.mockRejectedValue(new Error('the disk is full'));
+  }],
+])('ends the log with the reason when %s', async (_name, reason, arrange) => {
+  await arrange();
+  const { error, lines } = await jobLog();
+  expect(error.message).toBe(reason);
+  expect(lines.at(-1)).toBe(`PortOS: ${reason}`);
+});
+
+it('logs the traceback and then the reason of a failed Blender run, and no error for a canceled one', async () => {
+  runBlenderDriver.mockResolvedValueOnce({ ok: false, canceled: false, error: 'NameError: hero', traceback: 'Traceback (most recent call last):\n  shot.py, line 3', events: {} });
+  expect((await jobLog()).lines.slice(1)).toEqual(['Traceback (most recent call last):', '  shot.py, line 3', 'PortOS: NameError: hero']);
+
+  runBlenderDriver.mockResolvedValueOnce({ ok: false, canceled: true, events: {} });
+  const canceled = await jobLog();
+  expect(canceled.error).toMatchObject({ canceled: true });
+  expect(canceled.lines).toEqual([expect.stringMatching(/^PortOS: final of shot shot-a/)]);
+});

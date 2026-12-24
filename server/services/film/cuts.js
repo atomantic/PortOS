@@ -12,7 +12,7 @@ import { blenderLeadSec } from './manifest.js';
 import { assembleBlenderVideo } from './assemble.js';
 import { requireFfmpeg } from './encode.js';
 import { activeBlenderJobs, createBlenderJob, updateBlenderJob } from './jobs.js';
-import { openBlenderJobLog } from './logs.js';
+import { finishBlenderJobLog, openBlenderJobLog } from './logs.js';
 import { announceBlenderState } from './record.js';
 import { blenderCutsFile } from './state.js';
 
@@ -48,7 +48,7 @@ async function runCut(entry, { owner, quality, audioPath, finish, afterCut }) {
   const { signal } = entry.abort;
   const log = await openBlenderJobLog(owner, entry.job.id);
   updateBlenderJob(entry, { status: 'running', logFile: log.file });
-  const work = async () => {
+  return finishBlenderJobLog(log, signal, async () => {
     // A cut is as old as its choice of shots: one that finishes rendering during assembly is not in it.
     const createdAt = new Date().toISOString();
     const film = await readBlenderFilm(owner);
@@ -73,8 +73,7 @@ async function runCut(entry, { owner, quality, audioPath, finish, afterCut }) {
     });
     await afterCut?.(output);
     log.write(`PortOS: cut ${id} ready`);
-  };
-  return work().finally(() => log.close());
+  });
 }
 
 /**

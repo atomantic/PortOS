@@ -23,7 +23,7 @@ import { blenderJobBase, requireBlenderFilmTool, runBlenderDriver } from './driv
 import { encodeBlenderPoster, encodeBlenderSheet, encodeBlenderShot } from './encode.js';
 import { compositeFilmStill, renderFilmCodeFrames } from './codeRender.js';
 import { updateBlenderJob } from './jobs.js';
-import { openBlenderJobLog } from './logs.js';
+import { finishBlenderJobLog, openBlenderJobLog } from './logs.js';
 import {
   blenderCompositedHandleName, blenderCompositedHandlesDir, blenderFilmOptions, blenderFrameName, blenderFramePattern, blenderFramesDir, blenderHandleFrameName, blenderHandleFrameParts, blenderLayerFrameName,
   blenderLayerFramePattern, blenderLayerFramesDir, blenderLayerHandleFrameName, blenderLayersRoot, blenderRenderFile, blenderSheetName,
@@ -292,7 +292,7 @@ async function runContactSheet({
       imports = Array.isArray(result.events.done?.imports) ? blenderImportHashes(result.events.done.imports, files) : null;
       if (result.canceled || signal.aborted) throw jobFailure('Canceled', { canceled: true });
       if (!result.ok) {
-        log.write(result.traceback || result.error);
+        if (result.traceback) log.write(result.traceback);
         throw jobFailure(result.error);
       }
       framePaths = sheetFrames.map((frameNumber) => join(scratchDir, blenderFrameName(frameNumber, 'sheet')));
@@ -363,8 +363,7 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
   const log = await openBlenderJobLog(owner, entry.job.id);
   updateBlenderJob(entry, { status: 'running', logFile: log.file });
   const started = Date.now();
-  const finish = async (work) => work().finally(() => log.close());
-  return finish(async () => {
+  return finishBlenderJobLog(log, signal, async () => {
     const { settings } = normalizeBlenderRecord(await owner.readRecord());
     const manifest = await readBlenderManifest(owner);
     const shot = manifest?.shots.find((candidate) => candidate.id === shotId);
@@ -493,7 +492,7 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
     }
     if (result.canceled || signal.aborted) throw jobFailure('Canceled', { canceled: true });
     if (!result.ok) {
-      log.write(result.traceback || result.error);
+      if (result.traceback) log.write(result.traceback);
       throw jobFailure(result.error);
     }
     // A still's layer frames are one-off scratch: remove the whole job directory, also when drawing or compositing fails or is canceled.
