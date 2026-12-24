@@ -115,7 +115,7 @@ export function useTimelineProjectData(projectId) {
     { kind: 'video', hidden: false, compact: true, excludeTimelineRenders: true, q: clipQuery.trim(), collectionId: collectionId || undefined },
     { media: true, enabled: libraryTab === 'clips' },
   );
-  const stills = useGalleryPage({ q: imageQuery, collectionId: collectionId || undefined }, { enabled: libraryTab === 'stills' });
+  const stills = useGalleryPage({ q: imageQuery, hidden: false, collectionId: collectionId || undefined }, { enabled: libraryTab === 'stills' });
   // Local input draft. Editing the canonical state on every keystroke makes the
   // rename onBlur-vs-canonical comparison always-equal.
   const [nameDraft, setNameDraft] = useState('');
