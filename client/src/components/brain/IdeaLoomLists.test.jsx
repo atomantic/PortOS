@@ -25,6 +25,7 @@ import {
   createIdeaLoomList,
   updateIdeaLoomList,
   deleteIdeaLoomList,
+  importIdeaLoomFromObsidian,
 } from '../../services/apiBrain.js';
 import { getNotesVaults } from '../../services/apiNotes.js';
 import toast from '../ui/Toast';
@@ -166,6 +167,25 @@ describe('IdeaLoomLists', () => {
     expect(input).toHaveFocus();
   });
 
+  it('keeps what an import brought when unsaved changes are saved after it', async () => {
+    getIdeaLoomSettings.mockResolvedValue({ enabled: true, obsidianVaultId: 'vault-1', autoSync: false });
+    const imported = storedList({ ideas: ['First', 'Second', 'Written in Obsidian'], updatedAt: '2026-01-03T00:00:00.000Z' });
+    getIdeaLoomLists.mockResolvedValueOnce([storedList()]).mockResolvedValue([imported]);
+    importIdeaLoomFromObsidian.mockResolvedValue({ counts: { imported: 1 } });
+    updateIdeaLoomList.mockResolvedValue({ ...imported, title: 'Spring launch' });
+    renderPanel('/brain/ideas?list=list-1');
+
+    fireEvent.change(await screen.findByLabelText(/Title/), { target: { value: 'Spring launch' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Import from Obsidian' }));
+    expect(await screen.findByLabelText('Idea 3')).toHaveValue('Written in Obsidian');
+    expect(screen.getByLabelText(/Title/)).toHaveValue('Spring launch');
+    fireEvent.click(screen.getByText('Save list'));
+
+    await waitFor(() => expect(updateIdeaLoomList).toHaveBeenCalledWith('list-1', { title: 'Spring launch' }, { silent: true }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('List saved'));
+    expect(screen.getByLabelText('Idea 3')).toHaveValue('Written in Obsidian');
+  });
+
   it('offers explicit exchange controls only for a configured vault', async () => {
     getIdeaLoomSettings.mockResolvedValue({ enabled: true, obsidianVaultId: 'vault-1', autoSync: false });
     getIdeaLoomLists.mockResolvedValue([storedList()]);
@@ -221,7 +241,7 @@ describe('IdeaLoomLists', () => {
     expect(screen.queryByText('No IdeaLoom lists yet.')).not.toBeInTheDocument();
   });
 
-  it('reorders a selected list locally and saves only the schema fields', async () => {
+  it('reorders a selected list locally and saves only what changed', async () => {
     getIdeaLoomLists.mockResolvedValue([storedList()]);
     updateIdeaLoomList.mockResolvedValue(storedList({ ideas: ['Second', 'First'] }));
     renderPanel();
@@ -233,12 +253,9 @@ describe('IdeaLoomLists', () => {
 
     await waitFor(() => expect(updateIdeaLoomList).toHaveBeenCalledWith(
       'list-1',
-      { title: 'Launch ideas', prompt: 'What should we launch?', category: 'product', status: 'draft', help: '', ideas: ['Second', 'First'] },
+      { ideas: ['Second', 'First'] },
       { silent: true },
     ));
-    // Record metadata must never ride back to the strict API.
-    const [, body] = updateIdeaLoomList.mock.calls[0];
-    expect(Object.keys(body).sort()).toEqual(['category', 'help', 'ideas', 'prompt', 'status', 'title']);
     expect(screen.getByTestId('location').textContent).toBe('?list=list-1');
   });
 

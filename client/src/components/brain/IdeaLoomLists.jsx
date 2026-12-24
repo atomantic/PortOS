@@ -1,4 +1,5 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
+import { sameJsonShape } from '../../lib/sameJsonShape.js';
 import { uuidv4 } from '../../lib/uuid.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle2, Download, Plus, RotateCcw, Save, Trash2, Upload, X } from '../icons';
@@ -55,6 +56,20 @@ const toPayload = (draft) => ({
   ideas: (draft.ideas || []).map(({ text }) => text.trim()).filter(Boolean),
 });
 
+const toDraft = (list) => ({ ...list, ideas: hydrateIdeas(list.ideas || []) });
+
+// The payload fields that `draft` changed since it was `from`.
+const editsOf = (draft, from) => {
+  const opened = toPayload(from);
+  return Object.fromEntries(Object.entries(toPayload(draft)).filter(([key, value]) => !sameJsonShape(value, opened[key])));
+};
+
+// The draft on top of the list as it is stored now: what the user changed since `from` stays.
+const rebaseDraft = (draft, from, list) => ({
+  ...toDraft(list),
+  ...Object.fromEntries(Object.keys(editsOf(draft, from)).map((key) => [key, draft[key]])),
+});
+
 // A successful integration read can still leave vault sync unavailable for local lists.
 const integrationNotice = (settings) => {
   if (!settings.enabled) return 'Vault sync is disabled. Local lists remain available.';
@@ -108,31 +123,31 @@ export default function IdeaLoomLists() {
   const selected = useMemo(() => lists.find((list) => list.id === selectedId) || null, [lists, selectedId]);
   const [pendingNew, setPendingNew] = useState(false);
   const wantNewRef = useRef(false);
-  const loadedIdRef = useRef(null);
+  // The stored list that the draft shows, before the user's changes.
+  const openedRef = useRef(null);
   const isDirty = useMemo(() => {
     // A saved draft whose selection param has not landed yet (the guard parks that
     // navigation) is clean by definition; comparing it to a blank list would
     // deadlock the very navigation Save is waiting on.
     if (!draft || (draft.id && !selected)) return false;
-    const base = selected ? { ...selected, ideas: hydrateIdeas(selected.ideas || []) } : emptyList();
+    const base = selected ? toDraft(selected) : emptyList();
     return JSON.stringify(toPayload(draft)) !== JSON.stringify(toPayload(base));
   }, [draft, selected]);
-  const dirtyRef = useRef(false);
-  dirtyRef.current = isDirty;
   const guard = useUnsavedChangesGuard(isDirty, { searchParam: GUARDED_PARAMS });
 
   // A background refresh (Obsidian exchange) hands back fresh list objects for the
-  // SAME selection; only a different selection may replace a dirty draft.
+  // SAME selection. The draft takes them over around the user's unsaved changes:
+  // showing the old text there would save it back over what the exchange brought.
   useEffect(() => {
     if (selected) {
-      const sameRecord = loadedIdRef.current === selected.id;
-      loadedIdRef.current = selected.id;
+      const from = openedRef.current;
+      openedRef.current = selected;
       wantNewRef.current = false;
-      if (sameRecord && dirtyRef.current) return;
-      setDraft({ ...selected, ideas: hydrateIdeas(selected.ideas || []) });
+      setDraft((current) => (current?.id === selected.id && from?.id === selected.id
+        ? rebaseDraft(current, toDraft(from), selected) : toDraft(selected)));
     } else if (wantNewRef.current && !selectedId) {
       wantNewRef.current = false;
-      loadedIdRef.current = null;
+      openedRef.current = null;
       setDraft(emptyList());
     }
   }, [selected, selectedId]);
@@ -164,17 +179,17 @@ export default function IdeaLoomLists() {
       toast.error(problem);
       return;
     }
-    const body = toPayload(next);
     const result = await (next.id
-      ? updateIdeaLoomList(next.id, body, { silent: true })
-      : createIdeaLoomList(body, { silent: true })
+      ? updateIdeaLoomList(next.id, editsOf(next, toDraft(openedRef.current)), { silent: true })
+      : createIdeaLoomList(toPayload(next), { silent: true })
     ).catch((error) => { toast.error(error.message || 'Failed to save IdeaLoom list'); return null; });
     if (!result) return;
     const saved = result.list || result;
     setLists((current) => next.id
       ? current.map((list) => list.id === saved.id ? saved : list)
       : [...current, saved]);
-    setDraft({ ...saved, ideas: hydrateIdeas(saved.ideas || []) });
+    openedRef.current = saved;
+    setDraft((current) => (current?.id === saved.id ? rebaseDraft(current, draft, saved) : toDraft(saved)));
     select(saved.id);
     toast.success(next.id ? 'List saved' : 'List created');
   }, () => draft?.id);
