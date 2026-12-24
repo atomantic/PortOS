@@ -31,10 +31,11 @@ const scheduler = createDailyReminderScheduler({
   notificationType: NOTIFICATION_TYPES.AUTOBIOGRAPHY_PROMPT,
   readReminderSlice: async () => (await getConfig()).reminder,
   // Story `createdAt` is a precise UTC instant, so the local day comes straight
-  // from it rather than from any coarser bucket.
+  // from it rather than from any coarser bucket. `lastPromptAt` still says a prompt
+  // went out today after the user removed it from the bell.
   alreadyHandledToday: async ({ timezone, todayStr }) => {
-    const stories = await getStories();
-    return stories.some(s => isLocalDay(s?.createdAt, timezone, todayStr));
+    const [stories, { lastPromptAt }] = await Promise.all([getStories(), getConfig()]);
+    return (Boolean(lastPromptAt) && isLocalDay(lastPromptAt, timezone, todayStr)) || stories.some(s => isLocalDay(s?.createdAt, timezone, todayStr));
   },
   notify: async () => {
     const result = await sendStoryPrompt();
