@@ -347,6 +347,13 @@ describe('EnrichTab writing style save', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('gives the keyboard back to Analyze Writing after Run again', async () => {
+    analyzeWritingSamples.mockResolvedValue({ error: 'The reply could not be read' });
+    await openAndAnalyze();
+    await pressControl(userEvent.setup(), await screen.findByRole('button', { name: 'Run again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Analyze Writing/ })).toHaveFocus());
+  });
+
   it('asks before it replaces a writing style document that exists', async () => {
     saveDigitalTwinImport.mockRejectedValueOnce(Object.assign(new Error('exists'), { code: 'CONFLICT' })).mockResolvedValueOnce({});
     await openAndSave();

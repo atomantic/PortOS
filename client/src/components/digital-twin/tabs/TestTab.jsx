@@ -439,10 +439,12 @@ export default function TestTab({ onRefresh }) {
               <TwinContextChip context={generatedContext} />
             </h2>
             <div className="flex gap-2">
+              {/* aria-disabled: the press leaves nothing to add, and `disabled` would drop the keyboard focus. */}
               <button
                 type="button"
-                onClick={() => addToSuite(unsavedTests)}
-                disabled={adding || unsavedTests.length === 0}
+                onClick={() => { if (unsavedTests.length > 0) addToSuite(unsavedTests); }}
+                disabled={adding}
+                aria-disabled={unsavedTests.length === 0 || undefined}
                 className="port-btn port-btn-tint"
               >
                 {adding ? <BrailleSpinner /> : <Plus className="w-4 h-4" aria-hidden="true" />}

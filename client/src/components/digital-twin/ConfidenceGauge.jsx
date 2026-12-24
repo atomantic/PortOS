@@ -11,6 +11,7 @@ import TwinContextChip from './TwinContextChip';
 import TwinProviderPicker from './TwinProviderPicker';
 import { formatDateTime } from '../../lib/formatters';
 import { DIMENSION_LABELS } from './constants';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const DIMENSION_ICONS = {
   openness: '🎨',
@@ -57,6 +58,7 @@ export default function ConfidenceGauge({ confidence, providers, providerList, o
   const selectedProvider = pickedProvider ?? startingSelection(providers);
   // A failed model call reports here and leaves the last scores on screen.
   const [modelError, setModelError] = useState(null);
+  const askRef = useSwapFocus(Boolean(modelError));
   const [modelContext, setModelContext] = useState(null);
   const [showAll, setShowAll] = useState(false);
 
@@ -204,6 +206,7 @@ export default function ConfidenceGauge({ confidence, providers, providerList, o
               disabled={calculating !== null}
             />
             <button
+              ref={askRef}
               type="button"
               onClick={handleAskModel}
               disabled={calculating !== null}

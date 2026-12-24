@@ -84,6 +84,21 @@ beforeEach(() => {
 });
 
 describe('AccountsTab', () => {
+  it('keeps the accounts and the keyboard in place while Refresh loads, also when the platforms fail', async () => {
+    const user = userEvent.setup();
+    render(<AccountsTab />);
+    await screen.findByText('The Octocat');
+    let fail;
+    getSocialAccountPlatforms.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    await pressControl(user, screen.getByRole('button', { name: 'Refresh' }));
+    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveFocus();
+    expect(screen.getByText('The Octocat')).toBeInTheDocument();
+    await act(async () => fail(new Error('offline')));
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load social platforms — offline');
+    expect(screen.getByRole('button', { name: 'Edit GitHub @octocat' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveFocus();
+  });
+
   it('renders directory/profile reference text and hides ingestion metric and badge', async () => {
     render(<AccountsTab />);
 

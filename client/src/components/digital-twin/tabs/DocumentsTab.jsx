@@ -123,7 +123,8 @@ export default function DocumentsTab({ onRefresh }) {
   const selectedWeight = selectedDoc?.weight ?? 5;
   const editingWeight = !!weightEdit && weightEdit.id === selectedDoc?.id;
   const shownWeight = editingWeight ? weightEdit.weight : selectedWeight;
-  const clearWeightEdit = (id) => setWeightEdit((edit) => (edit?.id === id ? null : edit));
+  // The save that runs for each document: { next } is the weight to end on.
+  const weightSaves = useRef({});
 
   // ?doc=<id> is the source of truth for the selection; the body is fetched once per id.
   useEffect(() => {
@@ -186,27 +187,38 @@ export default function DocumentsTab({ onRefresh }) {
     onRefresh();
   });
 
-  const handleWeightChange = (doc, weight) => runMutation(async () => {
-    const saved = await updateDigitalTwinDocument(doc.id, { weight })
-      .catch((err) => { clearWeightEdit(doc.id); throw err; });
+  const saveWeight = async (doc, weight) => {
+    const save = { next: weight };
+    weightSaves.current[doc.id] = save;
+    // request() owns the failure toast.
+    const saved = await updateDigitalTwinDocument(doc.id, { weight }).then((reply) => (reply?.id ? reply : { weight }), () => null);
+    delete weightSaves.current[doc.id];
+    if (saved) applyUpdated(doc, saved);
+    // Set meanwhile: it replaces this one, saved or not.
+    if (save.next !== weight) {
+      saveWeight(doc, save.next);
+      return;
+    }
+    setWeightEdit((edit) => (edit?.id === doc.id && edit.weight === weight ? null : edit));
+    if (!saved) return;
     toast.success(`Weight set to ${weight}`);
-    applyUpdated(doc, saved?.id ? saved : { weight });
-    clearWeightEdit(doc.id);
     onRefresh();
-  });
+  };
 
-  // The slider only updates the local draft while dragging; one PUT fires on release/blur/key-up.
+  // The slider only updates the local draft while dragging; one PUT fires on release/blur/key-up. It stays enabled
+  // while that runs, or quick arrow presses would go to the page.
   const commitWeight = () => {
     if (!editingWeight) return;
-    if (weightEdit.weight === selectedWeight) clearWeightEdit(selectedDoc.id);
-    else handleWeightChange(selectedDoc, weightEdit.weight);
+    const running = weightSaves.current[selectedDoc.id];
+    if (running) running.next = weightEdit.weight;
+    else if (weightEdit.weight === selectedWeight) setWeightEdit(null);
+    else saveWeight(selectedDoc, weightEdit.weight);
   };
   const weightInputProps = {
     type: 'range',
     min: '1',
     max: '10',
     value: shownWeight,
-    disabled: mutating,
     onChange: (e) => setWeightEdit({ id: selectedDoc.id, weight: parseInt(e.target.value, 10) }),
     onPointerUp: commitWeight,
     onKeyUp: commitWeight,

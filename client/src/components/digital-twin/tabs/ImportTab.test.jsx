@@ -105,6 +105,18 @@ describe('ImportTab failed analysis', () => {
     expect(analyzeDigitalTwinImport.mock.calls[1][1]).toBe('[]');
   });
 
+  it('gives the keyboard back to Analyze Data when Run again fails too', async () => {
+    analyzeDigitalTwinImport.mockResolvedValue({ error: 'The reply could not be read' });
+    const user = userEvent.setup();
+    const { container } = render(<ImportTab />);
+    await user.click(await screen.findByText('Spotify'));
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['[]'], 'history.json')] } });
+    await screen.findByText(/^File loaded: /);
+    await user.click(screen.getByRole('button', { name: 'Analyze Data' }));
+    await pressControl(user, await screen.findByRole('button', { name: 'Run again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Analyze Data' })).toHaveFocus());
+  });
+
   it('refuses a file over the limit when it is chosen, and sends nothing (#26623)', async () => {
     const user = userEvent.setup();
     const { container } = render(<ImportTab />);
@@ -150,7 +162,14 @@ describe('ImportTab failed analysis', () => {
     await user.click(screen.getByRole('button', { name: /Request and import history/ }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The reply could not be read');
-    await user.click(screen.getByRole('button', { name: 'Run again' }));
+    // Sign-in is missing now: the button that ran is unavailable, and still has the keyboard.
+    importDigitalTwinSpotifyBrowser.mockResolvedValue({ status: 'auth-required', message: 'Sign in first' });
+    await pressControl(user, screen.getByRole('button', { name: 'Run again' }));
+    expect(importDigitalTwinSpotifyBrowser).toHaveBeenCalledTimes(2);
+    const request = await screen.findByRole('button', { name: /Request and import history/ });
+    await waitFor(() => expect(request).toHaveFocus());
+    expect(request).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
     expect(importDigitalTwinSpotifyBrowser).toHaveBeenCalledTimes(2);
     expect(analyzeDigitalTwinImport).not.toHaveBeenCalled();
   });

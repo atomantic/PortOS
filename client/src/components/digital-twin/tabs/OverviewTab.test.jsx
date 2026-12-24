@@ -263,6 +263,13 @@ describe('OverviewTab contradiction context chip', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('gives the keyboard back to the check after Run again', async () => {
+    await check({ error: 'The reply could not be read' });
+    detectDigitalTwinContradictions.mockResolvedValue({ issues: [] });
+    await pressControl(userEvent.setup(), await screen.findByRole('button', { name: 'Run again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check for Contradictions' })).toHaveFocus());
+  });
+
   it('shows no chip when every document was compared', async () => {
     await check({
       issues: [],

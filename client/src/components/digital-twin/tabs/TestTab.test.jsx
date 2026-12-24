@@ -439,11 +439,15 @@ describe('TestTab adding generated tests to the suite (#26128)', () => {
     addDigitalTwinTests.mockResolvedValue([{ ...draft('First'), testId: 1 }, { ...draft('Second'), testId: 2 }]);
     const user = await open();
     expect(screen.getByText(/No tests yet/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Add all' }));
+    await pressControl(user, screen.getByRole('button', { name: 'Add all' }));
 
     expect(await screen.findByRole('checkbox', { name: '2. Second' })).toBeChecked();
     expect(addDigitalTwinTests.mock.calls[0][0].map(test => test.testName)).toEqual(['First', 'Second']);
-    expect(screen.getByRole('button', { name: 'Add all' })).toBeDisabled();
+    const addAll = screen.getByRole('button', { name: 'Add all' });
+    await waitFor(() => expect(addAll).toHaveFocus());
+    expect(addAll).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    expect(addDigitalTwinTests).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/No tests yet/)).toBeNull();
   });
 });
