@@ -1,5 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from '../icons';
+import useKeyCapture from '../../hooks/useKeyCapture.js';
+import { passPointerFocusProps } from '../../lib/a11yKeyboard.js';
 import { formatDateTime } from '../../lib/formatters.js';
 import { buildSettingsDiff } from '../../lib/mediaSettingsDiff.js';
 import Modal from '../ui/Modal.jsx';
@@ -113,6 +115,7 @@ function SwipeStage({ a, b, shared, split }) {
 
 export default function MediaCompareDialog({ items, annotations, onToggleStar, onRemix, onOpen, onClose }) {
   const heading = useId();
+  const bodyRef = useRef(null);
   const [full, setFull] = useState(null);
   const [failed, setFailed] = useState(false);
   const [swipe, setSwipe] = useState(false);
@@ -122,6 +125,15 @@ export default function MediaCompareDialog({ items, annotations, onToggleStar, o
   const kind = items[0].kind;
   const isVideo = kind === 'video';
   const transport = useCompareVideoTransport(isVideo && !!full);
+  useKeyCapture({
+    enabled: isVideo && !!full,
+    enabledInDialog: true,
+    onKeyDown: (event) => {
+      if (event.code !== 'Space' || event.metaKey || event.ctrlKey || event.altKey) return false;
+      if (!event.repeat) transport.toggle();
+      return true;
+    },
+  });
 
   // The pair is identified by its keys; row objects change identity on every list refresh.
   const itemsRef = useRef(items);
@@ -142,9 +154,10 @@ export default function MediaCompareDialog({ items, annotations, onToggleStar, o
   const status = failed ? 'Full details are unavailable for one of these items. Close and try again.' : !full ? 'Loading details…' : null;
 
   return (
-    <Modal open onClose={onClose} size="3xl" ariaLabelledBy={heading}
+    // The body takes the focus: on Close, the first button, Space would close the dialog instead of playing.
+    <Modal open onClose={onClose} size="3xl" ariaLabelledBy={heading} initialFocusRef={bodyRef}
       panelClassName="port-opaque-surface rounded-xl border border-port-border bg-port-card shadow-xl">
-      <div className="space-y-3 p-3 sm:p-4">
+      <div ref={bodyRef} tabIndex={-1} style={{ outline: 'none' }} className="space-y-3 p-3 sm:p-4" {...passPointerFocusProps}>
         <header className="flex flex-wrap items-center justify-between gap-2">
           <h2 id={heading} className="text-lg font-semibold">Compare {isVideo ? 'videos' : 'images'}</h2>
           <button type="button" className={BUTTON} onClick={onClose}>Close</button>
@@ -154,7 +167,7 @@ export default function MediaCompareDialog({ items, annotations, onToggleStar, o
           <>
             {isVideo ? (
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <button type="button" className={BUTTON} onClick={transport.toggle}>{transport.playing ? 'Pause' : 'Play'}</button>
+                <button type="button" className={BUTTON} title="Space" onClick={transport.toggle}>{transport.playing ? 'Pause' : 'Play'}</button>
                 <button type="button" className={BUTTON} aria-pressed={transport.muted} onClick={transport.toggleMute}>{transport.muted ? 'Unmute' : 'Mute'}</button>
                 <label className="flex min-w-48 flex-1 items-center gap-2">
                   <span className="shrink-0">Scrub</span>
