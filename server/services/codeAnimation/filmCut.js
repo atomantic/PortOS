@@ -11,6 +11,7 @@ import { mutateVideoHistory } from '../videoGen/history.js';
 import { planBlenderFinal, readBlenderFilm } from '../film/film.js';
 import { startBlenderCut } from '../film/cuts.js';
 import { blenderRefusal } from '../film/workspace.js';
+import { blenderLeadSec } from '../film/manifest.js';
 import { requireFilmProject, filmSnapshotOwner } from './films.js';
 import { getBlenderSong } from '../film/song.js';
 import { mutateFilmProject } from './projectStore.js';
@@ -75,17 +76,20 @@ export async function startFilmCut(owner, input) {
   let finalSignal;
   if (input.quality === 'final') planBlenderFinal(await readBlenderFilm(owner));
   return startBlenderCut(owner, { quality: input.quality,
-    finish: async ({ assemble, signal }) => {
+    finish: async ({ film, assemble, signal }) => {
       const project = await requireFilmProject(owner.id);
       const snapshot = filmSnapshotOwner(owner, project);
       const song = await getBlenderSong(snapshot, project.film.settings);
+      let { shots } = film;
       if (input.quality === 'final') {
         finalSignal = signal;
-        finalPlan = planBlenderFinal(await readBlenderFilm(snapshot));
+        const finalFilm = await readBlenderFilm(snapshot);
+        finalPlan = planBlenderFinal(finalFilm);
         finalSong = song;
+        shots = finalFilm.shots;
       }
       return assemble({ ...(finalPlan ? { segments: finalPlan.segments, width: finalPlan.width, height: finalPlan.height, fps: finalPlan.fps } : {}),
-        audio: song.audio.master ? { path: song.audio.master, startSec: 0 } : null });
+        audio: song.audio.master ? { path: song.audio.master, startSec: 0, leadSec: blenderLeadSec(shots) } : null });
     },
     afterCut: input.quality === 'final' ? output => publishFilm(owner, output, finalPlan, finalSong, finalSignal) : null,
   });
