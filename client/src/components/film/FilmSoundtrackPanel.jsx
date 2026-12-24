@@ -3,6 +3,7 @@
 import { RemoveTrack } from '../videoEditor/VideoEditorWorkspace.jsx';
 import { useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { Link } from '../../lib/router/index.js';
 import { listMusicLibrary } from '../../services/apiTracks';
 import { libraryAudioName } from '../../lib/formatters';
@@ -183,6 +184,7 @@ const CUE_ROLES = [{ role: 'score', label: 'Score' }, { role: 'effects', label: 
 function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finishing, sources, following }) {
   const [chosenRole, setRole] = useState('score');
   const [choosing, setChoosing] = useState(false);
+  const swapRef = useSwapFocus(choosing);
   const placed = resolveSoundtrackCues({ scenes: shots }, soundtrack.tracks.filter((track) => track.id))
     .sort((left, right) => left.startSec - right.startSec);
   const locked = soundtrack.rendering;
@@ -255,10 +257,10 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finish
           <option value="">{library ? 'Cue from audio library…' : 'Audio library…'}</option>
           {library?.map((item) => <option key={item.filename} value={item.filename}>{libraryAudioName(item)}</option>)}
         </select>
-        {!choosing && <button type="button" className="port-studio-btn" disabled={!addable} onClick={() => setChoosing(true)}>New cue from another source</button>}
+        {!choosing && <button ref={swapRef} type="button" className="port-studio-btn" disabled={!addable} onClick={() => setChoosing(true)}>New cue from another source</button>}
       </div>
       {choosing && addable && (
-        <FilmAudioSources key={`${role}:${anchor.anchorShotId ?? ''}`} {...sources} shot={anchorShot ?? null} soundtrack={soundtrack} library={library} loadLibrary={loadLibrary} onClose={() => setChoosing(false)}
+        <FilmAudioSources ref={swapRef} key={`${role}:${anchor.anchorShotId ?? ''}`} {...sources} shot={anchorShot ?? null} soundtrack={soundtrack} library={library} loadLibrary={loadLibrary} onClose={() => setChoosing(false)}
           target={{ role, cue: anchor, label: `new ${CUE_ROLES.find((item) => item.role === role).label.toLowerCase()} cue ${where}`, startSec: anchorShot?.startSec ?? 0 }} />
       )}
       {!soundtrack.canAddCue && <p className="text-[11px] text-port-text-subtle">{soundtrack.limitReason || (voiceOnly ? 'The master carries score and effects. A voiceover cue can play over it.' : 'Use separate stems to add cues alongside the score.')}</p>}
