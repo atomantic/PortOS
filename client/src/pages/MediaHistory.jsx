@@ -159,6 +159,8 @@ export default function MediaHistory() {
   const before = startOfNextDay(until);
   const hasOtherFilters = filter !== 'all' || Boolean(use || hiddenOnly || query || collectionId || favoritesOnly || localOnly || ratingFilter || videoSizeOverBytes);
   const hasFilters = hasOtherFilters || Boolean(before);
+  // The filters that a narrow screen folds away.
+  const foldedFilters = [favoritesOnly, hiddenOnly, localOnly, use, ratingFilter, videoSizeOverBytes, before].filter(Boolean).length;
   const setFilters = patch => updateParams(patch, { replace: true });
   const setQuery = value => setFilters({ q: value });
   const [stitchMode, setStitchMode] = useState(false);
@@ -483,9 +485,9 @@ export default function MediaHistory() {
           aria-expanded={showFiltersAndTools}
           aria-controls={filtersAndToolsId}
           onClick={() => setShowFiltersAndTools((value) => !value)}
-          className="min-h-11 rounded border border-port-border px-2 text-xs text-gray-300 hover:text-white sm:hidden"
+          className={`min-h-11 rounded border px-2 text-xs sm:hidden ${foldedFilters ? 'border-port-accent text-port-accent' : 'border-port-border text-port-text-muted hover:text-port-text'}`}
         >
-          Filters &amp; tools
+          Filters &amp; tools{foldedFilters > 0 && ` (${foldedFilters})`}
         </button>
         <div id={filtersAndToolsId} className={`${showFiltersAndTools ? 'flex' : 'hidden'} flex-wrap items-center gap-1 text-xs sm:flex`}>
           <FavoritesFilterChip active={favoritesOnly} onToggle={() => setFilters({ fav: favoritesOnly ? null : '1' })} size="md" />
