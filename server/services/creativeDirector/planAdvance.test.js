@@ -582,6 +582,24 @@ describe('advanceAfterPlanStepSettled — executor', () => {
     if (stepStatus === 'blocked') expect(read().failureReason).toMatch(/may already be billed: render job-1 on fal\.ai/);
   });
 
+  it('ends a blocked step as done when a Retry in the Render Queue collects its render', async () => {
+    const read = makeStore(planProject([step('clip', { toolName: 'media_enqueueVideoJob' })]));
+    mockDispatch.mockResolvedValue({ ok: true, mode: 'execute', longRunning: true, result: { jobId: 'job-1' } });
+    const job = { id: 'job-1', kind: 'video', status: 'failed', params: { mode: 'fal' }, error: 'fetch failed', owner: 'creative-director:cd-1' };
+    mockListJobs.mockReturnValue([job]);
+    await advanceAfterPlanStepSettled('cd-1');
+    await vi.waitFor(() => expect(read()).toMatchObject({ status: 'paused', plan: { steps: [{ status: 'blocked' }] } }));
+
+    mockListJobs.mockReturnValue([{ ...job, status: 'completed' }]);
+    const { returnCheckedRender } = await import('./collectedRender.js');
+    await returnCheckedRender(job);
+    await vi.waitFor(() => expect(read()).toMatchObject({
+      status: 'complete', finalVideoId: 'job-1', failureReason: null, plan: { steps: [{ status: 'done', result: { jobId: 'job-1' } }] },
+      runs: [{ status: 'completed', failureReason: null }],
+    }));
+    expect(mockDispatch).toHaveBeenCalledOnce();
+  });
+
   it('threads expectedProductionRevision into every Video plan step update', async () => {
     const review = await import('./videoReview.js');
     const gate = vi.spyOn(review, 'videoReviewAllowsDispatch').mockResolvedValue(true);

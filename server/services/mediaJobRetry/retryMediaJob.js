@@ -21,7 +21,13 @@ export async function retryMediaJob(job, body) {
   // Unchanged inputs and an accepted render whose result never arrived: collect it. An edit asks for a new render.
   if (job?.remoteRequest && !Object.values(body.params ?? {}).some((value) => value !== undefined)) {
     const again = await checkRemoteRequestAgain(job.id);
-    if (again) return { ...again, retriedFrom: job.id };
+    if (again) {
+      if (job.owner) {
+        const { returnCheckedRender } = await import('../creativeDirector/collectedRender.js');
+        await returnCheckedRender(job);
+      }
+      return { ...again, retriedFrom: job.id };
+    }
   }
   const { keepArchived, ...retry } = await buildRetryJob(job, body);
   if (job.params?.musicVideo?.projectId) {

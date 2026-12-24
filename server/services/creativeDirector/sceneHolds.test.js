@@ -21,6 +21,10 @@ vi.mock('../mediaJobQueue/index.js', () => ({
   mediaJobEvents: { on: (...a) => world.events.on(...a), off: (...a) => world.events.off(...a) },
   listJobs: () => world.jobs,
   getJob: (id) => world.jobs.find((job) => job.id === id) ?? null,
+  checkRemoteRequestAgain: async (id) => {
+    Object.assign(world.jobs.find((job) => job.id === id), { status: 'running', error: undefined });
+    return { jobId: id, status: 'queued' };
+  },
   cancelJob: vi.fn(async (id) => { world.jobs.find((job) => job.id === id).status = 'canceled'; }),
 }));
 vi.mock('../federatedMedia/defaultRouting.js', () => ({
@@ -55,6 +59,7 @@ const { advanceAfterSceneSettled } = await import('./completionHook.js');
 const { applySceneVerdict } = await import('./sceneEvaluator.js');
 const { answerHeldScene, holdRejectedClip } = await import('./sceneHolds.js');
 const { recoverInFlightProjects } = await import('./recovery.js');
+const { retryMediaJob } = await import('../mediaJobRetry/retryMediaJob.js');
 const { stopProject } = await import('./stopProject.js');
 
 const FAL_MODEL = 'fal-ai/minimax/hailuo-02/standard/text-to-video';
@@ -125,6 +130,44 @@ describe('a failed render on a billed backend', () => {
     await advanceAfterSceneSettled('cd-1');
     expect(submits()).toBe(2);
     expect(sceneAt(0).renderHold).toBeNull();
+  });
+});
+
+describe('an accepted render that Retry in the Render Queue checks again', () => {
+  const accepted = { error: 'Runway did not finish within 900s', remoteSubmittedAt: '2026-01-01T00:00:00.000Z', remoteRequest: { request: { requestId: 'req-1' }, meta: {} } };
+  const holdThenRetry = async (project = {}) => {
+    setup();
+    await advanceAfterSceneSettled('cd-1');
+    settle(0, 'failed', accepted);
+    await vi.waitFor(() => expect(world.project.status).toBe('paused'));
+    Object.assign(world.project, project);
+    await retryMediaJob({ ...world.jobs[0] }, {});
+    expect(sceneAt(0)).toMatchObject({ status: 'rendering', renderHold: null });
+  };
+
+  it('gives its clip to the scene, and the project goes on', async () => {
+    await holdThenRetry();
+    expect(world.project).toMatchObject({ status: 'rendering', failureReason: null });
+    settle(0, 'completed');
+    await vi.waitFor(() => expect(enqueueEvaluateTask).toHaveBeenCalledOnce());
+    expect(sceneAt(0)).toMatchObject({ status: 'evaluating', renderedJobId: jobId(1) });
+    expect(submits()).toBe(1);
+  });
+
+  it('holds the scene again with the new reason when the check fails too', async () => {
+    await holdThenRetry();
+    settle(0, 'failed', { ...accepted, error: 'status checks failed: HTTP 401' });
+    await vi.waitFor(() => expect(world.project).toMatchObject({ status: 'paused', failureReason: expect.stringContaining('HTTP 401') }));
+    expect(sceneAt(0)).toMatchObject({ status: 'failed', renderHold: { kind: 'uncertain', jobId: jobId(1), reason: expect.stringContaining('HTTP 401') } });
+    expect(submits()).toBe(1);
+  });
+
+  it('keeps the clip for Resume in a project that the user paused', async () => {
+    await holdThenRetry({ failureReason: null });
+    settle(0, 'completed');
+    await vi.waitFor(() => expect(sceneAt(0)).toMatchObject({ status: 'evaluating', renderedJobId: jobId(1) }));
+    expect(world.project.status).toBe('paused');
+    expect(enqueueEvaluateTask).not.toHaveBeenCalled();
   });
 });
 
