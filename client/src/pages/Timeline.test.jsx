@@ -212,6 +212,24 @@ describe('Timeline exploration', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/timeline\/2026-01-02$/);
   });
 
+  it('takes a typed day when it is complete, and Back skips the days on the way to it', async () => {
+    getTimelineDay.mockImplementation(async ({ date }) => ({ ...dayPage([]), date }));
+    await renderPage('/timeline/2026-01-01');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous day' }));
+    await act(async () => {});
+    const field = screen.getByLabelText('Select day');
+    fireEvent.change(field, { target: { value: '0002-11-20' } });
+    expect(field).toHaveValue('0002-11-20');
+    expect(screen.getByTestId('location')).toHaveTextContent('/timeline/2025-12-31');
+    fireEvent.change(field, { target: { value: '2025-11-20' } });
+    await act(async () => {});
+    expect(screen.getByTestId('location')).toHaveTextContent('/timeline/2025-11-20');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await act(async () => {});
+    expect(screen.getByTestId('location')).toHaveTextContent('/timeline/2026-01-01');
+    getTimelineDay.mockReset();
+  });
+
   it('expands stored details and renders only safe event links alongside Tribe links', async () => {
     const summary = 'The full stored description appears in the expanded row.';
     const people = Array.from({ length: 5 }, (_, i) => ({ name: `Person ${i + 1}` }));

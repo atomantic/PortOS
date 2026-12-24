@@ -5,6 +5,7 @@ import { getDailyReview, confirmDailyReviewEvent } from '../../services/apiCalen
 import { formatCount, formatDurationMin, formatTimeOfDay, localDateKey } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
+import UrlDateInput from '../ui/UrlDateInput';
 import { calendarDateFromParam, eventMinutesOnDay } from './calendarUtils';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import useUrlParams from '../../hooks/useUrlParams';
@@ -143,10 +144,9 @@ export default function ReviewTab({ accounts = [] }) {
           <button aria-label="Previous" onClick={() => changeDate(-1)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-card text-gray-400 hover:text-white">
             <ChevronLeft size={18} />
           </button>
-          <input
-            type="date"
+          <UrlDateInput
             value={date}
-            onChange={e => updateParams({ reviewDate: e.target.value ? localDateKey(calendarDateFromParam(e.target.value)) : null })}
+            onCommit={value => updateParams({ reviewDate: value ? localDateKey(calendarDateFromParam(value)) : null }, { replace: true })}
             aria-label="Review date"
             className="bg-port-bg border border-port-border rounded px-3 py-1.5 text-sm text-white focus:outline-none focus:border-port-accent"
           />

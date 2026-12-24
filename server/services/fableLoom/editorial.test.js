@@ -579,6 +579,10 @@ describe('applyFableLoomEditorialPatch', () => {
     const scene = (fields) => patched({ scenes: [{ id: 'left', ...fields }] }).nodes[1].audienceConnection;
     expect(scene({ playbackMode: 'decision' })).toBe('connected');
     expect(scene({ playbackMode: 'decision', audienceConnection: 'disconnected' })).toBe('disconnected');
+    const old = { ...loom, episodes: [{ ...episode, updatedAt: '2026-08-01T00:00:00.000Z' }] };
+    expect(applyFableLoomEditorialPatch(old, {
+      episodes: [{ id: 'episode-example', scenes: [{ id: 'left', playbackMode: 'decision', audienceConnection: 'disconnected' }] }],
+    }).loom.episodes[0].nodes[1].audienceConnection).toBe('disconnected');
     Object.assign(episode.nodes[1], { playbackMode: 'decision', audienceConnection: 'disconnected' });
     expect(scene({ playbackMode: 'decision', title: 'The Glass' })).toBe('disconnected');
 

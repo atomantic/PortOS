@@ -317,6 +317,7 @@ export function applyFableLoomEditorialPatch(
       throw aiShapeError(`The model returned duplicate episode id ${episode.id}`);
     }
     returnedEpisodeIds.add(episode.id);
+    const unpatched = JSON.stringify(episode);
     const { title, synopsis } = episode;
     const logLines = writtenLogLines(episode);
     for (const key of allowedEpisodeFields) {
@@ -370,6 +371,7 @@ export function applyFableLoomEditorialPatch(
       }
       episode.storyOutline.validation = { status: 'draft', issues: [] };
     }
+    if (JSON.stringify(episode) !== unpatched) episode.updatedAt = new Date().toISOString();
   }
 
   const sanitized = sanitizeLoom(candidate, { outlinesBefore: matchingOutlines(loom) });

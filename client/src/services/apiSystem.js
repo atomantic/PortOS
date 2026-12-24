@@ -295,7 +295,6 @@ export const getMediaShareCandidates = (options) => request('/settings/media-sha
 // exposed entries in apiAccess settings). Rendered by the API Access settings tab
 // and the API Explorer REST Reference "Exposed" surface.
 export const getOpenApiSpec = (options) => request('/api-docs/openapi.json', options);
-export const getInternalOpenApiSpec = (options) => request('/api-docs/internal/openapi.json', options);
 export const getApiCatalog = (options) => request('/api-docs/catalog.json', options);
 export const getSocketEventCatalog = (options) => request('/api-docs/events.json', options);
 export const updateAiAssignment = (id, data, options) => request(`/settings/ai-assignments/${encodeURIComponent(id)}`, {

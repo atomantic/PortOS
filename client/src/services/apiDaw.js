@@ -3,7 +3,6 @@ import { request, uploadBody } from './apiCore.js';
 
 export const listDawProjects = (options = {}) => request('/daw/projects', options);
 export const listDawSessions = (options) => request('/daw/sessions', options);
-export const exportDawBundle = (id, options) => request(`/daw/sessions/${encodeURIComponent(id)}/bundle`, { ...options, responseType: 'blob' });
 export const importDawBundle = (file, options) => request('/daw/sessions/import-bundle', { ...options, method: 'POST', body: uploadBody(file, file.name) });
 export const getDawSession = (id, options) => request(`/daw/sessions/${encodeURIComponent(id)}`, options);
 export const openDawTrackProject = (trackId, options = {}) => {

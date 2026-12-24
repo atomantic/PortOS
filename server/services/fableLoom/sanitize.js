@@ -14,7 +14,9 @@ import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
 import { LOOM_LIMITS } from '../../lib/fableLoom/fableLoomLimits.js';
 import { asLoomFormat, isLoomFormat } from '../../lib/fableLoom/fableLoomFormats.js';
 import { asFableLoomPlaybackMode, FABLELOOM_PROTAGONIST_PRESENCE, isSafeVideoHistoryId, sanitizeInteractionWindow, sanitizePlaybackAssets, sanitizeVisualConditioning } from '../../lib/fableLoom/fableLoomPlayback.js';
-import { asFableLoomAudienceConnection, asFableLoomParticipationMode } from '../../lib/fableLoom/fableLoomParticipation.js';
+import {
+  asFableLoomAudienceConnection, asFableLoomParticipationMode, openDraftedAnswers, opensLiveAnswers,
+} from '../../lib/fableLoom/fableLoomParticipation.js';
 import { normalizeFableLoomCameraMovement } from '../../lib/fableLoom/fableLoomCameraMovements.js';
 import { checkEpisodeOutline, FABLELOOM_CHALLENGE_PHASES, fableLoomPlotPointKind, sanitizeOutlineValidation, sanitizeStoryOutline, settleExpandedEpisode } from '../../lib/fableLoom/fableLoomOutline.js';
 import { sanitizeFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
@@ -115,18 +117,27 @@ function sanitizeNode(raw) {
   };
 }
 
+// Before this moment no page showed whether a scene of a protagonist story takes typed answers, so a stored
+// "off" is a default that nobody chose.
+const ANSWERS_SETTING_SINCE = Date.parse('2026-12-24T12:59:40Z');
+
 function sanitizeEpisode(raw, participationMode = 'protagonist') {
   if (!raw || typeof raw !== 'object' || !isStr(raw.id) || !raw.id) return null;
+  const opensOldAnswers = Date.parse(raw.updatedAt) < ANSWERS_SETTING_SINCE;
   const nodes = (Array.isArray(raw.nodes) ? raw.nodes : [])
     .map(sanitizeNode)
     .filter(Boolean)
-    .slice(0, LOOM_LIMITS.NODES_MAX);
+    .slice(0, LOOM_LIMITS.NODES_MAX)
+    .map((node) => (opensOldAnswers && opensLiveAnswers({ participationMode }, node)
+      ? { ...node, audienceConnection: 'connected' } : node));
   const nodeIds = new Set(nodes.map((n) => n.id));
   // Dangling transitions (a target dropped by the node cap, or authored to a
   // since-deleted id) are deliberately KEPT — the graph validation surfaces
   // them as errors the author resolves, rather than silently rewriting edges.
   const now = new Date().toISOString();
-  const storyOutline = sanitizeStoryOutline(raw.storyOutline, { participationMode });
+  const savedOutline = sanitizeStoryOutline(raw.storyOutline, { participationMode });
+  const storyOutline = savedOutline && opensOldAnswers
+    ? openDraftedAnswers({ participationMode }, savedOutline) : savedOutline;
   return {
     id: raw.id,
     number: Number.isFinite(raw.number) ? Math.max(1, Math.round(raw.number)) : 1,

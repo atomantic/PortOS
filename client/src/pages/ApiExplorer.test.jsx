@@ -4,7 +4,6 @@ import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getApiCatalog: vi.fn(),
-  getInternalOpenApiSpec: vi.fn(),
   getOpenApiSpec: vi.fn(),
   getPersistentMindTools: vi.fn(),
   getCosToolCatalog: vi.fn(),
@@ -14,7 +13,6 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../services/apiSystem.js', () => ({
   getApiCatalog: api.getApiCatalog,
-  getInternalOpenApiSpec: api.getInternalOpenApiSpec,
   getOpenApiSpec: api.getOpenApiSpec,
   getSocketEventCatalog: api.getSocketEventCatalog,
   getSettings: api.getSettings,
@@ -74,17 +72,6 @@ const renderPage = (path) => render(
   </MemoryRouter>,
 );
 
-const internalSpec = {
-  openapi: '3.0.3',
-  info: { title: 'PortOS Internal API', version: '1.7.0' },
-  paths: {
-    '/api/apps': { get: { summary: 'List apps', tags: ['apps'] } },
-    '/api/apps/{id}/restart': {
-      post: { summary: 'Restart an app', tags: ['apps'] },
-      parameters: [{ name: 'id', in: 'path' }],
-    },
-  },
-};
 const publicSpec = {
   openapi: '3.0.3',
   info: { title: 'PortOS Public API', version: '1.7.0' },
@@ -96,7 +83,6 @@ const publicSpec = {
 beforeEach(() => {
   vi.clearAllMocks();
   api.getApiCatalog.mockResolvedValue(catalog);
-  api.getInternalOpenApiSpec.mockResolvedValue(internalSpec);
   api.getOpenApiSpec.mockResolvedValue(publicSpec);
   api.getPersistentMindTools.mockResolvedValue(mindTools);
   api.getCosToolCatalog.mockImplementation(({ scope }) => Promise.resolve(scope === 'agent' ? agentSemanticTools : semanticTools));
@@ -120,7 +106,6 @@ describe('ApiExplorer', () => {
     expect(screen.getByText('Read Mind Tools')).toBeTruthy();
     expect(screen.queryByText('/api/voice/public/synthesize')).toBeNull();
     expect(api.getApiCatalog).toHaveBeenCalledTimes(1);
-    expect(api.getInternalOpenApiSpec).not.toHaveBeenCalled();
     expect(api.getOpenApiSpec).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Internal' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('link', { name: /Open JSON/i })).toHaveAttribute('href', '/api/api-docs/internal/openapi.json');
