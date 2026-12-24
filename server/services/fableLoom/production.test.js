@@ -795,6 +795,36 @@ describe('fableLoom production service', () => {
     expect(imagePrepareMocks.resolveLocalImageModel.mock.calls.at(-1)[1]).not.toHaveProperty('initImagePath');
   });
 
+  // The clips start from images that the same batch makes, so a late refusal costs every one of them.
+  it.each([
+    ['a story without a Universe', 'text', (loom) => { loom.universeId = null; }, true],
+    ['a locked scene', 'text', (loom) => { loom.episodes[0].nodes[1].visualCanon = { mode: 'locked' }; }, true],
+    ['draft scenes, which can do without the image', 'text', () => {}, false],
+    ['a model that starts from an image', 'image', (loom) => { loom.universeId = null; }, false],
+  ])('names a local video model that cannot make the clips before any image is made: %s', async (_label, mode, change, refused) => {
+    const actual = await vi.importActual('./visualConditioning.js');
+    visualConditioningMocks.compileFableLoomVisualRequest.mockImplementation(actual.compileFableLoomVisualRequest);
+    visualConditioningMocks.fableLoomVideoCapabilities.mockImplementation(actual.fableLoomVideoCapabilities);
+    universeBuilder.getUniverse.mockResolvedValue({ id: 'univ-1', characters: [], places: [], objects: [] });
+    const model = { id: 'video-model', name: 'Example Video', supportedModes: [mode], defaultFrames: 16 };
+    videoModelMocks.listVideoModels.mockReturnValue([model]);
+    videoModelMocks.resolveVideoModel.mockReturnValue(model);
+    const loom = structuredClone(sampleLoom);
+    loom.episodes[0].nodes.forEach((node) => { node.image = 'example-frame.png'; });
+    change(loom);
+    if (loom.episodes[0].nodes[1].visualCanon) loom.episodes[0].nodes[1].visualCanon.storyboardImageApproved = true;
+    records.getLoom.mockResolvedValue(loom);
+
+    const { videoIssues } = await planEpisodeProduction('loom-1', 'ep-1');
+    expect(videoIssues).toEqual(refused ? [expect.stringMatching(/Example Video cannot start a clip from an image/)] : []);
+    const started = startEpisodeProductionBatch('loom-1', 'ep-1');
+    if (refused) await expect(started).rejects.toMatchObject({ code: 'PRODUCTION_NOT_READY' });
+    else {
+      await started;
+      await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalled());
+    }
+  });
+
   it('fails a local video render whose model cannot take the resolved input mode', async () => {
     const loom = structuredClone(sampleLoom);
     loom.episodes[0].nodes.forEach(node => { node.image = 'example-frame.png'; });
