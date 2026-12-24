@@ -7,7 +7,7 @@ vi.mock('../services/apiMedia', () => ({
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useNavigate } from '../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useNavigate } from '../lib/router/index.js';
 
 // ── Mocks must be declared before any imports that use them ──────────────────
 
@@ -538,6 +538,18 @@ describe('MediaCollectionDetail — switching collections', () => {
     expect(screen.getByText('Beta Collection')).toBeInTheDocument();
     expect(screen.queryByText('Alpha Collection')).toBeNull();
   });
+});
+
+it('the Back arrow returns to the collections list with its search', async () => {
+  mockGetMediaCollection.mockResolvedValue(REAL_COLLECTION);
+  const router = createMemoryRouter([
+    { path: '/media/collections', element: null },
+    { path: '/media/collections/:id', element: <MediaCollectionDetail /> },
+  ], { initialEntries: ['/media/collections?q=fox&sort=name'] });
+  render(<RouterProvider router={router} />);
+  act(() => { router.navigate('/media/collections/col-real'); });
+  fireEvent.click(await screen.findByRole('link', { name: 'Back' }));
+  expect(router.state.location).toMatchObject({ pathname: '/media/collections', search: '?q=fox&sort=name' });
 });
 
 // ── bulkStar (#6018): must not report false success when items fail ──────────

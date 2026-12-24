@@ -1,4 +1,4 @@
-// `<Link>` and `<NavLink>`: anchors with real hrefs whose plain left-clicks navigate in-app.
+// `<Link>`, `<BackLink>` and `<NavLink>`: anchors with real hrefs whose plain left-clicks navigate in-app.
 //
 // A modified click (Cmd/Ctrl/Shift/Alt), a non-primary button, a `target`
 // other than `_self` or a `download` anchor is left to the browser. A link to
@@ -100,6 +100,25 @@ export function Link({ onClick, onMouseEnter, onMouseLeave, onFocus, replace, st
       {children}
     </a>
   );
+}
+
+/**
+ * A `<Link>` for a page's Back arrow. A plain click returns to the last visit of `to`'s pathname, with the search
+ * and scroll position it had. Without one (a deep link, a reload) it opens `to`.
+ */
+export function BackLink({ to, onClick, target, ...rest }) {
+  const { router } = useRouterContext('<BackLink>');
+  const { pathname } = router.encodeLocation(useResolvedPath(to));
+  const navigate = useNavigate();
+  const handleClick = (event) => {
+    onClick?.(event);
+    if (event.defaultPrevented || !shouldProcessLinkClick(event, target)) return;
+    const steps = router.stepsBackTo(pathname);
+    if (!steps) return;
+    event.preventDefault();
+    navigate(steps);
+  };
+  return <Link {...rest} to={to} target={target} onClick={handleClick} />;
 }
 
 /**
