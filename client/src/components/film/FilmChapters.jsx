@@ -16,6 +16,7 @@ import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
 import FfmpegSettingsLink from '../ui/FfmpegSettingsLink.jsx';
 
 const CUT_EVENTS = ['writers-room:film-cuts'];
+const NEWEST_CUTS = 3;
 
 // The server lists a cut's saved identity; the create response is the whole project, so reduce it to the same row.
 const cutRow = project => ({
@@ -32,6 +33,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
   // `shortShotIds` are the shots a refusal named; `retry` is the cut to run again once Hold last frame has saved.
   const [cut, setCut] = useState({ pending: false });
   const [retry, setRetry] = useState(null);
+  const [showAllCuts, setShowAllCuts] = useState(false);
   const { data: cuts, updateData: updateCuts } = useSocketResource(
     ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
     { events: CUT_EVENTS, resourceKey: workId, matchesEvent: event => event?.workId === workId },
@@ -174,8 +176,8 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
           {cuts?.length > 0 && (
             <div className="space-y-1 pt-1">
               <p className="text-xs font-semibold">Cuts of this film</p>
-              <ul className="max-h-40 space-y-1 overflow-y-auto">
-                {cuts.map(item => {
+              <ul id={`${formId}-cuts`} className="space-y-1">
+                {(showAllCuts ? cuts : cuts.slice(0, NEWEST_CUTS)).map(item => {
                   const stale = filmCutIsStale(item, revision);
                   return (
                     <li key={item.projectId} className="flex flex-wrap items-center justify-between gap-1 text-xs">
@@ -193,6 +195,11 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                   );
                 })}
               </ul>
+              {cuts.length > NEWEST_CUTS && (
+                <button type="button" className="port-studio-btn" aria-expanded={showAllCuts} aria-controls={`${formId}-cuts`} onClick={() => setShowAllCuts(shown => !shown)}>
+                  {showAllCuts ? 'Show only the newest cuts' : `Show all ${cuts.length} cuts`}
+                </button>
+              )}
             </div>
           )}
         </div>
