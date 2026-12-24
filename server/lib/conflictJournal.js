@@ -456,7 +456,10 @@ export const ABSENT_RESTORE_VALUES = Object.freeze({
     renderBackend: null, voiceOverLines: Object.freeze([]), cast: Object.freeze([]), modelOverrides: Object.freeze({}),
   }),
   musicVideoProject: MUSIC_VIDEO_ABSENT_VALUES,
+  // Each is written the first time the board gets one.
+  moodBoard: Object.freeze({ style: null, taste: null, posterImageRef: null, collageImageRef: null }),
   writersRoomWork: Object.freeze({
+    imageStyle: null, liveMode: Object.freeze({ enabled: false }),
     releaseUrl: '', posterFile: '', moodBoardId: null, universeId: null,
     voiceExemplars: Object.freeze([]), voiceAntiExemplars: Object.freeze([]),
   }),
