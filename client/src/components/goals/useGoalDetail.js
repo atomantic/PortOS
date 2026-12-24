@@ -166,13 +166,19 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     setEditing(true);
   };
 
+  const tagsWithTyped = () => {
+    const tag = tagInput.trim().slice(0, MAX_TAG_LENGTH);
+    return tag && form.tags.length < MAX_TAGS && !form.tags.includes(tag) ? [...form.tags, tag] : form.tags;
+  };
+
   const saveEdit = async () => {
     if (saving) return;
     // Send only what was edited here: the form is a snapshot from startEdit, so an
     // untouched field would undo a change made meanwhile on another screen or peer.
     // An edited featureAreas goes out whole, with ids this version does not know.
     const seeded = JSON.parse(editSnapshot.current);
-    const payload = Object.fromEntries(Object.entries(form)
+    // A tag that was typed and not added yet belongs to the edit too.
+    const payload = Object.fromEntries(Object.entries({ ...form, tags: tagsWithTyped() })
       .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(seeded[key]))
       .map(([key, value]) => [key, ['parentId', 'targetDate', 'timeBlockConfig'].includes(key) ? value || null : value]));
     setSaving(true);
@@ -519,10 +525,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   };
 
   const addTag = () => {
-    const tag = tagInput.trim().slice(0, MAX_TAG_LENGTH);
-    if (tag && form.tags.length < MAX_TAGS && !form.tags.includes(tag)) {
-      setForm({ ...form, tags: [...form.tags, tag] });
-    }
+    setForm({ ...form, tags: tagsWithTyped() });
     setTagInput('');
   };
 
