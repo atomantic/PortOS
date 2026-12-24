@@ -3,11 +3,11 @@ import {
   CalendarPlus, CalendarX, RefreshCw, ListChecks
 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import { plural } from '../../lib/formatters';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { PRIORITY_BADGE } from './goalConstants';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
-import { plural } from '../../lib/formatters';
 
 // What accepting a proposal does to the goal's current milestones (the server
 // keeps completed ones and replaces the rest). Empty when there are none.
