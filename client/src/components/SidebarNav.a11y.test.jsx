@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../lib/router/index.js';
@@ -7,16 +7,31 @@ import { useEscLayer } from '../hooks/useEscLayer.js';
 import SidebarFlyout from './SidebarFlyout.jsx';
 import SidebarNav from './SidebarNav.jsx';
 
+const featureMock = vi.hoisted(() => ({
+  isFeatureEnabled: vi.fn(() => true),
+  features: undefined,
+}));
+
 vi.stubGlobal('__APP_VERSION__', '0.0.0-test');
 vi.mock('./NotificationBell.jsx', () => ({ NotificationBell: () => null }));
 // The default model widget reads the active provider; its own test owns that.
 vi.mock('./models/DefaultModelWidget', () => ({ default: ({ variant }) => <span data-testid={`default-model-${variant || 'chip'}`} /> }));
 vi.mock('./voice/VoiceToggleButton', () => ({ default: () => null }));
-vi.mock('../hooks/useInstanceFeatures.js', () => ({ useInstanceFeatures: () => ({ isFeatureEnabled: () => true }) }));
+vi.mock('../hooks/useInstanceFeatures.js', () => ({
+  useInstanceFeatures: () => ({
+    isFeatureEnabled: featureMock.isFeatureEnabled,
+    features: featureMock.features,
+  }),
+}));
 vi.mock('../hooks/useSidebarApps.js', () => ({ useSidebarApps: () => [] }));
 vi.mock('./useSidebarSeries.js', () => ({ useSidebarSeries: () => [] }));
 vi.mock('./useSidebarUniverses.js', () => ({ useSidebarUniverses: () => [] }));
 vi.mock('./useSidebarMusicVideos.js', () => ({ useSidebarMusicVideos: () => [] }));
+
+beforeEach(() => {
+  featureMock.isFeatureEnabled.mockImplementation(() => true);
+  featureMock.features = undefined;
+});
 
 const renderRail = (path = '/') => render(
   <MemoryRouter initialEntries={[path]}>
@@ -160,7 +175,7 @@ describe('SidebarNav accessibility', () => {
     act(() => screen.getByRole('link', { name: 'Chief of Staff' }).focus());
 
     const flyout = within(screen.getByRole('navigation', { name: 'Chief of Staff pages' }));
-    expect(flyout.getByRole('link', { name: 'Timeline' })).toHaveAttribute('aria-current', 'page');
+    expect(flyout.getByRole('link', { name: 'Schedule Timeline' })).toHaveAttribute('aria-current', 'page');
     expect(flyout.getByRole('link', { name: 'Schedule', exact: true })).not.toHaveAttribute('aria-current');
     expect(flyout.getByRole('link', { name: 'System Tasks' })).toHaveAttribute('href', '/cos/jobs');
     fireEvent.click(flyout.getByRole('button', { name: 'Pin System Tasks' }));
@@ -419,6 +434,79 @@ describe('SidebarNav accessibility', () => {
       // Second Escape closes the flyout underneath.
       fireEvent.keyDown(document.body, { key: 'Escape' });
       expect(screen.queryByRole('navigation', { name: `${label} pages` })).toBeNull();
+    });
+  });
+
+  describe('domain gating, subgroups, and collapsible nested lists', () => {
+    it('groups Create into Production, Writing, and Media and keeps nested lists collapsed until expanded or active', () => {
+      renderNav('/');
+      fireEvent.click(screen.getByRole('button', { name: 'Expand Create' }));
+
+      const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+      expect(within(nav).getByRole('group', { name: 'Production' })).toBeInTheDocument();
+      expect(within(nav).getByRole('group', { name: 'Writing' })).toBeInTheDocument();
+      expect(within(nav).getByRole('group', { name: 'Media' })).toBeInTheDocument();
+
+      // Nested third-level lists start collapsed.
+      expect(within(nav).getByRole('button', { name: 'Expand Media Gen' })).toHaveAttribute('aria-expanded', 'false');
+      expect(within(nav).getByRole('button', { name: 'Expand Writers Room' })).toHaveAttribute('aria-expanded', 'false');
+      expect(within(nav).getByRole('button', { name: 'Expand Catalog' })).toHaveAttribute('aria-expanded', 'false');
+      expect(within(nav).queryByRole('link', { name: 'Generate Video' })).not.toBeInTheDocument();
+
+      // Expanding a nested row reveals its children.
+      fireEvent.click(within(nav).getByRole('button', { name: 'Expand Media Gen' }));
+      expect(within(nav).getByRole('button', { name: 'Collapse Media Gen' })).toHaveAttribute('aria-expanded', 'true');
+      expect(within(nav).getByRole('link', { name: 'Generate Video' })).toBeInTheDocument();
+    });
+
+    it('auto-expands a third-level nested list when its route is active', () => {
+      renderNav('/media/video');
+      const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+      expect(within(nav).getByRole('button', { name: 'Collapse Media Gen' })).toHaveAttribute('aria-expanded', 'true');
+      expect(within(nav).getByRole('link', { name: 'Generate Video' })).toHaveAttribute('aria-current', 'page');
+      // Sibling nested lists remain collapsed.
+      expect(within(nav).getByRole('button', { name: 'Expand Writers Room' })).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('groups Dev Tools into Developer and Utilities with the five consumer utilities under Utilities', () => {
+      renderNav('/');
+      fireEvent.click(screen.getByRole('button', { name: 'Expand Dev Tools' }));
+
+      const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+      const developerGroup = within(nav).getByRole('group', { name: 'Developer' });
+      const utilitiesGroup = within(nav).getByRole('group', { name: 'Utilities' });
+
+      expect(within(developerGroup).getByRole('link', { name: 'Processes' })).toBeInTheDocument();
+      expect(within(developerGroup).getByRole('link', { name: 'History' })).toBeInTheDocument();
+      expect(within(developerGroup).getByRole('button', { name: 'Expand History' })).toHaveAttribute('aria-expanded', 'false');
+
+      for (const label of ['Ambient', 'Security Camera', 'Uploads', 'Image Cleaner', 'Video Downloader']) {
+        expect(within(utilitiesGroup).getByRole('link', { name: label })).toBeInTheDocument();
+      }
+    });
+
+    it('shows Manage domains with hidden count and omits the More divider when all More domains are hidden', () => {
+      const enabled = new Set(['create', 'models']);
+      featureMock.isFeatureEnabled.mockImplementation((id) => !id || enabled.has(id));
+      featureMock.features = [
+        { id: 'create', enabled: true },
+        { id: 'models', enabled: true },
+      ];
+
+      renderNav('/');
+      const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+
+      const manageLink = within(nav).getByRole('link', { name: /Manage domains/ });
+      expect(manageLink).toHaveAttribute('href', '/settings/features');
+      expect(manageLink).toHaveTextContent('8 hidden');
+
+      // Core + active mission sections remain visible; disabled domains and More divider are hidden.
+      expect(within(nav).getByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
+      expect(within(nav).getByRole('link', { name: 'Create' })).toBeInTheDocument();
+      expect(within(nav).getByRole('link', { name: 'Models' })).toBeInTheDocument();
+      expect(within(nav).queryByRole('link', { name: 'Brain' })).not.toBeInTheDocument();
+      expect(within(nav).queryByRole('link', { name: 'Dev Tools' })).not.toBeInTheDocument();
+      expect(within(nav).queryByText('More')).not.toBeInTheDocument();
     });
   });
 });

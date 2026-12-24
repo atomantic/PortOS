@@ -32,6 +32,54 @@ import { isPlainObject } from './objects.js';
 
 export const INSTANCE_FEATURES = Object.freeze([
   Object.freeze({
+    id: 'create',
+    label: 'Create',
+    description: 'Creative studio tools for film, games, writing, music, and media generation.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'brain',
+    label: 'Brain',
+    description: 'Personal knowledge inbox, notes, wiki, links, feeds, and memory graph.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'models',
+    label: 'Models',
+    description: 'Local and cloud AI providers, runtimes, model library, benchmarks, and usage.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'devtools',
+    label: 'Dev Tools',
+    description: 'Developer workflows, processes, shell, GitHub, API explorer, and system utilities.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'identity',
+    label: 'Identity',
+    description: 'Digital twin, personas, insights, privacy vault, and character profile.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'calendar',
+    label: 'Calendar',
+    description: 'Agenda, schedule views, lifetime calendar, review, and calendar sync.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'cos',
+    label: 'Chief of Staff',
+    description: 'Autonomous agent queue, briefings, tasks, schedules, and orchestration diagnostics.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
+    id: 'comms',
+    label: 'Comms',
+    description: 'Unified messaging inbox, drafts, contacts, and communication channels.',
+    defaultEnabled: true,
+  }),
+  Object.freeze({
     id: 'post',
     label: 'POST',
     description: 'Daily cognitive practice, progress metrics, and reminder prompts.',

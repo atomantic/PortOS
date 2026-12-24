@@ -107,13 +107,26 @@ const sectionNavItem = (section) => {
   const tabGroups = getSectionNavGroups(section)
     .map((group) => ({ ...group, children: group.tabs.map((tab) => childByPath.get(tab.to)).filter(Boolean) }))
     .filter((group) => group.children.length > 0);
+  let sectionGroups = tabGroups;
+  if (sectionGroups.length === 0) {
+    const byGroup = new Map();
+    for (const child of children) {
+      if (!child.navGroup) continue;
+      const list = byGroup.get(child.navGroup) || [];
+      list.push(child);
+      byGroup.set(child.navGroup, list);
+    }
+    sectionGroups = [...byGroup.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([label, groupChildren]) => ({ label, children: groupChildren }));
+  }
   // A grouped section still lists its rows that belong to no group, first and
   // without a heading, so adding groups can never hide a destination.
-  const groupedChildren = new Set(tabGroups.flatMap((group) => group.children));
+  const groupedChildren = new Set(sectionGroups.flatMap((group) => group.children));
   const ungrouped = children.filter((child) => !groupedChildren.has(child));
-  const groups = tabGroups.length > 0 && ungrouped.length > 0
-    ? [{ label: '', children: ungrouped }, ...tabGroups]
-    : tabGroups;
+  const groups = sectionGroups.length > 0 && ungrouped.length > 0
+    ? [{ label: '', children: ungrouped }, ...sectionGroups]
+    : sectionGroups;
   return { label: section, feature, children, groups, defaultTo, icon };
 };
 
@@ -325,7 +338,15 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
     );
     dismissFlyout({ restoreFocus });
   });
-  const { isFeatureEnabled } = useInstanceFeatures();
+  const { features, isFeatureEnabled } = useInstanceFeatures();
+  const hiddenDomainCount = useMemo(() => {
+    if (features === null) return 0;
+    let count = 0;
+    for (const featureId of SECTION_FEATURE.values()) {
+      if (!isFeatureEnabled(featureId)) count += 1;
+    }
+    return count;
+  }, [features, isFeatureEnabled]);
   const workingSet = useNavWorkingSet();
   const { pin, unpin, isPinned, pinnedPaths, recentPaths } = workingSet;
   const savedPaths = useMemo(
@@ -408,7 +429,9 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
     // whole section (POST) or just its tagged rows (DataDog, JIRA), and a
     // section left with no navigable child disappears with them. Sections that
     // lose nothing keep their identity so the memo below doesn't reallocate.
+    const hasVisibleBelowMore = SECTIONS_BELOW_MORE.some((section) => isFeatureEnabled(SECTION_FEATURE.get(section)));
     const gatedItems = navItems.flatMap((item) => {
+      if (item.moreLabel && !hasVisibleBelowMore) return [];
       if (!isFeatureEnabled(item.feature)) return [];
       if (!Array.isArray(item.children)) return [item];
       const children = item.children.filter((child) => isFeatureEnabled(child.feature));
@@ -524,7 +547,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
   const owningSection = activeCommand?.section;
 
   // Use static paths so a record deep link can expand its section before its
-  // list loads. The Apps index needs only the page, so it stays collapsed.
+  // list or instance features load. The Apps index needs only the page, so it stays collapsed.
   useEffect(() => {
     const pathname = location.pathname;
     const sections = {};
@@ -537,7 +560,14 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
       if (!item.children?.length) continue;
       if (owningSection === item.label) sections[item.label] = true;
       for (const child of item.children) {
-        if (child.to && pathWithinRow(pathname, child.to)) sections[item.label] = true;
+        if (child.to && pathWithinRow(pathname, child.to)) {
+          sections[item.label] = true;
+          subSections[child.to] = true;
+        }
+        if (child.to && activeCommand?.path === child.to) {
+          sections[item.label] = true;
+          subSections[child.to] = true;
+        }
         const dynamic = DYNAMIC_ROWS[child.dynamic];
         if (dynamic && isRecordRoute(pathname, dynamic.basePath)) {
           sections[item.label] = true;
@@ -545,9 +575,16 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
         }
       }
     }
+    for (const row of presentedNavRows) {
+      if (!row.parentPath) continue;
+      if (pathWithinRow(pathname, row.to)) {
+        sections[row.section] = true;
+        subSections[row.parentPath] = true;
+      }
+    }
     if (Object.keys(sections).length) setExpandedSections(previous => ({ ...previous, ...sections }));
     if (Object.keys(subSections).length) setExpandedSubSections(previous => ({ ...previous, ...subSections }));
-  }, [location.pathname, owningSection]);
+  }, [location.pathname, owningSection, activeCommand?.path]);
 
   const toggleSection = (label) => {
     setExpandedSections(prev => ({
@@ -559,7 +596,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
   const toggleSubSection = (path) => {
     setExpandedSubSections(prev => ({
       ...prev,
-      [path]: prev[path] === false,
+      [path]: !prev[path],
     }));
   };
 
@@ -592,7 +629,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
   };
   const pageRowPath = resolvedNavItems.map((item) => currentRowPath(item)).reduce((a, b) => ((b?.length || 0) > (a?.length || 0) ? b : a), null);
 
-  const isNestedListOpen = (child) => expandedSubSections[child.to] !== false;
+  const isNestedListOpen = (child) => expandedSubSections[child.to] === true;
   // One row is announced as the open page. A pin of that page keeps its highlight, but its own row wins while it shows.
   const pageRowShows = !sidebarCollapsed && resolvedNavItems.some((item) => (item.single
     ? item.to && isActive(item.to)
@@ -913,29 +950,47 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
         </div>
 
         {/* Nav items */}
-        <nav aria-label="Primary navigation" className="flex-1 py-4 overflow-y-auto overflow-x-hidden min-w-0 short-viewport:flex-none short-viewport:overflow-visible">
-          {!sidebarCollapsed && (pinned.length > 0 || recent.length > 0) && (
-            <div className="mb-2">
-              {pinned.length > 0 && (
-                <div className="mb-2" data-testid="pinned-section">
-                  <div className="px-4 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Pinned</div>
-                  {pinned.map((entry) => (
-                    <WorkingSetRow key={`pin-${entry.path}`} entry={entry} pinned onTogglePin={() => unpin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} isActive={isPinActive(entry)} announced={!pageRowShows} />
-                  ))}
-                </div>
-              )}
-              {recent.length > 0 && (
-                <div className="mb-2" data-testid="recent-section">
-                  <div className="px-4 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Recent</div>
-                  {recent.map((entry) => (
-                    <WorkingSetRow key={`recent-${entry.path}`} entry={entry} pinned={false} onTogglePin={() => pin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} />
-                  ))}
-                </div>
-              )}
-              <div className="mx-4 my-2 border-t border-port-border" />
+        <nav aria-label="Primary navigation" className="flex-1 flex flex-col py-4 overflow-y-auto overflow-x-hidden min-w-0 short-viewport:flex-none short-viewport:overflow-visible">
+          <div className="shrink-0">
+            {!sidebarCollapsed && (pinned.length > 0 || recent.length > 0) && (
+              <div className="mb-2">
+                {pinned.length > 0 && (
+                  <div className="mb-2" data-testid="pinned-section">
+                    <div className="px-4 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Pinned</div>
+                    {pinned.map((entry) => (
+                      <WorkingSetRow key={`pin-${entry.path}`} entry={entry} pinned onTogglePin={() => unpin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} isActive={isPinActive(entry)} announced={!pageRowShows} />
+                    ))}
+                  </div>
+                )}
+                {recent.length > 0 && (
+                  <div className="mb-2" data-testid="recent-section">
+                    <div className="px-4 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Recent</div>
+                    {recent.map((entry) => (
+                      <WorkingSetRow key={`recent-${entry.path}`} entry={entry} pinned={false} onTogglePin={() => pin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} />
+                    ))}
+                  </div>
+                )}
+                <div className="mx-4 my-2 border-t border-port-border" />
+              </div>
+            )}
+            {resolvedNavItems.map(renderNavItem)}
+          </div>
+          {!sidebarCollapsed && (
+            <div className="mt-auto shrink-0 pt-3 px-2">
+              <div className="mx-2 mb-2 border-t border-port-border" />
+              <Link
+                to="/settings/features"
+                onClick={closeMobileNav}
+                state={mobileNavState}
+                className="flex items-center justify-between gap-2 min-h-[44px] lg:min-h-0 pointer-coarse:min-h-11 px-3 py-1.5 rounded-lg text-xs text-port-text-muted hover:text-port-text hover:bg-port-border/50 transition-colors"
+              >
+                <span>Manage domains</span>
+                {hiddenDomainCount > 0 && (
+                  <span className="font-mono text-[11px] text-gray-500">{hiddenDomainCount} hidden</span>
+                )}
+              </Link>
             </div>
           )}
-          {resolvedNavItems.map(renderNavItem)}
         </nav>
 
         {/* Footer: the default model, then version and notifications */}

@@ -37,6 +37,15 @@ describe('instance feature registry', () => {
     });
   });
 
+  it('defaults newly gated top-level domain features to enabled for backwards compatibility', () => {
+    for (const id of ['create', 'brain', 'models', 'devtools', 'identity', 'calendar', 'cos', 'comms']) {
+      expect(INSTANCE_FEATURES.find((feature) => feature.id === id), id).toMatchObject({
+        id,
+        defaultEnabled: true,
+      });
+    }
+  });
+
   it('keeps CoS task templates opt-in by default', () => {
     expect(INSTANCE_FEATURES.find((feature) => feature.id === 'cos-task-templates')).toMatchObject({
       label: 'CoS task templates',

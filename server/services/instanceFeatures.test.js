@@ -352,6 +352,7 @@ describe('instance features', () => {
 
     const { features } = await getInstanceFeatures();
     expect(Object.fromEntries(features.map((f) => [f.id, f.enabled]))).toEqual({
+      create: true, brain: true, models: true, devtools: true, identity: true, calendar: true, cos: true, comms: true,
       post: true, autobiography: true, 'stitch-loop': false, datadog: true, jira: false, eidoverse: false, gsd: false, 'cos-task-templates': false, health: true,
       iterm: false, rigging: false, 'docker-containment': false, facetime: false, imessage: true, signal: true, x: true, 'stacker-news': true,
       'decision-classifiers': true,

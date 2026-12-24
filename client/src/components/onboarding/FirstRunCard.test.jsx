@@ -31,6 +31,14 @@ import { PasswordRiskBlocksWelcome } from '../PasswordRiskWarning.jsx';
 import FirstRunCard from './FirstRunCard.jsx';
 
 const FEATURES = [
+  { id: 'create', enabled: true },
+  { id: 'brain', enabled: true },
+  { id: 'models', enabled: true },
+  { id: 'devtools', enabled: true },
+  { id: 'identity', enabled: true },
+  { id: 'calendar', enabled: true },
+  { id: 'cos', enabled: true },
+  { id: 'comms', enabled: true },
   { id: 'health', enabled: false },
   { id: 'gsd', enabled: false },
   { id: 'post', enabled: true },
@@ -71,9 +79,9 @@ beforeEach(() => {
       { id: 'network', status: 'unconfigured', setupComplete: false, settingsPath: '/capabilities' },
     ],
   });
-  mock.updateInstanceFeature.mockImplementation(async (id) => ({
+  mock.updateInstanceFeature.mockImplementation(async (id, enabled) => ({
     features: FEATURES.map((feature) => (
-      feature.id === id ? { ...feature, enabled: true } : feature
+      feature.id === id ? { ...feature, enabled } : feature
     )),
   }));
 });
@@ -158,15 +166,20 @@ describe('FirstRunCard durable suppress', () => {
 });
 
 describe('FirstRunCard mission feature writes', () => {
-  it('writes only the matching Features toggles, then lands on the mission path', async () => {
+  it('enables and disables the scoped domain set for Personal knowledge, then lands on /brain/inbox', async () => {
     const router = await renderCard('/');
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Personal knowledge/ }));
     await waitFor(() => {
       expect(mock.updateInstanceFeature).toHaveBeenCalledWith('health', true, { silent: true });
     });
-    expect(mock.updateInstanceFeature).toHaveBeenCalledTimes(1);
-    expect(mock.updateInstanceFeature.mock.calls.every(([id]) => id === 'health')).toBe(true);
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('create', false, { silent: true });
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('models', false, { silent: true });
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('devtools', false, { silent: true });
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('cos', false, { silent: true });
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('comms', false, { silent: true });
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('post', false, { silent: true });
+    expect(mock.updateInstanceFeature).toHaveBeenCalledTimes(7);
     expect(mock.updateSettings).toHaveBeenCalledWith(
       { [FIRST_RUN_HIDE_SETTING]: true },
       { silent: true },
@@ -176,18 +189,40 @@ describe('FirstRunCard mission feature writes', () => {
     });
   });
 
-  it('does not PATCH features for a mission that has none', async () => {
+  it('scopes domains for Creative studio and navigates to /start-story', async () => {
     const router = await renderCard('/');
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Creative studio/ }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/start-story');
     });
-    expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('brain', false, { silent: true });
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('calendar', false, { silent: true });
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('cos', false, { silent: true });
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('comms', false, { silent: true });
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('devtools', false, { silent: true });
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('identity', false, { silent: true });
+    expect(mock.updateInstanceFeature).toHaveBeenCalledWith('post', false, { silent: true });
+    // health is already false, create and models are already true -> 7 writes
+    expect(mock.updateInstanceFeature).toHaveBeenCalledTimes(7);
     expect(mock.updateSettings).toHaveBeenCalledWith(
       { [FIRST_RUN_HIDE_SETTING]: true },
       { silent: true },
     );
+  });
+
+  it('highlights the active mission card when current features match its domain scope', async () => {
+    mock.getInstanceFeatures.mockResolvedValue({
+      features: FEATURES.map((feature) => ({
+        ...feature,
+        enabled: feature.id === 'create' || feature.id === 'models',
+      })),
+    });
+    await renderCard('/');
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+    const creativeButton = screen.getByRole('button', { name: /Creative studio/ });
+    expect(creativeButton).toHaveAttribute('aria-pressed', 'true');
+    expect(creativeButton).toHaveTextContent('Active');
   });
 
   it('persists the mission choice even when its feature cannot be enabled', async () => {
