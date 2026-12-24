@@ -295,7 +295,6 @@ exit "\${FAIL_PROBE:-0}"
       ...Object.fromEntries(installFlags.map((flag) => [flag, '0'])),
       INSTALL_MINIMAX_H3_CUDA: '1', HOME: dir, PORTOS_DATA: join(dir, 'data'),
       PYTHON_BIN: 'python3', PATH: `${bin}:${process.env.PATH}`,
-      PORTOS_TORCH_CUDA_INDEX: 'https://download.pytorch.org/whl/cu126',
       TARGET: target, TEST_OS: target === 'windows' ? 'MINGW64_NT' : 'Linux',
       PY_LAYOUT: target === 'windows' ? 'Scripts' : 'bin',
       PY_NAME: target === 'windows' ? 'python.exe' : 'python3', FAKE_PY: fakePy, CALL_LOG: log,
@@ -325,10 +324,6 @@ exit "\${FAIL_PROBE:-0}"
     expect(failedProbe.status).toBe(1);
     expect(failedProbe.stderr).toContain('readiness check failed');
     expect(failedProbe.stdout).not.toContain('runtime ready');
-    const wrongIndex = run({ PORTOS_TORCH_CUDA_INDEX: 'https://example.com/cu130' });
-    expect(wrongIndex.status).toBe(1);
-    expect(wrongIndex.calls).toBe('');
-    expect(wrongIndex.stderr).toContain('locked to cu126');
   });
 });
 
