@@ -4,13 +4,14 @@ import { Box, Clapperboard, Download, LayoutGrid, Mountain, RefreshCw, Send, Squ
 import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { plural } from '../../lib/formatters';
-import { LIGHT_MOODS, actionList, actionWords, isSceneBusy, runRoleProblem, sceneFilmPath, worldProjectPath } from '../../lib/worldBuilder.js';
+import { LIGHT_MOODS, actionList, isSceneBusy, runRoleProblem, sceneFilmPath, worldProjectPath } from '../../lib/worldBuilder.js';
 import { addNewWorldSceneModels, cancelWorldRun, createWorldScene, refreshWorldSceneStarter, setWorldSceneOutdoors, startWorldRun, updateWorldSceneModel } from '../../services/apiWorldBuilder.js';
 import { promoteFilm } from '../../services/apiCodeAnimation.js';
 import { listTrackSummaries } from '../../services/apiTracks.js';
 import AlbumTrackPicker from '../music/AlbumTrackPicker';
 import RoleProblem from './RoleProblem';
 import { SceneAsk, SceneRunStatus, SceneSection } from './SceneParts';
+import WorldSceneBeats, { beatsEdited } from './WorldSceneBeats';
 import WorldSceneFilm from './WorldSceneFilm';
 import { useWorldScene } from './useWorldScene.js';
 
@@ -22,9 +23,10 @@ const tipText = ({ toward, deg }) => (deg > 170 ? 'upside down' : deg > 80 && de
 /**
  * The world's scene (#25621): its pictures, how the models are arranged and what happens. It is a
  * Code Animation film made from the world starter; its page renders it and holds its files.
- * `layout` and `action` hold the words typed for each (`{ brief, setBrief }`).
+ * `layout` and `action` hold the words typed for each (`{ brief, setBrief }`), and `times` the
+ * unsaved edits of what happens (`{ draft, setDraft }`).
  */
-export default function WorldSceneTab({ project, layout, action, onSaved }) {
+export default function WorldSceneTab({ project, layout, action, times, onSaved }) {
   const { data: scene, filmId, filmDeleted, error, refetch, updateData } = useWorldScene(project);
   const [act, busy] = useAsyncAction(async (call) => updateData(await call(), { reconcilePending: true }), { errorMessage: 'Could not change the scene' });
   const [make, making] = useAsyncAction(async () => onSaved(await createWorldScene(project.id, { silent: true })), { errorMessage: 'Could not make the scene' });
@@ -135,22 +137,14 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
       </SceneSection>
 
       <SceneSection id="world-scene-action" title="What happens">
-        {beats.length > 0 && (
-          <ol className="space-y-1 text-sm" aria-label="What happens, in order">{beats.map((b) => (
-            <li key={b.index} className="grid grid-cols-[1.5rem_6rem_1fr] gap-2">
-              <span className="tabular-nums text-port-text-muted">{b.index + 1}</span>{' '}
-              <span className="tabular-nums text-port-text-muted">{b.start.toFixed(1)}–{b.end.toFixed(1)} s</span>{' '}
-              <span className="min-w-0 break-words">{beatText(b, names)}</span>
-            </li>
-          ))}</ol>
-        )}
+        <WorldSceneBeats project={project} scene={scene} names={names} updateData={updateData} {...times} />
         <p className="text-sm text-port-text-muted">
           {moving.length ? moving.map((a) => `${a.name} can ${actionList(a.actions)}.`).join(' ') : 'Nothing in the scene can move yet.'}
           {!moving.length && !still.length && <>{' '}Open <Link to={worldProjectPath(project.id, 'assets')} className="text-port-accent hover:underline">Assets</Link>, choose More on an item, then Make it move.</>}
         </p>
         {still.length > 0 && <CastMovement project={project} cast={still} onSaved={onSaved} />}
         <SceneAsk {...ask} {...action} kind="animate" icon={Clapperboard} label={beats.length ? 'What should change?' : 'What should happen?'}
-          hold={moving.length ? null : 'Animate works once something in the scene can move.'}
+          hold={!moving.length ? 'Animate works once something in the scene can move.' : beatsEdited(times.draft) ? 'Save or cancel your changes above first. This starts from what is saved.' : null}
           example={star && other ? `${star.name} waits a moment, then goes to ${other.name}.` : 'She walks to the desk, sits down and opens the book.'} button="Animate" />
       </SceneSection>
 
@@ -272,17 +266,4 @@ function ShareScene({ project, filmId, sceneReady }) {
         onClose={() => setTracks(null)} onAdd={(selected) => promote(selected[0].id)} />
     </SceneSection>
   );
-}
-
-const BEAT_VERBS = { walk_to: 'goes to', sit: 'sits', lie: 'lies down', stand: 'stands up', pick_up: 'picks up', place_on: 'puts down', read: 'reads' };
-
-/** One beat in a sentence, with each asset's name and each spot's label (`names` holds a spot as "at <id>"). */
-function beatText(beat, names) {
-  const who = names.get(beat.actor ?? beat.prop) || beat.actor || beat.prop;
-  if (beat.kind === 'use' || beat.kind === 'act') {
-    return `${who}: ${actionWords(beat.action)}${beat.repeat > 1 ? `, ${beat.repeat} times` : ''}${beat.reverse ? ', backward' : ''}`;
-  }
-  const what = beat.prop ? names.get(beat.prop) || beat.prop : '';
-  const spot = beat.anchor && (names.get(`at ${beat.anchor}`) || beat.anchor);
-  return [who, BEAT_VERBS[beat.kind], what, beat.kind !== 'walk_to' && spot ? `at ${spot}` : spot].filter(Boolean).join(' ');
 }

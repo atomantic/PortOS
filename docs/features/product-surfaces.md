@@ -82,13 +82,16 @@ should be and choose **Arrange the scene**, then say what should happen and
 choose **Animate**. Things can lie, lean or stand upside down, and cast can lie
 down and get up. After each step PortOS renders the scene, checks the pictures
 and corrects what it can. **Use the suggestions** puts what is left into the
-field for the next try.
+field for the next try. **Change times or remove parts** edits what happens by
+hand and at once, to put a movement on a beat of the music. A script does the
+same with `PUT /api/world-builder/projects/:id/scene/beats`.
 
 The film follows what happens by itself: it opens wide, stays with whoever does
 something and closes in on whoever talks. **Camera and light** lists those shots
 to change, takes a description too, and has the light and lamps. A shot of
 someone or something finds a side with a clear view, stays on it while they
-move, and fills the frame whatever their size. **Make a preview** renders the
+move, and fills the frame whatever their size. Outdoors, a shot from afar shows
+the whole place up to the horizon. **Make a preview** renders the
 film and plays it on the Scene page. **Make the final video** renders it in full
 size as one video to download. Media History keeps it too, so a shot of a music
 video can use it. The film's own page adds sound. Share an asset pack ZIP

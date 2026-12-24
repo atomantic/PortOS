@@ -61,7 +61,7 @@ const round = (n) => Math.round(n * 1e6) / 1e6;
 export const hurriedBeats = (beats) => beats.flatMap(({ action, repeat: times, seconds: length }, index) => (
   times > 1 && length / times < MIN_REPEAT_SECONDS ? [{
     severity: 'error', code: 'BEAT_TOO_FAST', target: `beat ${index + 1}`,
-    message: `Beat ${index + 1} plays ${action} ${times} times in ${length} s, too fast to see. "seconds" is all the repeats together: give it at least ${round(times * MIN_REPEAT_SECONDS)}, or fewer repeats.`,
+    message: `Beat ${index + 1} plays ${action} ${times} times in ${length} s, too fast to see. That is all the repeats together: give it at least ${round(times * MIN_REPEAT_SECONDS)} s, or fewer repeats.`,
   }] : []));
 
 /**

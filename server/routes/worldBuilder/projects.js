@@ -8,7 +8,7 @@ import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
   addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, editWorldItemSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema, setWorldConceptModelSchema,
-  composeWorldRunSchema, patchWorldSceneRoomSchema, putWorldDirectionSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
+  composeWorldRunSchema, patchWorldSceneRoomSchema, putWorldBeatsSchema, putWorldDirectionSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
 const router = Router();
@@ -146,7 +146,13 @@ router.patch('/projects/:id/scene/room', asyncHandler(async (req, res) => {
 // How the scene is shot and lit (#25623); answers `{ saved, findings, scene }`.
 router.put('/projects/:id/scene/direction', asyncHandler(async (req, res) => {
   const { direction, revision } = validateRequest(putWorldDirectionSchema, req.body ?? {});
-  res.json(await (await scene()).saveWorldDirection(req.params.id, direction, { expectedRevision: revision }));
+  res.json(await (await scene()).editWorldDirection(req.params.id, direction, { expectedRevision: revision }));
+}));
+
+// What happens in the scene (#25622); answers `{ saved, findings, scene }`.
+router.put('/projects/:id/scene/beats', asyncHandler(async (req, res) => {
+  const { beats, revision } = validateRequest(putWorldBeatsSchema, req.body ?? {});
+  res.json(await (await scene()).editWorldBeats(req.params.id, beats, { expectedRevision: revision }));
 }));
 
 // The scene as a game / asset pack ZIP (#25624): world-manifest.json and the models it places.

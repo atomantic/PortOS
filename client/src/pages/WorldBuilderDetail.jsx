@@ -12,6 +12,7 @@ import WorldAssetsTab from '../components/worldBuilder/WorldAssetsTab.jsx';
 import WorldOverviewTab from '../components/worldBuilder/WorldOverviewTab.jsx';
 import WorldRunsTab from '../components/worldBuilder/WorldRunsTab.jsx';
 import WorldSceneTab from '../components/worldBuilder/WorldSceneTab.jsx';
+import { beatsEdited } from '../components/worldBuilder/WorldSceneBeats.jsx';
 import WorldDirectTab from '../components/worldBuilder/WorldDirectTab.jsx';
 import WorldAgentNotice from '../components/worldBuilder/WorldAgentNotice.jsx';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
@@ -46,19 +47,20 @@ function WorldProjectPage({ id }) {
   });
   const [adding, setAdding] = useState({});
   const saved = (next) => updateData((current) => current?.updatedAt > next.updatedAt ? current : next, { reconcilePending: true });
-  // Unsaved edits live here so they survive a tab switch: settings, shots, lights, items and instructions.
+  // Unsaved edits live here so they survive a tab switch: settings, what happens, shots, lights, items and instructions.
   const [draft, setDraft] = useState({});
   const [itemDrafts, setItemDrafts] = useState({});
   const [direction, setDirection] = useState(null);
+  const [beats, setBeats] = useState(null);
   const [briefs, setBriefs] = useState(NO_BRIEFS);
   const briefProps = (kind) => ({ brief: briefs[kind], setBrief: (text) => setBriefs((current) => ({ ...current, [kind]: text })) });
   useRecordTitle(project?.name);
   // Leaving the world would drop these edits, so it asks first; a tab of the same world keeps them.
-  const unsaved = project ? [overviewEdited(project, draft) && 'settings', direction && 'shots and lights',
+  const unsaved = project ? [overviewEdited(project, draft) && 'settings', beatsEdited(beats) && 'times', direction && 'shots and lights',
     hasUnsentBrief(project, briefs) && 'instructions', Object.values(adding).some((item) => Object.values(item || {}).some(Boolean)) && 'new item',
     project.conceptItems?.some((c) => itemDrafts[c.catalogId]) && 'item details'].filter(Boolean) : [];
   const leaveGuard = useUnsavedChangesGuard(unsaved.length > 0, { scopePath: worldProjectPath(id) });
-  const discardEdits = () => { setDraft({}); setDirection(null); setBriefs(NO_BRIEFS); setAdding({}); setItemDrafts({}); };
+  const discardEdits = () => { setDraft({}); setDirection(null); setBeats(null); setBriefs(NO_BRIEFS); setAdding({}); setItemDrafts({}); };
   const back = <Link to="/world-builder" className="port-btn port-btn-secondary"><ArrowLeft size={14} aria-hidden="true" /> All worlds</Link>;
 
   if (!project) {
@@ -92,7 +94,7 @@ function WorldProjectPage({ id }) {
           : tab === 'runs'
             ? <WorldRunsTab project={project} onSaved={saved} />
             : tab === 'scene'
-              ? <WorldSceneTab project={project} layout={briefProps('assemble')} action={briefProps('animate')} onSaved={saved} />
+              ? <WorldSceneTab project={project} layout={briefProps('assemble')} action={briefProps('animate')} times={{ draft: beats, setDraft: setBeats }} onSaved={saved} />
               : tab === 'direct'
                 ? <WorldDirectTab project={project} draft={direction} setDraft={setDirection} {...briefProps('direct')} onSaved={saved} />
                 : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={saved}

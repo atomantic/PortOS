@@ -11,6 +11,7 @@ import { IMAGE_GEN_MODE, IMAGE_GEN_MODES } from '../generationModes.js';
 import { LOCAL_SURFACE_MAP_MODE, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
 import { STARTABLE_RUN_KINDS, WORLD_CONCEPT_TYPES, sizeEstimateSchema } from './worldBuilderRuns.js';
 import { WORLD_ROLES } from './worldRoles.js';
+import { beatsSchema } from './sceneBeats.js';
 import { directionSchema } from './sceneDirection.js';
 
 export { WORLD_CONCEPT_TYPES };
@@ -215,14 +216,12 @@ export const composeWorldRunSchema = z.union(agentRunInputs);
 /** Build every concept that has no up-to-date model and is not left out; `agent` overrides the modeler for these runs. */
 export const buildAllWorldConceptsSchema = z.object({ kind: z.literal('prepare').optional(), agent: agentInput.optional() }).strict();
 
-/**
- * How the scene is shot and lit (#25623): the whole direction, or null to clear it, saved onto the
- * world.json `revision` the person edited (from the scene they read).
- */
-export const putWorldDirectionSchema = z.object({
-  direction: directionSchema.nullable(),
-  revision: z.string().trim().min(1).max(128).optional(),
-}).strict();
+// The world.json an edit was made on, from the scene it was read in.
+const sceneRevision = z.string().trim().min(1).max(128);
+/** How the scene is shot and lit (#25623): the whole direction, or null to clear it. */
+export const putWorldDirectionSchema = z.object({ direction: directionSchema.nullable(), revision: sceneRevision.optional() }).strict();
+/** What happens in the scene (#25622): every beat, or none. */
+export const putWorldBeatsSchema = z.object({ beats: beatsSchema, revision: sceneRevision.optional() }).strict();
 
 /** Whether the scene is outdoors: open sky and land out to the horizon in place of walls. */
 export const patchWorldSceneRoomSchema = z.object({ outdoors: z.boolean() }).strict();
