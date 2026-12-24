@@ -15,4 +15,31 @@ describe('ImageGenHeader runtime remedy', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Update runtime' }));
     expect(onInstallRuntime).toHaveBeenCalledWith('install-torch-venv');
   });
+
+  it('shows plain-language unavailability reason and keeps technicalDetail inside a collapsible disclosure', () => {
+    const onOpenSettings = vi.fn();
+    render(<ImageGenHeader
+      status={{
+        ready: false,
+        value: {
+          mode: 'codex',
+          reason: 'Codex is not installed on this machine. Install it or choose another provider in Settings.',
+          technicalDetail: 'spawn codex ENOENT',
+        },
+      }}
+      backends={{ available: [] }}
+      remix={{}}
+      actions={{ onOpenSettings }}
+    />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Unavailable: Codex is not installed on this machine.');
+    const details = alert.querySelector('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+    expect(details).toHaveTextContent('Technical details');
+    expect(details).toHaveTextContent('spawn codex ENOENT');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Settings' })[0]);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
 });

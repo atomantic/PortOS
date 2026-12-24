@@ -611,7 +611,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
             </div>
             <div className="space-y-1">
               <span className="block text-sm text-gray-400">Schedule</span>
-              <CronSchedulePicker value={cronExpression} onChange={(value) => set('cronExpression', value)} cronAriaLabel="Schedule (cron)" />
+              <CronSchedulePicker value={cronExpression} onChange={(value) => set('cronExpression', value)} cronAriaLabel="Backup schedule" />
               <p className="text-xs text-gray-500">Default schedule {describeCron(DEFAULT_BACKUP_CRON)}. Times use the configured timezone.</p>
             </div>
             <div className="space-y-1">

@@ -230,7 +230,7 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef, g
           className="w-4 h-4 mt-0.5 shrink-0"
         />
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
-          <span className="text-sm text-white">Enable tools (brain, goals, PM2, feeds, time, driving the page — click/fill/select/check…)</span>
+          <span className="text-sm text-white">Enable tools (brain, goals, background apps, feeds, time, driving the page — click/fill/select/check…)</span>
           <span className="text-xs text-gray-500">
             Needs a tool-use-capable model (Qwen2.5, Hermes-3, etc.).
           </span>
@@ -293,7 +293,7 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef, g
 
       {cfg.llm.codeAgent?.enabled === true && (
         <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pl-7">
-          <FormField label="Coding agent" hint={`Which CLI/TUI agent runs the task. 'System default' uses your active AI provider (${PROVIDERS_PAGE_BREADCRUMB}).`}>
+          <FormField label="Coding agent" hint={`Which coding agent runs the task. 'System default' uses your active AI provider (${PROVIDERS_PAGE_BREADCRUMB}).`}>
             <ProviderModelSelector
               compact
               label="Coding agent"
@@ -347,7 +347,7 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef, g
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
           <span className="text-sm text-white">Allow proactive speech</span>
           <span className="text-xs text-gray-500">
-            CoS can speak first for alerts and reminders. Disabled by default.
+            Agent Ops can speak first for alerts and reminders. Disabled by default.
           </span>
         </div>
       </label>

@@ -21,7 +21,7 @@ import { cronFromIntervalMs } from '../../lib/cronHelpers';
 export const LI_SOURCE_FIELDS = [
   { key: 'goals', label: 'Goals (GOALS.md)', hint: 'The app\'s inferred/authored product goals' },
   { key: 'appMetrics', label: 'App metrics (METRICS.md)', hint: 'The app\'s own success metrics — user-success / KPIs / production telemetry it tracks about itself' },
-  { key: 'cosMetrics', label: 'CoS metrics', hint: 'This install\'s autonomous coding-agent run stats (how PortOS\'s agents perform) — not the app\'s own product performance' },
+  { key: 'cosMetrics', label: 'Agent Ops metrics', hint: 'This install\'s autonomous coding-agent run stats (how PortOS\'s agents perform) — not the app\'s own product performance' },
   { key: 'healthReport', label: 'Health report', hint: 'Latest health / lint / test summary' },
   { key: 'planMd', label: 'PLAN.md', hint: 'The app\'s open work-plan items' },
   { key: 'openIssues', label: 'Open issues', hint: 'Currently open tracker issues' },
@@ -266,7 +266,7 @@ export default function LayeredIntelligenceTab({ appId, li, onChange, providers,
       <div className="flex items-start gap-2">
         <Brain size={16} className="text-port-accent mt-0.5 shrink-0" />
         <p className="text-xs text-gray-500">
-          The Layered Intelligence Loop perpetually reviews this app&apos;s telemetry and files improvement proposals via CoS. Enable it to run on the schedule below.
+          The Layered Intelligence Loop perpetually reviews this app&apos;s telemetry and files improvement proposals via Agent Ops. Enable it to run on the schedule below.
         </p>
       </div>
 
@@ -332,7 +332,7 @@ export default function LayeredIntelligenceTab({ appId, li, onChange, providers,
           onChange={onChange}
           label="Provider"
         />
-        <p className="text-xs text-gray-500 mt-1">Leave on &quot;Use default provider&quot; to run the loop with the active CoS provider.</p>
+        <p className="text-xs text-gray-500 mt-1">Leave on &quot;Use default provider&quot; to run the loop with the active Agent Ops provider.</p>
       </div>
 
       <div>
@@ -472,7 +472,7 @@ export default function LayeredIntelligenceTab({ appId, li, onChange, providers,
           <span className="text-sm text-white">
             Hand trivial, safe fixes to a coding agent
             <span className="block text-xs text-gray-500">
-              When the loop marks a proposal both trivial and safe, also queue an approval-gated CoS coding-agent task to implement it — instead of only filing the issue for later.
+              When the loop marks a proposal both trivial and safe, also queue an approval-gated Agent Ops coding-agent task to implement it — instead of only filing the issue for later.
             </span>
           </span>
         </label>

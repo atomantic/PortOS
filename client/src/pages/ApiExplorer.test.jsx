@@ -137,7 +137,7 @@ describe('ApiExplorer', () => {
     expect(await screen.findByText('cos.create-task')).toBeTruthy();
     expect(screen.getByText('No arbitrary shell or file-system access')).toBeTruthy();
     expect(screen.getByText('Mind: disabled')).toBeTruthy();
-    expect(screen.getByText('CoS Agent MCP')).toBeTruthy();
+    expect(screen.getByText('Agent Ops MCP')).toBeTruthy();
   });
 
   it('shows saved recipe provenance, revision, read actions, and the agent disabled reason', async () => {
@@ -153,7 +153,7 @@ describe('ApiExplorer', () => {
     expect(await screen.findByText('recipe.project-check')).toBeTruthy();
     expect(screen.getByText(/Persistent Mind library · revision 3/)).toBeTruthy();
     expect(screen.getByText(/Read actions: brain.search/)).toBeTruthy();
-    expect(screen.getByText(/CoS MCP: Saved recipe access is disabled/)).toBeTruthy();
+    expect(screen.getByText(/Agent Ops MCP: Saved recipe access is disabled/)).toBeTruthy();
   });
 
   it('keeps the current REST surface when earlier reads succeed or fail late', async () => {

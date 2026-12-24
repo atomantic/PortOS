@@ -160,7 +160,7 @@ function GsdSetupGuide({ gsd, appId, repoPath, onRefresh }) {
 
         {currentStep && (
           <p className="text-xs text-gray-500 mt-4">
-            Click <strong className="text-gray-400">Run</strong> to create a CoS agent task, or run <code className="text-cyan-400">{currentStep.command}</code> in Claude Code manually.
+            Click <strong className="text-gray-400">Run</strong> to create an Agent Ops agent task, or run <code className="text-cyan-400">{currentStep.command}</code> in Claude Code manually.
           </p>
         )}
       </div>

@@ -333,7 +333,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
                   Inject Privacy Vault identity facts
                   <span className="block text-xs text-gray-500 mt-0.5">
                     Adds vault records you marked &ldquo;share with twin&rdquo; (legal name, contact
-                    details, addresses) plus a one-line org summary to twin prompts and to CoS tasks that include the twin.
+                    details, addresses) plus a one-line org summary to twin prompts and to Agent Ops tasks that include the twin.
                     Decrypted only at injection time, never cached. Off by default — sharing PII is
                     opt-in per-field <em>and</em> globally here.
                   </span>

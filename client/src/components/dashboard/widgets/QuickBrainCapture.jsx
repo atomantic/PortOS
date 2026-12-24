@@ -330,7 +330,7 @@ export default function QuickBrainCapture() {
             {...analysis}
             targetAppLabel="Analyze for app"
             contextLabel="What should an agent do with this?"
-            contextPlaceholder="Describe what to learn or improve. A non-empty request queues a CoS agent."
+            contextPlaceholder="Describe what to learn or improve. A non-empty request queues an Agent Ops agent."
           />
           <ToggleChip
             id="quick-brain-youtube-implement"

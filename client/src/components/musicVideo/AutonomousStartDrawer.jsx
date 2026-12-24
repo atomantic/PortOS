@@ -314,7 +314,7 @@ export default function AutonomousStartDrawer({ open, onClose, onStarted }) {
               onModelChange={(model) => { setDirty(true); llm.setSelectedModel(model); }}
               effort={effort}
               onEffortChange={(next) => { setDirty(true); setEffort(next); }}
-              emptyProviderOption="Auto — a TUI provider when one is eligible"
+              emptyProviderOption="Auto — an interactive provider when one is eligible"
               emptyModelOption="Provider default"
               label="Direction LLM (brief, lyrics and every stage on Default)"
               disabled={submitting}

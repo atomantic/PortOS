@@ -199,7 +199,7 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
           onModelChange={(model) => { llm.setSelectedModel(model); setLlmTouched(true); }}
           effort={effort}
           onEffortChange={(next) => { setEffort(next); setLlmTouched(true); }}
-          emptyProviderOption="Auto — a TUI provider when one is eligible"
+          emptyProviderOption="Auto — an interactive provider when one is eligible"
           emptyModelOption="Provider default"
           label="Direction LLM (brief, lyrics and every stage on Default)"
           disabled={updating}

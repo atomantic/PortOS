@@ -53,7 +53,7 @@ it('requires a selected model even when the provider has no stored model list', 
   fireEvent.click(screen.getByRole('button', { name: 'Save research settings' }));
   await screen.findByText(/Research provider saved/);
   fireEvent.click(screen.getByRole('button', { name: 'Run research now' }));
-  await screen.findByText(/Research queued in CoS/);
+  await screen.findByText(/Research queued in Agent Ops/);
   expect(triggerCosOnDemandTask).toHaveBeenCalledWith('model-comparison-refresh', null, expect.objectContaining({ model: 'catalog-model' }));
 });
 
@@ -78,7 +78,7 @@ it('runs research only after an explicit click using saved valid provider settin
   fireEvent.click(screen.getByRole('button', { name: 'Save research settings' }));
   await screen.findByText(/Research provider saved/);
   fireEvent.click(screen.getByRole('button', { name: 'Run research now' }));
-  await screen.findByText(/Research queued in CoS/);
+  await screen.findByText(/Research queued in Agent Ops/);
   expect(triggerCosOnDemandTask).toHaveBeenCalledWith('model-comparison-refresh', null, {
     provider: 'example',
     model: 'research-model',

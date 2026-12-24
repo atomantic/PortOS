@@ -299,7 +299,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
             </div>
             <p className="text-xs text-gray-500 -mt-4">
               Hands-free or push-to-talk voice. Whisper (STT) + local TTS + your chosen LLM
-              provider with tool calling for real actions (brain capture, goal updates, PM2 control, feed
+              provider with tool calling for real actions (brain capture, goal updates, background app control, feed
               digests, time, and more). Pick a local provider (LM Studio, Ollama) to keep everything on
               this machine, or any OpenAI-compatible API.
             </p>

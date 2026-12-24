@@ -34,8 +34,8 @@ export default function IntervalBadge({ type, cronExpression, perpetual, autoSta
         <span
           className={`${badge('cyan')} whitespace-nowrap shrink-0`}
           title={showCadence
-            ? `These apps run this task on their own cron, whatever the cadence above says:\n${perApp.detail}`
-            : `These apps run this task on their own cron; every other app runs it only when triggered:\n${perApp.detail}`}
+            ? `These apps run this task on their own schedule, whatever the cadence above says:\n${perApp.detail}`
+            : `These apps run this task on their own schedule; every other app runs it only when triggered:\n${perApp.detail}`}
         >
           {perApp.count} app schedule{perApp.count === 1 ? '' : 's'}
         </span>

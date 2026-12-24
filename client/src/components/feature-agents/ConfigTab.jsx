@@ -265,7 +265,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
       {isCreate && form.autonomyLevel !== 'standby' && (
         <label className="flex items-start gap-2 text-sm text-gray-400">
           <input type="checkbox" checked={startOnCreate} onChange={event => setStartOnCreate(event.target.checked)} className="mt-1 accent-port-accent" />
-          <span>Start after creating. {usingCron ? 'The first run waits for the next scheduled time.' : 'The first run will start as soon as CoS can admit it.'}</span>
+          <span>Start after creating. {usingCron ? 'The first run waits for the next scheduled time.' : 'The first run will start as soon as Agent Ops can admit it.'}</span>
         </label>
       )}
 

@@ -32,7 +32,7 @@ const RUN_PAGE_SIZE = 100;
 const RUN_SOURCES = [
   { value: 'all', label: 'All' },
   { value: 'devtools', label: 'DevTools' },
-  { value: 'cos-agent', label: 'CoS' },
+  { value: 'cos-agent', label: 'Agent Ops' },
 ];
 const RUN_STATUSES = [
   { value: 'all', label: 'All Status' },
@@ -313,7 +313,7 @@ export default function RunsTab() {
               <ExecutionOptionsAttribution value={run.executionOptions} />
               {run.source === 'cos-agent' && (
                 <span className="text-xs text-port-accent-2 bg-port-accent-2/10 px-2 py-0.5 rounded">
-                  CoS
+                  Agent Ops
                 </span>
               )}
               {run.workspaceName && (

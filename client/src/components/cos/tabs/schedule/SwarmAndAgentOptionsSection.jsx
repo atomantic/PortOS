@@ -36,7 +36,7 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
           <p className="text-xs text-gray-500 mt-1">
             {SWARM_COUNT_OPTIONS.find(o => o.value === (config.taskMetadata?.swarmCount || 0))?.description}.
             {' '}{overlapEnabled && canOverlap
-              ? 'Each overlapping scheduled run spawns one swarm agent (one CoS agent slot) that claims up to this many issues in parallel.'
+              ? 'Each overlapping scheduled run spawns one swarm agent (one Agent Ops slot) that claims up to this many issues in parallel.'
               : <>Mirrors slashdo <code>/do:next --swarm</code> for GitHub and GitLab issue trackers.</>}
           </p>
         </div>
@@ -56,10 +56,10 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
       {taskType === 'claim-issue' && <MetadataToggleRow
         label="Overlap scheduled batches"
         description={canOverlap
-          ? 'GitHub only. Each cron tick can launch another claim-issue swarm agent while earlier swarms are still running, capped by global and per-project CoS agent limits. Empty queues or full slots start nothing.'
+          ? 'GitHub only. Each scheduled tick can launch another claim-issue swarm agent while earlier swarms are still running, capped by global and per-project Agent Ops limits. Empty queues or full slots start nothing.'
           : hasCustomClaimPrompt(config)
             ? 'Custom claim prompts use the ordinary schedule. Restore the shipped prompt to overlap batches.'
-            : 'Set a cron schedule (try every 5–10 minutes), turn off Perpetual, and select a swarm size first.'}
+            : 'Set a recurring schedule (try every 5–10 minutes), turn off Perpetual, and select a swarm size first.'}
         enabled={overlapEnabled}
         disabled={updating || (!overlapEnabled && !canOverlap)}
         ariaLabel="Overlap scheduled claim batches"

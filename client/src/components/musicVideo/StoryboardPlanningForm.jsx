@@ -20,7 +20,7 @@ export default function StoryboardPlanningForm({ project, review, ready, draft, 
     {importError && <p role="alert">{importError}</p>}
     {project.composition?.mode === 'document' && <div className="space-y-2 rounded border border-port-border p-2">
       <p className="text-sm">Document shot manifest</p>
-      <p className="text-xs text-port-text-muted">Export the composition in Shots. Have its author extract the actual shot IDs, timings and choreography from the source (for example timeline.js) into the JSON format below, keeping its documentDirectory and audioBasis from when that source was authored. A generic document section or Board row is not a shot list. Reauthor and reimport the composition after changing lyrics or timing, then import its matching manifest here.</p>
+      <p className="text-xs text-port-text-muted">Export the composition in Shots and import its matching shot manifest here. Generic document sections or Board rows do not replace authored source shots. After changing lyrics or timing, reauthor and reimport the composition, then upload the updated manifest.</p>
       <label htmlFor={fieldId('document-shots')} className="block text-sm">Import document shot manifest
         <input id={fieldId('document-shots')} type="file" accept=".json,application/json" disabled={dirty || review.busy || !project.productionReview?.draft || !project.composition.document} className={fieldClass}
           onChange={async e => {
@@ -32,7 +32,11 @@ export default function StoryboardPlanningForm({ project, review, ready, draft, 
             } catch (error) { setImportError(error.message); }
           }} />
       </label>
-      <details><summary className="cursor-pointer py-2 text-sm">Shot manifest format</summary><pre className="overflow-auto whitespace-pre-wrap break-all text-xs">{manifestExample}</pre></details>
+      <details>
+        <summary className="cursor-pointer py-2 text-sm">Shot manifest format</summary>
+        <p className="pb-1 text-xs text-port-text-muted">Extract the actual shot IDs, timings, and choreography from the composition source (for example <code>timeline.js</code>) into the JSON schema below, preserving its <code>documentDirectory</code> and <code>audioBasis</code> metadata from when that source was authored.</p>
+        <pre className="overflow-auto whitespace-pre-wrap break-all text-xs">{manifestExample}</pre>
+      </details>
       <p className="text-xs">{project.productionReview?.documentStoryboard ? `Bound source: ${project.productionReview.documentStoryboard.sourceFile}. Reimporting a document, changing audio or editing these shots requires a new matching manifest.` : 'No document shot manifest bound. Board scenes do not stand in for source shots.'}</p>
     </div>}
     {/* Song content and lyric-timing verification live on the Song step (LyricTimingCheck). */}

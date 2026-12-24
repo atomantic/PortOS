@@ -48,7 +48,7 @@ const STAGES = [
     // stage is a direct HTTP vision call (sceneEvaluator's `usableApiProvider`
     // requires `type === 'api'`), so agent CLI/TUI providers are not eligible
     // and pinning one would be silently ignored at run time.
-    help: 'Vision model that judges each rendered scene. Runs as a direct vision call, so it needs an API provider (Ollama / LM Studio) — agent CLI/TUI providers such as Claude Ollama TUI can\'t serve it.',
+    help: 'Vision model that judges each rendered scene. Runs as a direct vision call, so it needs an API provider (Ollama / LM Studio) — command-line or interactive coding-agent providers can\'t serve it.',
   },
 ];
 

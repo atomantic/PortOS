@@ -168,7 +168,7 @@ export default function PaletteActionForm({ item, error, submitting, onRun, onBa
         {confirmation && (
           <p role="status" className="wrap-anywhere text-sm text-gray-300">
             {item.id === 'pm2_restart'
-              ? `Restart the PM2 process matching “${confirmation.name}”?`
+              ? `Restart the background service matching “${confirmation.name}”?`
               : 'Confirm this action before it runs.'}
           </p>
         )}

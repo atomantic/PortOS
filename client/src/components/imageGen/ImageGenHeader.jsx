@@ -52,9 +52,15 @@ export default function ImageGenHeader({ status, backends, remix, actions }) {
               ) : (
                 <>
                   <AlertTriangle aria-hidden="true" className="w-3 h-3 shrink-0" />
-                  {status.unknown ? 'Could not verify' : 'Unavailable'}: {status.value.reason || 'Not connected'} —
+                  <span>{status.unknown ? 'Could not verify' : 'Unavailable'}: {status.value.reason || 'Not connected'}</span>
                   {remedyButton || (
                     <button type="button" onClick={actions.onOpenSettings} className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0">Settings</button>
+                  )}
+                  {status.value.technicalDetail && (
+                    <details className="w-full pt-1 text-left">
+                      <summary className="cursor-pointer text-[11px] underline decoration-dotted opacity-85 hover:opacity-100">Technical details</summary>
+                      <code className="mt-1 block break-all rounded bg-port-bg/80 px-2 py-1 font-mono text-[11px] text-port-text-muted">{status.value.technicalDetail}</code>
+                    </details>
                   )}
                 </>
               )}

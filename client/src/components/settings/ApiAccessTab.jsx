@@ -263,7 +263,7 @@ export function ApiAccessTab() {
               </span>
             </div>
             <p className="text-xs text-gray-500 mt-1">
-              A governed context and semantic-action surface for CoS agents running on this machine.
+              A governed context and semantic-action surface for Agent Ops agents running on this machine.
               It accepts loopback connections only, never tailnet or public traffic, and makes no LLM
               calls by itself. Context and action grants are independently opt-in.
             </p>
@@ -341,7 +341,7 @@ export function ApiAccessTab() {
               disabled={saving}
               onChange={(value) => patchAgentContextAction('manageEidoverse', value)}
               label="Allow private Eidoverse world management"
-              hint="Project resources, build bounded content, manage world roles, and speak as the persistent CoS identity."
+              hint="Project resources, build bounded content, manage world roles, and speak as the persistent Agent Ops identity."
             />
             <Toggle
               id="agent-context-action-browser-vault-fill"

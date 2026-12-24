@@ -6,7 +6,7 @@ const TERMINAL_PHASES = new Set(['complete', 'error']);
 const phaseLabel = (run) => {
   if (run.phase === 'start') return 'Starting AI…';
   if (run.phase === 'running') return run.message || 'AI is working…';
-  if (run.phase === 'ready') return run.message || 'TUI run is ready';
+  if (run.phase === 'ready') return run.message || 'Interactive session is ready';
   if (run.phase === 'applying') return run.message || 'Applying AI changes…';
   if (run.phase === 'complete') return run.message || 'AI update complete';
   if (run.phase === 'error') return run.message || 'AI update failed';

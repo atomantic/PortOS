@@ -53,7 +53,7 @@ export function selfImproveLine(si) {
   const what = si.title ? `: ${si.title}` : '';
   if (si.duplicate) return `Pipeline fix already tracked (${si.area})${what}`;
   if (!si.filed) return `Pipeline defect diagnosed (${si.area})${what} — filing it failed`;
-  return `Filed a PortOS fix task (${si.area})${what} — approve it in CoS to start the work`;
+  return `Filed a PortOS fix task (${si.area})${what} — approve it in Agent Ops to start the work`;
 }
 
 // One line for the observing orchestrator's run summary, shared by the run-ended
@@ -63,7 +63,7 @@ export function observerLine(ob) {
   const n = ob?.filed?.length || 0;
   if (n === 0) return null;
   const fresh = ob.filed.filter((f) => f.filed).length;
-  if (fresh === 0) return `Orchestrator: ${n} pipeline fix${n === 1 ? '' : 'es'} already tracked in CoS`;
+  if (fresh === 0) return `Orchestrator: ${n} pipeline fix${n === 1 ? '' : 'es'} already tracked in Agent Ops`;
   return `Orchestrator dispatched ${fresh} pipeline fix${fresh === 1 ? '' : 'es'} — PRs will review and merge on their own`;
 }
 

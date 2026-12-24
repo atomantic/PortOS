@@ -31,7 +31,7 @@ export default function CodeAuthoringPicker({ value, onChange, onValidityChange,
       emptyProviderOption="Choose an authoring provider" emptyModelOption="Choose an authoring model"
       includeDefaultModel disabled={disabled} loading={author.loading} compact alwaysShowModel
     />
-    <p className="text-xs text-port-text-muted">Required for every media mode. Choose an API provider or a supported headless CLI that disables tools. TUI sessions cannot author composition documents. The server rechecks compatibility before generation.</p>
+    <p className="text-xs text-port-text-muted">Required for every media mode. Choose an API provider or a supported headless command-line provider. Interactive terminal sessions cannot author composition documents. The server rechecks compatibility before generation.</p>
     {!author.loading && !valid && <p className="text-xs text-port-warning" role="status">Select an available code authoring provider and model before starting a run. Saved unavailable pins are retained until you replace them.</p>}
   </div>;
 }

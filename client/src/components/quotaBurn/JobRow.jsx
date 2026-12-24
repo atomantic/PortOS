@@ -73,7 +73,7 @@ export default function JobRow({
   // Where the cause is fixed: the master Improve switch lives in CoS Config,
   // anything else at the referenced task's own source.
   const fix = unavailable?.code === 'improvement-disabled'
-    ? { href: '/cos/config', label: 'CoS Config' }
+    ? { href: '/cos/config', label: 'Agent Ops Config' }
     : { href: taskSourceHref(job.taskRef), label: job.taskRef?.kind === 'custom' ? 'System Tasks' : 'Scheduled Tasks' };
   const actionButtonClass = 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center';
   const providers = providersForFamily(catalog.providers, familyId);

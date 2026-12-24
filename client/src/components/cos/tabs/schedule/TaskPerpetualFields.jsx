@@ -16,7 +16,7 @@ export default function TaskPerpetualFields({ config, edit, updating }) {
           <InfoTooltip label="What does Perpetual do?">
             {PERPETUAL_DESCRIPTION}. It applies to either cadence: an On-Demand
             perpetual task starts manually when automatic starts are off, and a Scheduled
-            one starts its drain on the cron slot and rechecks on the same schedule.
+            one starts its drain on the scheduled slot and rechecks on the same schedule.
           </InfoTooltip>
         </div>
         <ToggleSwitch
@@ -29,7 +29,7 @@ export default function TaskPerpetualFields({ config, edit, updating }) {
 
       {config.perpetual && selectedType === 'cron' && (
         <p className="text-xs text-gray-500">
-          Each cron slot starts a drain that runs back-to-back while actionable work remains;
+          Each scheduled slot starts a drain that runs back-to-back while actionable work remains;
           once it parks, the same schedule gates the next attempt.
         </p>
       )}
