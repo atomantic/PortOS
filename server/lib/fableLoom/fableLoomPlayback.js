@@ -12,7 +12,7 @@
  */
 
 import { LOOM_LIMITS } from './fableLoomLimits.js';
-import { resolveSceneClips } from './fableLoomClips.js';
+import { resolveSceneClips, sceneTakesChoice } from './fableLoomClips.js';
 import { computeGraphLayers } from './fableLoomGraph.js';
 import { clamp } from '../vectorMath.js';
 import { isNonBlankStr, trimTo } from '../textUtils.js';
@@ -44,7 +44,7 @@ export const resolveFableLoomProtagonistPresence = (node, loom = null) => {
     return node.protagonistPresence;
   }
   if (loom?.participationMode === 'helper'
-    && node?.playbackMode === 'decision'
+    && sceneTakesChoice(node)
     && node?.audienceConnection === 'connected') {
     return 'offscreen';
   }

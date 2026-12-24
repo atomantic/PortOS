@@ -4,7 +4,9 @@ import {
   analyzeStoryOutline,
   analyzeStoryOutlineTeleplaySync,
   describeStoryOutlineForPrompt,
+  outlineFromScenes,
   sanitizeStoryOutline,
+  settleExpandedEpisode,
 } from './fableLoomOutline.js';
 
 const validOutline = {
@@ -165,6 +167,24 @@ describe('FableLoom story beat outlines', () => {
       .toBe('onscreen');
     expect(helperOutline.scenes.find((scene) => scene.key === 's2').protagonistPresence)
       .toBe('offscreen');
+    const [ending] = sanitizeStoryOutline({
+      scenes: [{ key: 'end', isEnding: true, audienceConnection: 'connected' }],
+    }, { participationMode: 'helper' }).scenes;
+    expect(ending.protagonistPresence).toBe('onscreen');
+  });
+
+  it('follows the scenes when an ending was saved off-screen by its unused mode', () => {
+    const nodes = [
+      { id: 's1', title: 'Gate', prose: 'A gate.', playbackMode: 'cut', audienceConnection: 'connected', isEnding: false, endingLabel: '', transitions: [{ targetNodeId: 's2', intent: 'continue' }] },
+      { id: 's2', title: 'Home', prose: 'Home.', playbackMode: 'decision', audienceConnection: 'connected', isEnding: true, endingLabel: 'Home', transitions: [] },
+    ];
+    const episode = { id: 'ep-1', startNodeId: 's1', nodes };
+    const storyOutline = outlineFromScenes(episode, { participationMode: 'helper' });
+    storyOutline.scenes[1].protagonistPresence = 'offscreen';
+    storyOutline.validation = { status: 'valid', issues: [] };
+    const settled = settleExpandedEpisode({ ...episode, storyOutline }, { participationMode: 'helper' });
+    expect(settled.storyOutline.scenes[1].protagonistPresence).toBe('onscreen');
+    expect(settled.storyOutline.validation.status).toBe('valid');
   });
 
   it('requires every episode outline and configured delivery handoff before the series is ready', () => {

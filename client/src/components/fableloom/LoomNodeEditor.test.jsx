@@ -130,8 +130,9 @@ const renderHelperEditor = () => {
   );
 };
 
-const renderCanonicalEditor = (presence = 'onscreen', character = {}) => {
+const renderCanonicalEditor = (presence = 'onscreen', character = {}, { loomFields = {}, nodeFields = {} } = {}) => {
   const nodes = makeNodes([]);
+  Object.assign(nodes[0], nodeFields);
   nodes[0].protagonistPresence = presence;
   nodes[0].visualCanon = {
     mode: 'locked',
@@ -147,6 +148,7 @@ const renderCanonicalEditor = (presence = 'onscreen', character = {}) => {
     protagonistCharacterId: 'char-1',
     protagonistWardrobeId: 'coat',
     protagonistWardrobeLocked: true,
+    ...loomFields,
   };
   render(
     <MemoryRouter>
@@ -295,6 +297,15 @@ describe('LoomNodeEditor scene media', () => {
 
     expect(screen.getAllByText('More than one approved image for neutral. Keep one.')).toHaveLength(2);
     expect(screen.queryByText('Identity pack ready')).not.toBeInTheDocument();
+  });
+
+  it.each([[false, 'off-screen'], [true, 'on-screen']])('names the presence that a render uses by default (ending: %s)', (isEnding, presence) => {
+    renderCanonicalEditor(null, {}, {
+      loomFields: { participationMode: 'helper', audienceCommunicationMedium: 'radio' },
+      nodeFields: { isEnding, playbackMode: 'decision', audienceConnection: 'connected' },
+    });
+    expect(screen.getByRole('option', { name: `Inherit story default (${presence})` })).toBeInTheDocument();
+    expect(Boolean(screen.queryByText(/^Side-device conversation/))).toBe(!isEnding);
   });
 
   it('persists structured canon bindings and explicit storyboard approval', async () => {
