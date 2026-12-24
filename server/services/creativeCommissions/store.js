@@ -39,8 +39,8 @@
  * `assignment`, and `enabled` stay MACHINE-LOCAL (stripped from the wire, kept by
  * the receiver on merge, dormant on a fresh insert) so only the machine you
  * scheduled it on ever fires the cron. A sketch set's counts, sources and
- * explore percent travel too; its notes and render backends do not, and a
- * machine that has its own sketch set keeps it. The federated LWW key is a brief-scoped
+ * explore percent travel with the brief; its notes and render backends stay
+ * on their machine. The federated LWW key is a brief-scoped
  * clock (`briefUpdatedAt`) that advances only on a federated-field edit (or a
  * delete/restore), NOT the general `updatedAt` that machine-local edits and run
  * appends bump — so a schedule change or a recordCommissionRun can never push a
@@ -352,13 +352,18 @@ const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'f
 // LWW clock (`briefUpdatedAt`); a machine-local-only patch does not.
 const FEDERATED_COMMISSION_FIELDS = ['name', 'targetAbility', 'brief', 'generation', 'feedbackWindow'];
 
+/**
+ * A sketch set with the synced part of `synced` and the notes and render backends of `own`.
+ * Without `synced` (a sender from before v12, or an empty copy) `own` stays as it is.
+ */
+const mergeSketchSet = (own, synced) => (own && synced ? { ...own, ...sketchSetWireShape(synced) } : synced || own);
+
 /** Re-attach the receiver's local-only fields onto a winning remote; bump the UI clock. */
 function preserveLocalCommissionFields(remote, local) {
   if (!local) return remote;
   const out = { ...remote };
   for (const f of LOCAL_COMMISSION_FIELDS) out[f] = local[f];
-  // This machine's own sketch set wins; without one, the arriving shape stays.
-  if (local.sketchSet) out.sketchSet = local.sketchSet;
+  if (local.sketchSet) out.sketchSet = mergeSketchSet(local.sketchSet, remote.sketchSet);
   // The wire form set `updatedAt = briefUpdatedAt`; restore a real UI "last-changed"
   // clock (max of the two) while keeping the federated brief clock as the LWW key.
   out.updatedAt = new Date().toISOString();
@@ -1084,6 +1089,7 @@ export async function restoreCommission(id, patch) {
       // Never let a snapshot restore resurrect the machine-local fields — keep ours.
       schedule: current.schedule, runs: current.runs, assignment: current.assignment,
       enabled: current.enabled,
+      sketchSet: mergeSketchSet(current.sketchSet, patch?.sketchSet),
       // Advance the brief clock so the restore wins the next LWW and re-pushes.
       deleted: false, deletedAt: null, updatedAt: new Date().toISOString(), briefUpdatedAt: new Date().toISOString(),
     });

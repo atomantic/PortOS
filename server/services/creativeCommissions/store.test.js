@@ -76,7 +76,7 @@ const {
   submitCommissionFeedback,
   backfillAllCommissionFeedback,
   sanitizeCommissionForSync,
-  mergeCommissionRecord,
+  restoreCommission, mergeCommissionRecord,
   getCommissionForSync,
   mergeCommissionsFromSync,
   pruneTombstonedCommissions,
@@ -1074,16 +1074,27 @@ describe('a sketch set on another machine', () => {
     expect(next).toMatchObject({ enabled: false, sketchSet: { ...shape, notes: [], imageMode: 'local', clipMode: 'local' } });
   });
 
-  it('repairs an empty copy from an earlier sync, and keeps a machine\'s own set after that', () => {
+  it('repairs an empty copy from an earlier sync, and lets the newest edit decide what to make after that', () => {
     const { sketchSet: _lost, ...empty } = { ...origin(), enabled: false };
     const repaired = mergeCommissionRecord(empty, sanitizeRecordForWire('creativeCommission', origin()));
     expect(repaired).toMatchObject({ changed: true, next: { enabled: false, sketchSet: shape } });
 
-    const local = sanitizeCommission({ ...origin(), enabled: true, sketchSet: { ...sketchSet, counts: { text: 3 } } });
-    const renamed = { ...origin(), name: 'Renamed', briefUpdatedAt: '2026-02-01T00:00:00.000Z' };
-    const { next } = mergeCommissionRecord(local, sanitizeRecordForWire('creativeCommission', renamed));
+    const local = sanitizeCommission({ ...origin(), enabled: true, sketchSet: { ...sketchSet, counts: { text: 3 }, imageMode: 'local', notes: ['mine'] } });
+    const edited = (briefUpdatedAt) => sanitizeRecordForWire('creativeCommission', { ...origin(), name: 'Renamed', briefUpdatedAt });
+    const { next } = mergeCommissionRecord(local, edited('2026-02-01T00:00:00.000Z'));
     expect(next).toMatchObject({ name: 'Renamed', enabled: true, schedule: local.schedule });
-    expect(next.sketchSet).toEqual(local.sketchSet);
+    expect(next.sketchSet).toEqual({ ...shape, imageMode: 'local', clipMode: 'grok', notes: ['mine'] });
+    expect(mergeCommissionRecord(local, edited('2025-12-01T00:00:00.000Z')).changed).toBe(false);
+
+    // A sender from before v12 has no slot for the set, so its rename leaves the set alone.
+    const { sketchSet: _noSlot, ...older } = edited('2026-02-01T00:00:00.000Z');
+    expect(mergeCommissionRecord(local, older).next).toMatchObject({ name: 'Renamed', sketchSet: local.sketchSet });
+  });
+
+  it('restores what to make from a conflict copy and keeps this machine\'s notes and backends', async () => {
+    records.set('commission-sketches', origin());
+    const restored = await restoreCommission('commission-sketches', { sketchSet: { counts: { text: 2 }, sources: [], explorePercent: 0 } });
+    expect(restored.sketchSet).toEqual({ ...sketchSet, counts: { image: 0, clip: 0, synth: 0, text: 2 }, sources: [], explorePercent: 0 });
   });
 
   it('advances the brief clock only when the synced part of the set changes', async () => {
