@@ -10,7 +10,7 @@ import { dataTree, foldDataTree, servedFilesFor, addHandedDir } from './servedTr
  * repository tooling under `scripts/`; a product or library module's git use
  * is controlled by the test that calls it.
  */
-export const gitRuleApplies = (rel, testRel) => rel === testRel || rel.startsWith('scripts/');
+const gitRuleApplies = (rel, testRel) => rel === testRel || rel.startsWith('scripts/');
 
 const NESTED_VITEST_CONFIGS = new Set([
   'server/vitest.config.js',
@@ -28,7 +28,7 @@ export const COLLECTION_FIXTURE_SOURCE = 'scripts/perf/collectionFixtureSources.
 // completely to the source inventory below. A source edit needs an updated proof.
 const COLLECTION_FIXTURE_SOURCE_SHA = '488d63e69cb1be10ecca1146426293ea70ba5a6ca06e83df0088e97520e58b34';
 export const knownCollectionFixtureSource = a => fileHash(a, COLLECTION_FIXTURE_SOURCE) === COLLECTION_FIXTURE_SOURCE_SHA;
-export const usesCollectionFixtureInventory = (a, testRel, rel) =>
+const usesCollectionFixtureInventory = (a, testRel, rel) =>
   testRel === COLLECTION_FIXTURE_TEST && rel === COLLECTION_FIXTURE_SOURCE && knownCollectionFixtureSource(a);
 
 /**
@@ -38,7 +38,7 @@ export const usesCollectionFixtureInventory = (a, testRel, rel) =>
  * template directory also lists that directory's browser tests, and that
  * must not turn every importer into a real-browser test.
  */
-export function reachesChrome(a, roots, walk) {
+function reachesChrome(a, roots, walk) {
   const seen = new Set();
   const pending = [...roots];
   while (pending.length) {
@@ -71,7 +71,6 @@ export function gather(a, roots, { walk, testRel = null, stop = null, followMock
     trusting: [], // members whose contained paths rely on one
     namedTrusts: [],
     mocked: new Set(replacedBySetup(a).modules),
-    hasOpenReads: false,
     never: false,
     git: false,
     gitFixture: false,
@@ -127,8 +126,8 @@ export function gather(a, roots, { walk, testRel = null, stop = null, followMock
   // other test keeps the older reading (a directory passed along is a value).
   if (testRel !== null && g.members.has(testRel) && reachesChrome(a, roots, walk)) addBrowserInputs(a, g, testRel, served);
   for (const [name, version] of g.dataPackages) if (!g.packageVersions.has(name)) g.packageVersions.set(name, version);
-  const { members, inputs, absent, packageVersions: packages, tools, trees, servedRoots, unresolvedEdges, unresolvedInputs, hasOpenReads, never, git, gitFixture, gitRefusal, gitMember } = g;
-  return { members, inputs, absent, packages, tools, trees, directoryInputs: g.directoryInputs, servedRoots, unresolvedEdges, unresolvedInputs, hasOpenReads, never, git, gitFixture, gitRefusal, gitMember };
+  const { members, inputs, absent, packageVersions: packages, tools, trees, servedRoots, unresolvedEdges, unresolvedInputs, never, git, gitFixture, gitRefusal, gitMember } = g;
+  return { members, inputs, absent, packages, tools, trees, directoryInputs: g.directoryInputs, servedRoots, unresolvedEdges, unresolvedInputs, never, git, gitFixture, gitRefusal, gitMember };
 }
 
 /** Fold one closure member's own facts into the gathering `g`. */
@@ -159,7 +158,6 @@ function foldMember(a, g, rel, f, testRel, nestedConfigPolicy = false) {
   // guess, whichever member reads it: a library module's read lands wherever its caller or its
   // own data says, which no key line follows (#16660). Unlike the two rules above, no caller
   // proves it: such a module resolves the name, or joins it with `pathWithin()`.
-  if (f.openReads.size > 0) g.hasOpenReads = true;
   for (const reason of f.openReads) g.unresolvedInputs.push(`${rel}: ${reason}`);
   // A library's explicit guard is part of the read proof. Keep the existing scope for
   // directory-listing and UUID inference, including recorded dynamic imports.
@@ -244,7 +242,7 @@ function reportVoidedTrusts(a, g) {
   }
 }
 
-export function browserFixtureOwners(testRel, members) {
+function browserFixtureOwners(testRel, members) {
   const owners = [testRel];
   for (const rel of members) if (rel !== testRel && TEST_FIXTURE_HELPER_RE.test(rel)) owners.push(rel);
   return owners;

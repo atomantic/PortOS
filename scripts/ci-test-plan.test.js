@@ -198,7 +198,7 @@ describe('pull request check', () => {
       full: false, native: false, build: true, smoke: true, db: false, browserFiles: [], windowsFiles: [], lint: { mode: 'files' }, shards: { server: [1], client: [1] },
     });
     expect(plan.server).toEqual({
-      mode: 'files', sources: [], files: [...own, ...nearest.slice(0, MAX_TARGETED_TEST_FILES - own.length)].sort(),
+      mode: 'files', files: [...own, ...nearest.slice(0, MAX_TARGETED_TEST_FILES - own.length)].sort(),
     });
     expect(plan.client.files).toEqual(['client/src/components/settings/SettingsPanel.test.jsx', page, ...clientGuards]);
   });

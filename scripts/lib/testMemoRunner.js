@@ -1,17 +1,9 @@
 /**
  * Reuse trusted green test results and record new results for CI and pregate.
  *
- * Selection is closure-based (`testMemo.js`): in `related` mode a test is
- * selected when a changed source is in its module closure, or when its edges
- * could not all be resolved. A test with a version 2 memo record (per-module
- * digests) is narrowed: lazy `import()` edges count only where the record
- * cannot vouch for them (`recordedReach`), so a hub's lazy fan-out no longer
- * selects every suite. The planner's explicit files are always added. A
- * gate-tooling test stays in a related walk only when a changed source
- * reaches its real inputs. Any other `scripts/` suite follows the same rule
- * unless a changed source is a tooling owner (`TOOLING_OWNER_RE`). The planner
- * may also select heavyweight tooling suites explicitly through their owner paths.
- * Vitest then receives the exact list through a selection file
+ * A plan covers a whole workspace (`full`) or a list of test files (`files`).
+ * A file whose inputs hash to a key that a trusted run verified green is skipped
+ * (`testMemo.js`). Vitest receives the exact rest through a selection file
  * (`vitestRunnerSelection` in `scripts/vitestCiPool.js`).
  *
  * Recording: Vitest's `experimental.recordDependencies` depfile names the
@@ -30,8 +22,8 @@
  *
  * Sharding: the runner partitions the memo-independent candidate inventory
  * (`serverShardSlice` pins costly server and client suites over the hash),
- * then evaluates related reach and memo hits within the owned slice. Each
- * file has one owner across shards even when their memo records differ.
+ * then evaluates memo hits within the owned slice. Each file has one owner
+ * across shards even when their memo records differ.
  * Vitest itself never receives `--shard`.
  */
 
@@ -41,10 +33,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { join } from 'node:path';
 import { collectionFixtureSources } from '../perf/collectionFixtureSources.js';
-import { uniqueSorted, getAlwaysRunTests, isGateToolingTest, TOOLING_OWNER_RE } from './ciPlanRules.js';
+import { uniqueSorted, getAlwaysRunTests } from './ciPlanRules.js';
 import { isGuardTest } from './guardScanners.js';
 import { NEVER_MARKER, TEST_MEMO_NEVER, WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createDiskFs, createTestMemoAnalyzer } from './testMemo.js';
-import { createRelatedTestMatcher } from './testMemo/analyzer.js';
 import { createReadCoverageCheck } from './testMemo/readCoverage.js';
 import { loadFactsCache } from './testMemo/factsCache.js';
 import { memoDirs, pruneMemoStore, readMemoEntry, readMemoRecord, writeMemoEntry, writeMemoRecord } from './testMemoStore.js';
@@ -63,17 +54,14 @@ export { createToolVersionResolver } from './testMemoToolVersions.js';
  * a tree guard (`*.guard.test.js`) or another always-run test, is named in
  * `TEST_MEMO_NEVER`, or carries the
  * `// test-memo: never` marker itself. Deciding that here is what spares a
- * full or files plan of tree-wide guards the closure walk (seconds per stage)
- * whose only possible answer is "run it". An unreadable file is not decided
+ * plan of tree-wide guards the closure walk (seconds per stage) whose only
+ * possible answer is "run it". An unreadable file is not decided
  * here; the analyzer reports it.
  */
 const neverMemoized = (test, repoRoot, alwaysRun) => {
   if (alwaysRun.has(test) || isGuardTest(test) || TEST_MEMO_NEVER[test]) return true;
   try { return NEVER_MARKER.test(readFileSync(join(repoRoot, ...test.split('/')), 'utf8')); } catch { return false; }
 };
-
-/** True when a changed source is a member or a non-module input of the verdict's closure. */
-const reachesClosure = (info, sources) => sources.some((rel) => info.closure.has(rel) || info.inputs.has(rel));
 
 function createMemoRunAnalysis({ scope, repoRoot, env = process.env, platform, arch, nodeVersion, toolVersion, freshToolVersion = toolVersion,
   requireToolVersions, planBeforeClientSetup, planBeforeServerSetup, caseFilter = [], acceptVerdictsFrom, listFiles = listRepositoryFiles, factsCache }) {
@@ -86,12 +74,12 @@ function createMemoRunAnalysis({ scope, repoRoot, env = process.env, platform, a
     planBeforeClientSetup, planBeforeServerSetup, caseFilter, acceptVerdictsFrom, listFiles: () => listFiles(repoRoot), factsCache };
   // Built on first use: a plan whose candidates are all unmemoizable never pays for the base closure.
   let primary = null;
-  const analyze = (test, recorded, digests = null, served = null) => {
+  const analyze = (test, recorded, served = null) => {
     if (!primary) {
       const analyzer = createTestMemoAnalyzer(options);
       primary = { analyzer, baseClosure: analyzer.workspaceBase(WORKSPACE_BASE_INPUTS[scope], WORKSPACE_SETUP_ENTRIES[scope]) };
     }
-    return primary.analyzer.analyzeTest(test, { baseClosure: primary.baseClosure, recorded, digests, served });
+    return primary.analyzer.analyzeTest(test, { baseClosure: primary.baseClosure, recorded, served });
   };
   // A second analyzer with empty caches re-reads every input after the run,
   // so an entry is written only for inputs that did not change meanwhile.
@@ -103,10 +91,7 @@ function createMemoRunAnalysis({ scope, repoRoot, env = process.env, platform, a
     }
     return fresh.analyzer.analyzeTest(test, { baseClosure: fresh.baseClosure, recorded, served, readCoverage: scope === 'server' });
   };
-  // Digests for a new record come from the post-run analyzer, whose key matched the pre-run one.
-  const moduleDigest = (rel) => fresh?.analyzer.moduleDigest(rel) ?? null;
-
-  return { analyze, freshAnalyze, moduleDigest, caseFiltered: caseFilter.length > 0 };
+  return { analyze, freshAnalyze };
 }
 
 /**
@@ -127,14 +112,14 @@ export function prepareMemoRun(run, { memoDir, ...options }) {
       continue;
     }
     const record = readMemoRecord(memoDir, scope, test);
-    const info = analysis.analyze(test, record?.modules ?? null, null, record?.served ?? null);
+    const info = analysis.analyze(test, record?.modules ?? null, record?.served ?? null);
     // Capture the static floor now. recordTestMemo compares it after Vitest.
     verdicts.set(test, { floor: info.floor });
   }
   return { ...analysis, run, unmemoizable, verdicts, factsCache };
 }
 
-/** Partition the complete memo-independent inventory before evaluating related reach or skipping green tests. */
+/** Partition the complete memo-independent inventory before skipping green tests. */
 export function sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, env, platform,
   shardSlice = serverShardSlice, listTests = listWorkspaceTests }) {
   const candidates = mode === 'files' ? uniqueSorted(repoFiles)
@@ -143,73 +128,43 @@ export function sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, e
   return { candidates, owned };
 }
 
-function createLauncherRelatedMatcher(sources) {
-  const matches = createRelatedTestMatcher(sources);
-  // An unresolved edge or open read would select a script suite on any diff.
-  // Include it in the related walk only if the diff reaches its real inputs.
-  // A changed tooling owner (any script, workflow or manifest) keeps every script suite
-  // in the walk, because such a suite can break with no import edge into the change.
-  const ownsTooling = sources.some((rel) => TOOLING_OWNER_RE.test(rel));
-  const closureOnly = (test) => isGateToolingTest(test) || (!ownsTooling && test.startsWith('scripts/'));
-  return (test, info) => matches(test, info) && (!closureOnly(test) || reachesClosure(info, sources));
-}
-
 /**
- * The runner's selection and memo verdicts for one workspace. Verdicts cover
- * only owned candidates. For related plans, selection is also local to the
- * shard because reach is determined from those verdicts.
+ * The runner's selection (`slice`: this shard's files) and memo verdicts for one workspace.
  *
  * @param {object} options
  * @param {'server'|'client'|'db'} options.scope
- * @param {'full'|'files'|'related'} options.mode
+ * @param {'full'|'files'} options.mode
  * @param {string[]} options.repoFiles planner-selected test files (repo-relative)
- * @param {string[]} options.repoSources changed sources for related mode (repo-relative)
  * @param {string|string[]|null} options.memoDir null when the memo is off; several directories read in order (`testMemoStore.js`)
  * @param {object|null} [options.factsCache] parsed file facts from earlier runs (`factsCache.js`); loaded from the store by default
  * @param {Array<{label: string, env: object, caseFilter: string[]}>} [options.acceptVerdictsFrom]
  *   settings whose green entry may also skip a file here (`createTestMemoAnalyzer`)
  * @param {string} [options.provisionableTool] tool that setup can change, for counting misses that may still become hits
  * @param {string[]|null} [options.inspectOnly] preflight subset to inspect after determining the complete shard ownership
- * @returns {{ selected: string[], run: string[], skipped: Array<{test: string, via: 'recorded'|'floor', from?: string}>,
+ * @returns {{ slice: string[], run: string[], skipped: Array<{test: string, via: 'recorded'|'floor', from?: string}>,
  *   unsettled: number, unmemoizable: Set<string>, analyze: (test: string, recorded: string[]) => object, verdicts: Map }}
  */
-export function planTestMemo({ scope, mode, repoFiles, repoSources, memoDir, repoRoot, shard = null, env = process.env, platform, arch, nodeVersion, toolVersion = () => null, freshToolVersion = toolVersion, requireToolVersions = false, provisionableTool, planBeforeClientSetup = false, planBeforeServerSetup = false, caseFilter = [], acceptVerdictsFrom = [], listFiles = listRepositoryFiles, shardSlice = serverShardSlice, listTests = listWorkspaceTests, readRecord = readMemoRecord, readEntry = readMemoEntry, factsCache = memoDir ? loadFactsCache(memoDir, scope) : null, inspectOnly = null }) {
-  const { candidates, owned: shardOwned } = sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, env, platform, shardSlice, listTests });
-  // Preflight callers may inspect a subset, but only after ownership is
-  // computed from the full inventory. Their reach and memo rules are the same
-  // as those of the subsequent unrestricted test run.
-  const owned = inspectOnly === null ? shardOwned : shardOwned.filter(test => inspectOnly.includes(test));
-  // Full and files modes already know what to run without analyzing never-memoized tests.
+export function planTestMemo({ scope, mode, repoFiles, memoDir, repoRoot, shard = null, env = process.env, platform, arch, nodeVersion, toolVersion = () => null, freshToolVersion = toolVersion, requireToolVersions = false, provisionableTool, planBeforeClientSetup = false, planBeforeServerSetup = false, caseFilter = [], acceptVerdictsFrom = [], listFiles = listRepositoryFiles, shardSlice = serverShardSlice, listTests = listWorkspaceTests, readRecord = readMemoRecord, readEntry = readMemoEntry, factsCache = memoDir ? loadFactsCache(memoDir, scope) : null, inspectOnly = null }) {
+  const { owned } = sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, env, platform, shardSlice, listTests });
+  // Preflight callers may inspect a subset, but only after ownership is computed from the full inventory.
+  const slice = inspectOnly === null ? owned : owned.filter((test) => inspectOnly.includes(test));
   const alwaysRun = new Set(getAlwaysRunTests());
-  const unmemoizable = new Set(mode === 'files' || (mode === 'full' && memoDir)
-    ? owned.filter((test) => neverMemoized(test, repoRoot, alwaysRun)) : []);
+  const unmemoizable = new Set(memoDir ? slice.filter((test) => neverMemoized(test, repoRoot, alwaysRun)) : []);
   const analysis = createMemoRunAnalysis({ scope, repoRoot, env, platform, arch, nodeVersion, toolVersion, freshToolVersion,
     requireToolVersions, planBeforeClientSetup, planBeforeServerSetup, caseFilter, acceptVerdictsFrom, listFiles, factsCache });
   const { analyze } = analysis;
 
-  // Closures are needed to look up memo entries and to resolve a related
-  // plan. With the memo off, a full or files plan is just its list — the
-  // analysis of a whole workspace (~10s) must not sit in front of Vitest,
-  // least of all for a launcher the browser supervisor holds to a deadline.
+  // With the memo off a plan is just its list: the analysis of a whole workspace (~10s)
+  // must not sit in front of Vitest, least of all for a launcher the browser supervisor
+  // holds to a deadline.
   const verdicts = new Map();
-  if (memoDir || mode === 'related') {
-    for (const test of owned) {
+  if (memoDir) {
+    for (const test of slice) {
       if (unmemoizable.has(test)) continue;
-      const record = memoDir ? readRecord(memoDir, scope, test) : null;
-      // Digests only matter to related selection; other modes skip the narrowed walk.
-      verdicts.set(test, analyze(test, record?.modules ?? null, mode === 'related' ? record?.digests ?? null : null, record?.served ?? null));
+      const record = readRecord(memoDir, scope, test);
+      verdicts.set(test, analyze(test, record?.modules ?? null, record?.served ?? null));
     }
   }
-
-  let selected = inspectOnly === null ? candidates : candidates.filter(test => inspectOnly.includes(test));
-  if (mode === 'related') {
-    const ownedTests = new Set(owned);
-    const explicit = repoFiles.filter((test) => ownedTests.has(test));
-    const matches = createLauncherRelatedMatcher(repoSources);
-    const reached = [...verdicts].filter(([test, info]) => matches(test, info)).map(([test]) => test);
-    selected = uniqueSorted([...reached, ...explicit]);
-  }
-  const slice = mode === 'related' ? selected : owned;
 
   const skipped = [];
   const run = [];
@@ -241,13 +196,12 @@ export function planTestMemo({ scope, mode, repoFiles, repoSources, memoDir, rep
       unsettled += 1;
     }
   }
-  const narrowed = mode === 'related' ? [...verdicts.values()].filter((info) => info.narrowed).length : 0;
-  return { selected, slice, run, skipped, unsettled, unmemoizable, unanalyzed, narrowed, ...analysis, verdicts, factsCache };
+  return { slice, run, skipped, unsettled, unmemoizable, unanalyzed, ...analysis, verdicts, factsCache };
 }
 
 export function memoSummaryLine(plan) {
   const facts = plan.factsCache?.stats();
-  return `🧠 Test memo: skipped ${plan.skipped.length} of ${plan.slice.length} selected files (closure unchanged); running ${plan.run.length}.${plan.unanalyzed ? ` ${plan.unanalyzed} never-memoized guards not analyzed.` : ''}${plan.narrowed ? ` Related selection used ${plan.narrowed} digest records.` : ''}${facts && (facts.hits || facts.misses) ? ` Parsed ${facts.misses} files, reused ${facts.hits}.` : ''}`;
+  return `🧠 Test memo: skipped ${plan.skipped.length} of ${plan.slice.length} selected files (closure unchanged); running ${plan.run.length}.${plan.unanalyzed ? ` ${plan.unanalyzed} never-memoized guards not analyzed.` : ''}${facts && (facts.hits || facts.misses) ? ` Parsed ${facts.misses} files, reused ${facts.hits}.` : ''}`;
 }
 
 /**
@@ -318,14 +272,12 @@ export function recordTestMemo({ scope, repoRoot, memoDir, plan, passed, depende
     const floorReason = refusal(info.floor, 'floor');
     if (floorReason) refused.push(`floor key: ${floorReason}`);
     else { writeEntry(memoDir, info.floor.key, meta); written += 1; }
-    const recorded = modules ? plan.analyze(test, modules, null, servedFiles).recorded : null;
+    const recorded = modules ? plan.analyze(test, modules, servedFiles).recorded : null;
     const missingModules = dependencies ? 'Vitest recorded no modules for this file' : 'no readable Vitest dependency file';
     const recordedReason = modules ? refusal(recorded, 'recorded') : missingModules;
     if (recordedReason) refused.push(`recorded key: ${recordedReason}`);
     else {
-      // A case-filtered run loaded only what its cases reached: the list keys this
-      // filter's entry, but digests would let it narrow selection for any other run.
-      writeRecord(memoDir, scope, test, modules, plan.caseFiltered ? () => null : plan.moduleDigest, servedFiles);
+      writeRecord(memoDir, scope, test, modules, servedFiles);
       writeEntry(memoDir, recorded.key, meta);
       written += 1;
     }

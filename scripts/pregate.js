@@ -91,7 +91,7 @@ function quickPlan(changedFiles, presentFiles, { shellFiles = null } = {}) {
   const shellSet = shellFiles ? new Set(shellFiles) : null;
   const files = changedFiles.filter((path) => present.has(path) && isLintSurface(path, { shellFiles: shellSet }));
   const shellLint = files.some((path) => (shellSet ? shellSet.has(path) : selectShellFiles([path]).length > 0));
-  const idle = { mode: 'skip', files: [], sources: [] };
+  const idle = { mode: 'skip', files: [] };
   return { server: idle, client: idle, browser: { files: [] }, lint: { mode: files.length > 0 ? 'files' : 'skip', files }, shellLint };
 }
 

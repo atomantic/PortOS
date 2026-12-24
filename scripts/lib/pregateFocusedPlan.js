@@ -35,12 +35,10 @@ export function downgradeFullPlan(plan, trackedFiles, changedFiles = []) {
     server: {
       mode: 'files',
       files: [...new Set([...getAlwaysRunTests(trackedFiles).filter((path) => tracked.has(path)), ...serverStructuralGuards])],
-      sources: [],
     },
     client: {
       mode: clientGuards.length > 0 || clientStructuralGuards.length > 0 ? 'files' : 'skip',
       files: [...new Set([...clientGuards, ...clientStructuralGuards])],
-      sources: [],
     },
     // A scoped plan already lints only its changed files; only a full plan lints everything.
     lint: plan.full ? { mode: 'full', files: [] } : plan.lint,
@@ -61,7 +59,7 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
   const runnable = tests.map(path => guardRunnerFor(path) ?? path).filter(path => tracked.has(path));
   for (const scope of ['server', 'client']) {
     const files = [...new Set([...local[scope].files, ...runnable.filter(path => scope === 'client' ? path.startsWith('client/') : !path.startsWith('client/'))])];
-    local[scope] = { mode: files.length ? 'files' : 'skip', files, sources: [] };
+    local[scope] = { mode: files.length ? 'files' : 'skip', files };
   }
   return Object.assign(local, { relatedOverflow, clientBrowser });
 }

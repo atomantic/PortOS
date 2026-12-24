@@ -1,6 +1,6 @@
 import { TREE, keyOf, options } from './testMemo.testFixtures.js';
 import { describe, expect, it } from 'vitest';
-import { WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createTestMemoAnalyzer, relatedTests } from './testMemo.js';
+import { WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createTestMemoAnalyzer } from './testMemo.js';
 
 // #18634: a suite that spawns git was refused whatever it did with it, since
 // repository state is in no key. One that only drives git inside repositories
@@ -314,20 +314,20 @@ describe('Git reached through a product module', () => {
 
 // #24827: a git pathspec naming a JS file is not a spawned module.
 describe('git pathspec literals', () => {
-  const test = 'server/lib/pathspec.test.js';
   const app = 'client/src/App.jsx';
-  const selected = (call) => {
-    const tree = { ...TREE, [app]: 'export default 1;\n', [test]: ["// test-memo: git-fixture", "import { execFileSync } from 'node:child_process';", call].join('\n') };
-    const analyzer = createTestMemoAnalyzer({ ...options(tree), workspaceRel: 'server', toolVersion: () => 'git version 2.50.1' });
-    const baseClosure = analyzer.workspaceBase(WORKSPACE_BASE_INPUTS.server, WORKSPACE_SETUP_ENTRIES.server);
-    return relatedTests(new Map([[test, analyzer.analyzeTest(test, { baseClosure })]]), [app]);
+  /** Whether the key moves with App.jsx when a product module the test imports makes `call`. */
+  const keysApp = (call) => {
+    const tree = { ...TREE, [app]: 'export default 1;\n', 'server/lib/a.js': `import { execFileSync } from 'node:child_process';\n${call}\n` };
+    const before = keyOf(tree).floor;
+    expect(before.memoizable).toBe(true);
+    return keyOf({ ...tree, [app]: 'export default 2;\n' }).floor.key !== before.key;
   };
 
-  it('does not pull the named JS file into the closure of a git call', () => {
-    expect(selected("execFileSync('git', ['diff', '--', 'client/src/App.jsx'], { cwd: '.' });")).toEqual([]);
+  it('does not key the JS file a git call names', () => {
+    expect(keysApp("execFileSync('git', ['diff', '--', 'client/src/App.jsx'], { cwd: '.' });")).toBe(false);
   });
 
   it('still treats the same literal as a spawned module for a JS runner', () => {
-    expect(selected("execFileSync('node', ['client/src/App.jsx'], { cwd: '.' });")).toEqual([test]);
+    expect(keysApp("execFileSync('node', ['client/src/App.jsx'], { cwd: '.' });")).toBe(true);
   });
 });

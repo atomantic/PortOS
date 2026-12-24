@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { createDiskFs, createTestMemoAnalyzer, relatedTests } from '../lib/testMemo.js';
+import { createDiskFs, createTestMemoAnalyzer } from '../lib/testMemo.js';
 import { collectionFixtureSources } from './collectionFixtureSources.js';
 
 const SUITE = 'scripts/perf/collectionFixture.db.test.js';
@@ -74,9 +74,6 @@ it('keys indexed members and their working bytes without taking unrelated or unt
   expect(verdict().floor.key).not.toBe(start.floor.key);
   git('rm', '--cached', '--', 'server/untracked.js', 'scripts/lib/shared.js');
   expect(verdict().floor.key).toBe(start.floor.key);
-  const analyzed = new Map([[SUITE, start]]);
-  expect(relatedTests(analyzed, ['docs/outside.md'])).toEqual([]);
-  expect(relatedTests(analyzed, ['server/src/deleted.js'])).toEqual([SUITE]);
 });
 
 it('keys the staged and working modes independently', () => {

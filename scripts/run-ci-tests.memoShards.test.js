@@ -46,7 +46,7 @@ it('keeps the passed files of a failed shard, so the rerun runs only the file th
     const run = (index, fail = '') => spawnSync(process.execPath, [join(root, 'scripts/run-ci-tests.js'), 'server'], {
       cwd: root, encoding: 'utf8', timeout: 120000,
       env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`,
-        CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: '[]', CI_SHARD: `${index}/2`,
+        CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_SHARD: `${index}/2`,
         PORTOS_TEST_MEMO: '', PORTOS_TEST_MEMO_DIR: memoDir, PORTOS_FAKE_FAIL: fail,
         GITHUB_EVENT_NAME: 'push', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
     });
@@ -123,7 +123,7 @@ it('publishes and times a flaky or red run, and stores nothing after an error ou
       const result = spawnSync(process.execPath, [join(root, 'scripts/run-ci-tests.js'), 'server'], {
         cwd: root, encoding: 'utf8', timeout: 120000,
         env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, CI: 'true', CI_BASE_SHA: '',
-          CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: '[]', CI_SHARD: '',
+          CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_SHARD: '',
           PORTOS_TEST_MEMO: '', PORTOS_TEST_MEMO_DIR: join(fixture, memo), PORTOS_CI_TIMINGS_FILE: timings,
           GITHUB_EVENT_NAME: 'push', GITHUB_ACTIONS: 'true', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '', GITHUB_OUTPUT: output, ...env },
       });
@@ -287,7 +287,7 @@ it('partitions complete browser profiles before per-shard memo reuse and preserv
     expect(seed.stdout).toMatch(/recorded \d+ green entries/);
     expect(seed.reported.args).toEqual(expect.arrayContaining(['--experimental.recordDependencies', '--testNamePattern=^(?!.*\\[local-performance\\]).*$']));
     expect(seed.reported.seeded).toEqual(Object.fromEntries(VITEST_PROJECT_NAMES.map(name => [name, [...selections.full[0]].sort()])));
-    // The filtered run's records feed its own recorded key and carry no digests, so they never narrow another profile's selection.
+    // Each record names what the run loaded; it feeds the recorded key of the same case filter only.
     const records = readdirSync(join(memo, 'records', 'server')).map(name => JSON.parse(readFileSync(join(memo, 'records', 'server', name), 'utf8')));
     expect(records.map(record => record.test).sort()).toEqual(selections.full[0].map(file => `server/${file}`).sort());
     for (const record of records) expect(record).toEqual({ test: record.test, modules: [record.test], recordedAt: expect.any(String) });

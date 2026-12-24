@@ -22,8 +22,8 @@ export const PREGATE_CLI_FILES = [...new Set([
 export const planWith = (overrides = {}) => ({
   full: false,
   reason: 'test plan',
-  server: { mode: 'files', files: ['server/lib/a.test.js'], sources: [] },
-  client: { mode: 'skip', files: [], sources: [] },
+  server: { mode: 'files', files: ['server/lib/a.test.js'] },
+  client: { mode: 'skip', files: [] },
   lint: { mode: 'skip', files: [] },
   browser: { files: [] },
   db: false,

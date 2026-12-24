@@ -41,12 +41,12 @@ concurrency:
   # finishes and only the newest waiting push runs next (GitHub cancels a
   # pending run when a newer one queues, and its tree contains the older
   # ones): with merges minutes apart, cancelling in flight meant no push run
-  # ever finished, so main went untested and never saved the memo records
-  # that related selection narrows with (#16424). `github.ref` is the
-  # caller's ref when release.yml calls this workflow. The schedule has its
-  # own group: in the ref group it was the pending run a merge to main
-  # dropped before it started, so the enforced guard budget, native jobs,
-  # cache seeding and Full CI Gate silently lapsed for 12 hours.
+  # ever finished, so main went untested and never saved its test memo
+  # (#16424). `github.ref` is the caller's ref when release.yml calls this
+  # workflow. The schedule has its own group: in the ref group it was the
+  # pending run a merge to main dropped before it started, so the enforced
+  # guard budget, native jobs, cache seeding and Full CI Gate silently lapsed
+  # for 12 hours.
   # Cold timing dispatches use one group per profile so they can run together.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -242,7 +242,6 @@ jobs:
       PORTOS_CI_BROWSER_OWNER: unit
       CI_TEST_MODE: ${{ fromJSON(needs.impact.outputs.plan).server_mode }}
       CI_TEST_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).server_files) }}
-      CI_TEST_SOURCES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).server_sources) }}
       CI_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     steps:
       # Seeds the checkout; see the impact job's copy of this step.
@@ -295,8 +294,8 @@ jobs:
           # full runs; full-run shards restore and save their own partition.
           prefer-merged: ${{ fromJSON(needs.impact.outputs.plan).server_mode != 'full' }}
 
-      # Plans the test step's own selection (related reach minus memo hits), so
-      # it runs after the memo restore and under the same keyed environment.
+      # Plans the test step's own selection (the planned files minus memo hits),
+      # so it runs after the memo restore and under the same keyed environment.
       - name: Check tool-gated test selection
         id: tool-selection
         env:
@@ -306,7 +305,7 @@ jobs:
         run: node scripts/run-ci-tests.js server --check-tools
 
       # The ffmpeg-backed suites skip themselves without it. Only a shard that
-      # reaches one installs, and the test step fails if one would still skip.
+      # runs one installs it, and the test step fails if one would still skip.
       # Restore only: the browser job writes the daily APT cache.
       - name: Install audio verification tools
         if: steps.tool-selection.outputs.ffmpeg == 'true'
@@ -481,7 +480,6 @@ jobs:
           PORTOS_CI_DIAGNOSTICS_DIR: ${{ runner.temp }}/portos-ci-diagnostics
           CI_TEST_MODE: ${{ fromJSON(needs.impact.outputs.plan).client_mode }}
           CI_TEST_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).client_files) }}
-          CI_TEST_SOURCES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).client_sources) }}
           CI_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           PORTOS_CI_SKIP_CLIENT_BROWSER: ${{ fromJSON(needs.impact.outputs.plan).skip_client_browser && '1' || '' }}
           PORTOS_TEMP_LEAK_WARN_ONLY: ${{ github.event_name == 'pull_request' && inputs.full != true && !fromJSON(needs.impact.outputs.plan).release_version_changed && '1' || '' }}

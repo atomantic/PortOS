@@ -1,6 +1,5 @@
 /**
- * Analyze test dependency closures and compute floor keys, recorded keys, and related-selection
- * reach for the test memo.
+ * Analyze test dependency closures and compute floor and recorded keys for the test memo.
  *
  * createTestMemoAnalyzer resolves extracted file facts against an abstract filesystem and
  * computes the workspace base shared by its keys.
@@ -13,12 +12,9 @@ import {
   GUARD_SUFFIX_REASON, JS_EXT, TEST_MEMO_ENV, TEST_MEMO_NEVER, TEST_MEMO_REQUIRED_TOOLS, WORKSPACE_BASE_INPUTS,
   WORKSPACE_SELECTION_MODULES, WORKSPACE_SETUP_ENTRIES,
 } from './constants.js';
-import { sha256, outsideRepository, fileHash, moduleDigest, tree } from './treeHash.js';
-import { factsFor } from './resolveFacts.js';
-import { dataTree, servedFilesFor, addHandedDir } from './servedTrees.js';
+import { sha256, outsideRepository, fileHash, tree } from './treeHash.js';
 import {
-  gitRuleApplies, COLLECTION_FIXTURE_TEST, COLLECTION_FIXTURE_SOURCE, knownCollectionFixtureSource,
-  usesCollectionFixtureInventory, reachesChrome, gather, gitReason, browserFixtureOwners, closureOf,
+  COLLECTION_FIXTURE_TEST, COLLECTION_FIXTURE_SOURCE, knownCollectionFixtureSource, gather, gitReason, closureOf,
 } from './closure.js';
 
 function lockedPackages(fs, workspace) {
@@ -84,11 +80,7 @@ export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = 
   };
   return {
     analyzeTest: (testRel, options) => analyzeTest(a, testRel, options),
-    closureOf: (entry, testRel, stop, options) => closureOf(a, entry, testRel, stop, options),
-    fileHash: (rel) => fileHash(a, rel),
-    moduleDigest: (rel) => moduleDigest(a, rel),
     workspaceBase: (roots, setupEntries) => workspaceBase(a, roots, setupEntries),
-    factsFor: (rel) => factsFor(a, rel),
   };
 }
 
@@ -239,124 +231,29 @@ function verdict(a, testRel, gathered, extra, baseClosure, { requireEdges, readC
   };
 }
 
-const NARROW = 0;
-const DATA = 1;
-const FULL = 2;
-
-/**
- * What can change a recorded test's outcome, for related selection: the
- * test, every module its green run loaded, the names those modules import,
- * and their non-JS inputs. A module the run did not load is reached by
- * name only: under unchanged recorded code it was mocked away or on an
- * untaken path. A literal `import()` edge is followed only from the test
- * itself and below a member whose bytes no longer match the record's
- * digest: a lazy edge gained since the run is in such a member, so its
- * whole closure counts, as it does for an unrecorded test. Side modules
- * keep their whole closure because the module runner never records them.
- * An unresolved edge fails closed in a stale member or below a side module
- * that executes (spawned, `require()`d, run as a worker); JS only read as
- * data (`dataModules`: read as text, or listed by a directory read) counts
- * by its own bytes, and with its closure (which cannot fail closed, the
- * trust the recorded key gives it) only when the reader has a non-literal
- * import that could evaluate it. Only a record whose members all still exist gets here (the
- * recorded key fails closed on a missing one).
- *
- * A handed directory the record's served files vouch for counts by those
- * files (`servedTree`), so an edit to a page the fixture never served does
- * not select it; any other handed directory counts whole.
- *
- * @param {{ modules: string[], digests: string[], served?: { roots: string[], files: string[] }|null }} record
- * @returns {{ reach: Set<string>, failClosed: string|null }}
- */
-function recordedReach(a, testRel, record) {
-  const recordedDigest = new Map(record.modules.map((rel, index) => [rel, record.digests[index]]));
-  const reach = new Set();
-  // The directories a real-browser test (or its fixture helpers) hands to a tool (`gather`); a problem there already failed the recorded key.
-  const recordedMembers = [testRel, ...record.modules];
-  if (reachesChrome(a, recordedMembers, false)) {
-    const owners = browserFixtureOwners(testRel, recordedMembers);
-    const seenDirs = new Set();
-    for (const ownerRel of owners) {
-      const own = factsFor(a, ownerRel);
-      for (const dir of own.handedDirs) {
-        if (seenDirs.has(dir)) continue;
-        seenDirs.add(dir);
-        addHandedDir(a, dir, own, { inputs: reach, absent: new Set(), dataPackages: new Map() }, servedFilesFor(a, owners, record.served, dir));
-      }
-    }
-  }
-  const walked = new Map(); // rel -> highest mode walked; a wider later visit re-walks it
-  const stack = [testRel, ...record.modules].map((rel) => ({ rel, mode: NARROW }));
-  let failClosed = null;
-  while (stack.length) {
-    const next = stack.pop();
-    const { rel } = next;
-    reach.add(rel);
-    if (fileHash(a, rel) === null || usesCollectionFixtureInventory(a, testRel, rel)) continue;
-    const stale = recordedDigest.has(rel) && moduleDigest(a, rel) !== recordedDigest.get(rel);
-    const mode = stale ? FULL : next.mode;
-    // Reached only through unchanged recorded code yet absent from the record:
-    // the green run never loaded it (mocked away or on an untaken path), so
-    // nothing below it can change the outcome. Its own name stays in reach.
-    if (mode === NARROW && !recordedDigest.has(rel) && rel !== testRel) continue;
-    if ((walked.get(rel) ?? -1) >= mode) continue;
-    walked.set(rel, mode);
-    const f = factsFor(a, rel);
-    for (const input of f.inputs) reach.add(input);
-    if (gitRuleApplies(rel, testRel)) for (const dir of f.dataTrees) for (const file of dataTree(a, dir)?.files ?? []) reach.add(file);
-    if (mode === FULL && f.unresolvedEdges.length && failClosed === null) failClosed = `${rel}: ${f.unresolvedEdges[0]}`;
-    const lazy = mode !== NARROW || rel === testRel;
-    for (const dep of f.modules) if (lazy || !f.lazyModules.has(dep)) stack.push({ rel: dep, mode });
-    for (const side of f.sideModules) {
-      // Read as data by a module with only literal edges: just those bytes count.
-      // A reader with a non-literal import may evaluate what it read (a data: URL), so the closure counts.
-      if (f.dataModules.has(side) && f.unresolvedEdges.length === 0) reach.add(side);
-      else stack.push({ rel: side, mode: mode === DATA || f.dataModules.has(side) ? DATA : FULL });
-    }
-  }
-  return { reach, failClosed };
-}
-
 /**
  * Both keys for one test. `recorded` is the module list a previous green
- * run loaded (repo-relative), or null when none is on record. `digests`
- * (aligned with `recorded`, from a v2 record) also narrows related
- * selection to `recordedReach` when the recorded key is memoizable — the
- * gate the record was written under, so selection never trusts a record
- * the memo itself would not. `served` (`{ roots, files }`, from the same
- * record) is what a real-browser run's fixture served from each root; it
- * narrows the recorded key and reach of a handed root (`servedTree`).
+ * run loaded (repo-relative), or null when none is on record. `served`
+ * (`{ roots, files }`, from the same record) is what a real-browser run's
+ * fixture served from each root; it narrows the recorded key of a handed
+ * root (`servedTree`).
  *
- * The recorded verdict and the narrowing are computed first and eagerly.
- * The floor verdict and the static closure (`closure`, `inputs`,
- * `edgesResolved`, `hasOpenReads`) are getters computed on first read:
- * most tests of a warm memo hit their recorded key or are left out by
- * their narrowed reach, and walking a multi-thousand-module closure for
- * them only to discard it cost CI most of its planning time (#17617). The
+ * The floor verdict is a getter computed on first read: most tests of a warm
+ * memo hit their recorded key, and walking a multi-thousand-module closure
+ * for them only to discard it cost CI most of its planning time (#17617). The
  * analyzer's caches are pure memoization of working-tree reads, so the
  * order of evaluation cannot change a verdict; a caller that compares
  * against a later re-read (`recordTestMemo`) reads the floor before the
  * run, as the runner's hit check already does for every file it runs.
  *
- * @returns {{ floor: Verdict, recorded: Verdict|null, closure: Set<string>, inputs: Set<string>, edgesResolved: boolean, hasOpenReads: boolean, narrowed: object|null }}
+ * @returns {{ floor: Verdict, recorded: Verdict|null }}
  */
-function analyzeTest(a, testRel, { baseClosure, recorded = null, digests = null, served = null, readCoverage = false }) {
+function analyzeTest(a, testRel, { baseClosure, recorded = null, served = null, readCoverage = false }) {
   const fixtures = fixtureInputs(a, testRel);
-  const recordedVerdict = recorded === null ? null : recordedKeyVerdict(a, testRel, recorded, fixtures, baseClosure, served, readCoverage);
-  const narrowed = recordedVerdict?.memoizable && Array.isArray(digests) && digests.length === recorded.length
-    ? recordedReach(a, testRel, { modules: recorded, digests, served })
-    : null;
-  let closure = null;
   let floor = null;
-  const walked = () => (closure ??= closureOf(a, testRel));
   return {
-    get floor() { return (floor ??= verdict(a, testRel, walked(), fixtures, baseClosure, { requireEdges: true, readCoverage })); },
-    recorded: recordedVerdict,
-    get closure() { return walked().members; },
-    get inputs() { return walked().inputs; },
-    get edgesResolved() { return walked().unresolvedEdges.length === 0; },
-    get hasOpenReads() { return walked().hasOpenReads; },
-    narrowed,
+    get floor() { return (floor ??= verdict(a, testRel, closureOf(a, testRel), fixtures, baseClosure, { requireEdges: true, readCoverage })); },
+    recorded: recorded === null ? null : recordedKeyVerdict(a, testRel, recorded, fixtures, baseClosure, served, readCoverage),
   };
 }
 
@@ -372,53 +269,18 @@ function recordedKeyVerdict(a, testRel, recorded, fixtures, baseClosure, served,
 
 /**
  * Keys for `testFiles` (repo-relative posix paths) in one workspace.
- * `records` maps a test to the module list its last green run loaded.
- * `digests` maps a test to that record's per-module digests (a v2 record),
- * which lets related selection narrow it. `served` maps a test to the files
- * its real-browser fixture served (`analyzeTest`).
+ * `records` maps a test to the module list its last green run loaded,
+ * `served` to the files its real-browser fixture served (`analyzeTest`).
+ * `readCoverage` also names the keyed files and directories of a verdict.
  */
-export function computeTestMemoKeys(testFiles, { fs, workspace, env, platform, arch, nodeVersion, toolVersion, caseFilter, listFiles, records = new Map(), digests = new Map(), served = new Map(), factsCache = null, planBeforeClientSetup = false }) {
+export function computeTestMemoKeys(testFiles, { fs, workspace, env, platform, arch, nodeVersion, toolVersion, caseFilter, listFiles, records = new Map(), served = new Map(), factsCache = null, planBeforeClientSetup = false, readCoverage = false }) {
   const analyzer = createTestMemoAnalyzer({ fs, workspaceRel: workspace, env, platform, arch, nodeVersion, toolVersion, caseFilter, listFiles, factsCache, planBeforeClientSetup });
   const baseClosure = analyzer.workspaceBase(WORKSPACE_BASE_INPUTS[workspace] ?? [], WORKSPACE_SETUP_ENTRIES[workspace] ?? []);
   const out = new Map();
   for (const test of testFiles) {
-    out.set(test, analyzer.analyzeTest(test, { baseClosure, recorded: records.get(test) ?? null, digests: digests.get(test) ?? null, served: served.get(test) ?? null }));
+    out.set(test, analyzer.analyzeTest(test, { baseClosure, recorded: records.get(test) ?? null, served: served.get(test) ?? null, readCoverage }));
   }
   return out;
-}
-
-/**
- * Tests related to `sources` under closure-based selection. A test with a
- * narrowing record (`analyzeTest`'s `narrowed`) is related when a source is
- * in its `recordedReach`, or when that walk failed closed. Any other test is
- * related when a source is in its static+dynamic module closure or among the
- * non-JS inputs it reaches (a JSON or CSS import, a fixture), or when its
- * closure has unresolved edges or unbounded reads (it may reach anything).
- */
-export function createRelatedTestMatcher(sources) {
-  const changed = new Set(sources);
-  const collectionChanged = sources.some((rel) => rel.startsWith('server/') || rel.startsWith('lib/'));
-  const reaches = (set) => {
-    if (changed.size <= set.size) {
-      for (const rel of changed) {
-        if (set.has(rel)) return true;
-      }
-      return false;
-    }
-    for (const rel of set) {
-      if (changed.has(rel)) return true;
-    }
-    return false;
-  };
-  return (test, info) => (test === COLLECTION_FIXTURE_TEST && collectionChanged)
-    || (info.narrowed
-      ? info.narrowed.failClosed !== null || reaches(info.narrowed.reach)
-      : !info.edgesResolved || info.hasOpenReads || reaches(info.closure) || reaches(info.inputs));
-}
-
-export function relatedTests(keys, sources) {
-  const matches = createRelatedTestMatcher(sources);
-  return [...keys.entries()].filter(([test, info]) => matches(test, info)).map(([test]) => test);
 }
 
 /** A disk-backed `fs` for `createTestMemoAnalyzer`, rooted at `repoRoot`. */

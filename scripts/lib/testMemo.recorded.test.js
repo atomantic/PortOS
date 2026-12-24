@@ -1,7 +1,5 @@
-import { BASE, TREE, keyOf, memoryFs, options } from './testMemo.testFixtures.js';
-import { createHash } from 'node:crypto';
+import { TREE, keyOf, memoryFs, options } from './testMemo.testFixtures.js';
 import { describe, expect, it } from 'vitest';
-import { relatedTests } from './testMemo.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
 
 describe('fixture owners', () => {
@@ -111,7 +109,6 @@ describe('recorded key', () => {
     const files = { ...TREE, 'server/lib/b.js': 'export const load = (name) => import(name);\n' };
     const info = withRecord(files);
     expect(info.floor.memoizable).toBe(false);
-    expect(info.edgesResolved).toBe(false);
     expect(info.recorded.memoizable).toBe(true);
   });
 
@@ -238,253 +235,38 @@ describe('recorded key', () => {
       .not.toBe(keyOf(guard, 'server/lib/inventory.test.js').floor.key);
   });
 
-  it('is not memoizable when the loaded set reaches outside the repository', () => {
-    const info = keyOf(TREE, 'server/lib/a.test.js', { records: new Map([['server/lib/a.test.js', [...recorded, '../outside/x.js']]]) });
-    expect(info.recorded).toMatchObject({ memoizable: false, reason: expect.stringContaining('outside the repository') });
+  it('is not memoizable when a loaded module is gone or lies outside the repository', () => {
+    expect(withRecord(TREE, 'server/lib/a.test.js', [...recorded, 'server/lib/deleted.js']).recorded)
+      .toMatchObject({ memoizable: false, reason: expect.stringContaining('missing file') });
+    expect(withRecord(TREE, 'server/lib/a.test.js', [...recorded, '../outside/x.js']).recorded)
+      .toMatchObject({ memoizable: false, reason: expect.stringContaining('outside the repository') });
   });
 });
 
-describe('closure-based related selection', () => {
-  it('follows static, dynamic and mock edges, JSON inputs, and treats unresolved edges as related to everything', () => {
-    const withJson = { ...TREE, 'server/lib/plain.test.js': "import { it } from 'vitest';\nimport manifest from './manifest.json';\nit('plain', () => {});\n", 'server/lib/manifest.json': '{}' };
-    expect(relatedTests(computeTestMemoKeys(['server/lib/a.test.js', 'server/lib/plain.test.js'], options(withJson)), ['server/lib/manifest.json'])).toEqual(['server/lib/plain.test.js']);
-    const keys = computeTestMemoKeys(['server/lib/a.test.js', 'server/lib/plain.test.js'], options(TREE));
-    expect(relatedTests(keys, ['server/lib/lazy.js'])).toEqual(['server/lib/a.test.js']);
-    expect(relatedTests(keys, ['server/lib/mocked.js'])).toEqual(['server/lib/a.test.js']);
-    expect(relatedTests(keys, ['server/lib/unrelated.js'])).toEqual(['server/lib/plain.test.js']);
-    expect(relatedTests(keys, ['server/lib/nothing.js'])).toEqual([]);
-    const unresolved = computeTestMemoKeys(['server/lib/a.test.js', 'server/lib/plain.test.js'],
-      options({ ...TREE, 'server/lib/plain.test.js': "import { it } from 'vitest';\nconst m = await import(process.env.MODULE);\nit('x', () => {});\n" }));
-    expect(relatedTests(unresolved, ['server/lib/nothing.js'])).toEqual(['server/lib/plain.test.js']);
-  });
-
-  it.each([false, true])('selects a test for a file outside its guessed read prefix (transitive: %s)', (transitive) => {
-    const test = 'server/lib/a.test.js';
-    const changed = 'client/src/limits.js';
-    const reader = [
-      "import { readFileSync } from 'node:fs';",
-      "import { join } from 'node:path';",
-      'const HERE = import.meta.dirname;',
-      'const read = (name) => readFileSync(join(HERE, name));',
-      "const pick = () => '../../client/src/limits.js';",
-      'read(pick());',
-    ].join('\n');
-    const files = {
-      ...TREE,
-      [changed]: 'export const limit = 1;',
-      [test]: transitive ? "import './reader.js';" : reader,
-      ...(transitive ? { 'server/lib/reader.js': reader } : {}),
-    };
-    const keys = computeTestMemoKeys([test, 'server/lib/plain.test.js'], options(files));
-    expect(keys.get(test).floor.reason).toContain('reads a path through read() that the analyzer cannot resolve');
-    expect(relatedTests(keys, [changed])).toEqual([test]);
-  });
-
-  it('only selects a test with a contained read when its input changes', () => {
-    const test = 'server/lib/a.test.js';
-    const files = {
-      ...TREE,
-      'lib/pathWithin.js': 'export const pathWithin = (dir, ...segments) => join(dir, ...segments);',
-      'server/lib/fixtures/fixture.txt': 'fixture',
-      [test]: [
-        "import { readFileSync } from 'node:fs';",
-        "import { join } from 'node:path';",
-        "import { pathWithin } from '../../lib/pathWithin.js';",
-        "readFileSync(pathWithin(join(import.meta.dirname, 'fixtures'), process.argv[2]));",
-      ].join('\n'),
-    };
-    const keys = computeTestMemoKeys([test], options(files));
-    expect(relatedTests(keys, ['server/lib/fixtures/fixture.txt'])).toEqual([test]);
-    expect(relatedTests(keys, ['server/lib/unrelated.js'])).toEqual([]);
-  });
-});
-
-describe('record-aware related selection (#16424)', () => {
-  // hub.js is a lazy hub: it statically imports util.js and lazily imports
-  // lazy.js. user.test.js calls load(), so its green run loaded lazy.js;
-  // bystander.test.js imports the hub and never calls it.
-  const HUB = {
-    ...BASE,
-    'server/lib/hub.js': "import { u } from './util.js';\nexport const load = () => import('./lazy.js');\nexport const hub = u;\n",
-    'server/lib/util.js': 'export const u = 1;\n',
-    'server/lib/lazy.js': 'export const lazy = 1;\n',
-    'server/lib/newLazy.js': 'export const fresh = 1;\n',
-    'server/lib/user.test.js': "import { it } from 'vitest';\nimport { load } from './hub.js';\nit('u', async () => { await load(); });\n",
-    'server/lib/bystander.test.js': "import { it } from 'vitest';\nimport { hub } from './hub.js';\nit('b', () => hub);\n",
-    'server/lib/unrecorded.test.js': "import { it } from 'vitest';\nimport { hub } from './hub.js';\nit('n', () => hub);\n",
-  };
-  const TESTS = ['server/lib/bystander.test.js', 'server/lib/unrecorded.test.js', 'server/lib/user.test.js'];
-  const LOADED = {
-    'server/lib/user.test.js': ['server/lib/hub.js', 'server/lib/lazy.js', 'server/lib/user.test.js', 'server/lib/util.js'],
-    'server/lib/bystander.test.js': ['server/lib/bystander.test.js', 'server/lib/hub.js', 'server/lib/util.js'],
-  };
-  // The digest a v2 record stores, computed independently of the analyzer: sha256, 16 hex.
-  const digest = (files, rel) => (rel in files ? createHash('sha256').update(files[rel]).digest('hex').slice(0, 16) : '0'.repeat(16));
-  /** Keys for `now`, with v2 records written when the tree was `recordedFrom` (default: `now`). */
-  const keysFor = (now, { recordedFrom = now, loaded = LOADED, digests = true, tests = TESTS } = {}) => computeTestMemoKeys(tests, options(now, {
-    records: new Map(Object.entries(loaded)),
-    digests: digests ? new Map(Object.entries(loaded).map(([test, modules]) => [test, modules.map((rel) => digest(recordedFrom, rel))])) : new Map(),
-  }));
-  const unnarrowed = (now) => computeTestMemoKeys(TESTS, options(now));
-
-  it('selects a recorded test only through what it loaded, and an unrecorded test through the whole lazy closure', () => {
-    const keys = keysFor(HUB);
-    expect(keys.get('server/lib/user.test.js').narrowed).not.toBeNull();
-    expect(keys.get('server/lib/unrecorded.test.js').narrowed).toBeNull();
-    expect(relatedTests(keys, ['server/lib/lazy.js'])).toEqual(['server/lib/unrecorded.test.js', 'server/lib/user.test.js']);
-    // Before: the lazy edge put every hub importer in the selection.
-    expect(relatedTests(unnarrowed(HUB), ['server/lib/lazy.js'])).toEqual(TESTS);
-    // Static closures and the hub itself still select every importer.
-    for (const source of ['server/lib/hub.js', 'server/lib/util.js']) expect(relatedTests(keys, [source]), source).toEqual(TESTS);
-    expect(relatedTests(keys, ['server/lib/nothing.js'])).toEqual([]);
-  });
-
-  it('selects a test with no record, or with a record from before digests, exactly as before', () => {
-    const variants = {
-      ...HUB,
-      'server/lib/hub.js': "import { u } from './util.js';\nexport const load = (name) => import(name);\nexport const more = () => import('./lazy.js');\nexport const hub = u;\n",
-    };
-    for (const tree of [HUB, variants]) {
-      const before = unnarrowed(tree);
-      const legacy = keysFor(tree, { digests: false });
-      for (const info of legacy.values()) expect(info.narrowed).toBeNull();
-      for (const source of Object.keys(tree)) {
-        expect(relatedTests(legacy, [source]), source).toEqual(relatedTests(before, [source]));
-        // In a mixed store the unrecorded test keeps exactly its old membership.
-        const mixed = relatedTests(keysFor(tree), [source]).includes('server/lib/unrecorded.test.js');
-        expect(mixed, source).toBe(relatedTests(before, [source]).includes('server/lib/unrecorded.test.js'));
-      }
-    }
-  });
-
-  it('keeps selecting every test that recorded an importer once it gains a new lazy edge', () => {
-    // Another change added `import('./newLazy.js')` to the hub after the records were written.
-    const gained = { ...HUB, 'server/lib/hub.js': "import { u } from './util.js';\nexport const load = () => import('./lazy.js');\nexport const next = () => import('./newLazy.js');\nexport const hub = u;\n" };
-    const keys = keysFor(gained, { recordedFrom: HUB });
-    // The change that adds the edge selects every recorder of the importer...
-    expect(relatedTests(keys, ['server/lib/hub.js'])).toEqual(TESTS);
-    // ...and so does a later change to the new lazy target alone, before any re-record:
-    // the hub's digest no longer matches, so its closure is walked whole.
-    expect(relatedTests(keys, ['server/lib/newLazy.js'])).toEqual(TESTS);
-    // Once a green run re-records with the new bytes, a bystander that never calls it narrows again.
-    expect(relatedTests(keysFor(gained), ['server/lib/newLazy.js'])).toEqual(['server/lib/unrecorded.test.js']);
-  });
-
-  it('fails closed on an unresolved edge only where the record cannot vouch for the walk', () => {
-    const dynamic = { ...HUB, 'server/lib/util.js': 'export const u = 1;\nexport const any = (name) => import(name);\n' };
-    // util.js is recorded and unchanged: the run's record covers what it loaded.
-    expect(relatedTests(keysFor(dynamic), ['server/lib/nothing.js'])).toEqual(['server/lib/unrecorded.test.js']);
-    // Changed since the record: its non-literal import could reach anything now.
-    const changed = { ...dynamic, 'server/lib/util.js': `${dynamic['server/lib/util.js']}// edited\n` };
-    expect(relatedTests(keysFor(changed, { recordedFrom: dynamic }), ['server/lib/nothing.js'])).toEqual(TESTS);
-  });
-
-  it('keeps a spawned side module whole and fails closed on its unresolved edges, but not on a tree only copied as data', () => {
-    const tree = {
-      ...HUB,
-      'server/lib/templates/page.js': 'export const page = (name) => import(name);\n',
-      'server/lib/worker.js': "export const run = (name) => import(name);\nimport './helper.js';\n",
-      'server/lib/helper.js': 'export const h = 1;\n',
-      'lib/pathWithin.js': 'export const pathWithin = (dir, ...segments) => join(dir, ...segments);\n',
-      'server/lib/hub.js': [
-        "import { readdir } from 'node:fs/promises';",
-        "import { spawn } from 'node:child_process';",
-        "import { join } from 'node:path';",
-        "import { pathWithin } from '../../lib/pathWithin.js';",
-        "import { u } from './util.js';",
-        // Joined with pathWithin(): a library module's unbounded read refuses its importers too (#16660).
-        "export const copy = (id) => readdir(pathWithin(join(import.meta.dirname, 'templates'), id));",
-        "export const start = () => spawn(process.execPath, [new URL('./worker.js', import.meta.url).pathname]);",
-        'export const hub = u;',
-      ].join('\n'),
-    };
-    const only = (test) => keysFor(tree, { tests: [test], loaded: { [test]: LOADED['server/lib/bystander.test.js'] } });
-    const keys = only('server/lib/bystander.test.js');
-    // The spawned worker's whole closure is in reach, and its non-literal import fails closed.
-    expect(keys.get('server/lib/bystander.test.js').narrowed.failClosed).toMatch(/worker\.js/);
-    const copied = { ...tree, 'server/lib/hub.js': tree['server/lib/hub.js'].replace(/^export const start.*$/m, '') };
-    const quiet = keysFor(copied, { tests: ['server/lib/bystander.test.js'], loaded: { 'server/lib/bystander.test.js': LOADED['server/lib/bystander.test.js'] } });
-    expect(quiet.get('server/lib/bystander.test.js').narrowed.failClosed).toBeNull();
-    // A copied template is still an input: editing it selects the test.
-    expect(relatedTests(quiet, ['server/lib/templates/page.js'])).toEqual(['server/lib/bystander.test.js']);
-    expect(relatedTests(keys, ['server/lib/helper.js'])).toEqual(['server/lib/bystander.test.js']);
-  });
-
-  it('counts JS read as text by its bytes, and by its closure only when the reader can evaluate it', () => {
-    const reader = (extra = '') => ({
-      ...HUB,
-      'server/lib/source.js': "import './sourceDep.js';\nexport const s = 1;\n",
-      'server/lib/sourceDep.js': 'export const d = 1;\n',
-      'server/lib/bystander.test.js': [
-        "import { it } from 'vitest';",
-        "import { readFileSync } from 'node:fs';",
-        "import { hub } from './hub.js';",
-        "const text = readFileSync(new URL('./source.js', import.meta.url), 'utf8');",
-        extra,
-        "it('b', () => hub && text);",
-      ].join('\n'),
-    });
-    const test = 'server/lib/bystander.test.js';
-    const keysOf = (files) => keysFor(files, { tests: [test], loaded: { [test]: LOADED[test] } });
-    const plain = keysOf(reader());
-    expect(relatedTests(plain, ['server/lib/source.js'])).toEqual([test]);
-    expect(relatedTests(plain, ['server/lib/sourceDep.js'])).toEqual([]);
-    // Evaluating the text through a data: URL runs its imports, so they count too (and cannot fail closed).
-    const evaluating = keysOf(reader("const mod = await import(`data:text/javascript,${encodeURIComponent(text)}`);"));
-    expect(evaluating.get(test).narrowed.failClosed).toBeNull();
-    expect(relatedTests(evaluating, ['server/lib/sourceDep.js'])).toEqual([test]);
-  });
-
-  it('does not narrow a record the recorded key rejects: a deleted member or one outside the repository', () => {
-    const gone = { ...HUB };
-    delete gone['server/lib/lazy.js'];
-    gone['server/lib/hub.js'] = "import { u } from './util.js';\nexport const hub = u;\n";
-    // The record names a module that no longer exists, so the test is selected as before: the
-    // importer edit that dropped the import selects it, as it does every hub importer.
-    const deleted = keysFor(gone, { recordedFrom: HUB });
-    expect(deleted.get('server/lib/user.test.js').narrowed).toBeNull();
-    expect(relatedTests(deleted, ['server/lib/hub.js'])).toEqual(TESTS);
-    // A record that reaches outside the repository is not memoizable, so it cannot narrow either.
-    const outside = keysFor(HUB, { loaded: { ...LOADED, 'server/lib/user.test.js': [...LOADED['server/lib/user.test.js'], '../outside/x.js'] } });
-    expect(outside.get('server/lib/user.test.js').recorded.memoizable).toBe(false);
-    expect(outside.get('server/lib/user.test.js').narrowed).toBeNull();
-  });
-});
-
-// A warm memo answers most tests from the recorded key or the narrowed reach.
-// Walking their static closure first cost CI most of its planning time (#17617).
+// A warm memo answers most tests from the recorded key. Walking their static
+// closure first cost CI most of its planning time (#17617).
 describe('lazy floor analysis', () => {
   const test = 'server/lib/a.test.js';
-  const loaded = [test, 'server/lib/a.js', 'server/lib/b.js', 'server/vitest.setup.js'];
-  const digestOf = (rel) => createHash('sha256').update(TREE[rel]).digest('hex').slice(0, 16);
-  const counting = (files) => {
-    const fs = memoryFs(files);
-    const reads = [];
-    return { reads, fs: { ...fs, read: (rel) => { reads.push(rel); return fs.read(rel); } } };
-  };
+  const records = new Map([[test, [test, 'server/lib/a.js', 'server/lib/b.js', 'server/vitest.setup.js']]]);
   const analyzeWith = (fs, extra = {}) => computeTestMemoKeys([test], { ...options(TREE), fs, ...extra }).get(test);
 
-  it('computes the recorded verdict and narrowing without walking the static closure', () => {
-    const { reads, fs } = counting(TREE);
-    const info = analyzeWith(fs, { records: new Map([[test, loaded]]), digests: new Map([[test, loaded.map(digestOf)]]) });
+  it('computes the recorded verdict without walking the static closure', () => {
+    const fs = memoryFs(TREE);
+    const reads = [];
+    const info = analyzeWith({ ...fs, read: (rel) => { reads.push(rel); return fs.read(rel); } }, { records });
     expect(info.recorded.memoizable).toBe(true);
-    expect(info.narrowed.failClosed).toBeNull();
-    // lazy.js sits only behind b.js's `import()`: the record vouches for that edge, the floor would walk it.
-    expect(relatedTests(new Map([[test, info]]), ['server/lib/unrelated.js'])).toEqual([]);
+    // lazy.js sits only behind b.js's `import()`: the record vouches for that edge, the floor walks it.
     expect(reads).not.toContain('server/lib/lazy.js');
     expect(info.floor.memoizable).toBe(true);
     expect(reads).toContain('server/lib/lazy.js');
   });
 
-  it('gives the same keys and closure in whichever order they are read', () => {
-    const records = new Map([[test, loaded]]);
-    const eager = analyzeWith(memoryFs(TREE), { records });
-    const floorFirst = { floor: eager.floor.key, closure: [...eager.closure].sort(), inputs: [...eager.inputs].sort(), edgesResolved: eager.edgesResolved, hasOpenReads: eager.hasOpenReads, recorded: eager.recorded.key };
-    const later = analyzeWith(memoryFs(TREE), { records });
-    const recordedFirst = { recorded: later.recorded.key, hasOpenReads: later.hasOpenReads, edgesResolved: later.edgesResolved, inputs: [...later.inputs].sort(), closure: [...later.closure].sort(), floor: later.floor.key };
-    expect(recordedFirst).toEqual(floorFirst);
-    expect(floorFirst.closure).toContain('server/lib/lazy.js');
+  it('gives the same keys in whichever order they are read', () => {
+    const floorFirst = analyzeWith(memoryFs(TREE), { records });
+    const keys = { floor: floorFirst.floor.key, recorded: floorFirst.recorded.key };
+    const recordedFirst = analyzeWith(memoryFs(TREE), { records });
+    expect({ recorded: recordedFirst.recorded.key, floor: recordedFirst.floor.key }).toEqual(keys);
     // A test with no record still exposes a full floor verdict on demand.
-    expect(analyzeWith(memoryFs(TREE)).floor.key).toBe(eager.floor.key);
+    expect(analyzeWith(memoryFs(TREE)).floor.key).toBe(keys.floor);
   });
 });

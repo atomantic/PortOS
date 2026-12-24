@@ -25,11 +25,11 @@ import { selectShellFiles } from './lib/shellcheck.js';
 import { changedReleaseVersion } from './release-version-change.js';
 
 /** What a run proves: `pr` the tests nearest to the diff, `push` every fast test, `full` every job (docs/TESTING_STRATEGY.md). */
-export const CI_TIERS = ['pr', 'push', 'full'];
+const CI_TIERS = ['pr', 'push', 'full'];
 
-const skippedRunner = () => ({ mode: 'skip', files: [], sources: [] });
-const wholeSuite = () => ({ mode: 'full', files: [], sources: [] });
-const testFiles = (files) => (files.length > 0 ? { mode: 'files', files, sources: [] } : skippedRunner());
+const skippedRunner = () => ({ mode: 'skip', files: [] });
+const wholeSuite = () => ({ mode: 'full', files: [] });
+const testFiles = (files) => (files.length > 0 ? { mode: 'files', files } : skippedRunner());
 
 /** Lint, build, smoke boot and both complete test suites. */
 const everySuite = (reason) => ({

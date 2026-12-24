@@ -48,14 +48,8 @@ describe('test memo store', () => {
     expect(readMemoEntry(dir, KEY, META)).toBeNull();
 
     expect(readMemoRecord(dir, 'server', META.test)).toBeNull();
-    // Without a digest for every module the record is written in the old shape: no narrowing.
     writeMemoRecord(dir, 'server', META.test, ['server/lib/b.js', 'server/lib/a.js']);
-    expect(readMemoRecord(dir, 'server', META.test)).toEqual({ modules: ['server/lib/a.js', 'server/lib/b.js'], digests: null, served: null });
-    const digests = { 'server/lib/a.js': '1'.repeat(16), 'server/lib/b.js': '2'.repeat(16) };
-    writeMemoRecord(dir, 'server', META.test, ['server/lib/b.js', 'server/lib/a.js'], (rel) => digests[rel] ?? null);
-    expect(readMemoRecord(dir, 'server', META.test)).toEqual({ modules: ['server/lib/a.js', 'server/lib/b.js'], digests: ['1'.repeat(16), '2'.repeat(16)], served: null });
-    writeMemoRecord(dir, 'server', META.test, ['server/lib/a.js', 'server/lib/c.js'], (rel) => digests[rel] ?? null);
-    expect(readMemoRecord(dir, 'server', META.test).digests).toBeNull();
+    expect(readMemoRecord(dir, 'server', META.test)).toEqual({ modules: ['server/lib/a.js', 'server/lib/b.js'], served: null });
     mkdirSync(join(dir, 'records', 'client'), { recursive: true });
     expect(readMemoRecord(dir, 'client', META.test)).toBeNull();
     expect(readMemoEntry(null, KEY, META)).toBeNull();
@@ -65,9 +59,9 @@ describe('test memo store', () => {
   it('round-trips a served-file record and refuses a malformed one', () => {
     dir = mkdtempSync(join(tmpdir(), 'portos-memo-store-'));
     const served = { roots: ['client'], files: ['client/src/b.jsx', 'client/src/a.jsx', 'client/src/a.jsx'] };
-    writeMemoRecord(dir, 'client', META.test, ['server/lib/a.js'], () => '1'.repeat(16), served);
+    writeMemoRecord(dir, 'client', META.test, ['server/lib/a.js'], served);
     expect(readMemoRecord(dir, 'client', META.test)).toEqual({
-      modules: ['server/lib/a.js'], digests: ['1'.repeat(16)], served: { roots: ['client'], files: ['client/src/a.jsx', 'client/src/b.jsx'] },
+      modules: ['server/lib/a.js'], served: { roots: ['client'], files: ['client/src/a.jsx', 'client/src/b.jsx'] },
     });
     const path = join(dir, 'records', 'client', `${createHash('sha256').update(META.test).digest('hex')}.json`);
     const stored = JSON.parse(readFileSync(path, 'utf8'));
