@@ -171,9 +171,8 @@ export default function CreativeCommissions() {
   const closeDrawer = useCallback(() => navigate('/creative-commission'), [navigate]);
 
   const onCreated = (created) => {
-    setCommissions((prev) => [...prev, created]);
-    toast.success('Commission created');
-    closeDrawer();
+    toast.success(created.enabled ? 'Commission created' : 'Commission created. It is paused');
+    navigate(`/creative-commission/${encodeURIComponent(created.id)}`, { replace: true });
   };
 
   const handleDelete = async (commission) => {
