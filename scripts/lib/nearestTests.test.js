@@ -71,6 +71,41 @@ describe('nearestTests', () => {
     expect((await run()).tests).toEqual(Object.keys(importing));
   });
 
+  it('puts the suites whose mock lacks a newly imported name ahead of every other importer', async () => {
+    const source = 'server/services/printer.js';
+    const mocking = (names, module) => `vi.mock('../lib/store.js', () => ({ ${names} }));\nimport '../services/${module}.js';`;
+    const files = {
+      [source]: "import { open, save as keep } from '../lib/store.js';",
+      'server/services/queue.js': "import './printer.js';",
+      ...Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP + 40 }, (_, i) => [`server/near/s${String(i).padStart(2, '0')}.test.js`, mocking('open, save', 'printer')])),
+      'server/far/direct.test.js': mocking('open', 'printer'),
+      'server/far/throughQueue.test.js': mocking('open', 'queue'),
+      'server/far/replacesPrinter.test.js': `vi.mock('../services/printer.js', () => ({}));\n${mocking('open', 'queue')}`,
+    };
+    const first = async (before) => (await nearestTests(Object.keys(files), [source], (path) => files[path] ?? null, {
+      previousTexts: new Map([[source, before]]),
+    })).tests.slice(0, 2);
+
+    expect(await first("import { open } from '../lib/store.js';")).toEqual(['server/far/direct.test.js', 'server/far/throughQueue.test.js']);
+    // The name was imported before, so the change does not break the mock.
+    expect(await first(files[source])).not.toContain('server/far/throughQueue.test.js');
+  });
+
+  it('counts the path of a folder as its index module only where it is imported or mocked', async () => {
+    const files = {
+      'server/index.js': '',
+      'server/lib/root.js': "export const ROOT = join(import.meta.dirname, '..');",
+      'server/lib/root.test.js': "import './root.js';",
+      'server/lib/folder.test.js': "fileURLToPath(new URL('..', import.meta.url));",
+      'server/lib/imports.test.js': "import { app } from '..';",
+      'server/lib/loads.test.js': "await import('..');",
+      'server/lib/mocks.test.js': "vi.mock('..', () => ({}));",
+      'server/lib/reads.test.js': "readFileSync(join(import.meta.dirname, '../index.js'));",
+    };
+    expect((await select(files, ['server/index.js'])).tests)
+      .toEqual(['imports', 'loads', 'mocks', 'reads'].map((name) => `server/lib/${name}.test.js`));
+  });
+
   it('selects database suites only on request, and gives them their own share of a cap', async () => {
     const importing = (suffix) => Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP + 40 }, (_, i) => [
       `server/services/s${String(i).padStart(2, '0')}.${suffix}`, "import '../lib/store.js';"]));

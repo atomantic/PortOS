@@ -48,7 +48,9 @@ contracts and the guards, then adds the nearest tests from
 It reads no module graph: `git grep` narrows the files that can name a changed one,
 and quoted relative paths decide. `scripts/lib/removedWording.js` compares each
 changed module with the base commit and adds the tests that state a message, a label
-or a reason code none of them holds any more, at any import distance. A client module
+or a reason code none of them holds any more, at any import distance.
+`scripts/lib/staleMocks.js` finds the names a changed module starts to import, and puts
+the tests whose mock lacks one of them ahead of the other importers. A client module
 that only one page uses counts as part of that page, so all of the page's suites run.
 An unknown, deleted or widely imported file does not widen the plan. `ci.yml`, its
 composite actions, dependency manifests and test, lint or build configuration still
