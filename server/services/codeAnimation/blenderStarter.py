@@ -4,7 +4,12 @@ No downloads, add-ons, external assets or live simulation. All motion is baked.
 import bpy
 import math
 import random
+from typing import TYPE_CHECKING
 from mathutils import Vector
+
+if TYPE_CHECKING:
+    # Injected into init_globals by server/services/codeAnimation/blenderDriver.js.
+    def action_fcurves(obj): ...
 
 
 def brush_atlas(rng, size=256):

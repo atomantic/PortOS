@@ -78,7 +78,7 @@ def main() -> int:
     if args.lora_target_role:
         upstream_args.extend(["--lora-target-roles", *args.lora_target_role])
 
-    print(f"STAGE:inference", file=sys.stderr, flush=True)
+    print("STAGE:inference", file=sys.stderr, flush=True)
     print(f"🎬 wan22 generate {args.width}x{args.height} steps={args.steps} seed={args.seed}", file=sys.stderr)
 
     # PortOS cancels this wrapper by process group so the MLX-Gen subprocess

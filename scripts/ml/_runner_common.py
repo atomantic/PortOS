@@ -34,6 +34,11 @@ import wave
 from contextlib import closing, contextmanager
 from functools import wraps
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    import torch
 
 # Lazy heavy-import note: `torch` and `PIL` are deferred into the functions
 # that actually need them (pick_device, make_generator, make_stepwise_callback).

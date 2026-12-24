@@ -1140,6 +1140,37 @@ describe('path-gated single-purpose jobs', () => {
     }
   });
 
+  it('gates ruff setup, execution and fixture proof on Python file coverage', () => {
+    const pythonFiles = [
+      'scripts/ml/_runner_common.py',
+      'server/services/codeAnimation/blenderStarter.py',
+      'server/lib/darwinAgentSupervisor.py',
+      'scripts/lib/darwinTestProcesses.py',
+      'scripts/fixtures/ltx_prompt_encoding.py',
+    ];
+    const lint = (mode, files) => githubPlanOutput({
+      ...buildCiTestPlan(['docs/README.md']),
+      lint: { mode, files },
+    }).python_lint;
+    expect(lint('full', [])).toBe(true);
+    for (const file of pythonFiles) {
+      expect(lint('files', [file]), file).toBe(true);
+      const output = githubPlanOutput(buildCiTestPlan([file], { trackedFiles: [file] }));
+      expect(output.python_lint, file).toBe(true);
+      expect(output.lint_mode, file).not.toBe('skip');
+    }
+    expect(lint('files', ['scripts/fixtures/ruff/undefined-name.py'])).toBe(false);
+    expect(lint('files', ['client/src/App.test.jsx'])).toBe(false);
+    expect(lint('skip', [])).toBe(false);
+    for (const trigger of ['ruff.toml', 'scripts/install-ruff.js', 'scripts/run-ruff.js', 'scripts/lib/ruff.js', 'scripts/fixtures/ruff/undefined-name.py']) {
+      expect(githubPlanOutput(buildCiTestPlan([trigger], { trackedFiles: [trigger] })).full, trigger).toBe(true);
+    }
+    const { lint: job } = readCiJobs();
+    for (const name of ['Install pinned ruff', 'Lint Python scripts with ruff', 'Prove ruff rejects the known-bad fixture']) {
+      expect(job).toContain(`- name: ${name}\n        if: fromJSON(needs.impact.outputs.plan).python_lint`);
+    }
+  });
+
   it('selects the Docker containment live job for the profile, executor and engine resolver only', () => {
     for (const file of ['server/lib/dockerContainment.js', 'server/lib/dockerEgressProxy.js', 'server/services/dockerContainment.js', 'server/services/dockerEngine.js', 'server/lib/bufferedSpawn.js']) {
       expect(realPlan([file]).dockerContainmentLive, file).toBe(true);
