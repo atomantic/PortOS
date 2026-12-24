@@ -288,7 +288,7 @@ it('changes the label and notes of a snapshot, and gives the keyboard back', asy
   const user = userEvent.setup();
   const snapshot = { id: 's1', label: 'Sprng', description: 'Old notes', createdAt: '2026-01-01T00:00:00.000Z', sizeBytes: 10, summary: {} };
   listTimeCapsuleSnapshots.mockResolvedValue([snapshot]);
-  updateTimeCapsuleSnapshot.mockImplementation(async (id, details) => ({ ...snapshot, ...details }));
+  updateTimeCapsuleSnapshot.mockImplementation(async (_id, details) => ({ ...snapshot, ...details }));
   renderView(
     <MemoryRouter initialEntries={['/digital-twin/time-capsule']}>
       <Link to="/other">Leave</Link>
