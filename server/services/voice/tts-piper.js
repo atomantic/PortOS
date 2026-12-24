@@ -5,7 +5,8 @@ import { randomUUID } from 'crypto';
 import { existsSync, readFileSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { delimiter, join } from 'path';
-import { expandPath, piperVoiceTildePath, voiceHome, IS_WIN, PIPER_BIN_NAME } from './config.js';
+import { piperVoiceTildePath, voiceHome, IS_WIN, PIPER_BIN_NAME } from './config.js';
+import { expandHome } from '../../lib/paths.js';
 import { PIPER_VOICES, findPiperVoice } from './piper-voices.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
@@ -21,7 +22,7 @@ export const synthesizePiper = (text, cfg, signal) => {
   if (signal?.aborted) return Promise.reject(new Error('piper synthesis aborted'));
 
   const voiceId = cfg.piper.voice;
-  const voicePath = expandPath(cfg.piper.voicePath || voicePathFor(voiceId));
+  const voicePath = expandHome(cfg.piper.voicePath || voicePathFor(voiceId));
   const asset = inspectVoiceAsset('piper', voicePath);
   if (!isVoiceAssetUsable(asset.state)) {
     const next = isManagedVoiceAsset(voicePath, VOICES_DIR)

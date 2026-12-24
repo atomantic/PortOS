@@ -1,12 +1,11 @@
 // Voice config — defaults merged with data/settings.json#voice. Engine-dispatched:
 // stt.<engine> / tts.<engine> hold backend-specific options. Stored paths use `~/`
-// for portability and are expanded by `expandPath` at consumption time.
+// for portability and are expanded by `expandHome` at consumption time.
 
 import { homedir } from 'os';
 import { join } from 'path';
 import { getSettings, updateSettingsWith } from '../settings.js';
 import { deepMerge } from '../../lib/objects.js';
-import { expandHome } from '../../lib/fileUtils.js';
 import { migrateRetiredTtsConfig } from '../../lib/voice/engines.js';
 import { PORTS } from '../../lib/ports.js';
 
@@ -198,10 +197,6 @@ export const VOICE_DEFAULTS = Object.freeze({
     home: '~/.portos/sophon-mac',
   },
 });
-
-// Alias kept for backward-compat with the 5 callers under server/services/voice/.
-// The canonical implementation now lives in `server/lib/paths.js#expandHome`.
-export const expandPath = expandHome;
 
 // Tiny in-memory cache so hot paths (per-turn enabled check in voice sockets)
 // don't hit disk on every dispatch. Refreshed on updateVoiceConfig and invalidated
