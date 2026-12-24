@@ -1,6 +1,6 @@
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { awaitPageLoaded } from '../test/pageLoadBarrier';
 import { stubSequentialLayout, pressKey, dndAnnouncement } from '../test/dndKeyboardDrag';
@@ -127,6 +127,46 @@ describe('VideoTimelineEditor keyboard clip reordering (#7243)', () => {
     expect(dndAnnouncement()).not.toMatch(/Picked up/);
     // The inspector only renders a Hold field once a still segment is selected.
     expect(screen.getByRole('spinbutton', { name: 'Hold (s)' })).toBeInTheDocument();
+  });
+});
+
+describe('Delete removes the selected entry (#26811)', () => {
+  const savedOrder = () => api.saved.at(-1)?.segments.map((s) => s.assetFile);
+
+  it.each(['Delete', 'Backspace'])('removes the clip with %s, once per press, and Cmd+Z brings it back', async (key) => {
+    const user = userEvent.setup();
+    await renderEditor();
+    const first = await blockFor('first.png');
+    await user.keyboard(`{${key}}`);
+    expect(first).toBeInTheDocument();
+
+    await user.click(first);
+    fireEvent.keyDown(document.body, { key });
+    fireEvent.keyDown(document.body, { key, repeat: true });
+    expect(first).not.toBeInTheDocument();
+    await waitFor(() => expect(savedOrder()).toEqual(['second.png']));
+    await user.keyboard('{Meta>}z{/Meta}');
+    await waitFor(() => expect(savedOrder()).toEqual(['first.png', 'second.png']));
+  });
+
+  it('removes an audio piece, edits a field, and leaves the selected clip alone while another one has the focus', async () => {
+    const user = userEvent.setup();
+    api.project.audio.tracks = [{ assetKind: 'music', assetFile: 'bed.mp3', label: 'Bed', startSec: 0, offsetSec: 0, durationSec: 4, volume: 1, fadeInSec: 0, fadeOutSec: 0 }];
+    await renderEditor();
+    await user.click(await blockFor('first.png'));
+    await user.type(screen.getByRole('spinbutton', { name: 'Hold (s)' }), '{Backspace}');
+    const second = await blockFor('second.png');
+    act(() => second.focus());
+    await user.keyboard('{Delete}');
+    expect(await blockFor('first.png')).toBeInTheDocument();
+    expect(second).toBeInTheDocument();
+
+    const bed = screen.getByRole('button', { name: '(missing)' });
+    act(() => bed.focus());
+    await user.keyboard('{Enter}{Delete}');
+    expect(bed).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Timeline lanes' })).toHaveFocus();
+    await waitFor(() => expect(api.saved.at(-1).audio.tracks).toEqual([]));
   });
 });
 
