@@ -116,4 +116,18 @@ describe.skipIf(!chrome)('confirmation layout inside a glass card', () => {
       await page.close();
     }
   }, 30000);
+
+  // #26145: the dark layer behind a dialog must not gray the light glass card. The night card stays see-through.
+  it.each([['lumen-glass', true], ['lumen-glass-day', false]])('in %s the page behind a dialog shows through: %s', async (theme, seeThrough) => {
+    const page = await fixture.browser.newPage();
+    try {
+      await page.goto(`${fixture.origin}confirm-test`);
+      await page.getByRole('button', { name: 'Open confirmation' }).click();
+      await page.evaluate((id) => { document.documentElement.dataset.portTheme = id; }, theme);
+      const fill = await page.getByRole('dialog', { name: 'Remove draft' }).evaluate(panel => getComputedStyle(panel).backgroundColor);
+      expect(/rgba|\//.test(fill)).toBe(seeThrough);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
 });
