@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import {Check, X, ChevronLeft, ChevronRight, Clock, Target, AlertTriangle, CalendarDays} from '../icons';
+import { Check, X, ChevronLeft, ChevronRight, Clock, Target, AlertTriangle, CalendarDays, Pencil } from '../icons';
 import toast from '../ui/Toast';
 import { getDailyReview, confirmDailyReviewEvent } from '../../services/apiCalendar.js';
 import { formatCount, formatDurationMin, formatTimeOfDay, localDateKey } from '../../lib/formatters';
@@ -23,10 +23,13 @@ export default function ReviewTab({ accounts = [] }) {
   const [confirming, setConfirming] = useState(null);
   const [editingEvent, setEditingEvent] = useState(null);
   const [editForm, setEditForm] = useState(EMPTY_EDIT_FORM);
+  // The event whose answer was changed last: the keyboard returns to its Change button.
+  const [changedId, setChangedId] = useState(null);
 
   useEffect(() => {
     setEditingEvent(null);
     setEditForm(EMPTY_EDIT_FORM);
+    setChangedId(null);
   }, [date]);
 
   // The server pages the day's events but summarizes the whole day on every
@@ -67,24 +70,34 @@ export default function ReviewTab({ accounts = [] }) {
     updateParams({ reviewDate: localDateKey(d) });
   };
 
+  // `saved` is the answer that is being changed.
+  const openForm = (event, saved) => {
+    setEditingEvent({ id: reviewEventId(event) });
+    setEditForm(saved?.happened ? {
+      durationMinutes: saved.durationMinutes || '',
+      note: saved.note || '',
+      goalId: event.matchingGoals?.some(({ goalId }) => goalId === saved.goalId) ? saved.goalId : ''
+    } : {
+      // An event across midnight is reviewed on both days, so each day logs its own part.
+      durationMinutes: (!event.isAllDay && event.startTime && event.endTime && eventMinutesOnDay(event, dateObj)) || '',
+      note: event.title || '',
+      goalId: event.matchingGoals?.[0]?.goalId || ''
+    });
+  };
+
   const handleConfirm = async (event, happened) => {
     const eventId = reviewEventId(event);
     const isEditing = editingEvent?.id === eventId;
+    if (!isEditing) setChangedId(null);
 
     if (happened && event.matchingGoals?.length > 0 && !isEditing) {
-      setEditingEvent({ id: eventId });
-      setEditForm({
-        // An event across midnight is reviewed on both days, so each day logs its own part.
-        durationMinutes: (!event.isAllDay && event.startTime && event.endTime && eventMinutesOnDay(event, dateObj)) || '',
-        note: event.title || '',
-        goalId: event.matchingGoals[0]?.goalId || ''
-      });
+      openForm(event);
       return;
     }
 
     setConfirming(eventId);
     const data = { eventId, happened };
-    if (happened && isEditing) {
+    if (happened && isEditing && event.matchingGoals?.length > 0) {
       data.goalId = editForm.goalId || undefined;
       data.durationMinutes = editForm.durationMinutes ? parseInt(editForm.durationMinutes, 10) : undefined;
       data.note = editForm.note || undefined;
@@ -113,7 +126,7 @@ export default function ReviewTab({ accounts = [] }) {
   // The response's day-wide map is fresher than a row loaded on an earlier page.
   const confirmationOf = event => review?.confirmations?.[reviewEventId(event)] ?? event.confirmation;
   // After an answer the keyboard goes on to the next event that still needs one.
-  const next = editingEvent ? null : sorted.find(event => typeof confirmationOf(event)?.happened !== 'boolean');
+  const next = editingEvent || changedId ? null : sorted.find(event => typeof confirmationOf(event)?.happened !== 'boolean');
   const nextEventId = next && reviewEventId(next);
   const reviewRef = useSwapFocus(`${nextEventId} ${review?.summary.unreviewed} ${editingEvent?.id}`);
 
@@ -216,7 +229,7 @@ export default function ReviewTab({ accounts = [] }) {
           </div>
         )
       ) : (
-        <div ref={nextEventId || editingEvent ? undefined : reviewRef} role="group" aria-label="Events of the day" className="space-y-2">
+        <div ref={nextEventId || editingEvent || changedId ? undefined : reviewRef} role="group" aria-label="Events of the day" className="space-y-2">
           {sorted.map(event => {
               const eventId = reviewEventId(event);
               const confirmation = confirmationOf(event);
@@ -224,6 +237,7 @@ export default function ReviewTab({ accounts = [] }) {
               const isSkipped = confirmation?.happened === false;
               const isReviewed = isConfirmed || isSkipped;
               const isEditing = editingEvent?.id === eventId;
+              const hasGoals = event.matchingGoals?.length > 0;
 
               return (
                 <div
@@ -307,48 +321,62 @@ export default function ReviewTab({ accounts = [] }) {
                       <div className={`flex shrink-0 items-center gap-1 text-xs ${isConfirmed ? 'text-port-success' : 'text-port-text-muted'}`}>
                         {isConfirmed ? <Check size={16} aria-hidden="true" /> : <X size={16} aria-hidden="true" />}
                         {isConfirmed ? 'Happened' : 'Skipped'}
+                        {!isEditing && (
+                          <button
+                            ref={!editingEvent && eventId === changedId ? reviewRef : undefined}
+                            onClick={() => { setChangedId(eventId); openForm(event, confirmation); }}
+                            disabled={confirming === eventId}
+                            aria-label={`Change the answer for ${event.title}`}
+                            className="port-studio-btn pointer-coarse:min-h-11 ml-1 inline-flex items-center gap-1 px-2 py-1 text-xs"
+                          >
+                            <Pencil size={12} aria-hidden="true" />
+                            Change
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
 
-                  {/* Edit form for goal-linked events */}
+                  {/* Goal progress for goal-linked events, and the way to change an answer */}
                   {isEditing && (
-                    <div ref={reviewRef} role="group" aria-label={`Log progress for ${event.title}`} className="mt-2 pt-2 border-t border-port-border space-y-2">
-                      <div className="text-xs text-gray-400">Log progress for this event:</div>
-                      <div className="flex flex-wrap gap-2">
-                        <select
-                          aria-label="Goal"
-                          value={editForm.goalId}
-                          onChange={e => setEditForm(f => ({ ...f, goalId: e.target.value }))}
-                          className="flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
-                        >
-                          <option value="">No goal</option>
-                          {event.matchingGoals?.map(mg => (
-                            <option key={mg.goalId} value={mg.goalId}>{mg.goalTitle}</option>
-                          ))}
-                        </select>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <Clock size={12} className="text-gray-500" />
-                          <input
-                            type="number"
-                            value={editForm.durationMinutes}
-                            onChange={e => setEditForm(f => ({ ...f, durationMinutes: e.target.value }))}
-                            placeholder="min"
-                            aria-label="Duration in minutes"
-                            min="1"
-                            max="1440"
-                            className="w-16 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
-                          />
+                    <div ref={reviewRef} role="group" aria-label={hasGoals ? `Log progress for ${event.title}` : `Change the answer for ${event.title}`} className="mt-2 pt-2 border-t border-port-border space-y-2">
+                      {hasGoals && (<>
+                        <div className="text-xs text-gray-400">Log progress for this event:</div>
+                        <div className="flex flex-wrap gap-2">
+                          <select
+                            aria-label="Goal"
+                            value={editForm.goalId}
+                            onChange={e => setEditForm(f => ({ ...f, goalId: e.target.value }))}
+                            className="flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+                          >
+                            <option value="">No goal</option>
+                            {event.matchingGoals.map(mg => (
+                              <option key={mg.goalId} value={mg.goalId}>{mg.goalTitle}</option>
+                            ))}
+                          </select>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <Clock size={12} className="text-gray-500" />
+                            <input
+                              type="number"
+                              value={editForm.durationMinutes}
+                              onChange={e => setEditForm(f => ({ ...f, durationMinutes: e.target.value }))}
+                              placeholder="min"
+                              aria-label="Duration in minutes"
+                              min="1"
+                              max="1440"
+                              className="w-16 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+                            />
+                          </div>
                         </div>
-                      </div>
-                      <input
-                        type="text"
-                        value={editForm.note}
-                        onChange={e => setEditForm(f => ({ ...f, note: e.target.value }))}
-                        placeholder="Note (optional)"
-                        aria-label="Note"
-                        className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
-                      />
+                        <input
+                          type="text"
+                          value={editForm.note}
+                          onChange={e => setEditForm(f => ({ ...f, note: e.target.value }))}
+                          placeholder="Note (optional)"
+                          aria-label="Note"
+                          className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+                        />
+                      </>)}
                       <div className="flex gap-1.5">
                         <button
                           onClick={() => handleConfirm(event, true)}
@@ -357,6 +385,15 @@ export default function ReviewTab({ accounts = [] }) {
                         >
                           Confirm
                         </button>
+                        {isConfirmed && (
+                          <button
+                            onClick={() => handleConfirm(event, false)}
+                            disabled={confirming === eventId}
+                            className="port-studio-btn pointer-coarse:min-h-11 inline-flex items-center px-2.5 py-1 text-xs"
+                          >
+                            Skip
+                          </button>
+                        )}
                         <button
                           onClick={() => { setEditingEvent(null); }}
                           className="pointer-coarse:min-h-11 inline-flex items-center px-2.5 py-1 text-xs rounded bg-port-border text-gray-400"
