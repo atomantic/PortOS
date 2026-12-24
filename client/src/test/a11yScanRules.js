@@ -199,8 +199,6 @@ export const JUSTIFIED_SILENT_ERROR_RENDERS = new Map([
   ['src/components/cos/tabs/TaskItemDetails.jsx', new Set(["task.metadata.blockedCategory === 'task-approval'"])],
   ['src/components/dashboard/widgets/CosDashboardWidget.jsx', new Set(['learningSummary?.skipped > 0'])],
   ['src/components/meatspace/post/PostAnalyticsSection.jsx', new Set(['trendDelta != null'])],
-  // Inline delete confirmation bar with action buttons (user-initiated disclosure).
-  ['src/components/digital-twin/tabs/PersonasTab.jsx', new Set(['confirmDeleteId === persona.id'])],
   // Displays a preset's negative prompt string, not an error.
   ['src/components/media/UniverseStylePicker.jsx', new Set(['activePreset?.negativePrompt'])],
   // Diff "before" removed line in red strikethrough.
