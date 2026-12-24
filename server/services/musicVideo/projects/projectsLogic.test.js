@@ -3,6 +3,7 @@ import { buildProjectRecord, cloneProjectRecord, applyProjectPatch, setAudioAnal
 import { captureMusicVideoEvidence, musicVideoRenderDependencyState } from '../../../lib/musicVideo/musicVideoDependencies.js';
 import { sanitizeProjectForSync } from '../../../lib/projectStoreKit.js';
 
+import { cutsFromPreviousSong } from '../../../lib/musicVideo/musicVideoLayers.js';
 import { beatSnapClips } from '../render/renderPlan.js';
 import { productionReviewBasis } from '../productionReview.js';
 import { treatmentBasis } from '../treatment.js';
@@ -277,6 +278,23 @@ describe('applyProjectPatch', () => {
     const next = applyProjectPatch(withScenes, { trackId: 't2' });
     expect(next.scenes[0]).toMatchObject({ beatAligned: false, startSec: 1, endSec: 2 });
     expect(next.scenes[1]).toMatchObject({ beatAligned: false, sectionIndex: null, startSec: 3, endSec: 4 });
+  });
+
+  it('after a song change the final plays the lengths the timeline shows, marked as cuts of the previous song until one changes', () => {
+    const spans = [[0, 5], [5, 10], [10, 16]];
+    const before = { ...baseProject(), trackId: 't1',
+      scenes: spans.map(([startSec, endSec], order) => ({ sceneId: `s${order}`, order, startSec, endSec, beatAligned: order === 0, sectionIndex: order })) };
+    expect(cutsFromPreviousSong(before)).toBe(false);
+    const next = applyProjectPatch(before, { trackId: 't2' });
+    const clips = next.scenes.map(({ sceneId }) => ({ sceneId, duration: 8, inSec: 0, outSec: 8 }));
+    expect(beatSnapClips(clips, [0, 0.5, 1], { scenes: next.scenes }).map((clip) => clip.duration)).toEqual([5, 5, 6]);
+    expect(cutsFromPreviousSong(next)).toBe(true);
+    const { project: cut } = applySceneUpdate(next, 's2', { endSec: 14 });
+    expect(cutsFromPreviousSong(cut)).toBe(false);
+    // The same span placed on a section of the new song is a new plan.
+    expect(cutsFromPreviousSong({ ...next, scenes: next.scenes.map((scene) => ({ ...scene, sectionIndex: 0 })) })).toBe(false);
+    // The first song of a video has no song before it.
+    expect(cutsFromPreviousSong(applyProjectPatch({ ...before, trackId: null }, { trackId: 't1' }))).toBe(false);
   });
 
   it('regresses status to draft on track change since the cleared analysis must be redone', () => {

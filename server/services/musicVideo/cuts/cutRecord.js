@@ -12,7 +12,7 @@ const SONG_STATE_FIELDS = ['audioAnalysis', 'midiTranscription', 'vocalStemFilen
   'performanceConditioningSource', 'audioTimingRevisions'];
 // `lyricMarkers` point into `lyricCues`, and `lyricTimingMasterFilename` names the file those cues were timed on.
 const EDIT_FIELDS = [...SONG_SOURCE_FIELDS, 'audioLayers', 'soundBed', 'lyricCues', 'lyricMarkers', 'lyricTimingMasterFilename',
-  'phrases', 'composition', 'filmLook', 'renderHistoryId'];
+  'phrases', 'composition', 'filmLook', 'renderHistoryId', 'previousSongCuts'];
 // Timed on the song beside the shots; removing a range moves and trims them too (rangeRemoval.js).
 const TIMED_FIELDS = ['titleCard', 'voiceOverLines', 'previz'];
 // The basis names the timing `draft.timingStatus` was verified on; it matches only that timing again.

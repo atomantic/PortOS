@@ -10,7 +10,7 @@ import { Link } from '../../lib/router/index.js';
 import CancelRenderButton from './CancelRenderButton.jsx';
 import { Film, Music, Activity, Image as ImageIcon, Video, Wand2 } from '../icons';
 import { MUSCRIPTOR_MODELS } from '../../lib/muscriptorModels.js';
-import { isLayeredComposition, isSelfDrawnLayer, sceneRenderReady, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
+import { cutsFromPreviousSong, isLayeredComposition, isSelfDrawnLayer, sceneRenderReady, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { compositionDraft, RENDER_STYLES } from './compositionDraft.js';
 import { isFinalRenderCurrent, projectServicesSummary } from '../../lib/musicVideoStages.js';
 import { scenesWaitingForFrame, videoBatchPreview, videosButtonLabel } from '../../lib/musicVideoBatchPlan.js';
@@ -124,6 +124,12 @@ export function PlanActions({ project, readiness = null, busy, onPlan, onAutoArr
   const followsBoard = project.storyboardSync === true;
   return (
     <div className={groupCls}>
+      {project.audioAnalysis && cutsFromPreviousSong(project) && (
+        <p role="note" className="basis-full text-sm">
+          These cuts were made for the previous song.{' '}
+          {!followsBoard && <button type="button" onClick={openSections} disabled={busy.planning} className="underline">Plan the shots again</button>}
+        </p>
+      )}
       <button onClick={() => (sceneCount > 0 ? setChoosing('mode') : onPlan())} disabled={busy.planning || !project.audioAnalysis || followsBoard}
         title={followsBoard ? 'Shots follow the storyboard' : !project.audioAnalysis ? 'Analyze the track first' : 'AI-plan bounded shots per song section, cut on timed lyrics, phrases and beats'}
         className={buttonCls}>

@@ -5,6 +5,7 @@ import { PlanActions } from '../ProjectActionGroups.jsx';
 import ShotPacingFields from './ShotPacingFields.jsx';
 import PlanShotList from './PlanShotList.jsx';
 import LyricWordCutPanel from './LyricWordCutPanel.jsx';
+import { cutsFromPreviousSong } from '../../../lib/musicVideoLayers.js';
 
 /**
  * Shot timing on Shots, folded under the board: the shot list read against the
@@ -19,7 +20,7 @@ export default function ShotTimingTools({ board }) {
   // The storyboard times synced shots, so a dragged cut would be refused; the shot's Start/End fields move it with the board.
   const followsBoard = project.storyboardSync === true;
   return (
-    <StageSection id="mv-board-plan" title="Shot timing" defaultOpen={scenes.length === 0}
+    <StageSection id="mv-board-plan" title="Shot timing" defaultOpen={scenes.length === 0 || cutsFromPreviousSong(project)}
       summary="Shot list, AI Plan, pacing, beat timeline, treatment">
       <div className="min-w-0 space-y-3">
         <PlanShotList project={project} readiness={board.productionReadiness} onOpenShot={board.onEditShot} />

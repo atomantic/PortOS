@@ -404,7 +404,7 @@ export const RESTORABLE_FIELDS = Object.freeze({
 export const RESTORE_COMPANIONS = Object.freeze({
   creativeDirectorProject: Object.freeze({ directive: Object.freeze(['plan']) }),
   musicVideoProject: Object.freeze({
-    scenes: Object.freeze(['wordCutBoard']),
+    scenes: Object.freeze(['wordCutBoard', 'previousSongCuts']),
     lyricCues: Object.freeze(['lyricTimingMasterFilename', 'lyricAlignSource', 'lyricAlignSilentWords']),
     vocalStemFilename: Object.freeze(['vocalStemMasterFilename', 'vocalStemDerived']),
     audioAnalysis: Object.freeze(['trackId', 'trackRenderId', 'uploadedAudioFilename']),
@@ -418,6 +418,7 @@ export const RESTORE_COMPANION_LABELS = Object.freeze({
   trackRenderId: 'the song',
   uploadedAudioFilename: 'the song',
   wordCutBoard: 'the word-cut board',
+  previousSongCuts: 'the note on cuts from the previous song',
   lyricTimingMasterFilename: 'the lyric timing details',
   lyricAlignSource: 'the lyric timing details',
   lyricAlignSilentWords: 'the lyric timing details',
