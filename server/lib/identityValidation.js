@@ -202,6 +202,12 @@ export const addProgressEntrySchema = z.object({
   durationMinutes: z.number().int().min(1).max(1440).optional()
 });
 
+export const updateProgressEntrySchema = z.object({
+  date: calendarDateSchema.optional(),
+  note: z.string().trim().min(1).max(1000).optional(),
+  durationMinutes: z.number().int().min(1).max(1440).nullable().optional()
+});
+
 // --- Goal Todo Schemas ---
 
 export const todoPriorityEnum = z.enum(['low', 'medium', 'high']);
@@ -233,7 +239,8 @@ export const updateProgressSchema = z.object({
 
 export const linkActivityInputSchema = z.object({
   activityName: z.string().min(1).max(200),
-  requiredFrequency: z.number().positive().optional(),
+  // null: the activity's own frequency.
+  requiredFrequency: z.number().positive().nullable().optional(),
   note: z.string().max(500).optional().default('')
 });
 

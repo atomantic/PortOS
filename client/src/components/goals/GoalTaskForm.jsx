@@ -1,5 +1,6 @@
-/** Title, priority and estimate of a goal's todo or of a milestone's task. `onSave` gets all three. */
-import { useId, useState } from 'react';
+/** Title, priority and estimate of a goal's todo or of a milestone's task, also of a new one. `onSave` gets all three. */
+import { useId } from 'react';
+import useFormDraft from './useFormDraft';
 
 const TITLE_MAX = 200;
 const ESTIMATE_MAX = 14400;
@@ -15,12 +16,11 @@ export function PriorityOptions() {
   );
 }
 
-export default function GoalTaskForm({ task, label, saving, titleRef, onSave, onCancel }) {
+export default function GoalTaskForm({ task, label, saving, titleRef, onDirty, onSave, onCancel }) {
   const id = useId();
-  const [draft, setDraft] = useState({
+  const [draft, change] = useFormDraft({
     title: task.title, priority: task.priority || 'medium', estimate: String(task.estimateMinutes || ''),
-  });
-  const change = (patch) => setDraft(current => ({ ...current, ...patch }));
+  }, onDirty);
   return (
     <form
       aria-label={label}

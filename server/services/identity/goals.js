@@ -585,6 +585,20 @@ export async function addProgressEntry(goalId, { date, note, durationMinutes }) 
   return entry;
 }
 
+/** Correct a progress entry. Resolves the goal, or null when either is gone. */
+export async function updateProgressEntry(goalId, entryId, updates) {
+  return editGoals(goals => {
+    const goal = goals.goals.find(g => g.id === goalId);
+    const entry = goal?.progressLog?.find(e => e.id === entryId);
+    if (!entry) return null;
+    for (const key of ['date', 'note', 'durationMinutes']) {
+      if (updates[key] !== undefined) entry[key] = updates[key];
+    }
+    goal.updatedAt = goals.updatedAt = new Date().toISOString();
+    return goal;
+  });
+}
+
 export async function deleteProgressEntry(goalId, entryId) {
   let result = null;
   await mutateGoals(goals => {
@@ -893,6 +907,16 @@ ${goal.targetDate ? '- "targetDate": string (YYYY-MM-DD format)\n' : ''}- "order
   return milestones;
 }
 
+const newMilestoneTask = ({ title, priority, estimateMinutes }, createdAt) => ({
+  id: `ms-task-${uuidv4()}`,
+  title,
+  priority: priority || 'medium',
+  estimateMinutes: estimateMinutes ?? null,
+  status: 'pending',
+  completedAt: null,
+  createdAt
+});
+
 // Persists a reviewed decomposition proposal, normalizing each milestone's
 // tasks into the stored shape (mirrors acceptGoalPhases). Replaces the open
 // milestones — the proposal is the new plan.
@@ -910,15 +934,7 @@ export async function acceptGoalDecomposition(goalId, milestones) {
       targetDate: ms.targetDate || null,
       order: ms.order ?? idx,
       completedAt: null,
-      tasks: (Array.isArray(ms.tasks) ? ms.tasks : []).map(t => ({
-        id: `ms-task-${uuidv4()}`,
-        title: t.title,
-        priority: t.priority || 'medium',
-        estimateMinutes: t.estimateMinutes ?? null,
-        status: 'pending',
-        completedAt: null,
-        createdAt: now
-      })),
+      tasks: (Array.isArray(ms.tasks) ? ms.tasks : []).map(t => newMilestoneTask(t, now)),
       createdAt: now
     })));
 
@@ -926,6 +942,31 @@ export async function acceptGoalDecomposition(goalId, milestones) {
     goals.updatedAt = now;
     const taskCount = milestones.reduce((sum, ms) => sum + (ms.tasks?.length ?? 0), 0);
     console.log(`🧩 Accepted decomposition for goal ${goal.id}: ${milestones.length} milestones / ${taskCount} tasks`);
+    return goal;
+  });
+}
+
+/** Add one task to a milestone. Resolves the goal, or null when either is gone. */
+export async function addMilestoneTask(goalId, milestoneId, { title, priority, estimateMinutes }) {
+  return editGoals(goals => {
+    const goal = goals.goals.find(g => g.id === goalId);
+    const milestone = goal?.milestones?.find(m => m.id === milestoneId);
+    if (!milestone) return null;
+    const now = new Date().toISOString();
+    (milestone.tasks ||= []).push(newMilestoneTask({ title, priority, estimateMinutes }, now));
+    goal.updatedAt = goals.updatedAt = now;
+    return goal;
+  });
+}
+
+/** Remove one task of a milestone. Resolves the goal, or null when any of the three is gone. */
+export async function deleteMilestoneTask(goalId, milestoneId, taskId) {
+  return editGoals(goals => {
+    const goal = goals.goals.find(g => g.id === goalId);
+    const milestone = goal?.milestones?.find(m => m.id === milestoneId);
+    if (!milestone?.tasks?.some(t => t.id === taskId)) return null;
+    milestone.tasks = milestone.tasks.filter(t => t.id !== taskId);
+    goal.updatedAt = goals.updatedAt = new Date().toISOString();
     return goal;
   });
 }

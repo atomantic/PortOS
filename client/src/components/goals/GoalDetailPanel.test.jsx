@@ -24,6 +24,9 @@ vi.mock('../../services/apiGoals.js', () => ({
   completeGoalMilestone: vi.fn(),
   updateGoalTodo: vi.fn(),
   updateMilestoneTask: vi.fn(),
+  addMilestoneTask: vi.fn(),
+  deleteMilestoneTask: vi.fn(),
+  updateGoalProgressEntry: vi.fn(),
   acceptGoalPhases: vi.fn(),
   linkGoalActivity: vi.fn(),
   updateGoalMilestone: vi.fn(),
@@ -45,7 +48,7 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
 }));
 
 import toast from '../ui/Toast';
-import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, updateMilestoneTask, acceptGoalPhases, linkGoalActivity, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
+import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, updateMilestoneTask, addMilestoneTask, deleteMilestoneTask, updateGoalProgressEntry, acceptGoalPhases, linkGoalActivity, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
 import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -897,5 +900,107 @@ describe('GoalDetailPanel work that is not saved yet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete goal' })); });
     expect(await screen.findByText('Other page')).toBeInTheDocument();
+  });
+});
+
+describe('corrections in the lists of a goal (#26827)', () => {
+  const button = (name) => screen.getByRole('button', { name });
+  const task = { id: 't1', title: 'Cut', status: 'pending', priority: 'low' };
+  const goal = {
+    ...baseGoal, updatedAt: '2026-01-01T00:00:00.000Z',
+    milestones: [{ id: 'm1', title: 'Prepare', tasks: [task] }],
+    todos: [{ id: 'd1', title: 'Todo', status: 'pending' }],
+    progressLog: [{ id: 'p1', date: '2025-12-20', note: 'Practsied', durationMinutes: 30 }],
+    linkedActivities: [{ activityName: 'Walk', requiredFrequency: 4, note: 'By the rivr' }],
+  };
+  const saved = (patch) => ({ ...goal, ...patch, updatedAt: '2026-01-02T00:00:00.000Z' });
+
+  it('changes the frequency and note of a linked activity in place', async () => {
+    const user = userEvent.setup();
+    getActivities.mockResolvedValueOnce([{ name: 'Walk', cadence: 'week', frequency: 2 }]);
+    linkGoalActivity.mockImplementation(async (_id, link) => saved({ linkedActivities: [link] }));
+    await renderPanel(goal);
+    await pressControl(user, button('Edit the link to Walk'));
+    const frequency = screen.getByLabelText('Times per week for this goal (optional)');
+    expect(frequency).toHaveFocus();
+    await user.clear(frequency);
+    await user.clear(screen.getByLabelText('Activity note (optional)'));
+    await user.type(screen.getByLabelText('Activity note (optional)'), 'By the river{Enter}');
+    expect(linkGoalActivity).toHaveBeenCalledExactlyOnceWith('g-1', { activityName: 'Walk', requiredFrequency: null, note: 'By the river' });
+    expect(await screen.findByText('By the river')).toBeInTheDocument();
+    expect(button('Edit the link to Walk')).toHaveFocus();
+  });
+
+  it('corrects a progress entry in place and keeps its date', async () => {
+    const user = userEvent.setup();
+    updateGoalProgressEntry.mockImplementation(async (_id, entryId, data) => saved({ progressLog: [{ id: entryId, ...data }] }));
+    await renderPanel(goal);
+    await pressControl(user, button(/^Edit progress entry 1/));
+    const note = screen.getByLabelText('Note');
+    expect(note).toHaveFocus();
+    await user.clear(note);
+    await user.type(note, 'Practised');
+    await pressControl(user, button('Save'));
+    expect(updateGoalProgressEntry).toHaveBeenCalledExactlyOnceWith('g-1', 'p1', { date: '2025-12-20', note: 'Practised', durationMinutes: 30 });
+    expect(await screen.findByText('Practised')).toBeInTheDocument();
+    expect(button(/^Edit progress entry 1/)).toHaveFocus();
+  });
+
+  it('adds a single task to a milestone and deletes one after a question', async () => {
+    const user = userEvent.setup();
+    const milestones = (tasks) => [{ ...goal.milestones[0], tasks }];
+    addMilestoneTask.mockImplementation(async (_id, _milestone, data) => saved({ milestones: milestones([task, { id: 't2', ...data }]) }));
+    deleteMilestoneTask.mockResolvedValue({ ...saved({ milestones: milestones([task]) }), updatedAt: '2026-01-03T00:00:00.000Z' });
+    await renderPanel(goal);
+    await pressControl(user, button('Add a task to Prepare'));
+    expect(screen.getByLabelText('Title')).toHaveFocus();
+    await user.keyboard('Measure{Enter}');
+    expect(addMilestoneTask).toHaveBeenCalledExactlyOnceWith('g-1', 'm1', { title: 'Measure', priority: 'medium' });
+    expect(await screen.findByText('Measure')).toBeInTheDocument();
+    expect(button('Add a task to Prepare')).toHaveFocus();
+
+    await pressControl(user, button('Delete task Measure'));
+    expect(deleteMilestoneTask).not.toHaveBeenCalled();
+    await pressControl(user, screen.getByTitle('Confirm delete task'));
+    expect(deleteMilestoneTask).toHaveBeenCalledWith('g-1', 'm1', 't2');
+    await waitFor(() => expect(screen.queryByText('Measure')).toBeNull());
+  });
+
+  it.each([
+    ['Edit todo Todo', 'Title'], ['Edit milestone Prepare', 'Title'], ['Edit task Cut', 'Title'], ['Add a task to Prepare', 'Title'],
+    [/^Edit progress entry 1/, 'Note'], ['Edit the link to Walk', 'Activity note (optional)'],
+  ])('asks before the text of the form behind "%s" is dropped', async (name, field) => {
+    await renderPanel(goal);
+    fireEvent.click(button(name));
+    fireEvent.change(screen.getByLabelText(field), { target: { value: 'Half typed' } });
+
+    // By another form, by the goal's own form, and by a link.
+    const other = name === 'Edit todo Todo' ? 'Edit milestone Prepare' : 'Edit todo Todo';
+    for (const leave of [other, 'Edit']) {
+      fireEvent.click(button(leave));
+      fireEvent.click(button('Keep editing'));
+      expect(screen.getByLabelText(field)).toHaveValue('Half typed');
+    }
+    await act(async () => { fireEvent.click(screen.getByText('Leave goals')); });
+    expect(screen.queryByText('Other page')).toBeNull();
+    await act(async () => { fireEvent.click(button('Discard')); });
+    expect(screen.getByText('Other page')).toBeInTheDocument();
+  });
+
+  it.each(['New todo title', 'New milestone title'])('asks before the text in "%s" is dropped', async (field) => {
+    await renderPanel(goal);
+    fireEvent.change(screen.getByLabelText(field), { target: { value: 'Half typed' } });
+    await act(async () => { fireEvent.click(screen.getByText('Leave goals')); });
+    fireEvent.click(button('Keep it'));
+    expect(screen.getByLabelText(field)).toHaveValue('Half typed');
+  });
+
+  it('goes from an untouched form to another one without a question', async () => {
+    await renderPanel(goal);
+    fireEvent.click(button('Edit todo Todo'));
+    fireEvent.click(button('Edit milestone Prepare'));
+    expect(screen.getByLabelText('Description')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit milestone Prepare' })).toBeNull();
+    expect(button('Edit todo Todo')).toBeInTheDocument();
   });
 });

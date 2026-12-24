@@ -16,7 +16,9 @@ import {
   decomposeGoal,
   acceptGoalDecomposition,
   completeMilestoneTask,
+  addMilestoneTask,
   updateMilestoneTask,
+  deleteMilestoneTask,
   checkInGoal,
   scheduleGoalTimeBlocks,
   removeGoalSchedule,
@@ -28,6 +30,7 @@ import {
   completeGoalMilestone,
   linkGoalActivity,
   addGoalProgress,
+  updateGoalProgressEntry,
   deleteGoalProgress,
   unlinkGoalActivity,
   linkGoalCalendar,
@@ -118,6 +121,12 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   const [checkingIn, setCheckingIn] = useState(false);
   // What the last model or calendar run ended with, for a screen reader.
   const [resultStatus, setResultStatus] = useState('');
+  // The one edit form that is open in the lists, as `todo:<id>` or `task:<id>`, and the one opened last.
+  const [openForm, setOpenForm] = useState(null);
+  const [lastForm, setLastForm] = useState(null);
+  const [formDirty, setFormDirty] = useState(false);
+  const showForm = (key) => { setOpenForm(key); setLastForm(key); };
+  const closeForm = () => setOpenForm(null);
   // In-flight keys for one-shot mutations (accept/complete/link/toggle/delete). The ref is the
   // synchronous double-click guard (state lags a render); the Set mirrors it so buttons can disable.
   const pendingRef = useRef(new Set());
@@ -164,6 +173,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     editSnapshot.current = JSON.stringify(initial);
     setForm(initial);
     setTagInput('');
+    closeForm();
     setEditing(true);
   };
 
@@ -344,6 +354,10 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     setProposedPhases(null);
     setProposedDecomposition(null);
     resetProgressForm();
+    setNewMilestone({ title: '', targetDate: '' });
+    setNewTodoTitle('');
+    setActivityNote('');
+    closeForm();
     onClose();
     onRefresh();
   };
@@ -395,6 +409,14 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     runGoalUpdate(`edit-task:${taskId}`, () => updateMilestoneTask(goal.id, milestoneId, taskId, data))
   );
 
+  const handleAddMilestoneTask = (milestoneId, { estimateMinutes, ...data }) => (
+    runGoalUpdate(`add-task:${milestoneId}`, () => addMilestoneTask(goal.id, milestoneId, { ...data, ...(estimateMinutes && { estimateMinutes }) }))
+  );
+
+  const handleDeleteMilestoneTask = (milestoneId, taskId) => (
+    runGoalUpdate(`delete-task:${taskId}`, () => deleteMilestoneTask(goal.id, milestoneId, taskId))
+  );
+
   const handleDeleteMilestone = async (milestoneId) => {
     setResultStatus('');
     let left = 0;
@@ -425,6 +447,10 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     setActivityNote('');
   };
 
+  const handleUpdateActivityLink = (activityName, data) => (
+    runGoalUpdate(`edit-activity:${activityName}`, () => linkGoalActivity(goal.id, { activityName, ...data }))
+  );
+
   const handleAddProgress = async () => {
     if (progressSubmittingRef.current || !progressForm.note.trim() || !progressForm.date) return;
     progressSubmittingRef.current = true;
@@ -450,6 +476,10 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     setProgressForm(freshProgressForm());
     setShowProgressForm(false);
   };
+
+  const handleUpdateProgress = (entryId, data) => (
+    runGoalUpdate(`edit-progress:${entryId}`, () => updateGoalProgressEntry(goal.id, entryId, data))
+  );
 
   const handleDeleteProgress = async (entryId) => {
     const ok = await runGuarded(`delete-progress:${entryId}`, () => deleteGoalProgress(goal.id, entryId));
@@ -570,12 +600,14 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     return ids;
   };
 
-  const hasUnsavedWork = Boolean(proposedPhases?.length || proposedDecomposition?.length || progressForm.note.trim());
+  const hasUnsavedWork = Boolean(proposedPhases?.length || proposedDecomposition?.length
+    || [progressForm.note, newMilestone.title, newTodoTitle, activityNote].some(text => text.trim()));
   const isEditDirty = editing && (JSON.stringify(form) !== editSnapshot.current || tagInput.trim() !== '');
 
   return {
     goal,
     editing, setEditing, saving, isEditDirty, hasUnsavedWork,
+    openForm, lastForm, showForm, closeForm, formDirty, setFormDirty,
     form, setForm,
     tagInput, setTagInput,
     newMilestone, setNewMilestone,
@@ -605,8 +637,8 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     handleDecompose, handleAcceptDecomposition, handleCompleteMilestoneTask,
     handleCheckIn, handleSchedule, handleRemoveSchedule, handleReschedule,
     handleDelete, handleSetStatus,
-    handleAddMilestone, handleUpdateMilestone, handleUpdateMilestoneTask, handleDeleteMilestone, handleCompleteMilestone,
-    handleLinkActivity, handleAddProgress, resetProgressForm, handleDeleteProgress,
+    handleAddMilestone, handleUpdateMilestone, handleAddMilestoneTask, handleUpdateMilestoneTask, handleDeleteMilestoneTask, handleDeleteMilestone, handleCompleteMilestone,
+    handleLinkActivity, handleUpdateActivityLink, handleAddProgress, resetProgressForm, handleUpdateProgress, handleDeleteProgress,
     handleUnlinkActivity, handleLinkCalendar, handleUnlinkCalendar,
     handleProgressChange, handleAddTodo, handleToggleTodo, handleUpdateTodo, handleDeleteTodo,
     addTag, removeTag, toggleFeatureArea, getDescendantIds
