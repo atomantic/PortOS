@@ -348,8 +348,14 @@ export async function importFromObsidian() {
   }
   const imports = await Promise.allSettled(importable.map(async (note) => {
     const existing = await ideaLoomLists.getList(note.id);
-    if (existing?.sync?.notePath === note.notePath && existing.sync?.lastKnownContentHash === note.contentHash) {
-      return { kind: 'skipped', path: note.notePath, reason: 'unchanged', id: note.id };
+    if (existing?.sync?.lastKnownContentHash === note.contentHash) {
+      // The vault side is unchanged, even under a new name: importing it would
+      // overwrite local edits. Leave lastImportedAt so they still export.
+      if (existing.sync.notePath === note.notePath) {
+        return { kind: 'skipped', path: note.notePath, reason: 'unchanged', id: note.id };
+      }
+      await ideaLoomLists.updateSyncMetadata(note.id, { notePath: note.notePath });
+      return { kind: 'skipped', path: note.notePath, reason: 'note-moved', id: note.id };
     }
     if (existing?.sync?.lastKnownContentHash
       && existing.sync.lastKnownContentHash !== note.contentHash
