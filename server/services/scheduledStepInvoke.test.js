@@ -347,7 +347,7 @@ describe('built-in agent task invocation', () => {
   });
 
   it('reports the schedule\'s own refusal verbatim instead of dispatching', async () => {
-    state.triggerResult = { error: 'Improvement is disabled — enable it in CoS → Config to run on-demand tasks' };
+    state.triggerResult = { error: 'Improvement is disabled — enable it in Chief of Staff → Config to run on-demand tasks' };
     const result = await invokeScheduledStep({ step: designStep(), family: grok });
     expect(result).toEqual({ dispatched: false, reason: state.triggerResult.error });
   });

@@ -125,7 +125,7 @@ describe('on-demand eligibility, page vs schedule', () => {
   it('agrees that nothing runs while master Improve is off', async () => {
     world.improvementEnabled = false;
     const verdict = await agreedVerdict('security');
-    expect(verdict).toMatchObject({ code: 'improvement-disabled', reason: expect.stringContaining('CoS → Config') });
+    expect(verdict).toMatchObject({ code: 'improvement-disabled', reason: expect.stringContaining('Chief of Staff → Config') });
   });
 
   // The reference's own problem outranks the master switch: a user who turns
