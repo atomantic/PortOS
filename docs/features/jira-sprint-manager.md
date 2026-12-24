@@ -1,67 +1,19 @@
-# JIRA Sprint Manager Job
+# JIRA Sprint Manager
 
-Task that triages and implements JIRA tickets for apps with JIRA integration enabled. It is installed as an on-demand action so the user can explicitly start a run; choosing a cadence schedules the combined triage and implementation workflow.
+A scheduled task that reviews your tickets in an app's current sprint and then implements the best one. It runs only for apps with JIRA turned on, and it starts on demand until you choose a schedule.
 
-## Overview
+## Set it up
 
-The JIRA Sprint Manager is an on-demand task in the Schedule system. A manual run first triages all sprint tickets across JIRA-enabled apps, then implements the highest-priority ready ticket. Users can select a daily schedule when they want unattended runs.
+1. In **Dev Tools → JIRA**, add your JIRA instance. If the page is missing from the menu, turn on JIRA in **Settings → Features**.
+2. Open the app under **Apps**, then its **JIRA** tab. Turn the integration on and choose the instance, project and board.
+3. In **Chief of Staff → Schedule**, open JIRA Sprint Manager. Press Run, or choose a schedule. The task prompt is under **Prompt & dependencies**.
 
-## How It Works
+## What a run does
 
-### Phase 1 — Triage
+1. **Triage.** It reads the tickets assigned to you in the current sprint. A ticket that needs clarification or is blocked becomes a Review Hub to-do with the questions or the blocker.
+2. **Implement.** It takes the highest-priority ticket that is ready and well defined, works in its own worktree and opens a pull request or merge request. The ticket moves to **In Review** and gets a comment with the link. With no ready ticket, this step is skipped.
+3. **Report.** It summarizes the triage and the work.
 
-1. **Discovery**: Scans all registered apps for JIRA integration (`jira.enabled === true`)
-2. **Ticket Retrieval**: Fetches your sprint tickets for each app's project
-3. **Evaluation**: Each ticket is assessed for quality and readiness:
+You merge the request yourself: PortOS leaves it open.
 
-| Ticket State | Action |
-|--------------|--------|
-| **Poor Quality** | Create a Review Hub to-do with questions |
-| **Blocked** | Create a Review Hub to-do describing the blocker |
-| **Well-Defined & Ready** | Mark as implementation candidate |
-| **High Priority/Blocker** | Prioritize for immediate implementation |
-| **Low Priority & Well-Groomed** | No action (noted in report) |
-
-### Phase 2 — Implement
-
-4. **Selection**: Picks the highest-priority "To Do"/"Ready" ticket with clear requirements
-5. **Worktree**: Creates an isolated git worktree for the implementation
-6. **Implementation**: Codes the feature/fix following project conventions
-7. **PR Creation**: Commits, pushes, and creates a merge request
-8. **JIRA Update**: Transitions ticket to "In Review" and adds PR link as comment
-
-### Phase 3 — Report
-
-9. **Summary**: Generates a report covering triage actions and implementation work
-
-## Configuration
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| Interval | On demand | Manual Run by default; a cadence can be selected |
-| Priority | HIGH | Job priority |
-| Autonomy Level | yolo | Fully autonomous |
-| Enabled | true | Available for an explicit manual run; scheduling remains opt-in |
-
-### App-Level JIRA Configuration
-
-For each app to be monitored, enable JIRA integration in the app settings:
-```json
-{
-  "jira": {
-    "enabled": true,
-    "instanceId": "company-jira",
-    "projectKey": "WEBAPP"
-  }
-}
-```
-
-## Skill Template
-
-In Chief of Staff → Schedule (`/cos/schedule`), open JIRA Sprint Manager and edit its Task Prompt under Prompt & dependencies.
-
-The JIRA, Review Hub and task endpoints the job uses are searchable in the [API Explorer](../API.md).
-
-## Related Features
-
-- [Chief of Staff](./chief-of-staff.md) — Core autonomous agent system
+The endpoints the task uses are in the [API Explorer](../API.md). See [Chief of Staff](./chief-of-staff.md) for how scheduled tasks run.
