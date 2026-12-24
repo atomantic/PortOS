@@ -112,6 +112,18 @@ describe('rebalanceServerShards', () => {
     expect(formatShardPrediction(result)).toContain('capture 16.0s');
   });
 
+  it('predicts server shards with the hosted one-at-a-time list on any host', () => {
+    const timings = [
+      { file: 'server/test/guards/repo.guard.test.js', ms: 8000 },
+      { file: 'scripts/ci-test-plan.test.js', ms: 12000 },
+      { file: 'server/services/musicVideo/publishKit.test.js', ms: 6000 },
+    ];
+    const result = rebalanceServerShards({
+      timings, allFiles: timings.map(({ file }) => file), shardCount: 1, coLocatedGroups: [],
+    });
+    expect(result.shardLoads[0]).toEqual({ browserCount: 0, captureMs: 6000, parallelMs: 20000, maxParallelMs: 12000 });
+  });
+
   it('rebalances client suites with three workers, no co-located groups, and unpinned browser round-robin', () => {
     const files = [
       ...Array.from({ length: 12 }, (_, i) => `client/src/heavy${i}.test.jsx`),
