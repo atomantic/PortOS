@@ -140,6 +140,8 @@ export const stubs = {
 
 vi.mock('../musicVideo/revisionService.js', () => ({ assertPerformanceRepairDispatch: vi.fn().mockResolvedValue(undefined) }));
 
+vi.mock('../persistent/mindMediaDrafts.js', () => ({ assertMindMediaDispatch: vi.fn().mockResolvedValue(undefined) }));
+
 vi.mock('../creativeDirector/videoExecution.js', () => ({
   assertVideoAttemptDispatch: vi.fn().mockResolvedValue(undefined),
   settleVideoAttempt: vi.fn().mockResolvedValue(undefined),
