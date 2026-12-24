@@ -593,17 +593,19 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
   const { entry, holds, exits } = resolveSceneClips(node);
   const interaction = node.interactionWindow;
 
-  // Check audio occupancy safety on hold loops
-  for (const holdId of holds) {
-    const occ = node.playbackAssets.audioOccupancy?.[holdId];
+  // Check audio occupancy safety on hold loops. Without one, play repeats the main clip while it waits.
+  const waitsOnMainClip = !holds.length && Boolean(interaction?.enabled && sceneTakesChoice(node) && entry);
+  const clip = waitsOnMainClip ? 'Main clip' : 'Hold loop';
+  for (const holdId of waitsOnMainClip ? [entry] : holds) {
+    const occ = node.playbackAssets?.audioOccupancy?.[holdId];
     if (occ) {
       const validated = validateAudioOccupancy(occ);
       if (validated.characterDialogue.length > 0) {
         push(
           'HOLD_ASSET_HAS_DIALOGUE',
           'error',
-          `Hold loop "${holdId}" contains rendered character dialogue and cannot open a live voice window.`,
-          'Render dialogue separately or remove speech lane from hold loop.',
+          `${clip} "${holdId}" contains rendered character dialogue and cannot open a live voice window.`,
+          waitsOnMainClip ? 'Render a hold loop for this scene.' : 'Render dialogue separately or remove speech lane from hold loop.',
           { assetId: holdId },
         );
       }
@@ -611,8 +613,17 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
         push(
           'HOLD_ASSET_HAS_BLOCKING_EFFECTS',
           interaction?.enabled ? 'error' : 'warning',
-          `Hold loop "${holdId}" contains author-marked voice-blocking sound effects.`,
+          `${clip} "${holdId}" contains author-marked voice-blocking sound effects.`,
           'Adjust effect intervals or unmark blocking flag.',
+          { assetId: holdId },
+        );
+      }
+      if (validated.clipping) {
+        push(
+          'HOLD_ASSET_HAS_CLIPPING',
+          'error',
+          `${clip} "${holdId}" contains clipped audio and cannot open a live voice window.`,
+          'Remaster the clip below digital full scale.',
           { assetId: holdId },
         );
       }
