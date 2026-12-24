@@ -44,6 +44,12 @@ Importing a newer export keeps the images, voice clips and files that PortOS alr
 
 When you delete an imported conversation on any of your machines, the machine that imported it also removes the archive, and the images, voice clips and files that nothing else links. A file stays when another Brain record, another conversation or a Writers Room draft links it. If PortOS stops before the files are removed, it removes them at the next start. Restoring a backup from before the delete brings the conversation and its files back on that machine. When it next syncs with a machine that has the delete, both go again.
 
+## Write the Daily Log on several machines
+
+You can write in the same Daily Log day on more than one of your machines, also while they are offline. When they sync, the day holds what you wrote on each of them, and every machine ends up with the same text. A line that is on both machines is there once. If you changed the same line on both, both versions stay and you can delete one. Text that you removed stays removed, unless the other machine rewrote it before the sync. The day keeps one Activity Digest and one goal scorecard, the latest. The Obsidian note of the day follows.
+
+If one machine still runs a PortOS from before this, a machine with the current version merges for it.
+
 ## Exchange IdeaLoom lists with Obsidian
 
 Open **Brain → Ideas**. IdeaLoom lists are separate from Brain ideas. Enable the integration and select an existing Obsidian vault to use **Import** and **Export**. Import scans only the vault's `Idea Loom/` folder. Review the per-note result for skipped, conflicted, missing, malformed and unavailable notes. An export keeps the properties, tags and text above the prompt that you added to a note.
