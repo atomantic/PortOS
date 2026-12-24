@@ -1017,6 +1017,7 @@ describe('fableLoom production service', () => {
     async function failClip({ accepted = true } = {}) {
       loom = structuredClone(sampleLoom);
       loom.episodes[0].nodes.forEach((node) => { node.image = 'example-frame.png'; });
+      loom.episodes[0].nodes[0].shot = { durationSeconds: 5 };
       records.getLoom.mockImplementation(async () => structuredClone(loom));
       settingsMocks.getSettings.mockResolvedValue({ videoGen: { runway: { apiKey: 'example-key' } } });
       const run = await startEpisodeProductionBatch('loom-1', 'ep-1', clipBatch);
@@ -1038,13 +1039,14 @@ describe('fableLoom production service', () => {
       expect(queuedClips()).toHaveLength(1);
     });
 
-    it.each(['the prompt changed', 'the start image changed', 'the job has no open request'])('is rendered again when %s', async (reason) => {
+    it.each(['the prompt changed', 'the start image changed', 'the shot got another length', 'the job has no open request'])('is rendered again when %s', async (reason) => {
       const run = await failClip({ accepted: reason !== 'the job has no open request' });
       if (reason === 'the prompt changed') loom.episodes[0].nodes[0].videoPrompt = 'A calmer clip';
       if (reason === 'the start image changed') {
         await writeFile(join(imagesDir, 'other-frame.png'), 'synthetic image fixture');
         loom.episodes[0].nodes[0].image = 'other-frame.png';
       }
+      if (reason === 'the shot got another length') loom.episodes[0].nodes[0].shot.durationSeconds = 10;
       resumeEpisodeProductionBatch(run.id);
       await vi.waitFor(() => expect(queuedClips()).toHaveLength(2));
       expect(queueMocks.checkRemoteRequestAgain).not.toHaveBeenCalled();
