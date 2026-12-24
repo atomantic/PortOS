@@ -1,6 +1,7 @@
 /**
  * `useCalendarWindowEvents(startDate, endDate)` — sequential 200-event offset pages for a complete
  * calendar window, account/event deduplication, retry and date/sync supersession.
+ *
  * An update keeps the last complete rows of the same window until the new ones are all there.
  *
  * Use when: Day/Week/Month grids; pair with CalendarWindowStatus to disclose incomplete availability.
