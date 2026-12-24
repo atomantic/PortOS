@@ -95,12 +95,10 @@ router.get('/export/mortalloom', asyncHandler(async (req, res) => {
   // Derive body entries from daily log (avoids re-reading the file via getBodyHistory)
   const bodyEntries = entries
     .filter(e => e.body && Object.keys(e.body).length > 0)
-    .map(e => ({
-      id: crypto.randomUUID(),
-      date: e.date,
-      weightLbs: e.body.weightLbs ?? null,
-      bodyFatPct: e.body.fatPct ?? null,
-    }));
+    .map(({ date, body }) => {
+      const { weightLbs = null, fatPct = null } = healthService.normalizeBody(body);
+      return { id: crypto.randomUUID(), date, weightLbs, bodyFatPct: fatPct };
+    });
 
   const epigeneticTests = (epiData?.tests || []).filter(test =>
     typeof test.date === 'string' && Number.isFinite(test.chronologicalAge) && Number.isFinite(test.biologicalAge))

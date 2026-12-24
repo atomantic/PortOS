@@ -108,6 +108,19 @@ describe('classifyBP', () => {
 // =============================================================================
 
 describe('getBodyHistory', () => {
+  it('reads every stored spelling of weight and body fat under the names the charts use', async () => {
+    readJSONFile.mockResolvedValue({ entries: [
+      { date: '2024-01-01', body: { weightKg: 80 } },
+      { date: '2024-01-02', body: { weight: 180 } },
+      { date: '2024-01-03', body: { weightLbs: 170, bodyFatPct: 18 } },
+    ] });
+    expect(await getBodyHistory()).toEqual([
+      { date: '2024-01-01', weightLbs: 176.37 },
+      { date: '2024-01-02', weightLbs: 180 },
+      { date: '2024-01-03', weightLbs: 170, fatPct: 18 },
+    ]);
+  });
+
   it('returns empty array for no body entries', async () => {
     readJSONFile.mockResolvedValue({
       entries: [{ date: '2024-01-01', nutrition: { calories: 2000 } }]
@@ -170,6 +183,12 @@ describe('addBodyEntry', () => {
     });
     const result = await addBodyEntry({ date: '2024-01-01', weightLbs: 158 });
     expect(result).toEqual({ date: '2024-01-01', weightLbs: 158, fatPct: 15, updatedAt: expect.any(String) });
+  });
+
+  it('replaces a weight entered in the other unit', async () => {
+    readJSONFile.mockResolvedValue({ entries: [{ date: '2024-01-01', body: { weightLbs: 160 } }], lastEntryDate: '2024-01-01' });
+    const result = await addBodyEntry({ date: '2024-01-01', weightKg: 80 });
+    expect(result).toEqual({ date: '2024-01-01', weightLbs: 176.37, updatedAt: expect.any(String) });
   });
 });
 

@@ -179,6 +179,23 @@ export async function removeBloodTest(id) {
 
 // === Body Composition ===
 
+const LBS_PER_KG = 2.2046226218;
+
+/**
+ * A weigh-in under the two names every reader uses, `weightLbs` and `fatPct`.
+ * Rows can hold kilograms only, pounds under `weight` (the voice tool's field
+ * until it used `weightLbs`), or MortalLoom's `bodyFatPct`.
+ */
+export function normalizeBody({ weight, weightKg, bodyFatPct, ...body }) {
+  const lbs = body.weightLbs ?? weight ?? (weightKg == null ? null : weightKg * LBS_PER_KG);
+  const fatPct = body.fatPct ?? bodyFatPct;
+  return {
+    ...body,
+    ...(lbs == null ? {} : { weightLbs: Math.round(lbs * 100) / 100 }),
+    ...(fatPct == null ? {} : { fatPct }),
+  };
+}
+
 /**
  * @param {{ strict?: boolean }} [options] - `strict: true` throws when the daily log
  *   is present-but-unreadable/corrupt rather than reporting zero body entries
@@ -191,11 +208,11 @@ export async function getBodyHistory({ strict = false } = {}) {
   // the composed view would turn "MortalLoom is on but has no bodyEntries key" into
   // a non-null empty log and stop the fall-through to the local file entirely.
   const ml = await mlArrayIfEnabled('bodyEntries', { strict });
-  if (ml) return [...ml].sort(byDate);
+  if (ml) return ml.map(normalizeBody).sort(byDate);
   const log = await readLocalDailyLog({ strict, label: 'Health' });
   return (log.entries || [])
     .filter(bodyIsLive)
-    .map(e => ({ date: e.date, ...e.body }))
+    .map(e => ({ date: e.date, ...normalizeBody(e.body) }))
     .sort(byDate);
 }
 
@@ -209,19 +226,22 @@ function bodyIsLive(entry) {
   return updatedMs !== null && deletedMs <= updatedMs;
 }
 
-export async function addBodyEntry({ date, ...body }) {
+export async function addBodyEntry({ date, ...input }) {
+  const body = normalizeBody(input);
   const now = new Date();
   const targetDate = date || await userLocalToday(now);
   const stamp = now.toISOString();
 
   if (await isMortalLoomEnabled()) {
+    const { fatPct, ...fields } = body;
     const stored = await mlPush('bodyEntries', {
       date: targetDate,
-      ...body,
+      ...fields,
+      ...(fatPct == null ? {} : { bodyFatPct: fatPct }),
       updatedAt: stamp,
     });
     console.log(`⚖️ Body entry added for ${targetDate} (MortalLoom)`);
-    return stored;
+    return normalizeBody(stored);
   }
 
   const result = await mutateDailyLog((log) => {
@@ -231,7 +251,7 @@ export async function addBodyEntry({ date, ...body }) {
     // resolving the local day. Keep the replacement newer for peer merges.
     const afterDeletion = supersedingTimestamp(entry.bodyDeletedAt, stamp);
     const updatedAt = supersedingTimestamp(entry.body?.updatedAt, afterDeletion);
-    entry.body = { ...(entry.body || {}), ...body, updatedAt };
+    entry.body = { ...normalizeBody(entry.body || {}), ...body, updatedAt };
     delete entry.bodyDeletedAt;
     return { date: targetDate, ...entry.body };
   }, { label: 'Health' });

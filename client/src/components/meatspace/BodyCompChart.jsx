@@ -353,7 +353,7 @@ export default function BodyCompChart() {
       <div className="mt-4">
         {[...entries].reverse().map(entry => {
           const id = entry.id || entry.date;
-          const weightLabel = entry.weightLbs ? formatWeight(entry.weightLbs) : (entry.weightKg ? `${entry.weightKg} kg` : 'Logged');
+          const weightLabel = formatWeight(entry.weightLbs, { fallback: 'Logged' });
           return (
             <CollapsibleListItem
               key={id}

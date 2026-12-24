@@ -9,7 +9,7 @@ vi.mock('../services/meatspace/meatspace.js', () => ({ getConfig: vi.fn() }));
 vi.mock('../services/meatspace/meatspaceAlcohol.js', () => ({ getCustomDrinks: vi.fn() }));
 vi.mock('../services/meatspace/meatspaceNicotine.js', () => ({ getCustomProducts: vi.fn() }));
 vi.mock('../services/meatspace/meatspaceHealth.js', () => ({
-  getBloodTests: vi.fn(), getEpigeneticTests: vi.fn(), getEyeExams: vi.fn(),
+  getBloodTests: vi.fn(), getEpigeneticTests: vi.fn(), getEyeExams: vi.fn(), normalizeBody: (body) => body,
 }));
 vi.mock('../services/identity.js', () => ({ getGoals: vi.fn() }));
 
