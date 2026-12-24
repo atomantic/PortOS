@@ -11,9 +11,9 @@ import { useBlocker } from '../lib/router/index.js';
 //   2. Tab close / reload via `beforeunload`, which the browser owns.
 //
 // Several guards can be mounted at once: the router asks every dirty one, newest first, one confirm at a time. `reset()` on any of them cancels the whole navigation.
-// The caller renders its OWN confirm UI from `blocked` (an `InlineConfirmRow`, never `window.confirm`; see client/src/AGENTS.md) and discarding is its job: reset the draft, then call `proceed()`.
-//   const { blocked, proceed, reset } = useUnsavedChangesGuard(isDirty);
-//   {blocked && <InlineConfirmRow onConfirm={discardAndProceed} onCancel={reset} … />}
+// The caller renders the question with `UnsavedChangesConfirm` (never `window.confirm`; see client/src/AGENTS.md) and discarding is its job: reset the draft, then call `proceed()`.
+//   const guard = useUnsavedChangesGuard(isDirty);
+//   <UnsavedChangesConfirm guard={guard} onDiscard={discardAndProceed} … />
 //
 // `scopePath`: the path prefix this editor OWNS, for an editor whose in-page moves change the pathname (a splat route like `/pipeline/series/:id/manuscript/*` swaps the issue segment without remounting, so a
 // plain pathname comparison would confirm on every issue tab click). Navigation under the prefix passes through; leaving it parks. A plain string, not a predicate, so an unmemoized inline function can't re-register the blocker every render.

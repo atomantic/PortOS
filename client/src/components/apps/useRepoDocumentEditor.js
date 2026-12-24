@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 import toast from '../ui/Toast';
 
@@ -35,6 +35,11 @@ export default function useRepoDocumentEditor({ read, save, onContent, onSaved }
   const dirty = editing && draft.text !== draft.base.text;
   // Stays armed while a save runs: a refused save still has text to lose, and a good one lets the parked exit go.
   const guard = useUnsavedChangesGuard(dirty, { searchParam: 'doc' });
+  const { reset: resetGuard } = guard;
+  const keepEditing = useCallback(() => {
+    setPendingDiscard(null);
+    resetGuard();
+  }, [resetGuard]);
 
   useEffect(() => () => { session.current += 1; }, []);
 
@@ -146,7 +151,8 @@ export default function useRepoDocumentEditor({ read, save, onContent, onSaved }
     save: () => commit(draft.base.revision),
     saveAnyway,
     loadNewer: () => leave(() => open(draft.filename)),
-    discardAsked: pendingDiscard !== null || guard.blocked,
+    // An exit that would drop typed text, held for an answer: a navigation or an action in the page.
+    exit: { blocked: pendingDiscard !== null || guard.blocked, reset: keepEditing },
     confirmDiscard: () => {
       if (guard.blocked) {
         close();
@@ -155,10 +161,6 @@ export default function useRepoDocumentEditor({ read, save, onContent, onSaved }
         setPendingDiscard(null);
         pendingDiscard();
       }
-    },
-    keepEditing: () => {
-      setPendingDiscard(null);
-      guard.reset();
     },
   };
 }
