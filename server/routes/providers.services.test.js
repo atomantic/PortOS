@@ -353,6 +353,14 @@ describe('PATCH /api/providers/services/:slug key changes', () => {
     expect(cleared.provider.envVars).toEqual({ ANTHROPIC_AUTH_TOKEN: '', OPENAI_API_KEY: '' });
   });
 
+  it('lets a named variable win over apiKey in either order', async () => {
+    const named = { OPENAI_API_KEY: NEW };
+    for (const credentials of [{ apiKey: null, ...named }, { ...named, apiKey: null }]) {
+      const saved = await patchKey(ordinary, { apiKey: OLD }, undefined, { credentials });
+      expect(saved.row).toEqual(named);
+    }
+  });
+
   it('changes no stored key on an edit that does not touch it', async () => {
     const held = { ANTHROPIC_AUTH_TOKEN: OLD };
     const kept = await patchKey({ ...ordinary, envVars: { ...held } }, held, undefined, { label: 'Renamed' });

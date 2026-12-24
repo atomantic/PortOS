@@ -530,7 +530,9 @@ export const reconciliationIsNoop = (plan) =>
 export function mergeConnectionCredentials(current, patch, keyNames = []) {
   const credentials = { ...(current || {}) };
   const rejected = [];
-  for (const [name, value] of Object.entries(patch || {})) {
+  // `apiKey` goes first, so an explicitly named variable wins in any JSON order.
+  const entries = Object.entries(patch || {}).sort(([a], [b]) => (b === 'apiKey') - (a === 'apiKey'));
+  for (const [name, value] of entries) {
     if (value === REDACTED_CREDENTIAL) {
       rejected.push(name);
       continue;
