@@ -58,6 +58,24 @@ describe('DocumentsTab failed save', () => {
   });
 });
 
+describe('DocumentsTab typing during a save', () => {
+  it('keeps what was typed while the save was on its way', async () => {
+    vi.clearAllMocks();
+    getDigitalTwinDocuments.mockResolvedValue([DOC]);
+    getDigitalTwinDocument.mockResolvedValue(DOC);
+    let answer;
+    updateDigitalTwinDocument.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+    const editor = await screen.findByLabelText('Soul document');
+    fireEvent.change(editor, { target: { value: 'first' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(editor, { target: { value: 'first and second' } });
+    await act(async () => { answer({ ...DOC, content: 'first' }); });
+    expect(editor).toHaveValue('first and second');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+});
+
 describe('DocumentsTab failed load', () => {
   beforeEach(() => vi.clearAllMocks());
 

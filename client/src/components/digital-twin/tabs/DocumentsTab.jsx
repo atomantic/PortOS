@@ -150,7 +150,8 @@ export default function DocumentsTab({ onRefresh }) {
     setChangedElsewhere(false);
     applyUpdated(selectedDoc, saved);
     setSelectedDoc((current) => (current?.id === selectedDoc.id ? { ...current, content: saved.content ?? editContent } : current));
-    setEditContent(saved.content ?? editContent);
+    // What was typed while the save was on its way stays, as an unsaved edit.
+    setEditContent((now) => (now === editContent ? saved.content ?? editContent : now));
     onRefresh();
   };
 
