@@ -1654,3 +1654,28 @@ it('does not let a peer change the local trust decision or replace imported sour
   const trusted = { ...local }; delete trusted.importedCodeInert;
   expect(mergeProjectRecord(trusted, { ...remote, importedCodeInert: true }).next.importedCodeInert).toBeUndefined();
 });
+
+describe('a shot that returns to another shot\'s clip', () => {
+  const shot = (sceneId, startSec, endSec, extra = {}) => ({ sceneId, order: 0, label: sceneId, prompt: '', startSec, endSec, sectionIndex: 0, referenceImageId: null, videoHistoryId: null, takes: [], ...extra });
+  const board = () => ({ id: 'mv-return', scenes: [
+    shot('source', 0, 4, { videoHistoryId: 'long-clip', referenceImageId: 'long-still.png' }),
+    shot('between', 4, 8, { videoHistoryId: 'other-clip' }),
+    shot('return', 8, 12, { sourceTake: { sceneId: 'source' } }),
+  ].map((scene, order) => ({ ...scene, order })) });
+  const back = (project) => project.scenes.find((scene) => scene.sceneId === 'return');
+
+  it.each([
+    ['deleted', (project) => removeScene(project, 'source')],
+    ['merged away', (project) => mergePreviousScene(project, 'between').project],
+    ['re-planned away', (project) => replaceScenes(project, [{ prompt: 'new', startSec: 0, endSec: 8 }, { prompt: 'same', startSec: 8, endSec: 12 }]).project],
+  ])('keeps the part of the clip it played when that shot is %s', (_name, edit) => {
+    const next = back(edit(board()));
+    expect(next).toMatchObject({ videoHistoryId: 'long-clip', referenceImageId: 'long-still.png', offsetFrames: 8 * 24 });
+    expect(next).not.toHaveProperty('sourceTake');
+    expect(next.takes.map((take) => take.assetId).sort()).toEqual(['long-clip', 'long-still.png']);
+  });
+
+  it('keeps its link when the clip\'s shot stays', () => {
+    expect(back(removeScene(board(), 'between')).sourceTake).toEqual({ sceneId: 'source' });
+  });
+});
