@@ -146,10 +146,10 @@ export async function countSketches({ source, sourceId, day: { startDate, endDat
   return count;
 }
 
-/** The user's last ratings of any sketch, with their notes, newest first. */
+/** What the user last said about any sketch, a rating, a note or both, newest first. */
 export async function listLatestRatings(limit) {
   const { rows } = await query(`SELECT title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches
-    WHERE instance_id = $1 AND rating IS NOT NULL ORDER BY rated_at DESC, id LIMIT $2`, [await owner(), limit]);
+    WHERE instance_id = $1 AND (rating IS NOT NULL OR note IS NOT NULL) ORDER BY rated_at DESC NULLS LAST, id LIMIT $2`, [await owner(), limit]);
   return rows;
 }
 
@@ -236,7 +236,7 @@ export const rateSketch = (id, { tags, ...input }) => inOrder(id, async () => {
     if (!current) throw missing();
     const { rating, note } = { ...current, ...input };
     const { rows: [saved] } = await client.query(`UPDATE creative_sketches SET rating = $2, note = $3,
-        rated_at = CASE WHEN $2::text IS NULL THEN NULL ELSE NOW() END WHERE id = $1 RETURNING *`, [id, rating, note || null]);
+        rated_at = CASE WHEN $2::text IS NULL AND $3::text IS NULL THEN NULL ELSE NOW() END WHERE id = $1 RETURNING *`, [id, rating, note || null]);
     return { sketch: saved, before: current };
   });
   await announce([id]);
