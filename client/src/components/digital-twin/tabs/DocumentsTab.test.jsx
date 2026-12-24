@@ -363,6 +363,59 @@ describe('DocumentsTab keyboard focus', () => {
     vi.unstubAllGlobals();
   });
 
+  describe('side by side', () => {
+    const docs = ['core', 'core', 'enrichment', 'entertainment'].map((category, index) => ({ ...DOC, id: `doc-${index}`, title: `Doc ${index}`, category }));
+    const row = (index) => screen.getByRole('button', { name: new RegExp(`Doc ${index}`) });
+    const announced = () => screen.getAllByRole('status').map((region) => region.textContent).filter(Boolean);
+    const open = async (entry) => {
+      vi.stubGlobal('matchMedia', () => ({ matches: true }));
+      getDigitalTwinDocuments.mockResolvedValue(docs);
+      getDigitalTwinDocument.mockImplementation(async (id) => docs.find((doc) => doc.id === id));
+      renderTab(vi.fn(), entry);
+      await screen.findByRole('button', { name: /Doc 0/ });
+      return userEvent.setup();
+    };
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('is one Tab stop: the open document, with the editor behind it', async () => {
+      const user = await open('/digital-twin/documents?doc=doc-1');
+      // The editor's first control here: no stylesheet hides it in a test.
+      const editor = await screen.findByRole('button', { name: 'Back to list' });
+      await user.tab();
+      await user.tab();
+      expect(row(1)).toHaveFocus();
+      await user.keyboard('{ArrowUp}');
+      expect(row(0)).toHaveFocus();
+      await user.tab();
+      expect(editor).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(row(1)).toHaveFocus();
+    });
+
+    it('moves between the documents without opening them', async () => {
+      const user = await open('/digital-twin/documents');
+      await user.tab();
+      await user.tab();
+      for (const [key, index] of [['{ArrowUp}', 0], ['{ArrowDown}', 1], ['{ArrowDown}', 2], ['{End}', 3], ['{ArrowDown}', 3], ['{Home}', 0]]) {
+        await user.keyboard(key);
+        expect(row(index)).toHaveFocus();
+      }
+      expect(getDigitalTwinDocument).not.toHaveBeenCalled();
+      expect(screen.getByRole('group', { name: /arrow keys/ })).toContainElement(row(3));
+    });
+
+    it('says which document opened, and only after it has loaded', async () => {
+      const user = await open('/digital-twin/documents');
+      let answer;
+      getDigitalTwinDocument.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      await pressControl(user, row(2));
+      expect(announced().join()).not.toContain('Opened');
+      await act(async () => answer(docs[2]));
+      expect(announced()).toEqual(['Opened Doc 2']);
+      expect(row(2)).toHaveFocus();
+    });
+  });
+
   describe.each([['side by side', true], ['one pane at a time', false]])('after a delete, %s', (_name, wide) => {
     const NEXT = { ...DOC, id: 'doc-2', title: 'Next Doc', category: 'enrichment' };
     const open = async (id, docs = [NEXT, DOC]) => {
@@ -386,6 +439,7 @@ describe('DocumentsTab keyboard focus', () => {
       await confirm(await open(id));
       await waitFor(() => expect(screen.queryByLabelText('Soul document')).toBeNull());
       expect(screen.getByRole('button', { name })).toHaveFocus();
+      expect(screen.getByRole('button', { name })).toHaveAttribute('tabindex', '0');
       await waitFor(() => expect(screen.getAllByRole('button', { name: /Next Doc|Core Values/ })).toHaveLength(1));
       expect(screen.getByRole('button', { name })).toHaveFocus();
     });
