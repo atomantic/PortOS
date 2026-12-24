@@ -8,7 +8,6 @@ import {
   createTrack, deleteTrack, deleteTrackRender, getTrack, getTrackUsage, listMusicLibrary, listTrackStems, separateTrackStems, updateTrack, updateTrackRender,
 } from '../../../services/apiTracks.js';
 import { formatDateTime } from '../../../lib/formatters';
-import toast from '../../ui/Toast';
 
 vi.mock('../../../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn() }));
 vi.mock('../../../hooks/useMediaAnnotations', () => ({ useAnnotationMap: () => ({ annotations: {}, updateAnnotation: vi.fn() }) }));
