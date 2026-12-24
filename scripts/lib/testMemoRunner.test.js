@@ -641,6 +641,29 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(related(['server/lib/lazy.js'], [tooling])).toContain(tooling);
   });
 
+  // A `scripts/` suite outside TOOLING_TESTS has the same fail-closed shape, and the list is not
+  // where it should be decided. Without a changed tooling owner it stays out of a related walk
+  // unless a changed source reaches its closure; the planner naming it, and full plans, still run it.
+  it('keeps an unlisted scripts suite out of a related plan unless a tooling owner changed or the planner names it', () => {
+    root = mkdtempSync(join(tmpdir(), 'portos-scripts-memo-repo-'));
+    memoDir = mkdtempSync(join(tmpdir(), 'portos-scripts-memo-store-'));
+    const script = 'scripts/lib/unlisted.test.js';
+    const control = 'server/lib/dynamic.test.js';
+    const failsClosed = "import { it } from 'vitest';\nimport { a } from '../server/lib/a.js';\nit('x', async () => { await import(process.env.LOAD); });\n";
+    writeRepo(root, { ...FILES, [script]: failsClosed.replace('../server/lib/a.js', '../../server/lib/a.js'), [control]: failsClosed.replace('../server/lib/a.js', './a.js') });
+    const listTests = () => [...TESTS, '../scripts/lib/unlisted.test.js', 'lib/dynamic.test.js'];
+    const related = (repoSources, repoFiles = []) => plan({ mode: 'related', repoFiles, repoSources, listTests }).selected;
+
+    expect(related(['server/lib/lazy.js'])).toContain(control);
+    expect(related(['server/lib/lazy.js'])).not.toContain(script);
+    expect(related(['server/lib/a.js'])).toContain(script);
+    for (const owner of ['scripts/ensure-ffmpeg.js', 'server/vitest.config.js', 'package.json']) {
+      expect(related(['server/lib/lazy.js', owner]), owner).toContain(script);
+    }
+    expect(related(['server/lib/lazy.js'], [script])).toContain(script);
+    expect(plan({ mode: 'full', repoFiles: [], listTests }).selected).toContain(script);
+  });
+
   it.each([
     { mode: 'full', partition: 'unit' },
     { mode: 'files', partition: 'unit' },
