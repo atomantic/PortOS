@@ -206,6 +206,22 @@ describe('LoomProductionPanel', () => {
     expect(startLoomEpisodeProductionBatch).not.toHaveBeenCalled();
   });
 
+  it('starts a batch without the clips that wait for the approval of an image it makes', async () => {
+    const waiting = {
+      id: 'asset-2', nodeId: 'node-1', nodeTitle: 'The gate', type: 'video_entry', status: 'blocked', awaitsApproval: true,
+      readiness: { ready: false, reasons: ['Locked canon video requires an author-approved storyboard image.'] },
+    };
+    planLoomEpisodeProduction.mockResolvedValue({
+      ...samplePlan, plannedAssets: samplePlan.plannedAssets.map((asset) => (asset.id === waiting.id ? waiting : asset)),
+    });
+    render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} />);
+    fireEvent.change(await screen.findByLabelText('Production target:'), { target: { value: 'all' } });
+
+    expect(await screen.findByText('Left for your next batch')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'The gate · video entry' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Batch Production' })).toBeEnabled();
+  });
+
   it('shows and enforces the ordered storyboard sequence gate', async () => {
     planLoomEpisodeProduction.mockResolvedValueOnce({
       ...samplePlan,

@@ -132,6 +132,41 @@ describe('fableLoom production batches on real stories', () => {
     expect(await sceneOf(loomId, 'road')).toMatchObject({ image: 'job-3.png', videoHistoryId: 'clip-job-4' });
   });
 
+  it('renders the rest when a locked scene gets a new image that its author has not approved yet', async () => {
+    const approved = {
+      mode: 'locked', characterAppearances: [], placeId: null, objectIds: [], storyboardImageApproved: true,
+    };
+    const loomId = await twoScenes({ visualCanon: approved, videoHistoryId: 'wide-clip' }, { image: frame('road.png') });
+    media.videos = [{ id: 'wide-clip', width: 1024, height: 576 }];
+    // The image as a batch files it, so its recorded size is the old format.
+    await records.attachNodeImage(loomId, 'ep-1', 'gate', {
+      filename: frame('gate.png'),
+      visualConditioning: {
+        version: 1, compilerVersion: 'v', status: 'locked', assetId: 'asset-gate-still', capability: { kind: 'image', backend: 'grok' },
+        bindings: {}, assets: [], adapters: [], omitted: [], warnings: [],
+        render: { provider: 'grok', parameters: { width: 1024, height: 576 } },
+      },
+    });
+    await records.updateNode(loomId, 'ep-1', 'gate', { visualCanon: approved });
+    await records.updateLoom(loomId, { renderSettings: { formatId: 'portrait-9-16' } });
+
+    const waiting = (await production.planEpisodeProduction(loomId, 'ep-1')).plannedAssets.find(({ id }) => id === 'asset-gate-video-entry');
+    expect(waiting).toMatchObject({ status: 'blocked', awaitsApproval: true, readiness: { ready: false } });
+    const run = await start(loomId);
+    await finishBatch(run);
+    expect(run).toMatchObject({ status: 'completed', error: null });
+    expect(queue.jobs.map(slot).sort()).toEqual(['gate image', 'road entry']);
+    expect(run.assets.find(({ id }) => id === 'asset-gate-video-entry')).toMatchObject({
+      status: 'skipped', skipReason: 'Locked canon video requires an author-approved storyboard image.',
+    });
+
+    // An image that is there can be approved right now, so its clip stops a start until it is.
+    await expect(start(loomId)).rejects.toMatchObject({ code: 'PRODUCTION_NOT_READY' });
+    await records.updateNode(loomId, 'ep-1', 'gate', { visualCanon: approved });
+    await finishBatch(await start(loomId));
+    expect(queue.jobs.map(slot).at(-1)).toBe('gate entry');
+  });
+
   describe('when the user changes the story while a batch runs', () => {
     it('keeps an image and a clip the user chose for a scene whose own render is under way', async () => {
       const loomId = await twoScenes({ videoHistoryId: 'first-clip', image: frame('first.png') });

@@ -107,7 +107,7 @@ function selectAssets(plan, { assetTypes = null, nodeIds = null } = {}) {
 
 function assetState(asset) {
   const alreadyRendered = asset.status === 'already_rendered';
-  const skipped = asset.status === 'skipped';
+  const skipped = asset.status === 'skipped' || asset.awaitsApproval;
   return {
     id: asset.id,
     nodeId: asset.nodeId,
@@ -125,7 +125,7 @@ function assetState(asset) {
     dependencies: Array.isArray(asset.dependencies) ? [...asset.dependencies] : [],
     existingAssetId: asset.existingAssetId || null,
     readiness: asset.readiness || { ready: false, reasons: [] },
-    skipReason: asset.skipReason || null,
+    skipReason: asset.skipReason || (asset.awaitsApproval ? asset.readiness.reasons[0] : null),
     formatMismatch: asset.formatMismatch || null,
     status: alreadyRendered ? 'completed' : skipped ? 'skipped' : 'pending',
     jobId: null,
@@ -336,7 +336,7 @@ export async function startEpisodeProductionBatch(loomId, episodeId, options = {
   const plan = await planEpisodeProduction(loomId, episodeId, normalizedRenderOptions(options));
   const render = plan.renderOptions;
   const targetAssets = selectAssets(plan, { assetTypes, nodeIds });
-  const blockedAssets = targetAssets.filter((asset) => asset.status === 'blocked');
+  const blockedAssets = targetAssets.filter((asset) => asset.status === 'blocked' && !asset.awaitsApproval);
   const planningIssues = targetAssets.some((asset) => asset.type.startsWith('video_'))
     ? [...plan.planningIssues, ...plan.videoIssues]
     : plan.planningIssues;
