@@ -58,9 +58,21 @@ const SKILL_REVIEW_PLAN = Object.freeze({
   permanentPasses: PERMANENT_MASTERY_PASSES,
 });
 
+function clampStage(stage, intervalsDays = REVIEW_INTERVALS_DAYS) {
+  return Math.max(0, Math.min(intervalsDays.length - 1, stage));
+}
+
 function intervalForStage(stage, intervalsDays = REVIEW_INTERVALS_DAYS) {
-  const idx = Math.max(0, Math.min(intervalsDays.length - 1, stage));
-  return intervalsDays[idx];
+  return intervalsDays[clampStage(stage, intervalsDays)];
+}
+
+function stageForIntervalDays(intervalDays, intervalsDays = REVIEW_INTERVALS_DAYS) {
+  if (typeof intervalDays !== 'number' || !Number.isFinite(intervalDays)) return null;
+  if (intervalDays < intervalsDays[0] - 0.5) return null;
+  for (let i = intervalsDays.length - 1; i >= 0; i -= 1) {
+    if (intervalDays >= intervalsDays[i] - 0.5) return i;
+  }
+  return null;
 }
 
 // =============================================================================
@@ -156,7 +168,24 @@ export function applyReviewResult(entry, passed, now = new Date(), plan = SKILL_
   if (entry?.status === 'permanent') return entry;
   const nowMs = now.getTime();
   const nowIso = now.toISOString();
-  const history = [...(Array.isArray(entry.reviewHistory) ? entry.reviewHistory : []), { date: nowIso, passed: !!passed }]
+  const priorStage = Number.isInteger(entry.reviewStage) ? entry.reviewStage : 0;
+  const isRefresh = entry.status === 'needs-refresh';
+  const historyEntry = {
+    date: nowIso,
+    passed: !!passed,
+    ...(isRefresh
+      ? {
+        refresh: true,
+        intervalDays: plan.refreshDays,
+      }
+      : priorStage >= 0
+        ? {
+          stage: clampStage(priorStage, plan.intervalsDays),
+          intervalDays: intervalForStage(priorStage, plan.intervalsDays),
+        }
+        : {}),
+  };
+  const history = [...(Array.isArray(entry.reviewHistory) ? entry.reviewHistory : []), historyEntry]
     .slice(-MAX_REVIEW_HISTORY);
   const next = {
     ...entry,
@@ -337,15 +366,83 @@ export async function getRetentionReport(now = new Date()) {
   const entries = (await getReviewSchedule()).filter(e => e.kind !== 'memory');
   let totalTaken = 0;
   let totalPassed = 0;
+  const states = { fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 };
+  const stageBuckets = REVIEW_INTERVALS_DAYS.map((intervalDays, stage) => ({
+    stage,
+    intervalDays,
+    tracked: 0,
+    due: 0,
+    reviewsTaken: 0,
+    reviewsPassed: 0,
+  }));
+  const cutoff = now.getTime() - RETENTION_WINDOW_DAYS * DAY_MS;
   const skills = entries.map(e => {
     const ret = retentionForEntry(e, now);
+    const state = reviewState(e, now);
     totalTaken += ret.reviewsTaken;
     totalPassed += ret.reviewsPassed;
+    if (Object.hasOwn(states, state)) states[state] += 1;
+    const rawStage = Number.isInteger(e.reviewStage) ? e.reviewStage : 0;
+    const stageIdx = clampStage(rawStage);
+    const currentBucket = stageBuckets[stageIdx];
+    currentBucket.tracked += 1;
+    if (isReviewDue(e, now)) currentBucket.due += 1;
+    // Count each scheduled 7/30/90d review under the stage/horizon it was
+    // actually taken at (not the skill's current promoted stage), excluding
+    // 3-day refresh/recovery retries and ambiguous truncated legacy entries
+    // from stage buckets while retaining all in-window reviews in overall retention.
+    const history = Array.isArray(e.reviewHistory) ? e.reviewHistory : [];
+    const truncatedHistory = Number.isInteger(e.reviewsTaken) && e.reviewsTaken > history.length;
+    let simStage = truncatedHistory ? null : 0;
+    let simNeedsRefresh = truncatedHistory ? null : false;
+    for (const h of history) {
+      const hasInterval = typeof h?.intervalDays === 'number' && Number.isFinite(h.intervalDays);
+      const isExplicitRefresh = h?.refresh === true || (hasInterval && h.intervalDays < REVIEW_INTERVALS_DAYS[0] - 0.5);
+      let reviewStageIdx = null;
+      if (isExplicitRefresh) {
+        reviewStageIdx = null;
+        simStage = h?.passed ? clampStage(1) : 0;
+        simNeedsRefresh = !h?.passed;
+      } else if (Number.isInteger(h?.stage) && h.stage >= 0) {
+        reviewStageIdx = clampStage(h.stage);
+        simStage = h?.passed ? clampStage(reviewStageIdx + 1) : 0;
+        simNeedsRefresh = !h?.passed;
+      } else if (hasInterval) {
+        reviewStageIdx = stageForIntervalDays(h.intervalDays);
+        simStage = reviewStageIdx !== null
+          ? (h?.passed ? clampStage(reviewStageIdx + 1) : 0)
+          : (h?.passed ? null : 0);
+        simNeedsRefresh = !h?.passed;
+      } else if (simNeedsRefresh === true) {
+        // Legacy recovery attempt following a prior failure — exclude from 7/30/90 buckets.
+        reviewStageIdx = null;
+        simStage = h?.passed ? clampStage(1) : 0;
+        simNeedsRefresh = !h?.passed;
+      } else if (simNeedsRefresh === false && simStage !== null) {
+        reviewStageIdx = simStage;
+        simStage = h?.passed ? clampStage(reviewStageIdx + 1) : 0;
+        simNeedsRefresh = !h?.passed;
+      } else {
+        // Ambiguous legacy record (e.g. truncated history before any failure or explicit metadata).
+        reviewStageIdx = null;
+        if (!h?.passed) {
+          simStage = 0;
+          simNeedsRefresh = true;
+        }
+      }
+      if (reviewStageIdx === null) continue;
+      const t = Date.parse(h?.date ?? '');
+      if (Number.isNaN(t) || t < cutoff) continue;
+      const reviewBucket = stageBuckets[reviewStageIdx];
+      reviewBucket.reviewsTaken += 1;
+      if (h.passed) reviewBucket.reviewsPassed += 1;
+    }
     return {
       skillId: e.skillId,
       kind: e.kind,
       label: e.label,
-      state: reviewState(e, now),
+      state,
+      reviewStage: stageIdx,
       masteredAt: e.masteredAt,
       nextReviewAt: e.nextReviewAt,
       retentionPct: ret.retentionPct,
@@ -355,11 +452,19 @@ export async function getRetentionReport(now = new Date()) {
   // needs-refresh skill still inside its short refresh delay is shown with a
   // needs-refresh badge but is NOT counted as due (it isn't served yet).
   const dueCount = entries.filter(e => isReviewDue(e, now)).length;
+  const stages = stageBuckets.map(({ reviewsTaken, reviewsPassed, ...rest }) => ({
+    ...rest,
+    reviewsTaken,
+    reviewsPassed,
+    retentionPct: reviewsTaken ? Math.round((reviewsPassed / reviewsTaken) * 100) : null,
+  }));
   return {
     skills,
     dueCount,
     trackedCount: skills.length,
     retentionPct: totalTaken ? Math.round((totalPassed / totalTaken) * 100) : null,
     windowDays: RETENTION_WINDOW_DAYS,
+    states,
+    stages,
   };
 }

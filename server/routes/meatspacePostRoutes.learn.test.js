@@ -496,4 +496,35 @@ describe('delayed recall of mastered memory items', () => {
     expect(explicit.status).toBe(200);
     expect(explicit.body.memoryItemId).toBe(notDueItem.id);
   });
+
+  it('exposes 30-day and 90-day memory recall horizons and [1, 3, 7, 30, 90]-day Learn intervals without leaking text', async () => {
+    await createDeck([{ prompt: 'Secret Learn Prompt', answer: 'Secret Learn Answer' }]);
+    await recall({ 'Secret Learn Prompt': 'Secret Learn Answer' });
+    at(1);
+    await recall({ 'Secret Learn Prompt': 'Secret Learn Answer' });
+    at(4);
+    await recall({ 'Secret Learn Prompt': 'Secret Learn Answer' });
+
+    const item = await masteredItem('Secret Memory Title');
+    at(95);
+    await practice(item, [result(true), result(false)]);
+    at(135);
+
+    const report = await metrics();
+    expect(report.post.learning.recallHorizons.memory).toEqual({
+      status: 'ok',
+      horizons: [
+        { windowDays: 30, reviews: 0, recallPct: null },
+        { windowDays: 90, reviews: 1, recallPct: 50 },
+      ],
+    });
+    expect(report.post.learning.recallHorizons.learn.status).toBe('ok');
+    expect(report.post.learning.recallHorizons.learn.intervals.map(b => b.intervalDays)).toEqual([1, 3, 7, 30, 90]);
+
+    const serialized = JSON.stringify(report);
+    expect(serialized).not.toContain('Secret Learn Prompt');
+    expect(serialized).not.toContain('Secret Learn Answer');
+    expect(serialized).not.toContain('Secret Memory Title');
+    expect(serialized).not.toContain('Example deck');
+  });
 });

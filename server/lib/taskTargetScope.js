@@ -3,7 +3,7 @@
  *
  * (`INSTALL_WIDE_TASK_TYPES`, `MANAGED_APP_TARGET_TASK_TYPES`, `PROGRAMMATIC_SCHEDULED_TASK_TYPES`, `isProgrammaticScheduledTaskType`, `requiresManagedAppTarget`, `requiresInstallWideTarget`.)
  *
- * Pure data + two predicates in `lib/` because three tiers need one answer and only one is a service: `services/taskScheduleRegistry.js` re-exports it (the on-demand request gate and global generator keep one contract), `lib/quota/quotaBurnTaskRef.js` resolves a burn step's reference against it, and `lib/quota/quotaBurnValidation.js` rejects a wrong-scope reference BEFORE it reaches disk;
+ * Pure data + two predicates in `lib/` because three tiers need one answer and only one is a service: `services/taskScheduleRegistry.js` re-exports it (the on-demand request gate and global generator keep one contract), `lib/onDemandEligibility.js` resolves a step's reference against it, and `lib/quota/quotaBurnValidation.js` rejects a wrong-scope reference BEFORE it reaches disk;
  * `server/lib` can't import upward into `server/services` (`server/test/guards/modules/libLayering.test.js`).
  */
 
