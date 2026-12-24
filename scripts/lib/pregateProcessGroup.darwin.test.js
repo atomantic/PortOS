@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { spawn } from 'child_process';
-import { mkdirSync } from 'fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { dirname, join } from 'path';
+import { pathToFileURL } from 'url';
+import { setTimeout as delay } from 'timers/promises';
 import { usePregateFixture } from './pregateTestFixtures.js';
 
 describe('stage process ownership', () => {
@@ -82,4 +85,107 @@ describe('stage process ownership', () => {
       await Promise.allSettled(runs.map(({ closed }) => closed));
     }
   });
+});
+
+// A temporary directory stands in for Git's common directory: real worktrees queue on the real one.
+describe.skipIf(process.platform !== 'darwin')('shared test slot queue', () => {
+  const moduleUrl = pathToFileURL(join(import.meta.dirname, 'pregateProcessGroup.js')).href;
+
+  async function withQueue(body) {
+    const dir = mkdtempSync(join(tmpdir(), 'portos-pregate-queue-'));
+    const log = join(dir, 'events');
+    const driver = join(dir, 'driver.mjs');
+    writeFileSync(log, '');
+    writeFileSync(driver, `
+      import { installOwnerCancellation, runStage } from ${JSON.stringify(moduleUrl)};
+      const [name, hold] = process.argv.slice(2);
+      const stage = { name, command: process.execPath, env: {}, sharedTestSlot: true, args: ['--input-type=module', '-e', \`
+        import { appendFileSync } from 'fs';
+        const log = ${JSON.stringify(log)};
+        appendFileSync(log, 'start \${name}\\\\n');
+        if (\${hold === 'hold'}) await new Promise((done) => process.stdin.on('end', done).resume());
+        else await new Promise((done) => setTimeout(done, 200));
+        appendFileSync(log, 'end \${name}\\\\n');
+      \`] };
+      const owner = installOwnerCancellation();
+      await runStage(stage, owner, ${JSON.stringify(dir)}, ${JSON.stringify(dir)});
+      owner.release();
+      if (owner.signal) process.kill(process.pid, owner.signal);
+    `);
+    const runs = [];
+    const start = (name, hold = '') => {
+      const child = spawn(process.execPath, [driver, name, hold], { stdio: ['pipe', 'pipe', 'pipe'] });
+      let output = '';
+      child.stdout.on('data', data => { output += data; });
+      child.stderr.on('data', data => { output += data; });
+      const closed = new Promise((resolve, reject) => {
+        child.once('error', reject);
+        child.once('close', (status, signal) => resolve({ status, signal }));
+      });
+      const run = { child, closed, output: () => output };
+      runs.push(run);
+      return run;
+    };
+    const events = () => readFileSync(log, 'utf8').trim().split('\n');
+    const tickets = () => readdirSync(dir).filter(file => file.includes('ticket'));
+    const queued = async (name) => {
+      const run = start(name);
+      await expect.poll(run.output, { timeout: 10000 }).toContain('waiting for the shared local test slot');
+      return run;
+    };
+    const hold = async () => {
+      const run = start('holder', 'hold');
+      await expect.poll(events, { timeout: 10000 }).toContain('start holder');
+      return run;
+    };
+    try {
+      await body({ start, queued, hold, events, tickets });
+    } finally {
+      for (const { child } of runs) {
+        child.stdin.end();
+        child.kill('SIGCONT');
+        child.kill('SIGTERM');
+      }
+      await Promise.allSettled(runs.map(({ closed }) => closed));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  const served = (...names) => names.flatMap(name => [`start ${name}`, `end ${name}`]);
+
+  it('serves waiting runs in arrival order, even when the oldest is slow to try', () => withQueue(async ({ queued, hold, events, tickets }) => {
+    const holder = await hold();
+    const first = await queued('first');
+    const second = await queued('second');
+    const third = await queued('third');
+    // A stopped oldest waiter still holds its place while the slot is free.
+    first.child.kill('SIGSTOP');
+    holder.child.stdin.end();
+    await holder.closed;
+    const late = await queued('late');
+    await delay(2500);
+    expect(events()).toEqual(served('holder'));
+    first.child.kill('SIGCONT');
+    await Promise.all([first, second, third, late].map(run => run.closed));
+    expect(events()).toEqual(served('holder', 'first', 'second', 'third', 'late'));
+    expect([first, second, third, late].map(run => run.output().match(/place (\d+) in the queue/)?.[1])).toEqual(['1', '2', '3', '4']);
+    expect(tickets()).toEqual([]);
+  }), 30000);
+
+  it('drops killed and interrupted waiters without blocking the runs behind them', () => withQueue(async ({ queued, hold, events, tickets }) => {
+    const holder = await hold();
+    const killed = await queued('killed');
+    const interrupted = await queued('interrupted');
+    const survivor = await queued('survivor');
+    expect(tickets()).toHaveLength(3);
+    interrupted.child.kill('SIGTERM');
+    expect(await interrupted.closed).toEqual({ status: null, signal: 'SIGTERM' });
+    expect(tickets()).toHaveLength(2);
+    killed.child.kill('SIGKILL');
+    await killed.closed;
+    holder.child.stdin.end();
+    expect(await survivor.closed).toEqual({ status: 0, signal: null });
+    expect(events()).toEqual(served('holder', 'survivor'));
+    expect(tickets()).toEqual([]);
+  }), 30000);
 });
