@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { findEnabledByRole } from '../../../test/enabledBarrier.js';
 
@@ -129,6 +129,26 @@ describe('IssuesTab', () => {
 
     expect(await screen.findByText('Crash on save')).toBeInTheDocument();
     expect(search).toHaveValue('');
+  });
+
+  it('shows the default-hidden issues from the empty state, and resets to the defaults after a search', async () => {
+    getAppIssues.mockResolvedValue(okPayload([
+      { ...ISSUE, number: 1, title: 'Being worked on', labels: [{ name: 'in-progress' }] },
+      { ...ISSUE, number: 2, title: 'Waiting on another', labels: [{ name: 'blocked' }] },
+    ]));
+    await renderTab();
+    expect(screen.queryByText('Being worked on')).not.toBeInTheDocument();
+    const emptyState = () => screen.getByText(/No open issues match/).parentElement;
+
+    const search = screen.getByRole('searchbox', { name: 'Filter issues' });
+    fireEvent.change(search, { target: { value: 'nothing' } });
+    fireEvent.click(within(emptyState()).getByRole('button', { name: 'Reset filters' }));
+    expect(search).toHaveValue('');
+    expect(screen.queryByText('Being worked on')).not.toBeInTheDocument();
+
+    fireEvent.click(within(emptyState()).getByRole('button', { name: 'Show all labels' }));
+    expect(screen.getByText('Being worked on')).toBeInTheDocument();
+    expect(screen.getByText('Waiting on another')).toBeInTheDocument();
   });
 
   it('auto-queries open issues on mount and renders title, labels, and assignees', async () => {

@@ -153,6 +153,12 @@ export function useIssueFilters(appId, data) {
     : labelFilter.names.has(name));
 
 
+  // Reset returns to this state, so from here only showing every label brings rows back.
+  const atDefaults = !query.trim() && !unassignedOnly && !filedBy
+    && labelFilter.mode === 'exclude'
+    && labelFilter.names.size === DEFAULT_HIDDEN_LABELS.length
+    && DEFAULT_HIDDEN_LABELS.every(name => labelFilter.names.has(name));
+
   function resetFilters() {
     setQuery('');
     setUnassignedOnly(false);
@@ -163,7 +169,7 @@ export function useIssueFilters(appId, data) {
   return {
     query, setQuery, unassignedOnly, setUnassignedOnly, filedBy, setFiledBy,
     labelFacets, authorOptions, issues, total, hidingByLabel, canHideAll, toggleLabel,
-    hideAllLabels, showAllLabels, labelChipHidden, resetFilters
+    hideAllLabels, showAllLabels, labelChipHidden, resetFilters, atDefaults
   };
 }
 
@@ -283,7 +289,7 @@ export function IssueLabelFilters({ filters }) {
 }
 
 export function IssueFilterEmptyState({ filters }) {
-  const { query, unassignedOnly, filedBy, hidingByLabel, resetFilters } = filters;
+  const { query, unassignedOnly, filedBy, hidingByLabel, resetFilters, showAllLabels, atDefaults } = filters;
 
   return (
     <div className="px-3 py-2 text-sm text-gray-500 bg-port-card border border-port-border rounded-lg flex flex-wrap items-center gap-3">
@@ -300,10 +306,10 @@ export function IssueFilterEmptyState({ filters }) {
       </span>
       <button
         type="button"
-        onClick={resetFilters}
+        onClick={atDefaults ? showAllLabels : resetFilters}
         className="px-2.5 py-1 rounded border border-port-border text-gray-300 hover:text-white hover:bg-port-border/60"
       >
-        Reset filters
+        {atDefaults ? 'Show all labels' : 'Reset filters'}
       </button>
     </div>
   );
