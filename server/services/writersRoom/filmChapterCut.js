@@ -8,7 +8,7 @@ import { resolveSoundtrackCues, cueWindow } from '../../lib/film/soundtrack/cues
 import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
-import { isFollowShotsFile } from '../../lib/musicFilename.js';
+import { FILM_DIALOGUE_FILE_PREFIX, isFollowShotsFile } from '../../lib/musicFilename.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
@@ -211,25 +211,35 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions } = {}
   return { lanes, resolved, durations, markers, audioNames, generatedAudio, unversionedName };
 }
 
-const filmCutSource = (workId, input) => ({
+const filmCutSource = (workId, input, lanes) => ({
   kind: 'film', workId, draftId: input.draftId, contentHash: input.contentHash, chapterId: input.target === 'chapter' ? input.chapterId : null,
   soundtrackRevision: input.soundtrackRevision,
   // Recorded only when the caller checked it, so cuts made without it are never flagged stale by finishing.
   ...(input.finishingRevision !== undefined ? { finishingRevision: input.finishingRevision } : {}),
+  audioFiles: [...new Set(lanes.audio.tracks.map(track => track.assetFile))],
 });
 
 export async function createFilmChapterCut(workId, input) {
   const [{ lanes }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
-  return createProject(lanes.name, { ...lanes, source: filmCutSource(workId, input) });
+  return createProject(lanes.name, { ...lanes, source: filmCutSource(workId, input, lanes) });
 }
 
 const STALE_WRITE = 'This timeline was edited in Video Timeline after the cut list loaded. Reload the cuts and try again.';
 
+/** The files Film placed in a cut made before it recorded them: its draft's soundtrack, and the files only Film makes. */
+async function unrecordedFilmAudio(workId, source, tracks) {
+  const { getWork } = await import('./workManifest.js');
+  const draft = (await getWork(workId)).drafts.find(item => item.id === source.draftId);
+  return [
+    ...(draft?.soundtrack?.tracks ?? []).flatMap(trackFilenames),
+    ...tracks.map(track => track.assetFile).filter(file => isFollowShotsFile(file) || file.startsWith(FILM_DIALOGUE_FILE_PREFIX)),
+  ];
+}
+
 /**
  * Re-prepare a stale cut in its own timeline. Film replaces what it owns (shots, finishing, canvas and its
- * soundtrack tracks); overlays and other audio tracks stay. A Film track is a music track whose file is in the
- * new soundtrack or the soundtrack of the draft the cut came from, takes that no longer play included, or a file
- * built for Follow shots. Overlays keep their absolute times and the ones now past the end are returned. A name Film
+ * soundtrack tracks); overlays and other audio tracks stay. A Film track is a music track whose file Film placed in
+ * this cut before or places in it now. Overlays keep their absolute times and the ones now past the end are returned. A name Film
  * gave the cut follows it to the new version; a name the user typed stays.
  */
 export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedAt, ...snapshot }) {
@@ -239,18 +249,15 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   if (source?.kind !== 'film' || source.workId !== workId) throw invalid('This cut is not part of this film.', 404);
   if (existing.updatedAt !== expectedUpdatedAt) throw invalid(STALE_WRITE, 409);
   const input = { ...snapshot, target: source.chapterId ? 'chapter' : 'film', ...(source.chapterId ? { chapterId: source.chapterId } : {}) };
-  const [{ lanes, unversionedName }, { getWork }] = await Promise.all([resolveFilmCut(workId, input), import('./workManifest.js')]);
-  const { drafts } = await getWork(workId);
-  const owned = new Set([
-    ...lanes.audio.tracks.map(track => track.assetFile),
-    ...(drafts.find(draft => draft.id === source.draftId)?.soundtrack?.tracks ?? []).flatMap(trackFilenames),
-  ]);
+  const { lanes, unversionedName } = await resolveFilmCut(workId, input);
+  const placedBefore = source.audioFiles ?? await unrecordedFilmAudio(workId, source, existing.audio.tracks);
+  const owned = new Set([...lanes.audio.tracks.map(track => track.assetFile), ...placedBefore]);
   const namedByFilm = source.namedByFilm ?? existing.name === unversionedName;
-  const extraAudio = existing.audio.tracks.filter(track => !(track.assetKind === 'music' && (owned.has(track.assetFile) || isFollowShotsFile(track.assetFile))));
+  const extraAudio = existing.audio.tracks.filter(track => !(track.assetKind === 'music' && owned.has(track.assetFile)));
   const patch = {
     segments: lanes.segments, finishing: lanes.finishing ?? null, canvas: lanes.canvas,
     audio: { clipVolume: existing.audio.clipVolume, tracks: [...lanes.audio.tracks, ...extraAudio] },
-    source: { ...filmCutSource(workId, input), namedByFilm },
+    source: { ...filmCutSource(workId, input, lanes), namedByFilm },
     ...(namedByFilm ? { name: lanes.name } : {}),
   };
   const project = await updateProject(projectId, patch, expectedUpdatedAt).catch(error => {
