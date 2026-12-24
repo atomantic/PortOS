@@ -78,11 +78,12 @@ export function resolveRenderCfg(settings, { record = null, target = null, needs
 
 // Resolve the per-render config. A mode stored on `settings.pipeline.imageGen`
 // stays sticky while its backend is usable; otherwise the shared ladder
-// (`resolveStoredImageMode`) picks the install's saved mode or first usable backend.
+// (`resolveStoredImageMode`) picks the install's saved mode, or with none saved the first
+// enabled hosted backend.
 export function readPipelineImageSettings(settings) {
   const stored = settings?.pipeline?.imageGen || {};
   return {
-    mode: resolveStoredImageMode(stored.mode, settings),
+    mode: resolveStoredImageMode(stored.mode, settings, { hostedFirst: true }),
     modelId: stored.modelId || installLocalModelId(settings),
     width: Number.isFinite(stored.width) ? stored.width : PIPELINE_IMAGE_DEFAULTS.width,
     height: Number.isFinite(stored.height) ? stored.height : PIPELINE_IMAGE_DEFAULTS.height,
