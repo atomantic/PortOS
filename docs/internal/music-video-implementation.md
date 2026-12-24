@@ -158,7 +158,8 @@ checked by the shared execution configuration.
 A shot can use `renderer: 'code'` with a local module exporting
 `render(ctx, env)`. Canvas is the default and `space: 'three'` selects a
 Three.js shot. A Blender shot can add Canvas `layers` over or under its plate.
-These modules draw deterministically from song time in the composition browser
+A Three.js shot fails, with the reason, when a shader does not compile or the
+graphics context is lost. These modules draw deterministically from song time in the composition browser
 sandbox. A code-only film whose `describe(ctx)` needs no Blender imports can
 sync with system Python and render without launching Blender. See the
 [code shot and layer examples](../../server/services/film/codeShot.test.js).
