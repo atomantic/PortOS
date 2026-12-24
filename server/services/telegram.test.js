@@ -76,7 +76,7 @@ vi.mock('./notifications.js', () => ({
     PLAN_QUESTION: 'plan_question',
     DAILY_POST_REMINDER: 'daily_post_reminder',
   },
-  getNotifications: vi.fn(async () => []),
+  getUnreadCount: vi.fn(async () => 0),
 }));
 
 vi.mock('./cos/cosState.js', () => ({
@@ -267,6 +267,15 @@ describe('telegram service', () => {
       expect(res).toEqual({ success: false, error: 'No chatId configured' });
       expect(h.sendMessage).not.toHaveBeenCalled();
     });
+  });
+
+  it('counts every unread notification in /status', async () => {
+    const telegram = await loadTelegramActive();
+    const { getUnreadCount } = await import('./notifications.js');
+    getUnreadCount.mockResolvedValueOnce(37);
+    await telegram.init(false);
+    await h.textHandlers.find(({ regex }) => regex.test('/status')).fn({ chat: { id: 42 }, text: '/status' });
+    expect(h.sendMessage).toHaveBeenCalledWith('42', expect.stringContaining('<b>Unread notifications:</b> 37'), { parse_mode: 'HTML' });
   });
 
   it('says that an answer to an expired check-in question was not recorded', async () => {
