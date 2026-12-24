@@ -28,7 +28,7 @@ import { atomicWrite, ensureDir, PATHS, tryReadFile, safeJSONParse, safeDate } f
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { countWords } from '../lib/textUtils.js';
 import { BRAIN_ENTITY_TYPES } from './brain/brainEvents.js';
-import { createMemoryEntry, updateMemoryEntry, updateWith, query as queryBrain } from './brain/brainStorage.js';
+import { createMemoryEntry, updateWith, query as queryBrain } from './brain/brainStorage.js';
 import { updateConversationText } from './brain/conversationText.js';
 import { chatgptArchiveRoot, isArchiveName } from './chatgptArchive.js';
 
@@ -444,6 +444,41 @@ const buildContent = (summary) => {
 const importedRevision = (memory) => safeDate(memory.sourceUpdatedAt
   ?? memory.content?.match(/^Updated: (\d{4}-\d\d-\d\dT[\d:.]+Z)$/m)?.[1]);
 
+// The header `fullContent` writes before the transcript.
+const CONTENT_HEADER = /^Source: ChatGPT export\n(?:Started: \S+\n)?(?:Updated: \S+\n)?Messages: \d+\n(?:Assets: \d+\n)?\n/;
+
+// A textarea saves CRLF as LF, also in a field the user did not change.
+const toLF = (text) => String(text ?? '').replace(/\r\n?/g, '\n');
+
+// True when `content` is an import's own text, cut or not, of a conversation that has since only grown.
+const isEarlierImport = (content, transcript) => {
+  const text = toLF(content);
+  const header = text.match(CONTENT_HEADER)?.[0];
+  if (!header) return false;
+  const body = text.slice(header.length);
+  const kept = (body.endsWith(CUT_NOTE) ? body.slice(0, -CUT_NOTE.length) : body).trimEnd();
+  return kept !== '' && toLF(transcript).startsWith(kept);
+};
+
+/**
+ * What a newer revision writes over an imported memory: a title or text the user changed stays.
+ * `previous` is the archive from before this import. It tells what the earlier import stored only
+ * when it is of the revision the memory names (archives do not sync to peers).
+ */
+const keepUserEdits = (memory, previous, summary, next) => {
+  const archive = previous && safeDate(previous.updateTime) === importedRevision(memory) ? previous : null;
+  const untouchedTitle = archive && memory.title === archive.title;
+  const untouchedText = archive
+    ? toLF(memory.content) === toLF(buildContent(archive))
+    : isEarlierImport(memory.content, summary.transcript);
+  return {
+    ...next,
+    title: untouchedTitle ? next.title : memory.title,
+    content: untouchedText ? next.content : memory.content,
+    tags: [...new Set([...(memory.tags || []), ...next.tags])]
+  };
+};
+
 /**
  * The complete text of an imported conversation, for a caller that keeps or sends it.
  * A long conversation's memory holds only a shortened preview; the whole is in the archive.
@@ -592,15 +627,20 @@ export async function importConversations(parsed, options = {}) {
       sourceUpdatedAt: summary.updateTime || null
     };
 
-    // The archived transcript and the memory row that names it are one backup
-    // workflow; the assets were extracted earlier and are named only by this row.
-    const commit = (write) => withBackupAssetPublication(async () => {
-      await archiveConversation(summary, archiveName);
-      return write();
-    });
-
     if (existingMemory) {
-      const entry = await commit(() => updateMemoryEntry(existingMemory.id, memoryData));
+      // The archived transcript and the memory row that names it are one backup workflow. Both happen
+      // inside the record's write queue, so the edits kept are those there at the time of the write.
+      const entry = await withBackupAssetPublication(() => updateWith('memories', existingMemory.id, async (fresh) => {
+        const previous = await readArchivedConversation(archiveName);
+        await archiveConversation(summary, archiveName);
+        return keepUserEdits(fresh, previous, summary, memoryData);
+      }));
+      if (!entry) {
+        results.push({ id: summary.id, title: summary.title, status: 'skipped', reason: 'deleted' });
+        skipped += 1;
+        archived -= 1;
+        continue;
+      }
       results.push({
         id: summary.id,
         memoryId: entry.id,
@@ -614,7 +654,11 @@ export async function importConversations(parsed, options = {}) {
       continue;
     }
 
-    const entry = await commit(() => createMemoryEntry(memoryData));
+    // The assets were extracted earlier and are named only by this row.
+    const entry = await withBackupAssetPublication(async () => {
+      await archiveConversation(summary, archiveName);
+      return createMemoryEntry(memoryData);
+    });
 
     results.push({
       id: summary.id,
