@@ -77,7 +77,10 @@ export const documentMetaSchema = z.object({
   // re-created (or edited) after a delete supersedes the older
   // `deletedDocuments` tombstone during peer sync instead of being reaped.
   createdAt: z.string().optional(),
-  updatedAt: z.string().optional()
+  updatedAt: z.string().optional(),
+  // When the text last changed, kept while a later change of the switch, title, priority or weight
+  // moved `updatedAt`. Absent when `updatedAt` (or `createdAt`) is also the time of the text.
+  contentUpdatedAt: z.string().optional()
 });
 
 // Tombstone for a deleted Digital Twin document (#3530). Keyed on `filename`,

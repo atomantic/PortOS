@@ -463,6 +463,11 @@ export function recordLiveStamp(record) {
   return newerStamp(record?.updatedAt, record?.createdAt);
 }
 
+/** When the text of a document last changed; a later change of its settings does not make old text newer. */
+export function documentContentStamp(doc) {
+  return doc?.contentUpdatedAt ?? recordLiveStamp(doc);
+}
+
 /**
  * The shared tombstone settle step for every collection with delete tombstones:
  * drop each `[key, record]` entry a surviving tombstone covers, then prune the
@@ -512,6 +517,7 @@ export function mergeDocumentsWithTombstones(local, remote) {
     remoteStamps.set(doc.filename, {
       createdAt: newerStamp(doc.createdAt, prev?.createdAt),
       updatedAt: newerStamp(doc.updatedAt, prev?.updatedAt),
+      content: newerStamp(documentContentStamp(doc), prev?.content),
     });
   }
 
@@ -521,8 +527,11 @@ export function mergeDocumentsWithTombstones(local, remote) {
     if (!peer) return doc;
     const createdAt = newerStamp(peer.createdAt, doc.createdAt);
     const updatedAt = newerStamp(peer.updatedAt, doc.updatedAt);
-    if (createdAt === doc.createdAt && updatedAt === doc.updatedAt) return doc;
-    return { ...doc, ...(createdAt ? { createdAt } : {}), ...(updatedAt ? { updatedAt } : {}) };
+    const content = newerStamp(peer.content, documentContentStamp(doc));
+    if (createdAt === doc.createdAt && updatedAt === doc.updatedAt && content === documentContentStamp(doc)) return doc;
+    const { contentUpdatedAt: _earlier, ...rest } = doc;
+    const merged = { ...rest, ...(createdAt ? { createdAt } : {}), ...(updatedAt ? { updatedAt } : {}) };
+    return content && content !== recordLiveStamp(merged) ? { ...merged, contentUpdatedAt: content } : merged;
   };
   const { survivors, pruned } = settleTombstones(
     unioned.map(withNewerPeerStamps).map((doc) => [doc.filename, doc]), tombstonesUnion, 'filename'
