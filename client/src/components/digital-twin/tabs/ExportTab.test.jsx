@@ -24,6 +24,8 @@ describe('ExportTab', () => {
 
     render(<ExportTab />);
     const exportButton = await screen.findByRole('button', { name: 'Generate Export' });
+    // The documents are selected one render after they arrive.
+    await waitFor(() => expect(exportButton).toBeEnabled());
 
     await act(async () => { fireEvent.click(exportButton); });
 
@@ -50,6 +52,7 @@ describe('ExportTab', () => {
     exportDigitalTwin.mockResolvedValueOnce({ content: 'x', documentCount: 4 }).mockRejectedValueOnce(new Error('export unavailable'));
     render(<ExportTab />);
     const exportButton = await screen.findByRole('button', { name: 'Generate Export' });
+    await waitFor(() => expect(exportButton).toBeEnabled());
     await act(async () => { fireEvent.click(exportButton); });
     expect(screen.getByText('Export ready: 4 documents')).toHaveAttribute('role', 'status');
     await act(async () => { fireEvent.click(exportButton); });

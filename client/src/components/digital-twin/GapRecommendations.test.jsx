@@ -23,12 +23,12 @@ const Address = () => { const { pathname, search } = useLocation(); return <outp
 
 describe('the buttons that name a gap', () => {
   it.each([
-    ['Enrich Neuroticism', <GapRecommendations gaps={gaps} />],
-    ['Start Enrichment Session', <GapRecommendations gaps={gaps} />],
-    [/Full enrichment/, <NextActionBanner gaps={gaps} status={{}} traits={{ openness: 0.5 }} />],
-    [/neuroticism/, <InterviewTab />],
-  ])('%s opens Enrich with the trait of the gap', async (name, view) => {
-    render(<MemoryRouter>{view}<Address /></MemoryRouter>);
+    ['Enrich Neuroticism', () => <GapRecommendations gaps={gaps} />],
+    ['Start Enrichment Session', () => <GapRecommendations gaps={gaps} />],
+    [/Full enrichment/, () => <NextActionBanner gaps={gaps} status={{}} traits={{ openness: 0.5 }} />],
+    [/neuroticism/, () => <InterviewTab />],
+  ])('%s opens Enrich with the trait of the gap', async (name, renderView) => {
+    render(<MemoryRouter>{renderView()}<Address /></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name }));
     expect(screen.getByText('/digital-twin/enrich?category=personality_assessments&dimension=neuroticism')).toBeInTheDocument();
   });
