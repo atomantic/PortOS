@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { beforeEach, describe, it, expect, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../lib/router/index.js';
+import { loadNavItemIcons } from '../lib/navItemIcons.js';
 import { useEscLayer } from '../hooks/useEscLayer.js';
 import SidebarFlyout from './SidebarFlyout.jsx';
 import SidebarNav from './SidebarNav.jsx';
@@ -29,6 +30,8 @@ vi.mock('../hooks/useSidebarApps.js', () => ({ useSidebarApps: () => [] }));
 vi.mock('./useSidebarSeries.js', () => ({ useSidebarSeries: () => [] }));
 vi.mock('./useSidebarUniverses.js', () => ({ useSidebarUniverses: () => [] }));
 vi.mock('./useSidebarMusicVideos.js', () => ({ useSidebarMusicVideos: () => [] }));
+
+beforeAll(() => loadNavItemIcons());
 
 beforeEach(() => {
   featureMock.isFeatureEnabled.mockImplementation(() => true);
