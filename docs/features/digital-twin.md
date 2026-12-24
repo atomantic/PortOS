@@ -6,10 +6,11 @@ A goal or an open milestone with a target date gives one notification on the mor
 
 ## Calibrate and test
 
-- **Personality** shows trait scores and confidence. Low confidence and gap recommendations identify where to add observations or feedback. Review the underlying evidence before changing trait weights.
+- **Overview** shows your trait scores, their confidence and gap recommendations. Low confidence and gaps identify where to add observations.
+- **Personality** asks the AI models you pick to describe their own personality, and can score how well each one fits your twin. It calls a model only when you choose **Run Personality Test**.
 - **Personas** adds named context-specific adjustments to the base profile. Only one is active at a time. Use persona-specific test runs before adopting a profile.
 - **Test** covers behavioral, multi-turn, values-alignment and adversarial-boundary suites. A behavioral run covers up to 10 models. The run history records the selected persona, the grader verdict and the model that answered, also when you picked **provider default**. Compare runs with their persona and model in view. A test whose grader call failed or gave no readable verdict is **not scored**: it counts in neither the score nor the total, and a run with no scored test has no score and is not added to the history.
-- Older installs kept "sounds like me" ratings from the retired feedback loop in `digital-twin/feedback.json`. Ratings no longer change the twin. Erase the excerpts under Privacy, or delete the file under Data Manager → Retired feature data.
+- Older installs kept "sounds like me" ratings from the retired feedback loop in `digital-twin/feedback.json`. Ratings no longer change the twin. To erase the test-response excerpts it saved, see [Historical Digital Twin cleanup](./privacy-center.md#historical-digital-twin-cleanup), or delete the file under Data Manager → Retired feature data.
 - Paste a transcript for interview analysis or compare spoken and written samples for qualitative style guidance. Upload an image deliberately when using image identity analysis. Analyzing a pasted assessment applies trait updates and creates new documents at once; an existing document changes only when you press **Replace** on its preview.
 
 ## Bring in your data

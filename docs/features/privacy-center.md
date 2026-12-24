@@ -26,15 +26,17 @@ The secrets live only inside the encrypted payload. Listing returns the label, e
 
 ### 2. Organizations
 The **Organizations** registry maintains a list of third-party companies, services, and institutions that hold your personal data (e.g. financial institutions, utility providers, subscription services, medical providers). Each entry tracks:
-- Account references and data categories held
-- Contact channels and privacy policy links
-- Data retention & deletion policies
+- Name, category, trust, status and website
+- A linked Digital Twin social account
+- Contact email, phone, privacy portal URL and mailing address
+- Which Vault records the organization holds
+- Notes
 
 ### 3. Changes Inventory
-When changing physical addresses, phone numbers, legal names, or primary emails, the **Changes** workflow provides a checklist and tracking matrix:
-- Inventory of organizations requiring update
-- Notification status per organization (pending, requested, confirmed)
-- Verification notes and dates updated
+When changing physical addresses, phone numbers, legal names, or primary emails, choose **Declare change** on the **Changes** tab. It lists each organization that holds the old value in one of three groups: **Needs update**, **Updated** and **Removed**. For an organization that needs an update you can:
+- Draft an update email, when the change has a new value and the organization has a contact email
+- Mark it updated
+- Mark it removed, when it dropped the data
 
 ### 4. Data Brokers
 The **Data Brokers** module tracks exposure on data brokers, people-search sites, and marketing list aggregators. It manages:
