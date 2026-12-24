@@ -44,7 +44,7 @@ When you delete an imported conversation on any of your machines, the machine th
 
 ## Exchange IdeaLoom lists with Obsidian
 
-Open **Brain → Ideas**. IdeaLoom lists are separate from Brain ideas. Enable the integration and select an existing Obsidian vault to use **Import** and **Export**. Import scans only the vault's `Idea Loom/` folder. Review the per-note result for skipped, conflicted, missing, malformed and unavailable notes.
+Open **Brain → Ideas**. IdeaLoom lists are separate from Brain ideas. Enable the integration and select an existing Obsidian vault to use **Import** and **Export**. Import scans only the vault's `Idea Loom/` folder. Review the per-note result for skipped, conflicted, missing, malformed and unavailable notes. An export keeps the properties, tags and text above the prompt that you added to a note.
 
 If a vault note and local list both changed since their last exchange, neither is overwritten. Merge the changes by hand and rerun the exchange. An externally deleted note is reported as missing and its local list stays available. To restore it, use the button that reads, for example, **Recreate 2 deleted notes**. It appears only after an import or export reports missing notes. Deleting a local list leaves its vault note alone. An undownloaded iCloud file is unavailable and must be downloaded before exchange.
 
