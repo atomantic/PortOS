@@ -54,6 +54,13 @@ describe('LoomHostedSessionModal', () => {
     expect(screen.getByRole('button', { name: 'Start Hosted Session' })).toBeEnabled();
   });
 
+  it('opens in front of the full-screen player', async () => {
+    render(modal());
+    await waitForPreflight();
+    const layer = screen.getByRole('dialog').parentElement.className.match(/z-\[(\d+)\]/)?.[1];
+    expect(Number(layer)).toBeGreaterThan(100);
+  });
+
   it('asks for a review of an unsafe opening hold loop, says why, and still starts', async () => {
     const warning = 'The opening hold loop has speech or loud sound.';
     const { unmount } = render(modal());
