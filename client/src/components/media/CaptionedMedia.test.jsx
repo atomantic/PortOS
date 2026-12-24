@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, renderHook, screen } from '@testing-library/react';
-import { buildWebVtt, formatVttTimestamp, useWebVttTrack } from './useWebVttTrack.js';
+import { buildWebVtt, formatVttTimestamp, normalizeCaptionSrc, useWebVttTrack } from './useWebVttTrack.js';
 import { CaptionedAudio, CaptionedVideo } from './CaptionedMedia.jsx';
 
 describe('WebVTT formatting helpers', () => {
@@ -12,7 +12,7 @@ describe('WebVTT formatting helpers', () => {
     expect(formatVttTimestamp(3661.5)).toBe('01:01:01.500');
   });
 
-  it('builds valid WEBVTT from validated timed cue arrays and skips invalid or blank cues', () => {
+  it('builds valid WEBVTT from validated timed cue arrays and skips invalid, blank, or sub-ms collapsed cues', () => {
     const vtt = buildWebVtt({
       cues: [
         { start: 0, end: 2.5, text: 'First line' },
@@ -21,11 +21,15 @@ describe('WebVTT formatting helpers', () => {
         { start: 5, end: 5, text: 'Zero-length ignored' },
         { start: 6, end: 4, text: 'Reversed range ignored' },
         { start: 4, end: Number.NaN, text: 'Untimed end ignored' },
+        { start: 1.0001, end: 1.0004, text: 'Sub-millisecond collapsed span ignored' },
+        { start: 0, end: 0.0004, text: 'Zero-rounded span ignored' },
+        { start: 1e16, end: 1e16 + 1, text: 'Unsafe integer overflow ignored' },
+        { start: 1.0004, end: 1.0006, text: 'Distinct rounded ms kept' },
         { start: 4, end: 7.25, text: 'Second line --> test' },
       ],
     });
     expect(vtt).toBe(
-      'WEBVTT\n\n00:00:00.000 --> 00:00:02.500\nFirst line\n\n00:00:04.000 --> 00:00:07.250\nSecond line -> test\n',
+      'WEBVTT\n\n00:00:00.000 --> 00:00:02.500\nFirst line\n\n00:00:01.000 --> 00:00:01.001\nDistinct rounded ms kept\n\n00:00:04.000 --> 00:00:07.250\nSecond line -> test\n',
     );
   });
 
@@ -48,6 +52,36 @@ describe('WebVTT formatting helpers', () => {
     expect(buildWebVtt({ cues: [] })).toBeNull();
     expect(buildWebVtt({ cues: [{ start: 0, end: 1, text: '   ' }] })).toBeNull();
     expect(buildWebVtt({ cues: [{ start: 0, text: 'Missing end timestamp' }] })).toBeNull();
+    expect(buildWebVtt({ cues: [{ start: 2.0001, end: 2.0004, text: 'Rounds to equal ms' }] })).toBeNull();
+  });
+
+  it('restricts captionSrc to supported, same-origin WebVTT media URLs', () => {
+    const origin = window.location.origin;
+    expect(normalizeCaptionSrc('/captions/demo.vtt')).toBe('/captions/demo.vtt');
+    expect(normalizeCaptionSrc('/data/audio/line-1.VTT?v=2')).toBe('/data/audio/line-1.VTT?v=2');
+    expect(normalizeCaptionSrc(`${origin}/data/videos/clip.vtt?v=1#frag`)).toBe('/data/videos/clip.vtt?v=1');
+    expect(normalizeCaptionSrc('/api/music-video/mv-1/blender/media?path=s010%2Fshot.vtt')).toBe(
+      '/api/music-video/mv-1/blender/media?path=s010%2Fshot.vtt',
+    );
+
+    // Reject cross-origin, dangerous schemes, protocol-relative, traversal, non-VTT, and free text.
+    expect(normalizeCaptionSrc('https://evil.example/captions.vtt')).toBeNull();
+    expect(normalizeCaptionSrc('http://evil.example/captions.vtt')).toBeNull();
+    expect(normalizeCaptionSrc('//evil.example/captions.vtt')).toBeNull();
+    expect(normalizeCaptionSrc('javascript:alert(1)//.vtt')).toBeNull();
+    expect(normalizeCaptionSrc('data:text/vtt,WEBVTT')).toBeNull();
+    expect(normalizeCaptionSrc(`blob:${origin}/abc-123`)).toBeNull();
+    expect(normalizeCaptionSrc('file:///etc/passwd.vtt')).toBeNull();
+    expect(normalizeCaptionSrc('/data/../secret.vtt')).toBeNull();
+    expect(normalizeCaptionSrc('/data/%2e%2e/secret.vtt')).toBeNull();
+    expect(normalizeCaptionSrc(`${origin}/data/../secret.vtt`)).toBeNull();
+    expect(normalizeCaptionSrc('/api/music-video/mv-1/blender/media?path=..%2Fsecret.vtt')).toBeNull();
+    expect(normalizeCaptionSrc('/api/music-video/mv-1/blender/media?path=s010%2Fshot.mp4')).toBeNull();
+    expect(normalizeCaptionSrc('/clip.mp4')).toBeNull();
+    expect(normalizeCaptionSrc('/api/auth/logout')).toBeNull();
+    expect(normalizeCaptionSrc('/captions/.vtt')).toBeNull();
+    expect(normalizeCaptionSrc('Just untimed dialogue text')).toBeNull();
+    expect(normalizeCaptionSrc('captions.vtt')).toBeNull();
   });
 });
 
@@ -155,6 +189,17 @@ describe('CaptionedVideo and CaptionedAudio', () => {
     expect(track).not.toBeNull();
     expect(track).toHaveAttribute('src', '/clip.vtt');
     expect(track).toHaveAttribute('default');
+  });
+
+  it('omits <track> when captionSrc is cross-origin, non-VTT, or uses an unsupported scheme', () => {
+    const { container } = render(
+      <>
+        <CaptionedVideo src="/clip.mp4" captionSrc="https://evil.example/cap.vtt" aria-label="Cross-origin" />
+        <CaptionedVideo src="/clip.mp4" captionSrc="javascript:alert(1)//.vtt" aria-label="Script scheme" />
+        <CaptionedVideo src="/clip.mp4" captionSrc="/clip.mp4" aria-label="Non-VTT" />
+      </>,
+    );
+    expect(container.querySelectorAll('track')).toHaveLength(0);
   });
 
   it('omits <track> completely and preserves bare media layout when captions are absent', () => {
