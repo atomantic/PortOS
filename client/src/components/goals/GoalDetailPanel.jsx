@@ -376,6 +376,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
           {/* Linked Calendars */}
           <GoalLinkedCalendars
             goal={goal}
+            forms={forms}
             pendingActions={s.pendingActions}
             subcalendars={s.subcalendars}
             subcalendarsState={s.subcalendarsState}
@@ -386,6 +387,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             calendarMatchPattern={s.calendarMatchPattern}
             setCalendarMatchPattern={s.setCalendarMatchPattern}
             handleLinkCalendar={s.handleLinkCalendar}
+            handleUpdateCalendarLink={s.handleUpdateCalendarLink}
             handleUnlinkCalendar={s.handleUnlinkCalendar}
           />
 

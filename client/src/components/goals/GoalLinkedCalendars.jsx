@@ -1,12 +1,50 @@
-import { CalendarDays, Unlink } from '../icons';
+import { CalendarDays, Pencil, Unlink } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
+import useFormDraft from './useFormDraft';
+
+const ICON_BUTTON = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-0.5 text-port-text-muted disabled:opacity-50';
+
+// An event counts for the goal when it contains this text, in any case. It is no pattern.
+function TitleText({ ref, value, onChange }) {
+  return (
+    <input
+      ref={ref}
+      type="text"
+      maxLength={200}
+      value={value}
+      onChange={e => onChange(e.target.value)}
+      placeholder="Only events that contain this text (optional)"
+      aria-label="Only events that contain this text (optional)"
+      className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
+    />
+  );
+}
+
+function LinkForm({ link, saving, textRef, onDirty, onSave, onCancel }) {
+  const [draft, change] = useFormDraft({ text: link.matchPattern || '' }, onDirty);
+  return (
+    <form
+      aria-label={`Edit the link to ${link.subcalendarName}`}
+      className="space-y-1.5"
+      onSubmit={(event) => { event.preventDefault(); if (!saving) onSave(draft.text.trim()); }}
+    >
+      <p className="text-xs text-port-text wrap-anywhere">{link.subcalendarName}</p>
+      <TitleText ref={textRef} value={draft.text} onChange={text => change({ text })} />
+      <div className="flex gap-1">
+        <button type="submit" disabled={saving} className="port-studio-btn port-studio-btn-primary">{saving ? 'Saving…' : 'Save'}</button>
+        <button type="button" onClick={onCancel} disabled={saving} className="port-studio-btn">Cancel</button>
+      </div>
+    </form>
+  );
+}
 
 export default function GoalLinkedCalendars({
-  goal, pendingActions, subcalendars, subcalendarsState, subcalendarsError, retrySubcalendars, selectedCalendar, setSelectedCalendar,
-  calendarMatchPattern, setCalendarMatchPattern, handleLinkCalendar, handleUnlinkCalendar
+  goal, forms, pendingActions, subcalendars, subcalendarsState, subcalendarsError, retrySubcalendars, selectedCalendar, setSelectedCalendar,
+  calendarMatchPattern, setCalendarMatchPattern, handleLinkCalendar, handleUpdateCalendarLink, handleUnlinkCalendar
 }) {
   const groupRef = useSwapFocus(goal.linkedCalendars?.length ?? 0);
+  const editRef = useSwapFocus(forms.open?.startsWith('calendar:') ? forms.open : null);
   return (
     <div ref={groupRef} role="group" aria-label="Linked calendars">
       <div className="flex items-center gap-1 mb-2">
@@ -17,24 +55,42 @@ export default function GoalLinkedCalendars({
       </div>
       {goal.linkedCalendars?.length > 0 && (
         <div className="space-y-1 mb-2">
-          {goal.linkedCalendars.map(lc => (
+          {goal.linkedCalendars.map(lc => (forms.open === `calendar:${lc.subcalendarId}` ? (
+            <LinkForm
+              key={lc.subcalendarId}
+              link={lc}
+              textRef={editRef}
+              saving={pendingActions.has(`edit-calendar:${lc.subcalendarId}`)}
+              onDirty={forms.onDirty}
+              onSave={async (text) => { if (await handleUpdateCalendarLink(lc, text)) forms.close(); }}
+              onCancel={forms.close}
+            />
+          ) : (
             <div key={lc.subcalendarId} className="flex items-center gap-2 text-xs">
-              <span className="text-gray-300 flex-1 truncate">{lc.subcalendarName}</span>
-              {lc.matchPattern && (
-                <span className="text-gray-600 truncate max-w-[80px]" title={`Pattern: ${lc.matchPattern}`}>
-                  /{lc.matchPattern}/
-                </span>
-              )}
+              <div className="flex-1 min-w-0 wrap-anywhere">
+                <span className="text-port-text">{lc.subcalendarName}</span>
+                {lc.matchPattern && <p className="text-port-text-muted">Only events that contain “{lc.matchPattern}”</p>}
+              </div>
               <button
+                ref={forms.last === `calendar:${lc.subcalendarId}` ? editRef : undefined}
+                type="button"
+                onClick={() => forms.show(`calendar:${lc.subcalendarId}`)}
+                className={`${ICON_BUTTON} hover:text-port-text`}
+                title="Edit" aria-label={`Edit the link to ${lc.subcalendarName}`}
+              >
+                <Pencil className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
                 onClick={() => handleUnlinkCalendar(lc.subcalendarId)}
                 disabled={pendingActions.has(`unlink-calendar:${lc.subcalendarId}`)}
-                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-0.5 text-gray-600 hover:text-red-400 disabled:opacity-50"
+                className={`${ICON_BUTTON} hover:text-port-error`}
                 title="Unlink" aria-label={`Unlink ${lc.subcalendarName}`}
               >
                 <Unlink className="w-3 h-3" />
               </button>
             </div>
-          ))}
+          )))}
         </div>
       )}
       {subcalendarsState === 'error' && (
@@ -66,16 +122,7 @@ export default function GoalLinkedCalendars({
               Link
             </button>
           </div>
-          {selectedCalendar && (
-            <input
-              type="text"
-              value={calendarMatchPattern}
-              onChange={e => setCalendarMatchPattern(e.target.value)}
-              placeholder="Match pattern (optional)"
-              aria-label="Calendar event match pattern"
-              className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
-            />
-          )}
+          {selectedCalendar && <TitleText value={calendarMatchPattern} onChange={setCalendarMatchPattern} />}
         </div>
       )}
     </div>

@@ -357,6 +357,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     setNewMilestone({ title: '', targetDate: '' });
     setNewTodoTitle('');
     setActivityNote('');
+    setCalendarMatchPattern('');
     closeForm();
     onClose();
     onRefresh();
@@ -504,6 +505,10 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     setCalendarMatchPattern('');
   };
 
+  const handleUpdateCalendarLink = ({ subcalendarId, subcalendarName }, matchPattern) => (
+    runGoalUpdate(`edit-calendar:${subcalendarId}`, () => linkGoalCalendar(goal.id, { subcalendarId, subcalendarName, matchPattern }))
+  );
+
   const handleUnlinkCalendar = async (subcalendarId) => {
     await runGoalUpdate(`unlink-calendar:${subcalendarId}`, () => unlinkGoalCalendar(goal.id, subcalendarId));
   };
@@ -601,7 +606,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   };
 
   const hasUnsavedWork = Boolean(proposedPhases?.length || proposedDecomposition?.length
-    || [progressForm.note, newMilestone.title, newTodoTitle, activityNote].some(text => text.trim()));
+    || [progressForm.note, newMilestone.title, newTodoTitle, activityNote, calendarMatchPattern].some(text => text.trim()));
   const isEditDirty = editing && (JSON.stringify(form) !== editSnapshot.current || tagInput.trim() !== '');
 
   return {
@@ -639,7 +644,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     handleDelete, handleSetStatus,
     handleAddMilestone, handleUpdateMilestone, handleAddMilestoneTask, handleUpdateMilestoneTask, handleDeleteMilestoneTask, handleDeleteMilestone, handleCompleteMilestone,
     handleLinkActivity, handleUpdateActivityLink, handleAddProgress, resetProgressForm, handleUpdateProgress, handleDeleteProgress,
-    handleUnlinkActivity, handleLinkCalendar, handleUnlinkCalendar,
+    handleUnlinkActivity, handleLinkCalendar, handleUpdateCalendarLink, handleUnlinkCalendar,
     handleProgressChange, handleAddTodo, handleToggleTodo, handleUpdateTodo, handleDeleteTodo,
     addTag, removeTag, toggleFeatureArea, getDescendantIds
   };
