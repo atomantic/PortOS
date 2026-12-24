@@ -167,6 +167,7 @@ describe('startAutonomousVideo', () => {
     expect(runOf().output).not.toHaveProperty('lyricsDraft');
     expect(runOf().output.lyrics).toBe('[verse]\nrain on glass');
 
+    await service.__testing.settleBackground();
     store.clear();
     calls.length = 0;
     await service.startAutonomousVideo({ prompt: 'p', providerId: 'cloud', model: 'big', lyricsReview: true });
