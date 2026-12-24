@@ -11,7 +11,7 @@ import { emptyToUndefined, presetProviderIdSchema, partialWithoutDefaults } from
 import { findCronExpressionError } from './cronValidation.js';
 import { INTERVAL_TYPES, decodeIntervalType, isCronExpression, isKnownIntervalType } from './cos/scheduleCadence.js';
 import { sanitizeTaskMetadata } from './cos/cosTaskMetadata.js';
-import { MERGE_METHODS, PR_COMPLETION_VALUES } from './prDisposition.js';
+import { MERGE_METHODS, TASK_PR_COMPLETION_VALUES } from './prDisposition.js';
 import { WORK_TRACKERS } from './workTracker.js';
 import { MAX_PR_REVIEWER_AUTHORS, isPrReviewerLogin, prReviewerLoginKey } from './prReviewerAuthors.js';
 import { nullishString } from './sharedSchemas.js';
@@ -236,7 +236,7 @@ export const appSchema = z.object({
   defaultOpenPR: z.boolean().optional(),
   // Omitted inherits reviewed PortOS auto-merge for new tasks; PATCH must not
   // inject a default over an existing explicit draft/leave-open preference.
-  defaultPrCompletion: z.enum(PR_COMPLETION_VALUES).optional(),
+  defaultPrCompletion: z.enum(TASK_PR_COMPLETION_VALUES).optional(),
   mergeHandoffMinQueuedRuns: z.number().int().min(1).max(10000).nullable().optional(),
   // Agents enable GitHub native auto-merge once reviews pass. Unset = on for PortOS itself, off elsewhere (resolveUseAutoMerge).
   useAutoMerge: z.boolean().optional(),

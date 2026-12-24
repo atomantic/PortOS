@@ -20,6 +20,16 @@ describe('resolvePrCompletion', () => {
     expect(resolvePrCompletion({ prCompletion: 'later', reviewLoop: true }))
       .toBe(PR_COMPLETIONS.REVIEW_THEN_MERGE);
   });
+
+  // Only a claim's own agent is still there after its merge. Anywhere else this policy must not become a merge without a review.
+  it.each([
+    [{ claimFlow: true }, PR_COMPLETIONS.MERGE_ON_GREEN],
+    [{ analysisType: 'claim-issue' }, PR_COMPLETIONS.MERGE_ON_GREEN],
+    [{ analysisType: 'security' }, PR_COMPLETIONS.REVIEW_THEN_MERGE],
+    [{}, PR_COMPLETIONS.REVIEW_THEN_MERGE],
+  ])('lands a merge-then-review task with %o as %s', (metadata, expected) => {
+    expect(resolvePrCompletion({ ...metadata, prCompletion: PR_COMPLETIONS.MERGE_THEN_REVIEW })).toBe(expected);
+  });
 });
 
 describe('resolvePrCreation (#3733)', () => {

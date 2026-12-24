@@ -3,7 +3,7 @@ import { Loader2, Terminal, Wand2 } from '../icons';
 import Drawer from '../Drawer';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ReviewerPicker from '../cos/ReviewerPicker';
-import { DEFAULT_PR_COMPLETION, DEPFREE_MODE_DEFAULT, DEPFREE_MODE_OPTIONS, PR_COMPLETION_OPTIONS, depfreeModeOption, prCompletionOption } from '../cos/constants';
+import { DEFAULT_PR_COMPLETION, DEPFREE_MODE_DEFAULT, DEPFREE_MODE_OPTIONS, PR_COMPLETION_OPTIONS, depfreeModeOption, prCompletionOption, prCompletionReviews } from '../cos/constants';
 import useRunWithPicker from '../../hooks/useRunWithPicker';
 import useReviewerModelOptions from '../../hooks/useReviewerModelOptions';
 import { reviewerModelsFromDefaults, reviewerEffortsFromDefaults } from '../../lib/reviewerModels';
@@ -105,7 +105,7 @@ function SlashDoRunDrawerBody({ open, command, label, appId, appName, onClose, o
       // so sending them for another command would be a silent no-op.
       ...(isNext ? {
         ...(prCompletionTouched ? { prCompletion } : {}),
-        ...(prCompletion === 'review-then-merge' && review ? {
+        ...(prCompletionReviews(prCompletion) && review ? {
           reviewers: review.reviewers,
           usernames: review.usernames,
           optionalReviewers: review.optionalReviewers,
@@ -201,7 +201,7 @@ function SlashDoRunDrawerBody({ open, command, label, appId, appName, onClose, o
               </p>
             </div>
           )}
-          {isNext && prCompletion === 'review-then-merge' && (
+          {isNext && prCompletionReviews(prCompletion) && (
             <>
               <ReviewerPicker
                 reviewers={reviewValue.reviewers}

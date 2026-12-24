@@ -11,7 +11,7 @@ import { isCompleteIssueContext } from '../../lib/cos/issueContext.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { shellQuote } from '../../lib/shellQuote.js';
 import { neutralizePromptTags } from '../../lib/promptFencing.js';
-import { LOCAL_REVIEW_BRIDGE_SCRIPT, buildLocalReviewShell } from '../../lib/localReviewBridge.js';
+import { LOCAL_REVIEW_BRIDGE_SCRIPT, MERGED_CHANGE_PATH, buildLocalReviewShell } from '../../lib/localReviewBridge.js';
 import { isProviderReviewer, LOCAL_LLM_REVIEWERS } from '../../lib/reviewerConfig.js';
 import { buildCliReviewerOutcomeInstructions } from '../promptSections/reviewerOutcome.js';
 
@@ -118,12 +118,13 @@ export const appendReviewerEffortBlock = (reviewers, reviewerEfforts, reviewerMo
 export const appendReviewerMaxRoundsBlock = (reviewers, reviewerMaxRounds, usernames) =>
   appendBlock(buildReviewerMaxRoundsNote(reviewers, reviewerMaxRounds, usernames));
 
-export function buildLocalReviewerInstructions(reviewers, reviewerModels = {}, reviewerEfforts = {}, { claimCommentGate = false, enforceIsolation = false } = {}) {
+export function buildLocalReviewerInstructions(reviewers, reviewerModels = {}, reviewerEfforts = {}, { claimCommentGate = false, enforceIsolation = false, afterMerge = false } = {}) {
   const localReviewers = (reviewers || []).filter((reviewer) => isToolFreeReviewer(reviewer));
   const cliOutcomeInstructions = appendBlock(buildCliReviewerOutcomeInstructions(reviewers || []));
   if (!localReviewers.length) return cliOutcomeInstructions;
 
-  const diffCommand = [
+  // A merged branch no longer differs from the default branch, so that review reads the diff its procedure saved.
+  const diffCommand = afterMerge ? `cat ${MERGED_CHANGE_PATH}` : [
     'DEFAULT_BRANCH="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed \'s@^origin/@@\')"',
     '[ -n "$DEFAULT_BRANCH" ] || { git remote set-head origin --auto >/dev/null 2>&1; DEFAULT_BRANCH="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed \'s@^origin/@@\')"; }',
     'DEFAULT_BRANCH="${DEFAULT_BRANCH:-main}"',
@@ -196,7 +197,10 @@ fi
   const accessPolicy = enforceIsolation
     ? 'Claim reviews send only the supplied diff. Provider CLIs run in an isolated scratch directory with the diff inlined, without forge or cloud credentials. Prefer an enforced no-tool or read-only vendor profile when available; otherwise use the supported non-interactive review procedure with permission-bypass flags stripped. Lack of enforceable isolation alone does not make a code reviewer unavailable. API and local-model providers receive the diff without tools.'
     : 'CLI providers can inspect the checkout; API providers review the supplied diff.';
-  return `${claimCommentGateBlock}\n\n## Local Reviewer Procedure\n\nConfigured provider and local-model reviews run before standalone CLI reviewers. ${accessPolicy} Run each configured local reviewer in its listed order using the command below. Only an \`ok: true\` response with a validated \`clean\` or \`findings\` verdict and a successfully extracted non-empty \`.findings\` string is a review result; otherwise treat the invocation as unavailable under the Phase 5 Required-review publication rule.\n\n${commands}${cliOutcomeInstructions}`;
+  const [order, noVerdict] = afterMerge
+    ? ['Run each configured local reviewer once on the merged change with its command below. They can all run at the same time.', 'the reviewer gave no verdict']
+    : ['Run each configured local reviewer in its listed order using the command below.', 'treat the invocation as unavailable under the Phase 5 Required-review publication rule'];
+  return `${claimCommentGateBlock}\n\n## Local Reviewer Procedure\n\n${afterMerge ? '' : 'Configured provider and local-model reviews run before standalone CLI reviewers. '}${accessPolicy} ${order} Only an \`ok: true\` response with a validated \`clean\` or \`findings\` verdict and a successfully extracted non-empty \`.findings\` string is a review result; otherwise ${noVerdict}.\n\n${commands}${cliOutcomeInstructions}`;
 }
 
 /**

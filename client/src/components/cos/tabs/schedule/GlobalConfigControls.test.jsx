@@ -647,6 +647,17 @@ it('persists leave-open for claim-issue while keeping configured reviews availab
    expect(screen.getByTestId('reviewer-picker')).toBeInTheDocument();
 });
 
+it('lets only a claim review after the merge, explains it and keeps its reviewer picker', () => {
+   const taskMetadata = { useWorktree: false, openPR: false, claimFlow: true, prCompletion: 'merge-then-review' };
+   renderControls({ taskType: 'claim-issue', taskMetadata });
+   expect(prSelect()).toHaveValue('merge-then-review');
+   expect(screen.getByText(/The configured reviewers then read the merged change/)).toBeInTheDocument();
+   expect(screen.getByTestId('reviewer-picker')).toBeInTheDocument();
+   cleanup();
+   renderControls({ taskMetadata: { useWorktree: true, openPR: true } });
+   expect(screen.queryByRole('option', { name: 'Merge, then review' })).not.toBeInTheDocument();
+});
+
 it('persists merge-on-green for claim-issue and hides the reviewer picker', () => {
    const taskMetadata = { useWorktree: false, openPR: false, claimFlow: true };
    const onUpdate = renderControls({ taskType: 'claim-issue', taskMetadata });

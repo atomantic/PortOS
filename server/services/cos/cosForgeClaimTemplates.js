@@ -259,8 +259,12 @@ const SWARM_FORGE = {
  * between siblings. Children are released only once the pushed combined head
  * contains their final commit, so cleanup and handoff checks see one bound
  * branch with one PR/MR, never children that never had one.
+ *
+ * `reviewAfterMerge` (the `merge-then-review` policy) takes the configured
+ * reviewers out of the steps before a merge. They read the merged change instead.
+ * A PR/MR left open has no merge to wait for, so it keeps the review first.
  */
-export function resolveSwarmBlock(promptTaskType, count, { leaveOpen = false, singlePr = false } = {}) {
+export function resolveSwarmBlock(promptTaskType, count, { leaveOpen = false, singlePr = false, reviewAfterMerge = false } = {}) {
   const n = Number.isInteger(count) ? count : 0;
   if (n < SWARM_COUNT_MIN) return '';
   const forgeKey = promptTaskType === 'claim-issue-gitlab' ? 'glab'
@@ -272,7 +276,7 @@ export function resolveSwarmBlock(promptTaskType, count, { leaveOpen = false, si
   const outcome = singlePr
     ? `integrate every finished branch into ONE combined ${pr} and ${leaveOpen ? 'verify its human handoff' : 'merge it'}`
     : leaveOpen ? 'verify every human handoff' : `let each child merge its own ${pr} the moment it is ready`;
-  const phases = singlePr ? singlePrPhases(forgeKey, forge, { leaveOpen }) : perIssuePhases(forgeKey, forge, { leaveOpen });
+  const phases = (singlePr ? singlePrPhases : perIssuePhases)(forgeKey, forge, { leaveOpen, reviewAfterMerge: reviewAfterMerge && !leaveOpen });
   return `# ⚡ SWARM MODE — claim and ship up to ${n} independent issues in parallel
 
 **This run operates in slashdo \`/do:next --swarm=${n}\` mode.** The single-issue framing in the task body below is your PER-AGENT playbook, not the shape of the whole run: instead of claiming ONE issue, claim up to ${n} *mutually independent* open issues and run the claim, worktree, verification, implementation, and review steps concurrently, then ${outcome}.
@@ -307,14 +311,17 @@ ${DISPATCH_HINT_FANOUT_GUIDANCE}
 **Each fan-out agent gets its OWN scratch subdirectory — the scratchpad root is off-limits.** Every agent in this run shares one session scratchpad path, and every agent runs these byte-identical instructions, so left to themselves two agents pick the same obvious filename (\`pr-body.md\`) and silently clobber each other — last writer wins, the command still exits 0, and the wrong text lands on the wrong ${pr}. So: **each fan-out agent writes ALL temp files under \`<scratchpad>/issue-<num>/\` (its own issue number), and NEVER writes to the scratchpad root** (the root stays the orchestrator's). That covers ${pr} body drafts, review notes, diff dumps, test output — every scratch artifact, not just the body file. Create the directory before first use (\`mkdir -p\`). Filenames inside it may be as obvious as you like; the directory is what makes them unique. **If your environment gives you no scratchpad path at all**, use \`$(mktemp -d)/issue-<num>\` instead — never a path inside the source repo or inside your worktree, where it would show up as untracked cruft or get swept into a commit.${leaveOpen ? '' : ` ${scratchCleanup}`}`;
 }
 
-function perIssuePhases(forgeKey, { pr, mergeCmd, mergePin, bodyCmd }, { leaveOpen }) {
-  const steps = `claim (own \`claim/issue-<num>\` worktree + assignee + \`in-progress\` label) → verify → implement → run the LOCAL reviewers before anything is opened → changelog → open the ${pr} → run the ${pr}-side review gate ({reviewers})`;
+function perIssuePhases(forgeKey, { pr, mergeCmd, mergePin, bodyCmd }, { leaveOpen, reviewAfterMerge }) {
+  const reviewAndPublish = reviewAfterMerge
+    ? `changelog → review your own diff → open the ${pr}`
+    : `run the LOCAL reviewers before anything is opened → changelog → open the ${pr} → run the ${pr}-side review gate ({reviewers})`;
+  const steps = `claim (own \`claim/issue-<num>\` worktree + assignee + \`in-progress\` label) → verify → implement → ${reviewAndPublish}`;
   const fanOut = leaveOpen
     ? `**Phases 2–6 below** for that one issue — ${steps} — **but with NO merge and NO Phase 7 cleanup** (this run hands every ${pr} to a human; each agent opens its ${pr} the equivalent of \`--no-merge\`).`
-    : `**Phases 2–7 below** for that one issue — ${steps} → merge it → clean up.`;
+    : `**Phases 2–7 below** for that one issue — ${steps} → merge it → ${reviewAfterMerge ? 'have the configured reviewers ({reviewers}) read the merged change → ' : ''}clean up.`;
   const childMerge = leaveOpen ? '' : `
 
-**Each child merges its own ${pr} the moment its configured review and required CI pass on the exact published head. It never waits for a sibling or for you.** Hand every child the merge sections of this prompt (merge authority and, when present, auto-merge). It merges through Phase 6, pinned to that head (\`${mergeCmd} ${mergePin}\` plus the merge method Phase 6 names), confirms the provider reports MERGED (a pending forge queue entry is not delivery), and runs Phase 7 for its own issue and worktree. A sibling that merges first only advances the base, and a base advance by itself needs no resync, new CI run or new review. Re-sync only for an actual conflict or an enforced up-to-date requirement: run the repository's validation (including pregate where required), push, and wait for required CI and applicable approvals on the new head. A refusal, an unresolved failure or a review block leaves that ${pr} OPEN, and the child hands back the reason.`;
+**Each child merges its own ${pr} the moment ${reviewAfterMerge ? 'required CI passes' : 'its configured review and required CI pass'} on the exact published head. It never waits for a sibling or for you.** Hand every child the merge sections of this prompt (merge authority${reviewAfterMerge ? ', **Review after the merge**' : ''} and, when present, auto-merge). It merges through Phase 6, pinned to that head (\`${mergeCmd} ${mergePin}\` plus the merge method Phase 6 names), confirms the provider reports MERGED (a pending forge queue entry is not delivery), and runs Phase 7 for its own issue and worktree. A sibling that merges first only advances the base, and a base advance by itself needs no resync, new CI run or new review. Re-sync only for an actual conflict or an enforced up-to-date requirement: run the repository's validation (including pregate where required), push, and wait for required CI and applicable approvals on the new head. A refusal, an unresolved failure or a review block leaves that ${pr} OPEN, and the child hands back the reason.`;
   return `## Phase B — Fan out (one subagent per picked issue)
 For EACH picked issue, spawn a subagent that runs the single-issue ${fanOut}${swarmYieldRule(forgeKey)}${childMerge}
 
@@ -329,9 +336,22 @@ Never ask a finished child to hold its merge for another. When a child hands bac
 ${forgeKey === 'gh' ? MANAGED_WORKTREE_CLEANUP_CONTRACT : ''}`}`;
 }
 
-function singlePrPhases(forgeKey, { pr, mergeCmd, mergePin, bodyCmd }, { leaveOpen }) {
+function singlePrPhases(forgeKey, { pr, mergeCmd, mergePin, bodyCmd }, { leaveOpen, reviewAfterMerge }) {
+  const text = reviewAfterMerge ? {
+    childReview: 'review your own diff',
+    combinedReview: '**Always** review the combined diff yourself (`git diff "origin/<default>...HEAD"`) as the single-issue Phase 5 says, even when every merge was clean.',
+    prGate: `CI steps for this ${pr}: `,
+    afterMerge: ` Once it is MERGED, follow **Review after the merge** once for the whole combined change ({reviewers}).`,
+    excluded: 'merged once required CI passes, then reviewed',
+  } : {
+    childReview: 'run the LOCAL reviewers',
+    combinedReview: `**Always** run the single-issue Phase 5 local review in the combined worktree on the combined diff (\`git diff "origin/<default>...HEAD"\`), with the same budgets, status recording and publication rules, even when every merge was clean. That review receipt belongs to the combined ${pr}; the children's receipts do not carry over to it.`,
+    prGate: `review and CI steps for this ${pr}: the ${pr}-side review gate ({reviewers}), then `,
+    afterMerge: '',
+    excluded: leaveOpen ? 'left open for handoff once its configured review and CI pass' : 'merged once its configured review and CI pass',
+  };
   return `## Phase B — Fan out (one subagent per picked issue, local work only)
-For EACH picked issue, spawn a subagent that runs the single-issue **Phases 2–5 below** for that one issue — claim (own \`claim/issue-<num>\` worktree + assignee + \`in-progress\` label) → verify → implement → changelog → run the LOCAL reviewers — and commits every change on its \`claim/issue-<num>\` branch, **but does NOT push, open a ${pr}, run the ${pr}-side review, merge, or run Phase 7** (this run ships ONE combined ${pr}, which the orchestrator owns). A child that would release its issue in Phase 3 still does so. Each child hands back its issue number, branch, final commit SHA, the files it changed, and a two-to-four line summary for the combined ${pr} body, or the reason it stopped.${swarmYieldRule(forgeKey)}
+For EACH picked issue, spawn a subagent that runs the single-issue **Phases 2–5 below** for that one issue — claim (own \`claim/issue-<num>\` worktree + assignee + \`in-progress\` label) → verify → implement → changelog → ${text.childReview} — and commits every change on its \`claim/issue-<num>\` branch, **but does NOT push, open a ${pr}, run the ${pr}-side review, merge, or run Phase 7** (this run ships ONE combined ${pr}, which the orchestrator owns). A child that would release its issue in Phase 3 still does so. Each child hands back its issue number, branch, final commit SHA, the files it changed, and a two-to-four line summary for the combined ${pr} body, or the reason it stopped.${swarmYieldRule(forgeKey)}
 
 ${swarmDispatchAndScratch(pr, { leaveOpen, scratchCleanup: 'After the combined merge and Phase 7, the orchestrator deletes the `mktemp -d` scratch root it created for this run, and only that root.' })}
 
@@ -339,16 +359,16 @@ ${swarmDispatchAndScratch(pr, { leaveOpen, scratchCleanup: 'After the combined m
 1. Take the children that finished with commits, in ascending issue order. Name the combined branch \`claim/batch-<num>-<num>…\` from those issue numbers. Bind it like any claim branch (the Claim ownership binding section, when present), create its own worktree from freshly fetched \`origin/<default>\` beside the children's claim worktrees, and bind again before working there. A batch with a single finished child skips the combined branch: ship that child through the single-issue Phases 6–7 from its own worktree.
 2. In the combined worktree, merge each child in order with \`git merge --no-ff --no-edit claim/issue-<num>\`. **Resolve conflicts locally:** read both issues and both diffs, keep both intents, run the affected tests, and commit the resolution. If a conflict cannot be resolved without dropping one issue's intended behavior, \`git merge --abort\` and leave that issue out of the combined branch. It stays bound and claimed, and Phase D step 5 ships it on its own. If no child ends up merged, publish nothing for the combined branch: remove its empty worktree and branch, release it, and go straight to Phase D step 5 for every child.
 3. Validate the combined HEAD per the repository docs (build, tests, pregate where required). Fix integration breaks with commits on the combined branch.
-4. **Always** run the single-issue Phase 5 local review in the combined worktree on the combined diff (\`git diff "origin/<default>...HEAD"\`), with the same budgets, status recording and publication rules, even when every merge was clean. That review receipt belongs to the combined ${pr}; the children's receipts do not carry over to it.
+4. ${text.combinedReview}
 
 ## Phase D — Ship the one ${pr} (orchestrator)
 1. Push the combined branch and open ONE ${pr} for it. Title it for the batch. The body has one short section per included issue and one \`Closes #<num>\` line per included issue (\`Refs #<num>\` plus its Remaining scope only for a deliberate partial slice).
 2. After create AND after every body edit, read the body back from the combined worktree with \`${bodyCmd}\` (no number: the CLI resolves the ${pr} from the checked-out branch) and confirm one trailer for EVERY included issue. Cap this at 2 rewrites from your own scratch file, then re-derive the body once from the combined branch's commits; if it still fails, STOP and leave the ${pr} open.
-3. Run the single-issue Phase 6 review and CI steps for this ${pr}: the ${pr}-side review gate ({reviewers}), then required CI on the exact published head, recorded as \`CI_VERIFIED_HEAD\`. ${leaveOpen
+3. Run the single-issue Phase 6 ${text.prGate}required CI on the exact published head, recorded as \`CI_VERIFIED_HEAD\`. ${leaveOpen
     ? `Leave the ${pr} open for human handoff. Report its URL, exact head, review and CI state, and retain every included issue's claim markers.`
-    : `Merge it with \`${mergeCmd} ${mergePin}\` and confirm the provider reports MERGED; a pending forge queue entry is not delivery. A refusal or unresolved block leaves the ${pr} OPEN and recorded.`}
+    : `Merge it with \`${mergeCmd} ${mergePin}\` and confirm the provider reports MERGED; a pending forge queue entry is not delivery. A refusal or unresolved block leaves the ${pr} OPEN and recorded.${text.afterMerge}`}
 4. **Release the children.** Once the pushed combined head contains a child's final commit (\`git merge-base --is-ancestor <child-sha> "origin/claim/batch-…"\`), remove that child's worktree with \`git worktree remove <path>\` (never \`--force\`), delete its local branch, and release its branch with the release command from the Claim ownership binding section: its work is delivered through the combined branch, which stays bound, so this is the one exception to keeping unmerged branches bound. Never remove a child that was left out, failed, or is not contained.
-5. **Ship every child left out in Phase C on its own**, from its own worktree, through the single-issue Phases 6–7 under the same PR completion policy as the combined ${pr} (${leaveOpen ? 'left open for handoff once its configured review and CI pass' : 'merged once its configured review and CI pass'}). A child that cannot be published stays bound with its claim markers, and the completion summary reports it as unfinished.
+5. **Ship every child left out in Phase C on its own**, from its own worktree, through the single-issue Phases 6–7 under the same PR completion policy as the combined ${pr} (${text.excluded}). A child that cannot be published stays bound with its claim markers, and the completion summary reports it as unfinished.
 ${leaveOpen ? '' : `6. Run Phase 7 once for the combined worktree, reconciling EVERY included issue (closed by its trailer, then unmarked).
 
 ${forgeKey === 'gh' ? MANAGED_WORKTREE_CLEANUP_CONTRACT : ''}`}`;
