@@ -6,7 +6,7 @@ import {
   Check,
   AlertCircle
 } from '../../icons';
-import { compareSpokenWrittenStyle, updateDigitalTwinTraits } from '../../../services/apiDigitalTwin.js';
+import { compareSpokenWrittenStyle, getDigitalTwinTraits, updateDigitalTwinTraits } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { pickedSelection } from '../../../lib/providers/providerModels';
@@ -24,6 +24,37 @@ const SCALE_FIELDS = [
   { key: 'directness', label: 'Directness', suffix: '/10' },
   { key: 'avgSentenceLength', label: 'Avg sentence', suffix: ' words' }
 ];
+
+// What Apply stores. `scale` values are out of ten.
+const PROFILE_FIELDS = [
+  { key: 'formality', label: 'Formality', scale: true },
+  { key: 'verbosity', label: 'Verbosity', scale: true },
+  { key: 'emojiUsage', label: 'Emoji' },
+  { key: 'preferredTone', label: 'Tone' }
+];
+
+/** Each suggested value, with the saved one that it replaces. `saved` is undefined when it could not be read. */
+function SuggestedProfile({ suggested, saved }) {
+  return (
+    <>
+      <ul aria-label="Suggested voice profile" className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-port-text mb-3">
+        {PROFILE_FIELDS.filter(({ key }) => suggested[key] != null).map(({ key, label, scale }) => {
+          const old = saved?.[key];
+          const value = `${suggested[key]}${scale ? '/10' : ''}`;
+          return (
+            <li key={key} className="wrap-anywhere">
+              <span className="text-port-text-muted">{label}:</span>{' '}
+              {old == null ? value : old === suggested[key] ? `${value} (no change)` : `${old} → ${value}`}
+            </li>
+          );
+        })}
+      </ul>
+      {saved === undefined && (
+        <p className="mb-3 text-xs text-port-warning">The saved values could not be read, so this does not show what Apply replaces.</p>
+      )}
+    </>
+  );
+}
 
 function ProfileCard({ title, profile, accent }) {
   if (!profile) return null;
@@ -68,6 +99,8 @@ export default function VoiceStyleTab({ onRefresh }) {
   const [written, setWritten] = useState('');
   const [comparing, setComparing] = useState(false);
   const [result, setResult] = useState(null);
+  // The saved communication profile at the time of the comparison: what Apply replaces.
+  const [savedProfile, setSavedProfile] = useState(null);
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
 
@@ -110,6 +143,10 @@ export default function VoiceStyleTab({ onRefresh }) {
     } else if (res.error) {
       toast.error(res.error);
     } else {
+      if (res.suggestedCommunicationProfile) {
+        setSavedProfile(await getDigitalTwinTraits({ silent: true })
+          .then(({ traits }) => traits?.communicationProfile ?? null, () => undefined));
+      }
       setResult(res);
       toast.success('Style comparison complete');
     }
@@ -123,8 +160,8 @@ export default function VoiceStyleTab({ onRefresh }) {
     setApplying(true);
     // Forward only the fields the communicationProfile schema accepts.
     const communicationProfile = {};
-    ['formality', 'verbosity', 'emojiUsage', 'preferredTone'].forEach((k) => {
-      if (suggested[k] != null) communicationProfile[k] = suggested[k];
+    PROFILE_FIELDS.forEach(({ key }) => {
+      if (suggested[key] != null) communicationProfile[key] = suggested[key];
     });
 
     const res = await updateDigitalTwinTraits({ communicationProfile }, { silent: true })
@@ -260,20 +297,7 @@ export default function VoiceStyleTab({ onRefresh }) {
           {result.suggestedCommunicationProfile && (
             <div className="bg-port-bg rounded-lg border border-port-accent/30 p-4">
               <h3 className="text-sm font-semibold text-white mb-2">Suggested voice profile</h3>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-300 mb-3">
-                {result.suggestedCommunicationProfile.formality != null && (
-                  <span><span className="text-gray-500">Formality:</span> {result.suggestedCommunicationProfile.formality}/10</span>
-                )}
-                {result.suggestedCommunicationProfile.verbosity != null && (
-                  <span><span className="text-gray-500">Verbosity:</span> {result.suggestedCommunicationProfile.verbosity}/10</span>
-                )}
-                {result.suggestedCommunicationProfile.emojiUsage && (
-                  <span><span className="text-gray-500">Emoji:</span> {result.suggestedCommunicationProfile.emojiUsage}</span>
-                )}
-                {result.suggestedCommunicationProfile.preferredTone && (
-                  <span><span className="text-gray-500">Tone:</span> {result.suggestedCommunicationProfile.preferredTone}</span>
-                )}
-              </div>
+              <SuggestedProfile suggested={result.suggestedCommunicationProfile} saved={savedProfile} />
               {/* aria-disabled: the press leaves nothing to do, and `disabled` would drop the keyboard focus. */}
               <button
                 onClick={handleApply}

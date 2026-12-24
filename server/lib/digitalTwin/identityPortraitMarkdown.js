@@ -47,14 +47,18 @@ const communicationRows = (cp, redact = identity) => [
   ['Emoji usage', cp?.emojiUsage],
 ].filter(([, value]) => value);
 
+/** The whole stored communication profile as `[name, text]` rows. */
+export const communicationProfileRows = (cp) => [
+  ...communicationRows(cp),
+  ['Average sentence length', isScore(cp?.avgSentenceLength) && `${cp.avgSentenceLength} words`],
+  ['Distinctive markers', Array.isArray(cp?.distinctiveMarkers) && cp.distinctiveMarkers.join(', ')],
+].filter(([, value]) => value);
+
 /** Stored traits as `[name, text]` rows in reading order. Equal rows mean the reader sees the same traits. */
 export function traitRows(traits) {
-  const cp = traits?.communicationProfile;
   return [
     ...bigFiveRows(traits),
-    ...communicationRows(cp),
-    ['Average sentence length', isScore(cp?.avgSentenceLength) && `${cp.avgSentenceLength} words`],
-    ['Distinctive markers', Array.isArray(cp?.distinctiveMarkers) && cp.distinctiveMarkers.join(', ')],
+    ...communicationProfileRows(traits?.communicationProfile),
     ['Values in order', rankedValues(traits).map(v => v.value).join(', ')],
   ].filter(([, value]) => value);
 }

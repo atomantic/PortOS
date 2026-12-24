@@ -88,6 +88,17 @@ describe('PersonalityMap ranked values', () => {
   });
 });
 
+describe('PersonalityMap communication profile', () => {
+  it('shows what is saved, also without a Big Five score, and nothing for a twin without a profile', () => {
+    const communicationProfile = { formality: 4, preferredTone: 'warm', distinctiveMarkers: ['short sentences', 'no jargon'] };
+    const { rerender } = render(<PersonalityMap traits={{ communicationProfile }} confidence={null} providers={PROVIDERS} />);
+    const profile = screen.getByRole('region', { name: 'Communication profile' });
+    expect(profile).toHaveTextContent('Formality4/10Preferred tonewarmDistinctive markersshort sentences, no jargon');
+    rerender(<PersonalityMap traits={TRAITS} confidence={null} providers={PROVIDERS} />);
+    expect(screen.queryByRole('region', { name: 'Communication profile' })).toBeNull();
+  });
+});
+
 describe('PersonalityMap analysis note', () => {
   it.each([
     ['The documents say little about Neuroticism.', 'The documents say little about Neuroticism.'],

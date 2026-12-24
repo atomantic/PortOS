@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import VoiceStyleTab from './VoiceStyleTab';
 import useBusyControlFocus from '../../../hooks/useBusyControlFocus.js';
-import { updateDigitalTwinTraits } from '../../../services/apiDigitalTwin.js';
+import { getDigitalTwinTraits, updateDigitalTwinTraits } from '../../../services/apiDigitalTwin.js';
 import { pressControl } from '../../../test/pressControl.js';
 
 const { compareSpokenWrittenStyle, getSettings, getActiveProvider } = vi.hoisted(() => ({
@@ -14,6 +14,7 @@ const { compareSpokenWrittenStyle, getSettings, getActiveProvider } = vi.hoisted
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   compareSpokenWrittenStyle,
+  getDigitalTwinTraits: vi.fn(),
   updateDigitalTwinTraits: vi.fn(),
 }));
 vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
@@ -35,6 +36,7 @@ describe('VoiceStyleTab', () => {
     localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     compareSpokenWrittenStyle.mockResolvedValue({ summary: 'Compared', differences: [] });
+    getDigitalTwinTraits.mockResolvedValue({ traits: null });
   });
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
@@ -84,6 +86,32 @@ describe('VoiceStyleTab', () => {
     expect(applied).toHaveAttribute('aria-disabled', 'true');
     await user.keyboard('{Enter}');
     expect(updateDigitalTwinTraits).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the saved value beside each suggested one, also after Apply', async () => {
+    getDigitalTwinTraits.mockResolvedValue({ traits: { communicationProfile: { formality: 4, verbosity: 6, preferredTone: 'warm' } } });
+    compareSpokenWrittenStyle.mockResolvedValue({ summary: 'Compared', suggestedCommunicationProfile: { formality: 7, verbosity: 6, emojiUsage: 'never', preferredTone: 'direct' } });
+    updateDigitalTwinTraits.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<VoiceStyleTab />);
+    fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
+    await user.click(screen.getByRole('button', { name: 'Compare' }));
+    const suggestion = await screen.findByRole('list', { name: 'Suggested voice profile' });
+    const rows = ['Formality: 4 → 7/10', 'Verbosity: 6/10 (no change)', 'Emoji: never', 'Tone: warm → direct'];
+    expect(within(suggestion).getAllByRole('listitem').map((row) => row.textContent)).toEqual(rows);
+    await user.click(screen.getByRole('button', { name: 'Apply to communication profile' }));
+    await screen.findByRole('button', { name: 'Applied' });
+    expect(within(suggestion).getAllByRole('listitem').map((row) => row.textContent)).toEqual(rows);
+  });
+
+  it('says so when the saved values could not be read', async () => {
+    getDigitalTwinTraits.mockRejectedValue(new Error('offline'));
+    compareSpokenWrittenStyle.mockResolvedValue({ summary: 'Compared', suggestedCommunicationProfile: { formality: 7 } });
+    render(<VoiceStyleTab />);
+    fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    expect(await screen.findByText(/saved values could not be read/)).toBeInTheDocument();
+    expect(screen.getByText('7/10')).toBeInTheDocument();
   });
 
   it('shows the shortened-context chip only when the server reports truncation', async () => {
