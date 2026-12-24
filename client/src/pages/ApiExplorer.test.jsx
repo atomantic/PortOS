@@ -198,4 +198,76 @@ describe('ApiExplorer', () => {
     await waitFor(() => expect(screen.getByRole('tabpanel')).toBeInTheDocument());
     expectNoDanglingAriaRefs(container);
   });
+
+  it('shows LoadFailedState with Retry on catalog failure and recovers in place', async () => {
+    let resolveRetry;
+    api.getApiCatalog
+      .mockRejectedValueOnce(new Error('Catalog temporarily unavailable'))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve; }));
+
+    renderPage('/api-reference/catalog');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('API catalog unavailable');
+    expect(alert).toHaveTextContent('Catalog temporarily unavailable');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(screen.getByRole('button', { name: 'Retrying…' })).toBeDisabled();
+
+    await act(async () => { resolveRetry(catalog); });
+    expect(await screen.findByText('/api/cos/mind/tools')).toBeInTheDocument();
+    expect(api.getApiCatalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('resets catalog request state on failure so switching tabs and returning refetches', async () => {
+    api.getApiCatalog
+      .mockRejectedValueOnce(new Error('Server restarting'))
+      .mockResolvedValueOnce(catalog);
+
+    renderPage('/api-reference/catalog');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Server restarting');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Event API' }));
+    expect(await screen.findByText('cos:mind:event')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'API Catalog' }));
+    expect(await screen.findByText('/api/cos/mind/tools')).toBeInTheDocument();
+    expect(api.getApiCatalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers both internal and exposed REST reference surfaces after load failures', async () => {
+    api.getApiCatalog
+      .mockRejectedValueOnce(new Error('Internal catalog down'))
+      .mockResolvedValueOnce(catalog);
+    api.getOpenApiSpec
+      .mockRejectedValueOnce(new Error('Public spec down'))
+      .mockResolvedValueOnce(publicSpec);
+
+    renderPage('/api-reference/rest');
+    expect(await screen.findByRole('alert')).toHaveTextContent('API catalog unavailable');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('/api/cos/mind/tools')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exposed' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('OpenAPI spec unavailable');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('/api/voice/public/synthesize')).toBeInTheDocument();
+  });
+
+  it('recovers EventCatalogView and AgentToolsView via LoadFailedState Retry', async () => {
+    api.getSocketEventCatalog
+      .mockRejectedValueOnce(new Error('Events endpoint down'))
+      .mockResolvedValueOnce(socketEvents);
+    renderPage('/api-reference/events');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Event catalog unavailable');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('cos:mind:event')).toBeInTheDocument();
+
+    api.getPersistentMindTools
+      .mockRejectedValueOnce(new Error('Tools endpoint down'))
+      .mockResolvedValueOnce(mindTools);
+    renderPage('/api-reference/tools');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Agent tool catalog unavailable');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('cos.create-task')).toBeInTheDocument();
+  });
 });

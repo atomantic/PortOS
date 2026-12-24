@@ -525,20 +525,32 @@ function shapeProcStatus(proc) {
   };
 }
 
+function raceWithTimeout(promise, timeoutMs) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise(resolve => { timer = setTimeout(() => resolve(null), timeoutMs); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Fetch PM2 process list with TTL caching.
  * Uses an existing daemon over the Node.js API for default and custom homes,
  * without subprocess spawning or starting a missing daemon.
  * @param {string} pm2Home Optional custom PM2_HOME path
+ * @param {{ timeoutMs?: number }} [options] Optional read budget (defaults to JLIST_TIMEOUT_MS)
  * @returns {Promise<Array|null>} Raw process list from PM2, or null on error
  */
-function fetchJlist(pm2Home = null) {
+function fetchJlist(pm2Home = null, { timeoutMs = JLIST_TIMEOUT_MS } = {}) {
   const key = cacheKey(pm2Home);
   const cached = jlistCache.get(key);
   if (cached && Date.now() - cached.ts < JLIST_TTL_MS) return Promise.resolve(cached.data);
 
   const inflight = jlistInflight.get(key);
-  if (inflight) return inflight;
+  if (inflight) {
+    // An interactive caller with a shorter budget must not inherit a 15s background stall.
+    return timeoutMs < inflight.timeoutMs ? raceWithTimeout(inflight.promise, timeoutMs) : inflight.promise;
+  }
 
   // A timed-out read is the usual first symptom of a stalled loop, so it carries
   // its own busy-versus-starved attribution (#12852).
@@ -547,7 +559,7 @@ function fetchJlist(pm2Home = null) {
   const sample = beginLoadSample();
   // Defer the read until the single-flight entry exists, even for a sync callback.
   const promise = Promise.resolve().then(() =>
-    connectAndRun(client => readDaemon(client, 'getMonitorData'), JLIST_TIMEOUT_MS, { existingOnly: true, pm2Home })
+    connectAndRun(client => readDaemon(client, 'getMonitorData'), timeoutMs, { existingOnly: true, pm2Home })
   ).then(list => {
     if (!Array.isArray(list)) throw new Error('Invalid PM2 process list response');
     logJlistRecovery(pm2Home);
@@ -561,10 +573,10 @@ function fetchJlist(pm2Home = null) {
     return null;
   }).finally(() => {
     sample.end();
-    if (jlistInflight.get(key) === promise) jlistInflight.delete(key);
+    if (jlistInflight.get(key)?.promise === promise) jlistInflight.delete(key);
   });
 
-  jlistInflight.set(key, promise);
+  jlistInflight.set(key, { promise, timeoutMs });
   return promise;
 }
 
@@ -590,10 +602,11 @@ export async function listProcesses(pm2Home = null) {
  * a transient blip as every app `not_started`. Those callers use this instead.
  *
  * @param {string} pm2Home Optional custom PM2_HOME path
+ * @param {{ timeoutMs?: number }} [options] Optional read budget (defaults to JLIST_TIMEOUT_MS)
  * @returns {Promise<Array|null>} Mapped process list, or `null` on read failure.
  */
-export async function listProcessesStrict(pm2Home = null) {
-  const list = await fetchJlist(pm2Home);
+export async function listProcessesStrict(pm2Home = null, { timeoutMs = JLIST_TIMEOUT_MS } = {}) {
+  const list = await fetchJlist(pm2Home, { timeoutMs });
   if (!list) return null;
   return list.map(mapProcess);
 }

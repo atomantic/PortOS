@@ -50,6 +50,10 @@ export function deriveAppPorts(app, processes) {
   return { uiPort, apiPort, devUiPort };
 }
 
+// Interactive list endpoints bound PM2 status reads so a hung daemon degrades
+// to `unknown` within seconds instead of stalling the page for 15s.
+export const INTERACTIVE_PM2_READ_TIMEOUT_MS = 3_500;
+
 /**
  * Enrich a list of app records with live PM2 status, backfilled processes, and
  * derived ports. Reads PM2 once per unique `pm2Home`.
@@ -61,10 +65,11 @@ export function deriveAppPorts(app, processes) {
  * `appProcessStatus.js` for the same absent-vs-empty distinction.
  *
  * @param {Array<object>} apps - raw app records (e.g. from `getAllApps()`)
+ * @param {{ timeoutMs?: number }} [options] - optional PM2 read timeout budget
  * @returns {Promise<Array<object>>} PM2-status-enriched app records
  */
-export async function enrichAppsWithPm2Status(apps) {
-  const { procMaps: pm2Maps, failedHomes } = await readPm2HomeMaps(apps.filter(usesAppPm2));
+export async function enrichAppsWithPm2Status(apps, { timeoutMs = INTERACTIVE_PM2_READ_TIMEOUT_MS } = {}) {
+  const { procMaps: pm2Maps, failedHomes } = await readPm2HomeMaps(apps.filter(usesAppPm2), { timeoutMs });
 
   return Promise.all(apps.map(async (app) => {
     if (usesAppLifecycle(app)) {

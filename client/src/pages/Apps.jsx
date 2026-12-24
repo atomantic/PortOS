@@ -30,6 +30,7 @@ import { getAppTypeLabel, isNonPm2App } from '../components/apps/constants';
 
 const APP_EVENTS = ['apps:changed'];
 const APP_LIST_EVENTS = [...APP_EVENTS, 'processes:changed'];
+const APP_LIST_REQUEST_TIMEOUT_MS = 10_000;
 
 const fetchAppList = async ({ signal }) => {
   const data = await getApps({ signal, silent: true });
@@ -67,6 +68,7 @@ export default function Apps() {
     namespace: 'processes',
     events: APP_LIST_EVENTS,
     matchesEvent: (frame, event) => event !== 'processes:changed' || changesStatus(frame, data),
+    requestTimeoutMs: APP_LIST_REQUEST_TIMEOUT_MS,
   });
   const { data: qualityByApp, loading: qualityLoading, error: qualityError, refetch: refetchQuality } = useSocketResource(fetchQualitySummaries, { events: APP_EVENTS });
   const apps = data ?? [];

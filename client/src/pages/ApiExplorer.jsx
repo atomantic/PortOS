@@ -7,6 +7,7 @@ import {
 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
+import LoadFailedState from '../components/ui/LoadFailedState';
 import BrailleSpinner from '../components/BrailleSpinner';
 import { copyToClipboard } from '../lib/clipboard';
 import {
@@ -84,7 +85,7 @@ function Stat({ label, value, hint }) {
   );
 }
 
-function CatalogView({ catalog, error }) {
+function CatalogView({ catalog, error, onRetry, retrying }) {
   const [query, setQuery] = useState('');
   const [method, setMethod] = useState('all');
   const [domain, setDomain] = useState('all');
@@ -102,7 +103,7 @@ function CatalogView({ catalog, error }) {
 
   const { visible, remaining, showMore } = usePagedList(filtered, PAGE_SIZE, `${coverage}|${domain}|${method}|${query}`);
 
-  if (error) return <div className="p-6 text-port-error">API catalog unavailable: {error}</div>;
+  if (error) return <LoadFailedState title="API catalog unavailable" hint={error} onRetry={onRetry} retrying={retrying} />;
   if (!catalog) return <div className="p-6"><BrailleSpinner text="Loading API catalog" /></div>;
 
   return (
@@ -198,27 +199,57 @@ function CatalogView({ catalog, error }) {
   );
 }
 
-function RestReferenceView({ catalog, catalogError }) {
+function RestReferenceView({ catalog, catalogError, onRetryCatalog, retryingCatalog }) {
   const [surface, setSurface] = useState('internal');
   const [publicSpec, setPublicSpec] = useState(null);
   const [publicError, setPublicError] = useState('');
+  const [publicRetrying, setPublicRetrying] = useState(false);
+  const [publicRetryCount, setPublicRetryCount] = useState(0);
   const [query, setQuery] = useState('');
   const [method, setMethod] = useState('all');
+  const publicRequestIdRef = useRef(0);
+  const lastSurfaceRef = useRef(surface);
   const specPath = surface === 'internal' ? '/api/api-docs/internal/openapi.json' : '/api/api-docs/openapi.json';
 
   useEffect(() => {
-    if (surface !== 'public') return undefined;
+    const surfaceChanged = lastSurfaceRef.current !== surface;
+    lastSurfaceRef.current = surface;
+    if (surface !== 'public') {
+      setPublicRetrying(false);
+      return undefined;
+    }
     let cancelled = false;
-    setPublicSpec(null);
-    setPublicError('');
+    const requestId = ++publicRequestIdRef.current;
+    if (surfaceChanged) {
+      setPublicSpec(null);
+      setPublicError('');
+      setPublicRetrying(false);
+    }
     getOpenApiSpec({ silent: true })
-      .then((value) => { if (!cancelled) setPublicSpec(value); })
-      .catch((err) => { if (!cancelled) setPublicError(err.message); });
+      .then((value) => {
+        if (cancelled || requestId !== publicRequestIdRef.current) return;
+        setPublicSpec(value);
+        setPublicError('');
+        setPublicRetrying(false);
+      })
+      .catch((err) => {
+        if (cancelled || requestId !== publicRequestIdRef.current) return;
+        setPublicError(err?.message || 'Could not load OpenAPI spec.');
+        setPublicRetrying(false);
+      });
     return () => { cancelled = true; };
-  }, [surface]);
+  }, [surface, publicRetryCount]);
+
+  const retryPublic = () => {
+    if (publicRetrying) return;
+    setPublicRetrying(true);
+    setPublicRetryCount((count) => count + 1);
+  };
 
   const isInternal = surface === 'internal';
   const error = isInternal ? catalogError : publicError;
+  const retrying = isInternal ? retryingCatalog : publicRetrying;
+  const onRetry = isInternal ? onRetryCatalog : retryPublic;
   const loaded = isInternal ? Boolean(catalog) : Boolean(publicSpec);
 
   const operations = useMemo(
@@ -254,7 +285,14 @@ function RestReferenceView({ catalog, catalogError }) {
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto bg-port-bg">
-        {error && <div role="status" className="p-6 text-port-error">{isInternal ? 'API catalog unavailable' : 'OpenAPI spec unavailable'}: {error}</div>}
+        {error && (
+          <LoadFailedState
+            title={isInternal ? 'API catalog unavailable' : 'OpenAPI spec unavailable'}
+            hint={error}
+            onRetry={onRetry}
+            retrying={retrying}
+          />
+        )}
         {!error && !loaded && <div className="p-6"><BrailleSpinner text="Loading REST reference" /></div>}
         {!error && loaded && (
           <div className="p-3 sm:p-4 space-y-4 max-w-[1500px] mx-auto">
@@ -331,14 +369,37 @@ function RestReferenceView({ catalog, catalogError }) {
 function EventCatalogView() {
   const [catalog, setCatalog] = useState(null);
   const [error, setError] = useState('');
+  const [retrying, setRetrying] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [query, setQuery] = useState('');
   const [direction, setDirection] = useState('all');
   const [domain, setDomain] = useState('all');
   const [coverage, setCoverage] = useState('all');
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
-    getSocketEventCatalog({ silent: true }).then(setCatalog).catch((err) => setError(err.message));
-  }, []);
+    let cancelled = false;
+    const requestId = ++requestIdRef.current;
+    getSocketEventCatalog({ silent: true })
+      .then((value) => {
+        if (cancelled || requestId !== requestIdRef.current) return;
+        setCatalog(value);
+        setError('');
+        setRetrying(false);
+      })
+      .catch((err) => {
+        if (cancelled || requestId !== requestIdRef.current) return;
+        setError(err?.message || 'Could not load event catalog.');
+        setRetrying(false);
+      });
+    return () => { cancelled = true; };
+  }, [retryCount]);
+
+  const retry = () => {
+    if (retrying) return;
+    setRetrying(true);
+    setRetryCount((count) => count + 1);
+  };
 
   const events = useMemo(() => {
     if (!catalog?.events) return [];
@@ -356,7 +417,7 @@ function EventCatalogView() {
     `${coverage}|${direction}|${domain}|${query}`,
   );
 
-  if (error) return <div className="p-6 text-port-error">Event catalog unavailable: {error}</div>;
+  if (error) return <LoadFailedState title="Event catalog unavailable" hint={error} onRetry={retry} retrying={retrying} />;
   if (!catalog) return <div className="p-6"><BrailleSpinner text="Loading event catalog" /></div>;
 
   return (
@@ -443,18 +504,38 @@ function EventCatalogView() {
 function AgentToolsView() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [retrying, setRetrying] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
+    let cancelled = false;
+    const requestId = ++requestIdRef.current;
     Promise.all([
       getCosToolCatalog({ scope: 'mind', silent: true }),
       getCosToolCatalog({ scope: 'agent', silent: true }),
       getPersistentMindTools({ silent: true }),
       getSettings({ silent: true }),
-    ]).then(([catalog, agentCatalog, authority, settings]) =>
-      setData({ catalog, agentCatalog, authority, agentContext: settings.agentContext || {} })).catch((err) => setError(err.message));
-  }, []);
+    ]).then(([catalog, agentCatalog, authority, settings]) => {
+      if (cancelled || requestId !== requestIdRef.current) return;
+      setData({ catalog, agentCatalog, authority, agentContext: settings.agentContext || {} });
+      setError('');
+      setRetrying(false);
+    }).catch((err) => {
+      if (cancelled || requestId !== requestIdRef.current) return;
+      setError(err?.message || 'Could not load agent tools.');
+      setRetrying(false);
+    });
+    return () => { cancelled = true; };
+  }, [retryCount]);
 
-  if (error) return <div className="p-6 text-port-error">Agent tool catalog unavailable: {error}</div>;
+  const retry = () => {
+    if (retrying) return;
+    setRetrying(true);
+    setRetryCount((count) => count + 1);
+  };
+
+  if (error) return <LoadFailedState title="Agent tool catalog unavailable" hint={error} onRetry={retry} retrying={retrying} />;
   if (!data) return <div className="p-6"><BrailleSpinner text="Loading agent tools" /></div>;
 
   const { catalog, agentCatalog, authority, agentContext } = data;
@@ -543,17 +624,44 @@ export default function ApiExplorer() {
   const navigate = useNavigate();
   const [apiCatalog, setApiCatalog] = useState(null);
   const [apiCatalogError, setApiCatalogError] = useState('');
+  const [apiCatalogRetrying, setApiCatalogRetrying] = useState(false);
+  const [catalogRetryCount, setCatalogRetryCount] = useState(0);
   const apiCatalogRequestedRef = useRef(false);
+  const catalogRequestIdRef = useRef(0);
+  const needsCatalog = tab === 'catalog' || tab === 'rest';
 
   useEffect(() => {
-    if ((tab !== 'catalog' && tab !== 'rest') || apiCatalogRequestedRef.current) return undefined;
+    if (!needsCatalog) {
+      setApiCatalogError('');
+      setApiCatalogRetrying(false);
+      return undefined;
+    }
+    if (apiCatalogRequestedRef.current) return undefined;
     let active = true;
+    const requestId = ++catalogRequestIdRef.current;
     apiCatalogRequestedRef.current = true;
     getApiCatalog({ silent: true })
-      .then((value) => { if (active) setApiCatalog(value); })
-      .catch((err) => { if (active) setApiCatalogError(err.message); });
+      .then((value) => {
+        if (!active || requestId !== catalogRequestIdRef.current) return;
+        setApiCatalog(value);
+        setApiCatalogError('');
+        setApiCatalogRetrying(false);
+      })
+      .catch((err) => {
+        if (requestId === catalogRequestIdRef.current) apiCatalogRequestedRef.current = false;
+        if (!active || requestId !== catalogRequestIdRef.current) return;
+        setApiCatalogError(err?.message || 'Could not load API catalog.');
+        setApiCatalogRetrying(false);
+      });
     return () => { active = false; };
-  }, [tab]);
+  }, [needsCatalog, catalogRetryCount]);
+
+  const retryCatalog = () => {
+    if (apiCatalogRetrying) return;
+    apiCatalogRequestedRef.current = false;
+    setApiCatalogRetrying(true);
+    setCatalogRetryCount((count) => count + 1);
+  };
 
   if (!VALID_TABS.has(tab)) return <Navigate to="/api-reference/catalog" replace />;
 
@@ -574,8 +682,22 @@ export default function ApiExplorer() {
       <RouteTabsHeader tabs={TABS} activeTab={tab} ariaLabel="API Explorer sections" />
       <div role="tabpanel" aria-labelledby="api-explorer-panel-heading" className="min-h-0 flex-1 overflow-auto">
         <h2 id="api-explorer-panel-heading" className="sr-only">{activeTabLabel}</h2>
-        {tab === 'catalog' && <CatalogView catalog={apiCatalog} error={apiCatalogError} />}
-        {tab === 'rest' && <RestReferenceView catalog={apiCatalog} catalogError={apiCatalogError} />}
+        {tab === 'catalog' && (
+          <CatalogView
+            catalog={apiCatalog}
+            error={apiCatalogError}
+            onRetry={retryCatalog}
+            retrying={apiCatalogRetrying}
+          />
+        )}
+        {tab === 'rest' && (
+          <RestReferenceView
+            catalog={apiCatalog}
+            catalogError={apiCatalogError}
+            onRetryCatalog={retryCatalog}
+            retryingCatalog={apiCatalogRetrying}
+          />
+        )}
         {tab === 'events' && <EventCatalogView />}
         {tab === 'tools' && <AgentToolsView />}
       </div>

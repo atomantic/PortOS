@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '../lib/router/index.js';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm.jsx';
+import ListLoadError from '../components/ui/ListLoadError.jsx';
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker.jsx';
 import VivixCatalogStatus from '../components/videoGen/VivixCatalogStatus.jsx';
@@ -32,7 +33,10 @@ export default function AvatarStudio() {
   const [persona, setPersona] = useState('');
   const [voices, setVoices] = useState(null);
   const [voicesError, setVoicesError] = useState(null);
+  const [voicesRetrying, setVoicesRetrying] = useState(false);
+  const [voicesRetryCount, setVoicesRetryCount] = useState(0);
   const [voiceId, setVoiceId] = useState('');
+  const voicesRequestIdRef = useRef(0);
   const [aspectRatio, setAspectRatio] = useState('16:9');
   const [resolution, setResolution] = useState('720p');
   const [maxDurationSeconds, setMaxDuration] = useState(300);
@@ -47,15 +51,29 @@ export default function AvatarStudio() {
 
   useEffect(() => {
     let current = true;
+    const requestId = ++voicesRequestIdRef.current;
     listVivixLiveVoices(QUIET)
       .then(({ voices: list }) => {
-        if (!current) return;
+        if (!current || requestId !== voicesRequestIdRef.current) return;
         setVoices(list);
+        setVoicesError(null);
+        setVoicesRetrying(false);
         setVoiceId((id) => id || list[0]?.id || '');
       })
-      .catch((err) => { if (current) setVoicesError(err.message); });
+      .catch((err) => {
+        if (!current || requestId !== voicesRequestIdRef.current) return;
+        setVoicesError(err instanceof Error ? err : new Error(err?.message || 'Could not load voices.'));
+        setVoicesRetrying(false);
+      });
     return () => { current = false; };
-  }, []);
+  }, [voicesRetryCount]);
+
+  const retryVoices = () => {
+    if (voicesRetrying) return;
+    setVoicesError(null);
+    setVoicesRetrying(true);
+    setVoicesRetryCount((count) => count + 1);
+  };
 
   // A take exists only in this tab until it is saved.
   const guard = useUnsavedChangesGuard(live.recording || !!live.take);
@@ -194,7 +212,14 @@ export default function AvatarStudio() {
               </select>
             </label>
           </div>
-          {voicesError && <p role="status" className="text-sm text-port-warning">{voicesError}</p>}
+          {voicesError && (
+            <ListLoadError
+              what="voices"
+              error={voicesError}
+              onRetry={retryVoices}
+              retrying={voicesRetrying}
+            />
+          )}
           <button type="button" className="port-btn port-btn-primary" disabled={!canStart} onClick={start}>
             {live.status === 'preparing' ? 'Setting up the player…' : live.status === 'starting' ? 'Starting session…' : 'Start live session'}
           </button>

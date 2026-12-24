@@ -396,6 +396,32 @@ describe('Apps collection load states', () => {
 
     expect(screen.getByRole('status', { name: 'App operation status' })).toHaveTextContent('Updating Example App');
   });
+
+  it('exits PageSkeleton into Apps unavailable with Retry when getApps stalls past requestTimeoutMs', async () => {
+    vi.useFakeTimers();
+    try {
+      getApps
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockResolvedValueOnce(APPS);
+      render(<MemoryRouter><Apps /></MemoryRouter>);
+
+      expect(screen.getByLabelText('Loading apps')).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('Apps unavailable');
+      expect(screen.queryByLabelText('Loading apps')).not.toBeInTheDocument();
+
+      await act(async () => {
+        screen.getByRole('button', { name: 'Retry' }).click();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByRole('link', { name: 'Example App' })).toBeInTheDocument();
+      expect(getApps).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('Apps archived filter', () => {

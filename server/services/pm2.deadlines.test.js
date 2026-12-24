@@ -129,3 +129,29 @@ it('bounds a custom-home native read and releases its shared slot for a fresh re
   expect(mocks.spawn).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('honors a shorter caller timeoutMs on listProcessesStrict while keeping the 15s default', async () => {
+  const stalled = client();
+  mocks.clients.push(stalled);
+  const pending = listProcessesStrict(null, { timeoutMs: 3_500 });
+  await vi.advanceTimersByTimeAsync(3_500);
+  expect(await pending).toBeNull();
+  expect(stalled.disconnect).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('bounds a shorter-budget caller joining an in-flight 15s read without stalling it for 15s', async () => {
+  const stalled = client();
+  mocks.clients.push(stalled);
+  const background = listProcessesStrict();
+  await vi.advanceTimersByTimeAsync(0);
+  const interactive = listProcessesStrict(null, { timeoutMs: 3_500 });
+
+  await vi.advanceTimersByTimeAsync(3_500);
+  expect(await interactive).toBeNull();
+  expect(stalled.disconnect).not.toHaveBeenCalled();
+
+  stalled.list.mock.calls[0][0](null, []);
+  expect(await background).toEqual([]);
+  expect(vi.getTimerCount()).toBe(0);
+});

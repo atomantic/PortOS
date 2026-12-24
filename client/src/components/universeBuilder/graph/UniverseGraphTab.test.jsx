@@ -83,8 +83,28 @@ describe('UniverseGraphTab', () => {
   it('owns its own error state instead of letting the shared toast report it', async () => {
     apiMocks.getUniverseGraph.mockRejectedValue(new Error('graph exploded'));
     await renderTab();
-    expect(await screen.findByText('graph exploded')).toBeTruthy();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('graph exploded');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(apiMocks.getUniverseGraph).toHaveBeenCalledWith('u1', { silent: true });
+  });
+
+  it('retries loading the graph for the active universe when Retry is clicked', async () => {
+    let resolveRetry;
+    apiMocks.getUniverseGraph
+      .mockRejectedValueOnce(new Error('graph exploded'))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve; }));
+
+    await renderTab();
+    expect(await screen.findByRole('alert')).toHaveTextContent('graph exploded');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(screen.getByRole('button', { name: 'Retrying…' })).toBeDisabled();
+
+    await act(async () => { resolveRetry(GRAPH); });
+    expect(await screen.findByText('Example Universe')).toBeInTheDocument();
+    expect(apiMocks.getUniverseGraph).toHaveBeenCalledTimes(2);
+    expect(apiMocks.getUniverseGraph).toHaveBeenLastCalledWith('u1', { silent: true });
   });
 
   it('asks the user to save before graphing an unsaved universe', async () => {
