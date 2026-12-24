@@ -81,5 +81,8 @@ export function initFableLoomSceneImageHook() {
   hook.init();
 }
 
+/** Resolves once every finished still is on its scene. */
+export const fableLoomSceneImagesAttached = hook.settled;
+
 // Test-only reset so suites that re-init can do so cleanly.
 export const __testing = hook.__testing;

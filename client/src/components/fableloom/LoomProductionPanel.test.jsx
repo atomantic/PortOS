@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import LoomProductionPanel from './LoomProductionPanel';
 import {
+  getLoom,
   getLoomEpisodeProductionBatchStatus,
   planLoomEpisodeProduction,
   startLoomEpisodeProductionBatch,
@@ -44,6 +45,7 @@ describe('LoomProductionPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getLoomEpisodeProductionBatchStatus.mockResolvedValue({ run: null });
+    getLoom.mockResolvedValue(sampleLoom);
     getVideoGenModelContext.mockResolvedValue({ models: [], usableBackends: ['local', 'gemini', 'vivix'], defaultBackend: 'vivix' });
     getSettings.mockResolvedValue({ imageGen: { fal: { enabled: true }, external: { sdapiUrl: 'http://127.0.0.1:7860' } } });
     planLoomEpisodeProduction.mockResolvedValue(samplePlan);
@@ -382,7 +384,8 @@ describe('LoomProductionPanel', () => {
   it('reattaches and applies scoped batch events, refreshing once per terminal attempt without polling', async () => {
     const run = { id: 'batch-live', loomId: 'loom-1', episodeId: 'ep-1', status: 'in_progress', revision: 1, attempt: 1, summary: { total: 6, completed: 1 } };
     getLoomEpisodeProductionBatchStatus.mockResolvedValue({ run });
-    const panel = render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} />);
+    const onLoomUpdate = vi.fn();
+    const panel = render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onLoomUpdate={onLoomUpdate} />);
     await waitFor(() => expect(getLoomEpisodeProductionBatchStatus).toHaveBeenCalledTimes(1));
     const emit = payload => socket.on.mock.calls.filter(([name]) => name === 'fableloom:production:run').at(-1)[1](payload);
     await act(async () => {});
@@ -399,8 +402,12 @@ describe('LoomProductionPanel', () => {
     await act(async () => emit({ ...run, status: 'failed', revision: 3 }));
     expect(planLoomEpisodeProduction).toHaveBeenCalledTimes(2);
     await act(async () => emit({ ...run, attempt: 2, revision: 4 }));
+    // The scenes on the page get the finished images and clips without a reload.
+    const finished = { ...sampleLoom, name: 'With new clips' };
+    getLoom.mockResolvedValue(finished);
     await act(async () => emit({ ...run, attempt: 2, revision: 5, status: 'completed' }));
     expect(planLoomEpisodeProduction).toHaveBeenCalledTimes(3);
+    expect(onLoomUpdate).toHaveBeenLastCalledWith(finished);
     let resolveRead;
     getLoomEpisodeProductionBatchStatus
       .mockReturnValueOnce(new Promise(resolve => { resolveRead = resolve; }))

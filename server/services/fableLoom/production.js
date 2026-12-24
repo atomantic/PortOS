@@ -15,6 +15,8 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { cancelJob, enqueueJob, mediaJobEvents } from '../mediaJobQueue/index.js';
+import { fableLoomSceneImagesAttached } from '../fableLoomSceneImageHook.js';
+import { fableLoomSceneVideosAttached } from '../fableLoomSceneVideoHook.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 import {
   effectiveParameters,
@@ -266,6 +268,8 @@ async function advanceRun(runId) {
 }
 
 async function handleJobTerminal(event, job) {
+  // Whoever reads the story or its plan after this event must find the render on its scene.
+  if (event === 'completed') await Promise.all([fableLoomSceneImagesAttached(), fableLoomSceneVideosAttached()]);
   const mapping = _jobToAsset.get(job?.id);
   if (!mapping) return;
   const run = _batchRuns.get(mapping.runId);

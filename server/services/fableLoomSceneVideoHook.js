@@ -62,5 +62,8 @@ export function initFableLoomSceneVideoHook() {
   hook.init();
 }
 
+/** Resolves once every finished clip is on its scene. */
+export const fableLoomSceneVideosAttached = hook.settled;
+
 // Test-only reset so suites that re-init can do so cleanly.
 export const __testing = hook.__testing;

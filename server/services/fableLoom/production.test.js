@@ -933,6 +933,7 @@ describe('fableLoom production service', () => {
     records.getLoom.mockResolvedValue(loom);
     videoHistoryMocks.loadHistory.mockResolvedValue([{ id: 'portrait-loop', width: 576, height: 1024 }]);
     records.attachNodePlaybackAsset.mockImplementation(async (_loomId, _episodeId, nodeId, clip) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
       const target = loom.episodes[0].nodes.find(({ id }) => id === nodeId);
       return Object.assign(target, withPlaybackClip(target, clip));
     });
@@ -942,6 +943,11 @@ describe('fableLoom production service', () => {
     const hold = async () => (await planEpisodeProduction('loom-1', 'ep-1')).plannedAssets.find(({ role }) => role === 'hold');
     expect(await hold()).toMatchObject({ existingAssetId: 'portrait-loop', status: 'ready' });
 
+    const loopsWhenDone = new Promise((resolve) => {
+      const watch = ({ status }) => { if (status === 'completed') resolve([...node.playbackAssets.holdLoopVideoHistoryIds]); };
+      fableLoomRunEvents.on('production', watch);
+      onTestFinished(() => fableLoomRunEvents.off('production', watch));
+    });
     const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { assetTypes: ['video_hold'] });
     await vi.waitFor(() => expect(run.assets.some(({ status }) => status === 'queued')).toBe(true));
     for (const [job] of queueMocks.enqueueJob.mock.calls.filter(([{ kind }]) => kind === 'image')) {
@@ -950,9 +956,9 @@ describe('fableLoom production service', () => {
     await vi.waitFor(() => expect(queueMocks.enqueueJob.mock.calls.some(([{ kind }]) => kind === 'video')).toBe(true));
     const [job] = queueMocks.enqueueJob.mock.calls.map(([call]) => call).filter(({ kind }) => kind === 'video');
     queueMocks.mediaJobEvents.emit('completed', { id: 'job-2', kind: 'video', params: job.params, result: { generationId: 'landscape-loop' } });
-    await sceneVideoHookTesting.settled();
 
-    expect(node.playbackAssets.holdLoopVideoHistoryIds).toEqual(['landscape-loop', 'other-loop']);
+    // The batch is over only when the scene has the clip, because the page reads both then.
+    expect(await loopsWhenDone).toEqual(['landscape-loop', 'other-loop']);
     expect(node.playbackAssets.audioOccupancy).toEqual({});
     expect(await hold()).toMatchObject({ existingAssetId: 'landscape-loop', status: 'already_rendered' });
   });
