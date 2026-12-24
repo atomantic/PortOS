@@ -955,6 +955,12 @@ describe('compare two generations', () => {
     expect(diff.textContent).toContain('Model');
     fireEvent.click(within(screen.getByRole('region', { name: 'Item A' })).getByRole('button', { name: 'Favorite' }));
     await waitFor(() => expect(saveAnnotation).toHaveBeenCalledWith('image:a.png', { starred: true }));
+
+    // Opening one of them keeps the pair, so the comparison is one click away again.
+    fireEvent.click(within(screen.getByRole('region', { name: 'Item A' })).getByRole('button', { name: 'Open' }));
+    expect(screen.queryByRole('region', { name: 'Item A' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    expect(await screen.findByRole('region', { name: 'Item B' })).toBeTruthy();
   });
 });
 
