@@ -103,7 +103,10 @@ export async function scheduleTimeBlocks(goalId) {
   if (!goal.timeBlockConfig) throw new ServerError('Time block config not set', { status: 400, code: 'NO_CONFIG' });
   if (!goal.targetDate) throw new ServerError('Target date not set', { status: 400, code: 'NO_TARGET_DATE' });
 
-  const milestones = [...(goal.milestones || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  // A milestone added by hand has no `order`; its place in the list is its place in the plan.
+  const milestones = (goal.milestones || [])
+    .map((ms, idx) => ({ ...ms, order: ms.order ?? idx }))
+    .sort((a, b) => a.order - b.order);
   if (!milestones.length) throw new ServerError('No milestones/phases to schedule', { status: 400, code: 'NO_MILESTONES' });
 
   const cal = createCalendarApi(auth);
