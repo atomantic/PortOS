@@ -427,16 +427,16 @@ export function patchFormState(prev, path, value) {
   return next;
 }
 
-// Validate the form before save. Returns an error string, or null when valid.
-// A cleared feedbackWindow is '', which Number() coerces to 0 — and 0 is the
-// valid "disable conditioning" value, so a blank field would silently turn
-// feedback off. Reject it instead of guessing intent.
 /** The longest clip a local video model renders, in whole seconds, or null when it lists no frame counts. */
 export function longestClipSeconds(model, quality) {
   if (!model?.frameOptions?.length) return null;
   return Math.floor(Math.max(...model.frameOptions) / fpsForModel(model, QUALITY_PRESETS[quality]?.fps));
 }
 
+// Validate the form before save. Returns an error string, or null when valid.
+// A cleared feedbackWindow is '', which Number() coerces to 0 — and 0 is the
+// valid "disable conditioning" value, so a blank field would silently turn
+// feedback off. Reject it instead of guessing intent.
 export function validateForm(form) {
   if (form.sketchSet) {
     const size = sketchSetSize(form.sketchSet);
