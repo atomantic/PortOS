@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter, useLocation } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinDocuments: vi.fn(),
@@ -511,4 +511,29 @@ it('changes the title of a document, in the editor and in the list, and gives th
   expect(await screen.findByRole('heading', { name: 'What I value' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Change title' })).toHaveFocus();
   expect(screen.queryByText('Core Values')).toBeNull();
+});
+
+it('asks before a navigation drops the text of a new document', async () => {
+  vi.clearAllMocks();
+  getDigitalTwinDocuments.mockResolvedValue([DOC]);
+  let navigate;
+  const Outside = () => { navigate = useNavigate(); return null; };
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={['/digital-twin/documents']}>
+      <Outside />
+      <Routes>
+        <Route path="/digital-twin/documents" element={<DocumentsTab onRefresh={vi.fn()} />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Create document' }));
+  await user.type(screen.getByLabelText('Content'), 'A long text');
+  act(() => navigate('/other'));
+  await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+  expect(screen.getByLabelText('Content')).toHaveValue('A long text');
+  act(() => navigate('/other'));
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
 });

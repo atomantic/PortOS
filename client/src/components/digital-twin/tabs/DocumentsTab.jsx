@@ -39,6 +39,7 @@ import { DOCUMENT_CATEGORIES } from '../constants';
 import { onRovingListKeyDown } from '../../../lib/a11yKeyboard.js';
 import { timeAgo } from '../../../lib/formatters';
 
+const EMPTY_DOC = { filename: '', title: '', category: 'core', content: '' };
 const fetchDocuments = () => getDigitalTwinDocuments({ silent: true });
 
 // Older imports stored whatever category a model named; show those under Enrichment.
@@ -52,7 +53,7 @@ export default function DocumentsTab({ onRefresh }) {
   const [editContent, setEditContent] = useState('');
   const [saving, setSaving] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
-  const [newDoc, setNewDoc] = useState({ filename: '', title: '', category: 'core', content: '' });
+  const [newDoc, setNewDoc] = useState(EMPTY_DOC);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   // The title being typed, or null while it is not edited.
   const [titleDraft, setTitleDraft] = useState(null);
@@ -76,9 +77,15 @@ export default function DocumentsTab({ onRefresh }) {
   if (docId) view = selectedDoc?.id === docId ? docId : 'loading';
   // Side by side, the list stays on screen and keeps this ref, so the editor must not take it over.
   const viewRef = useSwapFocus(view);
-  const leaveGuard = useUnsavedChangesGuard(dirty);
+  const newDocDirty = showCreate && !saving && [newDoc.filename, newDoc.title, newDoc.content].some((text) => text.trim() !== '');
+  const leaveGuard = useUnsavedChangesGuard(dirty || newDocDirty);
+  const closeCreate = () => {
+    setShowCreate(false);
+    setNewDoc(EMPTY_DOC);
+  };
   const discardAndLeave = () => {
-    setEditContent(selectedDoc.content);
+    if (dirty) setEditContent(selectedDoc.content);
+    closeCreate();
     leaveGuard.proceed();
   };
   // In the order of the page: category by category.
@@ -264,8 +271,7 @@ export default function DocumentsTab({ onRefresh }) {
     if (!created) return;
     toast.success('Document created');
     loadDocuments();
-    setShowCreate(false);
-    setNewDoc({ filename: '', title: '', category: 'core', content: '' });
+    closeCreate();
     onRefresh();
   };
 
@@ -305,7 +311,7 @@ export default function DocumentsTab({ onRefresh }) {
     <div className="flex flex-col h-full gap-4">
       <UnsavedChangesConfirm
         guard={leaveGuard}
-        question="You have unsaved changes to this document. Discard edits?"
+        question={newDocDirty ? 'Discard the new document you started?' : 'You have unsaved changes to this document. Discard edits?'}
         label="Discard unsaved document edits"
         onDiscard={discardAndLeave}
       />
@@ -577,10 +583,7 @@ export default function DocumentsTab({ onRefresh }) {
           Escape dismissal at all (only the explicit Cancel/Create buttons). */}
       <Modal
         open={showCreate}
-        onClose={() => {
-          setShowCreate(false);
-          setNewDoc({ filename: '', title: '', category: 'core', content: '' });
-        }}
+        onClose={closeCreate}
         closeOnBackdrop={false}
         closeOnEsc={false}
         ariaLabel="Create Soul Document"
@@ -634,10 +637,7 @@ export default function DocumentsTab({ onRefresh }) {
 
         <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 mt-6">
           <button
-            onClick={() => {
-              setShowCreate(false);
-              setNewDoc({ filename: '', title: '', category: 'core', content: '' });
-            }}
+            onClick={closeCreate}
             className="px-4 py-3 min-h-[44px] text-gray-400 hover:text-white transition-colors"
           >
             Cancel
