@@ -168,7 +168,12 @@ from portos_film import actions
 on = lambda *feet: [(0.0, y / 10.0, z) for y in range(-10, 11) for z in (0.5, 0.8)] + [(0.0, y, 0.0) for y in feet]
 bodies = {"seal": on(-0.7, -0.6), "backward": on(0.7), "bird": on(-0.1, -0.05), "dog": on(-0.7, 0.7), "snake": [(0.0, y / 10.0, z) for y in range(-10, 11) for z in (0.0, 0.2)]}
 over = lambda points: actions.sag(lambda rise: min(z - rise * y for _x, y, z in points))
-print(json.dumps({"drags": {name: actions.drags(points) for name, points in bodies.items()}, "seal": over(bodies["seal"]), "backward": over(bodies["backward"])}))
+# The same body lying, as a beam around its middle: on its own, with a knob under its front end, with a fin out to its left.
+beam = [(x, y, z) for x in (-0.2, 0.2) for y in (-1.0, 1.0) for z in (-0.2, 0.2)]
+lying = {"beam": beam, "knob": beam + [(0.0, -0.8, -0.4)], "fin": beam + [(0.8, 0.0, -0.5)], "pole": beam + [(0.0, 0.0, -3.0)]}
+down = lambda points: actions.settle(lambda left, back: min(z - left * x - back * y for x, y, z in points))
+print(json.dumps({"drags": {name: actions.drags(points) for name, points in bodies.items()}, "seal": over(bodies["seal"]), "backward": over(bodies["backward"]),
+                  "lying": {name: down(points) for name, points in lying.items()}}))
 `;
 
 it('lets a body that stands on one end only go down at the other, and leaves the rest standing', async () => {
@@ -179,6 +184,9 @@ it('lets a body that stands on one end only go down at the other, and leaves the
   // Over the hindmost of what it stands on, until the lower edge of its far end is on the ground as well.
   expect(out.seal).toBeCloseTo(-Math.atan(0.5 / 1.6), 3);
   expect(out.backward).toBeCloseTo(Math.atan(0.5 / 1.7), 3);
+  // What lies comes down on the other side of its middle from whatever holds it up there, and stays level on a pole under it.
+  const rises = { beam: [0, 0], knob: [0, 0.2 / 1.8], fin: [-0.3, 0], pole: [0, 0] };
+  for (const [name, rise] of Object.entries(rises)) rise.forEach((n, i) => expect(out.lying[name][i], name).toBeCloseTo(n, 2));
 }, PY_TEST_TIMEOUT_MS);
 
 const SLOPE_SCRIPT = `
