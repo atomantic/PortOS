@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { createAutoScroll } from './autoScroll.js';
 import { rectIntersection } from './collisions.js';
 import { attachSensor, TouchSensor } from './sensors.js';
 
@@ -60,6 +61,7 @@ export function DndContext({ children, sensors = [], collisionDetection = rectIn
     const measured = new Map();
     let active;
     let sourcePosition;
+    let autoScroll;
     let pointer;
     let over = null;
     let delta = { x: 0, y: 0 };
@@ -99,9 +101,16 @@ export function DndContext({ children, sensors = [], collisionDetection = rectIn
         active = { id: source.id, data: source.data, rect: { current: { initial, translated: initial } } };
         // Some surfaces mount their empty drop zone on pickup. Measure the committed layout before resolving the first target.
         flushSync(() => notify('onDragStart'));
+        // Keyboard drags have no pointer and scroll their target into view instead. Created before `update` transforms anything.
+        if (pointerCoordinates && source.node.current) autoScroll = createAutoScroll(source.node.current);
         update(delta, pointerCoordinates);
+        autoScroll?.move(pointerCoordinates);
       },
-      move(nextDelta, point) { if (active) update(nextDelta, point); },
+      move(nextDelta, point) {
+        if (!active) return;
+        update(nextDelta, point);
+        autoScroll?.move(point);
+      },
       scroll() { if (active && pointer) update(delta, pointer); },
       step(key, getter) {
         if (!active || !getter) return;
@@ -123,6 +132,7 @@ export function DndContext({ children, sensors = [], collisionDetection = rectIn
       },
       finish(started, cancelled) {
         tracking.current = null;
+        autoScroll?.stop();
         if (!started || !active) return;
         if (over && (!registry.get(over.id)?.node.current || registry.get(over.id)?.disabled)) over = null;
         notify(cancelled || source.disabled.current || !source.node.current ? 'onDragCancel' : 'onDragEnd');
@@ -130,7 +140,8 @@ export function DndContext({ children, sensors = [], collisionDetection = rectIn
         if (kind === 'keyboard' && handle.isConnected && handle.ownerDocument.activeElement === handle.ownerDocument.body) handle.focus();
       },
     };
-    session.dispose = attachSensor(kind, options, event, handle, actions);
+    const detach = attachSensor(kind, options, event, handle, actions);
+    session.dispose = () => { detach(); autoScroll?.stop(); };
   }, [registry]);
 
   // Every draggable reads this. A caller that keeps its `sensors` array re-renders only the items that changed.
