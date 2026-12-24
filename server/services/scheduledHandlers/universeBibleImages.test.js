@@ -3,8 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const listUniverses = vi.fn();
 const getUniverse = vi.fn();
 const renderUniverseJobs = vi.fn();
-const getUniverseEntriesInFlight = vi.fn(async () => new Set());
-const recordUniverseEntriesInFlight = vi.fn(async () => {});
+let inFlight = new Set();
 
 vi.mock('../universeBuilder.js', () => ({
   listUniverses: (...args) => listUniverses(...args),
@@ -13,9 +12,10 @@ vi.mock('../universeBuilder.js', () => ({
 vi.mock('../universeBuilderRender.js', () => ({
   renderUniverseJobs: (...args) => renderUniverseJobs(...args),
 }));
-vi.mock('./universeInFlight.js', () => ({
-  getUniverseEntriesInFlight: (...args) => getUniverseEntriesInFlight(...args),
-  recordUniverseEntriesInFlight: (...args) => recordUniverseEntriesInFlight(...args),
+vi.mock('./universeInFlight.js', async (importActual) => ({
+  ...(await importActual()),
+  claimUniverseEntries: async (pick) => pick(inFlight),
+  releaseUniverseEntries: vi.fn(async () => {}),
 }));
 
 const {
@@ -127,25 +127,17 @@ describe('label deduping', () => {
 describe('run', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getUniverseEntriesInFlight.mockResolvedValue(new Set());
+    inFlight = new Set();
     listUniverses.mockResolvedValue([universe]);
     renderUniverseJobs.mockResolvedValue({ runId: 'run-1', jobIds: ['j1'], promptCount: 2, mode: 'codex' });
   });
 
-  it('skips entries already in flight and stamps the ones it queues', async () => {
+  it('leaves entries already in flight out of the batch and the backlog count', async () => {
     const row = { kind: 'variation', categoryKey: 'landscapes', label: 'Salt Flats' };
-    getUniverseEntriesInFlight.mockResolvedValue(new Set([inFlightKey('u1', row)]));
+    inFlight = new Set([inFlightKey('u1', row)]);
     const result = await run({ params: { maxEntries: 1 }, job: {} });
     expect(result.detail.backlog).toBe(3);
     expect(renderUniverseJobs).toHaveBeenCalledWith('u1', expect.objectContaining({ selection: {}, sheetSelection: ['Cast Sheet'] }), expect.any(Function));
-    expect(recordUniverseEntriesInFlight).toHaveBeenCalledWith([inFlightKey('u1', { kind: 'sheet', label: 'Cast Sheet' })]);
-  });
-
-  it('ignores the cooldown on a forced run', async () => {
-    const row = { kind: 'variation', categoryKey: 'landscapes', label: 'Salt Flats' };
-    getUniverseEntriesInFlight.mockResolvedValue(new Set([inFlightKey('u1', row)]));
-    await run({ params: { maxEntries: 1 }, job: {}, force: true });
-    expect(renderUniverseJobs).toHaveBeenCalledWith('u1', expect.objectContaining({ selection: { landscapes: ['Salt Flats'] } }), expect.any(Function));
   });
 
   it.each([[{}, undefined], [{ mode: 'grok' }, 'grok']])('renders %o through backend %s', async (params, mode) => {

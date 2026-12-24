@@ -17,10 +17,10 @@
 
 import { expandUniverseCharacter } from '../universeCharacterExpand.js';
 import { expandUniverseCanonEntry } from '../universeCanonEntryExpand.js';
-import { getUniverseEntriesInFlight, recordUniverseEntriesInFlight } from './universeInFlight.js';
+import { releaseUniverseEntries } from './universeInFlight.js';
 import { BIBLE_FIELD, BIBLE_KIND, BIBLE_KINDS } from '../../lib/story/storyBible.js';
 import { bibleEntryCompleteness, normalizeDescribeDepth } from '../../lib/universe/universeBibleCompleteness.js';
-import { collectUniverseBacklog } from './universeBacklog.js';
+import { claimUniverseBatch, recentlyStartedReason } from './universeBacklog.js';
 
 /**
  * Scope value → canon kinds, derived from `BIBLE_FIELD` (`BIBLE_DESCRIBE_SCOPES`
@@ -64,16 +64,16 @@ export function findUnderdescribedEntries(universe, { scope = 'all', depth = 'fu
 export const sortByEmptiest = (rows) =>
   [...rows].sort((a, b) => b.blankRatio - a.blankRatio || b.missing - a.missing || a.id.localeCompare(b.id));
 
-/** Rows this job would describe next plus the total backlog; the walk is shared with the image job (`universeBacklog.js`). */
-async function collect(params, inFlight = new Set()) {
+/** Claim the rows this job describes next; the walk and the claim are shared with the image job (`universeBacklog.js`). */
+async function claimBatch(params) {
   const scope = typeof params?.scope === 'string' ? params.scope : 'all';
   const depth = normalizeDescribeDepth(params?.depth);
-  const collected = await collectUniverseBacklog(params, {
-    rowsFor: (universe) => findUnderdescribedEntries(universe, { scope, depth })
-      .filter((row) => !inFlight.has(describeInFlightKey(universe.id, row.kind, row.id))),
+  const batch = await claimUniverseBatch(params, {
+    rowsFor: (universe) => findUnderdescribedEntries(universe, { scope, depth }),
+    keyFor: (universeId, row) => describeInFlightKey(universeId, row.kind, row.id),
     sortRows: sortByEmptiest,
   });
-  return { ...collected, depth };
+  return { ...batch, depth };
 }
 
 /** How a run reports the provider it used when nothing was pinned. */
@@ -89,13 +89,18 @@ const expandRow = (universeId, row, options) => (row.kind === BIBLE_KIND.CHARACT
  * a CLI provider yields rate-limit refusals that the denial ledger reads as a spent window.
  * A per-entry failure is absorbed so earlier successes in the batch are still reported.
  */
-export async function run({ params, job, force = false } = {}) {
+export async function run({ params, job } = {}) {
   // Null lets the stage runner resolve the active provider.
   const providerId = job?.providerId || null;
-  // A forced run ignores the cooldown.
-  const collected = await collect(params, force ? new Set() : await getUniverseEntriesInFlight());
-  const { picked, total, max, depth } = collected;
-  if (!picked) return { dispatched: false, reason: 'every bible entry is already described' };
+  // Every attempted entry stays claimed, including ones the model declines to fill: at `full`
+  // depth some fields legitimately stay blank, and the next run would re-pick the same handful.
+  const { picked, keys, total, recent, max, depth } = await claimBatch(params);
+  if (!picked) {
+    return {
+      dispatched: false,
+      reason: recent ? recentlyStartedReason(recent, 'fill one in on its universe page') : 'every bible entry is already described',
+    };
+  }
 
   const options = { providerId: providerId || undefined, model: job?.model || undefined, effort: job?.effort || undefined };
   const outcome = { described: 0, fields: 0, skipped: 0, failed: 0 };
@@ -115,16 +120,12 @@ export async function run({ params, job, force = false } = {}) {
     }
   }
 
-  // All-failed is a provider problem: report a non-dispatch (no cap charge) BEFORE the
-  // cooldown stamp so a one-tick outage doesn't park the batch for the ledger's TTL.
-  if (outcome.described === 0 && outcome.failed === picked.rows.length) {
+  // All-failed is a provider problem: report a non-dispatch and release the claim so a
+  // brief outage doesn't park the batch for six hours.
+  if (outcome.failed === picked.rows.length) {
+    await releaseUniverseEntries(keys);
     return { dispatched: false, reason: `every expand failed via ${providerLabel(providerId)} — ${failures[0] || 'unknown error'}` };
   }
-
-  // Stamp EVERY attempted entry, including ones the model declined to fill: at `full`
-  // depth some fields legitimately stay blank, and without the cooldown the plan would
-  // re-pick the same handful every run.
-  await recordUniverseEntriesInFlight(picked.rows.map((row) => describeInFlightKey(picked.universeId, row.kind, row.id)));
 
   console.log(`📖 Bible describe "${picked.universeName}" via ${providerLabel(providerId)} — described=${outcome.described} fields=${outcome.fields} skipped=${outcome.skipped} failed=${outcome.failed}`);
   return {
