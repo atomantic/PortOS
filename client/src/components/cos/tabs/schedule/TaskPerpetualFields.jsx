@@ -14,7 +14,7 @@ export default function TaskPerpetualFields({ config, edit, updating }) {
         <div className="flex items-center gap-1.5">
           <span className="text-sm text-gray-400">Perpetual</span>
           <InfoTooltip label="What does Perpetual do?">
-            {PERPETUAL_DESCRIPTION}. It applies to either cadence: an On-Demand
+            {PERPETUAL_DESCRIPTION}. It applies to every cadence: an On-Demand
             perpetual task starts manually when automatic starts are off, and a Scheduled
             one starts its drain on the scheduled slot and rechecks on the same schedule.
           </InfoTooltip>

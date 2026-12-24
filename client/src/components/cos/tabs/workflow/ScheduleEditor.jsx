@@ -82,8 +82,7 @@ function TaskScheduleForm({ node, allNodes, onSaved }) {
       });
       if (!result?.success) return false;
       toast.success(`Updated ${node.label}`);
-      // The response leaves out a field the save cleared.
-      setApplied(current => ({ ...current, ...patch, ...result.interval }));
+      setApplied(current => ({ ...current, ...(result.interval || patch) }));
       onSaved();
       return true;
     } finally {
