@@ -24,6 +24,7 @@ vi.mock('../../services/apiGoals.js', () => ({
   completeGoalMilestone: vi.fn(),
   updateGoalTodo: vi.fn(),
   updateMilestoneTask: vi.fn(),
+  acceptGoalPhases: vi.fn(),
   linkGoalActivity: vi.fn(),
   updateGoalMilestone: vi.fn(),
   deleteGoalMilestone: vi.fn(),
@@ -44,13 +45,13 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
 }));
 
 import toast from '../ui/Toast';
-import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, updateMilestoneTask, linkGoalActivity, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
+import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, updateMilestoneTask, acceptGoalPhases, linkGoalActivity, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
 import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 
 import { formatDateNumeric } from '../../lib/formatters';
-import { MemoryRouter, Routes, Route, Link } from '../../lib/router/index.js';
+import { MemoryRouter, Routes, Route, Link, useNavigate } from '../../lib/router/index.js';
 import GoalDetailPanel from './GoalDetailPanel';
 
 const baseGoal = {
@@ -852,4 +853,49 @@ it('shows the day a goal was completed or given up, and nothing for one closed e
   cleanup();
   await renderPanel({ ...baseGoal, status: 'completed' });
   expect(screen.getByText('Completed')).toBeInTheDocument();
+});
+
+describe('GoalDetailPanel work that is not saved yet', () => {
+  const leave = () => act(async () => { fireEvent.click(screen.getByText('Leave goals')); });
+  const propose = async () => {
+    generateGoalPhases.mockResolvedValue([{ title: 'Phase one', targetDate: '2026-02-01', order: 0 }]);
+    const view = await renderPanel({ ...baseGoal, targetDate: '2026-12-31' });
+    fireEvent.click(screen.getByRole('button', { name: 'Plan' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate Plan' })); });
+    return view;
+  };
+
+  it('asks before a page change drops a proposed plan, and not after it is accepted', async () => {
+    await propose();
+    await leave();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+    expect(screen.getByLabelText('Phase 1 title')).toHaveValue('Phase one');
+    acceptGoalPhases.mockResolvedValue({ ...baseGoal, updatedAt: '2026-01-02T00:00:00.000Z' });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Accept Plan' })); });
+    await leave();
+    expect(screen.getByText('Other page')).toBeInTheDocument();
+  });
+
+  it('asks before a page change drops a progress note', async () => {
+    await renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Log progress' }));
+    fireEvent.change(screen.getByLabelText('Progress note'), { target: { value: 'Practised' } });
+    await leave();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    expect(screen.getByText('Other page')).toBeInTheDocument();
+  });
+
+  it('does not ask when the goal itself is deleted', async () => {
+    deleteGoal.mockResolvedValue({});
+    const Panel = () => {
+      const navigate = useNavigate();
+      return <GoalDetailPanel goal={baseGoal} allGoals={[baseGoal]} onClose={() => navigate('/other')} onRefresh={() => {}} />;
+    };
+    render(<MemoryRouter initialEntries={['/goals/g-1']}><Routes><Route path="/goals/:goalId" element={<Panel />} /><Route path="/other" element={<p>Other page</p>} /></Routes></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Log progress' }));
+    fireEvent.change(screen.getByLabelText('Progress note'), { target: { value: 'Practised' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete goal' })); });
+    expect(await screen.findByText('Other page')).toBeInTheDocument();
+  });
 });
