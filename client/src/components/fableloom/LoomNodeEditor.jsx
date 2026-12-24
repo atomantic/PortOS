@@ -64,8 +64,9 @@ export default function LoomNodeEditor({
     ...sceneAsEdited, protagonistPresence: null, interactionWindow: null,
   }, loom);
   const scenePresence = resolveFableLoomProtagonistPresence(sceneAsEdited, loom);
+  // In a helper story the presence also decides whether the scene takes typed and spoken answers.
   const presenceControlVisible = Boolean(
-    protagonistId || form.visualCanon?.characterAppearances?.length,
+    helperMode || protagonistId || form.visualCanon?.characterAppearances?.length,
   );
 
   const updateScenePresence = (value) => setScenePresence(value, recommendedPresence);

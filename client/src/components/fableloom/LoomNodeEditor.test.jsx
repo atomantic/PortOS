@@ -667,6 +667,20 @@ describe('LoomNodeEditor scene media', () => {
     }, { silent: true });
   });
 
+  it('offers the presence that refuses answers, also in a story without a protagonist', async () => {
+    const user = userEvent.setup();
+    updateLoomNode.mockResolvedValue({ id: 'loom-1' });
+    renderCanonicalEditor('onscreen', {}, {
+      loomFields: { participationMode: 'helper', audienceCommunicationMedium: 'radio', protagonistCharacterId: null, protagonistWardrobeId: null },
+      nodeFields: { audienceConnection: 'connected' },
+    });
+    expect(screen.getByText(/Set the visual protagonist presence to off-screen/)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Visual protagonist presence'), 'offscreen');
+
+    expect(updateLoomNode).toHaveBeenCalledWith('loom-1', 'ep-1', 'n1', expect.objectContaining({ protagonistPresence: 'offscreen' }), { silent: true });
+  });
+
   it('displays production readiness findings for unsafe hold loop dialogue', () => {
     const nodes = makeNodes([existingPath]);
     nodes[0].interactionWindow = { enabled: true, protagonistCharacterId: 'char-1' };
