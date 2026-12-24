@@ -815,12 +815,16 @@ const storyEditStamp = (story) => story.updatedAt || story.createdAt;
 
 // A model's text on a story carries its own stamp and leaves the story's edit stamp alone, so the newer edit of the
 // story must not take it away.
-const withNewerNarrative = (story, other) => {
-  const theirs = other.wovenNarrative;
-  if (!isPlainObject(theirs)) return story;
-  return !story.wovenNarrative || compareNewerWins(theirs.wovenAt, story.wovenNarrative.wovenAt)
-    ? { ...story, wovenNarrative: theirs } : story;
-};
+const STORY_MODEL_TEXTS = [
+  { keys: ['wovenNarrative'], madeAt: (story) => story.wovenNarrative?.wovenAt },
+  { keys: ['evaluation'], madeAt: (story) => story.evaluation?.evaluatedAt },
+  { keys: ['followUpPrompts', 'followUpsGeneratedAt'], madeAt: (story) => story.followUpsGeneratedAt },
+];
+
+const withNewerModelTexts = (story, other) => STORY_MODEL_TEXTS.reduce((merged, { keys, madeAt }) => {
+  if (!other[keys[0]] || (merged[keys[0]] && !compareNewerWins(madeAt(other), madeAt(merged)))) return merged;
+  return { ...merged, ...Object.fromEntries(keys.filter((key) => key in other).map((key) => [key, other[key]])) };
+}, story);
 
 /** The story without its woven narrative when that was made from one of the deleted stories. */
 export function withoutNarrativeOf(story, deletedIds) {
@@ -843,7 +847,7 @@ export function mergeAutobiographyStories(local, remote) {
     if (!isPlainObject(rs) || typeof rs.id !== 'string' || rs.id === '') continue;
     const ls = byId.get(rs.id);
     if (!ls) { byId.set(rs.id, rs); continue; }
-    byId.set(rs.id, compareNewerWins(storyEditStamp(rs), storyEditStamp(ls)) ? withNewerNarrative(rs, ls) : withNewerNarrative(ls, rs));
+    byId.set(rs.id, compareNewerWins(storyEditStamp(rs), storyEditStamp(ls)) ? withNewerModelTexts(rs, ls) : withNewerModelTexts(ls, rs));
   }
 
   const { survivors, pruned: deletedStories } = settleTombstones(

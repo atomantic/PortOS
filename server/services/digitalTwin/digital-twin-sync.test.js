@@ -628,6 +628,20 @@ describe('mergeAutobiographyStories', () => {
     expect(merged.stories[0].content).toBe('new');
   });
 
+  it('keeps a score and follow-up questions beside a newer edit from the other machine, and brings them there', () => {
+    const story = { id: 's1', content: 'Old', createdAt: '2026-01-01' };
+    const scored = { ...story, evaluation: { overallScore: 5, evaluatedAt: '2026-01-02' }, followUpPrompts: ['Why?'], followUpsGeneratedAt: '2026-01-02' };
+    const edited = { ...story, content: 'New', updatedAt: '2026-01-03' };
+    const { content: _old, ...made } = scored;
+    for (const [local, remote] of [[scored, edited], [edited, scored]]) {
+      expect(mergeAutobiographyStories({ stories: [local] }, { stories: [remote] }).merged.stories[0]).toEqual({ ...made, ...edited });
+    }
+    const { merged, changed } = mergeAutobiographyStories({ stories: [story] }, { stories: [scored] });
+    expect([merged.stories[0], changed]).toEqual([scored, true]);
+    const rescored = { ...scored, evaluation: { overallScore: 7, evaluatedAt: '2026-01-04' } };
+    expect(mergeAutobiographyStories({ stories: [rescored] }, { stories: [scored] }).merged.stories[0].evaluation.overallScore).toBe(7);
+  });
+
   it('is a no-op when remote has nothing new', () => {
     const local = { stories: [{ id: 's1', createdAt: '2026-01-01' }], usedPrompts: ['a'] };
     expect(mergeAutobiographyStories(local, { stories: [{ id: 's1', createdAt: '2026-01-01' }], usedPrompts: ['a'] }).changed).toBe(false);
