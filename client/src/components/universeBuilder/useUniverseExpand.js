@@ -13,11 +13,11 @@ import {
   expandUniverse,
   getUniverse,
   refineWorldPrompts,
-  updateUniverse,
   WORLD_LOCKABLE_FIELDS,
   ensureInfluences,
   isInfluenceLockField,
 } from '../../services/apiUniverseBuilder.js';
+import { sameJsonShape } from '../../lib/sameJsonShape';
 import { upsertByIdPrepend } from '../../lib/upsertByIdPrepend';
 import {
   extractPreservedFromDraft,
@@ -25,13 +25,39 @@ import {
   mergeExpandIntoDraft,
 } from '../../lib/universeBuilderExpand';
 import { totalVariationCount } from '../../lib/universeBuilderCounts';
-import { ensureDraftCategories } from '../../lib/universeBuilderShared';
+import { ensureDraftCategories, humanizeCategory } from '../../lib/universeBuilderShared';
 import { pluralize } from '../../lib/textUtils';
 
-const expandToast = ({ variationCount, sheetCount, addedCanonCount, saved }) => {
+const expandToast = ({ variationCount, sheetCount, addedCanonCount, saved, kept }) => {
   const summary = `Expanded into ${pluralize(variationCount, 'variation')}, ${pluralize(sheetCount, 'board')}, ${pluralize(addedCanonCount, 'new canon entry', 'new canon entries')}`;
-  return `${summary} — ${saved ? 'saved' : 'review then Save'}`;
+  return `${summary} — ${saved ? 'saved' : 'review then Save'}${keptNote(kept)}`;
 };
+
+// The fields an AI answer rewrites, with the name the editor shows. Buckets are compared one by one.
+const REWRITTEN_FIELDS = {
+  starterPrompt: 'starter prompt', logline: 'logline', premise: 'premise', styleNotes: 'style notes',
+  influences: 'influences', compositeSheets: 'boards',
+};
+
+/**
+ * Put back what the user edited while the AI answered. `next` is the draft with the answer applied,
+ * `live` the draft as it is now and `startedFrom` the draft the request was built from.
+ */
+function keepEditsMadeMeanwhile(next, live, startedFrom) {
+  const edited = Object.keys(REWRITTEN_FIELDS).filter((key) => !sameJsonShape(live[key], startedFrom[key]));
+  const buckets = Object.keys(live.categories || {})
+    .filter((key) => !sameJsonShape(live.categories[key], startedFrom.categories?.[key]));
+  return {
+    draft: {
+      ...next,
+      ...Object.fromEntries(edited.map((key) => [key, live[key]])),
+      categories: { ...next.categories, ...Object.fromEntries(buckets.map((key) => [key, live.categories[key]])) },
+    },
+    kept: [...edited.map((key) => REWRITTEN_FIELDS[key]), ...buckets.map(humanizeCategory)],
+  };
+}
+
+const keptNote = (kept) => (kept.length ? `. Kept what you edited meanwhile: ${kept.join(', ')}` : '');
 
 /**
  * Owns Universe Builder LLM expansion and holistic refinement.
@@ -53,6 +79,7 @@ export default function useUniverseExpand({
   goToWorld,
   activeProviderId,
   markDraftSaved,
+  saveChangedFields,
   setCanonDirty,
   pendingCanonAdditionsRef,
   clearPendingCanonAdditions,
@@ -102,12 +129,14 @@ export default function useUniverseExpand({
     if (mountedRef.current) setExpanding(false);
     if (!result || !isStillOn(capturedId)) return;
 
+    const live = draftRef.current || draft;
     const {
-      expandedDraft,
+      expandedDraft: answeredDraft,
       addedCanonCount,
       pendingAdditions,
       lockedKeys,
-    } = mergeExpandIntoDraft(draft, result, { ensureDraftCategories });
+    } = mergeExpandIntoDraft(live, result, { ensureDraftCategories });
+    const { draft: expandedDraft, kept } = keepEditsMadeMeanwhile(answeredDraft, live, draft);
     setDraft(expandedDraft);
     if (addedCanonCount > 0) {
       setCanonDirty(true);
@@ -145,6 +174,7 @@ export default function useUniverseExpand({
             sheetCount: expandedDraft.compositeSheets?.length || 0,
             addedCanonCount,
             saved: false,
+            kept,
           }));
           return;
         }
@@ -189,7 +219,7 @@ export default function useUniverseExpand({
         ...(expandedDraft.imageModelId ? { imageModelId: expandedDraft.imageModelId } : {}),
       };
       const saved = await (selectedId
-        ? updateUniverse(selectedId, { ...payload, replaceCategories: true }, { silent: true })
+        ? saveChangedFields(selectedId, payload)
         : createUniverse(payload, { silent: true }))
         .catch((error) => { toast.error(`Auto-save after expand failed: ${error.message}`); return null; })
         .finally(() => { if (mountedRef.current) setSaving(false); });
@@ -205,6 +235,7 @@ export default function useUniverseExpand({
           sheetCount: expandedDraft.compositeSheets?.length || 0,
           addedCanonCount,
           saved: true,
+          kept,
         }));
         return;
       }
@@ -214,21 +245,22 @@ export default function useUniverseExpand({
       sheetCount: expandedDraft.compositeSheets?.length || 0,
       addedCanonCount,
       saved: false,
+      kept,
     }));
   };
 
-  const applyRefinement = async (patch = {}, capturedId = selectedId) => {
-    if (!isStillOn(capturedId)) return;
-    // Patch the live draft so edits typed during the LLM call survive.
-    const next = { ...(draftRef.current || draft) };
+  const applyRefinement = async (patch, capturedId) => {
+    const live = draftRef.current || draft;
+    const answered = { ...live };
     for (const key of WORLD_LOCKABLE_FIELDS) {
       if (isInfluenceLockField(key)) continue;
       if (!(key in patch) || patch[key] == null) continue;
-      next[key] = patch[key];
+      answered[key] = patch[key];
     }
-    if (patch.influences != null) next.influences = ensureInfluences(patch.influences);
-    if (patch.categories) next.categories = ensureDraftCategories(patch.categories);
-    if (Array.isArray(patch.compositeSheets)) next.compositeSheets = patch.compositeSheets;
+    if (patch.influences != null) answered.influences = ensureInfluences(patch.influences);
+    if (patch.categories) answered.categories = ensureDraftCategories(patch.categories);
+    if (Array.isArray(patch.compositeSheets)) answered.compositeSheets = patch.compositeSheets;
+    const { draft: next, kept } = keepEditsMadeMeanwhile(answered, live, draft);
     setDraft(next);
     if (selectedId && next.name?.trim()) {
       const refinePayload = {
@@ -246,14 +278,14 @@ export default function useUniverseExpand({
         locked: next.locked || {},
         llm: next.llm || {},
       };
-      const updated = await updateUniverse(selectedId, { ...refinePayload, replaceCategories: true }, { silent: true })
+      const updated = await saveChangedFields(selectedId, refinePayload)
         .catch((error) => { toast.error(`Auto-save after refine failed: ${error.message}`); return null; });
       if (updated) {
         setWorlds((previous) => upsertByIdPrepend(previous, updated));
-        if (!isStillOn(capturedId)) return;
-        markDraftSaved({ ...refinePayload, id: updated.id, updatedAt: updated.updatedAt });
+        if (isStillOn(capturedId)) markDraftSaved({ ...refinePayload, id: updated.id, updatedAt: updated.updatedAt });
       }
     }
+    return kept;
   };
 
   const runRefine = async (visionOverride = null) => {
@@ -319,13 +351,13 @@ export default function useUniverseExpand({
     if (result.categories && typeof result.categories === 'object') patch.categories = result.categories;
     if (Array.isArray(result.compositeSheets)) patch.compositeSheets = result.compositeSheets;
 
-    await applyRefinement(patch, capturedId);
+    const kept = await applyRefinement(patch, capturedId);
     if (!isStillOn(capturedId)) return;
     setRefineRationale(result.rationale || '');
     setRefineChanges(Array.isArray(result.changes) ? result.changes : []);
     setRefineFeedback('');
     setRefineImage(null);
-    toast.success('Refined world applied');
+    toast.success(`Refined world applied${keptNote(kept)}`);
   };
 
   return {
