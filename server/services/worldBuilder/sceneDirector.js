@@ -12,40 +12,21 @@
  * and nowhere else, so the compose preview and the run send the same text.
  */
 import { planBeats } from '../../lib/worldBuilder/sceneBeats.js';
+import { sceneShots } from '../../lib/worldBuilder/sceneCut.js';
 import {
   CAMERA_MOVES, LIGHTING_PRESETS, MIN_SHOT_SECONDS, SHOT_FRAMINGS,
 } from '../../lib/worldBuilder/sceneDirection.js';
 import { findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
-import { applyWorldDirection, readWorldScene } from './sceneAssembly.js';
+import { applyWorldDirection, readWorldScene, sceneSeconds } from './sceneAssembly.js';
 import { imageList, sceneItems, sceneLines } from './sceneAssembler.js';
 import { MAX_REVIEW_SHEETS, runSceneReviewLoop, spreadSample } from './sceneReviewLoop.js';
 
 const fixed = (n) => Number(n.toFixed(2));
-// The scene's own shots when it has no directed ones: three equal parts of the timeline.
-const DEFAULT_SHOTS = [['wide', 'Wide'], ['plan', 'Plan'], ['hero', 'Hero']];
 
 /** What the director works from: the scene as world.json has it, its timeline's length and the instruction. `sees`: its AI is shown its last shots. */
 export async function directorContext(projectId, brief, { sees = false } = {}) {
   const scene = await readWorldScene(projectId);
-  const { requireFilmProject } = await import('../codeAnimation/films.js');
-  const durationSec = (await requireFilmProject(scene.project.scene.filmId)).film?.timeline?.durationSec || 0;
-  return { ...scene, items: await sceneItems(scene.data), brief, durationSec, sees, images: [] };
-}
-
-/**
- * The shots the scene film cuts `data` into over `durationSec`, as the world starter does
- * (kit/layout.py `shots`): `[{ index, label, framing, start, end }]`.
- */
-export function sceneShots(data, durationSec) {
-  const directed = data.direction?.shots || [];
-  const out = [];
-  for (const shot of directed) {
-    if (shot.start >= durationSec || (out.length && shot.start <= out.at(-1).start)) continue;
-    if (out.length) out.at(-1).end = shot.start;
-    out.push({ index: out.length, label: shot.label, framing: shot.framing, start: shot.start, end: durationSec });
-  }
-  if (out.length) return out;
-  return DEFAULT_SHOTS.map(([framing, label], i) => ({ index: i, label, framing, start: (durationSec * i) / 3, end: (durationSec * (i + 1)) / 3 }));
+  return { ...scene, items: await sceneItems(scene.data), brief, durationSec: await sceneSeconds(scene.project), sees, images: [] };
 }
 
 const LIGHTS_IN_A_ROOM = 'key light (through the window side), fill (from the ceiling) and rim (behind, toward the camera)';
@@ -60,7 +41,13 @@ function actionLines({ data }) {
   ];
 }
 
-const directionText = (data) => (data.direction ? JSON.stringify(data.direction) : 'none yet: the scene is shot Wide, Plan and Hero in three equal parts, in plain light.');
+const directionText = ({ direction }) => (direction ? JSON.stringify(direction) : 'none yet, so it is in plain light.');
+
+/** The film's own cut, for an agent that may keep it or start from it. */
+const ownCutLines = ({ data, durationSec }) => (data.direction?.shots?.length ? [] : [
+  'Its shots now are the film\'s own, which follow the beats, or show the whole scene from three sides while nothing moves:',
+  ...sceneShots(data, durationSec).map((shot) => `- ${fixed(shot.start)} to ${fixed(shot.end)} s: ${shot.framing}${shot.subject ? ` ${shot.subject}` : ''}`),
+]);
 
 /** The director prompt. `findings` are the checks the last answer failed; `reviewFindings` what the reviewer saw in `sheets`, the last direction's shots. */
 export function buildDirectorPrompt(context, { findings = [], reviewFindings = [], sheets = [] } = {}) {
@@ -71,10 +58,11 @@ export function buildDirectorPrompt(context, { findings = [], reviewFindings = [
     `The scene's timeline is ${fixed(context.durationSec)} s long.`,
     ...actionLines(context),
     `The scene's direction now: ${directionText(data)}`,
+    ...ownCutLines(context),
     ...(sheets.length ? ['', 'The attached images are contact sheets of your last direction, each shot at its start, middle and end:', imageList(sheets)] : []),
     '',
     'The direction is JSON with two optional parts:',
-    `- "shots": a list of {"id","label","start","framing","subject"?,"anchor"?,"over"?,"fovDeg"?,"move"?}. Each shot runs from its start to the next shot's start, the last to the end of the timeline; the first starts at 0 and each starts at least ${MIN_SHOT_SECONDS} s after the one before. id is lowercase letters, digits, "_" or "-". framing is one of ${SHOT_FRAMINGS.join(', ')}: wide, plan (straight down) and hero frame the whole scene; full (all of it), medium, close_up (the face), over_shoulder and dolly (tracking beside it) frame a subject (a placed asset's slug, followed as the beats move it) or an anchor, as large in the frame whatever its size, from the side with a clear view. over_shoulder also names "over", the cast member whose shoulder the camera looks past. fovDeg (5-120) sets the lens; move is ${CAMERA_MOVES.join(', ')}. Leave "shots" out to keep the scene's Wide, Plan and Hero shots.`,
+    `- "shots": a list of {"id","label","start","framing","subject"?,"anchor"?,"over"?,"fovDeg"?,"move"?}. Each shot runs from its start to the next shot's start, the last to the end of the timeline; the first starts at 0 and each starts at least ${MIN_SHOT_SECONDS} s after the one before. id is lowercase letters, digits, "_" or "-". framing is one of ${SHOT_FRAMINGS.join(', ')}: wide, plan (straight down) and hero frame the whole scene; full (all of it), medium, close_up (the face), over_shoulder and dolly (tracking beside it) frame a subject (a placed asset's slug, followed as the beats move it) or an anchor, as large in the frame whatever its size, from the side with a clear view. over_shoulder also names "over", the cast member whose shoulder the camera looks past. fovDeg (5-120) sets the lens; move is ${CAMERA_MOVES.join(', ')}. Leave "shots" out to keep the film's own.`,
     `- "lighting": {"preset","key"?,"fill"?,"rim"?,"colorTempK"?,"worldStrength"?,"practicals"?}. preset is one of ${LIGHTING_PRESETS.join(', ')}. key, fill and rim (0-4) scale the preset's ${data.room.outdoors ? LIGHTS_OUTDOORS : LIGHTS_IN_A_ROOM}; colorTempK (1500-12000) colors the key; worldStrength (0-5) is how bright the sky is, about 1 as it comes; practicals are lamps just above placed assets: [{"slug","watts"?,"colorTempK"?}]. Leave "lighting" out for plain light.`,
     'Cut on the action: put a shot\'s start where the beats make something worth seeing, and frame the one doing it. Keep what the instruction does not ask to change.',
     '',

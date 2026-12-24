@@ -18,7 +18,7 @@ import { TIP_SIDES, depthInto, placedBox } from './sceneBoxes.js';
 import { checkDirection, directionSchema } from './sceneDirection.js';
 
 export const WORLD_SCENE_SCHEMA = 1;
-// The scene film's timeline: three shots (Wide, Plan, Hero) of three seconds each.
+// The scene film's timeline until its action needs more.
 export const WORLD_SCENE_FPS = 24;
 export const WORLD_SCENE_SECONDS = 9;
 export const DEFAULT_ROOM = Object.freeze({ widthM: 6, depthM: 5, heightM: 2.8 });

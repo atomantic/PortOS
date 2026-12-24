@@ -11,11 +11,19 @@ import math
 import os
 from types import SimpleNamespace
 
-from portos_film.actions import LYING_DEG, tipped
+from portos_film.actions import LYING_DEG, plan, tipped
 
 SENSOR_MM = 36.0
 WALL_THICK_M = 0.05
 SHOTS = (("wide", "Wide"), ("plan", "Plan"), ("hero", "Hero"))
+# A film that follows the beats: its framing of whoever walks, reads, uses something or plays an action of their own.
+# Talking is seen close up, and everything else whole.
+FOLLOWED = {"walk_to": "dolly", "read": "medium", "use": "medium", "act": "medium"}
+FOLLOWED_LABELS = {"wide": "Wide", "full": "%s, all of it", "medium": "%s", "dolly": "%s, alongside", "close_up": "%s, close up"}
+# It opens on the whole scene for this long, no shot is shorter than the next, and somebody already at it is cut to only
+# while this much of the beat is left. So long after the last beat it shows the whole scene again, if that leaves it time to be seen.
+OPENING_S, SHORTEST_S, LEFT_TO_SEE_S = 2.0, 1.5, 0.75
+AFTER_S, CLOSING_S = 1.0, 2.0
 # How far the open air goes: the land ends there, and the cameras see a little farther.
 HORIZON_M = 6000.0
 CLIP_START_M = 0.05
@@ -46,12 +54,44 @@ def load(src):
         return json.load(handle)
 
 
+def _watched(beats, t):
+    """The beat a film shows at `t`, None between beats: something short like sitting down before an action somebody plays,
+    that before a walk or a read, and of two the one that began last. What somebody plays while they walk is seen anyway."""
+    running = [beat for beat in beats if beat["start"] <= t < beat["end"]]
+    busy = {beat.get("actor") for beat in running if beat["kind"] != "act"}
+
+    def rank(beat):
+        return ({"walk_to": 0, "read": 0, "act": 1}.get(beat["kind"], 2), beat["start"], beat["index"])
+
+    return max((beat for beat in running if beat["kind"] != "act" or beat["actor"] not in busy), key=rank, default=None)
+
+
+def _following(beats, end):
+    """`[(start, framing, slug)]` for a film nobody has directed, cut to the beats: the whole scene, then whoever does
+    something, back to who is still at it when somebody else is done, and the whole scene at the end."""
+    cut = [(0.0, "wide", None)]
+    for t in sorted({moment for beat in beats for moment in (beat["start"], beat["end"])}):
+        beat = _watched(beats, t)
+        if beat is None:
+            continue
+        shown = ("close_up" if beat.get("action") == "talk" else FOLLOWED.get(beat["kind"], "full"), beat.get("actor") or beat["prop"])
+        start = max(t, cut[-1][0] + (SHORTEST_S if cut[1:] else OPENING_S))
+        if shown != cut[-1][1:] and start + SHORTEST_S <= end and (start == t or start + LEFT_TO_SEE_S <= beat["end"]):
+            cut.append((start, *shown))
+    over = max([cut[-1][0] + SHORTEST_S] + [beat["end"] + AFTER_S for beat in beats])
+    if cut[1:] and over + CLOSING_S <= end:
+        cut.append((over, "wide", None))
+    return cut
+
+
 def shots(ctx, data=None):
     """`[{id, label, kind, start, end, ...}]` tiling the timeline, cut on frames.
 
     The directed shots (`direction.shots` in world.json) when there are any: each from its start to the next
     one's, the last to the end, with its framing as `kind` and its subject, anchor, shoulder, lens and move.
-    Otherwise three equal shots: Wide, Plan and Hero.
+    Otherwise shots that follow the beats, and without beats three equal ones: Wide, Plan and Hero.
+
+    Mirrored by sceneShots in PortOS (server/lib/worldBuilder/sceneCut.js).
     """
     fps = ctx.fps
     duration = float((ctx.song or {}).get("durationSec") or 0.0)
@@ -71,6 +111,13 @@ def shots(ctx, data=None):
                         "fovDeg": entry.get("fovDeg"), "move": entry.get("move") or "static"})
         if out:
             return out
+    beats = plan(data)["beats"] if data else []
+    if beats:
+        names = {asset["slug"]: asset["name"] for asset in data["assets"]}
+        cut = [(round(start * fps) / fps, framing, slug) for start, framing, slug in _following(beats, end)]
+        return [{"id": "s%03d" % ((index + 1) * 10), "label": FOLLOWED_LABELS[framing].replace("%s", names.get(slug, "")), "kind": framing,
+                 "start": start, "end": cut[index + 1][0] if cut[index + 1:] else end, "subject": slug}
+                for index, (start, framing, slug) in enumerate(cut)]
     edges = [round(end * index / len(SHOTS) * fps) / fps for index in range(len(SHOTS))] + [end]
     return [{"id": "s%03d" % ((index + 1) * 10), "label": label, "kind": kind, "start": edges[index], "end": edges[index + 1]}
             for index, (kind, label) in enumerate(SHOTS)]

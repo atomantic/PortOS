@@ -8,7 +8,8 @@ one stands, and the named anchors that later stages aim at. Heights are
 measured from the floor or ground right there. src/models/<slug>.glb are the
 published asset models.
 
-    describe(ctx)               the shots tiling the timeline: the directed ones, else Wide, Plan, Hero
+    describe(ctx)               the shots tiling the timeline: the directed ones, else shots that follow the beats,
+                                else Wide, Plan, Hero
     build_shot(ctx, shot)       the room or the open air, its lights and every placed asset, for one of those
                                 shots or for a look PortOS takes at the action (a shot that brings its `watch`)
     frame(ctx, shot, t, frame)  the cast and props as the beats have them at time `t`, and the shot's camera

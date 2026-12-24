@@ -168,7 +168,7 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
       </SceneSection>
 
       <SceneSection id="world-scene-look" title="Camera and light">
-        <p className="text-sm text-port-text-muted">{lookText(scene?.direction)}</p>
+        <p className="text-sm text-port-text-muted">{lookText(scene?.direction, beats)}</p>
         <Link to={worldProjectPath(project.id, 'direct')} className="port-btn port-btn-secondary">Set camera and light</Link>
         <SceneRunStatus project={project} kind="direct" />
       </SceneSection>
@@ -210,10 +210,11 @@ function CastMovement({ project, cast, onSaved }) {
   );
 }
 
-const lookText = (direction) => {
+const lookText = (direction, beats) => {
   const shots = direction?.shots?.length;
   const mood = LIGHT_MOODS.find(([id]) => id === direction?.lighting?.preset)?.[1];
-  return `${shots ? plural(shots, 'shot') : 'Three standard shots: wide, from above and at an angle'}. ${mood ? `Light: ${mood}` : 'Plain light'}.`;
+  const own = beats.length ? 'The camera follows what happens' : 'Three standard shots: wide, from above and at an angle';
+  return `${shots ? plural(shots, 'shot') : own}. ${mood ? `Light: ${mood}` : 'Plain light'}.`;
 };
 
 /** Where things stand in numbers, for someone who edits world.json or checks a size. */

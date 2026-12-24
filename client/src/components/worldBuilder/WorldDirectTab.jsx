@@ -20,6 +20,7 @@ const FRAMINGS = [
 ];
 const SUBJECT_FRAMINGS = new Set(['full', 'medium', 'close_up', 'over_shoulder', 'dolly']);
 const MOVES = [['static', 'Stays still'], ['push_in', 'Moves in'], ['pull_out', 'Moves out']];
+const MAX_SHOTS = 40;
 const LEVELS = [['key', 'Main light (×)'], ['fill', 'Soft light (×)'], ['rim', 'Edge light (×)']];
 // A shot looks at an item, or else at a named spot. No item's slug holds a space.
 const SPOT = 'at ';
@@ -39,6 +40,9 @@ const shotName = (index) => `Shot ${index + 1}`;
 const framed = ({ subject, anchor, over, ...shot }) => ({
   ...shot, ...(SUBJECT_FRAMINGS.has(shot.framing) ? { subject, anchor } : {}), ...(shot.framing === 'over_shoulder' ? { over } : {}),
 });
+/** The film's own shots as ones to edit. */
+const asEdited = (shots) => shots.slice(0, MAX_SHOTS)
+  .map(({ label, framing, subject, start }, i) => ({ id: `shot-${i + 1}`, label: label.slice(0, 60), start: Number(start.toFixed(2)), framing, subject: subject ?? undefined }));
 // Drop fields left blank, so the saved direction holds only what was set.
 const clean = (entry) => Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== undefined && value !== ''));
 
@@ -116,6 +120,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
   if (scene.dataValid === false) return <p role="alert" className="text-sm text-port-error">The scene's world.json is missing or not valid. Fix it in <Link to={sceneFilmPath(filmId)} className="underline">the film's files</Link>.</p>;
 
   const placed = (scene.assets || []).filter((asset) => asset.placement);
+  const ownShots = scene.shots || [];
   const cast = placed.filter((asset) => asset.type === 'character');
   const star = cast[0] || placed.find((asset) => asset.slug !== scene.room?.shell);
   const slugs = placed.map((asset) => asset.slug);
@@ -202,8 +207,14 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
       <SceneSection id="world-direct-shots" title="Shots">
         <p className="text-sm text-port-text-muted">
           {shots.length ? 'Each shot lasts until the next one starts. The camera follows what it looks at.'
-            : 'The scene uses three standard shots: wide, from above and at an angle. Add your own to replace them.'}
+            : scene.beats?.length ? 'The film makes its own shots, which follow what happens:' : 'The film shows the whole scene from three sides until something happens in it:'}
         </p>
+        {!shots.length && <ul className="space-y-1 text-sm" aria-label="The film's own shots">{ownShots.map((shot) => (
+          <li key={shot.start} className="grid grid-cols-[6rem_1fr] gap-2">
+            <span className="tabular-nums text-port-text-muted">{shot.start.toFixed(1)}–{shot.end.toFixed(1)} s</span>{' '}
+            <span className="min-w-0 break-words">{shot.label}</span>
+          </li>
+        ))}</ul>}
         <ol className="space-y-2" aria-label="Shots">
           {shots.map((shot, index) => (
             <li key={shot.id} className="grid grid-cols-2 gap-2 rounded border border-port-border p-2 sm:grid-cols-4">
@@ -250,12 +261,19 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
             </li>
           ))}
         </ol>
-        <button type="button" className="port-btn port-btn-secondary text-xs" disabled={shots.length >= 40}
-          onClick={() => edit(({ shots: current }) => ({ shots: [...current, {
-            id: nextShotId(current), label: `Shot ${current.length + 1}`, start: current.length ? current.at(-1).start + 2 : 0, framing: current.length ? 'medium' : 'wide',
-          }] }))}>
-          <Plus size={12} aria-hidden="true" /> Add a shot
-        </button>
+        {shots.length ? (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="port-btn port-btn-secondary text-xs" disabled={shots.length >= MAX_SHOTS}
+              onClick={() => edit(({ shots: current }) => ({ shots: [...current, {
+                id: nextShotId(current), label: `Shot ${current.length + 1}`, start: current.at(-1).start + 2, framing: 'medium',
+              }] }))}>
+              <Plus size={12} aria-hidden="true" /> Add a shot
+            </button>
+            <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => edit(() => ({ shots: [] }))}>Go back to the film's own shots</button>
+          </div>
+        ) : (
+          <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => edit(() => ({ shots: asEdited(ownShots) }))}>Change these shots</button>
+        )}
       </SceneSection>
       </fieldset>
 

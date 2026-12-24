@@ -454,7 +454,9 @@ describe('World Project workspace', () => {
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));
     const at = (position) => ({ position, rotationDeg: 0 });
     const read = {
-      filmId: 'film-9', dataValid: true, revision: 'rev-1', direction: null, findings: [], renders: [], beats: [],
+      filmId: 'film-9', dataValid: true, revision: 'rev-1', direction: null, findings: [], renders: [],
+      beats: [{ index: 0, kind: 'walk_to', actor: 'reader', anchor: 'desk_front', start: 2.0833, end: 6 }],
+      shots: [{ label: 'Wide', framing: 'wide', subject: null, start: 0, end: 2.0833 }, { label: 'Reader, alongside', framing: 'dolly', subject: 'reader', start: 2.0833, end: 9 }],
       room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null },
       assets: [
         { slug: 'reader', name: 'Reader', type: 'character', sizeMeters: { x: 0.5, y: 0.3, z: 1.7 }, placement: at([0, 0, 0]) },
@@ -466,14 +468,17 @@ describe('World Project workspace', () => {
     renderAt(`/world-builder/${ID}/direct`);
     const save = await screen.findByRole('button', { name: 'Save' });
     expect(save).toBeDisabled();
-    expect(screen.getByText(/three standard shots/)).toBeInTheDocument();
+    const own = () => screen.queryByRole('list', { name: 'The film\'s own shots' });
+    expect(within(own()).getAllByRole('listitem').map((shot) => shot.textContent)).toEqual(['0.0–2.1 s Wide', '2.1–9.0 s Reader, alongside']);
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mood' }), 'warm_desk_lamp');
     await userEvent.click(screen.getByRole('button', { name: 'Fine-tune the light' }));
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Main light (×)' }), '0.5');
     await userEvent.click(screen.getByRole('button', { name: 'Add a lamp' }));
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Item' }), 'desk-lamp');
-    await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
+    // Its own shots are what the person starts from.
+    await userEvent.click(screen.getByRole('button', { name: 'Change these shots' }));
+    expect(own()).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
     const second = within(screen.getByRole('list', { name: 'Shots' })).getAllByRole('listitem')[1];
     await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Camera' }), 'All of it');
@@ -485,8 +490,9 @@ describe('World Project workspace', () => {
     const direction = {
       lighting: { preset: 'warm_desk_lamp', key: 0.5, practicals: [{ slug: 'desk-lamp' }] },
       shots: [
-        { id: 'shot-1', label: 'Shot 1', start: 0, framing: 'wide' },
-        { id: 'shot-2', label: 'Shot 2', start: 2, framing: 'full', subject: 'reader', move: 'push_in' },
+        { id: 'shot-1', label: 'Wide', start: 0, framing: 'wide' },
+        { id: 'shot-2', label: 'Reader, alongside', start: 2.08, framing: 'full', subject: 'reader', move: 'push_in' },
+        { id: 'shot-3', label: 'Shot 3', start: 4.08, framing: 'medium' },
       ],
     };
     // A refusal shows the problems and keeps the edits.
@@ -499,11 +505,12 @@ describe('World Project workspace', () => {
     await userEvent.click(save);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
     expect(screen.queryByRole('list', { name: 'Problems' })).toBeNull();
-    expect(within(screen.getByRole('list', { name: 'Shots' })).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(screen.getByRole('list', { name: 'Shots' })).getAllByRole('listitem')).toHaveLength(3);
 
-    // Back to the scene's first lights and its own shots: the direction is cleared.
+    // Back to the scene's first lights and the film's own shots: the direction is cleared.
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mood' }), '');
-    for (const remove of screen.getAllByRole('button', { name: /^Remove Shot/ })) await userEvent.click(remove);
+    await userEvent.click(screen.getByRole('button', { name: 'Go back to the film\'s own shots' }));
+    expect(own()).toBeInTheDocument();
     api.saveWorldDirection.mockResolvedValueOnce({ saved: true, findings: [], scene: { ...read, revision: 'rev-3' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(api.saveWorldDirection).toHaveBeenLastCalledWith(ID, null, 'rev-2', { silent: true });
@@ -512,14 +519,15 @@ describe('World Project workspace', () => {
   describe('while the scene moves on under the Camera and light tab', () => {
     const film = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     const read = (revision, direction = null) => ({ filmId: 'film-9', dataValid: true, revision, direction, findings: [], renders: [], beats: [], anchors: [],
+      shots: [{ label: 'Wide', framing: 'wide', subject: null, start: 0, end: 9 }],
       room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null }, assets: [] });
     const saved = (revision, direction) => ({ saved: true, findings: [], scene: read(revision, direction) });
     const dusk = { lighting: { preset: 'dusk' } };
     const mood = () => screen.getByRole('combobox', { name: 'Mood' });
-    const shotCount = () => screen.queryAllByRole('button', { name: /^Remove Shot/ }).length;
+    const shotCount = () => screen.queryAllByRole('button', { name: 'Remove Wide' }).length;
     const saveIt = () => userEvent.click(screen.getByRole('button', { name: 'Save' }));
     const refusal = Object.assign(new Error('The scene changed'), { code: 'WORLD_SCENE_CHANGED', status: 409 });
-    const shotOne = { shots: [{ id: 'shot-1', label: 'Shot 1', start: 0, framing: 'wide' }] };
+    const shotOne = { shots: [{ id: 'shot-1', label: 'Wide', start: 0, framing: 'wide' }] };
     beforeEach(async () => {
       api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [{ id: 'run-a', kind: 'assemble', status: 'running' }], scene: film }));
       api.getWorldScene.mockResolvedValue(read('rev-1', dusk));
@@ -528,7 +536,7 @@ describe('World Project workspace', () => {
     });
 
     it('keeps the edits made during an assembly and saves them onto the scene it left', async () => {
-      await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Change these shots' }));
       api.getWorldScene.mockResolvedValue(read('rev-2', dusk));
       await changed();
       expect(shotCount()).toBe(1);
@@ -549,14 +557,14 @@ describe('World Project workspace', () => {
         await userEvent.click(screen.getByRole('tab', { name: tab }));
         await userEvent.type(await screen.findByRole('textbox', { name: box }), text);
       };
-      await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Change these shots' }));
       await userEvent.type(screen.getByRole('textbox', { name: 'How should it be filmed and lit?' }), 'Push in at dusk.');
       await typeBrief('Scene', 'What should happen?', 'She sits.');
       await userEvent.click(screen.getByRole('tab', { name: 'Assets' }));
       await userEvent.click(screen.getByRole('button', { name: 'Suggest cast, objects and places' }));
       await userEvent.type(screen.getByLabelText('What would you like to add?'), 'A porter.');
       await userEvent.click(screen.getByRole('tab', { name: 'Camera and light' }));
-      expect(await screen.findByRole('button', { name: 'Remove Shot 1' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Remove Wide' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
       expect(screen.getByRole('textbox', { name: 'How should it be filmed and lit?' })).toHaveValue('Push in at dusk.');
       await userEvent.click(screen.getByRole('tab', { name: 'Scene' }));
@@ -572,13 +580,13 @@ describe('World Project workspace', () => {
       await userEvent.click(within(leave).getByRole('button', { name: 'Discard' }));
       await userEvent.click(await screen.findByRole('link', { name: /Workshop/ }));
       await userEvent.click(await screen.findByRole('tab', { name: 'Camera and light' }));
-      await screen.findByRole('button', { name: 'Add a shot' });
+      await screen.findByRole('button', { name: 'Change these shots' });
       expect(shotCount()).toBe(0);
       expect(screen.getByRole('textbox', { name: 'How should it be filmed and lit?' })).toHaveValue('');
     });
 
     it('saves once more when only the rest of the scene changed since it was read', async () => {
-      await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Change these shots' }));
       api.saveWorldDirection.mockRejectedValueOnce(refusal).mockResolvedValueOnce(saved('rev-3', shotOne));
       api.getWorldScene.mockResolvedValue(read('rev-2', dusk));
       await saveIt();
@@ -587,7 +595,7 @@ describe('World Project workspace', () => {
     });
 
     it('asks which version to keep when camera or light itself changed, and either one can be saved', async () => {
-      await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Change these shots' }));
       api.saveWorldDirection.mockRejectedValueOnce(refusal);
       api.getWorldScene.mockResolvedValue(read('rev-2', { lighting: { preset: 'noir' } }));
       await saveIt();
@@ -643,7 +651,7 @@ describe('World Project workspace', () => {
     expect(screen.getByRole('button', { name: 'Set camera and light' })).toBeDisabled();
     // Nothing can be edited while the director works, so its result never replaces an edit made meanwhile.
     expect(screen.getByRole('combobox', { name: 'Mood' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Add a shot' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Change these shots' })).toBeDisabled();
 
     // Minutes later the run finishes: the tab reads the director's direction and says the review saw a sample.
     const sampled = { ...run, coverage: { shotsShown: [1, 3], shotCount: 5 }, findings: [{ severity: 'minor', target: 'shot 2', summary: 'The desk is dark.', suggestedFix: 'Raise the main light.' }] };
