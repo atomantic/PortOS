@@ -320,8 +320,11 @@ as `pm2 kill` or `pm2 delete all` also affect other managed apps.
 
 ### Old Code Running After Changes
 
-For development, run `npm run dev`. To serve a fresh production build, run
-`npm start` from the primary checkout.
+On a running install, run `npm run update` from the primary checkout to get
+and load new code. For local changes, run `npm run build`, then
+`npm run pm2:restart`. The restart stops running agents and renders.
+
+For development, run `npm run dev`.
 
 ## Database/Data Issues
 

@@ -235,8 +235,10 @@ evidence. See
 2. Preview the database restore. PortOS checks the dump, its checksum when
    available, and the target database. If the restore cannot find `psql`,
    install a compatible PostgreSQL client or set
-   `PORTOS_PSQL=/path/to/psql` in the server environment. If the target
-   version check fails, fix connectivity or version access and preview again.
+   `PORTOS_PSQL=/path/to/psql` as described in
+   [Change a Server Setting](TROUBLESHOOTING.md#change-a-server-setting). If the
+   target version check fails, fix connectivity or version access and preview
+   again.
 3. Confirm when ready for a **full replacement** of PortOS database contents.
    Current records and tables absent from the dump are removed. The reset
    and replay happen in one transaction. After replay, PortOS upgrades the
