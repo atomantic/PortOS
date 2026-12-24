@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Download, FolderOpen, Monitor, Trash2 } from '../icons';
 import { browserDownloadUrl } from '../../services/apiSystem.js';
 import { formatBytes, formatCount, formatDateTime } from '../../lib/formatters';
@@ -73,6 +73,8 @@ export function BrowserDownloadsSection({ status, showDownloads, setShowDownload
   // focus return target for Cancel and Escape.
   const [confirmingName, setConfirmingName] = useState(null);
   const [deletingName, setDeletingName] = useState(null);
+  const confirmingRef = useRef(null);
+  useEffect(() => { confirmingRef.current = confirmingName; }, [confirmingName]);
   const openerRef = useRef(null);
   const sectionRef = useRef(null);
   const confirmDelete = async (name) => {
@@ -80,6 +82,8 @@ export function BrowserDownloadsSection({ status, showDownloads, setShowDownload
     const deleted = await handleDeleteDownload(name);
     setDeletingName(null);
     if (!deleted) return;
+    // Another row may be asking by now: leave its question and its focus alone.
+    if (confirmingRef.current && confirmingRef.current !== name) return;
     setConfirmingName(null);
     // Move focus off the confirm button before its row unmounts, so it does not fall to the page body.
     focusGroup(sectionRef.current);

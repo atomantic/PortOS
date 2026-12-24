@@ -46,7 +46,7 @@ function PosterControls({ item, onPosterChange, getPlayhead }) {
 }
 
 export default function LightboxFooter({
-  item, isVideo, usages, onClose, onScrollToVerification,
+  paneHidden = false, item, isVideo, usages, onClose, onScrollToVerification,
   onRefine, onPromptFrom, onRemix, onSendToImage, onSendToVideo, onSendTo3d, onContinue, onFilmLook,
   imageUpscale, onClean, onRemoveWatermark, onRegenerate, regenAvailable, regenBounds,
   onPosterChange, getPlayhead, onTrimClip, videoRef, onDelete, onToggleHidden,
@@ -81,7 +81,8 @@ export default function LightboxFooter({
   useEffect(() => {
     if (active) (panelRef.current?.querySelector('[data-panel-focus]:not([disabled])') ?? panelRef.current)?.focus();
   }, [active]);
-  useEscapeKey(Boolean(active), closePanel);
+  // A hidden pane must not take the Escape that closes what covers it.
+  useEscapeKey(Boolean(active) && !paneHidden, closePanel);
 
   const closeThenRun = (handler) => {
     onClose?.();

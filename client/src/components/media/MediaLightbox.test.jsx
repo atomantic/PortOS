@@ -431,7 +431,7 @@ describe('MediaLightbox Escape cascade', () => {
     selectTool('Film look');
     expect(screen.getByTestId('film-look-pane')).toBeTruthy();
     expect(screen.getByTestId('film-look-image')).toBeTruthy();
-    expect(screen.queryByText(/Image settings/)).toBeNull();
+    expect(screen.getByText(/Image settings/)).not.toBeVisible();
     // One dialog: the look is tuned inside the viewer, not a second modal.
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
 
@@ -442,7 +442,7 @@ describe('MediaLightbox Escape cascade', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.queryByTestId('film-look-pane')).toBeNull();
-    expect(screen.getByText(/Image settings/)).toBeTruthy();
+    expect(screen.getByText(/Image settings/)).toBeVisible();
   });
 
   it('hides the film look pane on a video so no filter runs over playback', () => {
@@ -782,6 +782,19 @@ describe('MediaLightbox image edit draft', () => {
       expect(field()).toHaveFocus();
     }
     expect(onClose).not.toHaveBeenCalled();
+
+    // Film look and full screen cover the pane: Escape closes them first, then the draft is back.
+    for (const [cover, uncovered] of [
+      [() => selectTool('Film look'), () => expect(screen.queryByTestId('film-look-pane')).not.toBeInTheDocument()],
+      [() => fireEvent.click(screen.getByRole('button', { name: 'Full screen' })), () => expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument()],
+    ]) {
+      cover();
+      expect(screen.queryByRole('textbox', { name: 'What should change?' })).not.toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      uncovered();
+      expect(field()).toHaveValue('red coat');
+      expect(onClose).not.toHaveBeenCalled();
+    }
 
     rerender(<MediaLightbox item={{ ...item, key: 'image:next.png', filename: 'next.png' }} imageUpscale onClose={onClose} />);
     fireEvent.click(editButton());

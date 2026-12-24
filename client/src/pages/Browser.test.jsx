@@ -148,6 +148,19 @@ describe('Downloads delete confirmation', () => {
     expect(binOf(files[1].name)).toHaveFocus();
   });
 
+  it('leaves the question another row opened while a delete was in flight', async () => {
+    const user = userEvent.setup();
+    const deleting = Promise.withResolvers();
+    api.deleteBrowserDownload.mockReturnValue(deleting.promise);
+    render(<BrowserPage />);
+    await user.click(await screen.findByRole('button', { name: `Delete ${files[0].name}` }));
+    await user.click(within(rowOf(files[0].name)).getByRole('button', { name: 'Delete' }));
+    await user.click(binOf(files[2].name));
+    await act(async () => { deleting.resolve({}); });
+    expect(screen.queryByText(files[0].name)).not.toBeInTheDocument();
+    expect(within(rowOf(files[2].name)).getByRole('group', { name: new RegExp(files[2].name) })).toHaveFocus();
+  });
+
   it('shows one question at a time across rows', async () => {
     const user = userEvent.setup();
     render(<BrowserPage />);

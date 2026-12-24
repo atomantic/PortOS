@@ -351,53 +351,53 @@ export default function MediaLightbox({
             <FilmLookPane item={item} draft={filmLook} onBack={() => setFilmLookOpen(false)} onComplete={onFilmLookComplete} projectLook={filmLookProject} />
           </aside>
         )}
-        {!fullScreen && !filmLookShown && (
-          <SettingsPane
-            item={currentItem}
-            meta={meta}
-            isVideo={isVideo}
-            onVerificationChange={(updated) => {
-              setVerificationOverride(updated);
-              onVerificationChange?.(item, updated);
-            }}
-            onClose={onClose}
-            onRemix={onRemix}
-            onSendToImage={onSendToImage}
-            onSendToVideo={onSendToVideo}
-            onSendTo3d={onSendTo3d}
-            onContinue={onContinue}
-            onClean={onClean}
-            imageUpscale={imageUpscale}
-            onRegenerate={onRegenerate}
-            onRemoveWatermark={onRemoveWatermark}
-            regenAvailable={regenAvailable}
-            regenBounds={regenBounds}
-            copy={copy}
-            // A compact list item holds a prompt PREVIEW until its record is
-            // hydrated (#8292) — refining or editing it would treat the
-            // truncation as the saved prompt.
-            onRefine={item.compact ? undefined : () => setRefineOpen(true)}
-            onPromptFrom={item.filename || item.id ? () => setPromptFromOpen(true) : undefined}
-            pageActions={pageActions}
-            paneTitle={paneTitle}
-            rating={ratingControl || (onAnnotationChange ? { value: annotation?.rating ?? null, onRate: (next) => onAnnotationChange({ rating: next }) } : null)}
-            annotation={annotation}
-            onAnnotationChange={onAnnotationChange}
-            onPromptChange={item.compact ? undefined : onPromptChange}
-            onPosterChange={onPosterChange}
-            getPlayhead={() => videoRef.current?.currentTime ?? 0}
-            onTrimClip={onTrimClip}
-            onDelete={onDelete}
-            onToggleHidden={onToggleHidden}
-            videoRef={videoRef}
-            variantGroup={variantGroup}
-            onSelectVariant={onSelectVariant}
-            onFilmLook={filmLookAvailable ? () => setFilmLookOpen(true) : undefined}
-            quickEditParams={imageCollectionName ? { ...quickEditParams, collectionName: imageCollectionName } : quickEditParams}
-            onQuickEditQueued={onQuickEditQueued}
-            quickEditReferenceChoices={quickEditReferenceChoices}
-          />
-        )}
+        {/* Hidden, not unmounted, so an open tool keeps its draft through Film look and full screen. */}
+        <SettingsPane
+          hidden={fullScreen || filmLookShown}
+          item={currentItem}
+          meta={meta}
+          isVideo={isVideo}
+          onVerificationChange={(updated) => {
+            setVerificationOverride(updated);
+            onVerificationChange?.(item, updated);
+          }}
+          onClose={onClose}
+          onRemix={onRemix}
+          onSendToImage={onSendToImage}
+          onSendToVideo={onSendToVideo}
+          onSendTo3d={onSendTo3d}
+          onContinue={onContinue}
+          onClean={onClean}
+          imageUpscale={imageUpscale}
+          onRegenerate={onRegenerate}
+          onRemoveWatermark={onRemoveWatermark}
+          regenAvailable={regenAvailable}
+          regenBounds={regenBounds}
+          copy={copy}
+          // A compact list item holds a prompt PREVIEW until its record is
+          // hydrated (#8292) — refining or editing it would treat the
+          // truncation as the saved prompt.
+          onRefine={item.compact ? undefined : () => setRefineOpen(true)}
+          onPromptFrom={item.filename || item.id ? () => setPromptFromOpen(true) : undefined}
+          pageActions={pageActions}
+          paneTitle={paneTitle}
+          rating={ratingControl || (onAnnotationChange ? { value: annotation?.rating ?? null, onRate: (next) => onAnnotationChange({ rating: next }) } : null)}
+          annotation={annotation}
+          onAnnotationChange={onAnnotationChange}
+          onPromptChange={item.compact ? undefined : onPromptChange}
+          onPosterChange={onPosterChange}
+          getPlayhead={() => videoRef.current?.currentTime ?? 0}
+          onTrimClip={onTrimClip}
+          onDelete={onDelete}
+          onToggleHidden={onToggleHidden}
+          videoRef={videoRef}
+          variantGroup={variantGroup}
+          onSelectVariant={onSelectVariant}
+          onFilmLook={filmLookAvailable ? () => setFilmLookOpen(true) : undefined}
+          quickEditParams={imageCollectionName ? { ...quickEditParams, collectionName: imageCollectionName } : quickEditParams}
+          onQuickEditQueued={onQuickEditQueued}
+          quickEditReferenceChoices={quickEditReferenceChoices}
+        />
       </div>
       <PromptRefineModal item={item} open={refineOpen} onClose={() => setRefineOpen(false)} imageCollectionName={imageCollectionName} />
       <PromptFromMediaModal item={item} open={promptFromOpen} onClose={() => setPromptFromOpen(false)} onResult={onPromptAnalysis} />
@@ -408,7 +408,7 @@ export default function MediaLightbox({
 }
 
 function SettingsPane({
-  item, meta, isVideo,
+  hidden, item, meta, isVideo,
   onClose, onRemix, onSendToImage, onSendToVideo, onSendTo3d, onContinue, onClean, onRegenerate, onRemoveWatermark, regenAvailable, regenBounds,
   copy, onRefine, onPromptFrom, imageUpscale,
   annotation, onAnnotationChange, onPromptChange, onPosterChange, getPlayhead, onTrimClip, onDelete, onToggleHidden, videoRef,
@@ -425,6 +425,7 @@ function SettingsPane({
   };
   return (
     <aside
+      hidden={hidden}
       className={`${ASIDE_CLASSES} ${DETAILS_ASIDE_SIZE}`}
       onClick={(e) => e.stopPropagation()}
       // Let Escape reach the window's close listener and Tab reach the
@@ -436,7 +437,7 @@ function SettingsPane({
         onAnnotationChange={onAnnotationChange} onClose={onClose} />
 
       <LightboxFooter
-        item={item} isVideo={isVideo} usages={usages} onClose={onClose} onScrollToVerification={scrollToVerification}
+        paneHidden={hidden} item={item} isVideo={isVideo} usages={usages} onClose={onClose} onScrollToVerification={scrollToVerification}
         onRefine={onRefine} onPromptFrom={onPromptFrom} onRemix={onRemix} onSendToImage={onSendToImage}
         onSendToVideo={onSendToVideo} onSendTo3d={onSendTo3d} onContinue={onContinue} onFilmLook={onFilmLook}
         imageUpscale={imageUpscale} onClean={onClean} onRemoveWatermark={onRemoveWatermark} onRegenerate={onRegenerate}
