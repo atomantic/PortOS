@@ -520,7 +520,7 @@ export default function MediaCollections() {
               {visible.slice(0, collectionWindow.count).map((c) => (
                 <CollapsibleListItem key={c.id} removing={removedId === c.id} onExited={() => finishDelete(c.id)} spacing="0">
                   <div className={`bg-port-card border rounded-xl overflow-hidden flex flex-col ${selectedIds?.has(c.id) ? 'border-port-accent' : c.synthetic ? 'border-port-accent/40' : 'border-port-border'}`}>
-                    <CardTarget collection={c} selecting={selecting} aria-label={c.name} className="block aspect-square bg-port-bg relative">
+                    <CardTarget collection={c} selecting={selecting} aria-label={c.name} className="block aspect-square overflow-hidden bg-port-bg relative">
                       {c.cover ? (
                         // A cover can point at a pruned video thumbnail or an unpulled
                         // peer asset; MediaImage degrades to the syncing tile instead
