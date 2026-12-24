@@ -21,7 +21,7 @@ vi.mock('./digital-twin-context.js', () => ({
   getDigitalTwinForPrompt: async () => '',
   getDigitalTwinContextWithDocs: async () => ({ content: '', documentsUsed: [] })
 }));
-vi.mock('./digital-twin-analysis.js', async (original) => ({ applyConfidenceDimensions: (await original()).applyConfidenceDimensions }));
+vi.mock('./digital-twin-analysis.js', async (original) => ({ applyConfidenceDimensions: (await original()).applyConfidenceDimensions, refreshLocalConfidence: vi.fn() }));
 vi.mock('../../lib/databaseMaintenanceJournal.js', () => ({ assertDatabaseAdmission() {} }));
 
 const { generateEnrichmentQuestion, processEnrichmentAnswer, saveEnrichmentListDocument, getEnrichmentListItems } = await import('./digital-twin-enrichment.js');

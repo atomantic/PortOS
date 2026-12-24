@@ -653,16 +653,14 @@ function parseConfidenceResponse(response, promptToStrip = '') {
     : { error: 'Failed to parse confidence response' };
 }
 
-/**
- * Calculate confidence locally without LLM (simpler heuristic-based)
- */
-async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
+// The local estimate per dimension from keywords, documents and traits, before the answers count.
+function estimateDimensions(twinContent, traits, metaDocuments) {
   const contentLower = twinContent.toLowerCase();
   const documents = Array.isArray(metaDocuments) ? metaDocuments : [];
   const enabledDocs = documents.filter(d => d && d.enabled && d.category !== 'behavioral');
 
   // Evidence counts based on keyword presence and document existence
-  const dimensions = {
+  return {
     openness: calculateDimensionConfidence(contentLower, ['curious', 'creative', 'explore', 'novel', 'experiment', 'learn'], traits?.bigFive?.O),
     conscientiousness: calculateDimensionConfidence(contentLower, ['organize', 'plan', 'discipline', 'routine', 'structure', 'systematic'], traits?.bigFive?.C),
     extraversion: calculateDimensionConfidence(contentLower, ['social', 'energy', 'people', 'outgoing', 'network', 'collaborate'], traits?.bigFive?.E),
@@ -674,14 +672,23 @@ async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
     boundaries: calculateDimensionConfidence(contentLower, ['never', 'boundary', 'non-negotiable', 'refuse', 'limit', 'error'], null, enabledDocs.some(d => d.filename.toLowerCase().includes('non_negot') || d.filename.toLowerCase().includes('error'))),
     identity: calculateDimensionConfidence(contentLower, ['name', 'who i am', 'identity', 'role', 'purpose', 'mission'], null, enabledDocs.some(d => d.filename.toLowerCase().includes('soul') || d.category === 'core'))
   };
+}
 
+// Answers add to the estimate as they did when given, so a gap they closed stays closed.
+function addAnswers(dimensions, enrichment) {
+  const answers = answerCountsByDimension(enrichment);
+  return Object.fromEntries(Object.entries(dimensions).map(([name, estimate]) =>
+    [name, Math.min(1, estimate + (answers[name] ?? 0) * CONFIDENCE_BOOST)]));
+}
+
+/**
+ * Calculate confidence locally without LLM (simpler heuristic-based)
+ */
+async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
+  const dimensions = estimateDimensions(twinContent, traits, metaDocuments);
   let confidence = null;
   await mutateMeta((latest) => {
-    // Answers add to the estimate as they did when given, so a gap they closed stays closed.
-    const answers = answerCountsByDimension(latest.enrichment);
-    const supported = Object.fromEntries(Object.entries(dimensions).map(([name, estimate]) =>
-      [name, Math.min(1, estimate + (answers[name] ?? 0) * CONFIDENCE_BOOST)]));
-    confidence = applyConfidenceDimensions(latest, supported, null);
+    confidence = applyConfidenceDimensions(latest, addAnswers(dimensions, latest.enrichment), null);
   });
   if (!confidence) return { error: 'Local confidence calculation produced no valid dimensions', method: 'local' };
   digitalTwinEvents.emit('confidence:calculated', confidence);
@@ -859,8 +866,10 @@ export async function getGapRecommendations() {
 
   // If no confidence data, calculate it first
   if (!meta.confidence) {
-    const result = await calculateConfidence();
-    return result.confidence?.gaps || [];
+    if (await getAllTwinContent({ meta })) return (await calculateConfidence()).confidence?.gaps || [];
+    // Nothing to read yet: a stored 0% would stand as a measurement.
+    const estimate = addAnswers(estimateDimensions('', meta.traits, meta.documents), meta.enrichment);
+    return generateGapRecommendations(estimate, answerCountsByDimension(meta.enrichment));
   }
 
   // Derived from the stored scores, so a saved list never keeps an outdated category.

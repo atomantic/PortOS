@@ -95,6 +95,7 @@ export {
   analyzeTraits,
   getConfidence,
   calculateConfidence,
+  refreshLocalConfidence,
   getGapRecommendations
 } from './digital-twin-analysis.js';
 

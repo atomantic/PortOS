@@ -18,6 +18,7 @@ import {
   createDocumentInputSchema,
   updateDocumentInputSchema,
 } from '../../lib/digitalTwinValidation.js';
+import { refreshEstimate } from './shared.js';
 
 const router = Router();
 
@@ -53,6 +54,7 @@ router.get('/documents/:id', asyncHandler(async (req, res) => {
 router.post('/documents', asyncHandler(async (req, res) => {
   const data = validateRequest(createDocumentInputSchema, req.body);
   const document = await digitalTwinService.createDocument(data, { operatorAuthored: requestHasHostControl(req) });
+  await refreshEstimate();
   res.status(201).json(document);
 }));
 
@@ -66,6 +68,7 @@ router.put('/documents/:id', asyncHandler(async (req, res) => {
   if (!document) {
     throw new ServerError('Document not found', { status: 404, code: 'NOT_FOUND' });
   }
+  await refreshEstimate();
   res.json(document);
 }));
 
@@ -78,6 +81,7 @@ router.delete('/documents/:id', asyncHandler(async (req, res) => {
   if (!deleted) {
     throw new ServerError('Document not found', { status: 404, code: 'NOT_FOUND' });
   }
+  await refreshEstimate();
   res.status(204).send();
 }));
 
