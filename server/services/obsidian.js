@@ -353,8 +353,9 @@ export async function updateNote(vaultId, notePath, content, { force = false } =
   // to make the download pointless, and the kernel disagrees.
   //
   // This matters beyond "a user clicked save": updateNote is reached from
-  // BACKGROUND mirrors via upsertNote — YouTube ingest — so a wedged iCloud could strand libuv threadpool slots with no user
-  // in the loop, which is the whole-UI outage #3704 fixed on the read side.
+  // BACKGROUND mirrors via upsertNote — YouTube ingest — so a wedged iCloud
+  // could strand libuv threadpool slots with no user in the loop, which is the
+  // whole-UI outage #3704 fixed on the read side.
   //
   // A write must not silently skip, so unlike the read paths this materializes
   // and WAITS (bounded, in a child process — cancellable, which the kernel write
