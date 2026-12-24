@@ -10,10 +10,11 @@ The Privacy Center is the PII (Personally Identifiable Information) management s
 ## Subsystems
 
 ### 1. Vault
-The **Vault** is an encrypted, machine-local key-value store for sensitive personal documents and numbers:
-- Government identification (Passport numbers, SSN / Tax ID, Driver's license)
-- Financial identity (Bank account references, tax entity IDs)
-- Emergency contacts & private physical addresses
+The **Vault** is an encrypted, machine-local store for sensitive personal facts:
+- Legal name, address, phone, email and date of birth
+- SSN, passport and driver's license numbers
+- Financial accounts
+- Custom records for anything else
 
 Data in the Vault is stored encrypted at rest (`server/lib/vaultCrypto.js`) using a random key that PortOS stores as `PRIVACY_VAULT_KEY` in the install's `.env`. Backups leave the key out, so [save it separately](../BACKUP.md#what-a-snapshot-contains). Reads of personal records, subject-specific counts, and saved website-login metadata require host control. A signed-in operator or a delegated agent session can read them when authentication is enabled. A password-free install allows these reads over a local connection.
 
@@ -40,9 +41,9 @@ When changing physical addresses, phone numbers, legal names, or primary emails,
 
 ### 4. Data Brokers
 The **Data Brokers** module tracks exposure on data brokers, people-search sites, and marketing list aggregators. It manages:
-- Opt-out & CCPA / GDPR deletion request tracking
-- Direct opt-out URL shortcuts and template letters
-- Status verification dates and follow-up reminders
+- A case per broker with its status and the date of the next recheck
+- A link to the broker's search and opt-out pages, for the steps you do yourself
+- An opt-out pass that prepares each request: an email draft in Comms, or the broker's web form with the details to enter. PortOS never sends or submits either one
 
 A broker is searched once per distinct first and last name across the scan-eligible legal names (former names included). It reads as not found only when every search comes back empty; a confirmed match, wall or rate limit stops the remaining searches.
 
@@ -52,7 +53,7 @@ A broker is searched once per distinct first and last name across the scan-eligi
 |---|---|---|
 | `pii_vault` | Local encrypted vault storage (granted at subject creation) | Nothing |
 | `broker_scan` | The read-only exposure scan | Scan-eligible name and city/state, in broker search URLs |
-| `broker_optout` | Opt-out submissions and their verification re-probes | Full name, email, phone, city/state (and DOB when a broker requires it) |
+| `broker_optout` | Prepared opt-out requests and their verification re-probes | Full name, email, phone, city/state (and DOB when a broker requires it) |
 
 A vault grant never implies a broker purpose, and a scan grant never implies submissions. Revoking a broker purpose stamps `revoked_at` on its grant rows — the subject, their vault records, and the audit trail stay — so even the undeletable `self` subject can withdraw it.
 
@@ -111,6 +112,6 @@ flowchart TD
     Orgs -.-x|BLOCKED| Federation
 ```
 
-1. **Isolation**: No endpoint under `/api/privacy/*` or `/data/vault*` participates in peer sync or cloud-folder share buckets (`data/sharing/`).
+1. **Isolation**: No endpoint under `/api/privacy/*` participates in peer sync or cloud-folder share buckets (`data/sharing/`).
 2. **Prompt Injection Safety**: Privacy Center records are omitted from default RAG indices (BM25 & pgvector) used by AI agents and Chief of Staff tasks.
-3. **Auditability**: All modifications to Vault entries produce localized JSON audit entries without logging raw payload values.
+3. **Logging**: The server log names the record ID and type when a Vault record is created, changed, deleted or revealed, never its value. Consent grants and withdrawals are kept in the database.
