@@ -45,7 +45,7 @@ vi.mock('../lib/icloudFile.js', () => ({
 
 const {
   addVault, scanVault, searchNotes, searchVaultMetadata, getVaultTags, getVaultGraph,
-  getNote, updateNote, createNote, upsertNote, deleteNote
+  getNote, updateNote, createNote, editNote, deleteNote
 } = await import('./obsidian.js');
 
 const VAULT_DIR = join(tempRoot, 'vault');
@@ -341,14 +341,13 @@ describe('obsidian updateNote against an evicted note', () => {
     expect(result.message).toMatch(/try again shortly/i);
   });
 
-  it('upsertNote degrades to a skipped mirror, never a hang or a throw', async () => {
-    const icloud = await import('../lib/icloudFile.js');
-    icloud.isSuspectedDataless.mockResolvedValue(true);
-
-    // upsertNote is how the BACKGROUND mirrors (Brain daily log, YouTube ingest)
-    // reach updateNote — with no user in the loop, so it must fail quietly.
-    await expect(upsertNote(vaultId, NOTE, 'REPLACEMENT')).resolves.toBeNull();
-    expect(readFileSync(join(VAULT_DIR, NOTE), 'utf-8')).toBe(ORIGINAL);
+  it('editNote skips an evicted note rather than treating it as absent', async () => {
+    // editNote is how the BACKGROUND mirrors (Brain daily log, YouTube ingest)
+    // write — with no user in the loop, so it must fail quietly.
+    const edit = vi.fn(() => 'REPLACEMENT');
+    await expect(editNote(vaultId, 'evicted.md', edit)).resolves.toBe(false);
+    expect(edit).not.toHaveBeenCalled();
+    expect(readFileSync(join(VAULT_DIR, 'evicted.md'), 'utf-8')).toContain('mitochondria there too');
   });
 });
 

@@ -352,10 +352,10 @@ export async function updateNote(vaultId, notePath, content, { force = false } =
   // server/lib/icloudFile.js). Discarding every byte first is intuitively enough
   // to make the download pointless, and the kernel disagrees.
   //
-  // This matters beyond "a user clicked save": updateNote is reached from
-  // BACKGROUND mirrors via upsertNote — YouTube ingest — so a wedged iCloud
-  // could strand libuv threadpool slots with no user in the loop, which is the
-  // whole-UI outage #3704 fixed on the read side.
+  // This matters beyond "a user clicked save": updateNote is also reached from
+  // background mirrors (IdeaLoom), so a wedged iCloud could strand libuv
+  // threadpool slots with no user in the loop, which is the whole-UI outage
+  // #3704 fixed on the read side.
   //
   // A write must not silently skip, so unlike the read paths this materializes
   // and WAITS (bounded, in a child process — cancellable, which the kernel write
@@ -371,7 +371,7 @@ export async function updateNote(vaultId, notePath, content, { force = false } =
   // note could never be saved again from the UI. `force` restores the user's
   // agency. It re-admits exactly one blocking write, which is what this guard
   // exists to prevent — so it must only ever arrive from an explicit click, never
-  // as a retry default, and never from `upsertNote`'s background mirrors.
+  // as a retry default, and never from a background mirror.
   if (force) {
     console.warn(`⚠️ force-save bypassing the iCloud dataless screen for vault ${vaultId}`);
   } else if (await isSuspectedDataless(fullPath)) {
@@ -455,48 +455,6 @@ export async function createNote(vaultId, notePath, content = '') {
   vaultSearchIndex.delete(vault.id);
   console.log(`📓 Created note in vault ${vault.id}`);
   return await getNote(vaultId, notePath, { includeBacklinks: false });
-}
-
-/**
- * Write a note whether or not it already exists.
- *
- * `createNote` refuses an existing file and `updateNote` refuses a missing one,
- * so every mirror-a-record-into-the-vault caller has to try one and fall back to
- * the other. That ordering rule is a property of THIS adapter, not of any
- * caller, so it lives here — the YouTube-ingest transcript mirror goes through
- * this. It replaces the whole file; use `editNote` for a note the user also
- * writes in.
- *
- * CREATE first, then update on `NOTE_EXISTS` — not the other way round. Only
- * `createNote` ensures the note's parent folder, and `resolveVaultPath` cannot
- * containment-check a path whose parent does not exist yet: it falls back to the
- * un-realpath'd path, which fails the check against the realpath'd vault root
- * whenever the vault is reached through a symlink (`/var` → `/private/var` on
- * macOS, and any vault the user reaches via a symlinked home or mount). Trying
- * `updateNote` first therefore reports `INVALID_PATH` — not `NOTE_NOT_FOUND` —
- * for the very first note written into a new subfolder, and a caller keyed on
- * `NOTE_NOT_FOUND` silently mirrors nothing. Creating first sidesteps it: the
- * folder is ensured before the path is resolved, and by the time `updateNote`
- * runs the parent provably exists.
- *
- * Also swallows the "vault configured but its folder is gone" case (an unplugged
- * external drive, an iCloud container not yet materialized) as a no-op rather
- * than an error: a mirror is best-effort by nature, and the record it mirrors is
- * already stored in PortOS.
- *
- * @returns {Promise<string|null>} the note path on success, null when the write
- *   was skipped or the adapter reported an error.
- */
-export async function upsertNote(vaultId, notePath, content) {
-  const vault = await getVaultById(vaultId);
-  if (!vault || !await pathExists(vault.path)) return null;
-
-  const created = await createNote(vaultId, notePath, content);
-  if (!created?.error) return notePath;
-  if (created.error !== 'NOTE_EXISTS') return null;
-
-  const updated = await updateNote(vaultId, notePath, content);
-  return updated?.error ? null : notePath;
 }
 
 /**

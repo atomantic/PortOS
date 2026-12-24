@@ -141,6 +141,36 @@ export function buildIngestNote({ meta, url, transcript, tags, agentPrompt, capt
   return [...frontmatter, ...body].join('\n');
 }
 
+// The note is one the user writes in too, so PortOS owns only the text it last
+// wrote there (`previous`). Line ends are compared as LF; the note keeps its own.
+const toLf = (text) => text.replace(/\r\n/g, '\n');
+const withEolOf = (note, text) => (note.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text);
+
+/** True when `note` holds `part` unchanged. */
+export const noteHasPart = (note, part) => !!part && toLf(note).includes(toLf(part));
+
+/**
+ * The note text that carries `next`. `note` is null when there is no note.
+ * Returns `note` itself when `previous` is no longer in it, so a transcript the
+ * user edited is never overwritten.
+ */
+export function writeIngestNote(note, previous, next) {
+  if (note === null) return next;
+  if (!noteHasPart(note, previous)) return note;
+  return withEolOf(note, toLf(note).replace(toLf(previous), () => toLf(next)));
+}
+
+/**
+ * The note text once the ingest is forgotten: null when only PortOS's text was
+ * there (delete the file), and `note` itself when `previous` is not in it.
+ */
+export function removeIngestNote(note, previous) {
+  if (note === null) return null;
+  if (!noteHasPart(note, previous)) return note;
+  const rest = toLf(note).replace(toLf(previous), '');
+  return rest.trim() ? withEolOf(note, rest) : null;
+}
+
 /**
  * The prompt body handed to the CoS agent — "here is the content, here is what
  * the user wants done with it."
