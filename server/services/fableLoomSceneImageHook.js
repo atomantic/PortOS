@@ -64,11 +64,13 @@ const hook = createMediaJobImageHook({
   sceneKey: ({ loomId, episodeId, nodeId }) => `${loomId}:${episodeId}:${nodeId}`,
   describe: ({ loomId, nodeId }) => `${loomId.slice(0, 13)}/${nodeId.slice(0, 13)}`,
   attach: async ({ loomId, episodeId, nodeId, replaces, filename, job }) => {
+    // An automatic reroll replaces the image that failed verification, which is newer than its batch plan.
+    const isReroll = job.params.verificationRerollCount > 0;
     const visualConditioning = await conditioningForCompletedImage(job, filename);
     return attachNodeImage(loomId, episodeId, nodeId, {
       filename,
       jobId: deriveRenderJobId(job, filename),
-      replaces,
+      replaces: isReroll ? undefined : replaces,
       ...(visualConditioning ? { visualConditioning } : {}),
     });
   },

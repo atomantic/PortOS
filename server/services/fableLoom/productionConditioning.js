@@ -7,7 +7,7 @@ import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { assertVideoBackendUsable } from '../videoGen/backendPin.js';
 import { defaultVideoModelId } from '../videoGen/local.js';
 import { VIDEO_GEN_MODE, VIDEO_GEN_MODES, defaultVideoMode } from '../videoGen/modes.js';
-import { listJobs } from '../mediaJobQueue/index.js';
+import { listQueueJobs } from '../mediaJobQueue/index.js';
 import { fableLoomSceneImagesAttached } from '../fableLoomSceneImageHook.js';
 import { fableLoomSceneVideosAttached } from '../fableLoomSceneVideoHook.js';
 import { productionAssetId } from '../../lib/fableLoom/fableLoomProduction.js';
@@ -87,10 +87,12 @@ export function productionTag(run, asset) {
 /**
  * The images and clips of an episode that a queued or running media job already makes, as
  * `Map(asset id → job id)`. The queue outlives a restart and the batch records do not, and scene buttons
- * use the same queue, so this is the only full list of what must not be queued again.
+ * use the same queue, so this is the only full list of what must not be queued again. A job that is being
+ * canceled makes nothing. `listJobs` would also list jobs a restart cut off, which never end.
  */
-export const liveProductionJobs = ({ loomId, episodeId }) => new Map(listJobs()
-  .filter(({ kind, status, params }) => ['image', 'video'].includes(kind) && ['queued', 'running'].includes(status)
+export const liveProductionJobs = ({ loomId, episodeId }) => new Map(listQueueJobs({ limit: 0 })
+  .filter(({ kind, status, cancelRequested, params }) => ['image', 'video'].includes(kind)
+    && ['queued', 'running'].includes(status) && !cancelRequested
     && params?.fableLoom?.loomId === loomId && params.fableLoom.episodeId === episodeId)
   .map(({ id, kind, params: { fableLoom: tag } }) => [
     productionAssetId({ ...tag, role: kind === 'image' ? 'image' : tag.role || 'entry' }), id,
