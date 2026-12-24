@@ -36,7 +36,6 @@ import FirstRunCard from './FirstRunCard.jsx';
 
 const FEATURES = [
   { id: 'health', enabled: true },
-  { id: 'gsd', enabled: true },
   { id: 'post', enabled: true },
 ];
 

@@ -20,6 +20,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { findFfmpeg } from '../lib/ffmpeg.js';
 import { findYtDlp } from '../lib/ytdlp.js';
 import { runYtDlp, ytdlpMarkerArgs, describeYtDlpFailure } from './ytdlpRun.js';
+import { requireFfmpeg } from '../lib/ffmpeg/missing.js';
 
 /**
  * Locate yt-dlp + ffmpeg, throwing an actionable ServerError if either is
@@ -29,7 +30,7 @@ import { runYtDlp, ytdlpMarkerArgs, describeYtDlpFailure } from './ytdlpRun.js';
 export async function resolveYtDlpBinaries() {
   const [ytDlp, ffmpeg] = await Promise.all([findYtDlp(), findFfmpeg()]);
   if (!ytDlp) throw new ServerError('yt-dlp not found on PATH', { status: 500, code: 'YTDLP_MISSING' });
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  requireFfmpeg(ffmpeg);
   return { ytDlp, ffmpeg };
 }
 

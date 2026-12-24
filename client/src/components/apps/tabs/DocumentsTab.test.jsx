@@ -22,8 +22,7 @@ const listing = {
     { filename: 'README.md', exists: true },
     { filename: 'AGENTS.md', exists: false }
   ],
-  docs: ['docs/API.md', 'docs/decisions/2026-01-01-choice.md'],
-  hasPlanning: false
+  docs: ['docs/API.md', 'docs/decisions/2026-01-01-choice.md']
 };
 
 const renderTab = (initialPath = '/apps/app-1/documents') =>
@@ -105,7 +104,7 @@ describe('DocumentsTab', () => {
   });
 
   it('shows the empty state only when the root and docs/ are both empty', async () => {
-    getAppDocuments.mockResolvedValue({ documents: [], docs: [], hasPlanning: false });
+    getAppDocuments.mockResolvedValue({ documents: [], docs: [] });
 
     renderTab();
 
@@ -459,12 +458,12 @@ describe('DocumentsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
 
     await act(async () => {
-      resolveThird({ documents: [{ filename: 'NEW.md', exists: true }], docs: [], hasPlanning: false });
+      resolveThird({ documents: [{ filename: 'NEW.md', exists: true }], docs: [] });
     });
     expect(screen.getByRole('button', { name: /NEW\.md/ })).toBeInTheDocument();
 
     await act(async () => {
-      resolveSecond({ documents: [{ filename: 'STALE.md', exists: true }], docs: [], hasPlanning: false });
+      resolveSecond({ documents: [{ filename: 'STALE.md', exists: true }], docs: [] });
     });
     expect(screen.getByRole('button', { name: /NEW\.md/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /STALE\.md/ })).not.toBeInTheDocument();
@@ -472,7 +471,7 @@ describe('DocumentsTab', () => {
 
   it('skips auto-selecting firstExisting while Create mode is active', async () => {
     getAppDocuments
-      .mockResolvedValueOnce({ documents: [{ filename: 'AGENTS.md', exists: false }], docs: [], hasPlanning: false })
+      .mockResolvedValueOnce({ documents: [{ filename: 'AGENTS.md', exists: false }], docs: [] })
       .mockResolvedValueOnce(listing);
 
     renderTab();

@@ -353,7 +353,7 @@ describe('instance features', () => {
 
     const { features } = await getInstanceFeatures();
     expect(Object.fromEntries(features.map((f) => [f.id, f.enabled]))).toEqual({
-      post: true, autobiography: true, 'stitch-loop': false, datadog: true, jira: false, eidoverse: false, gsd: false, 'cos-task-templates': false, health: true,
+      post: true, autobiography: true, 'stitch-loop': false, datadog: true, jira: false, eidoverse: false, 'cos-task-templates': false, health: true,
       iterm: false, rigging: false, 'docker-containment': false, facetime: false, imessage: true, signal: true, x: true, 'stacker-news': true,
       'decision-classifiers': true,
     });
@@ -519,7 +519,6 @@ describe('instance features', () => {
         instanceFeatures: {
           post: { enabled: true },
           health: { enabled: true },
-          gsd: { enabled: true },
         },
       };
 
@@ -548,11 +547,9 @@ describe('instance features', () => {
       expect(mock.settings.instanceFeatures).toEqual({
         post: { enabled: true },
         health: { enabled: true },
-        gsd: { enabled: true },
       });
       expect(await isInstanceFeatureEnabled('post')).toBe(true);
       expect(await isInstanceFeatureEnabled('health')).toBe(true);
-      expect(await isInstanceFeatureEnabled('gsd')).toBe(true);
       expect(byId(result.domains, 'health')).toMatchObject({ enabled: false });
       expect(byId(result.domains, 'brain-training')).toMatchObject({ enabled: false });
       expect(byId(result.features, 'post')).toMatchObject({ enabled: true });

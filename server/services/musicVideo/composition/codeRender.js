@@ -15,6 +15,7 @@ import { requireTrustedMusicVideoSource } from '../importedSourceTrust.js';
 import { songWindowMux } from '../clipSoundMix.js';
 import { buildCodeDocument } from './codeComposition.js';
 import { buildCodeTimeline, buildSongDocument, codeFrameSize, paletteFromProject, quantizeSongDuration } from './codeTimeline.js';
+import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 
 // The composition browser and ffmpeg mux are loaded only when a render runs,
 // so unit tests of the footage renderer can keep a partial ffmpeg mock.
@@ -81,8 +82,7 @@ export async function encodeCodeComposition({
   const { findFfmpeg, runFfmpegProcess, edgeFadeFilter } = await import('../../../lib/ffmpeg.js');
   const { openComposition } = await import('../../htmlComposition/browser.js');
   const { encodeComposition } = await import('../../htmlComposition/encode.js');
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const root = join(PATHS.data, directory);
   await ensureDir(root);
   await writeFile(join(root, 'index.html'), html);

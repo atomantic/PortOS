@@ -38,7 +38,7 @@ function closeOnEscape(event) {
   menu.querySelector('summary').focus();
 }
 
-export default function FilmProjectMenu({ work, draft, renaming, setRenaming, busy, slotsBusy, revision, stillJobs, clipJobs, developmentCount, chapters, summaryRef, onSwitchVersion }) {
+export default function FilmProjectMenu({ work, draft, renaming, setRenaming, busy, slotsBusy, revision, stillJobs, clipJobs, developmentCount, changes, chapters, summaryRef, onSwitchVersion }) {
   const navigate = useNavigate();
   const mounted = useMounted();
   const [pendingSwitch, setPendingSwitch] = useState(null);
@@ -82,6 +82,7 @@ export default function FilmProjectMenu({ work, draft, renaming, setRenaming, bu
             if (stranded) setPendingSwitch({ id: target, stranded });
             else onSwitchVersion(target);
           }} />}
+          {changes}
           {pendingSwitch && (
             <div role="alertdialog" aria-label="Switch version with renders in flight" className="space-y-1 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs">
               <p>{plural(pendingSwitch.stranded, 'render')} in flight {pendingSwitch.stranded === 1 ? 'was' : 'were'} started for a version this one is not made from, so {pendingSwitch.stranded === 1 ? 'it' : 'they'} will stay in Media History instead of joining the film.</p>

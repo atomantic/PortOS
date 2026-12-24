@@ -63,6 +63,7 @@ import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
 import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const PROJECTS_FILE = join(PATHS.data, 'video-projects.json');
 
@@ -771,8 +772,7 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
     }
   }
 
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
 
   const timeline = await resolveTimeline(project);
   await ensureDir(PATHS.videos);

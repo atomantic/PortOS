@@ -227,7 +227,7 @@ export async function publishChiptuneTrack({ trackId, appId, subdir, slug }) {
     : '';
   const baseNote = isOgg
     ? 'Godot auto-imports the OGG; enable "Loop" in its import settings for seamless background playback.'
-    : 'ffmpeg was not found, so the loop was published as WAV. Install ffmpeg for OGG output.';
+    : 'ffmpeg was not found, so the loop was published as WAV. Install it in Settings → Software for OGG output.';
   console.log(`🎮 Published chiptune for track ${trackId} to app ${app.id} (${stemFilenames.length} stems)`);
   return {
     appId: app.id,

@@ -29,6 +29,7 @@ import { captureMusicVideoEvidence, musicVideoDependencyChanges } from '../../..
 import { resolveRenderVideoFile } from '../render/finalRenderFile.js';
 import { requireProject } from '../requireProject.js';
 import { shotSegmentDir } from '../render/shotSegmentPaths.js';
+import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 
 const SHOT_PREVIEW_VERSION = 1;
 const DEFAULT_FPS = 24;
@@ -90,8 +91,7 @@ async function extractFinalRenderSlice({ finalPath, sliceStart, sliceDuration, t
   if (existsSync(targetPath)) return targetPath;
   return runDeduped(targetPath, async () => {
     if (existsSync(targetPath)) return targetPath;
-    const ffmpeg = await findFfmpeg();
-    if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+    const ffmpeg = requireFfmpeg(await findFfmpeg());
     await mkdir(join(targetPath, '..'), { recursive: true });
     const partial = `${targetPath}.${randomUUID()}.partial.mp4`;
     const preSeek = Math.max(0, sliceStart - PRE_SEEK_MARGIN_SEC);

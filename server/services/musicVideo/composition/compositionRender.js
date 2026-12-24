@@ -26,6 +26,7 @@ import { findFfmpeg } from '../../../lib/ffmpeg.js';
 import { safeChildProcessOptions } from '../../../lib/processEnv.js';
 import { killWithEscalation } from '../../../lib/killWithEscalation.js';
 import { buildTypographyDocument, LYRIC_FONT_FILE, TITLE_CARD_MONO_FONT_FILE, overlayWindows } from './composition.js';
+import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 
 const sharedFont = (file) => fileURLToPath(new URL(`../documentTemplates/shared/fonts/${file}`, import.meta.url));
 const LYRIC_FONT_SOURCE = sharedFont(LYRIC_FONT_FILE);
@@ -217,8 +218,7 @@ export async function renderTypographyOverlays({ jobId, cues, style, width, heig
       : (dir) => lyrics.stage(dir, lyrics.project, { width, height, fps, durationSec }),
   }));
   if (pages.length === 0) return [];
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new Error('ffmpeg not found on PATH');
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const root = scratchPath(jobId);
   // The caller's signal abort is a cancel. This one is also aborted when a
   // frame times out, and that reason is not a cancel.

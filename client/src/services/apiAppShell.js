@@ -93,12 +93,6 @@ export const getMaintenanceStatus = (options) => request('/system/maintenance', 
 export const getCosAgent = (id, { lines, ...options } = {}) =>
   request(`/cos/agents/${encodeURIComponent(id)}${lines ? `?${new URLSearchParams({ lines })}` : ''}`, options);
 
-export const submitCosAgentFeedback = (id, feedback, options = {}) => request(`/cos/agents/${encodeURIComponent(id)}/feedback`, {
-  method: 'POST',
-  body: JSON.stringify(feedback),
-  ...options
-});
-
 // Resolved feature tiers, pin updates and focused-visit reporting.
 export const postFeatureVisit = (path, options) =>
   request('/feature-priorities/visit', { method: 'POST', body: JSON.stringify({ path }), ...options, silent: true, hostControlOptional: true });

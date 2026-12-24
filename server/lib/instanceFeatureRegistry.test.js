@@ -28,7 +28,7 @@ describe('instance feature registry', () => {
   });
 
   it('keeps managed-app feature overrides inside the registered catalog', () => {
-    expect(APP_FEATURE_IDS).toEqual(['datadog', 'jira', 'gsd']);
+    expect(APP_FEATURE_IDS).toEqual(['datadog', 'jira']);
     expect(APP_FEATURE_IDS.every((id) => INSTANCE_FEATURE_IDS.includes(id))).toBe(true);
     expect(new Set(APP_FEATURE_IDS).size).toBe(APP_FEATURE_IDS.length);
   });
@@ -195,8 +195,8 @@ describe('shouldWarmInstanceFeature', () => {
 
   it('skips untouched off-by-default features without detectors, respects group-off, and fails open on corrupt settings', () => {
     expect(shouldWarmInstanceFeature('eidoverse', {})).toBe(false);
-    expect(shouldWarmInstanceFeature('gsd', {})).toBe(false);
-    expect(shouldWarmInstanceFeature('gsd', { instanceFeatures: { gsd: { enabled: true } } })).toBe(true);
+    expect(shouldWarmInstanceFeature('docker-containment', {})).toBe(false);
+    expect(shouldWarmInstanceFeature('docker-containment', { instanceFeatures: { 'docker-containment': { enabled: true } } })).toBe(true);
 
     const commsOff = { instanceFeatureGroups: { comms: { enabled: false } } };
     expect(shouldWarmInstanceFeature('imessage', commsOff)).toBe(false);
@@ -206,7 +206,7 @@ describe('shouldWarmInstanceFeature', () => {
       instanceFeatures: { imessage: { enabled: true } },
     })).toBe(true);
 
-    expect(shouldWarmInstanceFeature('gsd', {}, { corrupt: true })).toBe(true);
+    expect(shouldWarmInstanceFeature('docker-containment', {}, { corrupt: true })).toBe(true);
     expect(shouldWarmInstanceFeature('rigging', { instanceFeatures: { rigging: { enabled: false } } }, { corrupt: true })).toBe(true);
   });
 });
