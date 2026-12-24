@@ -51,9 +51,12 @@ const PROJECT_EVENTS = ['creative-director:project:changed'];
 const COMMISSION_EVENTS = ['commission:changed'];
 const SKETCH_EVENTS = ['creative-sketch:changed'];
 
-// Snapshot of the editable fields. `enabled` is excluded because Pause/Resume
-// persists it on its own and must not make the form look dirty.
-const snapshotForm = (form) => JSON.stringify({ ...toPayload(form), enabled: null });
+// What Save sends. Pause and Resume own `enabled`, so a save never carries it.
+const editedFields = (form) => {
+  const { enabled: _enabled, ...fields } = toPayload(form);
+  return fields;
+};
+const snapshotForm = (form) => JSON.stringify(editedFields(form));
 
 export default function CreativeCommissionDetail() {
   const { id } = useParams();
@@ -80,21 +83,9 @@ function CommissionDetail({ id }) {
   const configRef = useRef(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
-  // Sync the form to the loaded record ONLY when the target id first resolves —
-  // never on the in-place record swaps that rating / Run Now / save trigger, or
-  // they'd silently discard unsaved field edits. Keying on the last-synced id
-  // makes an in-place update of the same id a no-op here.
-  const syncedIdRef = useRef(null);
   // Last form state the server is known to hold; a differing form is unsaved.
   const [savedSnapshot, setSavedSnapshot] = useState(null);
-  useEffect(() => {
-    if (commission && syncedIdRef.current !== commission.id) {
-      const synced = toForm(commission);
-      setForm(synced);
-      setSavedSnapshot(snapshotForm(synced));
-      syncedIdRef.current = commission.id;
-    }
-  }, [commission]);
+  const isDirty = savedSnapshot !== null && snapshotForm(form) !== savedSnapshot;
 
   // The set of CD projects referenced by this commission's runs. Fetch ONLY
   // those (#4148) — the batch `?ids=` filter costs one round trip sized to this
@@ -152,20 +143,29 @@ function CommissionDetail({ id }) {
 
   const patchForm = useCallback((path, value) => setForm((prev) => patchFormState(prev, path, value)), []);
 
-  // A run uses up the first note. Show the list it left; from a list the user is changing, take only the used one out.
-  const displayedNotes = form.sketchSet?.notes;
-  const latestNotes = commission?.sketchSet?.notes.join('\n');
+  // Follow the record while nothing is unsaved. Unsaved edits stay, except that a run uses up the first note:
+  // take the used one out of the list the user is changing, so Save does not send it back.
   useEffect(() => {
-    if (latestNotes === undefined || savedSnapshot === null || saving || syncedIdRef.current !== commission?.id) return;
+    if (!commission || saving) return;
+    const latest = toForm(commission);
+    const latestSnapshot = snapshotForm(latest);
+    if (latestSnapshot === savedSnapshot) return;
+    if (!isDirty) {
+      setForm(latest);
+      setSavedSnapshot(latestSnapshot);
+      return;
+    }
+    const latestNotes = commission.sketchSet?.notes;
     const saved = JSON.parse(savedSnapshot);
-    const previous = saved.sketchSet?.notes.join('\n');
-    if (latestNotes === previous) return;
-    const used = (saved.sketchSet?.notes ?? []).filter((note) => !commission.sketchSet.notes.includes(note));
-    const notes = displayedNotes === previous ? latestNotes
+    const previousNotes = saved.sketchSet?.notes;
+    if (!latestNotes || latestNotes.join('\n') === previousNotes?.join('\n')) return;
+    const used = (previousNotes ?? []).filter((note) => !latestNotes.includes(note));
+    const displayedNotes = form.sketchSet?.notes;
+    const notes = displayedNotes === previousNotes?.join('\n') ? latestNotes.join('\n')
       : displayedNotes.split('\n').filter((line) => !used.includes(line.trim())).join('\n');
     setForm((prev) => ({ ...prev, sketchSet: { ...prev.sketchSet, notes } }));
-    setSavedSnapshot(JSON.stringify({ ...saved, sketchSet: { ...saved.sketchSet, notes: commission.sketchSet.notes } }));
-  }, [commission, displayedNotes, latestNotes, savedSnapshot, saving]);
+    setSavedSnapshot(JSON.stringify({ ...saved, sketchSet: { ...saved.sketchSet, notes: latestNotes } }));
+  }, [commission, form, isDirty, savedSnapshot, saving]);
 
   const handleSave = async () => {
     const err = validateForm(form);
@@ -173,7 +173,7 @@ function CommissionDetail({ id }) {
     setSaving(true);
     const submitted = snapshotForm(form);
     try {
-      const updated = await updateCommission(id, toPayload(form), { silent: true });
+      const updated = await updateCommission(id, editedFields(form), { silent: true });
       setSavedSnapshot(submitted);
       setCommission((prev) => ({ ...updated, feedback: prev?.feedback ?? updated.feedback }));
       toast.success('Commission updated');
@@ -184,14 +184,13 @@ function CommissionDetail({ id }) {
     }
   };
 
-  const isDirty = savedSnapshot !== null && snapshotForm(form) !== savedSnapshot;
   const leaveGuard = useUnsavedChangesGuard(isDirty);
   const runBlockedReason = saving ? 'Saving changes…' : isDirty ? 'Save configuration changes before running' : null;
 
   const handleDelete = async () => {
     try {
       await deleteCommission(id, { silent: true });
-      setSavedSnapshot(null); // Nothing is left to save.
+      setSavedSnapshot(snapshotForm(form)); // Nothing is left to save.
       toast.success(commissionStopCopy(commission).deletedToast);
       navigate('/creative-commission');
     } catch (e) {
@@ -245,13 +244,11 @@ function CommissionDetail({ id }) {
     if (!commission) return;
     const next = !commission.enabled;
     setCommission((prev) => ({ ...prev, enabled: next }));
-    setForm((prev) => ({ ...prev, enabled: next }));
     try {
       await updateCommission(id, { enabled: next }, { silent: true });
       toast.success(next ? commissionStopCopy(commission).resumedToast : commissionStopCopy(commission).pausedToast);
     } catch (e) {
       setCommission((prev) => ({ ...prev, enabled: !next }));
-      setForm((prev) => ({ ...prev, enabled: !next }));
       toast.error(e?.message || 'Update failed');
     }
   };

@@ -52,7 +52,7 @@ const INTENT_PLACEHOLDER = `something surreal, dreamlike, unsettlingly beautiful
 Describe the cause, not the effect: physics and emotion, not adjectives.
 One causal beat per shot, in order. Diegetic audio only, no music.`;
 
-export default function CommissionConfigForm({ form, patchForm, saving, onSave, onCancel, saveLabel = 'Save' }) {
+export default function CommissionConfigForm({ form, patchForm, saving, onSave, onCancel, saveLabel = 'Save', showEnabled = false }) {
   const userTimezone = useUserTimezone();
   const { generation } = form;
   const models = useBackendModels(form.sketchSet ? [] : backendFieldsForAbility(form.targetAbility));
@@ -114,14 +114,17 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
             placeholder="Nightly Surreal"
           />
         </div>
-        <label className="flex items-center gap-2 text-sm text-gray-300">
-          <input
-            type="checkbox"
-            checked={form.enabled}
-            onChange={(e) => patchForm(['enabled'], e.target.checked)}
-          />
-          Enabled (fires on schedule)
-        </label>
+        {/* A saved commission has Pause and Resume for this. */}
+        {showEnabled && (
+          <label className="flex items-center gap-2 text-sm text-port-text">
+            <input
+              type="checkbox"
+              checked={form.enabled}
+              onChange={(e) => patchForm(['enabled'], e.target.checked)}
+            />
+            Enabled (fires on schedule)
+          </label>
+        )}
       </section>
 
       {/* Everything a set needs comes first; what follows is optional. */}
