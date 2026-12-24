@@ -9,6 +9,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { CLIP_LABEL } from '../designerStyles';
+import useSwapFocus from '../../../hooks/useSwapFocus';
 import { fitCanvas } from '../studio/studioCanvas';
 import {
   barNumberAt, clipPassSeconds, clipPlaySeconds, mapClip, moveClip, setClipFades, snapSeconds, trimClipEnd, trimClipStart,
@@ -76,6 +77,8 @@ function FadeShape({ clip, pxPerSec }) {
 
 export default function DawClipTrack({ lane, color, session, sources, width, pxPerSec, snap, selectedClipId, onSelect, onEdit, onSeek }) {
   const statusId = useId();
+  // An undo can remove the clip that has the keyboard: its lane takes over.
+  const laneRef = useSwapFocus(lane.clips.length);
   const [drag, setDrag] = useState(null); // { clipId, mode, x, origin, preview, moved }
   const synthPreview = !lane.clips.length && lane.kind === 'synth' ? sources[synthBufferKey(lane.id)] : null;
   const clips = lane.clips.length ? lane.clips : synthPreview?.status === 'ready' ? [synthClip(lane, synthPreview.seconds)] : [];
@@ -125,6 +128,7 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
   return (
     // The clip buttons and the ruler are the keyboard path; a press on empty track space is a pointer shortcut for seeking.
     <div
+      ref={(node) => { laneRef.current = node?.closest('[data-daw-lane]') ?? null; }}
       className="relative h-20 shrink-0 bg-port-bg/60"
       style={{ width }}
       onPointerMove={move}
