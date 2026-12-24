@@ -1,3 +1,4 @@
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { Gauge, HardDrive, Zap } from '../icons';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
 import {
@@ -268,7 +269,7 @@ export const LOCAL_RUNTIME_DESCRIPTORS = {
       uninstallDetail: 'Removes the PortOS-managed Splash runtime files. Downloaded models and provider presets are kept for reinstall. Existing providers for this server will not work until a server is available again.',
       requirement: 'Requires macOS 26.4 or later and an Apple M3 or newer.',
       download: 'Downloads the Splash runtime (about 120 MB) and the model chosen above with its DFlash drafter. Other prepared models keep their cache. Leave additional room for the prepared cache.',
-      provider: 'When it is ready, enable an existing Splash preset under AI Providers.',
+      provider: `When it is ready, enable an existing Splash preset under ${PROVIDERS_PAGE_BREADCRUMB}.`,
     },
     toRow: bundleRow,
   },
@@ -307,7 +308,7 @@ export const LOCAL_RUNTIME_DESCRIPTORS = {
       requirement: 'Requires macOS 26 or later and an Apple M5 Max with at least 36 GiB of unified memory.',
       download: 'Downloads about 19 GiB of Inkling 2 Mini weights, plus the runtime and its Python environment.',
       repair: 'Clear and rebuild the mkserve engine cache using the checkpoint already on this machine.',
-      provider: 'When it is ready, enable an existing mkserve preset under AI Providers.',
+      provider: `When it is ready, enable an existing mkserve preset under ${PROVIDERS_PAGE_BREADCRUMB}.`,
     },
     toRow: bundleRow,
   },

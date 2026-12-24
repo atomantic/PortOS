@@ -29,7 +29,7 @@ const CONFIG_FAULT_REMEDIES = {
   NO_MODEL: 'Select a model in the review chain.',
   REVIEWER_COMMAND_PERMISSION_DENIED: 'Use a compatible non-interactive review transport or supported tool-free vendor configuration; keep command, network and write permissions disabled.',
   REVIEWER_ACCESS_DENIED: 'Select an accessible service or model, or correct provider access.',
-  REVIEWER_UNSUPPORTED: 'Set its command or switch it to API mode in AI Providers.',
+  REVIEWER_UNSUPPORTED: `Set its command or switch it to API mode in ${PROVIDERS_PAGE_BREADCRUMB}.`,
 };
 
 const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);

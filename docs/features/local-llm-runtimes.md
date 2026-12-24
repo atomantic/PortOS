@@ -1,6 +1,6 @@
 # Local LLM runtimes
 
-Manage servers in **Models → Runtimes** and enable presets in **AI Providers**. Keep these endpoints on loopback. For private fleet inference, see [dedicated host setup](./fleet-llm-host.md).
+Manage servers in **Models → Runtimes** and enable presets in **Models → Providers**. Keep these endpoints on loopback. For private fleet inference, see [dedicated host setup](./fleet-llm-host.md).
 
 | Host | Runtime | Default API |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ benchmarked Apple Silicon trial path.
 
 1. On **Models → Runtimes → Local Runtime Servers**, install MTPLX. PortOS uses its private environment under `data/tools/mtplx`.
 2. Use **Download default checkpoint** or search **Find a checkpoint** for an MTPLX-compatible MTP model. Checkpoints are separate downloads. A community MLX checkpoint needs explicit MTPLX support.
-3. Choose the cached checkpoint, **Save configuration**, and start. Alternatively, use the MTPLX checklist under **AI Providers** to install and start with the verified default. An empty cache requires **Download the default model & start MTPLX**.
+3. Choose the cached checkpoint, **Save configuration**, and start. Alternatively, use the MTPLX checklist under **Models → Providers** to install and start with the verified default. An empty cache requires **Download the default model & start MTPLX**.
 4. Use **MTPLX (local MTP)** for ordinary API generation or **OpenCode MTPLX** CLI/TUI for CoS coding. PortOS refreshes managed model lists when the server or cache changes. Use **Refresh Models** for an externally started server.
 
 **Idle release** stops PortOS's process after the configured idle window. The next PortOS request loads the saved checkpoint again. Direct clients neither reset that timer nor start the process, so set the window to `0` if they need continuous access. MTPLX starts on demand and **Save PM2 list for reboot** excludes it. An external server appears as **Running (external)** and remains under its operator's control.
@@ -169,7 +169,7 @@ Slotstream streams MoE expert weights from SSD. Open **Models → Runtimes → L
 1. Under **Slotstream (SSD-streaming MoE)**, select **Add a checkpoint**. Review its disk estimate, choose **Download checkpoint**, and wait for verification. An interrupted transfer can resume on the next attempt.
 2. Choose the cached checkpoint and check the memory plan before starting. Save a checkpoint, port and optional memory cap with **Save configuration**. `SLOTSTREAM_MODEL_DIR` overrides the default `~/.slotstream/models` location ([Change a Server Setting](../TROUBLESHOOTING.md#change-a-server-setting)).
 3. Press **Start Slotstream** or let a PortOS request start it with the saved options. Starting requires a cached checkpoint. The default endpoint is `http://127.0.0.1:5564/v1`. Port 11434 is reserved for Ollama.
-4. Enable the **Slotstream (SSD-streaming MoE)** API preset under **AI Providers** for supported text generation tasks. Use the checkpoint actually loaded. CoS coding requires a separate tool-capable harness.
+4. Enable the **Slotstream (SSD-streaming MoE)** API preset under **Models → Providers** for supported text generation tasks. Use the checkpoint actually loaded. CoS coding requires a separate tool-capable harness.
 
 Set **Idle release** to free memory after the configured window. Only traffic routed through PortOS resets the timer or starts an idle process. Set it to `0` for a process serving direct clients. **Save PM2 list for reboot** omits Slotstream so boot leaves its memory available. Run `pm2 logs portos-slotstream` on the host to inspect startup.
 
@@ -391,7 +391,7 @@ daemon, with its model list pulled live from Ollama.
    put **LiteLLM** in front to translate Anthropic ↔ OpenAI.)
 3. **Pick a variant** — after `./update.sh` (or a server restart), both
    **Claude Ollama (local model)** (CLI) and **Claude Ollama TUI (local model)**
-   appear on the **AI Providers** page, disabled by default. Enable the one you
+   appear on **Models → Providers**, disabled by default. Enable the one you
    want. Edit `ANTHROPIC_BASE_URL` if your Ollama isn't on `localhost:11434`
    (e.g. `http://<remote-host>:11434`).
 4. **Refresh models** — hit the provider's **Refresh Models** button. PortOS pulls the

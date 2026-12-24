@@ -1,3 +1,4 @@
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { Link } from '../../lib/router/index.js';
 import { Cpu, Box, Play, Square, Download, ArrowUpCircle, Power, PowerOff, RefreshCw, Save, Settings2, ExternalLink, Server, Trash2 } from '../icons';
 import useBaselineDraft from '../../hooks/useBaselineDraft.js';
@@ -601,7 +602,7 @@ export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInPro
       <p className="text-xs text-gray-400">{requirement} {download}</p>
       <p className="text-xs text-gray-400">
         PortOS manages its own copy on this machine, binds it to loopback, and leaves the default backend unchanged.
-        {' '}{provider} <Link className="text-port-accent hover:underline" to="/ai">Open AI Providers</Link>.
+        {' '}{provider} <Link className="text-port-accent hover:underline" to="/ai">Open {PROVIDERS_PAGE_BREADCRUMB}</Link>.
       </p>
       {id === 'splash' && (
         <p className="text-xs text-gray-400">

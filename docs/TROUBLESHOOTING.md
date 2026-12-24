@@ -229,8 +229,8 @@ node scripts/pm2-cli.js restart portos-cos
 If an existing provider with an explicit path or custom `PATH` override stops
 launching via CoS after upgrading, migrate it using either option:
 
-1. **Switch to the bare allowlisted command (recommended)**: open **AI Providers
-   → Edit** on the provider and use the migration banner to switch `Command` to
+1. **Switch to the bare allowlisted command (recommended)**: open **Models →
+   Providers → Edit** on the provider and use the migration banner to switch `Command` to
    the bare binary name (for example `codex`) and remove runner-blocked `envVars`
    such as `PATH`. Ensure the binary is on the `portos-cos` process `PATH`.
 2. **Allowlist a trusted installation directory**: add the directory containing

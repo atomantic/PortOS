@@ -1,3 +1,4 @@
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { ArrowRightLeft, Power, PowerOff, Star } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatContextLength } from '../../lib/formatters';
@@ -63,7 +64,7 @@ export default function LocalLlmBackendCard({
           <span
             className={contextBelowAgentFloor ? 'text-port-warning' : undefined}
             title={contextBelowAgentFloor
-              ? `Loaded models are running at ${runtimeContextLabel} — below what an agent harness (Claude Ollama / OpenCode Ollama) usually needs. Set "Local num_ctx" on that provider in AI Providers to reload Ollama at a larger window.`
+              ? `Loaded models are running at ${runtimeContextLabel} — below what an agent harness (Claude Ollama / OpenCode Ollama) usually needs. Set "Local num_ctx" on that provider in ${PROVIDERS_PAGE_BREADCRUMB} to reload Ollama at a larger window.`
               : `Loaded models are running at ${runtimeContextLabel}`}
           >
             {' · '}{runtimeContextLabel}
