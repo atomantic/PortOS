@@ -108,9 +108,7 @@ export const EXCLUSIVE_TESTS = [
   // Whole-tree scans compete for filesystem and CPU time with ordinary suites.
   // Let each aggregate guard keep its existing deadlines on the quiet worker.
   ...GUARD_AGGREGATE_RUNNERS,
-  // The real dependency walk and nested launcher lifecycle keep their deadlines
-  // after parallel work has drained (#22730).
-  '../scripts/lib/testMemo.disk.test.js',
+  // Nested launchers keep their deadlines after parallel work has drained (#22730).
   '../scripts/run-ci-tests.selection.test.js',
   '../scripts/run-ci-tests.admission.test.js',
   '../scripts/run-ci-tests.memoShards.test.js',

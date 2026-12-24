@@ -317,7 +317,7 @@ const matchesArea = ({ id, label, codeGlobs }, query) => `${id} ${label} ${codeG
 // Areas a title names exactly, spaces or hyphens alike. A nav label alone may be only one area's sub-page, so
 // areas with a page of that name, or the whole word in their id or label, are candidates too. A code glob alone
 // does not dispute a single page: a word in a file name says nothing about the page.
-export async function areasForLabel(label) {
+async function areasForLabel(label) {
   const [{ FEATURE_AREAS, areaForNavPath }, { NAV_COMMANDS_WITH_SEARCH }] = await Promise.all([
     import('../server/lib/featureAreas.js'),
     import('../server/lib/navSearchMetadata.js'),

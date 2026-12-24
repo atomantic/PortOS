@@ -91,11 +91,6 @@ export async function startCollectionFixture({
       const failure = copies.find(copy => copy.status === 'rejected');
       if (failure) throw failure.reason;
     }
-    await mkdir(join(root, 'scripts/perf'), { recursive: true });
-    for (const file of ['collectionFixtureWorker.js', 'collectionFixtureData.js', 'collectionFixtureSeed.js']) {
-      await cp(join(codeRoot, 'scripts/perf', file), join(root, 'scripts/perf', file));
-    }
-    await cp(join(codeRoot, 'scripts/perf/assets'), join(root, 'scripts/perf/assets'), { recursive: true });
     await writeFile(join(root, 'package.json'), '{"type":"module"}\n');
     await symlink(join(codeRoot, 'server/node_modules'), join(root, 'server/node_modules'), 'junction');
     startup.record({ phase: 'parent-database' });
