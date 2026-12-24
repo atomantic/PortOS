@@ -252,6 +252,15 @@ describe('goal row accessibility', () => {
     expect(within(indicator).getByText(label)).toHaveClass('sr-only');
     expect(indicator.querySelector(`svg.lucide-${icon}`)).toHaveAttribute('aria-hidden', 'true');
   });
+
+  it('says in the row and its name that a goal is finished or resting', async () => {
+    const goals = [['done', 'completed'], ['given-up', 'abandoned'], ['open', 'active']]
+      .map(([id, status]) => ({ ...GOALS[1], id, title: `Example ${id}`, status }));
+    await renderList(vi.fn(), { data: { roots: goals, flat: goals } });
+    expect(screen.getByRole('button', { name: /^Example done\s*Completed/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Example given-up\s*Abandoned/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Example open/ })).not.toHaveTextContent(/active|completed/i);
+  });
 });
 
 describe('work PortOS recorded for a goal', () => {

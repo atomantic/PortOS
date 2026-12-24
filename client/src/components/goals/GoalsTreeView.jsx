@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { useNavigate } from '../../lib/router/index.js';
 import { Plus, Wand2, Type } from '../icons';
 import SearchField from '../ui/SearchField';
-import { GOALS_TREE_PATH, goalTreeDetailPath } from './goalConstants';
+import { GOALS_TREE_PATH, goalTreeDetailPath, restingGoalLabel } from './goalConstants';
 import { layoutGoalNodes } from './goalTreeLayout';
 import {
   DIMMED_LABEL_OPACITY,
@@ -558,6 +558,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
                 </span>
               )}
               {CATEGORY_CONFIG[hoveredNode.category]?.label} &middot; {HORIZON_OPTIONS.find(h => h.value === hoveredNode.horizon)?.label}
+              {restingGoalLabel(hoveredNode) && ` · ${restingGoalLabel(hoveredNode)}`}
               {hoveredNode.urgency != null && ` · ${Math.round(hoveredNode.urgency * 100)}% urgency`}
             </div>
           </div>
@@ -582,6 +583,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
                       <span className="text-gray-400">
                         {' · '}{CATEGORY_CONFIG[goal.category].label}
                         {' · '}{HORIZON_OPTIONS.find(h => h.value === goal.horizon)?.label || goal.horizon}
+                        {restingGoalLabel(goal) && ` · ${restingGoalLabel(goal)}`}
                       </span>
                     </button>
                   </li>
