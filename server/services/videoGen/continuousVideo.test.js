@@ -193,6 +193,19 @@ describe('generateContinuousVideoEpisode', () => {
     expect(result.clipIds).toHaveLength(2);
   });
 
+  it('completes a fal.ai episode whose second clip starts from the last frame of the first', async () => {
+    succeedOn(falGenerate);
+    const settings = { videoGen: { fal: { apiKey: 'example-key' } } };
+    const result = await generateContinuousVideoEpisode({
+      scenes, bible, framings: [null, 'medium shot'], backend: 'fal', renderOptions: { settings },
+    });
+    expect(result).toMatchObject({ ok: true, filename: `${result.jobId}.mp4` });
+    const requests = falGenerate.mock.calls.map(([request]) => request);
+    expect(requests).toHaveLength(2);
+    for (const request of requests) expect(request).toMatchObject({ settings, duration: expect.any(Number) });
+    expect(requests.map(({ sourceImagePath }) => sourceImagePath)).toEqual([null, '/fixture/images/frame-still.png']);
+  });
+
   describe('a hosted clip that fails after the clip before it', () => {
     const renderWithFailedSecondClip = (error) => {
       succeedOn(falGenerate);

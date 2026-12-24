@@ -83,5 +83,9 @@ describe('hosted render remote delete', () => {
     expect(history[0].runwayDeletedAt).toBeUndefined();
     expect(await autoDeleteHostedCopy('runway', 'video', 'v4')).toBe(true);
     expect(history[0].runwayDeletedAt).toEqual(expect.any(String));
+    sidecars.set('b.png', { runwayTaskId: 'task-5' });
+    expect(await autoDeleteHostedCopy('runway', 'image', 'b.png')).toBe(true);
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/tasks\/task-5$/), expect.objectContaining({ method: 'DELETE' }));
+    expect(sidecars.get('b.png').runwayDeletedAt).toEqual(expect.any(String));
   });
 });
