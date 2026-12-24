@@ -1,5 +1,6 @@
 /**
  * Pure summary-bar builder for MediaOptionsDisclosure.
+ *
  * Returns concise plain-text labels for active non-default overrides so users
  * can spot active model, resolution, style, LoRA, peer, or shot-filing changes
  * while Options is collapsed.

@@ -1,3 +1,9 @@
+/**
+ * Persisted open/closed state for the Media Gen Options disclosure per surface.
+ *
+ * Defaults collapsed on all viewports and persists only manual user toggles to
+ * localStorage so programmatic auto-expansions preserve saved preferences.
+ */
 import { useCallback, useState } from 'react';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 
@@ -5,11 +11,6 @@ const STORAGE_KEY_PREFIX = 'portos.mediaOptionsOpen.';
 
 export const mediaOptionsStorageKey = (surface) => `${STORAGE_KEY_PREFIX}${surface}`;
 
-/**
- * Owns open/closed state for the Media Gen Options disclosure per surface
- * (`imageGen` or `videoGen`), defaulting collapsed on all viewports and
- * persisting only manual user toggles to localStorage.
- */
 export function useMediaOptionsDisclosure(surface) {
   const storageKey = mediaOptionsStorageKey(surface);
   const [open, setOpenState] = useState(() => safeReadStorage(storageKey) === 'true');
