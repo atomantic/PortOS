@@ -374,14 +374,19 @@ def camera(data, entry, t, aspect, state=None, place=None):
     if kind == "wide":
         eye = room["cameraHeightM"]
         lens = chosen or lens_for_fov(room["fovDeg"], aspect)
+        # In the open air the camera may stand further round and higher (`view`, from kit/view.py).
+        view = entry.get("view") or {}
+        turn, lift = math.radians(view.get("turn", 0.0)), math.radians(view.get("lift", 0.0))
+        across = abs(math.cos(turn)) * width + abs(math.sin(turn)) * depth
+        along = abs(math.sin(turn)) * width + abs(math.cos(turn)) * depth
         # Stand back from the open front until the room's width fits the field of view.
         half_fov = math.atan((SENSOR_MM / 2.0) / lens)
-        back = (width / 2.0) / math.tan(half_fov) if half_fov > 0 else depth
+        back = (across / 2.0) / math.tan(half_fov) if half_fov > 0 else along
         if outdoors:
             # Nothing cuts the top off there, so what stands tall has to fit too.
             back = max(back, height / 2.0 / _tan_half_height(lens, aspect))
-        back = back * (1.0 - 0.08 * p) if move is None else back * scale
-        location = (cx, cy - depth / 2.0 - back, base + eye)
+        away = along / 2.0 + back * ((1.0 - 0.08 * p) if move is None else scale)
+        location = (cx + math.sin(turn) * away, cy - math.cos(turn) * away, base + eye + math.tan(lift) * away)
         target = (cx, cy, base + (height / 2.0 if outdoors else eye))
     elif kind == "plan":
         lens = chosen or 35.0

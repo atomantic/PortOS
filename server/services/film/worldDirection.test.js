@@ -282,6 +282,9 @@ it('finds a side of its subject with a clear view and keeps it through the shot'
     turning: { data: { ...field, beats: [{ kind: 'walk_to', actor: 'reader', anchor: 'book_spot', start: 0 }] }, entry: reader('medium') },
     over: { data: field, entry: { kind: 'over_shoulder', subject: 'chair', over: 'reader' }, boxes: [[[-2.2, -1.6, 0], [-1.6, -1.2, 3]]] },
     hero: { data: field, entry: { kind: 'hero' }, boxes: [[[-6, -6, 0], [-3.2, 6, 4]]] },
+    // A low wall right across the front of the scene.
+    wide: { data: field, entry: { kind: 'wide' }, boxes: [[[-9, -4, 0], [9, -3.8, 1.9]]] },
+    wideRoom: { data: { ...scene, beats: [] }, entry: { kind: 'wide' }, boxes: [[[-9, -4, 0], [9, -3.8, 1.9]]] },
     giant: { data: withGiant, entry: { kind: 'medium', subject: 'giant' } },
     giantFace: { data: withGiant, entry: { kind: 'close_up', subject: 'giant' }, faces: { giant: [0, -8.4, 10.6, 1.6] } },
     small: { data: small, entry: reader('medium') },
@@ -297,9 +300,12 @@ it('finds a side of its subject with a clear view and keeps it through the shot'
 
   // With nothing in the way the camera stands where the framing asks.
   expect(apart(out.open.kept[0].location, out.open.asked[0].location)).toBeLessThan(1e-9);
-  for (const name of ['shelf', 'shelfClose', 'over', 'hero']) {
+  for (const name of ['shelf', 'shelfClose', 'over', 'hero', 'wide']) {
     expect(out[name].sees, name).toEqual({ asked: false, kept: true });
   }
+  // The whole scene is still seen from the front, only from higher up; a room is seen through its open front, as it is.
+  expect(out.wide.kept[0].location[0]).toBeCloseTo(out.wide.asked[0].location[0], 6);
+  expect(out.wideRoom.view).toBeNull();
   // As the reader walks and turns, it stays on its side of them instead of swinging round.
   const swing = (cams) => Math.max(...cams.map((cam) => apart(from(cam), from(cams[0]))));
   expect(swing(out.turning.asked)).toBeGreaterThan(1);

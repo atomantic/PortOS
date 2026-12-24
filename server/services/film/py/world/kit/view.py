@@ -35,6 +35,8 @@ def _views(entry, subjects):
     """Every way the camera could stand, the framing's own first."""
     if entry["kind"] == "hero":
         return [{"hand": 1.0}, {"hand": -1.0}]
+    if entry["kind"] == "wide":
+        return [{"turn": turn, "lift": lift} for lift in LIFTS_DEG for turn in (0.0, STEP_DEG / 2.0, -STEP_DEG / 2.0, STEP_DEG, -STEP_DEG)]
     if entry["kind"] == "over_shoulder":
         return [{"hand": hand, "lift": lift, "near": near} for hand in (1.0, -1.0) for lift in LIFTS_DEG for near in NEARER]
     off = layout.FRAMINGS[entry["kind"]][2]
@@ -50,7 +52,7 @@ def _views(entry, subjects):
 def _strays(view, cam):
     """How far this camera is from what the framing asks for."""
     cost = WIDER_LENS_COST * (1.0 / view.get("near", 1.0) - 1.0) + (0.0 if view.get("hand", 1.0) > 0 else OTHER_HAND_COST)
-    misses = cam.get("misses")
+    misses = cam.get("misses") or ("turn" in view and {"turn": abs(view["turn"]), "tilt": view["lift"], "larger": 0.0})
     if misses:
         cost += misses["turn"] * min(1.0, misses["turn"] / NOTICED_DEG) + TILT_COST * misses["tilt"] + TOO_LARGE_COST * misses["larger"]
     return cost
@@ -58,7 +60,7 @@ def _strays(view, cam):
 
 def _marks(data, entry, state, subject, cam, place):
     """What the camera should see, as `[(point, the assets it may be seen through)]`: points on the subject, or every asset for the whole scene."""
-    if entry["kind"] == "hero":
+    if entry["kind"] in ("hero", "wide"):
         placed = [p["slug"] for p in data.get("placements") or [] if p["slug"] != data["room"].get("shell")]
         return [(spot["point"], (slug,)) for slug, spot in ((slug, layout.focus(data, state, slug, False, place)) for slug in placed) if spot]
     point, asset = subject["point"], subject["asset"]
@@ -97,7 +99,9 @@ def choose(data, entry, aspect, at, place):
 
     `at(t)` poses the scene for the time `t` and returns its state, so that `place` answers for that moment.
     """
-    if entry["kind"] != "hero" and entry["kind"] not in layout.FRAMINGS:
+    # A room is seen whole through its open front only; in the open air the wide view can move too.
+    whole = entry["kind"] == "hero" or (entry["kind"] == "wide" and bool(data["room"].get("outdoors")))
+    if not whole and entry["kind"] not in layout.FRAMINGS:
         return entry
     moments, states, aim = _moments(entry), [], []
     for t in moments:
@@ -108,10 +112,10 @@ def choose(data, entry, aspect, at, place):
     def seen(view, index):
         return layout.camera(data, {**entry, "view": {**view, "aim": aim}}, moments[index], aspect, states[index], place)
 
-    if entry["kind"] != "hero" and "misses" not in seen({}, 0):
+    if not whole and "misses" not in seen({}, 0):
         # Nothing to frame: the shot shows the wide view.
         return entry
-    subjects = [entry["kind"] != "hero" and layout.subject_of(data, {**entry, "view": {"aim": aim}}, state, place, t) for state, t in zip(states, moments)]
+    subjects = [not whole and layout.subject_of(data, {**entry, "view": {"aim": aim}}, state, place, t) for state, t in zip(states, moments)]
     looks = range(len(moments))
     ranked = sorted(((sum(_strays(view, seen(view, i)) for i in looks) / len(moments), number, view)
                      for number, view in enumerate(_views(entry, subjects))), key=lambda item: item[:2])

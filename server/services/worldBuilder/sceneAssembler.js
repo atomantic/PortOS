@@ -89,7 +89,7 @@ const placeLines = (room) => (room.outdoors ? [
   `The scene is outdoors, about ${fixed(room.widthM)} m wide (X) and ${fixed(room.depthM)} m deep (Y), under an open sky: no walls, no ceiling. `
     + (room.shell ? `The environment model "${room.shell}" is the place itself: it stays at [0, 0, 0], rotation 0, and its land goes on past its edge to the horizon. Its water, rocks, hills and plants are part of it, not assets.`
       : 'The ground is plain and flat and goes on to the horizon.'),
-  `Wide camera: ${fixed(room.cameraHeightM)} m above the ground, ${fixed(room.fovDeg)} degree field of view, in front of the scene looking toward +Y, back far enough to frame everything placed.`,
+  `Wide camera: ${fixed(room.cameraHeightM)} m above the ground, ${fixed(room.fovDeg)} degree field of view, in front of the scene looking toward +Y, back far enough to frame everything placed. Where something hides a placed asset, it goes up to 30 degrees round or higher.`,
   'Coordinates are meters with Z up, centered on X = Y = 0: X runs from left (-width/2) to right (+width/2), Y from the front, where the camera is (-depth/2), to the back (+depth/2). Z is the height above the ground right there: 0 stands on it, however high the land rises.',
 ] : [
   `Room: ${fixed(room.widthM)} m wide (X), ${fixed(room.depthM)} m deep (Y), ${fixed(room.heightM)} m high (Z). `
