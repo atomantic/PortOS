@@ -921,15 +921,17 @@ describe('compare two generations', () => {
     ];
     open();
     // Card actions are hidden while comparing, so the item is deleted from its preview opened before picking.
-    fireEvent.click(await screen.findByRole('button', { name: 'Picture a' }));
+    const first = await screen.findByRole('button', { name: 'Picture a' });
+    await act(async () => {});
+    fireEvent.click(first);
     fireEvent.click(screen.getByRole('button', { name: 'Select to compare' }));
     pick('a.png');
     pick('b.png');
     deleteImage.mockRejectedValueOnce(new Error('Delete refused'));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete from preview' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete from preview' })); });
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Delete refused'));
     expect(screen.getByRole('button', { name: 'Cancel Compare (2)' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete from preview' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete from preview' })); });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel Compare (1)' })).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
     pick('c.png');
