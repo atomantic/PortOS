@@ -1871,17 +1871,14 @@ Forgets the budget and recommends lodging that exceeds it.
   });
 
   describe('getGapRecommendations', () => {
-    it('should calculate confidence and return gaps when no confidence exists', async () => {
-      // When no confidence, calculateConfidence is called which needs getDocuments
+    it('returns gaps but stores no estimate for a twin without text (#26711)', async () => {
       await setupMetaFile(makeMeta());
 
       const result = await getGapRecommendations();
       expect(Array.isArray(result)).toBe(true);
       expect(result.length).toBeGreaterThan(0);
       expect(result[0]).toHaveProperty('dimension');
-      const confidence = await getConfidence();
-      expect(confidence).toBeDefined();
-      expect(confidence.overall).toBeGreaterThanOrEqual(0);
+      expect(await getConfidence()).toBeNull();
     });
 
     it('should return existing gaps from meta', async () => {

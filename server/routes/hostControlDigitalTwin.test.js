@@ -16,7 +16,7 @@ const effects = vi.hoisted(() => Object.fromEntries([
   'runMultiTurnTests', 'polishAvatarBio', 'analyzeImportedData', 'getPersonaById',
   'saveEnrichmentListDocument', 'createDocument', 'updateTraits',
   'saveImportAsDocument', 'analyzeIdentityImage', 'getTestHistory',
-  'addTestsToSuite',
+  'addTestsToSuite', 'refreshLocalConfidence',
 ].map(name => [name, vi.fn(async () => ({ id: 'example-record' }))])));
 const privateReads = vi.hoisted(() => ({
   status: vi.fn(async () => ({})),

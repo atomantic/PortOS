@@ -13,7 +13,7 @@ import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, CATEGORY_DIMENSIONS, SCALE_WEIG
 import { DIGITAL_TWIN_DIR, generateId, now, ensureSoulDir, callProviderAI, ensureDocumentInMeta, UNREADABLE_REPLY } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta, withMetaLock, digitalTwinEvents } from './digital-twin-meta.js';
 import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
-import { applyConfidenceDimensions } from './digital-twin-analysis.js';
+import { applyConfidenceDimensions, refreshLocalConfidence } from './digital-twin-analysis.js';
 
 // Raise one dimension's stored confidence by CONFIDENCE_BOOST (capped at 1) and
 // re-derive overall/gaps through the shared validated writer.
@@ -276,6 +276,14 @@ async function processScaleAnswerLeased(data) {
 }
 
 export async function processEnrichmentAnswer(data) {
+  const { confidence } = await loadMeta();
+  const result = await saveEnrichmentAnswer(data);
+  // An answer raises one dimension. Without an estimate, the others would have no score and no gap.
+  if (!confidence) await refreshLocalConfidence();
+  return result;
+}
+
+async function saveEnrichmentAnswer(data) {
   // Branch for scale questions
   if (data.questionType === 'scale') return processScaleAnswer(data);
 

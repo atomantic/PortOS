@@ -21,3 +21,10 @@ export async function assertPersonaExists(personaId) {
     throw new ServerError('Persona not found', { status: 404, code: 'NOT_FOUND' });
   }
 }
+
+/**
+ * Renew the local confidence estimate after the documents changed. The document
+ * is saved by then, so a failed estimate is logged and does not fail the save.
+ */
+export const refreshEstimate = () => digitalTwinService.refreshLocalConfidence()
+  .catch((err) => console.error(`❌ Digital twin confidence estimate failed after a document change: ${err.message}`));

@@ -33,6 +33,7 @@ vi.mock('../../services/spotifyBrowserImport.js', () => ({}));
 vi.mock('../../services/digitalTwin/digital-twin.js', async () => ({
   saveImportAsDocument: (await import('../../services/digitalTwin/digital-twin-import.js')).saveImportAsDocument,
   createDocument: (await import('../../services/digitalTwin/digital-twin-documents.js')).createDocument,
+  refreshLocalConfidence: async () => ({}),
 }));
 
 const { default: importRouter } = await import('./import.js');
