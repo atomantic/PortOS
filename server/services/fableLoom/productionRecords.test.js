@@ -9,7 +9,7 @@ const queue = vi.hoisted(() => {
   const listeners = new Map();
   return {
     jobs: [],
-    listJobs: () => queue.jobs,
+    listQueueJobs: () => queue.jobs,
     enqueueJob: vi.fn(),
     cancelJob: vi.fn(),
     mediaJobEvents: {
@@ -211,6 +211,21 @@ describe('fableLoom production batches on real stories', () => {
     expect(run.status).toBe('completed');
     expect(queue.jobs.map(slot).sort()).toEqual(['gate entry', 'gate image', 'road entry', 'road image']);
     expect(basename(queue.jobs.at(-1).params.sourceImagePath)).toBe((await sceneOf(loomId, 'road')).image);
+  });
+
+  it('renders a clip again when the batch before it was canceled but its job has not ended yet', async () => {
+    const loomId = await twoScenes();
+    const first = await start(loomId);
+    const image = await queued('gate image');
+    await production.cancelEpisodeProductionBatch(first.id);
+    queue.jobs.forEach((job) => { job.status = 'running'; job.cancelRequested = true; });
+
+    const run = await start(loomId);
+    await vi.waitFor(() => expect(open().map(slot)).toContain('gate image'), { timeout: 5000 });
+    settle(image, 'canceled');
+    await finishBatch(run);
+    expect(run.status).toBe('completed');
+    expect((await sceneOf(loomId, 'gate')).image).toBeTruthy();
   });
 
   it('lets only one of two starts that arrive together through', async () => {
