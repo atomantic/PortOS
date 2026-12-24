@@ -1,0 +1,8 @@
+# Python syntax (E9) and Pyflakes (F) checks enforced by CI and pregate.
+# Stylistic rules remain out of scope; only syntax and runtime-defect rules run here.
+# `action_fcurves` is injected by the Blender execution prelude for
+# `server/services/codeAnimation/blenderStarter.py`.
+builtins = ["action_fcurves"]
+
+[lint]
+select = ["E9", "F"]
