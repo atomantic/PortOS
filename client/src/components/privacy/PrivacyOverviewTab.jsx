@@ -85,8 +85,22 @@ export default function PrivacyOverviewTab({ subjectId }) {
               </div>
             ) : (
               <div className="flex items-center gap-2 text-port-warning text-sm">
-                <ShieldAlert size={16} /> Key auto-provisions on first record
+                <ShieldAlert size={16} />
+                {totalRecords > 0
+                  ? 'Saved values need the original PRIVACY_VAULT_KEY'
+                  : 'Key auto-provisions on first record'}
               </div>
+            )}
+            {keyConfigured && (
+              <p className="text-xs text-gray-400 mt-2">
+                The key is in this install’s <code>.env</code> file. Backups leave it out, so keep a copy of
+                the <code className="break-all">PRIVACY_VAULT_KEY</code> line somewhere safe.
+              </p>
+            )}
+            {!keyConfigured && totalRecords > 0 && (
+              <p className="text-xs text-gray-400 mt-2">
+                Put that line back in this install’s <code>.env</code> file and restart PortOS.
+              </p>
             )}
             <p className="text-xs text-gray-500 mt-2">
               Protects against DB / backup / disk exposure — not a live host compromise.

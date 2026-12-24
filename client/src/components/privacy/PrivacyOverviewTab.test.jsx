@@ -53,6 +53,14 @@ describe('PrivacyOverviewTab', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('asks for the original key when records exist and the key is missing', async () => {
+    api.getPrivacyStatus.mockResolvedValue({ keyConfigured: false, recordCounts: { email: 1 } });
+    render(<PrivacyOverviewTab />);
+
+    expect(await screen.findByText(/need the original PRIVACY_VAULT_KEY/)).toBeInTheDocument();
+    expect(screen.queryByText(/auto-provisions/)).toBeNull();
+  });
+
   it('renders a single-sentence intro paragraph', async () => {
     render(<PrivacyOverviewTab />);
     await waitFor(() => expect(screen.getByText('Vault values stay hidden until you reveal them.')).toBeInTheDocument());
