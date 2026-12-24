@@ -206,6 +206,13 @@ export default function LoomHostedSessionModal({
                   ))}
                 </div>
               )}
+              {preflight.warnings.length > 0 && (
+                <div className="p-2 rounded bg-port-warning/10 border border-port-warning/30 text-port-warning text-[11px] space-y-1">
+                  {preflight.warnings.map((warning) => (
+                    <div key={warning}>• {warning}</div>
+                  ))}
+                </div>
+              )}
             </div>
           ) : null}
 

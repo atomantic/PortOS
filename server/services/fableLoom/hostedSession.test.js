@@ -180,6 +180,21 @@ describe('fableLoom hostedSession', () => {
       );
     });
 
+    it('asks for a review of an unsafe opening hold loop without blocking the session', async () => {
+      const loom = structuredClone(mockLoom);
+      const { playbackAssets } = loom.episodes[0].nodes[0];
+      playbackAssets.entryVideoHistoryId = 'vid-entry-1';
+      const check = () => checkHostedSessionReadiness({ loom, episodeId: 'ep-1' });
+      expect((await check()).checks.playback).toEqual({ ok: true });
+
+      playbackAssets.audioOccupancy['vid-hold-1'].characterDialogue = [{ startMs: 0, endMs: 900 }];
+      const { ready, checks, warnings } = await check();
+      expect(ready).toBe(true);
+      expect(checks.playback).toEqual({ ok: false });
+      expect(checks).not.toHaveProperty('stt');
+      expect(warnings).toContain('The opening hold loop has speech or loud sound, so live voice stays off while it plays.');
+    });
+
     it('flags error if start scene is missing', async () => {
       const badLoom = {
         ...mockLoom,
