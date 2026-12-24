@@ -1,7 +1,6 @@
 /**
- * `resolveAppPrCompletion(app, metadata)` supplies the merge policy of a new task that names none: reviewed
- * automatic merge, or for a claim on PortOS itself the review after the merge. Explicit managed-app choices
- * and legacy review toggles win.
+ * `resolveAppPrCompletion(app, metadata)` picks the merge policy of a task that names none: the app's choice, else
+ * reviewed automatic merge, or review after the merge for a claim on PortOS itself.
  */
 
 import { PORTOS_APP_ID } from './appIdentity.js';
