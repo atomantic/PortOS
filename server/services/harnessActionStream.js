@@ -25,7 +25,11 @@ import { createInstallLogger } from '../lib/installLogger.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { acquireSoftwareJob } from './softwareJobLock.js';
 import { markSoftwareChanged } from '../lib/softwareJobLog.js';
-import { redactPii } from '../lib/piiRedactionPatterns.js';
+import { PII_REPLACEMENTS, redactPii } from '../lib/piiRedactionPatterns.js';
+import { scrubSecretTokens } from '../lib/secretText.js';
+import { scrubHomePath } from '../lib/homePath.js';
+import { stripAnsi } from '../lib/ansiStrip.js';
+import { compareHarnessVersions } from '../lib/harnessOutput.js';
 import { escapeRegExp } from '../lib/textUtils.js';
 import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { emitToOperatorsOn } from './socketIo.js';
@@ -54,6 +58,20 @@ import {
  */
 let actionInFlight = null;
 const CAN_SUPERVISE = process.platform === 'darwin' || process.platform === 'linux';
+const MAX_VENDOR_LINE = 200;
+
+/**
+ * The one line of vendor output a failure message keeps, redacted before it is
+ * cut. It reaches the server log and the saved history, so home paths must
+ * already be in a form `softwareHistory.js` will not rewrite.
+ */
+function redactVendorLine(line) {
+  const text = scrubSecretTokens(redactPii(scrubHomePath(line), PII_REPLACEMENTS.bracketed))
+    .replace(/\/(?:Users|home)\/[^/\s"'`]+/g, '~')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > MAX_VENDOR_LINE ? `${text.slice(0, MAX_VENDOR_LINE - 1)}…` : text;
+}
 
 async function waitForGroup(pid, onWaiting) {
   if (!pid) return;
@@ -445,6 +463,7 @@ async function executeHarnessAction({
     });
   }
 
+  let lastVendorLine = '';
   const onLine = (line) => {
     let text = line.trimEnd();
     if (uninstallTarget) {
@@ -456,7 +475,10 @@ async function executeHarnessAction({
       }
       text = redactPii(text);
     }
-    if (text) emit({ type: 'log', message: text });
+    if (!text) return;
+    // A bare `\r` redraw shares one "line"; keep the newest segment that says something.
+    lastVendorLine = stripAnsi(text).split('\r').findLast(part => /[\p{L}\p{N}]/u.test(part)) ?? lastVendorLine;
+    emit({ type: 'log', message: text });
   };
   // npm runs with `--no-progress`, which suppresses its usual redraws. Keep the
   // default newline-only reader as a defensive second layer: a lifecycle child
@@ -488,11 +510,12 @@ async function executeHarnessAction({
       const currentGrokIdentity = code === 0 && previousGrokIdentity
         ? await littleSnitch.snapshotManagedGrokForLittleSnitch().catch(() => null) : null;
       const released = await releaseOrRetry(child.pid);
-      if (currentGrokIdentity) {
-        void littleSnitch.publishGrokLittleSnitchReview(previousGrokIdentity, currentGrokIdentity).catch(() => {
+      const publishGrokReview = (identity) => {
+        void littleSnitch.publishGrokLittleSnitchReview(previousGrokIdentity, identity).catch(() => {
           console.warn('⚠️ Could not save the Grok Little Snitch review; firewall rules were not changed.');
         });
-      }
+      };
+      if (currentGrokIdentity) publishGrokReview(currentGrokIdentity);
       if (!released) {
         if (!clientGone && !finished) emit({ type: 'error', message: 'The harness action needs maintenance recovery before new work can resume.' });
         finished = true;
@@ -511,8 +534,14 @@ async function executeHarnessAction({
       // action just changed.
       const after = await getProviderRuntimeStatus(row.id, { fresh: true });
       if (action === 'uninstall' && code === 0 && after?.probeState === 'missing') removedHarness = row.id;
-      const frame = terminalFrame({ action, code, status: after, copy, command: row.command, before: status.version });
+      const frame = terminalFrame({ action, code, status: after, copy, command: row.command, before: status.version,
+        lastLine: redactVendorLine(lastVendorLine) });
       emit(frame);
+      // A newer version despite a non-zero exit replaced the binary too.
+      if (frame.warning && previousGrokIdentity) {
+        const identity = await littleSnitch.snapshotManagedGrokForLittleSnitch().catch(() => null);
+        if (identity) publishGrokReview(identity);
+      }
       await recordSoftwareMaintenance({
         area: 'software',
         component: status.label,
@@ -521,6 +550,7 @@ async function executeHarnessAction({
         before: status.version || null,
         after: after?.version || null,
         error: frame.type === 'error' ? frame.message : null,
+        note: frame.warning ? frame.message : null,
       });
       safeEnd();
     } catch (err) {
@@ -537,11 +567,18 @@ async function executeHarnessAction({
 
 /**
  * The one terminal SSE frame an action ends on, decided from the exit code AND
- * the re-probed availability.
+ * the re-probed availability. `warning` marks an update that landed although
+ * the vendor updater exited non-zero.
  */
-function terminalFrame({ action, code, status, copy, command, before }) {
+function terminalFrame({ action, code, status, copy, command, before, lastLine }) {
   if (code !== 0) {
-    return { type: 'error', message: `${status.label} ${copy.noun} exited with code ${code}.` };
+    const said = lastLine ? ` Last output: ${lastLine}` : '';
+    // A package manager can install the new version and then fail a later step.
+    if (action === 'update' && status.installed && compareHarnessVersions(status.version, before) === 1) {
+      return { type: 'complete', warning: true,
+        message: `${status.label} updated: ${before} → ${status.version}. The updater reported a problem at the end (exit code ${code}).${said}` };
+    }
+    return { type: 'error', message: `${status.label} ${copy.noun} exited with code ${code}.${said}` };
   }
   if (action === 'uninstall') {
     if (status.probeState === 'missing') return { type: 'complete', message: `${status.label} has been removed. Providers that used it will show as needing setup.` };

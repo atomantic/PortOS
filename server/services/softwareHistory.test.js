@@ -55,6 +55,13 @@ describe('software maintenance history', () => {
     expect(runs.find((run) => run.error)?.error).toContain('/<home>/');
   });
 
+  it('saves an outcome sentence longer than a label whole', async () => {
+    const message = `updated, then failed: ${'x'.repeat(300)}`;
+    await recordSoftwareMaintenance({ component: 'Codex CLI', note: message, error: message });
+    const { runs: [run] } = await listSoftwareMaintenanceHistory();
+    expect(run).toMatchObject({ note: message, error: message });
+  });
+
   it('treats a corrupt file as no history', async () => {
     await mkdir(dirname(__testing.filePath()));
     await writeFile(__testing.filePath(), '{"nope":true}');

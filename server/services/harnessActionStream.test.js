@@ -50,12 +50,14 @@ const snitch = vi.hoisted(() => ({
   publishGrokLittleSnitchReview: vi.fn(),
 }));
 vi.mock('./grokLittleSnitchReview.js', () => snitch);
-vi.mock('./softwareHistory.js', () => ({ recordSoftwareMaintenance: async () => {} }));
+const history = vi.hoisted(() => ({ recordSoftwareMaintenance: vi.fn(async () => {}) }));
+vi.mock('./softwareHistory.js', () => history);
 afterEach(() => vi.unstubAllEnvs());
 
 
 import { streamHarnessAction, __resetHarnessActionGuard } from './harnessActionStream.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
+import { runSoftwareAutoMaintenanceTick } from './software/softwareAutoMaintenance.js';
 const supervised = ['darwin', 'linux'].includes(process.platform);
 const launch = supervised ? supervisor.spawnHarnessActionSupervisor : installer.spawnRuntimeInstaller;
 const expectLaunch = (id, action) => supervised
@@ -564,4 +566,83 @@ it('switches a runnable legacy Grok to Unified using the authorized install lane
     .mockResolvedValueOnce(statusOf('grok', { method: 'native', version: '2.0.5', unified: true }));
   const text = await withActionChild({ runtime: 'grok', action: 'install' });
   expect(text).toContain('installed and available to PortOS (2.0.5)');
+});
+
+describe('a vendor updater that exits non-zero', () => {
+  const RESOLVED = 'Error: a later install step failed';
+  const update = async (afterVersion, { stdout = `Fetching\n\x1b[31m${RESOLVED}\x1b[0m\n\n`, action = 'update' } = {}) => {
+    installer.getProviderRuntimeStatus
+      .mockResolvedValueOnce(statusOf('opencode', { installed: action !== 'install' }))
+      .mockResolvedValueOnce(statusOf('opencode', { version: afterVersion }));
+    const response = await runAction(`runtime=opencode&action=${action}`, { code: 1, stdout });
+    const frame = response.text.split('\n').filter((line) => line.startsWith('data: '))
+      .map((line) => JSON.parse(line.slice(6))).at(-1);
+    return { frame, record: history.recordSoftwareMaintenance.mock.calls.at(-1)[0] };
+  };
+
+  it('counts an update whose version went up as done, and keeps the message as a note', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const { frame, record } = await update('1.19.0');
+      expect(frame).toMatchObject({ type: 'complete', warning: true });
+      expect(frame.message).toBe(`OpenCode CLI updated: 1.18.27 → 1.19.0. The updater reported a problem at the end (exit code 1). Last output: ${RESOLVED}`);
+      expect(record).toMatchObject({ error: null, note: frame.message });
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(frame.message));
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it.each([
+    ['the same version', 'update', '1.18.27'],
+    ['no readable version', 'update', null],
+    ['an older version', 'update', '1.18.3'],
+    ['an install', 'install', '1.19.0'],
+    ['an uninstall', 'uninstall', '1.18.27'],
+  ])('stays a failure with the last useful line for %s', async (_name, action, version) => {
+    const { frame, record } = await update(version, { action });
+    expect(frame.type).toBe('error');
+    expect(frame.message).toContain(`exited with code 1. Last output: ${RESOLVED}`);
+    expect(record).toMatchObject({ error: frame.message, note: null });
+  });
+
+  it('redacts and bounds the kept line', async () => {
+    const { frame } = await update('1.18.27', {
+      stdout: `cannot write path=/Users/someone/tool for someone@example.com ${'x '.repeat(300)}\n`,
+    });
+    expect(frame.message).toContain('path=~/tool for [REDACTED EMAIL]');
+    expect(frame.message).not.toMatch(/someone/);
+    expect(frame.message.endsWith('…')).toBe(true);
+    expect(frame.message.length).toBeLessThan(300);
+  });
+
+  it.each([
+    ['1.19.0', { actions: ['harness:opencode'], errors: [] }],
+    ['1.18.27', { ran: false }],
+  ])('scheduled maintenance files an update ending at %s correctly', async (version, expected) => {
+    installer.getProviderRuntimeStatus
+      .mockResolvedValueOnce(statusOf('opencode'))
+      .mockResolvedValueOnce(statusOf('opencode', { version }));
+    const child = makeChild();
+    launch.mockReturnValueOnce(child);
+    const tick = runSoftwareAutoMaintenanceTick({ io: null, deps: {
+      getSettings: async () => ({ softwareAutoMaintenance: { enabled: true, minIntervalHours: 24, updateHarnesses: true } }),
+      readRuntime: async () => ({ armedAt: '2026-01-01T00:00:00.000Z' }),
+      writeRuntime: async () => {},
+      getSystemActivity: async () => ({ activity: { idle: true, blockers: [] } }),
+      platform: 'linux',
+      listHarnesses: async () => [{ id: 'opencode', installed: true, updateAvailable: true, latestVersion: '1.19.0', providers: [{ id: 'p', enabled: true }] }],
+      listHarnessEnablement: async () => [],
+      getAgents: async () => [],
+      canUpdateHarness: () => true,
+    } });
+    await vi.waitFor(() => expect(launch).toHaveBeenCalled());
+    child.stdout.end(`${RESOLVED}\n`);
+    child.stderr.end();
+    child.emit('close', 1);
+    const result = await tick;
+    expect(result).toMatchObject(expected);
+    const record = history.recordSoftwareMaintenance.mock.calls.at(-1)[0];
+    expect(result.ran ? record.note : result.detail).toContain(RESOLVED);
+  });
 });

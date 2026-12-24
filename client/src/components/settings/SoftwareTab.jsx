@@ -540,6 +540,7 @@ export default function SoftwareTab() {
                     <p className="text-gray-300">{formatDateTime(run.at)} · {run.component || run.packages?.join(', ') || run.area} · {run.kind}</p>
                     {(run.before || run.after) && <p className="font-mono text-gray-400">{run.before || '—'} → {run.after || '—'}</p>}
                     {run.error && <p role="status" className="text-port-error break-words">{run.error}</p>}
+                    {run.note && <p role="status" className="text-port-warning break-words">{run.note}</p>}
                   </li>
                 ))}
               </ul>

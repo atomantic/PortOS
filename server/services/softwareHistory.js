@@ -14,17 +14,19 @@ import { assertNotRealDataWrite } from '../lib/testDataIsolation.js';
 
 const MAX_RUNS = 20;
 const TEXT = 240;
+// Outcome sentences carry a bounded line of vendor output and must be saved whole.
+const MESSAGE_TEXT = 500;
 const filePath = () => join(PATHS.data, 'cache', 'software-maintenance-history.json');
 const queueWrite = createFileWriteQueue();
 
-const clip = (value) => {
+const clip = (value, limit = TEXT) => {
   if (value == null) return null;
   const text = String(value).replace(/\/(?:Users|home)\/[^/\s]+/g, '/<home>').replace(/\s+/g, ' ').trim();
-  return text ? text.slice(0, TEXT) : null;
+  return text ? text.slice(0, limit) : null;
 };
 
 function normalize(input = {}) {
-  const packages = Array.isArray(input.packages) ? input.packages.map(clip).filter(Boolean).slice(0, 40) : [];
+  const packages = Array.isArray(input.packages) ? input.packages.map((name) => clip(name)).filter(Boolean).slice(0, 40) : [];
   const checks = Array.isArray(input.checks) ? input.checks.slice(0, 20).map((check) => ({
     id: clip(check?.id),
     label: clip(check?.label),
@@ -39,7 +41,9 @@ function normalize(input = {}) {
     before: clip(input.before),
     after: clip(input.after),
     checks,
-    error: clip(input.error),
+    error: clip(input.error, MESSAGE_TEXT),
+    // A run that succeeded but still has something to say.
+    note: clip(input.note, MESSAGE_TEXT),
   };
 }
 
