@@ -895,6 +895,21 @@ describe('Assets', () => {
     expect(card.getByRole('button', { name: 'Make the model' })).toBeEnabled();
   });
 
+  it('gives the keyboard back to Add on Done, and does not go to an open form when the tab opens again', async () => {
+    renderAt(`/world-builder/${ID}/assets`);
+    (await screen.findByRole('button', { name: 'Add place' })).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByLabelText('Name')).toHaveFocus();
+    await userEvent.type(screen.getByLabelText('Name'), 'Attic');
+    await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Assets' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Attic');
+    expect(screen.getByLabelText('Name')).not.toHaveFocus();
+    act(() => screen.getByRole('button', { name: 'Cancel' }).focus());
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Add place' })).toHaveFocus();
+  });
+
   it('searches existing objects within Add, links one without creating it and stays in the world', async () => {
     api.addWorldConcept.mockResolvedValue(project({ conceptItems: [{ catalogId: 'lamp', type: 'object', approved: true,
       item: worldItem({ id: 'lamp', name: 'Lamp', type: 'object' }) }] }));

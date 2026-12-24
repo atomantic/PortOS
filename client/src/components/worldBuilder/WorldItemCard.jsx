@@ -43,6 +43,7 @@ export function ItemLinks({ subject }) {
 
 function More({ project, subject, busy, act, blocked }) {
   const [confirm, setConfirm] = useState(false);
+  const removeButton = useSwapFocus(confirm);
   const { item, catalogId, approved } = subject;
   const locked = busy || Boolean(item.path.activeId);
   const rigProblem = runRoleProblem(project, 'rig');
@@ -70,7 +71,7 @@ function More({ project, subject, busy, act, blocked }) {
       <ItemLinks subject={subject} />
       {confirm ? <InlineConfirmRow question="Remove from this world?" description="The item and its pictures stay in your library."
         confirmText="Remove" confirmDisabled={locked} onConfirm={() => act(() => removeWorldConcept(project.id, catalogId, { silent: true }))} onCancel={() => setConfirm(false)} />
-        : <button type="button" className="port-btn port-btn-danger" disabled={locked} onClick={() => setConfirm(true)}>Remove from this world</button>}
+        : <button ref={removeButton} type="button" className="port-btn port-btn-danger" disabled={locked} onClick={() => setConfirm(true)}>Remove from this world</button>}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { listCatalogIngredients } from '../../services/apiCatalog';
 import { addWorldConcept } from '../../services/apiWorldBuilder.js';
 import ListLoadError from '../ui/ListLoadError';
 import { useSocketResource } from '../../hooks/useSocketResource';
+import useSwapFocus from '../../hooks/useSwapFocus';
 import useAsyncAction from '../../hooks/useAsyncAction';
 
 const field = `${inputCls} pointer-coarse:text-base`;
@@ -70,7 +71,13 @@ export function AddCard({ project, type, hint, draft, setDraft, linked, onSaved 
   const { name = '', description = '', dimensions, file } = draft || {};
   const tooLong = isTextOverLimit(description, 2000);
   const opened = Boolean(draft);
-  useEffect(() => { if (opened) nameField.current?.focus(); }, [opened]);
+  // Only a press on Add goes to the name: a form left open must not take the page there when its tab opens again.
+  const pressed = useRef(false);
+  const addButton = useSwapFocus(opened);
+  useEffect(() => {
+    if (opened && pressed.current) nameField.current?.focus();
+    pressed.current = false;
+  }, [opened]);
   const edit = (patch) => setDraft({ ...draft, ...patch });
   useEffect(() => {
     if (!file) { setPreview(null); return; }
@@ -97,7 +104,7 @@ export function AddCard({ project, type, hint, draft, setDraft, linked, onSaved 
     if (!problem) edit({ file: picture });
   };
   if (!draft) return (
-    <button type="button" aria-label={type === 'character' ? 'Add cast member' : `Add ${type}`} onClick={() => setDraft({})}
+    <button ref={addButton} type="button" aria-label={type === 'character' ? 'Add cast member' : `Add ${type}`} onClick={() => { pressed.current = true; setDraft({}); }}
       className="flex min-h-28 w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-port-accent/50 bg-port-card/50 p-4 text-center hover:border-port-accent">
       <span className="flex items-center gap-1 font-medium text-port-accent"><Plus size={18} aria-hidden="true" /> Add</span>
       <span className="text-sm text-port-text-muted">{hint}</span>
