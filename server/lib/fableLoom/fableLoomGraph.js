@@ -291,9 +291,10 @@ export function analyzeEpisodeGraph(episode, {
  *
  *   [n1] Title (START) (ENDING: label)
  *   prose…
- *   -> path t1 to [n2] intent "search the wreck" (triggers: poke around; investigate)
+ *   Image: … / Video: … / Camera movement: …
+ *   -> path t1 to [n2] intent "search the wreck" (triggers: poke around; investigate) (leads to: a hidden hold)
  *
- * `proseLimit` truncates each node's prose so a large graph stays inside the
+ * `proseLimit` truncates each node's prose and prompts so a large graph stays inside the
  * stage's context window.
  */
 export function describeGraphForPrompt(episode, {
@@ -315,13 +316,13 @@ export function describeGraphForPrompt(episode, {
     lines.push(`[${node.id}] ${node.title || 'Untitled scene'}${flags.length ? ` (${flags.join(') (')})` : ''}`);
     const prose = typeof node.prose === 'string' ? node.prose.trim() : '';
     if (prose) lines.push(prose.length > proseLimit ? `${prose.slice(0, proseLimit)}…` : prose);
-    if (isNonBlankStr(node.videoPrompt)) {
-      lines.push(`Video: ${node.videoPrompt.length > proseLimit ? `${node.videoPrompt.slice(0, proseLimit)}…` : node.videoPrompt}`);
+    for (const [label, prompt] of [['Image', node.imagePrompt], ['Video', node.videoPrompt]]) {
+      if (isNonBlankStr(prompt)) lines.push(`${label}: ${prompt.length > proseLimit ? `${prompt.slice(0, proseLimit)}…` : prompt}`);
     }
     if (isNonBlankStr(node.cameraMovement)) lines.push(`Camera movement: ${node.cameraMovement}`);
     for (const tr of asArray(node.transitions)) {
       const triggers = asArray(tr?.triggers).filter(isNonBlankStr);
-      lines.push(`-> path ${tr?.id} to [${tr?.targetNodeId}] intent "${tr?.intent || ''}"${triggers.length ? ` (triggers: ${triggers.join('; ')})` : ''}`);
+      lines.push(`-> path ${tr?.id} to [${tr?.targetNodeId}] intent "${tr?.intent || ''}"${triggers.length ? ` (triggers: ${triggers.join('; ')})` : ''}${isNonBlankStr(tr?.description) ? ` (leads to: ${tr.description})` : ''}`);
     }
     lines.push('');
   }
