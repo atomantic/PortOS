@@ -148,9 +148,11 @@ const DRILL_TYPES = [...MATH_DRILL_TYPES, ...LLM_DRILL_TYPES, ...MEMORY_DRILL_TY
 const drillTypeConfigSchema = z.object({
   enabled: z.boolean().optional(),
   // Memory drills: the target memory item to drill (falls back to lowest-mastery
-  // item when absent). The /post/drill route threads config.memoryItemId into
-  // generateMemoryDrill, so it must survive validation rather than being stripped.
+  // item when absent). The /post/drill route threads config.memoryItemId and
+  // composed-only `dueOnly` into generateMemoryDrill, so both must survive
+  // validation rather than being stripped.
   memoryItemId: z.string().optional(),
+  dueOnly: z.boolean().optional(),
   // Learn drills: practice one deck instead of every due card.
   deckId: z.string().max(200).optional(),
   steps: z.number().int().min(1).max(50).optional(),
