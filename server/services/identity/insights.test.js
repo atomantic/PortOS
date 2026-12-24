@@ -97,6 +97,12 @@ describe('cross-domain insights', () => {
     });
     expect(slow).toMatchObject({ severity: 'warning', title: 'Caffeine Sensitivity', markers: ['rs762551'] });
 
+    // ADA T/T, the strongest result of the two markers.
+    const strongest = await crossInsight('caffeine-chronotype', {
+      chronotype: { ...common, caffeineMarkers: { ada: { rsid: 'rs73598374', status: 'major_concern' } } }
+    });
+    expect(strongest).toMatchObject({ severity: 'warning', title: 'Caffeine Sensitivity', markers: ['rs73598374'] });
+
     const typical = await crossInsight('caffeine-chronotype', {
       chronotype: { ...common, caffeineMarkers: { ada: { rsid: 'rs73598374', status: 'typical' } } }
     });
