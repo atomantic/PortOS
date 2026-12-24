@@ -35,7 +35,8 @@ describe('picture and segment names', () => {
     expect(imageLabel({ filename: 'x.png', prompt: '  A red kite  ', createdAt: '2026-12-01T10:00:00Z' })).toBe('A red kite');
     expect(imageLabel({ filename: 'x.png', prompt: '  ', createdAt: '2026-12-01T10:00:00Z' })).toMatch(/^Image from .+/);
     expect(imageLabel({ filename: 'x.png' })).toBe('x.png');
-    expect(imageLabel({ filename: 'x.png', createdAt: 'not a date' })).toMatch(/^Image from /);
+    expect(imageLabel({ filename: 'x.png', createdAt: 'not a date' })).toBe('x.png');
+    expect(imageLabel(undefined, 'x.png')).toBe('x.png');
   });
 
   it('keeps the full text for a block and cuts a message at a word, or mid-word when no space fits', () => {
@@ -43,6 +44,7 @@ describe('picture and segment names', () => {
     expect(segmentLabel({ type: 'clip' }, { prompt })).toBe(prompt);
     expect(segmentName({ type: 'clip' }, { prompt })).toBe('A red kite climbs over the harbour at…');
     expect(shortName('short label')).toBe('short label');
+    expect(shortName('one two three', 7)).toBe('one two…');
     expect(shortName('x'.repeat(50))).toBe(`${'x'.repeat(40)}…`);
     expect(segmentLabel({ type: 'still', assetFile: 'f.png' }, null, { filename: 'f.png', prompt: 'A still' })).toBe('A still');
     expect(segmentLabel({ type: 'still', assetFile: 'f.png' }, null, undefined)).toBe('f.png');

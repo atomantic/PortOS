@@ -167,6 +167,8 @@ export default function VideoTimelineTracks({
   playSegments, overlays, playTracks, selection, setSelection, removeFromLane, moveSegment,
   metaFor, imageFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef,
 }) {
+  // Stable, so the overlay blocks do not re-render while the playhead moves.
+  const overlayName = useCallback((overlay) => imageLabel(imageFor(overlay.assetFile), overlay.assetFile), [imageFor]);
   // `show`: the user picked this clip, so a paused preview goes to it.
   const selectSegment = useCallback((key) => setSelection({ lane: 'segment', key, show: true }), [setSelection]);
   const removeSegment = useCallback((key) => removeFromLane('segment', key), [removeFromLane]);
@@ -221,7 +223,7 @@ export default function VideoTimelineTracks({
             entries={overlays}
             emptyHint="Add an overlay from the Stills tab"
             tone="bg-port-accent/15 border-port-accent/40"
-            labelOf={(overlay) => imageLabel(imageFor(overlay.assetFile))}
+            labelOf={overlayName}
             isMissing={isOverlayMissing}
             selectedKey={selection?.lane === 'overlay' ? selection.key : null}
             pxPerSec={pxPerSec}

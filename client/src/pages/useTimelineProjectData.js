@@ -222,8 +222,7 @@ export function useTimelineProjectData(projectId) {
   const imageNames = useMemo(() => new Set([...images, ...stills.items].map((i) => i.filename)), [images, stills.items]);
   const musicTitles = useMemo(() => new Map(musicTracks.map((m) => [m.filename, libraryAudioName(m)])), [musicTracks]);
   const imageRecords = useMemo(() => new Map([...images, ...stills.items].map((i) => [i.filename, i])), [images, stills.items]);
-  // A picture whose record is not loaded still has its file name, so every label has a name.
-  const imageFor = useCallback((filename) => imageRecords.get(filename) ?? { filename }, [imageRecords]);
+  const imageFor = useCallback((filename) => imageRecords.get(filename), [imageRecords]);
 
   // A lane entry is "missing" when its source is gone from the catalogue it
   // came from — the render would 404, so the editor flags it up front.
@@ -407,7 +406,7 @@ export function useTimelineProjectData(projectId) {
   // Names in messages (Undo, Remove) are cut at a word; the timeline blocks keep the full text.
   const entryName = useCallback((lane, entry) => {
     if (lane === 'segment') return segmentName(entry, metaFor(entry.clipId), entry.type === 'still' ? imageFor(entry.assetFile) : null);
-    if (lane === 'overlay') return shortName(imageLabel(imageFor(entry.assetFile)));
+    if (lane === 'overlay') return shortName(imageLabel(imageFor(entry.assetFile), entry.assetFile));
     return lane === 'audio' ? bedName(entry) : entry.assetFile;
   }, [metaFor, bedName, imageFor]);
 

@@ -46,7 +46,8 @@ import { sortByLabel } from '../../lib/sortByLabel.js';
 // `listFirst(record)` lists the rows it accepts above the rest, each part in
 // the usual order. The split is taken once per load, so a row the user ticks
 // keeps its place. A record created after the load is judged by `listFirst`
-// as it stands, so a new one that the caller ticks shows at the top.
+// as it stands, so a new one that the caller ticks shows at the top. It has no
+// effect on a list the parent passes as `collections`.
 
 const DEFAULT_MENU_WIDTH = 260;
 const MENU_GAP = 6;
@@ -105,7 +106,7 @@ export default function CollectionPickerShell({
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
-  // Set once per load by the effect below and cleared when a load starts, so the split is not redone on each change.
+  // Taken from each loaded list as it arrives, so it never describes the list of an earlier item.
   const [leads, setLeads] = useState(null);
   const {
     triggerRef,
@@ -149,10 +150,6 @@ export default function CollectionPickerShell({
     if (collectionsProp !== undefined) setCollectionsState(collectionsProp);
   }, [collectionsProp]);
 
-  useEffect(() => {
-    if (listFirst && collectionsState && leads == null) setLeads(leadSnapshot(collectionsState, listFirst));
-  }, [listFirst, collectionsState, leads]);
-
   // Auto-load only when uncontrolled (no `collections` prop) and no error. Mirrors the old
   // AddToCollectionMenu behavior of fetching when the popover opens.
   useEffect(() => {
@@ -160,12 +157,12 @@ export default function CollectionPickerShell({
     if (!open) return undefined;
     let cancelled = false;
     setLoadError(null);
-    setLeads(null);
     loadItems({ silent: true }).then(
       (data) => {
         if (cancelled) return;
         const list = Array.isArray(data) ? data : [];
         setCollectionsState(list);
+        if (listFirst) setLeads(leadSnapshot(list, listFirst));
         onCollectionsLoaded?.(list);
       },
       (err) => {
@@ -186,10 +183,8 @@ export default function CollectionPickerShell({
       matchHaystack(`${record.name || ''} ${record.description || ''}`.toLowerCase(), tokens)
     ));
     const sorted = sortByLabel(matches, getSortLabel);
-    if (!listFirst) return sorted;
-    // Before the snapshot lands (the first render of a load), take the split from the list in hand.
-    const split = leads ?? leadSnapshot(collectionsState, listFirst);
-    const leadRow = (record) => (split.known.has(record.id) ? split.lead.has(record.id) : listFirst(record));
+    if (!listFirst || !leads) return sorted;
+    const leadRow = (record) => (leads.known.has(record.id) ? leads.lead.has(record.id) : listFirst(record));
     return [...sorted.filter(leadRow), ...sorted.filter((record) => !leadRow(record))];
   }, [collectionsState, query, excludeId, getSortLabel, listFirst, leads]);
 

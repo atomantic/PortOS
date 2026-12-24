@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import AddToCollectionMenu from './AddToCollectionMenu';
 
 const api = vi.hoisted(() => ({
@@ -155,6 +155,19 @@ describe('AddToCollectionMenu holding collections first', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Album 005/ })); });
     expect(screen.getByRole('button', { name: /Album 005/ })).toHaveAttribute('aria-pressed', 'true');
     expect(rowTitles()).toEqual(before);
+  });
+
+  it('lists the collections of the next picture first when the menu opens again for it', async () => {
+    const albums = (holder) => ['A', 'B', 'C'].map((name) => ({ id: name, name, source: 'user', itemCount: 0, hasMember: name === holder }));
+    api.listMediaCollectionSummaries.mockResolvedValueOnce(albums('C')).mockResolvedValueOnce(albums('B'));
+    const { rerender } = render(<AddToCollectionMenu item={item} />);
+    fireEvent.click(screen.getByTitle('Add to collection'));
+    await waitFor(() => expect(rowTitles()).toEqual(['C', 'A', 'B']));
+    fireEvent.click(screen.getByTitle('Add to collection'));
+
+    rerender(<AddToCollectionMenu item={{ ...item, id: 'next', key: 'image:next.png', ref: 'next.png', filename: 'next.png' }} />);
+    fireEvent.click(screen.getByTitle('Add to collection'));
+    await waitFor(() => expect(rowTitles()).toEqual(['B', 'A', 'C']));
   });
 
   it('shows a collection created from the picker at the top, since the picture goes into it', async () => {

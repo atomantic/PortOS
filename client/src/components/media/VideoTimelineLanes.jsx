@@ -94,7 +94,7 @@ export const TimelineBlock = memo(function TimelineBlock({
       <button
         type="button"
         className={`absolute inset-0 h-full w-full text-left ${corners}`}
-        title={`${caption} · ${length}${isStill ? ` · ${clip.assetFile}` : ''}`}
+        title={`${caption} · ${length}${isStill && caption !== clip.assetFile ? ` · ${clip.assetFile}` : ''}`}
         onClick={() => onSelect(clip._key)}
         {...attributes}
         {...listeners}
@@ -161,7 +161,7 @@ export const LaneBlock = memo(function LaneBlock({
       <button
         type="button"
         className="absolute inset-0 h-full w-full rounded text-left"
-        title={entry.assetFile}
+        title={entry.assetKind === 'images' && label !== entry.assetFile ? `${label} · ${entry.assetFile}` : entry.assetFile}
         onClick={() => onSelect(entry._key)}
       >
         <span

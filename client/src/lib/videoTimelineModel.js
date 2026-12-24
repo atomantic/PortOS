@@ -46,14 +46,14 @@ export const assetUrl = (assetKind, assetFile) => {
 };
 
 /**
- * A picture's name: the start of its prompt, else when it was made, else its file name. The file
- * name is a random id, so it is the last resort. `image` is the gallery record, or `{ filename }` when it is not loaded.
+ * A picture's name: its prompt, else when it was made, else its file name, which is a random id.
+ * `image` is the gallery record; pass `filename` too where that record may not be loaded.
  */
-export const imageLabel = (image) => {
+export const imageLabel = (image, filename = image?.filename) => {
   const prompt = image?.prompt?.trim();
   if (prompt) return prompt;
-  if (image?.createdAt) return `Image from ${formatDateTime(image.createdAt)}`;
-  return image?.filename || 'image';
+  const made = formatDateTime(image?.createdAt, '');
+  return made ? `Image from ${made}` : filename || 'image';
 };
 
 /**
@@ -62,16 +62,15 @@ export const imageLabel = (image) => {
  */
 export const segmentLabel = (segment, meta, image) => {
   if (!segment) return 'clip';
-  if (segment.type === 'still') return imageLabel(image ?? { filename: segment.assetFile });
+  if (segment.type === 'still') return imageLabel(image, segment.assetFile);
   return meta?.prompt?.trim() || meta?.title?.trim() || 'clip';
 };
 
 /** Cut `text` to at most `max` characters, at the last word that fits, with "…". Text without a space is cut mid-word. */
 export const shortName = (text, max = 40) => {
   if (text.length <= max) return text;
-  const head = text.slice(0, max);
-  const lastSpace = head.lastIndexOf(' ');
-  return `${(lastSpace > 0 ? head.slice(0, lastSpace) : head).trimEnd()}…`;
+  const lastSpace = text.lastIndexOf(' ', max);
+  return `${text.slice(0, lastSpace > 0 ? lastSpace : max).trimEnd()}…`;
 };
 
 /** A clip's or a still's name in a message or a button label. */
