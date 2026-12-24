@@ -1080,10 +1080,11 @@ describe('mergeProjectRecord (#1770 LWW)', () => {
   });
 
   // Uniquely catches an older peer's newer body dropping castInputs from a take it still sends, or resurrecting a take it dropped.
-  it('keeps the archive mark and cast inputs an older peer omitted, and a newer peer\'s own snapshot', () => {
+  it('keeps the archive mark, festival packet, making-of story and cast inputs an older peer omitted, and a newer peer\'s own snapshot', () => {
     const castInputs = { ingredientId: 'cat-example', guides: ['child.png'], sheets: [{ id: 'mvr-cs-character', imageId: 'sheet.png' }] };
+    const newerFields = { libraryArchived: true, festivalPacket: { version: 1 }, makingOfStory: { version: 1, items: [], posts: [{ id: 'post-1' }] } };
     const local = {
-      id: 'mv-1', updatedAt: '2026-01-01T00:00:00Z', libraryArchived: true,
+      id: 'mv-1', updatedAt: '2026-01-01T00:00:00Z', ...newerFields,
       scenes: [{ sceneId: 's1', takes: [
         { takeId: 'mvt-1', kind: 'image', assetId: 'frame.png', castInputs, reasons: ['extra-people'] },
         { takeId: 'mvt-dropped', kind: 'image', assetId: 'gone.png', castInputs },
@@ -1098,7 +1099,8 @@ describe('mergeProjectRecord (#1770 LWW)', () => {
     };
     const { next, remoteWins } = mergeProjectRecord(local, remote);
     expect(remoteWins).toBe(true);
-    expect(next).toMatchObject({ name: 'remote edit', libraryArchived: true });
+    expect(next).toMatchObject({ name: 'remote edit', ...newerFields });
+    expect(mergeProjectRecord(local, { ...remote, libraryArchived: false, makingOfStory: null }).next).toMatchObject({ libraryArchived: false, makingOfStory: null });
     expect(next.scenes[0].prompt).toBe('newer prompt');
     expect(next.scenes[0].takes[0]).toMatchObject({ prompt: 'newer', castInputs, reasons: ['extra-people'] });
     expect(next.scenes[0].takes[1]).not.toHaveProperty('castInputs');
