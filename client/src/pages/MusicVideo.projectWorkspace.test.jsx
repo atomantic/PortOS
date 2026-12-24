@@ -241,8 +241,8 @@ describe('MusicVideo project header', () => {
     expect(screen.queryByRole('button', { name: /^Fork/ })).toBeNull();
     await openSettings('Project');
     expect(deleteProjectButton.query()).toBeNull();
-    expect(screen.getByRole('button', { name: 'Fork v2' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Fork for video generation' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fork as a new project' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Cuts' })).toHaveTextContent('No cuts saved yet.');
   });
 });
 
@@ -336,7 +336,8 @@ describe('MusicVideo project versions', () => {
     cloneMusicVideoProject.mockResolvedValue({ ...PROJECT_WITH_CLIP, id: 'mv-footage', name: 'Footage Variant', version: 2, composition: { mode: 'composed' } });
     await openProject({ ...PROJECT_WITH_CLIP, composition: { mode: 'document' } });
     await openSettings('Project');
-    fireEvent.click(await screen.findByRole('button', { name: 'Fork for video generation' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More ways to fork' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'For video generation' }));
     await waitFor(() => expect(cloneMusicVideoProject).toHaveBeenCalledWith('mv-1', { variant: 'video-generation' }, { silent: true }));
     await screen.findByRole('heading', { level: 2, name: 'Footage Variant' });
     expect(renderMusicVideoProject).not.toHaveBeenCalled();
@@ -355,7 +356,7 @@ describe('MusicVideo project versions', () => {
     await openProject(PROJECT_WITH_CLIP);
     await openSettings('Project');
 
-    fireEvent.click(await screen.findByRole('button', { name: /^Fork v2$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fork as a new project' }));
 
     await waitFor(() => expect(cloneMusicVideoProject).toHaveBeenCalledWith('mv-1', {}, { silent: true }));
     await screen.findByRole('heading', { level: 2, name: 'Neon Run v2' });
@@ -435,7 +436,7 @@ describe('MusicVideo project versions', () => {
     renderMV(`/music-video/${v1.id}/board`);
     await projectVersionSelect.find();
     await openSettings('Project');
-    fireEvent.click(await screen.findByRole('button', { name: /^Fork v2$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fork as a new project' }));
 
     await screen.findByRole('heading', { level: 2, name: newFork.name });
     const picker = projectVersionSelect.get();

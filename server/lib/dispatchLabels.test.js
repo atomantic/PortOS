@@ -14,23 +14,17 @@ import {
   REPO_STUDY_LABEL_CONTRACT,
   GOOD_FIRST_ISSUE_LABEL,
   HELP_WANTED_LABEL,
-  JIRA_GOOD_FIRST_ISSUE_LABEL,
-  JIRA_HELP_WANTED_LABEL,
   isDispatchModel,
   isDispatchEffort,
   normalizeDispatchModel,
   normalizeDispatchEffort,
   forgeDispatchLabel,
-  jiraDispatchLabel,
   forgeDispatchLabels,
-  jiraDispatchLabels,
   dispatchHintFromLabels,
   forgeLabelName,
   labelSeparator,
   forgeContributorLabels,
-  jiraContributorLabels,
   forgeIssueLabels,
-  jiraIssueLabels,
   dispatchLabelSpec,
   formatLabelCreateCommand,
   IN_PROGRESS_LABEL,
@@ -44,7 +38,6 @@ import {
   normalizePlannerId,
   resolvePlannerId,
   forgePlannerLabel,
-  jiraPlannerLabel,
   isPlannerLabel,
   plannerLabelSpec,
   formatPlannerLabelGuidance,
@@ -95,17 +88,12 @@ describe('dispatch label vocabulary', () => {
   });
 });
 
-describe('forge vs Jira label formatting', () => {
+describe('forge label formatting', () => {
   it('formats independent axes and omits an unjustified one', () => {
     expect(forgeDispatchLabel('model', 'light')).toBe('model:light');
     expect(forgeDispatchLabel('effort', 'max')).toBe('effort:max');
     expect(forgeDispatchLabel('model', 'nope')).toBe(null);
     expect(forgeDispatchLabel('complexity', 'trivial')).toBe(null);
-
-    expect(jiraDispatchLabel('model', 'heavy')).toBe('model-heavy');
-    expect(jiraDispatchLabel('effort', 'xhigh')).toBe('effort-xhigh');
-    expect(jiraDispatchLabel('effort', null)).toBe(null);
-    expect(jiraDispatchLabel('model', 'heavy')).not.toContain(':');
   });
 
   it('does not derive one axis from the other or invent medium', () => {
@@ -114,7 +102,6 @@ describe('forge vs Jira label formatting', () => {
     expect(forgeDispatchLabels({ effort: 'high' })).toEqual(['effort:high']);
     expect(forgeDispatchLabels({ model: 'heavy', effort: 'low' })).toEqual(['model:heavy', 'effort:low']);
     expect(forgeDispatchLabels({ model: 'epic', effort: 'yes' })).toEqual([]);
-    expect(jiraDispatchLabels({ model: 'light', effort: 'max' })).toEqual(['model-light', 'effort-max']);
   });
 
   // GitLab renders `key::value` as a native scoped label — two-tone, and only one
@@ -124,7 +111,7 @@ describe('forge vs Jira label formatting', () => {
   // `forgeIssueLabels` is the one place the forge's separator is applied, so the
   // axis builders above it keep the canonical form their lookup tables are keyed
   // by and nothing between them has to carry a `cli`.
-  it('spells every axis with GitLab\'s scoped separator on glab, and Jira stays colon-free', () => {
+  it('spells every axis with GitLab\'s scoped separator on glab', () => {
     expect(forgeIssueLabels({ model: 'light', planner: 'claude-opus-5', helpWanted: true, helpWantedReason: 'user-perspectives', cli: 'glab' }))
       .toEqual(['model::light', HELP_WANTED_LABEL, 'planner::opus-5']);
     expect(forgeIssueLabels({ model: 'heavy', effort: 'low', cli: 'glab' }))
@@ -137,7 +124,6 @@ describe('forge vs Jira label formatting', () => {
       .toEqual(['model:heavy', 'effort:low']);
     expect(forgeIssueLabels({ model: 'heavy', effort: 'low' })).toEqual(['model:heavy', 'effort:low']);
     expect(forgeDispatchLabel('model', 'light')).toBe('model:light');
-    expect(jiraDispatchLabel('model', 'heavy')).toBe('model-heavy');
   });
 
   it('leaves separator-free labels alone when re-spelling for a forge', () => {
@@ -223,13 +209,9 @@ describe('label specs and CLI formatting', () => {
     expect(forgeContributorLabels({ goodFirstIssue: true })).toEqual([GOOD_FIRST_ISSUE_LABEL]);
     expect(forgeContributorLabels({ helpWanted: true })).toEqual([HELP_WANTED_LABEL]);
     expect(forgeContributorLabels({ goodFirstIssue: 'yes', helpWanted: 1 })).toEqual([]);
-    expect(jiraContributorLabels({ goodFirstIssue: true, helpWanted: true }))
-      .toEqual([JIRA_GOOD_FIRST_ISSUE_LABEL, JIRA_HELP_WANTED_LABEL]);
     expect(forgeIssueLabels({ model: 'light', goodFirstIssue: true }))
       .toEqual(['model:light', GOOD_FIRST_ISSUE_LABEL]);
     expect(forgeIssueLabels({ model: 'light' })).toEqual(['model:light']);
-    expect(jiraIssueLabels({ effort: 'low', helpWanted: true, helpWantedReason: 'user-perspectives' }))
-      .toEqual(['effort-low', JIRA_HELP_WANTED_LABEL]);
   });
 
   // A claim holds the issue, so the invitation to a human contributor is stale.
@@ -447,7 +429,6 @@ describe('planner attribution labels', () => {
     expect(normalizePlannerId(null)).toBe(null);
     expect(normalizePlannerId(42)).toBe(null);
     expect(forgePlannerLabel('!!!')).toBe(null);
-    expect(jiraPlannerLabel(undefined)).toBe(null);
   });
 
   it('prefers the model that ran and falls back to the provider, never to a guess', () => {
@@ -458,10 +439,8 @@ describe('planner attribution labels', () => {
     expect(resolvePlannerId()).toBe(null);
   });
 
-  it('uses the colon form on a forge and the hyphen form on Jira', () => {
+  it('uses the colon form on a forge', () => {
     expect(forgePlannerLabel('claude-opus-5')).toBe('planner:opus-5');
-    expect(jiraPlannerLabel('claude-opus-5')).toBe('planner-opus-5');
-    expect(jiraPlannerLabel('grok')).not.toContain(':');
   });
 
   // Prefix-matched, so `formatLabelCreateCommand` / `ensureForgeLabels` can
@@ -491,8 +470,6 @@ describe('planner attribution labels', () => {
       .toEqual(['model:heavy', 'effort:max', 'planner:opus-5']);
     expect(forgeIssueLabels({ planner: 'grok' })).toEqual(['planner:grok']);
     expect(forgeIssueLabels({ model: 'light' })).toEqual(['model:light']);
-    expect(jiraIssueLabels({ effort: 'low', planner: 'claude-opus-5' }))
-      .toEqual(['effort-low', 'planner-opus-5']);
   });
 
   it('emits an unattributable run no guidance at all instead of a blank label', () => {

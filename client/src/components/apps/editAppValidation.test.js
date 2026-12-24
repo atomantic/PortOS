@@ -6,7 +6,6 @@ import {
   PORT_FIELDS,
 } from './editAppValidation';
 import { toPriorityRows } from './AppAuditPrioritiesEditor';
-import { LAYERED_RULES_LIMIT } from './LayeredIntelligenceTab';
 
 const BASE_APP = {
   id: 'app-1',
@@ -82,12 +81,12 @@ describe('mergeHandoffMinQueuedRuns form field', () => {
 
   it('accepts blank and whole numbers from 1 to 10000', () => {
     for (const value of ['', '   ', '1', ' 250 ', '10000']) {
-      expect(validateEditAppForm({ ...makeForm({ mergeHandoffMinQueuedRuns: value }), liConfig: null })).toBeNull();
+      expect(validateEditAppForm({ ...makeForm({ mergeHandoffMinQueuedRuns: value }) })).toBeNull();
     }
   });
 
   it.each(['0', '-3', '1.5', '10001', 'abc', '1e3'])('routes invalid threshold %s to workflow', (value) => {
-    expect(validateEditAppForm({ ...makeForm({ mergeHandoffMinQueuedRuns: value }), liConfig: null })).toEqual({
+    expect(validateEditAppForm({ ...makeForm({ mergeHandoffMinQueuedRuns: value }) })).toEqual({
       tab: 'workflow',
       error: 'Pending-merge CI backlog threshold must be a whole number between 1 and 10,000, or blank to disable.',
     });
@@ -97,15 +96,15 @@ describe('mergeHandoffMinQueuedRuns form field', () => {
 describe('validateEditAppForm', () => {
   it('returns null for a valid form', () => {
     const { initialForm, formData } = makeForm({ uiPort: '3000', apiPort: '3001' });
-    expect(validateEditAppForm({ initialForm, formData, liConfig: { rules: '' } })).toBeNull();
+    expect(validateEditAppForm({ initialForm, formData })).toBeNull();
   });
 
   it('routes missing name or repoPath to general', () => {
-    expect(validateEditAppForm({ ...makeForm({ name: '   ' }), liConfig: null })).toEqual({
+    expect(validateEditAppForm({ ...makeForm({ name: '   ' }) })).toEqual({
       tab: 'general',
       error: 'Name and Repository Path are required.',
     });
-    expect(validateEditAppForm({ ...makeForm({ repoPath: '' }), liConfig: null })).toEqual({
+    expect(validateEditAppForm({ ...makeForm({ repoPath: '' }) })).toEqual({
       tab: 'general',
       error: 'Name and Repository Path are required.',
     });
@@ -113,7 +112,7 @@ describe('validateEditAppForm', () => {
 
   it.each(PORT_FIELDS)('routes invalid %s (%s) to ports', (key, label) => {
     for (const bad of ['1.5', '1e3', '0', '65536', '-1']) {
-      expect(validateEditAppForm({ ...makeForm({ [key]: bad }), liConfig: null })).toEqual({
+      expect(validateEditAppForm({ ...makeForm({ [key]: bad }) })).toEqual({
         tab: 'ports',
         error: `${label} must be a whole number between 1 and 65535.`,
       });
@@ -123,7 +122,6 @@ describe('validateEditAppForm', () => {
   it('routes incomplete lifecycle config to commands', () => {
     const result = validateEditAppForm({
       ...makeForm({ lifecycleEnabled: true, lifecycleStart: 'npm start', lifecyclePort: '3000' }),
-      liConfig: null,
     });
     expect(result).toEqual({
       tab: 'commands',
@@ -140,7 +138,6 @@ describe('validateEditAppForm', () => {
         lifecycleRestart: 'npm restart',
         lifecyclePort: '70000',
       }),
-      liConfig: null,
     });
     expect(result).toEqual({
       tab: 'commands',
@@ -156,7 +153,6 @@ describe('validateEditAppForm', () => {
         nativeLaunchProcessName: 'my-app',
         nativeLaunchCommand: '',
       }),
-      liConfig: null,
     })).toEqual({
       tab: 'commands',
       error: 'Native launch command is required.',
@@ -169,7 +165,6 @@ describe('validateEditAppForm', () => {
         nativeLaunchProcessName: 'bad process!',
         nativeLaunchCommand: './run',
       }),
-      liConfig: null,
     })).toEqual({
       tab: 'commands',
       error: 'Native PM2 process name may contain only letters, numbers, dots, underscores, and hyphens.',
@@ -181,13 +176,11 @@ describe('validateEditAppForm', () => {
     // Unchanged from initial app record: skipped.
     expect(validateEditAppForm({
       ...makeForm({}, { ...BASE_APP, featurePriorities: badRow }),
-      liConfig: null,
     })).toBeNull();
 
     // Changed in the form: validated and routed to workflow.
     const result = validateEditAppForm({
       ...makeForm({ featurePriorities: toPriorityRows(badRow) }),
-      liConfig: null,
     });
     expect(result?.tab).toBe('workflow');
     expect(result?.error).toContain('no quotes or backticks');
@@ -196,20 +189,9 @@ describe('validateEditAppForm', () => {
   it('routes over-limit deploymentModel to workflow', () => {
     expect(validateEditAppForm({
       ...makeForm({ deploymentModel: 'x'.repeat(DEPLOYMENT_MODEL_LIMIT + 1) }),
-      liConfig: null,
     })).toEqual({
       tab: 'workflow',
       error: `Deployment model for quality audits must be ${DEPLOYMENT_MODEL_LIMIT.toLocaleString('en-US')} characters or fewer.`,
-    });
-  });
-
-  it('routes over-limit Layered Intelligence rules to intelligence', () => {
-    expect(validateEditAppForm({
-      ...makeForm(),
-      liConfig: { rules: 'x'.repeat(LAYERED_RULES_LIMIT + 1) },
-    })).toEqual({
-      tab: 'intelligence',
-      error: `Guidance rules must be ${LAYERED_RULES_LIMIT.toLocaleString('en-US')} characters or fewer.`,
     });
   });
 });

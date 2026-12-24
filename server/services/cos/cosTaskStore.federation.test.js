@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   repository,
   actualRepository,
@@ -173,59 +173,5 @@ describe('cosTaskStore.mergePeerTasks', () => {
     const adopted = after.tasks.find(t => t.id === 'task-nometa');
     expect(adopted).toBeTruthy();
     expect(adopted.description).toBe('no metadata here');
-  });
-
-  describe('LI cross-peer execution verdict consume (#2779)', () => {
-    const verdict = { appId: 'app-x', slug: 'add-metrics', scope: 'refactor', success: true, errorCategory: null, validationPassed: null };
-    const handoff = (status, extraMeta = {}) => ([{
-      id: 'task-handoff',
-      taskType: 'internal',
-      status,
-      priority: 'HIGH',
-      description: 'implement LI proposal',
-      metadata: { liExecution: verdict, ...extraMeta }
-    }]);
-
-    beforeEach(() => { mock.liVerdicts = []; });
-
-    it('derives recordProposalExecution when a terminal hand-off verdict is adopted', async () => {
-      // Peer A holds the task in_progress (it filed + handed it off); peer B executed it
-      // and its terminal state syncs back carrying the stamped verdict.
-      await addTask({ description: 'implement LI proposal', id: 'task-handoff', priority: 'HIGH' }, 'internal');
-      await updateTask('task-handoff', { status: 'in_progress' }, 'internal');
-      const res = await mergePeerTasks('internal', handoff('completed'), { now: NOW });
-      expect(res.changed).toBe(true);
-      expect(mock.liVerdicts).toHaveLength(1);
-      expect(mock.liVerdicts[0]).toMatchObject({ appId: 'app-x', slug: 'add-metrics', success: true });
-    });
-
-    it('re-offers the terminal verdict on EVERY sweep, including a no-op (durability replay, codex P2)', async () => {
-      // The consumer owns durable, record-level idempotency, so mergePeerTasks re-offers every
-      // terminal verdict each sweep — this catches a verdict a crash (or an old peer that stored
-      // the terminal task before upgrading) left unconsumed, which a changed-only consume would
-      // miss because the merge produces no change once the task is already terminal locally.
-      await addTask({ description: 'implement LI proposal', id: 'task-handoff', priority: 'HIGH' }, 'internal');
-      await updateTask('task-handoff', { status: 'completed', metadata: { liExecution: verdict } }, 'internal');
-      mock.liVerdicts = [];
-      const res = await mergePeerTasks('internal', handoff('completed'), { now: NOW });
-      expect(res.changed).toBe(false); // already terminal locally → no file write
-      expect(mock.liVerdicts).toHaveLength(1); // …but the verdict is still re-offered
-      expect(mock.liVerdicts[0]).toMatchObject({ appId: 'app-x', slug: 'add-metrics' });
-    });
-
-    it('ignores a stale verdict on a NON-terminal synced task', async () => {
-      // A verdict riding a pending/in_progress task (e.g. a failed attempt that will
-      // retry) is not a settled execution — only a terminal adoption is consumed.
-      const res = await mergePeerTasks('internal', handoff('in_progress'), { now: NOW });
-      expect(res.changed).toBe(true); // task adopted
-      expect(mock.liVerdicts).toHaveLength(0);
-    });
-
-    it('does not consume a terminal task that carries no verdict', async () => {
-      const remote = [{ id: 'plain-done', taskType: 'internal', status: 'completed', priority: 'LOW', description: 'unrelated', metadata: {} }];
-      const res = await mergePeerTasks('internal', remote, { now: NOW });
-      expect(res.changed).toBe(true);
-      expect(mock.liVerdicts).toHaveLength(0);
-    });
   });
 });

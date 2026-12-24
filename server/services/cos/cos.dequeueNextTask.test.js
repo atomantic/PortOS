@@ -498,7 +498,7 @@ describe('forceSpawnTask — refusals emit no task:ready', () => {
 
     const result = await forceSpawnTask('task-run-now');
 
-    expect(result).toEqual({ error: 'Provider "api-only" has no file-writing harness' });
+    expect(result).toEqual({ error: 'Provider "api-only" has no file-writing harness', code: 'PROVIDER_UNRESOLVED' });
     expect(readyIds(emit)).toEqual([]);
   });
 
@@ -507,7 +507,7 @@ describe('forceSpawnTask — refusals emit no task:ready', () => {
 
     const result = await forceSpawnTask('task-run-now');
 
-    expect(result).toEqual({ error: 'Local endpoint localhost:1234 is at capacity (1/1)' });
+    expect(result).toEqual({ error: 'Local endpoint localhost:1234 is at capacity (1/1)', code: 'NO_CAPACITY' });
     expect(readyIds(emit)).toEqual([]);
   });
 });

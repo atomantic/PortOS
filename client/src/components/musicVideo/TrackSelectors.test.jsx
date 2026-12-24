@@ -110,7 +110,7 @@ describe('Music Video track choices', () => {
     expect(within(select).getByRole('option', { name: /No audio$/ })).toHaveValue('example-missing');
     fireEvent.change(select, { target: { value: tracks[1].id } });
     fireEvent.click(screen.getByRole('button', { name: 'Change track' }));
-    expect(onChangeTrack).toHaveBeenCalledWith(tracks[1].id, { cleared: ['beat/tempo analysis'] });
+    expect(onChangeTrack).toHaveBeenCalledWith(tracks[1].id, { saveCut: true, cleared: ['beat/tempo analysis'] });
     expect(api.updateMusicVideoProject).not.toHaveBeenCalled();
     expect(youtube.startEdit).not.toHaveBeenCalled();
     rerender(<TrackPanel {...props} tracks={[...tracks].reverse()} renderBound />);
@@ -119,7 +119,7 @@ describe('Music Video track choices', () => {
   });
 
   // Uniquely catches a track pick silently wiping analysis/alignment/MIDI/stem.
-  it('confirms before a track change that would clear timed data, and lets the user fork or cancel', async () => {
+  it('confirms before a track change that would clear timed data, and keeps the current edit as a cut', async () => {
     const onChangeTrack = vi.fn();
     const rich = { ...project, midiTranscription: { filename: 'x.mid' }, vocalStemFilename: 's.wav',
       lyricCues: [{ text: 'a', startSec: 1, endSec: 2 }] };
@@ -137,8 +137,8 @@ describe('Music Video track choices', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(onChangeTrack).not.toHaveBeenCalled();
     fireEvent.change(select, { target: { value: tracks[1].id } });
-    fireEvent.click(screen.getByRole('button', { name: /Fork & change track/ }));
-    expect(onChangeTrack).toHaveBeenCalledWith(tracks[1].id, expect.objectContaining({ fork: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change track' }));
+    expect(onChangeTrack).toHaveBeenCalledWith(tracks[1].id, expect.objectContaining({ saveCut: true }));
     rerender(<TrackPanel {...props} project={{ id: 'p', trackId: tracks[0].id }} />);
     fireEvent.change(select, { target: { value: tracks[1].id } });
     expect(onChangeTrack).toHaveBeenLastCalledWith(tracks[1].id, { cleared: [] });

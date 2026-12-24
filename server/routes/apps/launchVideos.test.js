@@ -333,14 +333,14 @@ describe('style reference (#8961)', () => {
     expect(addTask).not.toHaveBeenCalled();
   });
 
-  it('answers 503 FFMPEG_UNAVAILABLE when no ffmpeg is on the discovery path for a video reference (#24519)', async () => {
+  it('answers 503 FFMPEG_MISSING with the install step when no ffmpeg is on the discovery path for a video reference (#24519)', async () => {
     await mkdir(PATHS.videos, { recursive: true });
     await writeFile(join(PATHS.videos, 'any.mp4'), 'bytes');
     __setPlatformCandidatesForTest([]);
     try {
       const response = await submit({ styleReference: { kind: 'video', source: 'gallery', filename: 'any.mp4' } });
       expect(response.status).toBe(503);
-      expect(response.body.code).toBe('FFMPEG_UNAVAILABLE');
+      expect(response.body).toMatchObject({ code: 'FFMPEG_MISSING', error: 'ffmpeg is not installed. Install it in Settings → Software, then try again.' });
     } finally {
       __setPlatformCandidatesForTest(null);
     }

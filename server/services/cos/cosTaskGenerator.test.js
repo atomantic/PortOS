@@ -726,17 +726,17 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
   const blockedAt = '2026-12-01T10:00:00.000Z';
   const beforeRelease = Date.parse('2026-12-01T11:59:00.000Z');
   const afterRelease = Date.parse('2026-12-01T12:01:00.000Z');
-  const liTask = (over = {}, meta = {}) => ({
+  const systemTask = (over = {}, meta = {}) => ({
     id: 'sys-t1',
     status: 'pending',
-    description: '[Improvement: App One] Layered Intelligence',
-    metadata: { app: 'app-1', analysisType: 'layered-intelligence', ...meta },
+    description: '[Improvement: App One] Feature Ideas',
+    metadata: { app: 'app-1', analysisType: 'feature-ideas', ...meta },
     ...over
   });
 
   it('an active (pending) task occupies its type slot and the per-app cap, unflagged as blocked', () => {
-    const sets = buildImprovementDedupSets([liTask()]);
-    expect(sets.existingTaskTypes.has('app:app-1:layered-intelligence')).toBe(true);
+    const sets = buildImprovementDedupSets([systemTask()]);
+    expect(sets.existingTaskTypes.has('app:app-1:feature-ideas')).toBe(true);
     expect(sets.appsWithPendingImprovement.has('app-1')).toBe(true);
     expect(sets.blockedTaskTypes.size).toBe(0);
     expect(sets.appsWithBlockedImprovement.size).toBe(0);
@@ -745,30 +745,30 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
   it('a failure-blocked task occupies its type slot AND the per-app cap, flagged for logging', () => {
     // Pre-fix, a task blocked with a failure category counted toward NEITHER
     // set, so the generator minted an identical duplicate every cadence tick.
-    const task = liTask({ status: 'blocked' }, { blockedCategory: 'max-retries', blockedAt });
+    const task = systemTask({ status: 'blocked' }, { blockedCategory: 'max-retries', blockedAt });
     const sets = buildImprovementDedupSets([task], { now: beforeRelease });
-    expect(sets.existingTaskTypes.has('app:app-1:layered-intelligence')).toBe(true);
+    expect(sets.existingTaskTypes.has('app:app-1:feature-ideas')).toBe(true);
     expect(sets.appsWithPendingImprovement.has('app-1')).toBe(true);
     // The blocked maps carry the occupying task id so skip logs are actionable.
-    expect(sets.blockedTaskTypes.get('app:app-1:layered-intelligence')).toBe('sys-t1');
+    expect(sets.blockedTaskTypes.get('app:app-1:feature-ideas')).toBe('sys-t1');
     expect(sets.appsWithBlockedImprovement.get('app-1')).toEqual({ taskId: 'sys-t1', until: '2026-12-01T12:00:00.000Z' });
     const expired = buildImprovementDedupSets([task], { now: afterRelease });
-    expect(expired.existingTaskTypes.has('app:app-1:layered-intelligence')).toBe(true);
+    expect(expired.existingTaskTypes.has('app:app-1:feature-ideas')).toBe(true);
     expect(expired.appsWithPendingImprovement.has('app-1')).toBe(false);
   });
 
   it('keeps a waiting task deduplicated without pausing other improvements for its app', () => {
     const sets = buildImprovementDedupSets([
-      liTask({ status: 'blocked' }, { blockedCategory: 'task-blocked-wait', blockedAt })
+      systemTask({ status: 'blocked' }, { blockedCategory: 'task-blocked-wait', blockedAt })
     ], { now: beforeRelease });
-    expect(sets.existingTaskTypes.has('app:app-1:layered-intelligence')).toBe(true);
+    expect(sets.existingTaskTypes.has('app:app-1:feature-ideas')).toBe(true);
     expect(sets.appsWithPendingImprovement.has('app-1')).toBe(false);
     expect(sets.appsWithBlockedImprovement.has('app-1')).toBe(false);
   });
 
   it.each(['stash-cleanup', 'branch-cleanup'])('a blocked %s keeps only its type slot', analysisType => {
     const sets = buildImprovementDedupSets([
-      liTask({ status: 'blocked' }, { analysisType, blockedCategory: 'max-retries', blockedAt })
+      systemTask({ status: 'blocked' }, { analysisType, blockedCategory: 'max-retries', blockedAt })
     ], { now: beforeRelease });
     expect(sets.blockedTaskTypes.has(`app:app-1:${analysisType}`)).toBe(true);
     expect(sets.appsWithPendingImprovement.size).toBe(0);
@@ -777,7 +777,7 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
   it('a task queued under a renamed type holds the current type slot', () => {
     // A release-check task queued before migration 417 must dedupe against
     // do-release, or the generator mints a duplicate next to it.
-    const sets = buildImprovementDedupSets([liTask({}, { analysisType: 'release-check' })]);
+    const sets = buildImprovementDedupSets([systemTask({}, { analysisType: 'release-check' })]);
     expect(sets.existingTaskTypes.has('app:app-1:do-release')).toBe(true);
     expect(sets.existingTaskTypes.has('app:app-1:release-check')).toBe(false);
   });
@@ -808,24 +808,24 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
   });
 
   it('a blocked task with NO blockedCategory counts as failure-blocked', () => {
-    const sets = buildImprovementDedupSets([liTask({ status: 'blocked' }, { blockedAt })], { now: beforeRelease });
-    expect(sets.existingTaskTypes.has('app:app-1:layered-intelligence')).toBe(true);
+    const sets = buildImprovementDedupSets([systemTask({ status: 'blocked' }, { blockedAt })], { now: beforeRelease });
+    expect(sets.existingTaskTypes.has('app:app-1:feature-ideas')).toBe(true);
     expect(sets.appsWithPendingImprovement.has('app-1')).toBe(true);
   });
 
   it('a user-terminated blocked task occupies ONLY its type slot (semantics unchanged)', () => {
     // An intentional kill of one type must not freeze the whole app's rotation.
     const sets = buildImprovementDedupSets([
-      liTask({ status: 'blocked' }, { blockedCategory: 'user-terminated', blockedAt })
+      systemTask({ status: 'blocked' }, { blockedCategory: 'user-terminated', blockedAt })
     ], { now: beforeRelease });
-    expect(sets.existingTaskTypes.has('app:app-1:layered-intelligence')).toBe(true);
-    expect(sets.blockedTaskTypes.has('app:app-1:layered-intelligence')).toBe(true);
+    expect(sets.existingTaskTypes.has('app:app-1:feature-ideas')).toBe(true);
+    expect(sets.blockedTaskTypes.has('app:app-1:feature-ideas')).toBe(true);
     expect(sets.appsWithPendingImprovement.size).toBe(0);
     expect(sets.appsWithBlockedImprovement.size).toBe(0);
   });
 
   it('a resolved (completed) task re-opens the slot — occupies nothing', () => {
-    const sets = buildImprovementDedupSets([liTask({ status: 'completed' })]);
+    const sets = buildImprovementDedupSets([systemTask({ status: 'completed' })]);
     expect(sets.existingTaskTypes.size).toBe(0);
     expect(sets.appsWithPendingImprovement.size).toBe(0);
     expect(sets.blockedTaskTypes.size).toBe(0);
@@ -834,7 +834,7 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
 
   it('ignoreTaskId excludes that task from every set', () => {
     const sets = buildImprovementDedupSets(
-      [liTask({ status: 'blocked' }, { blockedCategory: 'max-retries' })],
+      [systemTask({ status: 'blocked' }, { blockedCategory: 'max-retries' })],
       { ignoreTaskId: 'sys-t1' }
     );
     expect(sets.existingTaskTypes.size).toBe(0);
@@ -843,11 +843,11 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
 
   it('recovery tasks never count toward the per-app cap, blocked or not', () => {
     const sets = buildImprovementDedupSets([
-      liTask({ status: 'blocked' }, { blockedCategory: 'max-retries', isRecovery: true })
+      systemTask({ status: 'blocked' }, { blockedCategory: 'max-retries', isRecovery: true })
     ]);
     expect(sets.appsWithPendingImprovement.size).toBe(0);
     // ...but the type slot is still held so the same recovery type doesn't dupe.
-    expect(sets.existingTaskTypes.has('app:app-1:layered-intelligence')).toBe(true);
+    expect(sets.existingTaskTypes.has('app:app-1:feature-ideas')).toBe(true);
   });
 
   it('falls back to the description [improvement] tag when metadata has no analysis type', () => {

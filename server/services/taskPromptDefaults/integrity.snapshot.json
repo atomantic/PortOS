@@ -45,7 +45,7 @@
     "stash-cleanup": "1c12bac5aac6bb27008c40981e7db08c",
     "test-quality-coverage": "ea93f90733c07da0f8a86d0ae28b58b7",
     "ui-runtime-bugs": "172f2c0441d4c7133b8e8962cf39d482",
-    "user-action-review": "28c1b49e5ca806568077f56fe982ce08"
+    "user-action-review": "04a00817a8a9f27ffe84f63966d99e2f"
   },
   "PROMPT_VERSIONS": {
     "accessibility": 6,
@@ -91,7 +91,7 @@
     "stash-cleanup": 2,
     "test-quality-coverage": 4,
     "ui-runtime-bugs": 2,
-    "user-action-review": 3
+    "user-action-review": 4
   },
   "REFERENCE_WATCH_AUDITED_VERSION": 6,
   "PREVIOUS_DEFAULT_PROMPTS": {
@@ -725,7 +725,8 @@
     ],
     "user-action-review": [
       "945a716d446d26a03e2805d28bd1ae16",
-      "1a083430e43f60cdd586cfffbdebc583"
+      "1a083430e43f60cdd586cfffbdebc583",
+      "28c1b49e5ca806568077f56fe982ce08"
     ]
   }
 }

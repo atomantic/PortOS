@@ -458,8 +458,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   const promptKeyForBody = (taskType === 'claim-work' && !interval.prompt) ? promptTaskType : taskType;
 
   // A buildTaskInput hook that returned a fully-rendered prompt wins over the
-  // template path — the hook owns its prompt (LI has no DEFAULT_TASK_PROMPTS
-  // entry). The token-replacement chain below is a no-op on it (no {tokens}).
+  // template path — the hook owns its prompt.
   const forgeClaim = promptTaskType === 'claim-issue' || promptTaskType === 'claim-issue-gitlab';
   const scheduledClaimPolicy = metadata.prCompletion ?? resolveAppPrCompletion(app, metadata);
 
@@ -583,8 +582,7 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
 
 /**
  * Resolve the prompt template: a buildTaskInput hook's fully-rendered prompt
- * wins (the hook owns its prompt; LI has no DEFAULT_TASK_PROMPTS entry), then
- * the pipeline stage prompt, then the task's template. A composed claim prompt
+ * wins, then the pipeline stage prompt, then the task's template. A composed claim prompt
  * also stamps the preflighted claim target onto `metadata`.
  */
 async function resolveImprovementPromptTemplate({
@@ -661,16 +659,13 @@ async function buildScopedTaskDescription({
 }) {
   let baseDescription;
   try {
-    // A rendered LI prompt contains repository text that may use template placeholders literally.
-    baseDescription = taskType === 'layered-intelligence' && hookPrompt
-      ? hookPrompt
-      : await buildImprovementTaskDescription({
-        promptTemplate: applyAuditModeWrapper(applyDepfreeMode(applyReleaseOptions(promptTemplate, promptTaskType, metadata), promptTaskType, metadata), modeInstructions),
-        app, promptTaskType, metadata,
-        reviewerTaskType: taskType, reviewerOverrideMetadata: appOverride?.taskMetadata,
-        commentsClear: scheduledPreflight?.commentsClear === true,
-        blocks: { ...blocks, trackerInstructions: trackerFiling.trackerInstructions, modeInstructions },
-      });
+    baseDescription = await buildImprovementTaskDescription({
+      promptTemplate: applyAuditModeWrapper(applyDepfreeMode(applyReleaseOptions(promptTemplate, promptTaskType, metadata), promptTaskType, metadata), modeInstructions),
+      app, promptTaskType, metadata,
+      reviewerTaskType: taskType, reviewerOverrideMetadata: appOverride?.taskMetadata,
+      commentsClear: scheduledPreflight?.commentsClear === true,
+      blocks: { ...blocks, trackerInstructions: trackerFiling.trackerInstructions, modeInstructions },
+    });
   } catch (err) {
     if (err.code !== 'REVIEWER_IDENTITY_NOT_FOUND') throw err;
     emitLog('info', err.message, { appId: app.id, analysisType: taskType });

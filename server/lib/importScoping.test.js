@@ -267,8 +267,6 @@ const SELECTION_CUTS = [
     ['services/mergeQueue/pendingMerge.js', 'services/agent/agentWorktreeCleanup.js'],
     ['services/telegram.js', 'services/agent/agentManagement.js'],
   ].map(([entry, target]) => [entry, target, 'loads it by name through lib/lateBoundServices.js']),
-  ['services/apps.js', 'services/layeredIntelligence.js',
-    'reads the effective config from layeredIntelligence/config.js'],
   ['services/backupRestoreRecovery.js', 'services/syncOrchestrator.js',
     'rewinds peer cursors through the syncCursors.js leaf'],
   ['services/dataSync.js', 'services/sharing/peerSync.js',

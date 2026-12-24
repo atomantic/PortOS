@@ -12,6 +12,7 @@ import { rm } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { BT709_CONTAINER_ARGS, H264_ENCODE_ARGS, findFfmpeg, installEncodedVideo, probeVideoGeometry, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { projectFrameHold, steppedHoldPlan } from '../../lib/musicVideo/musicVideoProductionMedium.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 // Re-exported for the render and its tests; the rule itself lives beside the plan.
 export { projectFrameHold };
@@ -43,8 +44,7 @@ function frameHoldGraph(parts, fps) {
  * Resolves `{ held, exemptSceneIds }`, or `{ held: false }` when nothing is held.
  */
 export async function applyFrameHold({ path, sections, performanceSceneIds = [], leadSec = 0, signal, ffmpeg: ffmpegBin }) {
-  const ffmpeg = ffmpegBin || await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(ffmpegBin || await findFfmpeg());
   const geometry = await probeVideoGeometry(path);
   if (!geometry) throw new ServerError('The rendered video could not be measured for its frame hold', { status: 500, code: 'FRAME_HOLD_PROBE' });
   const { fps } = geometry;

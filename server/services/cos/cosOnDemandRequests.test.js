@@ -3,7 +3,6 @@ import { drainProgrammaticOnDemandRequests, emitOnDemandEmpty } from './cosOnDem
 import { cosEvents } from './cosEvents.js';
 import { runScheduledHandler } from '../scheduledHandlers/index.js';
 import { checkGhHealth as ghHealth } from '../github/github.js';
-import * as apps from '../apps.js';
 import * as taskStore from './cosTaskStore.js';
 
 vi.mock('../scheduledHandlers/index.js', () => ({ runScheduledHandler: vi.fn() }));
@@ -301,27 +300,6 @@ describe('emitOnDemandEmpty', () => {
     ghHealth.mockResolvedValue({ status: 'not-installed', ok: false, detail: null, remedy: 'Install gh.' });
     expect(await emitTransient('claim-issue', { gate: 'precondition', cli: 'gh', reason: null, remedy: null, detail: null })).toMatchObject({ forge: null });
     expect(ghHealth).not.toHaveBeenCalled();
-  });
-
-  it('reads the latest layered-intelligence skip reason only for an idle run', async () => {
-    const app = { id: 'app-1', layeredIntelligence: { lastRunReason: 'stale reason' } };
-    const getApp = vi.spyOn(apps, 'getAppById').mockResolvedValue({
-      id: app.id, layeredIntelligence: { lastRunReason: 'Choose a CLI provider' },
-    });
-    try {
-      for (const [taskType, perpetual] of [['layered-intelligence', false], ['security', false], ['layered-intelligence', true]]) {
-        await emitOnDemandEmpty({
-          taskScheduleMod: { getPerpetualParkInfo: async () => null }, targetApp: app,
-          request: { id: 'request', taskType }, taskConfig: { perpetual },
-        });
-      }
-      expect(eventsFor('schedule:on-demand-empty').map(event => [event.outcome, event.reason])).toEqual([
-        ['idle', 'Choose a CLI provider'], ['idle', null], ['transient', null],
-      ]);
-      expect(getApp).toHaveBeenCalledExactlyOnceWith(app.id);
-    } finally {
-      getApp.mockRestore();
-    }
   });
 
   it("surfaces the pr-reviewer's security refusal and records a completed diagnostic", async () => {

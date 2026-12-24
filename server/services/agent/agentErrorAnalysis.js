@@ -134,8 +134,8 @@ function resolvePatternOrigin(errorDef, analysisOutput) {
  * structural signal about the process — strictly better evidence than a regex
  * sweep over the transcript. Keyed by the `reason` each `finish()` call passes;
  * see `server/services/agent/agentTuiSpawning.js`. Categories are deliberately reused
- * from ERROR_PATTERNS so downstream taxonomies (task-learning metrics,
- * layeredIntelligenceExecutionFailures) keep classifying them without a new token.
+ * from ERROR_PATTERNS so downstream taxonomies (task-learning
+ * metrics) keep classifying them without a new token.
  */
 // Legacy idle-out and forced-stop reasons remain readable for archived agent
 // records and retries; the current CoS TUI path completes by sentinel, process
@@ -147,7 +147,7 @@ export const COMPLETION_REASON_ANALYSES = {
     message: 'Agent idled out with no file changes',
     suggestedFix: 'The agent stopped producing output without writing any files OR committing anything during the run. Check the raw transcript for where it stalled — a provider retry loop or a long-running command can outlast the idle reaper.'
   },
-  // The programmatic-I/O counterpart of the above: a layered-intelligence run
+  // The counterpart for a programmatic-I/O task type, which
   // delivers a `.agent-done` JSON payload, never a file change, so "no file
   // changes" was both the wrong measurement and the wrong advice. Same
   // `no-changes` category on purpose — the downstream taxonomies keep
@@ -372,7 +372,7 @@ const STARTUP_GATE_REFINABLE_REASONS = new Set(['paste-not-rendered', 'tui-not-r
  * stalled ON one, or a startup verdict where a dialog was up BEFORE the prompt
  * could land (the two groups get different prose; see the reason sets). The
  * original `category` is preserved — downstream taxonomies (auto-fix tiers,
- * layered-intelligence failure buckets) keep classifying it exactly as they did,
+ * failure buckets) keep classifying it exactly as they did,
  * and both idle reasons already escalate rather than blind-retry. Only the prose
  * a human reads changes. Pure.
  */

@@ -407,14 +407,6 @@ async function createAppUnlocked(appData) {
     updatedAt: now
   };
 
-  // Persist an explicitly-provided Layered Intelligence config on create; when
-  // omitted the app has no key and the config accessor supplies the baseline on
-  // first read (no per-app seed write). Only set it when present so absent stays
-  // absent — createApp otherwise builds the object field-by-field and would drop it.
-  if (appData.layeredIntelligence && typeof appData.layeredIntelligence === 'object') {
-    app.layeredIntelligence = appData.layeredIntelligence;
-  }
-
   // An absent map means every managed-app feature inherits the install-wide
   // setting. Preserve an explicitly supplied (possibly empty) map so create
   // and update have the same override contract.
@@ -616,53 +608,6 @@ export async function getAppWorkTracker(id) {
 }
 
 /**
- * Get an app's effective Layered Intelligence config (the loop's per-app
- * settings). Merges the stored `layeredIntelligence` over the defaults so a
- * partial/absent config still yields a complete, safe config. PortOS gets the
- * meta/self scopes. Returns null when the app id is unknown.
- *
- * `isPortos` is passed to the merge so a missing config picks up the right
- * default scopes without a per-app seed write — an install adopts the baseline
- * the first time the loop reads it.
- */
-export async function getAppLayeredIntelligenceConfig(id) {
-  const app = await getAppById(id);
-  if (!app) return null;
-  const { getEffectiveConfig } = await import('./layeredIntelligence/config.js');
-  return getEffectiveConfig({ ...app, isPortos: id === PORTOS_APP_ID });
-}
-
-/**
- * Update an app's Layered Intelligence config. Shallow-merges `updates` over the
- * *stored* config only (with `sources` merged one level deep) so a partial PATCH
- * doesn't wipe untouched fields. We deliberately merge over the raw stored value,
- * NOT the effective (defaults-filled) config — persisting the full default set to
- * disk would freeze this install against future default changes (the config
- * accessor's "adopt baseline on read" forward-compat property). Untouched fields
- * stay absent and keep resolving to the shipped default via getEffectiveConfig.
- * Returns the updated app, or null if unknown.
- */
-export function updateAppLayeredIntelligence(id, updates = {}) {
-  return withAppsWrite(() => updateAppLayeredIntelligenceUnlocked(id, updates));
-}
-
-async function updateAppLayeredIntelligenceUnlocked(id, updates) {
-  const app = await getAppById(id);
-  if (!app) return null;
-  const stored = (app.layeredIntelligence && typeof app.layeredIntelligence === 'object' && !Array.isArray(app.layeredIntelligence))
-    ? app.layeredIntelligence
-    : {};
-  const merged = { ...stored, ...updates };
-  if (updates.sources && typeof updates.sources === 'object') {
-    merged.sources = { ...(stored.sources && typeof stored.sources === 'object' ? stored.sources : {}), ...updates.sources };
-  }
-  if (updates.handoff && typeof updates.handoff === 'object') {
-    merged.handoff = { ...(stored.handoff && typeof stored.handoff === 'object' ? stored.handoff : {}), ...updates.handoff };
-  }
-  return updateAppUnlocked(id, { layeredIntelligence: merged });
-}
-
-/**
  * Get task type overrides for an app. NOTE: not a pure read — it first migrates
  * a legacy `disabledTaskTypes` array to `taskTypeOverrides`, which writes to disk.
  */
@@ -691,11 +636,9 @@ export async function getAppTaskTypeInterval(appId, taskType) {
 }
 
 /**
- * Get a per-app numeric intervalMs override for a task type (null = none). Used
- * by handler-backed tasks (e.g. layered-intelligence) whose per-app cadence can
- * be sub-daily — the string `interval` enum ('daily'/'weekly'/…) can't express
- * that, so those override entries also carry a numeric `intervalMs` that the
- * scheduler's CUSTOM branch honors. Returns null for a missing/invalid value.
+ * Get a per-app numeric intervalMs override for a task type (null = none). The string `interval` enum ('daily'/'weekly'/…) can't express
+ * a sub-daily cadence, so an override can also carry a numeric `intervalMs` that
+ * the scheduler's CUSTOM branch honors. Returns null for a missing/invalid value.
  */
 export async function getAppTaskTypeIntervalMs(appId, taskType) {
   const overrides = await getAppTaskTypeOverrides(appId);
@@ -717,8 +660,7 @@ function mergeTaskTypeOverride(overrides, taskType, { enabled, interval, interva
   const updated = { ...ownRecord(overrides, taskType) };
   if (typeof enabled === 'boolean') updated.enabled = enabled;
   if (interval !== undefined) updated.interval = interval;
-  // intervalMs / providerId / model are the per-app scheduling fields for
-  // handler-backed tasks (layered-intelligence, option A). `null` clears the
+  // intervalMs / providerId / model: `null` clears the
   // stored value (back to "inherit / use default").
   if (intervalMs !== undefined) {
     if (intervalMs === null) delete updated.intervalMs;

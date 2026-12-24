@@ -8,6 +8,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { appendVoiceMix, findVoiceMixFfmpeg } from './audioMux.js';
 import { placedProjectVoices } from './projectVoiceOver.js';
 import { buildAudioBedMix, AUDIO_NORM } from '../videoTimeline/audioBedMix.js';
+import { ffmpegMissingError } from '../../lib/ffmpeg/missing.js';
 
 export async function previewVoiceOver(project, { startSec, master, loop = false, beds = [], durationSec, issueLines = [], signal }) {
   const end = Math.min(durationSec || startSec + 30, startSec + 30);
@@ -15,7 +16,7 @@ export async function previewVoiceOver(project, { startSec, master, loop = false
   const lane = (project.voiceOverLines || []).filter(line => line.startSec < end);
   const lines = [...issueLines.filter(line => line.offsetSec < end), ...await placedProjectVoices(lane, { signal })];
   const { bin, reason } = await findVoiceMixFfmpeg(lines, true);
-  if (!bin) throw new ServerError(reason ?? 'Install FFmpeg to preview the voice-over mix.', { status: 503 });
+  if (!bin) throw reason ? new ServerError(reason, { status: 503 }) : ffmpegMissingError();
   const args = master ? [...(loop ? ['-stream_loop', '-1'] : []), '-i', master]
     : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
   const chains = [`[0:a]${AUDIO_NORM},atrim=duration=${end}[previewmaster]`];

@@ -737,7 +737,9 @@ describe('publish drafts (#9282)', () => {
       await mkdir(PATHS.videos, { recursive: true });
       await writeFile(join(PATHS.videos, 'located-offline.mp4'), 'with a location');
       located.add('located-offline.mp4');
-      const copies = async () => (await readdir(tmpdir(), { recursive: true })).filter((name) => /portos-share-.*located-offline\.mp4$/.test(name));
+      // Read only the share folders: other suites delete theirs from the same temp root meanwhile.
+      const copies = async () => (await Promise.all((await readdir(tmpdir())).filter((name) => name.startsWith('portos-share-'))
+        .map((name) => readdir(join(tmpdir(), name), { recursive: true }).catch(() => [])))).flat().filter((name) => name.endsWith('located-offline.mp4'));
       const connect = vi.fn(async () => { expect(await copies()).toHaveLength(1); throw new Error('no browser'); });
       await expect(preparePublishDraft(id, 'youtube', {}, { connect, adapters: { youtube: adapter({ label: 'YouTube' }) }, platforms })).rejects.toThrow('no browser');
       expect(connect).toHaveBeenCalled();

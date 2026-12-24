@@ -41,7 +41,6 @@ const api = vi.hoisted(() => ({
   getRiggedAvatars: vi.fn(),
   // AgentsTab, reached by the mobile-select navigation test below.
   getCosCompletedAgents: vi.fn(),
-  getCosPendingAgentFeedback: vi.fn(),
   // DigestTab's initial load reads the current digest, progress and history.
   getCosWeeklyDigest: vi.fn(),
   getCosWeekProgress: vi.fn(),
@@ -100,7 +99,6 @@ vi.mock('../services/apiAgents.js', () => ({
   getCosLearningDurations: api.getCosLearningDurations,
   getCosPopularTemplates: api.getCosPopularTemplates,
   getCosCompletedAgents: api.getCosCompletedAgents,
-  getCosPendingAgentFeedback: api.getCosPendingAgentFeedback,
   getCosWeeklyDigest: api.getCosWeeklyDigest,
   getCosWeekProgress: api.getCosWeekProgress,
   listCosWeeklyDigests: api.listCosWeeklyDigests,
@@ -279,7 +277,6 @@ function installChiefOfStaffHooks() {
     api.getCodeReviewDefaults.mockResolvedValue({});
     api.getRiggedAvatars.mockResolvedValue({ records: [] });
     api.getCosCompletedAgents.mockResolvedValue({ items: [], total: 0, nextCursor: null });
-    api.getCosPendingAgentFeedback.mockResolvedValue({ agents: [], count: null });
     api.getCosWeeklyDigest.mockResolvedValue(null);
     api.getCosWeekProgress.mockResolvedValue(null);
     api.listCosWeeklyDigests.mockResolvedValue({ digests: [] });

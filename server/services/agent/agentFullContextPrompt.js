@@ -1,10 +1,7 @@
 /** Build the full briefing and optional project sections for API agents. */
 
-import { join } from 'path';
-import { stat } from 'fs/promises';
 import { getToolsSummaryForPrompt } from '../tools.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
-import { tryReadFile } from '../../lib/fileUtils.js';
 import { loadSlashdoFile } from '../../lib/slashdoLoader.js';
 import { DEFAULT_REVIEWER, resolveReviewPolicy } from '../../lib/reviewerConfig.js';
 import { canTypeSlashCommands } from '../../lib/slashdoInvocation.js';
@@ -35,16 +32,6 @@ import {
   taskVisibleToPipelineReviewer, PM2_SAFETY_RULE, UNATTENDED_RUN_RULE, mergeAdmissionOptions,
   usesSwarmClaim, mergeHandoffEnabled, reviewLoopPromptMetadata, worktreeBranchSuffix, DRAFT_PR_RULE,
 } from './agentPromptSections.js';
-
-/** Format a .planning/ file excerpt with a dynamic tilde fence and explicit truncation notice when over cap. */
-export function formatPlanningExcerpt(heading, filename, content, cap) {
-  const truncated = content.length > cap;
-  const excerpt = truncated
-    ? `${content.slice(0, cap)}\n... [truncated from ${content.length} to ${cap} chars — read .planning/${filename} for full contents]`
-    : content;
-  const fence = '~'.repeat(Math.max(3, ...(excerpt.match(/~+/g) || ['']).map((run) => run.length + 1)));
-  return `### ${heading}\n${fence}\n${excerpt}\n${fence}`;
-}
 
 export async function buildFullContextPrompt({
   task, workspaceDir, worktreeInfo, taskFlags, skipDevContext,
@@ -199,7 +186,7 @@ ${buildResumeSection(task, worktreeInfo)}` : '';
 
   const {
     reviewLoopSection, reviewLoopFollowUpSection, jiraSection, skillSection,
-    toolsSection, planningContextSection,
+    toolsSection,
   } = await buildFullPathOptionalSections({
     task, workspaceDir, agentId, worktreeInfo, isTui, prCompletion, willOpenPR,
     reviewPolicy, isReviewLoopFollowUp, isFollowUpNeedingRecipes, localAgentLoopBody,
@@ -229,7 +216,7 @@ ${buildResumeSection(task, worktreeInfo)}` : '';
     worktreeSection, pipelineSection, jiraSection, orchestrationSection,
     issueFilingSection, simplifySection, tuiCompletionSection,
     reviewLoopSection, reviewLoopFollowUpSection, compactionSection, skillSection, hostEnvironmentSection,
-    toolsSection, planningContextSection, uiAuditRuntimeSection,
+    toolsSection, uiAuditRuntimeSection,
     completionBullet, completionInstructions, noChangeSuccess, completionMode,
   });
 }
@@ -260,7 +247,7 @@ After completing your work and before committing, ${simplifyInstruction}. Fix an
 /**
  * The full (`api`) path's per-task optional sections: the review-loop notice,
  * the review-loop follow-up procedure, JIRA context, the auto-matched skill
- * templates, the tools summary and any `.planning/` context.
+ * templates and the tools summary.
  *
  * Each is independent of the others and of the completion contract — lifting
  * them out of `buildAgentPrompt` keeps that function about ORDER (resolve,
@@ -343,29 +330,9 @@ ${task.metadata.jiraBranch ? 'Commit your changes to this branch. Do NOT switch 
         return '';
       });
 
-  // Build .planning/ context section for GSD-enabled apps
-  let planningContextSection = '';
-  if (task.metadata?.app) {
-    const planningPath = join(workspaceDir, '.planning');
-    const hasPlanningDir = await stat(planningPath).then(s => s.isDirectory()).catch(() => false);
-    if (hasPlanningDir) {
-      const planningParts = [];
-      const [stateContent, concernsContent, roadmapContent] = await Promise.all([
-        tryReadFile(join(planningPath, 'STATE.md')),
-        tryReadFile(join(planningPath, 'CONCERNS.md')),
-        tryReadFile(join(planningPath, 'ROADMAP.md'))
-      ]);
-      if (stateContent) planningParts.push(formatPlanningExcerpt('Current State', 'STATE.md', stateContent, 1000));
-      if (concernsContent) planningParts.push(formatPlanningExcerpt('Known Concerns', 'CONCERNS.md', concernsContent, 1500));
-      if (roadmapContent) planningParts.push(formatPlanningExcerpt('Roadmap', 'ROADMAP.md', roadmapContent, 1000));
-      if (planningParts.length > 0) {
-        planningContextSection = `\n## Project Planning Context (.planning/)\nThis project has GSD planning documents. Use this context to understand priorities and known issues.\n\n${planningParts.join('\n\n')}\n`;
-      }
-    }
-  }
   return {
     reviewLoopSection, reviewLoopFollowUpSection, jiraSection, skillSection,
-    toolsSection, planningContextSection,
+    toolsSection,
   };
 }
 
@@ -383,7 +350,7 @@ function buildFullAgentPrompt({
   worktreeSection, pipelineSection, jiraSection, orchestrationSection,
   issueFilingSection, simplifySection, tuiCompletionSection,
   reviewLoopSection, reviewLoopFollowUpSection, compactionSection, skillSection, hostEnvironmentSection,
-  toolsSection, planningContextSection, uiAuditRuntimeSection,
+  toolsSection, uiAuditRuntimeSection,
   completionBullet, completionInstructions, noChangeSuccess, completionMode,
 }) {
 const taskBlock = buildTaskBlock(task, { screenshotsAsList: false });
@@ -408,7 +375,7 @@ ${buildUnnecessaryDispatchSection(task)}
 ${reviewLoopSection}
 ${reviewLoopFollowUpSection}
 ${compactionSection}
-${skillSection ? `## Task-Type Skill Guidelines\n\n${skillSection}\n` : ''}${hostEnvironmentSection ? `\n${hostEnvironmentSection}\n` : ''}${toolsSection ? `\n${toolsSection}\n` : ''}${planningContextSection}
+${skillSection ? `## Task-Type Skill Guidelines\n\n${skillSection}\n` : ''}${hostEnvironmentSection ? `\n${hostEnvironmentSection}\n` : ''}${toolsSection ? `\n${toolsSection}\n` : ''}
 ## Instructions
 1. Analyze the task requirements carefully
 2. Make necessary changes to complete the task

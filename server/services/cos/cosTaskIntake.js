@@ -6,7 +6,7 @@
  * carry; this module says which reach `metadata`, and how. `cosTaskIntake.test.js` fails
  * when a schema field is added without a mapping here or an explicit non-metadata verdict.
  *
- * Internal producers (autopilot gaps, investigations, scheduled steps, GSD, Brain repo-intake)
+ * Internal producers (autopilot gaps, investigations, scheduled steps, Brain repo-intake)
  * pass fields the HTTP schema never sees; they are mapped here too so every non-raw
  * producer converges on one persist contract. The read-side twin is
  * `sanitizeTaskMetadata` (`lib/cos/cosValidation.js`).
@@ -40,9 +40,9 @@ const BOOLEAN_KEYS = ['noChangeSuccess', 'useWorktree', 'openPR', 'simplify', 'w
   'reviewLoop', 'reviewerApplies', 'useAutoMerge', 'autoApprovePR', 'adminMerge'];
 const DEFINED_KEYS = ['executionOptions', 'temperature', 'thinking'];
 const NON_EMPTY_STRING_KEYS = ['jobId', 'claimTarget', 'replanTarget'];
-// Structured records (diagnostics, LI hand-off provenance, malware scan, repo-study link); a
+// Structured records (diagnostics, malware scan, repo-study link); a
 // non-object / array is ignored.
-const PLAIN_OBJECT_KEYS = ['malwareScan', 'repoStudy', 'diagnostics', 'liProposal'];
+const PLAIN_OBJECT_KEYS = ['malwareScan', 'repoStudy', 'diagnostics'];
 const NON_EMPTY_ARRAY_KEYS = ['affectedTasks', 'screenshots', 'attachments'];
 
 /**
@@ -57,7 +57,7 @@ export function buildTaskMetadata(taskData, taskType, { now = Date.now() } = {})
   // Planning is an explicit workflow mode, not just UI toggles; the server-side contract
   // stays authoritative for direct API callers and older clients sending only plan-task.
   const planOnly = taskData.planOnly === true || taskData.slashdoCommand === 'plan-task';
-  // Internal producers (resume replacement, GSD) may provide a prebuilt metadata seed; copy
+  // Internal producers (such as resume replacement) may provide a prebuilt metadata seed; copy
   // it first so task-specific contracts survive a non-raw write. Explicit top-level fields
   // below stay authoritative over matching seed keys.
   const metadata = isPlainObject(taskData.metadata) ? { ...taskData.metadata } : {};

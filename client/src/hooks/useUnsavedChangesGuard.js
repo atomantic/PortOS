@@ -10,7 +10,7 @@ import { useBlocker } from '../lib/router/index.js';
 //   1. In-app router navigation (sidebar link, ⌘K jump, voice `ui_navigate`, Back), which a page-local handler can't see; the router's `useBlocker` parks it and hands back `proceed()` / `reset()`.
 //   2. Tab close / reload via `beforeunload`, which the browser owns.
 //
-// The router consults only the most recently mounted blocker, so one guarded editor per screen.
+// Several guards can be mounted at once: the router asks every dirty one, newest first, one confirm at a time. `reset()` on any of them cancels the whole navigation.
 // The caller renders its OWN confirm UI from `blocked` (an `InlineConfirmRow`, never `window.confirm`; see client/src/AGENTS.md) and discarding is its job: reset the draft, then call `proceed()`.
 //   const { blocked, proceed, reset } = useUnsavedChangesGuard(isDirty);
 //   {blocked && <InlineConfirmRow onConfirm={discardAndProceed} onCancel={reset} … />}

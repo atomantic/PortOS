@@ -23,8 +23,6 @@ const mock = vi.hoisted(() => ({
   review: { ok: true, findings: 'No findings.' },
   reviewDefaults: { lmstudioModel: 'default-lmstudio', ollamaModel: 'default-ollama' },
   reviewCalls: [],
-  // Captures cross-peer LI execution verdicts consumed by mergePeerTasks (#2779).
-  liVerdicts: []
 }));
 
 // The real in-memory repository, wrapped so tests can count loads, fail a save,
@@ -75,15 +73,6 @@ vi.mock('./cosEvents.js', async () => {
 vi.mock('../codeReview.js', () => ({
   runLocalCodeReview: vi.fn(async (opts) => { mock.reviewCalls.push(opts); return mock.review; }),
   getCodeReviewDefaults: vi.fn(async () => mock.reviewDefaults)
-}));
-
-// The LI cross-peer verdict consumer (#2779). Mocked so mergePeerTasks's post-lock
-// consume never touches the real li-outcomes store, and so the tests can assert which
-// verdicts were consumed. The key literal MUST mirror layeredIntelligenceOutcomes.js's
-// LI_EXECUTION_VERDICT_KEY (a stamp/consume metadata contract).
-vi.mock('../layeredIntelligenceOutcomes.js', () => ({
-  LI_EXECUTION_VERDICT_KEY: 'liExecution',
-  recordProposalExecutionFromVerdict: vi.fn(async (verdict) => { mock.liVerdicts.push(verdict); return true; })
 }));
 
 import {

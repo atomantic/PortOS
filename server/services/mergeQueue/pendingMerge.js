@@ -7,7 +7,7 @@ import { readPullRequest } from '../prView.js';
 import { getAppById, updateApp, getActiveApps } from '../apps.js';
 import { mergePR } from '../git/prs.js';
 import { replaceByMetadata, removeByMetadata, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
-import { classifyPrFailure } from '../layeredIntelligenceRejections.js';
+import { classifyPrFailure } from './prFailure.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { githubRepoSpec, githubApiHost } from '../../lib/workTracker.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';

@@ -8,7 +8,7 @@ const toDraftText = (content) => content.replaceAll('\r\n', '\n');
 const toFileText = ({ text, base }) => (base.crlf ? text.replaceAll('\n', '\r\n') : text);
 
 /**
- * Edits one markdown file of an app's repo and commits it, for the Documents and GSD tabs.
+ * Edits one markdown file of an app's repo and commits it, for the Documents tab.
  *
  * `read(filename)` resolves `{ content, revision }` and `save(filename, { content, baseRevision })` the
  * commit result. An edit starts from a fresh read and its save names that revision, so the server refuses
@@ -17,7 +17,7 @@ const toFileText = ({ text, base }) => (base.crlf ? text.replaceAll('\n', '\r\n'
  * `onContent(filename, content)` reports what the file holds now, after a read or a save. `onSaved(filename, open)`
  * runs after a save; `open` is false when the editor was closed while the commit ran.
  *
- * The `?doc=` parameter selects the document in both tabs, so changing it is an exit like any other.
+ * The `?doc=` parameter selects the document in that tab, so changing it is an exit like any other.
  */
 export default function useRepoDocumentEditor({ read, save, onContent, onSaved }) {
   // `base` is the file the edit started from, `{ text, crlf, revision }`; the revision is null for a file that does not exist yet.

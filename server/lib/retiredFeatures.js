@@ -84,6 +84,22 @@ export const RETIRED_FEATURES = Object.freeze([
     tables: Object.freeze([]),
   }),
   Object.freeze({
+    id: 'layered-intelligence',
+    label: 'Layered Intelligence',
+    retiredIn: 'v10.0.0',
+    description: 'The history of improvement proposals it filed and what became of each one. The issues stay in your tracker.',
+    dataDirs: Object.freeze(['cos/li-outcomes']),
+    tables: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: 'agent-rating-requests',
+    label: 'Agent run rating requests',
+    retiredIn: 'v10.0.0',
+    description: 'The list of finished agent runs that were waiting for a rating. Ratings you gave stay on their runs.',
+    dataDirs: Object.freeze([]),
+    tables: Object.freeze(['cos_pending_agent_feedback']),
+  }),
+  Object.freeze({
     id: 'agent-skills',
     label: 'Agent Skills library',
     retiredIn: 'v10.0.0',

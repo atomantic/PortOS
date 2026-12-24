@@ -13,7 +13,6 @@ import { localDateKey } from '../../lib/formatters';
 import { getThread, updateThread } from '../../services/apiBrainThreads.js';
 import { updateReviewItem } from '../../services/apiReview.js';
 import {
-  AgentFeedbackReview,
   QueueAskPromotion,
   QueueInvestigation,
   QueueQuestionActions,
@@ -156,7 +155,7 @@ export default function ActionDetailDrawer({
       ) : null}
       title={item.title}
       subtitle={item.sourceLabel}
-      size={item.source === 'feedback' ? 'lg' : 'md'}
+      size="md"
       closeLabel="Close action"
     >
       <div className="space-y-5">
@@ -277,21 +276,15 @@ export default function ActionDetailDrawer({
             Mark resolved after correcting the issue. Earlier runs will no longer count toward run-based alerts; new evidence can raise another alert.
           </div>
         )}
-        {item.source === 'feedback' && item.available !== false && item.availability !== 'unavailable' && (
-          <AgentFeedbackReview key={item.sourceRef} item={item} onSaved={async () => {
-            await onSaved?.();
-            onClose();
-          }} />
-        )}
         {item.source === 'brain-question' ? (
           <footer className="flex flex-wrap gap-2 border-t border-port-border pt-4">
             <QueueQuestionActions item={item} onOpen={() => requestExit('drill')} onResolve={onResolve} onTriage={onTriage} disabled={triagePending} />
           </footer>
-        ) : ((item.source !== 'feedback' && (operations.length > 0 || item.drillTo)) || hasPromotion || item.triageOperations?.length > 0) && (
+        ) : (operations.length > 0 || item.drillTo || hasPromotion || item.triageOperations?.length > 0) && (
           <footer className="pt-4 border-t border-port-border space-y-3">
-            {item.source !== 'feedback' && operations.length > 0 && (
+            {operations.length > 0 && (
               <section className="flex flex-wrap gap-2">
-                {operations.filter((operation) => operation.id !== 'rate').map((operation) => (
+                {operations.map((operation) => (
                   <button
                     key={operation.id}
                     type="button"

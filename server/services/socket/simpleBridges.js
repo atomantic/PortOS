@@ -115,6 +115,8 @@ export const SIMPLE_BRIDGES = [
   { emitter: musicVideoEvents, event: 'cover-art', channel: 'music-video:cover-art', payload: openProjectFrame },
   // A shot's cached render segment rendering, rendered, or failed (shotSegment*.js).
   { emitter: musicVideoEvents, event: 'render-cleanup', channel: 'music-video:render-cleanup' },
+  // A cut of a project was saved, restored or deleted (cuts/cuts.js).
+  { emitter: musicVideoEvents, event: 'cuts', channel: 'music-video:cuts' },
   // A paid render reached a project's spend ledger, or a spend adjustment changed (#16506).
   { emitter: musicVideoEvents, event: 'render-spend', channel: 'music-video:render-spend' },
   { emitter: musicVideoEvents, event: 'shot-render', channel: 'music-video:shot-render' },

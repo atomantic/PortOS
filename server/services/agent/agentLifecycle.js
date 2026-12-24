@@ -62,7 +62,7 @@ import { createAgentSpawnContext, prepareAgentSpawn } from './agentSpawnPreparat
 import { dispatchAgentRun } from './agentSpawnDispatch.js';
 import { releaseRetryHold } from './agentWorktreeCleanup.js';
 import { runAgentCompletionCleanup, replayAgentCompletionCleanup } from './agentCompletionCleanup.js';
-import { finalizeAgent, retireDeadAgent, stampLiExecutionVerdict } from './agentFinalization.js';
+import { finalizeAgent, retireDeadAgent } from './agentFinalization.js';
 import { extractFinalSummary } from './agentSummaryExtraction.js';
 import { isOllamaBackedProvider } from '../provider/providers.js';
 import { handleOrphanedTask } from './agentManagement.js';
@@ -467,11 +467,7 @@ export async function extractPipelineOutputSummary(task, workspacePath, outputBu
  * than redo the work. `retireDeadAgent` (#8440) supplies everything finalize
  * would normally do that still matters here — output hook, sentinel removal,
  * run-record close, agent completion — as the same shared step list the
- * orphan sweep uses. Only the direct-success LI verdict stamp below stays
- * here: it doesn't go through `handleOrphanedTask`, so nothing else stamps
- * it. The failure-path stamp moved INTO `handleOrphanedTask` (every terminal
- * settlement there is now stamped), so this function no longer re-reads the
- * task after calling it.
+ * orphan sweep uses.
  *
  * Split out of `handleAgentCompletion` (#3872) so that function reads as
  * "route, then complete the live agent" instead of two unrelated jobs sharing
@@ -513,20 +509,13 @@ async function completeUntrackedAgentFromCosState(agentId, exitCode, success, du
   });
   if (cosAgent.taskId && task && task.status !== 'completed' && !deliveryHeld) {
     if (retiredSuccess) {
-      // Stamp the LI hand-off verdict here too (#2779, codex P2) — this post-restart
-      // recovery bypasses finalizeAgent, so without it a hand-off that finished while
-      // the server was down would never federate its outcome. Only `success` is known
-      // on this path (no validationPassed/errorAnalysis), so it records a clean success.
-      const taskUpdate = await stampLiExecutionVerdict({ status: 'completed', metadata: { ...task.metadata, taskOutcome: taskOutcome || null } }, task, { success: retiredSuccess });
-      await updateTask(cosAgent.taskId, taskUpdate, task.taskType || 'user');
+      await updateTask(cosAgent.taskId, { status: 'completed', metadata: { ...task.metadata, taskOutcome: taskOutcome || null } }, task.taskType || 'user');
     } else {
       // Hand the dead run's metadata to the retry handler so it can resume what
       // was left behind. This path bypasses `finalizeAgent` (and its worktree
       // cleanup), so the worktree is still on disk, branch and all — without it
       // the retry builds a fresh tree off the default branch and redoes work
-      // that is sitting right there. `handleOrphanedTask` stamps the LI verdict
-      // itself on every terminal settlement (#8440), so there is nothing left
-      // to re-read and stamp here.
+      // that is sitting right there.
       await handleOrphanedTask(cosAgent.taskId, agentId, getTaskById, {
         agentMetadata: cosAgent.metadata,
         agentStartedAt: cosAgent.startedAt,

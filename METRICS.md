@@ -18,15 +18,10 @@ The live values are derived by the read-only
 creative-commission, and Creative Director stores. The metrics preserve an
 explicit `unavailable` status when a source cannot be read.
 
-Layered Intelligence gathers the same aggregate values as its PortOS-only
-`productMetrics` source. It receives counts and ages, not commission names,
-briefs, prompts, or other record contents, and the source never invokes an AI
-provider.
-
 ## PortOS Metrics report
 
 `server/services/portosMetrics/report.js` assembles the signals above into one
-versioned report (`schema: "portos.metrics"`, `version: 1`) with a 30-day daily
+versioned report (`schema: "portos.metrics"`, `version: 2`) with a 30-day daily
 series. Adding a field keeps the version; changing a field's meaning or removing
 it bumps it. The report carries counts, scores, percentages and dates only, never
 memory item titles, commission names, prompts or answers, so the same report is
@@ -44,16 +39,21 @@ derived from the source stores on every read.
 ### Outputs
 
 `outputs` (`server/services/portosMetrics/outputs.js`) says whether
-self-improving output is getting better by the user's own judgment. Each source
-carries `last7` and `last30`, each with `produced`, `rated`, `approvalRatePct`
-and `medianFeedbackHours`. A window counts the items **produced** in the last 7 or
-30 days; the other figures describe those same items. An approval rate or median
-with nothing to measure is `null`, never 0. Each source fails on its own.
+self-improving output is getting better. Each source carries `last7` and
+`last30`, and each fails on its own. A window counts the items **produced** in the
+last 7 or 30 days; the other figures describe those same items.
+
+`cosAgentRuns` carries `produced` (completed user-task agent runs) and
+`succeeded` (those whose run outcome was success). A run handed to a resume or
+relaunch has no outcome, so only its continuation counts. PortOS does not ask you
+to rate runs.
+
+The other sources measure the user's own judgment with `produced`, `rated`,
+`approvalRatePct` and `medianFeedbackHours`. An approval rate or median with
+nothing to measure is `null`, never 0.
 
 | Source | Produced | Rated | Approved | Feedback time |
 | --- | --- | --- | --- | --- |
-| `cosAgentRuns` | Completed user-task agent runs (the runs PortOS lets you rate) | Has a thumbs up, down or neutral | Thumbs up | Rating time after completion (a re-rating moves it) |
-| `cosProposals` | Layered Intelligence proposals filed (this install) | Resolved in the tracker | Merged; rejected and abandoned are not | Tracker close time after filing; trackers that report none are left out of the median |
 | `persistentMind` | Completed wakes and the Mind's drafts in the Ideas feed | Has an owner thumbs up or down | Thumbs up | First rating after the wake; latest rating after the draft |
 | `creativeDirector` | Video cuts from productions no commission started | A rough/final-cut review verdict, or a good/bad rating on the video | Latest verdict is approve or thumbs up (else a good rating) | First review verdict after the cut; a media rating alone has no time |
 | `mediaGen` | Images and videos made, not uploaded, excluding commission output and Creative Director cuts | Your own good/bad rating | Good | Always `null`: ratings record no time |

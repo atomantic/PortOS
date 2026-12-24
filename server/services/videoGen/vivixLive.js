@@ -20,6 +20,7 @@ import { VIVIX_LIVE_MODEL_ID as VIVIX_LIVE_MODEL } from '../../lib/video/vivixVi
 import { getSettings } from '../settings.js';
 import { saveUploadedGalleryVideoFile } from '../videoUpload.js';
 import { resolveVivixApiKey, uploadVivixAudio, uploadVivixImage, vivixGet, vivixPost } from './vivixApi.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 // Close an abandoned session (tab closed, network lost) after a minute instead of letting it bill to its cap.
 const DISCONNECTED_TIMEOUT_SECONDS = 60;
@@ -111,8 +112,7 @@ export async function uploadVivixLiveAudio(bytes) {
  * The browser records WebM (Chrome) or MP4 (Safari); both are re-encoded so every take plays and edits alike.
  */
 export async function saveVivixLiveRecording(tempPath, { sessionId, persona, script, aspectRatio, sourceImageFile } = {}) {
-  const bin = await findFfmpeg();
-  if (!bin) throw new ServerError('ffmpeg is needed to save a live recording', { status: 503, code: 'FFMPEG_MISSING' });
+  const bin = requireFfmpeg(await findFfmpeg());
   const dir = await mkdtemp(join(tmpdir(), 'vivix-live-'));
   try {
     const outPath = join(dir, 'recording.mp4');

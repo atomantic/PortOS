@@ -251,7 +251,7 @@ describe('portless / desktop apps (#2991)', () => {
 
   it('createApp preserves managed-app feature overrides', async () => {
     readJSONFile.mockResolvedValue({ apps: { [PORTOS_APP_ID]: { name: 'PortOS' } } });
-    const featureOverrides = { datadog: true, jira: null, gsd: false };
+    const featureOverrides = { datadog: true, jira: null };
 
     const created = await createApp({
       name: 'Feature App',
@@ -419,18 +419,17 @@ describe('managed app feature overrides', () => {
         [PORTOS_APP_ID]: { name: 'PortOS' },
         'app-1': {
           name: 'Feature App',
-          featureOverrides: { datadog: true, gsd: false },
+          featureOverrides: { datadog: true },
         },
       },
     });
 
     const updated = await updateApp('app-1', { featureOverrides: { jira: false } });
 
-    expect(updated.featureOverrides).toEqual({ datadog: true, jira: false, gsd: false });
+    expect(updated.featureOverrides).toEqual({ datadog: true, jira: false });
     expect(atomicWrite.mock.calls.at(-1)[1].apps['app-1'].featureOverrides).toEqual({
       datadog: true,
       jira: false,
-      gsd: false,
     });
   });
 });

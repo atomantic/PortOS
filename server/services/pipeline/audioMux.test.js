@@ -136,7 +136,7 @@ describe('muxMusicBed', () => {
     await writeFile(video, Buffer.from('vid'));
     await writeFile(music, Buffer.from('mus'));
     const result = await muxMusicBed(video, { musicPath: music });
-    expect(result).toEqual({ ok: false, reason: 'ffmpeg not on PATH' });
+    expect(result).toEqual({ ok: false, reason: 'ffmpeg is not installed. Install it in Settings → Software, then try again.' });
     expect(spawnCalls).toHaveLength(0);
   });
 

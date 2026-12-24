@@ -96,7 +96,6 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/continuous-video': 'open',
   '/api/cos': 'open',
   // Planning documents read from managed host repositories (#19495).
-  '/api/cos/gsd': 'operator',
   '/api/creative-commission': 'open',
   '/api/creative-director': 'open',
   // Sketches quote private notes, boards and the user's own reactions.
@@ -278,11 +277,9 @@ export const OPERATOR_MOUNT_OPEN_READS = Object.freeze([
 export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Managed app detail probes.
   'GET /api/apps/:id',
-  // Runs `git remote get-url` on the host, and returns private reviewer usernames
-  // and filed proposal refs with their rejection reasons (#24003).
+  // Runs `git remote get-url` on the host, and returns private reviewer usernames (#24003).
   'GET /api/apps/:id/work-tracker',
   'GET /api/apps/:id/claim-reviewers',
-  'GET /api/apps/:id/layered-intelligence/outcomes',
   // Progress of a forge sign-in the operator started on the host.
   'GET /api/apps/:id/forge-auth/refresh/:jobId/events',
   // Reads files and planning metadata from managed host repositories (#19495).
@@ -320,9 +317,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // A CoS agent record and its full prompt.txt, including machine-local runs (#23091).
   'GET /api/cos/agents/:id',
   'GET /api/cos/agents/:id/prompt',
-  // Pending-feedback runs (`/agents/completed` already matches `/agents/:id`), live process stats, job prompts and commands, and
-  // task, incident and branch detail (#23946).
-  'GET /api/cos/agents/feedback/pending',
+  // Live process stats, job prompts and commands, and task, incident and branch detail (#23946).
   'GET /api/cos/agents/:id/stats',
   'GET /api/apps/:id/agents',
   'GET /api/cos/jobs',

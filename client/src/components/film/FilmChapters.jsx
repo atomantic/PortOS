@@ -13,6 +13,7 @@ import { filmChapterText } from '../../../../server/lib/primitives/filmChapterTe
 import { filmCutIsStale } from '../../lib/filmChecklist.js';
 import { formatDateTime, formatDurationSec, plural } from '../../lib/formatters.js';
 import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
+import FfmpegSettingsLink from '../ui/FfmpegSettingsLink.jsx';
 
 const CUT_EVENTS = ['writers-room:film-cuts'];
 
@@ -164,7 +165,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
           {cutDisabled && <p className="text-xs text-port-warning">Save the script and soundtrack before preparing a cut.</p>}
           {auditioning && <p role="status" className="text-xs text-port-warning">The cut uses each shot's default take.</p>}
           {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
-          {cut.error && <p role="alert" className="text-xs text-port-error">{cut.error}</p>}
+          {cut.error && <p role="alert" className="text-xs text-port-error">{cut.error}<FfmpegSettingsLink error={cut.error} /></p>}
           {cut.error && cut.shortShotIds?.length > 0 && onHoldShots && (
             <button type="button" className="port-studio-btn" onClick={holdAndRetry}>
               Hold the last frame on {cut.shortShotIds.length === 1 ? 'this shot' : `these ${plural(cut.shortShotIds.length, 'shot')}`}

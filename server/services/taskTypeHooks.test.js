@@ -2,11 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { getTaskInputHook, getTaskOutputHook, isProgrammaticIoTaskType, resolveTaskHookType } from './taskTypeHooks.js';
 
 describe('taskTypeHooks registry', () => {
-  it('resolves both hooks for layered-intelligence to callables', async () => {
-    const input = await getTaskInputHook('layered-intelligence');
-    const output = await getTaskOutputHook('layered-intelligence');
-    expect(typeof input).toBe('function');
-    expect(typeof output).toBe('function');
+  it('resolves both hooks for private-security-assessment to callables', async () => {
+    expect(typeof await getTaskInputHook('private-security-assessment')).toBe('function');
+    expect(typeof await getTaskOutputHook('private-security-assessment')).toBe('function');
   });
 
   it('keeps pr-reviewer input owned by its screened preflight while sharing only the action hook', async () => {
@@ -32,7 +30,7 @@ describe('taskTypeHooks registry', () => {
 
 describe('isProgrammaticIoTaskType (#2700)', () => {
   it('recognizes a registered programmatic-I/O task type', () => {
-    expect(isProgrammaticIoTaskType('layered-intelligence')).toBe(true);
+    expect(isProgrammaticIoTaskType('user-action-review')).toBe(true);
     expect(isProgrammaticIoTaskType('pr-reviewer')).toBe(true);
   });
 
@@ -49,10 +47,10 @@ describe('isProgrammaticIoTaskType (#2700)', () => {
 
 describe('resolveTaskHookType', () => {
   it('prefers the live scheduled type and supports archived task projections', () => {
-    expect(resolveTaskHookType({ taskType: 'internal', metadata: { analysisType: 'user-action-review', taskAnalysisType: 'layered-intelligence' } }))
+    expect(resolveTaskHookType({ taskType: 'internal', metadata: { analysisType: 'user-action-review', taskAnalysisType: 'pr-reviewer' } }))
       .toBe('user-action-review');
     expect(resolveTaskHookType({ taskType: 'internal', metadata: { taskAnalysisType: 'user-action-review' } }))
       .toBe('user-action-review');
-    expect(resolveTaskHookType({ taskType: 'layered-intelligence', metadata: {} })).toBe('layered-intelligence');
+    expect(resolveTaskHookType({ taskType: 'user-action-review', metadata: {} })).toBe('user-action-review');
   });
 });

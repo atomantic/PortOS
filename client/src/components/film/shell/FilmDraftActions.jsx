@@ -39,6 +39,12 @@ export default function FilmDraftActions({
   const saveRef = useCallback((node) => () => {
     if (node.ownerDocument.activeElement === node) projectRef.current?.focus();
   }, []);
+  // Playing or comparing changes happens on the Stage, so the menu gets out of the way.
+  const requestChange = (request) => {
+    projectRef.current.parentElement.open = false;
+    projectRef.current.focus();
+    onChangeRequest(request);
+  };
   const panels = developmentCount == null ? FILM_PANEL_META : FILM_PANEL_META.map((panel) => (
     panel.id === 'development' ? { ...panel, title: `${panel.title} · ${formatCount(developmentCount)}` } : panel
   ));
@@ -66,9 +72,6 @@ export default function FilmDraftActions({
           {draft.saving ? 'Saving…' : 'Save script'}
         </button>
       )}
-      {revision && <FilmVersionChanges key={`changes:${revision.id}`} workId={workId} draftId={revision.id} drafts={work.drafts}
-        onPlay={(shotIds) => onChangeRequest({ type: 'play', shotIds })}
-        onCompare={(change) => onChangeRequest({ type: 'compare', shotId: change.shotId, before: change.before, after: change.after })} />}
       {script ? (
         <button
           type="button"
@@ -90,6 +93,9 @@ export default function FilmDraftActions({
       <FilmProjectMenu work={work} draft={draft} renaming={rename} setRenaming={setRename} busy={busy} slotsBusy={slotsBusy}
         revision={revision} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount}
         summaryRef={projectRef} onSwitchVersion={onSwitchVersion}
+        changes={revision && <FilmVersionChanges key={`changes:${revision.id}`} workId={workId} draftId={revision.id} drafts={work.drafts}
+          onPlay={(shotIds) => requestChange({ type: 'play', shotIds })}
+          onCompare={(change) => requestChange({ type: 'compare', shotId: change.shotId, before: change.before, after: change.after })} />}
         chapters={(
           <FilmChapters key={revision?.id} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
             revision={revision} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}

@@ -10,6 +10,7 @@ import { findFfmpeg } from '../../lib/ffmpeg.js';
 import { resolveGalleryVideo } from '../../lib/pathSafety.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { inspectVideoVisuals, videoThumbnailUrl } from '../videoInspection.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 /**
  * Resolve and sample a brief's reference video.
@@ -18,8 +19,7 @@ import { inspectVideoVisuals, videoThumbnailUrl } from '../videoInspection.js';
 export async function resolveReferenceVideo(ref) {
   const path = resolveGalleryVideo(ref.filename);
   if (!path) throw new ServerError(`Reference video not found: ${ref.filename}`, { status: 400, code: 'REFERENCE_NOT_FOUND' });
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg is required to study a reference video', { status: 503, code: 'FFMPEG_UNAVAILABLE' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const { meta, sheetName, keyframeNames, at } = await inspectVideoVisuals(path, {
     cachePrefix: 'refvideo',
     keyframeFractions: [0.3, 0.7],

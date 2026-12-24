@@ -18,6 +18,7 @@ import { followShotsLayout, followShotsPieces, followShotsTrack } from '../../..
 import { FOLLOW_SHOTS_FILE_PREFIX, isFollowShotsFile } from '../../../lib/musicFilename.js';
 import { createSingleFlight } from '../../../lib/singleFlight.js';
 import { getWork, readDraftFile } from '../workManifest.js';
+import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 
 // Part of every name: raise it when the same layout must sound different.
 const BUILD_VERSION = 1;
@@ -94,8 +95,7 @@ async function assemble(source, out, { durationSec, parts }) {
 }
 
 async function build(track, layout, filename) {
-  const bin = await findFfmpeg();
-  if (!bin) throw failed(track, 'FFmpeg is not installed.');
+  const bin = requireFfmpeg(await findFfmpeg());
   await ensureDir(PATHS.music);
   const stage = await mkdtemp(join(PATHS.music, STAGE_PREFIX));
   const handles = [];

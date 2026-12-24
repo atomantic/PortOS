@@ -6,6 +6,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { importUploadedTrack, deleteMusicTrack } from './musicLibrary.js';
 import { createTrack } from '../tracks/index.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 function audioFormat(buffer) {
   if (buffer.toString('ascii', 8, 12) === 'WAVE' && ['RIFF', 'RF64'].includes(buffer.toString('ascii', 0, 4))) return 'wav';
@@ -21,8 +22,7 @@ function audioFormat(buffer) {
 export async function importGeneratedAudio(buffer, { provider, fail, record }) {
   const format = audioFormat(buffer);
   if (!format) throw fail(`${provider} did not return a supported audio file (WAV, MP3 or Ogg).`);
-  const bin = await findFfmpeg();
-  if (!bin) throw fail(`Install FFmpeg in Settings → Software before importing ${provider} audio.`);
+  const bin = requireFfmpeg(await findFfmpeg());
   const dir = await mkdtemp(join(tmpdir(), 'portos-generated-audio-'));
   try {
     const path = join(dir, `generated.${format}`);

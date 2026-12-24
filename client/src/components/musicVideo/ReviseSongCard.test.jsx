@@ -23,8 +23,8 @@ const renderCard = (props) => render(<MemoryRouter><ReviseSongCard tracks={track
 beforeEach(() => vi.clearAllMocks());
 
 describe('Revise song', () => {
-  it('forks a new version from a library track', async () => {
-    const result = { project: { ...revised }, retimeJobId: 'job' };
+  it('revises from a library track and hands on the result', async () => {
+    const result = { project: { ...revised }, retimeJobId: 'job', cut: { id: 'cut-1', label: 'Before changing the song to New take' } };
     api.revise.mockResolvedValue(result);
     const onRevised = vi.fn();
     renderCard({ project: { id: 'original', trackId: 'track-old' }, onRevised });

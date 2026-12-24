@@ -658,6 +658,26 @@ describe('CoS task routes write operator-action rows (#5594)', () => {
   });
 
   // The client offers "Reset spawn budget and run" on this code, not on the message.
+  // The status follows the code, never the words: a refusal the route does not
+  // special-case still answers 409 with its own code, whatever its message says.
+  it.each([
+    ['the daemon is stopped', { error: 'CoS daemon is stopped — start it before force-spawning tasks', code: 'COS_NOT_RUNNING' }, 409, 'COS_NOT_RUNNING'],
+    ['the daemon is paused', { error: 'CoS daemon is paused — resume before force-spawning tasks', code: 'COS_PAUSED' }, 409, 'COS_PAUSED'],
+    ['the runner is unreachable', { error: 'CoS Runner is not reachable — start the cos-runner app before force-spawning tasks', code: 'RUNNER_UNREACHABLE' }, 409, 'RUNNER_UNREACHABLE'],
+    ['the task is not pending', { error: 'Task is in_progress, not pending', code: 'TASK_NOT_PENDING' }, 409, 'TASK_NOT_PENDING'],
+    ['the task is missing', { error: 'Task not found', code: 'NOT_FOUND' }, 404, 'NOT_FOUND'],
+    ['no agent slot is free', { error: 'No available agent slots (3/3)', code: 'NO_CAPACITY' }, 429, 'NO_CAPACITY'],
+    ['a refusal carries no code', { error: 'Something new went wrong' }, 409, 'SPAWN_REFUSED'],
+  ])('answers a Run now refused because %s with %i and the code, recording nothing', async (_label, result, status, code) => {
+    forceSpawnTask.mockResolvedValue(result);
+
+    const res = await request(buildApp()).post('/api/cos/tasks/task-1/spawn');
+
+    expect(res.status).toBe(status);
+    expect(res.body).toMatchObject({ code, error: result.error });
+    expect(await onlyType('cos.task.spawn')).toEqual([]);
+  });
+
   it('answers a Run now at the spawn cap with 409 SPAWN_BUDGET_EXHAUSTED and records nothing', async () => {
     forceSpawnTask.mockResolvedValue({ error: 'Spawn budget exhausted (5/5) — reset the spawn budget to run this task again', code: 'SPAWN_BUDGET_EXHAUSTED' });
 

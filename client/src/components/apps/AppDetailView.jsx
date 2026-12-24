@@ -4,7 +4,7 @@ import { Link, useParams, useNavigate, useSearchParams, useLocation } from '../.
 import {
   ArrowLeft, ExternalLink, Gamepad2, Hammer, RefreshCw,
   Pencil, AlertTriangle, Sparkles, LayoutDashboard, Zap, Dog, FileText, GitBranch,
-  Compass, CircleDot, GitPullRequest, Ticket, Cpu, ShieldCheck, BookOpen, Boxes,
+  CircleDot, GitPullRequest, Ticket, Cpu, ShieldCheck, BookOpen, Boxes,
   ListChecks, Clapperboard, Loader2,
 } from '../icons';
 import DeployControls from './DeployControls';
@@ -41,7 +41,6 @@ const TasksTab = lazyWithReload(() => import('./tabs/TasksTab'));
 const AutomationTab = lazyWithReload(() => import('./tabs/AutomationTab'));
 const DocumentsTab = lazyWithReload(() => import('./tabs/DocumentsTab'));
 const GitTab = lazyWithReload(() => import('./tabs/GitTab'));
-const GsdTab = lazyWithReload(() => import('./tabs/GsdTab'));
 const IssuesTab = lazyWithReload(() => import('./tabs/IssuesTab'));
 const PullRequestsTab = lazyWithReload(() => import('./tabs/PullRequestsTab'));
 const JiraTab = lazyWithReload(() => import('./tabs/JiraTab'));
@@ -61,7 +60,6 @@ export const APP_DETAIL_TAB_ICONS = {
   datadog: Dog,
   documents: FileText,
   git: GitBranch,
-  gsd: Compass,
   issues: CircleDot,
   'pull-requests': GitPullRequest,
   jira: Ticket,
@@ -130,8 +128,7 @@ function AppDetail() {
   const notFound = !loading && !loadError && !app;
   useRecordTitle(app?.name);
 
-  // Deep-link into the Edit App drawer (e.g. the Layered Intelligence overview
-  // links here with `?edit=1&appTab=intelligence` to open the Intelligence tab).
+  // Deep-link into the Edit App drawer (`?edit=1&appTab=<tab>`).
   // The `edit` trigger is consumed immediately so closing the drawer doesn't
   // re-open it; `appTab` is preserved for the drawer's own useDrawerTab to read.
   useEffect(() => {
@@ -327,8 +324,6 @@ function AppDetail() {
         return <DocumentsTab appId={appId} repoPath={app.repoPath} />;
       case 'git':
         return <GitTab appId={appId} app={app} appName={app.name} repoPath={app.repoPath} onRefresh={refetch} />;
-      case 'gsd':
-        return <GsdTab appId={appId} repoPath={app.repoPath} />;
       case 'issues':
         return <IssuesTab appId={appId} appName={app.name} />;
       case 'pull-requests':
