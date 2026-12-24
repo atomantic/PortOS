@@ -140,7 +140,8 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     setCheckingContradictions(false);
   };
 
-  const isEmpty = !status || status.documentCount === 0;
+  // Every install ships with the behavioral tests, so they do not count as a twin.
+  const isEmpty = !status || status.documentCount === (status.documentsByCategory?.behavioral ?? 0);
   const maxContextTokens = settingsForm.maxContextTokens ?? 4000;
   const tokens = Number(maxContextTokens);
   const validTokens = Number.isInteger(tokens) && tokens >= 1000 && tokens <= 100000;

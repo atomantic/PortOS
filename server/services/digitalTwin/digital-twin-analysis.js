@@ -825,5 +825,5 @@ export async function getGapRecommendations() {
 
   // Derived from the stored scores, so a saved list never keeps an outdated category.
   const { dimensions, gaps } = meta.confidence;
-  return dimensions ? generateGapRecommendations(dimensions) : gaps || [];
+  return Object.keys(dimensions ?? {}).length ? generateGapRecommendations(dimensions) : gaps || [];
 }
