@@ -31,7 +31,6 @@ import useRoundRows from '../hooks/useRoundRows.js';
 import useRoundViewParams from '../hooks/useRoundViewParams.js';
 import RoundEditForm from '../components/songs/RoundEditForm';
 import RoundReadView from '../components/songs/RoundReadView';
-import { TEMP_ID_RE } from '../lib/roundDraft.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { lazyWithReload } from '../lib/lazyWithReload';
@@ -188,10 +187,7 @@ export default function RoundEditor() {
           <Suspense fallback={<PageSkeleton header="none" label="Loading analysis" cards={1} sidebar={false} />}>
           <ReferenceAnalysis
             reference={(song.references || []).find((r) => r.id === analyzeId) || null}
-            // Only stable-id layers are offered as segment targets — a blank
-            // layer's temp id gets re-minted server-side on Save, which would
-            // orphan any segment linked to it.
-            layers={(song.layers || []).filter((l) => !TEMP_ID_RE.test(l.id))}
+            layers={song.layers || []}
             scoreParts={song.scoreParts || []}
             baseScore={song.score || ''}
             tempo={song.tempo ?? null}
@@ -225,6 +221,7 @@ export default function RoundEditor() {
             otherSongs={otherSongs}
             onTogglePartner={togglePartner}
             baseDirty={baseDirty}
+            dirty={dirty}
             onApplyGenerated={applyGenerated}
             onRefreshTemplate={refreshTemplate}
             refreshing={refreshing}

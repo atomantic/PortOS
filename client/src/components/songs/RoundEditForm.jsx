@@ -23,7 +23,7 @@ const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py
 // in-memory draft — the page header's Save is what persists it.
 export default function RoundEditForm({
   songId, song, setField, rows, otherSongs = [], onTogglePartner,
-  baseDirty, onApplyGenerated, onRefreshTemplate, refreshing, onAnalyze,
+  baseDirty, dirty, onApplyGenerated, onRefreshTemplate, refreshing, onAnalyze,
 }) {
   const {
     addSection, updateSection, removeSection,
@@ -82,7 +82,7 @@ export default function RoundEditForm({
       </section>
 
       {/* AI assist — generate / expand / evaluate */}
-      <SongAiPanel songId={songId} onApplyGenerated={onApplyGenerated} />
+      <SongAiPanel songId={songId} draft={song} dirty={dirty} onApplyGenerated={onApplyGenerated} />
 
       {/* Lyric sections */}
       <section>

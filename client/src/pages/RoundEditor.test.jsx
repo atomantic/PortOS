@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate } from '../lib/router/index.js';
 
 // Mock the api barrel — the editor only needs these few calls, and we control
@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
   listRounds: vi.fn(),
   updateRound: vi.fn(),
   refreshRoundTemplate: vi.fn(),
+  generateRoundFor: vi.fn(),
+  evaluateRound: vi.fn(),
   getUploadUrl: (f) => `/api/uploads/${f}`,
   resolveB: null,
 }));
@@ -17,12 +19,17 @@ vi.mock('../services/apiRounds.js', () => ({
   listRounds: api.listRounds,
   updateRound: api.updateRound,
   refreshRoundTemplate: api.refreshRoundTemplate,
+  generateRoundFor: api.generateRoundFor,
+  evaluateRound: api.evaluateRound,
 }));
 vi.mock('../services/apiMedia.js', () => ({ getUploadUrl: api.getUploadUrl }));
 // Stub the heavy child panels — this suite is about the load/navigation window.
-vi.mock('../components/songs/SongAiPanel', () => ({ default: () => null }));
-vi.mock('../components/songs/SongRecordings', () => ({ default: () => null }));
 vi.mock('../components/songs/SongScoreEditor', () => ({ default: () => null }));
+vi.mock('../components/songs/SongRecordings', () => ({
+  default: ({ recordings, onChange }) => (
+    <button type="button" onClick={() => onChange([...recordings, { id: 'rec-new-0', filename: 'take.wav' }])}>record take {recordings.length}</button>
+  ),
+}));
 vi.mock('../components/songs/SongScoreParts', () => ({ default: () => null }));
 vi.mock('../components/ui/Toast');
 // Records when the analysis module is first evaluated so the test can prove it loads on demand.
@@ -89,6 +96,62 @@ describe('RoundEditor header', () => {
     expect(row).toBeTruthy();
     expect(row.contains(screen.getByRole('button', { name: /^Save$/ }))).toBe(true);
     expect(row.contains(screen.getByRole('link', { name: /Guide/ }))).toBe(true);
+  });
+});
+
+describe('RoundEditor edits made during a request', () => {
+  const VERSE = { id: 'sec-1', label: 'Verse 1', lyrics: 'First words' };
+  const open = async () => {
+    api.getRound.mockReset().mockResolvedValue({ round: { ...song('a', 'Song A'), sections: [VERSE] } });
+    api.listRounds.mockReset().mockResolvedValue({ rounds: [] });
+    render(<MemoryRouter initialEntries={['/rounds/a?mode=edit']}><Harness /></MemoryRouter>);
+    await screen.findByLabelText('Section lyrics');
+  };
+  const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  it('saves only the edited fields, keeps lyrics typed during the save and shows notes written elsewhere', async () => {
+    await open();
+    let finish;
+    api.updateRound.mockReset().mockImplementation((id, patch) => new Promise((resolve) => {
+      finish = () => resolve({ round: { ...song(id, 'Song A'), sections: [VERSE], notes: 'From the other tab', ...patch } });
+    }));
+    type('Title', 'Song A2');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    type('Section lyrics', 'Typed during the save');
+    await act(async () => { finish(); });
+    expect(api.updateRound).toHaveBeenCalledWith('a', { title: 'Song A2' }, { silent: true });
+    expect(screen.getByLabelText('Section lyrics')).toHaveValue('Typed during the save');
+    expect(screen.getByLabelText('Arrangement & learning notes')).toHaveValue('From the other tab');
+  });
+
+  it('keeps lyrics typed while the AI answers, and applies the rest of its draft', async () => {
+    await open();
+    let answer;
+    api.generateRoundFor.mockReset().mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: /Expand current/ }));
+    type('Section lyrics', 'Typed during the run');
+    await act(async () => {
+      answer({ song: { title: 'Song A', notes: 'Sing it slowly', sections: [{ id: 'x', label: 'Verse 1', lyrics: 'AI words' }] } });
+    });
+    expect(screen.getByLabelText('Section lyrics')).toHaveValue('Typed during the run');
+    expect(screen.getByLabelText('Arrangement & learning notes')).toHaveValue('Sing it slowly');
+    // Expand reads the saved round, so it waits for a save.
+    expect(screen.getByRole('button', { name: /Expand current/ })).toBeDisabled();
+  });
+});
+
+describe('RoundEditor template refresh', () => {
+  it('keeps a take that is not saved yet, as the banner promises', async () => {
+    const builtIn = { ...song('a', 'Song A'), builtIn: true };
+    api.getRound.mockReset().mockResolvedValue({ round: builtIn });
+    api.listRounds.mockReset().mockResolvedValue({ rounds: [] });
+    api.refreshRoundTemplate.mockReset().mockResolvedValue({ round: { ...builtIn, notes: 'Shipped notes' } });
+    render(<MemoryRouter initialEntries={['/rounds/a?mode=edit']}><Harness /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'record take 0' }));
+    fireEvent.click(screen.getByRole('button', { name: /Refresh from template/ }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
+    expect(screen.getByLabelText('Arrangement & learning notes')).toHaveValue('Shipped notes');
+    expect(screen.getByRole('button', { name: 'record take 1' })).toBeTruthy();
   });
 });
 
