@@ -117,10 +117,12 @@ it('lies down and gets up again, through a seat when the rig can sit, on the bed
   expect(reader(8)).toMatchObject({ position: [1, 0.4], tip: { toward: 'left', deg: 90, share: 1 } });
   expect(reader(10)).toMatchObject({ tip: null, layers: [['sit', 1]] });
 
-  // A fish has no way to sit: it rolls over in one go.
-  const fish = scene.assets.map((asset) => (asset.slug === 'reader' ? { ...asset, actions: ['walk'] } : asset));
-  const rolled = await play({ ...scene, assets: fish, beats: [beats[2], { kind: 'stand', actor: 'reader', start: 9, seconds: 2 }] }, [7, 10]);
-  for (const t of [7, 10]) expect(rolled.at[t].actors.reader).toMatchObject({ tip: { toward: 'left', deg: 45, share: 0.5 }, layers: [] });
+  // A fish has no way to sit: it rolls over in one go, and goes limp as it does when its rig has a pose for that.
+  for (const [actions, layers] of [[['walk'], []], [['walk', 'lie'], [['lie', 0.5]]]]) {
+    const fish = scene.assets.map((asset) => (asset.slug === 'reader' ? { ...asset, actions } : asset));
+    const rolled = await play({ ...scene, assets: fish, beats: [beats[2], { kind: 'stand', actor: 'reader', start: 9, seconds: 2 }] }, [7, 10]);
+    for (const t of [7, 10]) expect(rolled.at[t].actors.reader).toMatchObject({ tip: { toward: 'left', deg: 45, share: 0.5 }, layers });
+  }
 }, PY_TEST_TIMEOUT_MS);
 
 it('starts as the scene was arranged: lying, leaning or in the water, and comes out of it onto the beach', async () => {
@@ -131,6 +133,7 @@ it('starts as the scene was arranged: lying, leaning or in the water, and comes 
 
   const wet = await play({
     ...scene, anchors: [...scene.anchors, waded], placements: placed({ position: [-2, -1, -0.4], tip: leaning }, { tip: down }),
+    assets: scene.assets.map((asset) => (asset.slug === 'reader' ? { ...asset, actions: [...asset.actions, 'lie'] } : asset)),
     beats: [
       { kind: 'walk_to', actor: 'reader', anchor: 'book_spot', start: 1 },
       { kind: 'pick_up', actor: 'reader', prop: 'book', start: 4, seconds: 1 },
@@ -139,7 +142,8 @@ it('starts as the scene was arranged: lying, leaning or in the water, and comes 
     ],
   }, [0, 1.4, 3.9, 5, 7, 12]);
   const { reader } = wet.at[0].actors;
-  expect(reader).toMatchObject({ up: -0.4, tip: { ...leaning, share: 1 } });
+  // Leaning is not lying, so nobody goes limp.
+  expect(reader).toMatchObject({ up: -0.4, tip: { ...leaning, share: 1 }, layers: [] });
   // They straighten as they set off, and are out of the water at an anchor on the sand.
   expect(wet.at['1.4'].actors.reader.tip).toBeNull();
   expect(wet.at['1.4'].actors.reader.up).toBeGreaterThan(-0.4);
@@ -154,6 +158,27 @@ it('starts as the scene was arranged: lying, leaning or in the water, and comes 
   }, [0, 3]);
   expect(table.at[0].actors.reader).toMatchObject({ up: 0.7, tip: { ...down, share: 1 } });
   expect(table.at[3].actors.reader).toMatchObject({ position: [-2, -1], up: 0, tip: null });
+}, PY_TEST_TIMEOUT_MS);
+
+const RESTING_SCRIPT = `
+import json, math, sys
+sys.path.insert(0, sys.argv[1])
+from portos_film import actions
+# A body two meters from front (-Y) to back, half a meter up, on whatever reaches the ground.
+on = lambda *feet: [(0.0, y / 10.0, z) for y in range(-10, 11) for z in (0.5, 0.8)] + [(0.0, y, 0.0) for y in feet]
+bodies = {"seal": on(-0.7, -0.6), "backward": on(0.7), "bird": on(-0.1, -0.05), "dog": on(-0.7, 0.7), "snake": [(0.0, y / 10.0, z) for y in range(-10, 11) for z in (0.0, 0.2)]}
+over = lambda points: actions.sag(lambda rise: min(z - rise * y for _x, y, z in points))
+print(json.dumps({"drags": {name: actions.drags(points) for name, points in bodies.items()}, "seal": over(bodies["seal"]), "backward": over(bodies["backward"])}))
+`;
+
+it('lets a body that stands on one end only go down at the other, and leaves the rest standing', async () => {
+  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', RESTING_SCRIPT, PY], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+  const out = JSON.parse(stdout);
+  // A bird's feet are off its middle too, but near it.
+  expect(out.drags).toEqual({ seal: true, backward: true, bird: false, dog: false, snake: false });
+  // Over the hindmost of what it stands on, until the lower edge of its far end is on the ground as well.
+  expect(out.seal).toBeCloseTo(-Math.atan(0.5 / 1.6), 3);
+  expect(out.backward).toBeCloseTo(Math.atan(0.5 / 1.7), 3);
 }, PY_TEST_TIMEOUT_MS);
 
 const SLOPE_SCRIPT = `

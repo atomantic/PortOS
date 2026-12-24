@@ -232,10 +232,14 @@ def build(ctx, data, kind):
                 low, high = _bounds(root, face)
                 faces[placement["slug"]] = (*((low + high) / 2.0), max(high - low))
         lift = root.location.z
+        size, tip, cast = sizes.get(placement["slug"]), placement.get("tip"), placement["slug"] in looks
+        dragging = cast and size["y"] > size["z"] and actions.dragging(root)
+        if cast and actions.lies(tip):
+            actions.lay(root)
         heading = placement.get("rotationDeg") or 0.0
-        actions.put(root, (x, y, z), heading, lift, sizes.get(placement["slug"]), placement.get("tip"), place.ground, cast=placement["slug"] in looks)
+        actions.put(root, (x, y, z), heading, lift, size, tip, place.ground, cast=cast, dragging=dragging)
         placed[placement["slug"]] = root
-        bases[placement["slug"]] = {"location": (x, y, z + place.ground(x, y) + lift), "rotation": heading, "ground": lift}
+        bases[placement["slug"]] = {"location": (x, y, z + place.ground(x, y) + lift), "rotation": heading, "ground": lift, "dragging": dragging}
         if placement["slug"] == room.get("shell"):
             parts = list(root.children_recursive)
             ground = land.height_over(parts + ([land.beyond(parts, collection)] if outdoors else []))

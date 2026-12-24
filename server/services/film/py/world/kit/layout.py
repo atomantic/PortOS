@@ -11,7 +11,7 @@ import math
 import os
 from types import SimpleNamespace
 
-from portos_film.actions import tipped
+from portos_film.actions import LYING_DEG, tipped
 
 SENSOR_MM = 36.0
 WALL_THICK_M = 0.05
@@ -121,8 +121,6 @@ SEATED_DROP = 0.25
 HELD_REACH_M, HELD_SHARE = 0.3, 0.6
 # A thing is looked at from where someone standing has their eyes, at most this steeply down or up.
 STANDING_EYES_M, STEEPEST_DOWN, STEEPEST_UP = 1.5, 20.0, 15.0
-# Someone tipped farther than this lies: filmed from a little above, and from beside them, not from their feet.
-LYING_DEG = 45.0
 # How far inside the walls and below the ceiling a camera stays, and how far off the ground.
 WALL_MARGIN_M = 0.15
 LOWEST_CAMERA_M = 0.2
@@ -212,7 +210,7 @@ def focus(data, state, slug, part="chest", place=None):
         size, moved = tipped(asset["sizeMeters"], tip)
         asset, spot, lies = {**asset, "sizeMeters": size}, moved(spot), min(1.0, tip["deg"] / 90.0) if asset["type"] == "character" else 0.0
         if lies * 90.0 > LYING_DEG and tip["toward"] in ("front", "back"):
-            # From whichever side of them is toward the open front, where the cameras have room.
+            # From beside them, not from their feet, on whichever side is toward the open front, where the cameras have room.
             front = min((heading + 90.0, heading - 90.0), key=lambda side: apart(side, 0.0))
     (fx, fy), (sx, sy, sz) = _front(heading), spot
     return {"point": [x - fy * sx - fx * sy, y + fx * sx - fy * sy, z + sz + place.ground(x, y)], "heading": heading, "front": front,
