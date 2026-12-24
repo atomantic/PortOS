@@ -177,6 +177,8 @@ describe('LoomValidationPanel', () => {
     ['live window', {}, { interactionWindow: { enabled: true } }],
     ['production clip', {}, { playbackAssets: { holdLoopVideoHistoryIds: ['video-example'] } }],
     ['main clip', {}, { videoHistoryId: 'video-example' }],
+    ['protagonist', { protagonistCharacterId: 'character-2' }, {}],
+    ['universe', { universeId: 'universe-2' }, {}],
   ])('checks the structure again after a changed %s and shows the new result', async (_label, loomChange, nodeChange) => {
     const loom = { id: 'loom-1', participationMode: 'protagonist', episodes: [episode] };
     const view = renderPanel(loom);
