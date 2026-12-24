@@ -2,6 +2,7 @@ import { StrictMode, useLayoutEffect } from 'react';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { awaitPageLoaded } from '../test/pageLoadBarrier';
 import { MockEventSource, lastEventSource } from '../test/mockEventSource';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
@@ -397,6 +398,31 @@ describe('timeline render jobs', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Render again' }));
       await waitFor(() => expect(api.renderTimelineProject).toHaveBeenLastCalledWith('p1', { again: true }, { silent: true }));
       expect(toastError).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('returns the keyboard to Render when a render is cancelled or ends', async () => {
+    api.project = project({ segments: [clipSegment], activeRenderJobId: 'j1' });
+    MockEventSource.reset();
+    vi.stubGlobal('EventSource', MockEventSource);
+    try {
+      const user = userEvent.setup();
+      await renderEditor();
+      const button = (name) => screen.getByRole('button', { name });
+
+      const cancel = await screen.findByRole('button', { name: 'Cancel render' });
+      act(() => cancel.focus());
+      await user.keyboard('{Enter}');
+      expect(api.cancelTimelineRender).toHaveBeenCalledWith('j1', expect.anything());
+      act(() => lastEventSource().emit({ type: 'canceled' }));
+      expect(button('Render')).toHaveFocus();
+
+      await user.keyboard('{Enter}');
+      act(() => button('Cancel render').focus());
+      act(() => lastEventSource().emit({ type: 'complete', result: { id: 'rendered-clip' } }));
+      expect(button('Render')).toHaveFocus();
     } finally {
       vi.unstubAllGlobals();
     }
