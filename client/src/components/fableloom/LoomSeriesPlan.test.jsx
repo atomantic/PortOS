@@ -306,6 +306,30 @@ describe('LoomSeriesPlan', () => {
     expect(validateLoomSeriesOutlines).toHaveBeenCalledWith('loom-1', { silent: true });
   });
 
+  it('calls the beat arc ready for expansion only when expansion would start', async () => {
+    const beat = (key, extra) => ({ key, title: key, summary: 'A step.', playbackMode: 'cut', transitions: [], ...extra });
+    const episodes = ['ep-1', 'ep-2'].map((id, index) => ({
+      id, number: index + 1, title: `Part ${index + 1}`, nodes: [],
+      storyOutline: {
+        startKey: 'a', validation: { status: 'valid', issues: [] },
+        scenes: [beat('a', { transitions: [{ targetKey: 'b', intent: '' }] }), beat('b', { isEnding: true })],
+      },
+    }));
+    const story = (transcript) => loom({ episodes, seriesPlan: {
+      ...loom().seriesPlan, deliveryOptions: { overnightVoicemails: true },
+      interEpisodeVoicemails: [{ id: 'v', fromEpisodeId: 'ep-1', toEpisodeId: 'ep-2', title: '', transcript }],
+    } });
+    const { unmount } = renderPlan({ loom: story(''), onLoomUpdate: vi.fn() });
+    fireEvent.click(screen.getByRole('tab', { name: 'Episode outlines' }));
+    expect(screen.getByText('2/2 ready')).toBeInTheDocument();
+    expect(screen.queryByText(/ready for ordered teleplay expansion/)).toBeNull();
+    expect(screen.getByText('The overnight voicemail from Episode 1 to Episode 2 has no transcript.')).toBeInTheDocument();
+    unmount();
+    renderPlan({ loom: story('See you tomorrow.'), onLoomUpdate: vi.fn() });
+    fireEvent.click(screen.getByRole('tab', { name: 'Episode outlines' }));
+    expect(screen.getByText(/ready for ordered teleplay expansion/)).toBeInTheDocument();
+  });
+
   it('authors configured overnight handoffs and a finale teaser in the series plan', async () => {
     const user = userEvent.setup();
     const threeEpisodeLoom = loom({

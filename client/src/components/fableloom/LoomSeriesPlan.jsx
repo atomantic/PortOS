@@ -4,7 +4,7 @@
  * and editing its copy cannot race as independent PATCH requests.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import TabPills, { tabButtonId } from '../ui/TabPills';
 import useDrawerTab from '../../hooks/useDrawerTab';
@@ -32,7 +32,7 @@ import useRecordForm, { sameValues } from './useRecordForm';
 import { fieldClass, labelClass } from './fieldStyles';
 import LoomAiRunStatus from './LoomAiRunStatus';
 import LoomEditorialAutomation from './LoomEditorialAutomation';
-import { fableLoomPlotPointKind } from '../../../../server/lib/fableLoom/fableLoomOutline.js';
+import { analyzeSeriesStoryOutlines, fableLoomPlotPointKind } from '../../../../server/lib/fableLoom/fableLoomOutline.js';
 import CharacterEvolutionLens, { evolutionTextOverLimit } from '../character/CharacterEvolutionLens';
 import SeriesDesignEditor from '../pipeline/arcCanvas/SeriesDesignEditor.jsx';
 import { EVOLUTION_STAGES, isDeclaredEvolution } from '../../lib/characterEvolution.js';
@@ -296,6 +296,9 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
 function EpisodeBeatReadiness({ loom }) {
   const episodes = loom.episodes || [];
   const readyCount = episodes.filter((episode) => episode.storyOutline?.validation?.status === 'valid').length;
+  // Expansion refuses the first of these, also when every outline is valid.
+  const expansionIssue = useMemo(() => (readyCount === loom.episodes?.length
+    ? analyzeSeriesStoryOutlines(loom).issues.find(({ severity }) => severity === 'error') : null), [loom, readyCount]);
   const [validation, setValidation] = useState(null);
 
   useEffect(() => {
@@ -379,7 +382,9 @@ function EpisodeBeatReadiness({ loom }) {
       ) : validation ? (
         <p className="text-xs text-port-success" role="status">Every episode outline and configured delivery handoff passes deterministic checks.</p>
       ) : null}
-      {readyCount === episodes.length && episodes.length ? (
+      {expansionIssue ? (
+        <p className="text-xs text-port-warning">{expansionIssue.message}</p>
+      ) : readyCount === episodes.length && episodes.length ? (
         <p className="text-xs text-port-success">The complete episode beat arc is ready for ordered teleplay expansion.</p>
       ) : (
         <p className="text-xs text-port-text-muted">The expansion gate also checks any configured overnight voicemail and finale teaser handoffs.</p>
