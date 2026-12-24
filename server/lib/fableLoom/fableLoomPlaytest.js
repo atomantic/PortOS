@@ -1,13 +1,17 @@
 /**
  * FableLoom branching-playthrough test harness.
  *
- * FableLoom branching-playthrough harness: bounded exhaustive path enumeration, ending/loop/coverage
+ * FableLoom branching-playthrough harness: bounded path enumeration, ending/loop/coverage
  * diagnostics, aggregate loom reports, and compact traces for narrative-quality review.
  *
- * This is intentionally deterministic and side-effect free: it walks every
- * bounded path through an episode graph, records the exact choices taken, and
+ * This is intentionally deterministic and side-effect free: it walks the
+ * paths through an episode graph, records the exact choices taken, and
  * reports coverage/non-termination before an optional AI story editor judges
  * the resulting narrative paths. The service layer owns that AI review.
+ *
+ * An episode passes when its routes use every scene and path and none of them
+ * is stuck. It does not have to list every combination of choices, because
+ * their number doubles with each choice.
  */
 
 import { asArray } from '../arrayUtils.js';
@@ -20,9 +24,6 @@ export const FABLELOOM_PLAYTEST_LIMITS = Object.freeze({
   MAX_TOTAL_PATHS: 256,
   DEFAULT_PROMPT_MAX_CHARS: 400_000,
   MAX_PROMPT_MAX_CHARS: 1_000_000,
-  DEFAULT_MAX_STEPS: 256,
-  MAX_STEPS: 1000,
-  MAX_NODE_VISITS: 2,
 });
 
 export const PLAYTEST_PROMPT_TRUNCATION_MARKER = '[PLAYTHROUGH TRACE INCOMPLETE]';
@@ -32,7 +33,6 @@ export const PLAYTEST_ISSUE_CODES = Object.freeze({
   DANGLING_PATH: 'DANGLING_PATH',
   DEAD_END: 'DEAD_END',
   NON_TERMINATING_CYCLE: 'NON_TERMINATING_CYCLE',
-  STEP_LIMIT: 'STEP_LIMIT',
   VARIATION_LIMIT: 'VARIATION_LIMIT',
   UNCOVERED_NODE: 'UNCOVERED_NODE',
   UNCOVERED_TRANSITION: 'UNCOVERED_TRANSITION',
@@ -53,7 +53,7 @@ const transitionCoverageKey = (nodeId, transitionId, index) => (
 const publicPath = (path, index) => ({
   id: `path-${index + 1}`,
   nodeIds: path.nodeIds,
-  transitionIds: path.transitionIds,
+  transitionIds: path.choices.map((choice) => choice.transitionId),
   choices: path.choices,
   termination: path.termination,
   ended: path.termination === 'ending',
@@ -64,7 +64,120 @@ const publicPath = (path, index) => ({
   ...(path.problemTransitionId ? { problemTransitionId: path.problemTransitionId } : {}),
 });
 
-/** Enumerate every bounded variation through one episode graph. */
+/** For each scene that a viewer can reach, the path on the shortest way to it. The opening has none. */
+const waysFromOpening = (byId, startNodeId) => {
+  const ways = new Map([[startNodeId, null]]);
+  for (const nodeId of ways.keys()) {
+    const node = byId.get(nodeId);
+    if (node.isEnding) continue;
+    asArray(node.transitions).forEach((transition, index) => {
+      const target = transition?.targetNodeId;
+      if (byId.has(target) && !ways.has(target)) ways.set(target, { nodeId, index });
+    });
+  }
+  return ways;
+};
+
+/** For each scene that an ending can be reached from, the path on the shortest way to one. Endings have none. */
+const waysToEnding = (nodes) => {
+  const incoming = new Map(nodes.map((node) => [node.id, []]));
+  for (const node of nodes) {
+    if (node.isEnding) continue;
+    asArray(node.transitions).forEach((transition, index) => {
+      incoming.get(transition?.targetNodeId)?.push({ nodeId: node.id, index });
+    });
+  }
+  const ways = new Map(nodes.filter((node) => node.isEnding).map((node) => [node.id, null]));
+  for (const target of ways.keys()) {
+    for (const { nodeId, index } of incoming.get(target)) {
+      if (!ways.has(nodeId)) ways.set(nodeId, index);
+    }
+  }
+  return ways;
+};
+
+const choose = (route, node, index) => {
+  const transition = node.transitions[index];
+  const transitionId = transitionKey(node.id, transition, index);
+  return {
+    nodeIds: route.nodeIds,
+    choices: [...route.choices, {
+      nodeId: node.id,
+      transitionId,
+      intent: transition?.intent || '',
+      automatic: node.playbackMode === 'cut',
+    }],
+    coverageKeys: [...route.coverageKeys, transitionCoverageKey(node.id, transitionId, index)],
+  };
+};
+
+/**
+ * Continue a route into a scene. The result has a `termination` when the route stops there. Coming back to a
+ * scene is a problem only when no ending can be reached from it. Otherwise the viewer can still go on, and
+ * the other routes show how.
+ */
+const arrive = (route, nodeId, byId, toEnding, { mayReturn = false } = {}) => {
+  const problemTransitionId = route.choices.at(-1)?.transitionId;
+  const node = byId.get(nodeId);
+  if (!node) {
+    return { ...route, termination: 'dangling-path', problemNodeId: route.nodeIds.at(-1), problemTransitionId };
+  }
+  const next = { ...route, nodeIds: [...route.nodeIds, nodeId] };
+  if (node.isEnding) {
+    return { ...next, termination: 'ending', endingNodeId: nodeId, endingLabel: node.endingLabel || node.title || '' };
+  }
+  if (!asArray(node.transitions).length) return { ...next, termination: 'dead-end', problemNodeId: nodeId };
+  if (!route.nodeIds.includes(nodeId)) return next;
+  if (!toEnding.has(nodeId)) return { ...next, termination: 'cycle', problemNodeId: nodeId, problemTransitionId };
+  return mayReturn ? next : { ...next, termination: 'loops-back' };
+};
+
+/** Every route from the opening, in the order of the choices, or null when there are more than `maxPaths`. */
+const everyRoute = (opening, byId, toEnding, maxPaths) => {
+  if (opening.termination) return [opening];
+  const routes = [];
+  const walk = (route) => {
+    const node = byId.get(route.nodeIds.at(-1));
+    return node.transitions.every((transition, index) => {
+      if (routes.length >= maxPaths) return false;
+      const next = arrive(choose(route, node, index), transition?.targetNodeId, byId, toEnding);
+      if (!next.termination) return walk(next);
+      routes.push(next);
+      return true;
+    });
+  };
+  return walk(opening) ? routes : null;
+};
+
+/**
+ * Routes that together use every path, up to `maxPaths`. For a path that no route uses yet, this is the
+ * shortest way to it and then the shortest way to an ending.
+ */
+const coveringRoutes = (opening, byId, fromOpening, toEnding, maxPaths) => {
+  const covered = new Set();
+  const routes = [];
+  for (const [nodeId] of fromOpening) {
+    const node = byId.get(nodeId);
+    if (node.isEnding) continue;
+    for (const [index, transition] of asArray(node.transitions).entries()) {
+      if (covered.has(transitionCoverageKey(nodeId, transitionKey(nodeId, transition, index), index))) continue;
+      if (routes.length >= maxPaths) return routes;
+      const steps = [index];
+      for (let way = fromOpening.get(nodeId); way; way = fromOpening.get(way.nodeId)) steps.unshift(way.index);
+      let route = opening;
+      while (!route.termination) {
+        const scene = byId.get(route.nodeIds.at(-1));
+        const step = steps.shift() ?? toEnding.get(scene.id) ?? 0;
+        route = arrive(choose(route, scene, step), scene.transitions[step]?.targetNodeId, byId, toEnding, { mayReturn: true });
+      }
+      routes.push(route);
+      route.coverageKeys.forEach((key) => covered.add(key));
+    }
+  }
+  return routes;
+};
+
+/** Test the routes through one episode graph: all of them, or a selection that uses every path when there are too many. */
 export function enumerateEpisodePlaythroughs(episode, options = {}) {
   const nodes = asArray(episode?.nodes);
   const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -73,155 +186,20 @@ export function enumerateEpisodePlaythroughs(episode, options = {}) {
     FABLELOOM_PLAYTEST_LIMITS.DEFAULT_MAX_PATHS,
     FABLELOOM_PLAYTEST_LIMITS.MAX_PATHS,
   );
-  const maxSteps = boundedInteger(
-    options.maxSteps,
-    FABLELOOM_PLAYTEST_LIMITS.DEFAULT_MAX_STEPS,
-    FABLELOOM_PLAYTEST_LIMITS.MAX_STEPS,
-  );
-  const maxNodeVisits = boundedInteger(
-    options.maxNodeVisits,
-    FABLELOOM_PLAYTEST_LIMITS.MAX_NODE_VISITS,
-    10,
-  );
   const structural = analyzeEpisodeGraph(episode, options.graphOptions);
-  const rawPaths = [];
-  let capped = false;
+  const startNodeId = byId.has(episode?.startNodeId) ? episode.startNodeId : null;
+  const fromOpening = startNodeId ? waysFromOpening(byId, startNodeId) : new Map();
+  const toEnding = waysToEnding(nodes);
+  const opening = startNodeId
+    ? arrive({ nodeIds: [], choices: [], coverageKeys: [] }, startNodeId, byId, toEnding)
+    : null;
+  const allRoutes = opening ? everyRoute(opening, byId, toEnding, maxPaths) : [];
+  const enumerationComplete = allRoutes !== null;
+  const routes = allRoutes ?? coveringRoutes(opening, byId, fromOpening, toEnding, maxPaths);
 
-  const record = (path) => {
-    if (rawPaths.length >= maxPaths) {
-      capped = true;
-      return false;
-    }
-    rawPaths.push(path);
-    return true;
-  };
-
-  const walk = ({ nodeId, nodeIds, transitionIds, transitionCoverageKeys, choices, visits }) => {
-    if (rawPaths.length >= maxPaths) {
-      capped = true;
-      return;
-    }
-    const node = byId.get(nodeId);
-    if (!node) {
-      record({
-        nodeIds,
-        transitionIds,
-        transitionCoverageKeys,
-        choices,
-        termination: 'dangling-path',
-        problemNodeId: nodeId,
-      });
-      return;
-    }
-
-    const nextNodeIds = [...nodeIds, node.id];
-    if (node.isEnding === true) {
-      record({
-        nodeIds: nextNodeIds,
-        transitionIds,
-        transitionCoverageKeys,
-        choices,
-        termination: 'ending',
-        endingNodeId: node.id,
-        endingLabel: node.endingLabel || node.title || '',
-      });
-      return;
-    }
-    if (nextNodeIds.length >= maxSteps) {
-      record({
-        nodeIds: nextNodeIds,
-        transitionIds,
-        transitionCoverageKeys,
-        choices,
-        termination: 'step-limit',
-        problemNodeId: node.id,
-      });
-      return;
-    }
-
-    const transitions = asArray(node.transitions);
-    if (!transitions.length) {
-      record({
-        nodeIds: nextNodeIds,
-        transitionIds,
-        transitionCoverageKeys,
-        choices,
-        termination: 'dead-end',
-        problemNodeId: node.id,
-      });
-      return;
-    }
-
-    for (const [index, transition] of transitions.entries()) {
-      if (rawPaths.length >= maxPaths) {
-        capped = true;
-        return;
-      }
-      const id = transitionKey(node.id, transition, index);
-      const targetId = transition?.targetNodeId;
-      const nextTransitionIds = [...transitionIds, id];
-      const nextTransitionCoverageKeys = [
-        ...transitionCoverageKeys,
-        transitionCoverageKey(node.id, id, index),
-      ];
-      const nextChoices = [...choices, {
-        nodeId: node.id,
-        transitionId: id,
-        intent: transition?.intent || '',
-        automatic: node.playbackMode === 'cut',
-      }];
-      if (!byId.has(targetId)) {
-        record({
-          nodeIds: nextNodeIds,
-          transitionIds: nextTransitionIds,
-          transitionCoverageKeys: nextTransitionCoverageKeys,
-          choices: nextChoices,
-          termination: 'dangling-path',
-          problemNodeId: node.id,
-          problemTransitionId: id,
-        });
-        continue;
-      }
-      const targetVisits = visits.get(targetId) || 0;
-      if (targetVisits >= maxNodeVisits) {
-        record({
-          nodeIds: [...nextNodeIds, targetId],
-          transitionIds: nextTransitionIds,
-          transitionCoverageKeys: nextTransitionCoverageKeys,
-          choices: nextChoices,
-          termination: 'cycle',
-          problemNodeId: targetId,
-          problemTransitionId: id,
-        });
-        continue;
-      }
-      const nextVisits = new Map(visits);
-      nextVisits.set(targetId, targetVisits + 1);
-      walk({
-        nodeId: targetId,
-        nodeIds: nextNodeIds,
-        transitionIds: nextTransitionIds,
-        transitionCoverageKeys: nextTransitionCoverageKeys,
-        choices: nextChoices,
-        visits: nextVisits,
-      });
-    }
-  };
-
-  if (isNonBlankStr(episode?.startNodeId) && byId.has(episode.startNodeId)) {
-    walk({
-      nodeId: episode.startNodeId,
-      nodeIds: [],
-      transitionIds: [],
-      transitionCoverageKeys: [],
-      choices: [],
-      visits: new Map([[episode.startNodeId, 1]]),
-    });
-  }
-
-  const paths = rawPaths.map(publicPath);
+  const paths = routes.map(publicPath);
   const visitedNodeIds = new Set(paths.flatMap((path) => path.nodeIds));
-  const visitedTransitionKeys = new Set(rawPaths.flatMap((path) => path.transitionCoverageKeys));
+  const visitedTransitionKeys = new Set(routes.flatMap((route) => route.coverageKeys));
   const allTransitions = nodes.flatMap((node) => asArray(node.transitions).map((transition, index) => ({
     nodeId: node.id,
     transitionId: transitionKey(node.id, transition, index),
@@ -232,10 +210,11 @@ export function enumerateEpisodePlaythroughs(episode, options = {}) {
     !visitedTransitionKeys.has(transition.coverageKey)
   ));
   const uncoveredNodes = nodes.filter((node) => !visitedNodeIds.has(node.id));
+  const everythingCovered = !uncoveredNodes.length && !uncoveredTransitions.length;
   const issues = [];
   const push = (code, severity, message, extra = {}) => issues.push({ code, severity, message, ...extra });
 
-  if (!isNonBlankStr(episode?.startNodeId) || !byId.has(episode.startNodeId)) {
+  if (!startNodeId) {
     push(PLAYTEST_ISSUE_CODES.NO_START, 'error', 'Playthrough testing cannot start because the opening scene is missing.');
   }
   for (const path of paths) {
@@ -251,29 +230,27 @@ export function enumerateEpisodePlaythroughs(episode, options = {}) {
         nodeId: path.problemNodeId,
       });
     } else if (path.termination === 'cycle') {
-      push(PLAYTEST_ISSUE_CODES.NON_TERMINATING_CYCLE, 'error', `Variation ${path.id} can repeat a cycle without reaching an ending.`, {
+      push(PLAYTEST_ISSUE_CODES.NON_TERMINATING_CYCLE, 'error', `Variation ${path.id} repeats scenes that no ending can be reached from.`, {
         pathId: path.id,
         nodeId: path.problemNodeId,
         ...(path.problemTransitionId ? { transitionId: path.problemTransitionId } : {}),
       });
-    } else if (path.termination === 'step-limit') {
-      push(PLAYTEST_ISSUE_CODES.STEP_LIMIT, 'error', `Variation ${path.id} exceeded the ${maxSteps}-scene safety limit.`, {
-        pathId: path.id,
-        nodeId: path.problemNodeId,
-      });
     }
   }
-  if (capped) {
+  if (!enumerationComplete) {
     push(
       PLAYTEST_ISSUE_CODES.VARIATION_LIMIT,
       'warning',
-      `Playthrough enumeration reached the ${maxPaths}-variation limit; the report is representative rather than exhaustive.`,
+      `This episode has more than ${maxPaths} variations, so the report lists a selection of them. ${everythingCovered
+        ? 'The selection uses every scene and path.'
+        : 'The limit leaves some scenes or paths untested.'}`,
     );
   }
+  // Only the limit can leave out something that a viewer can reach.
   for (const node of uncoveredNodes) {
     push(
       PLAYTEST_ISSUE_CODES.UNCOVERED_NODE,
-      capped ? 'warning' : 'error',
+      fromOpening.has(node.id) ? 'warning' : 'error',
       'A story scene was not reached by any generated playthrough variation.',
       { nodeId: node.id },
     );
@@ -282,7 +259,7 @@ export function enumerateEpisodePlaythroughs(episode, options = {}) {
     const { coverageKey: _coverageKey, ...publicTransition } = transition;
     push(
       PLAYTEST_ISSUE_CODES.UNCOVERED_TRANSITION,
-      capped ? 'warning' : 'error',
+      fromOpening.has(transition.nodeId) && !byId.get(transition.nodeId).isEnding ? 'warning' : 'error',
       'A story path was not exercised by the generated playthrough variations.',
       publicTransition,
     );
@@ -294,7 +271,6 @@ export function enumerateEpisodePlaythroughs(episode, options = {}) {
   ]));
   const errorCount = issues.filter((issue) => issue.severity === 'error').length;
   const warningCount = issues.filter((issue) => issue.severity === 'warning').length;
-  const enumerationComplete = !capped;
   return {
     episodeId: episode?.id || null,
     structural,
@@ -303,7 +279,8 @@ export function enumerateEpisodePlaythroughs(episode, options = {}) {
     stats: {
       variationCount: paths.length,
       endingVariationCount: paths.filter((path) => path.ended).length,
-      nonEndingVariationCount: paths.filter((path) => !path.ended).length,
+      // A route that comes back to a scene with a way out is neither an ending nor stuck.
+      nonEndingVariationCount: paths.filter((path) => !['ending', 'loops-back'].includes(path.termination)).length,
       nodeCount: nodes.length,
       visitedNodeCount: visitedNodeIds.size,
       transitionCount: allTransitions.length,
@@ -312,7 +289,7 @@ export function enumerateEpisodePlaythroughs(episode, options = {}) {
       errorCount,
       warningCount,
       enumerationComplete,
-      passed: enumerationComplete
+      passed: everythingCovered
         && errorCount === 0
         && structural.stats.errorCount === 0
         && paths.length > 0,
@@ -330,13 +307,12 @@ export function analyzeLoomPlaythroughs(loom, options = {}) {
   );
   let remainingPaths = FABLELOOM_PLAYTEST_LIMITS.MAX_TOTAL_PATHS;
   const episodes = sourceEpisodes.map((episode, index) => {
-    // Reserve one variation for every later episode so an early branch-heavy
-    // graph cannot starve the rest of the series. The series-wide cap keeps
-    // API responses and AI review prompts bounded even at the record limits.
-    const remainingEpisodes = sourceEpisodes.length - index - 1;
+    // An early branch-heavy episode takes only its share, and what it leaves
+    // over goes to the later ones. The series-wide cap keeps API responses and
+    // AI review prompts bounded even at the record limits.
     const episodeMaxPaths = Math.max(1, Math.min(
       perEpisodeMaxPaths,
-      remainingPaths - remainingEpisodes,
+      Math.floor(remainingPaths / (sourceEpisodes.length - index)),
     ));
     const report = enumerateEpisodePlaythroughs(episode, {
       ...options,
@@ -440,12 +416,12 @@ export function buildLoomPlaythroughPromptDigest(loom, report, options = {}) {
       });
       const end = path.ended
         ? `END ${nodeAliases.get(path.endingNodeId) || `[${path.endingNodeId}]`}`
-        : `STOPPED ${path.termination}`;
+        : path.termination === 'loops-back' ? 'LOOPS BACK (an ending stays reachable)' : `STOPPED ${path.termination}`;
       return `[${path.id}] ${[...beats, end].join(' ')}`;
     });
     const section = [
       `## Episode ${episodeReport.number}: ${episodeReport.title}`,
-      `${episodeReport.stats.variationCount} variation(s); ${episodeReport.stats.visitedTransitionCount}/${episodeReport.stats.transitionCount} paths exercised; exhaustive: ${episodeReport.stats.enumerationComplete ? 'yes' : 'no'}`,
+      `${episodeReport.stats.variationCount} variation(s); ${episodeReport.stats.visitedTransitionCount}/${episodeReport.stats.transitionCount} paths exercised; exhaustive: ${episodeReport.stats.enumerationComplete ? 'yes' : 'no, a selection'}`,
       'Scene aliases:',
       ...sceneLegend,
       'Choice aliases:',

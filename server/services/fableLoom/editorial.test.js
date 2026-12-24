@@ -318,6 +318,13 @@ describe('applyFableLoomEditorialPatch', () => {
     })).toThrow(/introduced new playthrough failures/i);
   });
 
+  it('accepts a way back to an earlier scene', () => {
+    const { loom } = applyFableLoomEditorialPatch(makeLoom(), {
+      episodes: [{ id: 'episode-example', scenes: [{ id: 'left', transitions: [{ id: 'left-end', targetNodeId: 'opening' }] }] }],
+    });
+    expect(analyzeLoomPlaythroughs(loom).passed).toBe(true);
+  });
+
   it('rejects a patch that breaks an additional route with an existing cycle identity', () => {
     const loom = sanitizeLoom({
       id: 'loom-existing-cycle',

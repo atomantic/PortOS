@@ -172,12 +172,11 @@ const episodePaths = (episode, playtest) => {
   if (playtest.stats.enumerationComplete === false) return unreviewed('variation-limit');
   const paths = asArray(playtest.paths);
   if (!paths.length) return unreviewed('no-paths');
-  // A cycle or a step-limit stop means the walk was CUT SHORT, so a stage that
+  // A path that comes back to a scene was CUT SHORT there, so a stage that
   // is missing from a prefix may simply be past the cut. Reasoning about
   // inheritance on a truncated prefix is exactly the false defect the epic
   // forbids, so the whole episode reads unreviewed instead.
-  const bounded = paths.find((path) => path.termination === 'cycle' || path.termination === 'step-limit');
-  if (bounded) return unreviewed(bounded.termination === 'cycle' ? 'cycle' : 'step-limit');
+  if (paths.some((path) => ['cycle', 'loops-back'].includes(path.termination))) return unreviewed('cycle');
   return { enumerated: true, reason: null, paths };
 };
 

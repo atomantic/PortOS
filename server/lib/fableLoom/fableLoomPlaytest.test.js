@@ -41,6 +41,32 @@ const branchingEpisode = () => ({
   ],
 });
 
+/** `depth` two-way choices in a row. Both ways of a choice are scenes of their own that lead to the next one. */
+const choicesInARow = (depth, id = 'episode-1') => {
+  const levels = Array.from({ length: depth }, (_, index) => `${id}-choice-${index + 1}`);
+  return {
+    id,
+    startNodeId: levels[0],
+    nodes: [
+      ...levels.flatMap((level, index) => {
+        const next = levels[index + 1] || `${id}-ending`;
+        const side = (name) => ({
+          id: `${level}-${name}`, title: name, prose: name, playbackMode: 'cut', audienceConnection: 'connected',
+          isEnding: false, transitions: [transition(`${level}-${name}-on`, next, 'continue')],
+        });
+        return [{
+          id: level, title: level, prose: level, playbackMode: 'decision', audienceConnection: 'connected', isEnding: false,
+          transitions: ['left', 'right'].map((name) => transition(`${level}-to-${name}`, `${level}-${name}`, name)),
+        }, side('left'), side('right')];
+      }),
+      {
+        id: `${id}-ending`, title: 'Ending', prose: 'It ends.', playbackMode: 'decision',
+        audienceConnection: 'connected', isEnding: true, endingLabel: 'End', transitions: [],
+      },
+    ],
+  };
+};
+
 describe('enumerateEpisodePlaythroughs', () => {
   it('exercises every branch through convergence and records ending coverage', () => {
     const report = enumerateEpisodePlaythroughs(branchingEpisode());
@@ -62,25 +88,58 @@ describe('enumerateEpisodePlaythroughs', () => {
     expect(report.stats.endingCounts).toEqual({ ending: 2 });
   });
 
-  it('reports a repeatable graph cycle while still testing the exit variation', () => {
-    const episode = branchingEpisode();
-    episode.nodes = [
-      {
-        id: 'opening', title: 'Looping Choice', prose: 'The relay asks again.',
-        playbackMode: 'decision', audienceConnection: 'connected', isEnding: false,
-        transitions: [
-          transition('again', 'opening', 'Ask again'),
-          transition('finish', 'ending', 'Finish'),
-        ],
-      },
-      episode.nodes.at(-1),
-    ];
-    const report = enumerateEpisodePlaythroughs(episode);
+  it('accepts a way back to an earlier scene while an ending stays reachable, and reports a loop without a way out', () => {
+    const scene = (id, targets) => ({
+      id, title: id, prose: `The ${id}.`, playbackMode: targets.length > 1 ? 'decision' : 'cut',
+      audienceConnection: 'connected', isEnding: false,
+      transitions: targets.map((target) => transition(`${id}-${target}`, target, `Go to the ${target}`)),
+    });
+    const ending = branchingEpisode().nodes.at(-1);
+    const story = (nodes) => enumerateEpisodePlaythroughs({ id: 'episode-1', startNodeId: 'hall', nodes: [...nodes, ending] });
 
-    expect(report.paths.some((path) => path.termination === 'cycle')).toBe(true);
-    expect(report.paths.some((path) => path.termination === 'ending')).toBe(true);
-    expect(report.issues.some((issue) => issue.code === PLAYTEST_ISSUE_CODES.NON_TERMINATING_CYCLE)).toBe(true);
-    expect(report.stats.passed).toBe(false);
+    const desk = story([scene('hall', ['desk', 'ending']), scene('desk', ['hall'])]);
+    expect(desk.issues).toEqual([]);
+    expect(desk.stats).toMatchObject({ passed: true, enumerationComplete: true, visitedTransitionCount: 3 });
+    expect(desk.paths.map((path) => [path.nodeIds.join(' '), path.termination])).toEqual([
+      ['hall desk hall', 'loops-back'], ['hall ending', 'ending'],
+    ]);
+
+    const trap = story([scene('hall', ['desk', 'ending']), scene('desk', ['chair']), scene('chair', ['desk'])]);
+    expect(trap.stats).toMatchObject({ passed: false, nonEndingVariationCount: 1 });
+    expect(trap.issues).toEqual([expect.objectContaining({
+      code: PLAYTEST_ISSUE_CODES.NON_TERMINATING_CYCLE, severity: 'error', nodeId: 'desk', transitionId: 'chair-desk',
+    })]);
+  });
+
+  it.each([7, 8])('passes %i choices in a row with a selection of routes that uses every path', (depth) => {
+    const report = enumerateEpisodePlaythroughs(choicesInARow(depth));
+
+    expect(report.stats).toMatchObject({
+      passed: true, enumerationComplete: false, errorCount: 0,
+      transitionCount: depth * 4, visitedTransitionCount: depth * 4, nonEndingVariationCount: 0,
+    });
+    expect(report.issues).toEqual([expect.objectContaining({
+      code: PLAYTEST_ISSUE_CODES.VARIATION_LIMIT, message: expect.stringContaining('selection'),
+    })]);
+  });
+
+  it('still finds every defect of a story with too many routes to list', () => {
+    const defects = (change) => {
+      const episode = choicesInARow(8);
+      change(Object.fromEntries(episode.nodes.map((node) => [node.id.replace('episode-1-', ''), node])), episode);
+      const report = enumerateEpisodePlaythroughs(episode);
+      expect(report.stats).toMatchObject({ passed: false, enumerationComplete: false });
+      return report.issues.filter((issue) => issue.severity === 'error').map((issue) => [issue.code, issue.nodeId]);
+    };
+
+    expect(defects((nodes) => { nodes['choice-8-right'].transitions = []; }))
+      .toEqual([[PLAYTEST_ISSUE_CODES.DEAD_END, 'episode-1-choice-8-right']]);
+    expect(defects((nodes) => { nodes['choice-8-right'].transitions[0].targetNodeId = 'gone'; }))
+      .toEqual([[PLAYTEST_ISSUE_CODES.DANGLING_PATH, 'episode-1-choice-8-right']]);
+    expect(defects((nodes) => { nodes['choice-8-right'].transitions[0].targetNodeId = nodes['choice-8-right'].id; }))
+      .toEqual([[PLAYTEST_ISSUE_CODES.NON_TERMINATING_CYCLE, 'episode-1-choice-8-right']]);
+    expect(defects((nodes, episode) => { episode.nodes.push({ ...nodes.ending, id: 'orphan' }); }))
+      .toEqual([[PLAYTEST_ISSUE_CODES.UNCOVERED_NODE, 'orphan']]);
   });
 
   it('makes a variation cap explicit and marks untested paths as warnings', () => {
@@ -100,8 +159,7 @@ describe('enumerateEpisodePlaythroughs', () => {
 
     const report = enumerateEpisodePlaythroughs(episode, { maxPaths: 2 });
 
-    expect(report.stats.variationCount).toBe(2);
-    expect(report.stats.enumerationComplete).toBe(false);
+    expect(report.stats).toMatchObject({ variationCount: 2, enumerationComplete: false, passed: false });
     expect(report.issues).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: PLAYTEST_ISSUE_CODES.VARIATION_LIMIT, severity: 'warning' }),
       expect.objectContaining({ code: PLAYTEST_ISSUE_CODES.UNCOVERED_TRANSITION, severity: 'warning' }),
@@ -164,6 +222,14 @@ describe('analyzeLoomPlaythroughs', () => {
       complete: true,
       stats: { episodeCount: 1, variationCount: 2, visitedTransitionCount: 4 },
     });
+  });
+
+  it('shares the routes of a story between its episodes', () => {
+    const episodes = Array.from({ length: 5 }, (_, index) => choicesInARow(6, `episode-${index + 1}`));
+    const report = analyzeLoomPlaythroughs({ participationMode: 'protagonist', episodes });
+
+    expect(report).toMatchObject({ passed: true, stats: { transitionCount: 120, visitedTransitionCount: 120 } });
+    expect(report.stats.variationCount).toBeLessThanOrEqual(256);
   });
 
   it('bounds maximal authored labels and reports when every trace cannot fit', () => {
