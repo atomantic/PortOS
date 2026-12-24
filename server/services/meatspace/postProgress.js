@@ -27,7 +27,6 @@ import { applySessionToReviewSchedule, getRetentionReport } from './meatspacePos
 import {
   computeUnifiedStreak,
   recordDayKey,
-  ymdToUTC,
   ymdShift,
 } from '../../lib/post/postStreak.js';
 import { todayInTimezone } from '../../lib/timezone.js';
@@ -304,9 +303,10 @@ function finalizeMetricSeries(map) {
  * `accuracy`/`avgResponseMs` are preferred, with a per-question derivation
  * fallback for legacy sessions.
  */
-export async function getPostProgress({ days = 90, history } = {}) {
+export async function getPostProgress({ days = 90, history, now } = {}) {
   const postHistory = history ?? await loadPostHistory();
-  const atDate = new Date();
+  const parsedNow = now instanceof Date ? now : (now != null ? new Date(now) : null);
+  const atDate = parsedNow && !Number.isNaN(parsedNow.getTime()) ? parsedNow : new Date();
   const timezone = await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const window = Number.isFinite(days) && days > 0 ? Math.min(days, 365) : 0;
@@ -317,25 +317,22 @@ export async function getPostProgress({ days = 90, history } = {}) {
   // Unified streak is computed over ALL history, independent of the window.
   const streak = computeUnifiedStreak(allSessions, allTraining, todayStr, timezone);
 
-  let cutoffStr = null;
-  if (window > 0) {
-    cutoffStr = new Date(ymdToUTC(todayStr) - window * 86400000).toISOString().split('T')[0];
-  }
+  const cutoffStr = window > 0 ? ymdShift(todayStr, -(window - 1)) : null;
   const sessions = cutoffStr
     ? allSessions.filter(s => {
       const date = recordDayKey(s, timezone);
-      return date && date >= cutoffStr;
+      return date && date >= cutoffStr && date <= todayStr;
     })
     : allSessions;
   const training = cutoffStr
     ? allTraining.filter(e => {
       const date = recordDayKey(e, timezone);
-      return date && date >= cutoffStr;
+      return date && date >= cutoffStr && date <= todayStr;
     })
     : allTraining;
 
   // Per-day buckets for the headline trends, plus per-domain/per-drill series.
-  const dayMap = new Map();      // date -> { scores, accs, resp, minutes, sessions }
+  const dayMap = new Map();      // date -> { scores, accs, resp, minutes, sessions, trainingEntries }
   const domainMap = new Map();   // module -> Map(date -> metric bucket)
   const drillMap = new Map();    // type   -> Map(date -> metric bucket)
   // Protocol-scoped series (issue #4442): pushed through the SAME date-bucket
@@ -352,7 +349,7 @@ export async function getPostProgress({ days = 90, history } = {}) {
 
   const ensureDay = (date) => {
     let d = dayMap.get(date);
-    if (!d) { d = { scores: [], accs: [], resp: [], minutes: 0, sessions: 0 }; dayMap.set(date, d); }
+    if (!d) { d = { scores: [], accs: [], resp: [], minutes: 0, sessions: 0, trainingEntries: 0 }; dayMap.set(date, d); }
     return d;
   };
 
@@ -392,7 +389,9 @@ export async function getPostProgress({ days = 90, history } = {}) {
   for (const e of training) {
     const date = recordDayKey(e, timezone);
     if (!date) continue;
-    ensureDay(date).minutes += (e.totalMs || 0) / 60000;
+    const day = ensureDay(date);
+    day.trainingEntries += 1;
+    day.minutes += (e.totalMs || 0) / 60000;
     const task = trainingEntryTask(e);
     const accuracy = deriveTaskAccuracy(task);
     const responseMs = deriveTaskAvgResponseMs(task);
@@ -415,6 +414,7 @@ export async function getPostProgress({ days = 90, history } = {}) {
         avgResponseMs: resp == null ? null : Math.round(resp),
         minutes: Math.round(d.minutes),
         sessions: d.sessions,
+        trainingEntries: d.trainingEntries,
       };
     });
 
