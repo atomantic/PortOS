@@ -327,7 +327,7 @@ export async function areasForLabel(label) {
   const own = FEATURE_AREAS.filter((area) => slug(area.label) === wanted);
   const found = new Set(own);
   for (const command of NAV_COMMANDS_WITH_SEARCH) {
-    const area = slug(command.label) === wanted && areaForNavPath(command.path);
+    const area = [command.label, command.tabLabel ?? ''].map(slug).includes(wanted) && areaForNavPath(command.path);
     if (area) found.add(area);
   }
   if (found.size > 1) {

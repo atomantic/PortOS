@@ -197,7 +197,7 @@ describe('repository discovery from the CLI', () => {
   it('finds navigation commands by shared aliases and keywords while printing the usual row', async () => {
     const hit = await run('--nav', 'slack');
     expect(hit.status, hit.stderr).toBe(0);
-    expect(hit.stdout.trim()).toBe('nav.messages.config — /messages/config — Comms — Config — area: messages');
+    expect(hit.stdout.trim()).toBe('nav.messages.config — /messages/config — Comms — Comms Config — area: messages');
   });
 
   it('lists and filters Socket.IO events with their directions', async () => {
