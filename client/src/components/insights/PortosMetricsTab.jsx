@@ -67,7 +67,7 @@ const drillLadderLookup = (difficulty, drill) => {
   if (drill === 'multiplication') return difficulty.multiplication ?? null;
   if (drill === 'powers') return difficulty.powers ?? null;
   if (drill === 'applied-numeracy') return difficulty.appliedNumeracy ?? null;
-  return difficulty.cognitive?.[drill] ?? null;
+  return difficulty.mathLadders?.[drill] ?? difficulty.cognitive?.[drill] ?? null;
 };
 
 function DrillDifficulty({ drills, difficulty }) {
@@ -77,6 +77,9 @@ function DrillDifficulty({ drills, difficulty }) {
     if (difficulty.multiplication) ladderRows.push(['multiplication', difficulty.multiplication]);
     if (difficulty.powers) ladderRows.push(['powers', difficulty.powers]);
     if (difficulty.appliedNumeracy) ladderRows.push(['applied-numeracy', difficulty.appliedNumeracy]);
+    for (const [type, ladder] of Object.entries(difficulty.mathLadders || {})) {
+      if (ladder) ladderRows.push([type, ladder]);
+    }
     for (const [type, ladder] of Object.entries(difficulty.cognitive || {})) {
       if (ladder) ladderRows.push([type, ladder]);
     }

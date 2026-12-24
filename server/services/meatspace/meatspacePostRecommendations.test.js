@@ -41,6 +41,7 @@ import {
   stalledProgressions,
   updatePostConfig,
   isRecDrillRunnable,
+  isRecDrillProgressive,
   memoryPracticeDeepLink,
   memoryDrillType,
   memoryItemIdFromReview,
@@ -183,6 +184,85 @@ describe('stalledProgressions', () => {
     expect(out).toHaveLength(1);
     expect(out[0].remaining).toBe(12);
   });
+
+  it('surfaces engaged unmastered math ladders and applied-numeracy with 1-based Level labels, skipping fresh or mastered ladders', () => {
+    const mathLadders = {
+      'doubling-chain': {
+        type: 'doubling-chain',
+        level: 1,
+        floorLevel: 1,
+        atHardest: false,
+        currentMastered: false,
+        thresholds: { minSamples: 3 },
+        levels: [
+          { level: 0, label: '6 steps', samples: 3, mastered: true },
+          { level: 1, label: '8 steps', samples: 1, mastered: false },
+          { level: 2, label: '10 steps', samples: 0, mastered: false },
+        ],
+      },
+      'serial-subtraction': {
+        type: 'serial-subtraction',
+        level: 0,
+        floorLevel: 0,
+        atHardest: false,
+        currentMastered: false,
+        thresholds: { minSamples: 3 },
+        levels: [
+          { level: 0, label: '6 steps', samples: 2, mastered: false },
+          { level: 1, label: '8 steps', samples: 0, mastered: false },
+        ],
+      },
+      estimation: {
+        type: 'estimation',
+        level: 0,
+        floorLevel: 0,
+        atHardest: false,
+        currentMastered: false,
+        thresholds: { minSamples: 3 },
+        levels: [
+          { level: 0, label: '±15% tolerance', samples: 0, mastered: false },
+          { level: 1, label: '±10% tolerance', samples: 0, mastered: false },
+        ],
+      },
+    };
+    const appliedNumeracy = {
+      type: 'applied-numeracy',
+      level: 1,
+      floorLevel: 0,
+      difficulty: 2,
+      label: 'Level 2',
+      atHardest: false,
+      currentMastered: false,
+      thresholds: { minSamples: 3 },
+      levels: [
+        { level: 1, samples: 3, mastered: true },
+        { level: 2, samples: 1, mastered: false },
+        { level: 3, samples: 0, mastered: false },
+      ],
+    };
+
+    const out = stalledProgressions(null, null, {}, {}, mathLadders, appliedNumeracy);
+    expect(out).toEqual([
+      { drillType: 'doubling-chain', label: 'Doubling Chain', remaining: 2, nextLabel: '10 steps', deepLink: '/post/launcher' },
+      { drillType: 'serial-subtraction', label: 'Serial Subtraction', remaining: 1, nextLabel: '8 steps', deepLink: '/post/launcher' },
+      { drillType: 'applied-numeracy', label: 'Applied Numeracy', remaining: 2, nextLabel: 'Level 3', deepLink: '/post/launcher' },
+    ]);
+
+    // Unengaged or mastered/atHardest applied-numeracy and estimation are skipped.
+    const freshNumeracy = {
+      ...appliedNumeracy,
+      level: 0,
+      floorLevel: 0,
+      difficulty: 1,
+      levels: [
+        { level: 1, samples: 0, mastered: false },
+        { level: 2, samples: 0, mastered: false },
+      ],
+    };
+    expect(stalledProgressions(null, null, {}, {}, { estimation: mathLadders.estimation }, freshNumeracy)).toEqual([]);
+    expect(stalledProgressions(null, null, {}, {}, {}, { ...appliedNumeracy, atHardest: true })).toEqual([]);
+    expect(stalledProgressions(null, null, {}, {}, {}, { ...appliedNumeracy, currentMastered: true })).toEqual([]);
+  });
 });
 
 describe('isRecDrillRunnable (issue #2100)', () => {
@@ -205,6 +285,37 @@ describe('isRecDrillRunnable (issue #2100)', () => {
 
   it('true when the module and drill are both enabled and allowed', () => {
     expect(isRecDrillRunnable({ sessionModules: ['cognitive'], cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: true } } } }, 'cognitive', 'n-back')).toBe(true);
+  });
+});
+
+describe('isRecDrillProgressive', () => {
+  it('defaults to true when config or progressive flag is absent', () => {
+    expect(isRecDrillProgressive({}, 'mental-math', 'estimation')).toBe(true);
+    expect(isRecDrillProgressive({ mentalMath: { drillTypes: { estimation: { enabled: true, tolerancePct: 10 } } } }, 'mental-math', 'estimation')).toBe(true);
+    expect(isRecDrillProgressive({}, 'cognitive', 'n-back')).toBe(true);
+    expect(isRecDrillProgressive({}, 'morse', 'morse-copy')).toBe(true);
+  });
+
+  it('returns false only when progressive is explicitly false for that drill', () => {
+    const config = {
+      mentalMath: {
+        drillTypes: {
+          estimation: { enabled: true, progressive: false, tolerancePct: 10 },
+          'doubling-chain': { enabled: true, progressive: true },
+          'applied-numeracy': { enabled: true, progressive: false, difficulty: 2 },
+        },
+      },
+      cognitive: {
+        drillTypes: {
+          'n-back': { enabled: true, progressive: false, n: 2 },
+        },
+      },
+    };
+    expect(isRecDrillProgressive(config, 'mental-math', 'estimation')).toBe(false);
+    expect(isRecDrillProgressive(config, 'mental-math', 'doubling-chain')).toBe(true);
+    expect(isRecDrillProgressive(config, 'mental-math', 'applied-numeracy')).toBe(false);
+    expect(isRecDrillProgressive(config, 'cognitive', 'n-back')).toBe(false);
+    expect(isRecDrillProgressive(config, 'cognitive', 'digit-span')).toBe(true);
   });
 });
 
@@ -350,6 +461,64 @@ describe('getPostRecommendations topic/item filtering (issue #3252)', () => {
     state.config = { morse: { enabled: false } };
     const after = await getPostRecommendations();
     expect(after.recommendations.some(r => r.drillType === 'morse-copy')).toBe(false);
+  });
+
+  it('surfaces math-ladder and applied-numeracy stalled nudges and respects per-drill disable flags', async () => {
+    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+    state.sessions = [{
+      date: yesterday,
+      durationMs: 60000,
+      score: 95,
+      tasks: [
+        { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 6 },
+        { module: 'mental-math', type: 'applied-numeracy', config: { difficulty: 1 }, score: 90, accuracy: 0.9, completion: 1 },
+      ],
+    }];
+    state.config = {};
+    const before = await getPostRecommendations({ limit: 10 });
+    const stalledTypes = before.recommendations.filter(r => r.kind === 'stalled-progression').map(r => r.drillType);
+    expect(stalledTypes).toEqual(expect.arrayContaining(['doubling-chain', 'applied-numeracy']));
+
+    state.config = { mentalMath: { drillTypes: { 'doubling-chain': { enabled: false }, 'applied-numeracy': { enabled: false } } } };
+    const after = await getPostRecommendations({ limit: 10 });
+    const afterTypes = after.recommendations.filter(r => r.kind === 'stalled-progression').map(r => r.drillType);
+    expect(afterTypes).not.toContain('doubling-chain');
+    expect(afterTypes).not.toContain('applied-numeracy');
+  });
+
+  it('suppresses stalled-progression nudges for previously practiced drills configured with progressive: false', async () => {
+    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+    state.sessions = [{
+      date: yesterday,
+      durationMs: 60000,
+      score: 95,
+      tasks: [
+        { module: 'mental-math', type: 'estimation', config: { level: 0, tolerancePct: 15 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 5 },
+        { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 6 },
+        { module: 'mental-math', type: 'applied-numeracy', config: { difficulty: 1 }, score: 90, accuracy: 0.9, completion: 1 },
+        { module: 'cognitive', type: 'n-back', config: { level: 0, n: 1 }, score: 90, accuracy: 0.9, completion: 1 },
+      ],
+    }];
+    state.config = {
+      mentalMath: {
+        drillTypes: {
+          estimation: { enabled: true, progressive: false, tolerancePct: 10 },
+          'applied-numeracy': { enabled: true, progressive: false, difficulty: 2 },
+        },
+      },
+      cognitive: {
+        drillTypes: {
+          'n-back': { enabled: true, progressive: false, n: 2 },
+        },
+      },
+    };
+
+    const { recommendations } = await getPostRecommendations({ limit: 10 });
+    const stalledTypes = recommendations.filter(r => r.kind === 'stalled-progression').map(r => r.drillType);
+    expect(stalledTypes).toContain('doubling-chain');
+    expect(stalledTypes).not.toContain('estimation');
+    expect(stalledTypes).not.toContain('applied-numeracy');
+    expect(stalledTypes).not.toContain('n-back');
   });
 });
 

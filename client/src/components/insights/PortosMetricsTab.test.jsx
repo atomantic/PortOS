@@ -119,11 +119,20 @@ it('renders drill difficulty, recall horizons, and benchmark trends when data is
       status: 'ok',
       minutesLast30: 55,
       domains: [],
-      drills: [{ drill: 'multiplication', recentScore: 91, priorScore: 84, change: 7, recentDays: 4 }],
+      drills: [
+        { drill: 'multiplication', recentScore: 91, priorScore: 84, change: 7, recentDays: 4 },
+        { drill: 'doubling-chain', recentScore: 99, priorScore: 95, change: 4, recentDays: 5 },
+        { drill: 'serial-subtraction', recentScore: 99, priorScore: 92, change: 7, recentDays: 5 },
+      ],
       difficulty: {
         multiplication: { level: 3, floorLevel: 2 },
         powers: { level: 1, floorLevel: 1 },
         appliedNumeracy: { level: null, floorLevel: null },
+        mathLadders: {
+          'doubling-chain': { level: 2, floorLevel: 2 },
+          'serial-subtraction': { level: 1, floorLevel: 0 },
+          estimation: { level: 0, floorLevel: 0 },
+        },
         cognitive: { 'n-back': { level: 4, floorLevel: 3 } },
       },
       memory: { items: 2, due: 0, averageMasteryPct: 80, delayedRecallPct: 75 },
@@ -181,8 +190,11 @@ it('renders drill difficulty, recall horizons, and benchmark trends when data is
   renderTab();
   expect(await screen.findByText('Score by drill (last 14 days vs 14 before)')).toBeTruthy();
   expect(screen.getByText('L3 (floor L2)')).toBeTruthy();
-  expect(screen.getByText('+7')).toBeTruthy();
+  expect(screen.getByText('L2 (floor L2)')).toBeTruthy();
+  expect(screen.getByText('L1 (floor L0)')).toBeTruthy();
+  expect(screen.getAllByText('+7')).toHaveLength(2);
   expect(screen.getByText('Difficulty ladders')).toBeTruthy();
+  expect(screen.getByText('estimation')).toBeTruthy();
   expect(screen.getByText('L4')).toBeTruthy();
   expect(screen.getByText('Recall horizons')).toBeTruthy();
   expect(screen.getByText('Skill 7d')).toBeTruthy();

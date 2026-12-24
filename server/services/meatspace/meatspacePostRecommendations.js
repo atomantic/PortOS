@@ -5,13 +5,20 @@
  * for the recommendation rules.
  */
 import { getPostConfig } from './postConfig.js';
-import { getMultiplicationProgress, getPowersProgress, getCognitiveProgress } from './postProgress.js';
+import {
+  getMultiplicationProgress,
+  getPowersProgress,
+  getMathLaddersProgress,
+  getAppliedNumeracyProgress,
+  getCognitiveProgress,
+} from './postProgress.js';
 import {
   RECOMMENDATION_LIMIT,
   recModuleForDrillType,
   weakestSkillsFromStats,
   stalledProgressions,
   isRecDrillRunnable,
+  isRecDrillProgressive,
   memoryItemIdFromReview,
   composePostRecommendations,
   practicedTodayFromActivity,
@@ -36,13 +43,31 @@ import { loadPostHistory } from './postSessionHistory.js';
 export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, history } = {}) {
   const postHistory = history ?? await loadPostHistory();
   const atDate = new Date();
-  const [dueMemoryItems, dueReviews, reviewSchedule, stats, mulProgress, powersProgress, cogProgress, morse, sessions, config, training, timezone, learnDecks] = await Promise.all([
+  const [
+    dueMemoryItems,
+    dueReviews,
+    reviewSchedule,
+    stats,
+    mulProgress,
+    powersProgress,
+    mathLaddersProgress,
+    appliedNumeracyProgress,
+    cogProgress,
+    morse,
+    sessions,
+    config,
+    training,
+    timezone,
+    learnDecks,
+  ] = await Promise.all([
     getDueMemoryItems(),
     getDueReviews(atDate, Infinity),
     getReviewSchedule(),
     getPostStats(MASTERY_DEFAULTS.windowDays, postHistory),
     getMultiplicationProgress(postHistory),
     getPowersProgress(postHistory),
+    getMathLaddersProgress(postHistory),
+    getAppliedNumeracyProgress(postHistory),
     getCognitiveProgress(postHistory),
     getMorseProgress(MASTERY_DEFAULTS.windowDays),
     postHistory.sessions,
@@ -85,11 +110,22 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     if (review.kind === 'memory') return isMemoryItemEnabled(config, memoryItemIdFromReview(review));
     return isRecDrillRunnable(config, recModuleForDrillType(review.drillType, 'cognitive'), review.drillType);
   });
-  const runnableStalled = stalledProgressions(mulProgress, powersProgress, cogProgress, {
-    kochLevel: morse?.kochLevel,
-    kochLevelSet: morse?.kochLevelSet,
-    maxKochLevel: MAX_KOCH_LEVEL,
-  }).filter((stall) => isRecDrillRunnable(config, recModuleForDrillType(stall.drillType, 'cognitive'), stall.drillType));
+  const runnableStalled = stalledProgressions(
+    mulProgress,
+    powersProgress,
+    cogProgress,
+    {
+      kochLevel: morse?.kochLevel,
+      kochLevelSet: morse?.kochLevelSet,
+      maxKochLevel: MAX_KOCH_LEVEL,
+    },
+    mathLaddersProgress,
+    appliedNumeracyProgress,
+  ).filter((stall) => {
+    const module = recModuleForDrillType(stall.drillType, 'cognitive');
+    return isRecDrillRunnable(config, module, stall.drillType)
+      && isRecDrillProgressive(config, module, stall.drillType);
+  });
   // Every stalled ladder is equally "N reps from the next rung", so this tier
   // has no intrinsic priority — it used to resolve to ladder-construction order
   // and pin one drill. Recency first, then a day rotation across the rest.

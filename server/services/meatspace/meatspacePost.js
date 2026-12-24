@@ -33,6 +33,7 @@ export {
   getPowersProgress,
   getMathLadderLevelStats,
   getMathLadderProgress,
+  getMathLaddersProgress,
   getCognitiveLevelStats,
   getCognitiveProgress,
 } from './postProgress.js';
@@ -48,6 +49,7 @@ export {
   recentPracticeFromActivity,
   composePostRecommendations,
   isRecDrillRunnable,
+  isRecDrillProgressive,
 } from './postRecommendations.js';
 export { nBackBalancedAccuracy } from '../../lib/post/postScoring.js';
 export {

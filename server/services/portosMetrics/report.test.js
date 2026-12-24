@@ -61,11 +61,17 @@ describe('summarizeDrillTrends', () => {
 });
 
 describe('summarizeDifficulty', () => {
-  it('exposes level and floorLevel for ladders and filters cognitive keys by built-in enum', () => {
+  it('exposes level and floorLevel for ladders and filters mathLadders and cognitive keys by built-in enums', () => {
     expect(summarizeDifficulty({
       multiplication: { level: 3, floorLevel: 2, description: '2x2-digit' },
       powers: { level: 2, floorLevel: 1, description: 'Double up' },
       appliedNumeracy: { level: 2, floorLevel: 1, levels: [] },
+      mathLadders: {
+        'doubling-chain': { level: 2, floorLevel: 1, label: '10 steps' },
+        'serial-subtraction': { level: 1, floorLevel: 1, label: '8 steps' },
+        estimation: { level: 3, floorLevel: 2, label: '±5% tolerance' },
+        'custom-math-secret': { level: 7, floorLevel: 7 },
+      },
       cognitive: {
         'n-back': { level: 4, floorLevel: 3, label: 'ignored' },
         'custom-secret-key': { level: 9, floorLevel: 9 },
@@ -74,6 +80,11 @@ describe('summarizeDifficulty', () => {
       multiplication: { level: 3, floorLevel: 2 },
       powers: { level: 2, floorLevel: 1 },
       appliedNumeracy: { level: 2, floorLevel: 1 },
+      mathLadders: {
+        'doubling-chain': { level: 2, floorLevel: 1 },
+        estimation: { level: 3, floorLevel: 2 },
+        'serial-subtraction': { level: 1, floorLevel: 1 },
+      },
       cognitive: { 'n-back': { level: 4, floorLevel: 3 } },
     });
 
@@ -81,6 +92,7 @@ describe('summarizeDifficulty', () => {
       multiplication: null,
       powers: null,
       appliedNumeracy: { level: null, floorLevel: null },
+      mathLadders: {},
       cognitive: {},
     });
   });
@@ -90,6 +102,10 @@ describe('summarizeDifficulty', () => {
       multiplication: { level: 0, floorLevel: 0 },
       powers: { level: 1, floorLevel: 0 },
       appliedNumeracy: { level: 0, floorLevel: 0 },
+      mathLadders: {
+        'doubling-chain': { level: 0, floorLevel: 0 },
+        estimation: { level: 1, floorLevel: 0 },
+      },
       cognitive: {
         'n-back': { level: 0, floorLevel: 0 },
         'task-switching': { level: 0, floorLevel: 0 },
@@ -104,6 +120,8 @@ describe('summarizeDifficulty', () => {
           multiplication: { enabled: true },
           powers: { enabled: false },
           'applied-numeracy': { enabled: true },
+          'doubling-chain': { enabled: true },
+          estimation: { enabled: false },
         },
       },
       cognitive: {
@@ -120,6 +138,10 @@ describe('summarizeDifficulty', () => {
       multiplication: { status: 'ok', level: 0, floorLevel: 0 },
       powers: { status: 'disabled', level: 1, floorLevel: 0 },
       appliedNumeracy: { status: 'ok', level: 0, floorLevel: 0 },
+      mathLadders: {
+        'doubling-chain': { status: 'ok', level: 0, floorLevel: 0 },
+        estimation: { status: 'disabled', level: 1, floorLevel: 0 },
+      },
       cognitive: {
         flanker: { status: 'disabled', level: 0, floorLevel: 0 },
         'go-no-go': { status: 'disabled', level: 0, floorLevel: 0 },
@@ -132,6 +154,10 @@ describe('summarizeDifficulty', () => {
       multiplication: { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
       powers: { status: 'unavailable', reason: 'post-config-read-failed', level: 1, floorLevel: 0 },
       appliedNumeracy: { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
+      mathLadders: {
+        'doubling-chain': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
+        estimation: { status: 'unavailable', reason: 'post-config-read-failed', level: 1, floorLevel: 0 },
+      },
       cognitive: {
         flanker: { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
         'go-no-go': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
@@ -146,6 +172,10 @@ describe('summarizeDifficulty', () => {
       multiplication: { level: 4, floorLevel: 3 },
       powers: { level: 2, floorLevel: 1 },
       appliedNumeracy: { level: 3, floorLevel: 2 },
+      mathLadders: {
+        'doubling-chain': { level: 2, floorLevel: 1 },
+        estimation: { level: 3, floorLevel: 2 },
+      },
       cognitive: {
         'n-back': { level: 5, floorLevel: 4 },
         stroop: { level: 2, floorLevel: 1 },
@@ -161,6 +191,8 @@ describe('summarizeDifficulty', () => {
           multiplication: { enabled: true, progressive: true },
           powers: { enabled: true, progressive: true },
           'applied-numeracy': { enabled: true, progressive: true },
+          'doubling-chain': { enabled: true, progressive: true },
+          estimation: { enabled: true, progressive: true },
         },
       },
       cognitive: {
@@ -174,6 +206,10 @@ describe('summarizeDifficulty', () => {
       multiplication: { status: 'disabled', level: 4, floorLevel: 3 },
       powers: { status: 'disabled', level: 2, floorLevel: 1 },
       appliedNumeracy: { status: 'disabled', level: 3, floorLevel: 2 },
+      mathLadders: {
+        'doubling-chain': { status: 'disabled', level: 2, floorLevel: 1 },
+        estimation: { status: 'disabled', level: 3, floorLevel: 2 },
+      },
       cognitive: {
         'n-back': { status: 'disabled', level: 5, floorLevel: 4 },
         stroop: { status: 'disabled', level: 2, floorLevel: 1 },
@@ -189,6 +225,8 @@ describe('summarizeDifficulty', () => {
           multiplication: { enabled: true, progressive: false },
           powers: { enabled: true, progressive: true },
           'applied-numeracy': { enabled: true, progressive: false },
+          'doubling-chain': { enabled: true, progressive: true },
+          estimation: { enabled: true, progressive: false },
         },
       },
       cognitive: {
@@ -202,6 +240,10 @@ describe('summarizeDifficulty', () => {
       multiplication: { status: 'disabled', level: 4, floorLevel: 3 },
       powers: { status: 'ok', level: 2, floorLevel: 1 },
       appliedNumeracy: { status: 'disabled', level: 3, floorLevel: 2 },
+      mathLadders: {
+        'doubling-chain': { status: 'ok', level: 2, floorLevel: 1 },
+        estimation: { status: 'disabled', level: 3, floorLevel: 2 },
+      },
       cognitive: {
         'n-back': { status: 'disabled', level: 5, floorLevel: 4 },
         stroop: { status: 'ok', level: 2, floorLevel: 1 },
@@ -621,6 +663,12 @@ describe('buildPortosMetricsReport', () => {
       multiplication: { level: 2, floorLevel: 1, description: 'Secret note' },
       powers: { level: 1, floorLevel: 0 },
       appliedNumeracy: { level: 2, floorLevel: 1 },
+      mathLadders: {
+        'doubling-chain': { level: 2, floorLevel: 1, label: 'Private math label' },
+        'serial-subtraction': { level: 1, floorLevel: 0 },
+        estimation: { level: 0, floorLevel: 0 },
+        'Secret custom math': { level: 5, floorLevel: 5 },
+      },
       cognitive: { 'n-back': { level: 3, floorLevel: 2 } },
       memoryItems: [{ id: 'm1', title: 'Top Secret Memory Title', overallPct: 80, dueCount: 1 }],
       reviews: {
@@ -674,6 +722,11 @@ describe('buildPortosMetricsReport', () => {
             multiplication: { level: 2, floorLevel: 1 },
             powers: { level: 1, floorLevel: 0 },
             appliedNumeracy: { level: 2, floorLevel: 1 },
+            mathLadders: {
+              'doubling-chain': { level: 2, floorLevel: 1 },
+              estimation: { level: 0, floorLevel: 0 },
+              'serial-subtraction': { level: 1, floorLevel: 0 },
+            },
             cognitive: { 'n-back': { level: 3, floorLevel: 2 } },
           },
           benchmark: {
@@ -714,6 +767,8 @@ describe('buildPortosMetricsReport', () => {
       'Private User Note',
       'Private Skill Label',
       'Secret custom drill',
+      'Private math label',
+      'Secret custom math',
       'Secret benchmark domain',
       'Secret exposure domain',
     ]) {

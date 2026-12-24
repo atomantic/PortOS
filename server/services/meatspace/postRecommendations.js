@@ -2,6 +2,7 @@
 
 import { resolveTopicForDrillType, isTopicEnabled, isMemoryItemEnabled } from '../../lib/post/postTopics.js';
 import { APPLIED_NUMERACY_DRILL_TYPE } from '../../lib/post/postAppliedNumeracy.js';
+import { mathLadderLevelConfig } from '../../lib/post/postMathLadder.js';
 import { cognitiveLevelConfig } from '../../lib/post/postProgression.js';
 import { getDueReviews } from './meatspacePostReview.js';
 import { normalizeYmd, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
@@ -57,6 +58,20 @@ export async function getPostReviewReps(now = new Date(), limit = 2) {
         module: 'cognitive',
         type: entry.drillType,
         config: { ...(entry.config || cognitiveLevelConfig(entry.drillType, entry.level)), level: entry.level, review: true, reviewSkillId: entry.skillId },
+      });
+    } else if (entry.kind === 'math-ladder') {
+      reps.push({
+        skillId: entry.skillId,
+        label: entry.label,
+        state: entry.status === 'needs-refresh' ? 'needs-refresh' : 'due',
+        module: 'mental-math',
+        type: entry.drillType,
+        config: {
+          ...(entry.config || mathLadderLevelConfig(entry.drillType, entry.level)),
+          level: entry.level,
+          review: true,
+          reviewSkillId: entry.skillId,
+        },
       });
     } else if (entry.kind === APPLIED_NUMERACY_DRILL_TYPE) {
       reps.push({
@@ -115,38 +130,43 @@ export function weakestSkillsFromStats(stats) {
 }
 
 /**
- * Stalled-progression descriptors from the resolved multiplication, Powers, and cognitive
- * ladders: a laddered drill the user is partway up but not yet advancing, with
- * how many more clean/fast reps remain to reach the next rung. Pure — takes the
- * already-resolved progress objects. A ladder that's mastered-and-advancing or
- * at its hardest rung contributes nothing.
+ * Stalled-progression descriptors from the resolved multiplication, Powers,
+ * numeric math, applied numeracy, and cognitive ladders: a laddered drill the
+ * user is partway up but not yet advancing, with how many more clean/fast reps
+ * remain to reach the next rung. Pure — takes the already-resolved progress
+ * objects. A ladder that's mastered-and-advancing or at its hardest rung
+ * contributes nothing.
  *
  * @param {object} mulProgress - getMultiplicationProgress() result
  * @param {object} powersProgress - getPowersProgress() result
  * @param {Record<string,object>} cogProgress - getCognitiveProgress() result
  * @param {{kochLevel:number, kochLevelSet:boolean, maxKochLevel:number}} morse
+ * @param {Record<string,object>} [mathLadders] - getMathLaddersProgress() result
+ * @param {object} [appliedNumeracyProgress] - getAppliedNumeracyProgress() result
  */
-export function stalledProgressions(mulProgress, powersProgress, cogProgress, morse) {
+export function stalledProgressions(mulProgress, powersProgress, cogProgress, morse, mathLadders, appliedNumeracyProgress) {
   const out = [];
 
-  const ladderStall = (prog, drillType, label, deepLink) => {
+  const ladderStall = (prog, drillType, label, deepLink, { currentRungLevel, formatNextLabel } = {}) => {
     if (!prog || prog.atHardest || prog.currentMastered) return null;
-    const cur = (prog.levels || []).find((r) => r.level === prog.level);
+    const rungLevel = currentRungLevel ?? prog.level;
+    const cur = (prog.levels || []).find((r) => r.level === rungLevel);
     if (!cur) return null;
     // Only surface a ladder the user has actually engaged with. A fresh install
     // sits at level 0 with 0 samples and an unearned floor — telling it to "keep
     // climbing" a drill that's never been run is noise, and it would also crowd
     // out the fresh-state "run your first POST" default (issue #2100 review).
-    const engaged = (cur.samples || 0) > 0 || (prog.floorLevel || 0) > 0 || prog.level > 0;
+    const engaged = (cur.samples || 0) > 0 || (prog.floorLevel || 0) > 0 || (prog.level || 0) > 0;
     if (!engaged) return null;
-    const next = (prog.levels || []).find((r) => r.level === prog.level + 1);
+    const next = (prog.levels || []).find((r) => r.level === rungLevel + 1);
     const minSamples = prog.thresholds?.minSamples ?? 0;
     const remaining = Math.max(1, minSamples - (cur.samples || 0));
+    const nextLabel = next?.label || (next && formatNextLabel ? formatNextLabel(next) : null);
     return {
       drillType,
       label,
       remaining,
-      nextLabel: next?.label || null,
+      nextLabel,
       deepLink,
     };
   };
@@ -156,6 +176,27 @@ export function stalledProgressions(mulProgress, powersProgress, cogProgress, mo
 
   const powers = ladderStall(powersProgress, 'powers', 'Powers', '/post/launcher');
   if (powers) out.push(powers);
+
+  for (const [type, prog] of Object.entries(mathLadders || {})) {
+    const stall = ladderStall(prog, type, DRILL_LABEL(type), '/post/launcher');
+    if (stall) out.push(stall);
+  }
+
+  if (appliedNumeracyProgress) {
+    // getAppliedNumeracyProgress() stores 1-based difficulty values in levels[].level
+    // while keeping 0-based indices in level/floorLevel.
+    const numeracy = ladderStall(
+      appliedNumeracyProgress,
+      APPLIED_NUMERACY_DRILL_TYPE,
+      DRILL_LABEL(APPLIED_NUMERACY_DRILL_TYPE),
+      '/post/launcher',
+      {
+        currentRungLevel: appliedNumeracyProgress.difficulty ?? ((appliedNumeracyProgress.level ?? 0) + 1),
+        formatNextLabel: (next) => `Level ${next.level}`,
+      },
+    );
+    if (numeracy) out.push(numeracy);
+  }
 
   for (const [type, prog] of Object.entries(cogProgress || {})) {
     const stall = ladderStall(prog, type, DRILL_LABEL(type), '/post/launcher');
@@ -521,4 +562,18 @@ export function isRecDrillRunnable(config, module, type, memoryItemId = null) {
   if (mod && mod.enabled === false) return false;
   const dt = mod?.drillTypes?.[type];
   return !dt || dt.enabled !== false;
+}
+
+/**
+ * Whether a laddered drill currently uses progressive difficulty under `config`.
+ * Mirrors `resolveDrillConfig`: progressive ladders default ON (absent means
+ * enabled) and are turned off only by an explicit `progressive: false` on the
+ * drill's config entry. Tracks without a per-drill progressive toggle (such as
+ * Morse) return true. Pure — exported for unit tests.
+ */
+export function isRecDrillProgressive(config, module, type) {
+  const key = MODULE_CONFIG_KEY[module];
+  if (!key) return true;
+  const dt = config?.[key]?.drillTypes?.[type];
+  return !dt || dt.progressive !== false;
 }

@@ -27,6 +27,7 @@ import {
   RHETORIC_DRILL_TYPES,
 } from '../../lib/post/postDrillTypes.js';
 import { MORSE_DRILL_TYPES } from '../../lib/morseModes.js';
+import { MATH_LADDER_TYPES } from '../../lib/post/postMathLadder.js';
 import {
   isMemoryPracticeEnabled,
   isTopicEnabled,
@@ -61,6 +62,7 @@ const BUILTIN_DRILL_TYPES = new Set([
   ...RHETORIC_DRILL_TYPES,
 ]);
 const COGNITIVE_DRILL_TYPE_SET = new Set(COGNITIVE_DRILL_TYPES);
+const MATH_LADDER_TYPE_SET = new Set(MATH_LADDER_TYPES);
 const BUILTIN_DOMAIN_SET = new Set(POST_BUILTIN_DOMAINS);
 const SKILL_REVIEW_INTERVALS_DAYS = [7, 30, 90];
 const LEARN_INTERVALS_DAYS = [1, 3, 7, 30, 90];
@@ -168,9 +170,17 @@ const pickLadderLevel = (entry, postConfig, sectionKey, drillType) => {
 
 /**
  * Current ladder levels and anti-demotion floors across multiplication,
- * powers, applied numeracy, and laddered cognitive drills.
+ * powers, applied numeracy, numeric math ladders, and laddered cognitive drills.
  */
 export function summarizeDifficulty(mastery, postConfig) {
+  const mathLadders = {};
+  if (mastery?.mathLadders && typeof mastery.mathLadders === 'object') {
+    for (const type of Object.keys(mastery.mathLadders).sort()) {
+      if (!MATH_LADDER_TYPE_SET.has(type)) continue;
+      const picked = pickLadderLevel(mastery.mathLadders[type], postConfig, 'mentalMath', type);
+      if (picked) mathLadders[type] = picked;
+    }
+  }
   const cognitive = {};
   if (mastery?.cognitive && typeof mastery.cognitive === 'object') {
     for (const type of Object.keys(mastery.cognitive).sort()) {
@@ -183,6 +193,7 @@ export function summarizeDifficulty(mastery, postConfig) {
     multiplication: pickLadderLevel(mastery?.multiplication, postConfig, 'mentalMath', 'multiplication'),
     powers: pickLadderLevel(mastery?.powers, postConfig, 'mentalMath', 'powers'),
     appliedNumeracy: pickLadderLevel(mastery?.appliedNumeracy, postConfig, 'mentalMath', 'applied-numeracy'),
+    mathLadders,
     cognitive,
   };
 }
