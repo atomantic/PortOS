@@ -139,7 +139,7 @@ export const GENERATION_FIELDS_BY_ABILITY = {
   video: ['quality', 'aspectRatio', 'durationMode', 'targetDurationSeconds', 'videoMode'].map(buildGenerationField),
   image: ['quality', 'aspectRatio', 'imageCount', 'imageMode'].map(buildGenerationField),
   music: ['lengthSeconds'].map(buildGenerationField),
-  'music-video': ['quality', 'aspectRatio', 'durationMode', 'targetDurationSeconds', 'videoMode', 'imageMode'].map(buildGenerationField),
+  'music-video': ['quality', 'aspectRatio', 'durationMode', 'targetDurationSeconds', 'videoMode'].map(buildGenerationField),
   series: ['episodeCount'].map(buildGenerationField),
 };
 

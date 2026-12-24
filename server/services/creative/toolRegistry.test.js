@@ -164,7 +164,7 @@ describe('registry shape', () => {
     expect(getToolSpecs({ targetAbility: 'music' }).map((s) => s.function.name))
       .toEqual(['media_enqueueAudioJob']);
     expect(getToolSpecs({ targetAbility: 'music-video' }).map((s) => s.function.name).sort())
-      .toEqual(['media_enqueueAudioJob', 'media_enqueueImageJob', 'media_enqueueVideoJob']);
+      .toEqual(['media_enqueueAudioJob', 'media_enqueueVideoJob']);
     expect(getToolSpecs({ targetAbility: 'series' }).every((s) =>
       s.function.name.startsWith('pipeline_') || s.function.name.startsWith('universe_'))).toBe(true);
   });
@@ -179,6 +179,10 @@ describe('registry shape', () => {
       .toMatch(/not allowed/);
     expect(getCommissionPlanError({ steps: [{ toolName: 'media_enqueueImageJob' }] }, directive))
       .toMatch(/exactly 2/);
+    // A picture could never reach the video, so a plan that makes one is refused.
+    expect(getCommissionPlanError({ steps: [
+      { toolName: 'media_enqueueAudioJob' }, { toolName: 'media_enqueueImageJob' }, { toolName: 'media_enqueueVideoJob' },
+    ] }, { constraints: { targetAbility: 'music-video' } })).toBe('Tool "media_enqueueImageJob" is not allowed for commission type music-video');
     expect(isToolAllowedForTargetAbility('pipeline_createSeries', 'series')).toBe(true);
     expect(isToolAllowedForTargetAbility('media_enqueueVideoJob', 'series')).toBe(false);
   });

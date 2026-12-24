@@ -327,8 +327,7 @@ describe('commissionForm helpers', () => {
     it('declares backend fields only for the abilities that enqueue that render kind', () => {
       expect(backendFieldsForAbility('image').map((f) => f.key)).toEqual(['imageMode']);
       expect(backendFieldsForAbility('video').map((f) => f.key)).toEqual(['videoMode']);
-      // A music video renders both a video and (potentially) stills for it.
-      expect(backendFieldsForAbility('music-video').map((f) => f.key)).toEqual(['videoMode', 'imageMode']);
+      expect(backendFieldsForAbility('music-video').map((f) => f.key)).toEqual(['videoMode']);
       expect(backendFieldsForAbility('music')).toEqual([]);
       expect(backendFieldsForAbility('series')).toEqual([]);
     });
@@ -388,14 +387,14 @@ describe('commissionForm helpers', () => {
       expect('imageModelId' in payload).toBe(true);
     });
 
-    it('emits both video and image pins for a music-video commission', () => {
-      const payload = generationToPayload('music-video', {
-        quality: 'standard', aspectRatio: '16:9', targetDurationSeconds: 10,
-        videoMode: 'grok', videoModelId: null, imageMode: 'local', imageModelId: 'example-model',
-      });
-      expect(payload.videoMode).toBe('grok');
-      expect(payload.imageMode).toBe('local');
-      expect(payload.imageModelId).toBe('example-model');
+    it('opens and saves a music video that still has the retired image pin, without it', () => {
+      const { generation } = toPayload(toForm({
+        targetAbility: 'music-video', brief: { intent: 'x' },
+        generation: { quality: 'high', aspectRatio: '16:9', targetDurationSeconds: 10, videoMode: 'grok', imageMode: 'local', imageModelId: 'example-model' },
+      }));
+      expect(generation).toMatchObject({ quality: 'high', videoMode: 'grok' });
+      expect(generation).not.toHaveProperty('imageMode');
+      expect(generation).not.toHaveProperty('imageModelId');
     });
 
     it('never emits a backend key for an ability that has none', () => {

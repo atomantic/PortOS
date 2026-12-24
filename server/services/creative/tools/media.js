@@ -95,8 +95,7 @@ function enforceVideoRenderPreset(params, project) {
 }
 
 function enforceImageRenderPreset(params, project) {
-  const targetAbility = project?.directive?.constraints?.targetAbility;
-  if ((targetAbility !== 'image' && targetAbility !== 'music-video')
+  if (project?.directive?.constraints?.targetAbility !== 'image'
       || !ASPECT_PRESETS[project.aspectRatio] || !QUALITY_PRESETS[project.quality]) {
     return params;
   }

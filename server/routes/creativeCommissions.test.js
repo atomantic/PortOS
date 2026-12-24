@@ -176,10 +176,10 @@ describe('POST /api/creative-commission', () => {
     expect(svc.createCommission).not.toHaveBeenCalled();
   });
 
-  it('accepts both pins on a music-video commission (#3135)', async () => {
+  it('accepts a video pin on a music-video commission (#3135)', async () => {
     svc.createCommission.mockResolvedValue({ id: 'commission-5' });
     const res = await request(buildApp()).post('/api/creative-commission')
-      .send({ ...validBody(), targetAbility: 'music-video', generation: { videoMode: 'grok', imageMode: 'codex' } });
+      .send({ ...validBody(), targetAbility: 'music-video', generation: { videoMode: 'grok' } });
     expect(res.status).toBe(201);
   });
 
