@@ -6,12 +6,14 @@
 import { useState } from 'react';
 import { GitMerge, Loader2 } from '../icons';
 import { listTrackSummaries } from '../../services/apiTracks.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export default function TrackMergeControl({ trackId, onMerge }) {
   const [others, setOthers] = useState(null); // null = closed
   const [intoId, setIntoId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const swapRef = useSwapFocus(Boolean(others));
 
   const open = async () => {
     setBusy(true);
@@ -32,7 +34,7 @@ export default function TrackMergeControl({ trackId, onMerge }) {
   if (!others) {
     return (
       <div className="space-y-1">
-        <button type="button" onClick={open} disabled={busy} className="port-studio-btn text-xs text-port-text-muted">
+        <button ref={swapRef} type="button" onClick={open} disabled={busy} className="port-studio-btn text-xs text-port-text-muted">
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <GitMerge className="h-3.5 w-3.5" />} Merge into another track
         </button>
         {error && <p role="alert" className="text-[11px] text-port-error">{error}</p>}
@@ -44,7 +46,7 @@ export default function TrackMergeControl({ trackId, onMerge }) {
       <label htmlFor="track-merge-into" className="block text-[11px] text-port-text-muted">
         Move every take into this track, then delete the current one
       </label>
-      <select id="track-merge-into" value={intoId} onChange={(event) => setIntoId(event.target.value)}
+      <select ref={swapRef} id="track-merge-into" value={intoId} onChange={(event) => setIntoId(event.target.value)}
         className="w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text">
         <option value="">Choose a track…</option>
         {others.map((track) => <option key={track.id} value={track.id}>{track.title}</option>)}

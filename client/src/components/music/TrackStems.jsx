@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from 'react';
 import useMounted from '../../hooks/useMounted.js';
 import useSseJobSlot from '../../hooks/useSseJobSlot.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import {
   TRACK_TITLE_MAX,
   cancelTrackStems,
@@ -54,6 +55,8 @@ function TrackStemControls({ track }) {
     startErrorFallback: 'Could not start stem separation',
   });
 
+  const jobButtonRef = useSwapFocus(slot.active);
+
   useEffect(() => {
     let live = true;
     setLoadError(null);
@@ -94,10 +97,15 @@ function TrackStemControls({ track }) {
             {Object.entries(MODE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
-        <button type="button" className={actionClass} disabled={slot.active || !modes} onClick={() => slot.start(mode)}>
-          Separate stems
-        </button>
-        {slot.jobId ? <button type="button" className={actionClass} onClick={slot.cancel}>Cancel</button> : null}
+        {slot.active ? (
+          <button key="cancel" ref={jobButtonRef} type="button" className={actionClass} disabled={!slot.jobId} onClick={slot.cancel}>
+            Cancel
+          </button>
+        ) : (
+          <button key="separate" ref={jobButtonRef} type="button" className={actionClass} disabled={!modes} onClick={() => slot.start(mode)}>
+            Separate stems
+          </button>
+        )}
       </div>
 
       {slot.active ? (

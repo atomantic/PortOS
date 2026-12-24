@@ -16,7 +16,7 @@ export default function MicTakeControls({ mic, disabled = false, onDiscard = mic
     else mic.start();
   };
   let label = 'Record microphone';
-  if (recording) label = `Stop recording (${formatTimecode(mic.elapsed)})`;
+  if (recording) label = 'Stop recording';
   else if (saving) label = 'Saving the recording…';
   else if (take) label = mic.tried ? 'Save the recording again' : 'Save the recording';
 
@@ -28,6 +28,7 @@ export default function MicTakeControls({ mic, disabled = false, onDiscard = mic
           <button ref={recordRef} type="button" className={unsaved ? PRIMARY_BTN : GHOST_BTN} disabled={!unsaved && disabled} aria-disabled={saving || undefined} onClick={press}>
             {recording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />} {label}
           </button>
+          {recording && <span className="self-center text-xs tabular-nums text-port-text-muted">{formatTimecode(mic.elapsed)}</span>}
           {canDiscard && <button type="button" className={GHOST_BTN} onClick={onDiscard}>Discard</button>}
         </div>
       ) : <p className="text-xs text-gray-500">This browser cannot record audio.</p>}

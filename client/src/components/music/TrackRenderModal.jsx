@@ -15,6 +15,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import TrackAudioAnalysis from './TrackAudioAnalysis.jsx';
 import SentPromptPanel from '../media/SentPromptPanel';
 import TrackTakeJudgement from './TrackTakeJudgement';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { formatTimecode, timeAgo } from '../../lib/formatters';
 import { trackAudioUrl, TRACK_TITLE_MAX } from '../../services/apiTracks.js';
 import { renderSourceLabel, sunoRenderHref } from '../../lib/trackProvenance';
@@ -31,6 +32,8 @@ function MetaRow({ label, children }) {
 export default function TrackRenderModal({ trackId, render, active = false, onClose, onSelect, onRemix, onDelete, onSendToVideo, onAnnotate }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const deleteRef = useRef(null);
+  // "Use this take" goes away once the take is active; the footer takes its place.
+  const useTakeRef = useSwapFocus(active);
   if (!render) return null;
   const { prompt, lyrics, engine, modelId, durationSec, audioFilename, createdAt } = render;
   const isUpload = !engine;
@@ -120,7 +123,7 @@ export default function TrackRenderModal({ trackId, render, active = false, onCl
         ) : null}
       </div>
 
-      <div className="px-5 py-3 border-t border-port-border flex items-center justify-end gap-2 flex-wrap">
+      <div ref={active ? useTakeRef : undefined} role="group" aria-label="Take actions" className="px-5 py-3 border-t border-port-border flex items-center justify-end gap-2 flex-wrap">
         {confirmingDelete && onDelete ? (
           <InlineConfirmRow
             className="w-full"
@@ -153,6 +156,7 @@ export default function TrackRenderModal({ trackId, render, active = false, onCl
           </a>
           {onSelect && !active ? (
             <button
+              ref={useTakeRef}
               type="button"
               onClick={() => onSelect(render)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-success/20 hover:bg-port-success/40 text-port-success text-xs font-medium"
