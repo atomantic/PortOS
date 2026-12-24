@@ -422,7 +422,7 @@ export default function DocumentsTab({ onRefresh }) {
             <div className="p-3 border-b border-port-border">
               {/* Top row with back button and actions */}
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2 lg:mb-0">
-                <div className="flex items-center gap-2 min-w-[140px] flex-1">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-[140px] flex-1">
                   {/* Back button for mobile */}
                   <button
                     ref={wide ? undefined : viewRef}
@@ -433,7 +433,7 @@ export default function DocumentsTab({ onRefresh }) {
                     <ArrowLeft size={18} />
                   </button>
                   {titleDraft === null ? (
-                    <div key="title" className="flex min-w-0 items-center">
+                    <div key="title" className="flex min-w-0 grow basis-40 sm:grow-0 sm:basis-auto items-center">
                       <h2 className="font-medium text-port-text truncate">{selectedDoc.title}</h2>
                       <button
                         ref={titleRef}
