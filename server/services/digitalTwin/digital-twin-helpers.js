@@ -33,28 +33,28 @@ export function now() {
   return new Date().toISOString();
 }
 
+/** Shown when a model answered but nothing usable could be read from the reply. */
+export const UNREADABLE_REPLY = "The model's reply could not be read, so there is no result. Run it again, or pick another model.";
+
+/** The verdict of a test the scorer did not judge. It counts in neither the score nor the total. */
+export const unscored = (why) => ({ result: 'unscored', reasoning: why });
+
 /**
  * Parse a JSON-ish scorer response into { result, reasoning }. Tolerates both
- * `"result": "x"` and `result: x` shapes. `verdicts` lists the recognized
- * result tokens in priority order (first match wins); anything unrecognized
- * falls back to `fallback`. Shared by the behavioral and values-alignment
- * test scorers.
+ * `"result": "x"` and `result: x` shapes. `verdicts` lists the suite's pass and
+ * fail tokens in priority order (first match wins); `partial` is always read.
+ * A reply with none of them is unscored, never a half point.
  */
-export function parseScorerVerdict(response, verdicts, fallback = 'partial') {
-  let result = fallback;
-  for (const v of verdicts) {
-    // Anchor on `result:` so a verdict word appearing inside the reasoning
-    // doesn't false-match, but tolerate the whitespace/quote variations LLMs
-    // actually emit — `"result": "held"`, `"result":"held"`, `result: held`,
-    // pretty-printed or compact JSON all parse the same.
-    if (new RegExp(`result"?\\s*:\\s*"?${v}\\b`, 'i').test(response)) {
-      result = v;
-      break;
-    }
-  }
+export function parseScorerVerdict(response, verdicts) {
+  // Anchor on `result:` so a verdict word appearing inside the reasoning
+  // doesn't false-match, but tolerate the whitespace/quote variations LLMs
+  // actually emit — `"result": "held"`, `"result":"held"`, `result: held`,
+  // pretty-printed or compact JSON all parse the same.
+  const result = [...verdicts, 'partial']
+    .find((v) => new RegExp(`result"?\\s*:\\s*"?${v}\\b`, 'i').test(response));
+  if (!result) return unscored("The scorer's reply had no readable verdict.");
   const reasoningMatch = response.match(/"reasoning":\s*"([^"]+)"/);
-  const reasoning = reasoningMatch ? reasoningMatch[1] : response.substring(0, 200);
-  return { result, reasoning };
+  return { result, reasoning: reasoningMatch ? reasoningMatch[1] : response.substring(0, 200) };
 }
 
 /**

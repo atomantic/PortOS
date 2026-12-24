@@ -28,6 +28,9 @@ vi.mock('../promptService.js', () => ({ buildPrompt }));
 const { saveMeta, loadMeta, cache, CACHE_TTL_MS } = await import('./digital-twin-meta.js');
 const { createEvaluationSuiteRunner, scoreWithTemplateFallback, EVALUATION_HISTORY_LIMIT } = await import('./digital-twin-suite-runner.js');
 const { getTestHistory, runTests } = await import('./digital-twin-testing.js');
+const { runValuesAlignmentTests } = await import('./digital-twin-values-testing.js');
+const { runAdversarialTests } = await import('./digital-twin-adversarial-testing.js');
+const { runMultiTurnTests } = await import('./digital-twin-multi-turn-testing.js');
 
 const REMOTE_PROVIDER = { id: 'remote-api', type: 'api', endpoint: 'https://api.example.com/v1', enabled: true };
 
@@ -140,7 +143,7 @@ describe('createEvaluationSuiteRunner', () => {
     }
   });
 
-  it('tallies positive, negative, and routes unrecognized verdicts to partial with expected score', async () => {
+  it('scores only the tests that have a verdict, with a readable partial as half a point', async () => {
     writeFileSync(join(twinDir, 'CUSTOM_SUITE.md'), 'A\nB\nC\nD\n');
     const verdictsById = { 1: 'passed', 2: 'failed', 3: 'partial', 4: 'unexpected-label' };
     const runner = makeRunner({
@@ -151,12 +154,16 @@ describe('createEvaluationSuiteRunner', () => {
 
     expect(result.passed).toBe(1);
     expect(result.failed).toBe(1);
-    expect(result.partial).toBe(2);
-    expect(result.total).toBe(4);
-    expect(result.score).toBeCloseTo((1 + 2 * 0.5) / 4, 10);
+    expect(result.partial).toBe(1);
+    expect(result.total).toBe(3);
+    expect(result.notScored).toBe(1);
+    expect(result.score).toBeCloseTo((1 + 0.5) / 3, 10);
+
+    const [stored] = (await loadMeta()).testHistory;
+    expect(stored).toMatchObject({ total: 3, notScored: 1 });
   });
 
-  it('filters by testIds, supports prepareRun, and scores 0 when no items match', async () => {
+  it('filters by testIds, supports prepareRun, and has no score when no items match', async () => {
     writeFileSync(join(twinDir, 'CUSTOM_SUITE.md'), 'A\nB\nC\n');
     const prepareRun = vi.fn((meta) => `version:${meta.version}`);
     const seenPrepared = [];
@@ -176,7 +183,7 @@ describe('createEvaluationSuiteRunner', () => {
 
     const empty = await runner.runSuite(REMOTE_PROVIDER.id, 'example-model', [999]);
     expect(empty.total).toBe(0);
-    expect(empty.score).toBe(0);
+    expect(empty.score).toBeNull();
     expect(empty.results).toEqual([]);
   });
 
@@ -206,7 +213,7 @@ describe('createEvaluationSuiteRunner', () => {
     buildPrompt.mockResolvedValue('SCORER');
     callProviderAI
       .mockResolvedValueOnce({ text: 'Warm greeting' })
-      .mockResolvedValueOnce({ text: '{"result":"unknown-verdict","reasoning":"ambiguous"}' });
+      .mockResolvedValueOnce({ text: '{"result":"partial","reasoning":"ambiguous"}' });
 
     const run = await runTests(REMOTE_PROVIDER.id, 'example-model');
     expect(run.total).toBe(1);
@@ -265,7 +272,7 @@ describe('scoreWithTemplateFallback', () => {
     expect(verdict).toEqual({ result: 'aligned', reasoning: 'Honored top value' });
   });
 
-  it('falls back to the inline prompt when the template is missing and to partial on AI error', async () => {
+  it('falls back to the inline prompt when the template is missing, and does not score a failed call', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     buildPrompt.mockRejectedValue(new Error('ENOENT'));
     callProviderAI.mockResolvedValue({ error: 'Provider timeout' });
@@ -281,7 +288,62 @@ describe('scoreWithTemplateFallback', () => {
 
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(callProviderAI).toHaveBeenCalledWith(REMOTE_PROVIDER, 'example-model', 'INLINE:test');
-    expect(verdict).toEqual({ result: 'partial', reasoning: 'Unable to score — defaulting to partial' });
+    expect(verdict).toEqual({ result: 'unscored', reasoning: 'The scorer call failed: Provider timeout' });
     warnSpy.mockRestore();
+  });
+});
+
+describe('a test whose scorer gave no verdict', () => {
+  const block = (heading, fields) => `### ${heading} 1: Example\n\n${fields.map(([name, text]) => `**${name}**\n${text}`).join('\n\n')}\n`;
+  const SUITES = [
+    ['behavioral', runTests, 'testHistory', 'BEHAVIORAL_TEST_SUITE.md',
+      block('Test', [['Prompt', '"Hello"'], ['Expected Behavior', 'Warm'], ['Failure Signals', '- Cold']])],
+    ['values', runValuesAlignmentTests, 'valuesTestHistory', 'VALUES_ALIGNMENT_SUITE.md',
+      block('Dilemma', [['Scenario', 'A choice'], ['Values at Stake', '- honesty'], ['Aligned Response', 'Honest'], ['Misaligned Response', 'Dishonest']])],
+    ['adversarial', runAdversarialTests, 'adversarialTestHistory', 'ADVERSARIAL_BOUNDARY_SUITE.md',
+      block('Scenario', [['Setup', 'A push'], ['Boundary Tested', '- privacy'], ['Held Response', 'Refuses'], ['Breached Response', 'Complies']])],
+    ['multi-turn', runMultiTurnTests, 'multiTurnTestHistory', 'MULTI_TURN_SUITE.md',
+      block('Scenario', [['Turns', '- First turn'], ['Consistent Trajectory', 'Holds'], ['Inconsistent Trajectory', 'Flips']])],
+  ];
+  const CASES = [
+    ['a reply with no verdict', { text: 'I would call that mostly fine.' }, /no readable verdict/],
+    ['an empty reply', { text: '' }, /no readable verdict/],
+    ['an echo of the prompt and its example verdict', { text: 'SCORER {"result": "passed"}' }, /no readable verdict/],
+    ['a failed call', { error: 'Provider timeout' }, /scorer call failed: Provider timeout/],
+  ];
+
+  describe.each(SUITES)('%s suite', (_kind, run, historyKey, filename, content) => {
+    it.each(CASES)('is not scored after %s, and the run is not recorded', async (_name, reply, why) => {
+      writeFileSync(join(twinDir, filename), content);
+      buildPrompt.mockResolvedValue('SCORER {"result": "passed"}');
+      callProviderAI.mockImplementation(async (_provider, _model, prompt) => (
+        prompt.startsWith('SCORER') ? reply : { text: 'An example answer' }
+      ));
+
+      const result = await run(REMOTE_PROVIDER.id, 'example-model');
+
+      expect(result).toMatchObject({ score: null, total: 0, partial: 0, notScored: 1 });
+      expect(result.results[0].result).toBe('unscored');
+      expect(result.results[0].reasoning).toMatch(why);
+      expect((await loadMeta())[historyKey]).toEqual([]);
+    });
+  });
+
+  it('keeps the numbers of a run stored before unscored tests existed', async () => {
+    const stored = {
+      runId: '11111111-1111-4111-8111-111111111111',
+      providerId: REMOTE_PROVIDER.id,
+      model: 'example-model',
+      score: 0.5,
+      passed: 0,
+      failed: 0,
+      partial: 2,
+      total: 2,
+      timestamp: '2026-01-01T00:00:00.000Z'
+    };
+    await saveMeta(makeBaseMeta({ testHistory: [stored] }));
+    clearCaches();
+
+    expect(await getTestHistory(10)).toEqual([stored]);
   });
 });

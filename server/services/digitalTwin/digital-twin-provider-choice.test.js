@@ -88,14 +88,14 @@ describe('the model a test run is stored under', () => {
   };
 
   it.each(SUITE_RUNS)('%s: the model that answered, not an embedding model or an empty choice', async (history, run) => {
-    transport(() => 'An example answer');
+    transport(() => 'An example answer, result: partial');
     expect(await storedAs(history, run, chosen.id, undefined)).toBe('other-model');
     expect(await storedAs(history, run, chosen.id, 'nomic-embed-text:latest')).toBe('other-model');
     expect(new Set(calls())).toEqual(new Set(['chosen-api:other-model']));
   });
 
   it.each(SUITE_RUNS)('%s: the model the provider arguments name, and none for a provider that lists none', async (history, run) => {
-    runner.executeCliRun.mockImplementation(async ({ onData, onComplete }) => { onData('An example answer'); onComplete({ success: true }); });
+    runner.executeCliRun.mockImplementation(async ({ onData, onComplete }) => { onData('An example answer, result: partial'); onComplete({ success: true }); });
     expect(await storedAs(history, run, unlisted.id, undefined)).toBe('');
     runner.hasModelFlag.mockReturnValue(true);
     runner.extractBakedModel.mockReturnValue('pinned-model');

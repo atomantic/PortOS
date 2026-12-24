@@ -8,13 +8,15 @@ A goal or an open milestone with a target date gives one notification on the mor
 
 - **Personality** shows trait scores and confidence. Low confidence and gap recommendations identify where to add observations or feedback. Review the underlying evidence before changing trait weights.
 - **Personas** adds named context-specific adjustments to the base profile. Only one is active at a time. Use persona-specific test runs before adopting a profile.
-- **Test** covers behavioral, multi-turn, values-alignment and adversarial-boundary suites. A behavioral run covers up to 10 models. The run history records the selected persona, the grader verdict and the model that answered, also when you picked **provider default**. Compare runs with their persona and model in view.
+- **Test** covers behavioral, multi-turn, values-alignment and adversarial-boundary suites. A behavioral run covers up to 10 models. The run history records the selected persona, the grader verdict and the model that answered, also when you picked **provider default**. Compare runs with their persona and model in view. A test whose grader call failed or gave no readable verdict is **not scored**: it counts in neither the score nor the total, and a run with no scored test has no score and is not added to the history.
 - Older installs kept "sounds like me" ratings from the retired feedback loop in `digital-twin/feedback.json`. Ratings no longer change the twin. Erase the excerpts under Privacy, or delete the file under Data Manager → Retired feature data.
 - Paste a transcript for interview analysis or compare spoken and written samples for qualitative style guidance. Upload an image deliberately when using image identity analysis.
 
 ## Bring in your data
 
 The Import tab accepts Goodreads CSV, Spotify extended history, Letterboxd exports and iCal files. PortOS reads the file itself and sends a summary of it to the provider you choose; the tab names what the summary holds for each source. Review the analysis before saving it. The Spotify browser workflow uses the managed browser's existing sign-in and opens Spotify's Account Privacy page. If the package is pending or needs confirmation, retry when available, or upload the Spotify JSON manually. Completed downloaded files are cleaned from the browser cache after processing.
+
+When a model you chose gives no reply PortOS can read, the action reports a failure and keeps your input. It does not show an empty result or a local estimate in its place.
 
 ## Use your voice and taste in prompts
 

@@ -39,6 +39,7 @@ import { timeAgo } from '../../../lib/formatters';
 import SoulWizard from '../SoulWizard';
 import PersonalityMap from '../PersonalityMap';
 import TwinContextChip from '../TwinContextChip';
+import RunAgainAlert from '../RunAgainAlert';
 import ConfidenceGauge from '../ConfidenceGauge';
 import GapRecommendations from '../GapRecommendations';
 import NextActionBanner from '../NextActionBanner';
@@ -537,12 +538,9 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         </div>
 
         {contradictionsError && (
-          <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-port-error text-sm">
-            <span className="min-w-0">{contradictionsError}{contradictions?.issues ? ' Below are the previous findings.' : ''}</span>
-            <button type="button" onClick={checkContradictions} className="port-btn port-btn-secondary">
-              Run again
-            </button>
-          </div>
+          <RunAgainAlert onRun={checkContradictions}>
+            {contradictionsError}{contradictions?.issues ? ' Below are the previous findings.' : ''}
+          </RunAgainAlert>
         )}
 
         {contradictions && (
@@ -681,6 +679,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
               <div>
                 <div className="text-white font-medium">
                   {status.lastTestRun.passed}/{status.lastTestRun.total} tests passed
+                  {status.lastTestRun.notScored > 0 && `, ${status.lastTestRun.notScored} not scored`}
                 </div>
                 <div className="text-xs sm:text-sm text-gray-500">
                   Model: {modelOrProviderDefault(status.lastTestRun.model)} • {timeAgo(status.lastTestRun.timestamp)}

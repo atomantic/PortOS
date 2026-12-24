@@ -154,3 +154,24 @@ describe('ListEnrichment stored-list load', () => {
     expect(onRetryProviders).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ListEnrichment failed analysis', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each([
+    ['an unreadable reply', () => analyzeEnrichmentList.mockResolvedValueOnce({ error: 'The reply could not be read' })],
+    ['a failed request', () => analyzeEnrichmentList.mockRejectedValueOnce(new Error('The reply could not be read'))],
+  ])('shows %s with Run again, and keeps the list and the previous document', async (_name, arrange) => {
+    await renderAnalyzed();
+    arrange();
+    fireEvent.click(screen.getByRole('button', { name: /Analyze & Generate/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The reply could not be read Below is the previous analysis.');
+    expect(screen.getByDisplayValue('Example Book')).toBeInTheDocument();
+    expect(screen.getByText('Example document body')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(analyzeEnrichmentList).toHaveBeenCalledTimes(3);
+  });
+});
