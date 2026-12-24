@@ -279,6 +279,28 @@ describe('Topaz job boundary', () => {
     expect(await readdir(join(PATHS.videos, '.topaz-staging'))).toEqual([]);
   });
 
+  // Uniquely catches a price offered for an estimate Topaz did not give a request id for.
+  it('offers no price and deletes the prepared copy when Topaz answers without a request id', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => response({ estimates: { cost: [4, 6] } })));
+    await expect(quoteTopaz(sourceId)).rejects.toMatchObject({ status: 502, code: 'TOPAZ_QUOTE_FAILED' });
+    expect(await readdir(join(PATHS.videos, '.topaz-staging'))).toEqual([]);
+  });
+
+  // Uniquely catches a price offered for a credit range that is reversed or not whole credits.
+  it.each([[[6, 4]], [[4.5, 6]]])('offers no price for the credit range %j and deletes the prepared copy', async (cost) => {
+    vi.stubGlobal('fetch', vi.fn(async () => response({ requestId, estimates: { cost } })));
+    await expect(quoteTopaz(sourceId)).rejects.toMatchObject({ status: 502, code: 'TOPAZ_QUOTE_FAILED' });
+    expect(await readdir(join(PATHS.videos, '.topaz-staging'))).toEqual([]);
+  });
+
+  // Uniquely catches a source whose prepared copy is not square-pixel or otherwise differs from it being sent to Topaz.
+  it('refuses a prepared copy that does not match the source before any Topaz request', async () => {
+    state.squarePixels = false;
+    await expect(quoteTopaz(sourceId)).rejects.toMatchObject({ status: 409, code: 'TOPAZ_SOURCE_CHANGED' });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await readdir(join(PATHS.videos, '.topaz-staging'))).toEqual([]);
+  });
+
   it('cleans its prepared file when the fallback frame probe fails', async () => {
     state.failPreparedProbe = true;
     await expect(quoteTopaz(sourceId)).rejects.toMatchObject({ code: 'TOPAZ_PREPARE_FAILED' });

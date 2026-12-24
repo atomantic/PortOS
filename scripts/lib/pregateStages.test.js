@@ -519,6 +519,8 @@ describe('shell lint (shellcheck) stage', () => {
 
   it('selects the stage only when the plan lints an eligible shell script', () => {
     expect(shellLintSelected(shellPlan)).toBe(true);
+    expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['scripts/my-tool'] }, shellLint: true }))).toBe(true);
+    expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['scripts/my-notes'] }, shellLint: false }))).toBe(false);
     expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['shell/ghostty.sh'] } }))).toBe(false);
     expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }))).toBe(false);
     expect(shellLintSelected(planWith({ lint: { mode: 'full', files: [] } }))).toBe(true);
@@ -529,6 +531,12 @@ describe('shell lint (shellcheck) stage', () => {
     expect(stage).toEqual({
       name: 'shell lint (shellcheck)', suite: 'shellcheck', script: 'run-shellcheck.js', args: [],
       env: { CI_LINT_MODE: 'files', CI_LINT_FILES: '["scripts/db.sh"]' },
+    });
+    const extensionlessPlan = planWith({ lint: { mode: 'files', files: ['scripts/my-tool'] }, shellLint: true });
+    const extensionlessStage = resolvePlanStages(extensionlessPlan, { skip: {} }).find((item) => item.suite === 'shellcheck');
+    expect(extensionlessStage).toEqual({
+      name: 'shell lint (shellcheck)', suite: 'shellcheck', script: 'run-shellcheck.js', args: [],
+      env: { CI_LINT_MODE: 'files', CI_LINT_FILES: '["scripts/my-tool"]' },
     });
   });
 

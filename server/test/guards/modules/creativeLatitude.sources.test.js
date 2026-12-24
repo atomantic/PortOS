@@ -13,8 +13,8 @@ import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 const SERVER_ROOT = join(REPO_ROOT, 'server');
 // The shared runners are the only paths the runner-side stamp sits behind.
-// runCreativeRefinement, runStoryPrompt and callProviderAISimple are thin wrappers over runPromptThroughProvider, so their sources need classifying too.
-const RUNNER_CALL = /\b(runPromptThroughProvider|runStagedLLM|runInlineLLM|runStageScopedInlineLLM|runCreativeRefinement|runStoryPrompt|callProviderAISimple)\s*\(/g;
+// runCreativeRefinement, runPrivatePrompt and callProviderAISimple are thin wrappers over runPromptThroughProvider, so their sources need classifying too.
+const RUNNER_CALL = /\b(runPromptThroughProvider|runStagedLLM|runInlineLLM|runStageScopedInlineLLM|runCreativeRefinement|runPrivatePrompt|callProviderAISimple)\s*\(/g;
 // A generous window: the `source:` key is inside the same options object, and
 // these calls run to a couple dozen lines with comments interleaved.
 const CALL_WINDOW = 900;
@@ -24,11 +24,12 @@ const SKIP_DIRS = new Set(['node_modules', 'aiToolkit']);
 // `callProviderAISimple` falls back to an operational tag when a caller names
 // none, so a creative call site that loses its `source` would go out without
 // the clause and with every other test green. Each call site is listed with
-// the tag it passes (`null` when it passes none). `runStoryPrompt` forwards its
+// the tag it passes (`null` when it passes none). `runPrivatePrompt` forwards its
 // caller's tag, so its call sites are listed in place of the one inside it.
-const SIMPLE_CALL = /\b(?:callProviderAISimple|runStoryPrompt)\s*\(/g;
-const SIMPLE_NAME = /callProviderAISimple|runStoryPrompt/;
-const SIMPLE_CALL_HOME = join(SERVER_ROOT, 'services', 'aiProvider.js');
+const SIMPLE_CALL = /\b(?:callProviderAISimple|runPrivatePrompt)\s*\(/g;
+const SIMPLE_NAME = /callProviderAISimple|runPrivatePrompt/;
+// The two helpers that forward a caller's tag.
+const SIMPLE_CALL_HOMES = new Set(['aiProvider.js', 'privatePrompt.js'].map((name) => join(SERVER_ROOT, 'services', name)));
 
 function collectSimpleCallSites(dir, found = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -38,8 +39,8 @@ function collectSimpleCallSites(dir, found = []) {
     }
     if (!entry.name.endsWith('.js') || entry.name.includes('.test.')) continue;
     const path = join(dir, entry.name);
-    // The helper's own definition and its fallback re-entry forward `options`.
-    if (path === SIMPLE_CALL_HOME) continue;
+    // A helper's own definition and fallback re-entry forward what the caller passed.
+    if (SIMPLE_CALL_HOMES.has(path)) continue;
     const text = readText(path);
     for (const call of text.matchAll(SIMPLE_CALL)) {
       // Up to the next call, so one site never borrows its neighbour's tag.
@@ -48,7 +49,6 @@ function collectSimpleCallSites(dir, found = []) {
       const window = next === -1 ? rest : rest.slice(0, next + 1);
       // A mention in a comment or an import is not a call with options.
       if (!/^\w+\s*\(\s*[\w{]/.test(window)) continue;
-      if (/\bsource,/.test(window)) continue;
       const hit = /source:\s*'([^']+)'/.exec(window);
       found.push({ file: path.slice(SERVER_ROOT.length + 1).replaceAll('\\', '/'), source: hit ? hit[1] : null });
     }

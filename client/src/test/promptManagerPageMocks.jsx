@@ -1,7 +1,7 @@
 /**
  * Shared mock scaffold for the Prompt Manager suites: the page shell
  * (`pages/PromptManager.test.jsx`) and one suite per editor
- * (`components/prompts/{Stages,Variables,JobSkills}Editor.test.jsx`).
+ * (`components/prompts/{Stages,Variables}Editor.test.jsx`).
  *
  * **Importing this module registers the mocks.** `vi.mock` is hoisted to the
  * top of this module, so the registrations run before this module's own import
@@ -29,17 +29,11 @@ export const api = {
   createPromptVariable: vi.fn(),
   savePromptVariable: vi.fn(),
   deletePromptVariable: vi.fn(),
-  getJobSkills: vi.fn(() => Promise.resolve({ skills: [] })),
-  getJobSkill: vi.fn(() => Promise.resolve({})),
-  saveJobSkill: vi.fn(),
-  deleteJobSkill: vi.fn(),
-  previewJobSkill: vi.fn(),
 };
 
 vi.mock('../services/apiPrompts', () => Object.fromEntries(
   ['getPrompts', 'getPrompt', 'createPrompt', 'savePrompt', 'deletePrompt', 'previewPrompt', 'getPromptUsage',
-    'getPromptVariables', 'createPromptVariable', 'savePromptVariable', 'deletePromptVariable',
-    'getJobSkills', 'getJobSkill', 'saveJobSkill', 'deleteJobSkill', 'previewJobSkill']
+    'getPromptVariables', 'createPromptVariable', 'savePromptVariable', 'deletePromptVariable']
     .map((name) => [name, (...args) => api[name](...args)]),
 ));
 vi.mock('../services/apiProviders', () => ({
@@ -132,8 +126,8 @@ export const chooser = (noun) => screen.getByRole('button', { name: new RegExp(`
 
 // Each public editor boundary rejects writes before a successful detail read,
 // then restores intentional editing without changing server persistence rules.
-// Shared by the Stages and Job Skills suites, whose editors both admit writes
-// only after their detail read.
+// Shared by the Stages suite, whose editor admits writes
+// only after its detail read.
 export function describeDetailAdmission({ kind, entry, detail, save, preview: previewApi, label, first, second, secondLabel, param }) {
   describe(`${kind} detail admission`, () => {
     const response = (text) => kind === 'stage'
@@ -145,7 +139,6 @@ export function describeDetailAdmission({ kind, entry, detail, save, preview: pr
 
     beforeEach(() => {
       api.getPrompts.mockReset().mockResolvedValue({ stages: STAGES, systemStages: SYSTEM_STAGES });
-      api.getJobSkills.mockReset().mockResolvedValue({ skills: [{ name: 'code-fixer' }, { name: 'doc-writer' }] });
       detail.mockReset();
       save.mockReset().mockResolvedValue({ success: true });
       previewApi.mockReset().mockResolvedValue({ preview: 'rendered' });

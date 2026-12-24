@@ -8,7 +8,7 @@ const query = vi.fn(async (sql) => {
   if (sql.startsWith('SELECT * FROM stacker_news_accounts')) return { rows: [accountRow] };
   if (sql.startsWith('SELECT api_key_enc')) return { rows: credentialRows };
   if (sql.startsWith('SELECT * FROM stacker_news_territories')) return { rows: [{ id: territoryId, account_id: accountId, slug: 'art', label: 'Art', is_owned: true, monitoring_enabled: true, inherit_account_rules: true, rules: {}, remote_settings: {} }] };
-  if (sql.startsWith('SELECT content_hash')) return { rows: [] };
+  if (sql.startsWith('SELECT remote_id,content_hash,analysis_pending')) return { rows: [] };
   if (sql.includes('INSERT INTO stacker_news_items')) return { rows: [{ id: '00000000-0000-4000-8000-000000000003', account_id: accountId, territory_id: territoryId, remote_id: '42', kind: 'post', author_name: 'artist', title: 'Example work', body: 'A post', source_url: 'https://stacker.news/items/42', image_urls: [], content_hash: 'hash', received_at: new Date() }] };
   return { rows: [], rowCount: 1 };
 });
@@ -147,7 +147,7 @@ describe('Stacker News sync', () => {
     });
     await syncAccount(accountId, { force: true });
     const insert = query.mock.calls.find(([sql]) => sql.includes('INSERT INTO stacker_news_items'));
-    expect(insert[1][9]).toEqual(['https://cdn.example.com/artwork.png']);
+    expect(JSON.parse(insert[1][9][0])).toEqual(['https://cdn.example.com/artwork.png']);
   });
 
   it('requests newest source items first and exposes the latest persisted analysis', async () => {
@@ -232,20 +232,67 @@ describe('Stacker News sync', () => {
       if (sql.startsWith('SELECT api_key_enc')) return { rows: credentialRows };
       if (sql.startsWith('SELECT * FROM stacker_news_territories')) return { rows: [{ id: territoryId, account_id: accountId, slug: 'art', label: 'Art', is_owned: true, monitoring_enabled: true, inherit_account_rules: true, rules: {}, remote_settings: {} }] };
       // A row stored before this upgrade: no analysis, and nothing marked pending.
-      if (sql.startsWith('SELECT content_hash')) return { rows: [{ content_hash: legacyHash, analysis_pending: false }] };
+      if (sql.startsWith('SELECT remote_id,content_hash,analysis_pending')) return { rows: [{ remote_id: '42', content_hash: legacyHash, analysis_pending: false }] };
       if (sql.includes('INSERT INTO stacker_news_items')) return { rows: [{ id: '00000000-0000-4000-8000-000000000003', account_id: accountId, territory_id: territoryId, remote_id: '42', kind: 'post', author_name: 'artist', title: 'Example work', body: 'A post', source_url: 'https://stacker.news/items/42', image_urls: [], content_hash: 'hash', received_at: new Date() }] };
       return { rows: [], rowCount: 1 };
     });
 
     await expect(syncAccount(accountId)).resolves.toMatchObject({ ingested: 1, analyzed: 0 });
 
-    // The upsert must also tell Postgres the row is unchanged, or received_at is
+    // The batch upsert must also tell Postgres the row is unchanged, or received_at is
     // re-stamped even though analysis was skipped.
     const upsert = query.mock.calls.find(([sql]) => sql.includes('INSERT INTO stacker_news_items'));
-    expect(upsert[0]).toContain('stacker_news_items.content_hash IN (EXCLUDED.content_hash, $14)');
+    expect(upsert[0]).toContain('stacker_news_items.content_hash IN');
+    expect(upsert[0]).toContain('incoming.legacy_hash');
     expect(upsert[1]).toHaveLength(15);
-    expect(upsert[1][13]).toBe(legacyHash);
-    expect(upsert[1][14]).toBe(false);
+    expect(upsert[1][13]).toEqual([legacyHash]);
+    expect(upsert[1][14]).toEqual([false]);
+  });
+
+  it('batches a page of N items into exactly 1 SELECT and 1 deduplicated UNNEST upsert', async () => {
+    const pageItems = [
+      { id: '101', title: 'Item 101', text: 'Body 101', createdAt: '2026-08-06T10:05:00.000Z', user: { name: 'a' } },
+      { id: '102', title: 'Item 102', text: 'Body 102', createdAt: '2026-08-06T10:04:00.000Z', user: { name: 'b' } },
+      { id: '103', title: 'Item 103', text: 'Body 103', createdAt: '2026-08-06T10:03:00.000Z', user: { name: 'c' } },
+      { id: '104', title: 'Item 104', text: 'Body 104', createdAt: '2026-08-06T10:02:00.000Z', user: { name: 'd' } },
+      { id: '105', title: 'Item 105', text: 'Body 105', createdAt: '2026-08-06T10:01:00.000Z', user: { name: 'e' } },
+      // Duplicate remote_id on the same page must be deduplicated before ON CONFLICT DO UPDATE.
+      { id: '102', title: 'Item 102 older dup', text: 'Body 102 dup', createdAt: '2026-08-06T10:00:00.000Z', user: { name: 'b' } },
+    ];
+    executeStackerNewsOperation.mockImplementation(async (name, input) => {
+      if (name === 'me') return { me: { id: 'owner-1', name: 'example_user' } };
+      if (name === 'sub') return { sub: { name: 'art', userId: 'owner-1' } };
+      if (input.cursor) return { items: { cursor: null, items: [] } };
+      return { items: { cursor: null, items: pageItems } };
+    });
+    query.mockImplementation(async (sql, params = []) => {
+      if (sql.startsWith('SELECT * FROM stacker_news_accounts')) return { rows: [accountRow] };
+      if (sql.startsWith('SELECT api_key_enc')) return { rows: credentialRows };
+      if (sql.startsWith('SELECT * FROM stacker_news_territories')) return { rows: [{ id: territoryId, account_id: accountId, slug: 'art', label: 'Art', is_owned: true, monitoring_enabled: true, inherit_account_rules: true, rules: {}, remote_settings: {} }] };
+      if (sql.startsWith('SELECT remote_id,content_hash,analysis_pending')) return { rows: [] };
+      if (sql.includes('INSERT INTO stacker_news_items')) {
+        return {
+          rows: params[0].map((id, index) => ({
+            id, account_id: params[1][index], territory_id: params[2][index], remote_id: params[3][index],
+            kind: params[4][index], author_name: params[5][index], title: params[6][index], body: params[7][index],
+            source_url: params[8][index], image_urls: JSON.parse(params[9][index]), content_hash: params[10][index],
+            received_at: new Date(),
+          })),
+        };
+      }
+      return { rows: [], rowCount: 1 };
+    });
+
+    await expect(syncAccount(accountId, { force: true })).resolves.toMatchObject({ ingested: 5, analyzed: 0 });
+
+    const itemSelects = query.mock.calls.filter(([sql]) => sql.startsWith('SELECT remote_id,content_hash,analysis_pending'));
+    const itemInserts = query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO stacker_news_items'));
+    expect(itemSelects).toHaveLength(1);
+    expect(itemSelects[0][0]).toContain('remote_id = ANY($2::text[])');
+    expect(itemSelects[0][1]).toEqual([accountId, ['101', '102', '103', '104', '105']]);
+    expect(itemInserts).toHaveLength(1);
+    expect(itemInserts[0][0]).toContain('UNNEST(');
+    expect(itemInserts[0][1][3]).toEqual(['101', '102', '103', '104', '105']);
   });
 });
 
@@ -264,16 +311,31 @@ describe('Stacker News sync failures', () => {
   // sync to the next.
   const storage = async (sql, params = []) => {
     if (sql.startsWith('SELECT * FROM stacker_news_accounts')) return { rows: [accountRow] };
+    if (sql.startsWith('SELECT api_key_enc')) return { rows: credentialRows };
     if (sql.startsWith('SELECT * FROM stacker_news_territories')) return { rows: territories };
-    if (sql.startsWith('SELECT content_hash,analysis_pending')) return { rows: items.has(params[1]) ? [items.get(params[1])] : [] };
+    if (sql.startsWith('SELECT remote_id,content_hash,analysis_pending')) {
+      const requestedIds = Array.isArray(params[1]) ? params[1] : [params[1]];
+      return { rows: requestedIds.filter((remoteId) => items.has(remoteId)).map((remoteId) => items.get(remoteId)) };
+    }
     if (sql.includes('INSERT INTO stacker_news_items')) {
-      const previous = items.get(params[3]);
-      const row = {
-        id: previous?.id ?? params[0], account_id: params[1], territory_id: params[2], remote_id: params[3], title: params[6], body: params[7],
-        image_urls: params[9], content_hash: params[10], analysis_pending: Boolean(previous?.analysis_pending || params[14]),
-      };
-      items.set(row.remote_id, row);
-      return { rows: [row] };
+      const rows = params[0].map((id, index) => {
+        const remoteId = params[3][index];
+        const previous = items.get(remoteId);
+        const row = {
+          id: previous?.id ?? id,
+          account_id: params[1][index],
+          territory_id: params[2][index],
+          remote_id: remoteId,
+          title: params[6][index],
+          body: params[7][index],
+          image_urls: JSON.parse(params[9][index]),
+          content_hash: params[10][index],
+          analysis_pending: Boolean(previous?.analysis_pending || params[14][index]),
+        };
+        items.set(row.remote_id, row);
+        return row;
+      });
+      return { rows };
     }
     const byId = [...items.values()].find((row) => row.id === params[0]);
     if (sql.startsWith('SELECT * FROM stacker_news_items') || sql.startsWith('SELECT content_hash FROM')) return { rows: byId ? [byId] : [] };
@@ -352,5 +414,100 @@ describe('Stacker News sync failures', () => {
     await expect(syncAccount(accountId)).resolves.toMatchObject({ analyzed: 0 });
     expect(screenUntrustedContent).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('runs up to 3 territories concurrently over api transport and preserves deterministic failure order', async () => {
+    const fiveSlugs = ['art', 'music', 'film', 'books', 'code'];
+    territories = fiveSlugs.map((slug, index) => ({
+      id: `00000000-0000-4000-8000-00000000002${index}`, account_id: accountId, slug, label: slug, is_owned: false,
+      monitoring_enabled: true, inherit_account_rules: true, rules: {}, remote_settings: {},
+    }));
+    accountRow = { ...baseAccount, read_transport: 'api' };
+    credentialRows = [{ api_key_enc: 'ciphertext' }];
+
+    const gates = Object.fromEntries(fiveSlugs.map((slug) => [slug, Promise.withResolvers()]));
+    let active = 0;
+    let peak = 0;
+    const started = [];
+
+    executeStackerNewsOperation.mockImplementation(async (name, input = {}) => {
+      if (name === 'me') return { me: { id: 'owner-1', name: 'example_user' } };
+      if (name === 'sub') {
+        started.push(input.name);
+        active += 1;
+        peak = Math.max(peak, active);
+        try {
+          await gates[input.name].promise;
+        } finally {
+          active -= 1;
+        }
+        return { sub: { name: input.name, userId: 'owner-1' } };
+      }
+      return { items: { cursor: null, items: [{ id: `${input.sub}-1`, title: `Example ${input.sub}`, text: 'A post', user: { name: 'artist' } }] } };
+    });
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const syncPromise = syncAccount(accountId);
+    // Wait until the bounded pool fills all 3 slots before releasing any territory.
+    await vi.waitFor(() => expect(started).toHaveLength(3));
+    expect(peak).toBe(3);
+    expect(started).toEqual(['art', 'music', 'film']);
+
+    // Reject 'film' before 'art' to verify failedCommunities keeps original monitored order.
+    gates.film.reject(Object.assign(new Error('Film failed'), { status: 503 }));
+    gates.music.resolve();
+    gates.art.reject(Object.assign(new Error('Art failed'), { status: 429 }));
+    await vi.waitFor(() => expect(started).toHaveLength(5));
+    expect(peak).toBe(3);
+    gates.books.resolve();
+    gates.code.resolve();
+
+    const result = await syncPromise;
+    expect(result).toMatchObject({ ingested: 3, failedCommunities: ['art', 'film'] });
+    expect(result.error).toBe('2 of 5 communities failed: ~art (Art failed); ~film (Film failed)');
+    warn.mockRestore();
+  });
+
+  it('selects all-failed error status from the first monitored territory even when a later territory fails first', async () => {
+    accountRow = { ...baseAccount, read_transport: 'api' };
+    credentialRows = [{ api_key_enc: 'ciphertext' }];
+    const gates = Object.fromEntries(slugs.map((slug) => [slug, Promise.withResolvers()]));
+
+    executeStackerNewsOperation.mockImplementation(async (name, input = {}) => {
+      if (name === 'me') return { me: { id: 'owner-1', name: 'example_user' } };
+      await gates[input.name].promise;
+      return { sub: { name: input.name, userId: 'owner-1' } };
+    });
+
+    const syncPromise = syncAccount(accountId);
+    await vi.waitFor(() => expect(executeStackerNewsOperation).toHaveBeenCalledTimes(4));
+    gates.film.reject(Object.assign(new Error('Film down'), { status: 503 }));
+    gates.music.reject(Object.assign(new Error('Music down'), { status: 500 }));
+    gates.art.reject(Object.assign(new Error('Art rate limited'), { status: 429 }));
+
+    await expect(syncPromise).rejects.toMatchObject({
+      status: 429,
+      message: expect.stringContaining('3 of 3 communities failed: ~art (Art rate limited); ~music (Music down); ~film (Film down)'),
+    });
+  });
+
+  it('serializes territory reads one at a time over the browser transport', async () => {
+    accountRow = { ...baseAccount, read_transport: 'browser' };
+    let active = 0;
+    let peak = 0;
+    executeStackerNewsBrowserRead.mockImplementation(async (name, input = {}) => {
+      if (name === 'me') return { me: { id: 'owner-1', name: 'example_user' } };
+      if (name === 'sub') {
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        return { sub: { name: input.name, userId: 'owner-1' } };
+      }
+      return { items: { cursor: null, items: [{ id: `${input.sub}-1`, title: `Example ${input.sub}`, text: 'A post', user: { name: 'artist' } }] } };
+    });
+
+    await expect(syncAccount(accountId)).resolves.toMatchObject({ ingested: 3, transport: 'browser' });
+    expect(peak).toBe(1);
   });
 });

@@ -417,7 +417,6 @@ export const retireSupersededBranchReconcileCheckout = ({ appId, path, head, bra
 // Autonomous Jobs
 // `view: 'summary'` omits prompts, incident investigations and editor catalogs for list-only readers.
 export const getCosJobs = ({ view, ...options } = {}) => request(view ? `/cos/jobs?view=${enc(view)}` : '/cos/jobs', options);
-export const getCosJob = (id, options = {}) => request(`/cos/jobs/${enc(id)}`, options);
 export const createCosJob = (data, options = {}) => request('/cos/jobs', {
   method: 'POST',
   body: JSON.stringify(data),

@@ -40,4 +40,18 @@ describe('Rounds index', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Example Round')).toBeInTheDocument();
   });
+
+  it('displays exact layer counts from summary layerCount without requiring full layers arrays', async () => {
+    listRounds.mockResolvedValue({
+      rounds: [
+        { id: 'r1', title: 'Solo Round', layerCount: 1, createdAt: '2026-01-01T00:00:00.000Z' },
+        { id: 'r2', title: 'Four Voice Round', layerCount: 4, createdAt: '2026-01-01T00:00:00.000Z' },
+        { id: 'r3', title: 'Empty Layers Round', layerCount: 0, createdAt: '2026-01-01T00:00:00.000Z' },
+      ],
+    });
+    await renderPage();
+    expect(await screen.findByText('1 layer')).toBeInTheDocument();
+    expect(screen.getByText('4 layers')).toBeInTheDocument();
+    expect(screen.queryByText('0 layers')).toBeNull();
+  });
 });

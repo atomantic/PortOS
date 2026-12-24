@@ -12,6 +12,13 @@ const browser = vi.hoisted(() => ({
 const spotify = vi.hoisted(() => ({ readSpotifyRecords: vi.fn() }));
 const digitalTwin = vi.hoisted(() => ({ analyzeImportedData: vi.fn() }));
 
+// The one small file that remembers an unfinished request.
+const stored = vi.hoisted(() => ({ request: null }));
+vi.mock('../lib/fileUtils.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  readJSONFile: vi.fn(async (_path, fallback) => stored.request ?? fallback),
+  atomicWrite: vi.fn(async (_path, data) => { stored.request = data; }),
+}));
 vi.mock('./browserService.js', () => browser);
 vi.mock('./spotifyImport.js', () => spotify);
 vi.mock('./digitalTwin/digital-twin-import.js', () => digitalTwin);
@@ -32,7 +39,8 @@ const PRIVACY_PAGE = {
 
 describe('Spotify browser import', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    stored.request = null;
     browser.closeCdpPage.mockResolvedValue(undefined);
     browser.deleteDownload.mockResolvedValue(true);
   });
@@ -154,5 +162,59 @@ describe('Spotify browser import', () => {
 
     expect(result).toMatchObject({ status: 'pending', downloadTriggered: false });
     expect(digitalTwin.analyzeImportedData).not.toHaveBeenCalled();
+  });
+
+  const READY = { privacyPage: true, loginForm: false, hasExtendedHistory: true, hasDownloadAction: true, requestPending: false };
+  const archive = (name, msAfterNow = 0) => ({ name, modified: new Date(Date.now() + msAfterNow).toISOString() });
+  const stubFolder = () => {
+    const folder = [];
+    browser.listCdpPages.mockResolvedValue([PRIVACY_PAGE]);
+    browser.getDownloads.mockImplementation(async () => ({ files: [...folder] }));
+    browser.resolveDownload.mockImplementation(async (name) => ({ absPath: `/safe/${name}`, name }));
+    browser.evaluateOnPage.mockImplementation(async (_page, expression) => (
+      expression.includes('privacyPage') ? READY : { clicked: true, extendedSelected: true }
+    ));
+    spotify.readSpotifyRecords.mockImplementation(async ({ originalname }) => [{ name: originalname }]);
+    digitalTwin.analyzeImportedData.mockResolvedValue({ source: 'spotify' });
+    return folder;
+  };
+  const check = () => importSpotifyFromBrowser('local', 'example-model', { waitMs: 0 });
+  const requestClicks = () => browser.evaluateOnPage.mock.calls.filter(([, e]) => !e.includes('privacyPage')).length;
+
+  it('imports the newest file that finished after a pending check, without asking Spotify again', async () => {
+    const folder = stubFolder();
+    expect(await check()).toMatchObject({ status: 'pending' });
+
+    // getDownloads lists the newest first.
+    folder.push(archive('my_spotify_data_2.zip', 2000), archive('my_spotify_data_1.zip', 1000));
+    expect(await check()).toMatchObject({ status: 'complete', downloaded: true });
+
+    expect(browser.deleteDownload).toHaveBeenCalledExactlyOnceWith('my_spotify_data_2.zip');
+    expect(requestClicks()).toBe(1);
+  });
+
+  it('never imports an archive that was there before PortOS asked for one', async () => {
+    const folder = stubFolder();
+    folder.push(archive('my_spotify_data.zip', -86_400_000));
+
+    expect(await check()).toMatchObject({ status: 'pending' });
+    expect(await check()).toMatchObject({ status: 'pending' });
+    expect(digitalTwin.analyzeImportedData).not.toHaveBeenCalled();
+    expect(browser.deleteDownload).not.toHaveBeenCalled();
+  });
+
+  it('asks again when the file cannot be read, and keeps a file whose analysis failed', async () => {
+    const folder = stubFolder();
+    await check();
+    folder.push(archive('my_spotify_data.zip', 1000));
+    spotify.readSpotifyRecords.mockResolvedValueOnce([]);
+    expect(await check()).toMatchObject({ status: 'pending' });
+    expect(requestClicks()).toBe(2);
+
+    digitalTwin.analyzeImportedData.mockResolvedValueOnce({ error: 'provider offline' });
+    expect(await check()).toMatchObject({ status: 'error' });
+    expect(browser.deleteDownload).not.toHaveBeenCalled();
+    expect(await check()).toMatchObject({ status: 'complete' });
+    expect(browser.deleteDownload).toHaveBeenCalledExactlyOnceWith('my_spotify_data.zip');
   });
 });

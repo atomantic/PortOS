@@ -13,6 +13,7 @@ vi.mock('../../../../services/apiAgents.js', () => ({
 }));
 
 import BranchReconcileOutcome from './BranchReconcileOutcome';
+import { formatDateTime } from '../../../../lib/formatters';
 
 const held = {
   path: '/example/held', branch: 'fix/example', head: 'a'.repeat(40), locked: true, lockReason: 'owner handoff',
@@ -70,6 +71,16 @@ describe('BranchReconcileOutcome checkout retirement', () => {
       expect(screen.getByRole('button', { name: 'Retire checkout…' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Back up and retire/ })).toBeNull();
     });
+  });
+
+  it('says when a branch somebody still works on is checked again', () => {
+    const retryAt = '2026-10-01T10:30:00.000Z';
+    render(<BranchReconcileOutcome outcomes={{ 'app-1': { status: 'incomplete', remaining: [
+      { branch: 'fix/active', reason: 'checkout-recently-touched', inUse: true, retryAt },
+      { branch: 'fix/person', reason: 'manual-handoff' },
+    ] } }} apps={[]} />);
+    expect(screen.getByText('fix/active: checkout-recently-touched').closest('li')).toHaveTextContent(`In use. A run after ${formatDateTime(retryAt)} checks it again.`);
+    expect(screen.getByText('fix/person: manual-handoff').closest('li')).not.toHaveTextContent('In use');
   });
 
   it('shows the retained branch reason, delivery blockers and pull request together', () => {

@@ -23,6 +23,7 @@ import {
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
+import RunAgainAlert from '../RunAgainAlert';
 import { startingSelection } from '../../../lib/providers/providerModels.js';
 import { formatBytes } from '../../../lib/formatters';
 import FilePickerButton from '../../ui/FilePickerButton';
@@ -55,6 +56,8 @@ export default function ImportTab() {
   const [selectedProvider, setSelectedProvider] = useState(null);
   const [fileContent, setFileContent] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
+  // { message, fromBrowser }: the failed action that "Run again" repeats.
+  const [importError, setImportError] = useState(null);
   const [analysisResult, setAnalysisResult] = useState(null);
   const [saving, setSaving] = useState(false);
   const [spotifyBrowserState, setSpotifyBrowserState] = useState(null);
@@ -73,6 +76,7 @@ export default function ImportTab() {
     reader.onload = (event) => {
       setFileContent(event.target.result);
       setAnalysisResult(null);
+      setImportError(null);
     };
     reader.readAsText(file);
   };
@@ -85,6 +89,7 @@ export default function ImportTab() {
 
     setAnalyzing(true);
     setAnalysisResult(null);
+    setImportError(null);
 
     const result = await analyzeDigitalTwinImport(
       selectedSource.id,
@@ -95,7 +100,7 @@ export default function ImportTab() {
     ).catch(e => ({ error: e.message }));
 
     if (result.error) {
-      toast.error(result.error);
+      setImportError({ message: result.error });
     } else {
       setAnalysisResult(result);
       toast.success(`Analyzed ${pluralize(result.itemCount, 'item')} from ${selectedSource.name}`);
@@ -126,6 +131,7 @@ export default function ImportTab() {
     }
 
     setImportingSpotifyBrowser(true);
+    setImportError(null);
     const result = await importDigitalTwinSpotifyBrowser(
       selectedProvider.providerId,
       selectedProvider.model,
@@ -140,7 +146,7 @@ export default function ImportTab() {
     } else if (result.status === 'auth-required') {
       toast.warning(result.message);
     } else {
-      toast.error(result.error || result.message || 'Spotify import failed');
+      setImportError({ message: result.error || result.message || 'Spotify import failed', fromBrowser: true });
     }
     setImportingSpotifyBrowser(false);
   };
@@ -173,6 +179,7 @@ export default function ImportTab() {
     setFileContent('');
     setAnalysisResult(null);
     setSpotifyBrowserState(null);
+    setImportError(null);
   };
 
   return (
@@ -371,6 +378,15 @@ export default function ImportTab() {
               </>
             )}
           </button>
+
+          {importError && (
+            <RunAgainAlert
+              onRun={importError.fromBrowser ? handleImportSpotifyBrowser : handleAnalyze}
+              disabled={analyzing || importingSpotifyBrowser}
+            >
+              {importError.message}
+            </RunAgainAlert>
+          )}
         </div>
       )}
 

@@ -3,7 +3,8 @@
 // which must stay the first import that can resolve a mocked module.
 import { describe, it, expect, vi } from 'vitest';
 import { tempDataDir, atomicWriteSpy, currentAdmission, stubs, mediaJobQueue, videoGenEvents, imageGenEvents, importFresh, flush, remoteImageMediaParams, waitFor } from './index.test.fixture.js';
-import { writeFileSync, readFileSync } from 'fs';
+import { writeFileSync, readFileSync, mkdirSync, mkdtempSync, existsSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 
 describe('mediaJobQueue', () => {
@@ -437,6 +438,36 @@ describe('mediaJobQueue', () => {
     videoGenEvents.emit('failed', { generationId: blocker.jobId, error: 'cleanup' });
     if (resolveBlocker) resolveBlocker();
     await flush();
+  });
+
+  it('cancelJob deletes only staged uploads under the uploads folder, never a file outside it', async () => {
+    const outsideDir = mkdtempSync(join(tmpdir(), 'mediaJobQueue-outside-'));
+    const outside = join(outsideDir, 'referenced.png');
+    const uploads = join(tempDataDir, 'uploads');
+    const staged = join(uploads, 'staged.png');
+    mkdirSync(uploads, { recursive: true });
+    writeFileSync(outside, 'synthetic outside file');
+    writeFileSync(staged, 'synthetic staged upload');
+    let resolveBlocker;
+    stubs.generateVideo.mockImplementation(() => new Promise((r) => { resolveBlocker = r; }));
+    try {
+      const blocker = await mediaJobQueue.enqueueJob({ kind: 'video', params: {} });
+      const target = await mediaJobQueue.enqueueJob({ kind: 'video', params: { uploadedTempPath: outside, audioFilePath: staged } });
+      await flush();
+
+      await expect(mediaJobQueue.cancelJob(target.jobId)).resolves.toEqual({ ok: true, status: 'canceled' });
+      await flush();
+      // The staged upload under the uploads folder is removed, so the release ran.
+      expect(existsSync(staged)).toBe(false);
+      expect(existsSync(outside)).toBe(true);
+      expect(readFileSync(outside, 'utf8')).toBe('synthetic outside file');
+
+      videoGenEvents.emit('failed', { generationId: blocker.jobId, error: 'cleanup' });
+      if (resolveBlocker) resolveBlocker();
+      await flush();
+    } finally {
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 
   it('only verifies opted-in image jobs and rerolls within budget with the original owner and inputs', async () => {

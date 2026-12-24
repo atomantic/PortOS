@@ -336,8 +336,9 @@ describe('reconcile', () => {
     execGh.mockResolvedValue(openPr
       ? JSON.stringify([{ number: 7, headRefName: 'claim/issue-4348', mergeable: 'MERGEABLE', isDraft: false, url: 'u' }])
       : '[]');
-    execGit.mockImplementation(async (args) => pinnedRef(args) ? { stdout: RETIRE_HEAD, exitCode: 0 }
+    execGit.mockImplementation(async (args, cwd) => pinnedRef(args) ? { stdout: RETIRE_HEAD, exitCode: 0 }
       : args[0] === 'rev-parse' && args[1] === '--absolute-git-dir' ? { stdout: gitDir, exitCode: 0 }
+      : args[0] === 'rev-parse' && args[1] === '--show-toplevel' ? { stdout: cwd, exitCode: 0 }
       : args[0] === 'ls-remote' ? { stdout: 'abc123\trefs/heads/main\n', exitCode: 0 }
       : { stdout: '', exitCode: 0 });
     setWorktreeMtime(mtime);
@@ -766,7 +767,7 @@ describe('formatInFlightForPrompt', () => {
       { branch: 'claim/issue-101', state: 'ABANDONED_WIP', worktreePath: '/wt/claim-issue-101' },
       { branch: 'feature/x', state: 'NEEDS_PR' }
     ], { defaultBranch: 'main', actions: {}, appId: 'app-x' });
-    expect(block).toContain('Ownership recheck: immediately before the FIRST edit');
+    expect(block).toContain('Ownership recheck: run a branch\'s "Recheck" command before anything else touches that branch');
     expect(block).toContain('/api/cos/claim-ownership');
     expect(block).toContain('{"action":"check","appId":"app-x","branch":"claim/issue-101","worktreePath":"/wt/claim-issue-101","agentId":"{agentId}"}');
     expect(block).toContain('{"action":"check","appId":"app-x","branch":"feature/x","agentId":"{agentId}"}');

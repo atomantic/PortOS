@@ -19,6 +19,7 @@ function InventoryEntry({ appId, entry, onRetired }) {
   return (
     <li className="break-words border-t border-port-border pt-2">
       <p className="text-gray-300">{entry.branch || (entry.detached ? 'Detached checkout' : entry.issue ? `Issue #${entry.issue}` : 'Repository scan')}: {entry.reason}</p>
+      {entry.inUse && <p>In use. A run after {formatDateTime(entry.retryAt)} checks it again.</p>}
       {entry.nextAction && <p>{entry.nextAction}</p>}
       {isHttpUrl(entry.prUrl) && <p><a href={entry.prUrl} target="_blank" rel="noopener noreferrer" className="text-port-accent">Pull request</a></p>}
       {entry.path && <p className="break-all">{entry.path}</p>}

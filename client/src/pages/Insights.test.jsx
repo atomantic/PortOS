@@ -289,7 +289,7 @@ describe('Insights generation provider and model choice', () => {
     await waitFor(() => expect(refreshInsightNarrative).toHaveBeenCalledExactlyOnceWith('other-provider', 'model-c', { silent: true }));
   });
 
-  it('offers only direct-API providers and names the Overview picker', async () => {
+  it('offers command-line providers too and names the Overview picker', async () => {
     getProviders.mockResolvedValue({
       ...providerList,
       providers: [...providerList.providers, { id: 'example-cli', name: 'Example CLI', enabled: true, type: 'cli', models: ['model-x'], defaultModel: 'model-x' }],
@@ -298,7 +298,7 @@ describe('Insights generation provider and model choice', () => {
 
     const provider = await screen.findByLabelText('Cross-Domain Patterns provider');
     await waitFor(() => expect(within(provider).getByRole('option', { name: 'Example Provider' })).toBeTruthy());
-    expect(within(provider).queryByRole('option', { name: /Example CLI/ })).toBeNull();
+    expect(within(provider).getByRole('option', { name: /Example CLI/ })).toBeTruthy();
     fireEvent.change(provider, { target: { value: 'example-provider' } });
     expect(await screen.findByLabelText('Cross-Domain Patterns model')).toBeTruthy();
   });

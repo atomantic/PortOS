@@ -264,7 +264,8 @@ describe('BrowseTab page changed outside PortOS', () => {
     expect(editor()).toHaveValue('Typed here');
     fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(editor()).toHaveValue('Written in Obsidian'));
-    expect(screen.queryByRole('alert')).toBeNull();
+    // The refusal is cleared by an effect, which can run after the newer text is on screen.
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
   it('holds an exit until the running save is answered, so a refused one still has its text', async () => {

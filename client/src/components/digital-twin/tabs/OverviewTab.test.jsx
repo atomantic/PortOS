@@ -335,3 +335,19 @@ describe('OverviewTab change events and failed re-runs', () => {
     expect(screen.getByText('Found 1')).toBeInTheDocument();
   });
 });
+
+describe('OverviewTab first run', () => {
+  it('offers to create the twin when only the behavioral tests exist', async () => {
+    getProviders.mockResolvedValue({ providers: [] });
+    getDigitalTwinTraits.mockResolvedValue({ traits: {} });
+    getDigitalTwinConfidence.mockResolvedValue({ confidence: {} });
+    getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+    getDigitalTwinCompleteness.mockResolvedValue(null);
+    render(
+      <MemoryRouter>
+        <OverviewTab status={{ documentCount: 1, documentsByCategory: { behavioral: 1 } }} settings={{}} onRefresh={() => {}} onSettingsChange={() => {}} />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('heading', { name: 'Create Your Digital Twin' })).toBeInTheDocument();
+  });
+});

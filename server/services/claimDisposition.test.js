@@ -513,8 +513,8 @@ describe('Main health incident closure', () => {
   const ciRunUrl = 'https://github.example.test/example/project/actions/runs/500';
   const bot = { login: 'github-actions[bot]', type: 'Bot' };
   let forge;
-  const incidentBody = () => `${buildMainRedIssueBody({ failedJobs: [], base: null, head: 'e'.repeat(40),
-    runUrl: 'https://github.example.test/example/project/actions/runs/400', compareBase: 'https://github.example.test/example/project/compare' })}\n\n${mainHealthRecoveryLine(ciSha, ciRunUrl)}`;
+  const incidentBody = (requiredTier = 'push') => `${buildMainRedIssueBody({ failedJobs: [], base: null, head: 'e'.repeat(40),
+    runUrl: 'https://github.example.test/example/project/actions/runs/400', compareBase: 'https://github.example.test/example/project/compare', requiredTier })}\n\n${mainHealthRecoveryLine(ciSha, ciRunUrl)}`;
   const repoMeta = { full_name: 'example/project' };
   // GitHub runs the workflow_run monitor on the default branch's latest commit, not the CI commit.
   const monitorSha = 'a'.repeat(40);
@@ -527,9 +527,11 @@ describe('Main health incident closure', () => {
       createdAt: '2026-10-01T11:00:05Z', closer: null }];
     forge = {
       issue: { number: 42, title: 'main is red', state: 'closed', state_reason: 'completed', user: bot, closed_by: bot,
-        closed_at: '2026-10-01T11:00:05Z', labels: [{ name: 'area:ci' }], body: incidentBody() },
+        closed_at: '2026-10-01T11:00:05Z', labels: [{ name: 'area:ci' }], body: incidentBody('push') },
       ci: run({ id: 500, path: '.github/workflows/ci.yml', event: 'push', run_started_at: '2026-10-01T10:50:00Z',
         updated_at: '2026-10-01T10:58:00Z' }),
+      ciJobs: { total_count: 1, jobs: [{ run_id: 500, name: 'Server tests (1/4)', head_sha: ciSha,
+        status: 'completed', conclusion: 'success' }] },
       compare: { status: 'ahead' },
       monitorFromCi: { status: 'ahead' },
       monitorToDefault: { status: 'ahead' },
@@ -543,6 +545,7 @@ describe('Main health incident closure', () => {
       const endpoint = args.at(-1);
       const reply = endpoint === 'repos/example/project/issues/42' ? forge.issue
         : endpoint === 'repos/example/project/actions/runs/500' ? forge.ci
+        : endpoint === 'repos/example/project/actions/runs/500/jobs?filter=all&per_page=100' ? forge.ciJobs
         : endpoint === `repos/example/project/compare/${ciSha}...${defaultSha}` ? forge.compare
         : endpoint === `repos/example/project/compare/${ciSha}...${monitorSha}` ? forge.monitorFromCi
         : endpoint === `repos/example/project/compare/${ciSha}...${ciSha}` ? forge.monitorFromCi
@@ -586,6 +589,27 @@ describe('Main health incident closure', () => {
     forge.jobs.jobs[0].head_sha = ciSha;
     forge.monitorFromCi = { status: 'identical' };
     expect(await verify()).toMatchObject({ status: 'verified' });
+  });
+
+  it('verifies a Full CI Gate run closing a full-tier or legacy unmarked issue', async () => {
+    forge.ci.event = 'schedule';
+    forge.ciJobs = { total_count: 2, jobs: [
+      { run_id: 500, name: 'Server tests (1/4)', head_sha: ciSha, status: 'completed', conclusion: 'success' },
+      { run_id: 500, name: 'Full CI Gate', head_sha: ciSha, status: 'completed', conclusion: 'success' },
+    ] };
+    forge.issue.body = incidentBody('full');
+    expect(await verify()).toMatchObject({ status: 'verified', issues: [{ disposition: 'ci-recovered', ciRun: 500 }] });
+
+    forge.issue.body = incidentBody('full').replace('Required recovery tier: full\n', '');
+    expect(await verify()).toMatchObject({ status: 'verified', issues: [{ disposition: 'ci-recovered', ciRun: 500 }] });
+  });
+
+  it('rejects a push run without Full CI Gate closing a full-tier or unmarked issue', async () => {
+    forge.issue.body = incidentBody('full');
+    expect(await verify()).toMatchObject({ status: 'unverified', reason: 'main-health-ci-tier-unverified' });
+
+    forge.issue.body = incidentBody('full').replace('Required recovery tier: full\n', '');
+    expect(await verify()).toMatchObject({ status: 'unverified', reason: 'main-health-ci-tier-unverified' });
   });
 
   it('keeps undelivered claim work from settling behind a CI recovery', async () => {
@@ -634,6 +658,9 @@ describe('Main health incident closure', () => {
       f.monitors = { total_count: 2, workflow_runs: [f.monitors.workflow_runs[0], { ...f.monitors.workflow_runs[0], id: 601 }] };
     }],
     ['a CI run with no completion time', f => { delete f.ci.updated_at; }],
+    ['unreadable CI run jobs', f => { f.ciJobs = { message: 'Server Error' }; }],
+    ['a scoped push run lacking Server tests', f => { f.ciJobs = { total_count: 1, jobs: [{ run_id: 500, name: 'CI Gate', head_sha: ciSha, status: 'completed', conclusion: 'success' }] }; }],
+    ['a CI job whose head SHA does not match the CI run', f => { f.ciJobs.jobs[0].head_sha = 'f'.repeat(40); }],
   ])('fails closed on %s', async (_name, mutate) => {
     mutate(forge);
     const result = await verify();

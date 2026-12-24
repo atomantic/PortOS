@@ -211,7 +211,7 @@ export async function updateAccount(id, updates) {
     if (!account) return data;
 
     const allowed = [
-      'username', 'displayName', 'url', 'bio', 'contentTypes',
+      'platform', 'username', 'displayName', 'url', 'bio', 'contentTypes',
       'ingestionEnabled', 'ingestionStatus', 'lastIngested',
       'contentCount', 'notes'
     ];
@@ -221,6 +221,7 @@ export async function updateAccount(id, updates) {
         account[key] = updates[key];
       }
     }
+    if (updates.url === '') account.url = buildUrl(account.platform, account.username);
     account.updatedAt = new Date().toISOString();
     return data;
   });
@@ -295,6 +296,7 @@ export async function getAccountStats() {
  */
 function buildUrl(platform, username) {
   const platformDef = PLATFORMS[platform];
-  if (!platformDef) return '';
+  // A '{url}' template has no address to build: only the user knows it.
+  if (!platformDef || platformDef.urlTemplate === '{url}') return '';
   return platformDef.urlTemplate.replace('{username}', username);
 }

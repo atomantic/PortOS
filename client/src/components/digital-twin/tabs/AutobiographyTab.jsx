@@ -479,11 +479,11 @@ export default function AutobiographyTab({ onRefresh }) {
             <label className="flex items-center gap-2 text-sm text-gray-300">
               Prompt every
               <select
-                value={config.intervalHours}
+                // The daily prompt job made a saved 12 behave as 24.
+                value={config.intervalHours === 12 ? 24 : config.intervalHours}
                 onChange={(e) => handleConfigUpdate({ intervalHours: parseInt(e.target.value, 10) })}
                 className="bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white"
               >
-                <option value="12">12 hours</option>
                 <option value="24">24 hours</option>
                 <option value="48">2 days</option>
                 <option value="72">3 days</option>

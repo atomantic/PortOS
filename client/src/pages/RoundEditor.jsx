@@ -53,7 +53,12 @@ export default function RoundEditor() {
   } = useRoundDraft({ id, analyzeId, setAnalyze });
   const rows = useRoundRows({ song, setSong });
   useRecordTitle(song?.title);
-  const { partnerSongs, otherSongs, togglePartner } = useRoundPartners({ id, song, setSong });
+  const { partnerSongs, otherSongs, togglePartner } = useRoundPartners({
+    id,
+    song,
+    setSong,
+    stackOpen: stackOpen && !editing && !analyzeId,
+  });
 
   // Takes and training progress live only in the draft until Save, so every exit
   // (sidebar, Back, partner links between rounds, tab close) is parked while it

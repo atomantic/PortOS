@@ -39,6 +39,7 @@ import { timeAgo } from '../../../lib/formatters';
 import SoulWizard from '../SoulWizard';
 import PersonalityMap from '../PersonalityMap';
 import TwinContextChip from '../TwinContextChip';
+import RunAgainAlert from '../RunAgainAlert';
 import ConfidenceGauge from '../ConfidenceGauge';
 import GapRecommendations from '../GapRecommendations';
 import NextActionBanner from '../NextActionBanner';
@@ -139,7 +140,8 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     setCheckingContradictions(false);
   };
 
-  const isEmpty = !status || status.documentCount === 0;
+  // Every install ships with the behavioral tests, so they do not count as a twin.
+  const isEmpty = !status || status.documentCount === (status.documentsByCategory?.behavioral ?? 0);
   const maxContextTokens = settingsForm.maxContextTokens ?? 4000;
   const tokens = Number(maxContextTokens);
   const validTokens = Number.isInteger(tokens) && tokens >= 1000 && tokens <= 100000;
@@ -178,7 +180,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     }
 
     return (
-      <div className="flex flex-col items-center justify-center h-full max-w-2xl mx-auto text-center p-8">
+      <div className="flex flex-col items-center justify-center min-h-full max-w-2xl mx-auto text-center p-8">
         <Heart className="w-16 h-16 text-pink-500 mb-6" />
         <h2 className="text-2xl font-bold text-white mb-4">Create Your Digital Twin</h2>
         <p className="text-gray-400 mb-8">
@@ -537,12 +539,9 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         </div>
 
         {contradictionsError && (
-          <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-port-error text-sm">
-            <span className="min-w-0">{contradictionsError}{contradictions?.issues ? ' Below are the previous findings.' : ''}</span>
-            <button type="button" onClick={checkContradictions} className="port-btn port-btn-secondary">
-              Run again
-            </button>
-          </div>
+          <RunAgainAlert onRun={checkContradictions}>
+            {contradictionsError}{contradictions?.issues ? ' Below are the previous findings.' : ''}
+          </RunAgainAlert>
         )}
 
         {contradictions && (
@@ -681,6 +680,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
               <div>
                 <div className="text-white font-medium">
                   {status.lastTestRun.passed}/{status.lastTestRun.total} tests passed
+                  {status.lastTestRun.notScored > 0 && `, ${status.lastTestRun.notScored} not scored`}
                 </div>
                 <div className="text-xs sm:text-sm text-gray-500">
                   Model: {modelOrProviderDefault(status.lastTestRun.model)} • {timeAgo(status.lastTestRun.timestamp)}

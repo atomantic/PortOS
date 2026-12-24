@@ -243,11 +243,13 @@ router.post('/bulk-import', asyncHandler(async (req, res) => {
       for (const row of rows) ingredients.set(row.id, row);
       // Read receipts after locking the ingredient rows so a merge that just
       // committed is visible to the new statement's snapshot.
-      const merges = await client.query(
-        'SELECT source_id FROM catalog_ingredient_merges WHERE source_id = ANY($1::text[]) AND restored_at IS NULL',
-        [rows.map(row => row.id)],
-      );
-      for (const row of merges.rows) mergedIds.add(row.source_id);
+      if (rows.length) {
+        const merges = await client.query(
+          'SELECT source_id FROM catalog_ingredient_merges WHERE source_id = ANY($1::text[]) AND restored_at IS NULL',
+          [rows.map(row => row.id)],
+        );
+        for (const row of merges.rows) mergedIds.add(row.source_id);
+      }
     }
     if (scrapIds.length) {
       const { rows } = await client.query(
@@ -257,36 +259,174 @@ router.post('/bulk-import', asyncHandler(async (req, res) => {
       );
       for (const row of rows) scraps.set(row.id, row);
     }
-    const out = [];
-    const refLinks = [];
+
+    // Validate ingredient conflicts in exact input order and classify creates vs updates.
+    const knownIngredients = new Map(ingredients);
+    const isUpdate = new Array(entries.length);
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
-      const e = embeds[i];
-      const existing = ingredients.get(entry.id);
       if (mergedIds.has(entry.id)) {
         throw new ServerError('Imported ingredient ID is merged into another record; recover the merge or import the canonical ID', {
           status: 409, code: 'CATALOG_MERGE_CONFLICT',
         });
       }
+      const existing = knownIngredients.get(entry.id);
       if (existing && (existing.deleted || existing.type !== entry.type)) {
         throw new ServerError('Imported ingredient ID is deleted or has a different type', { status: 409 });
       }
-      const values = {
+      isUpdate[i] = Boolean(existing);
+      if (!existing && entry.id) knownIngredients.set(entry.id, { id: entry.id, type: entry.type, deleted: false });
+    }
+
+    // Pre-fetch existing ID-less scrap matches for all existing identified
+    // ingredients in one batched SELECT so conflict validation runs in memory.
+    const idlessLookup = [];
+    const seenIdlessLookup = new Set();
+    for (const entry of entries) {
+      if (!entry.id || !ingredients.has(entry.id)) continue;
+      for (const s of entry.scraps || []) {
+        if (s.id || !s.rawText.trim()) continue;
+        const sourceKind = s.sourceKind || 'import';
+        const key = JSON.stringify([entry.id, s.rawText, sourceKind]);
+        if (seenIdlessLookup.has(key)) continue;
+        seenIdlessLookup.add(key);
+        idlessLookup.push({ ingredientId: entry.id, rawText: s.rawText, sourceKind });
+      }
+    }
+    const idlessScrapsByKey = new Map();
+    if (idlessLookup.length) {
+      const { rows } = await client.query(
+        `SELECT DISTINCT ON (q.ingredient_id, q.raw_text, q.source_kind)
+                q.ingredient_id AS "ingredientId",
+                s.id, s.deleted, s.raw_text AS "rawText", s.title, s.source_kind AS "sourceKind", s.metadata
+           FROM unnest($1::text[], $2::text[], $3::text[]) AS q(ingredient_id, raw_text, source_kind)
+           JOIN catalog_ingredient_sources src ON src.ingredient_id = q.ingredient_id
+           JOIN catalog_scraps s ON s.id = src.scrap_id
+          WHERE s.raw_text = q.raw_text
+            AND s.source_kind = q.source_kind
+            AND s.deleted = false`,
+        [
+          idlessLookup.map((q) => q.ingredientId),
+          idlessLookup.map((q) => q.rawText),
+          idlessLookup.map((q) => q.sourceKind),
+        ],
+      );
+      for (const row of rows) {
+        idlessScrapsByKey.set(JSON.stringify([row.ingredientId, row.rawText, row.sourceKind]), row);
+      }
+    }
+
+    // Validate all scrap conflicts in memory and plan new scraps + source links.
+    const newScraps = [];
+    const plannedSourceLinks = [];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      for (const s of entry.scraps || []) {
+        if (!s.rawText.trim()) continue;
+        const sourceKind = s.sourceKind || 'import';
+        const idlessKey = !s.id && entry.id ? JSON.stringify([entry.id, s.rawText, sourceKind]) : null;
+        const existingScrap = s.id
+          ? scraps.get(s.id)
+          : idlessKey
+            ? idlessScrapsByKey.get(idlessKey)
+            : null;
+        if (existingScrap?.deleted) {
+          throw new ServerError('Imported scrap ID is deleted', { status: 409 });
+        }
+        // Scraps can be shared by several ingredients: importing one slice
+        // must neither overwrite their provenance nor silently ignore edits.
+        if (existingScrap && (
+          existingScrap.rawText !== s.rawText
+          || (s.title !== undefined && existingScrap.title !== s.title)
+          || (s.sourceKind !== undefined && existingScrap.sourceKind !== s.sourceKind)
+          || (s.metadata !== undefined && !isDeepStrictEqual(existingScrap.metadata, s.metadata))
+        )) {
+          throw new ServerError('Imported scrap ID has different content; use a new scrap ID for edited provenance', { status: 409 });
+        }
+        let linkedScrap = existingScrap;
+        if (existingScrap) {
+          plannedSourceLinks.push(
+            existingScrap.id
+              ? { entryIndex: i, scrapId: existingScrap.id }
+              : { entryIndex: i, newScrapIndex: existingScrap.__newScrapIndex },
+          );
+        } else {
+          const newScrapIndex = newScraps.length;
+          const planned = {
+            ...s,
+            title: s.title || null,
+            sourceKind,
+            metadata: s.metadata || { importedVia: 'bulk-import', format },
+          };
+          newScraps.push(planned);
+          linkedScrap = { ...planned, deleted: false, __newScrapIndex: newScrapIndex };
+          if (s.id) scraps.set(s.id, linkedScrap);
+          plannedSourceLinks.push({ entryIndex: i, newScrapIndex });
+        }
+        // Record planned source membership for every linked scrap (including
+        // explicit IDs) so a later ID-less scrap on the same identified
+        // ingredient observes the earlier link, reuses it, and enforces the
+        // same metadata/title conflict check.
+        if (entry.id && linkedScrap) {
+          const linkedKey = JSON.stringify([entry.id, linkedScrap.rawText, linkedScrap.sourceKind]);
+          if (!idlessScrapsByKey.has(linkedKey)) idlessScrapsByKey.set(linkedKey, linkedScrap);
+        }
+      }
+    }
+
+    // Batch normalize tags for all entries once at the start of persistence.
+    // Creates include registry default tags for the type; updates keep entry.tags as supplied.
+    const normalizedTagLists = await catalogDB.normalizeTagLists(
+      entries.map((entry, i) => (isUpdate[i] ? (entry.tags || []) : catalogDB.ingredientTagLabels(entry.type, entry.tags))),
+      { client },
+    );
+
+    const createIndices = [];
+    const createItems = [];
+    const updateIndices = [];
+    const updateItems = [];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const e = embeds[i];
+      const item = {
         id: entry.id,
         type: entry.type,
         name: entry.name,
         payload: entry.payload || {},
-        tags: entry.tags || [],
+        normalizedTags: normalizedTagLists[i],
         embedding: e?.embedding ?? null,
         embeddingModel: e?.model ?? null,
       };
-      const ing = existing
-        ? await catalogDB.updateIngredient(entry.id, values, { client })
-        : await catalogDB.createIngredient(values, { client });
-      if (!existing && entry.id) ingredients.set(entry.id, { type: ing.type, deleted: false });
-      if (!existing && defaults.universeRef) await catalogDB.linkIngredientToRef(ing.id, 'universe', defaults.universeRef, 'owner', { client });
+      if (isUpdate[i]) {
+        updateIndices.push(i);
+        updateItems.push(item);
+      } else {
+        createIndices.push(i);
+        createItems.push(item);
+      }
+    }
+
+    const resolvedIngredients = new Array(entries.length);
+    if (createItems.length) {
+      const inserted = await catalogDB.createIngredientsBatch(createItems, { client });
+      for (let k = 0; k < inserted.length; k++) resolvedIngredients[createIndices[k]] = inserted[k];
+    }
+    if (updateItems.length) {
+      const updated = await catalogDB.updateIngredientsBatch(updateItems, { client });
+      for (let k = 0; k < updated.length; k++) resolvedIngredients[updateIndices[k]] = updated[k];
+    }
+
+    const mediaItems = [];
+    const refLinks = [];
+    const out = [];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const ing = resolvedIngredients[i];
+      if (!isUpdate[i] && defaults.universeRef) {
+        refLinks.push({ ingredientId: ing.id, refKind: 'universe', refId: defaults.universeRef, role: 'owner' });
+      }
       for (const media of entry.media || []) {
-        await catalogDB.attachMedia(ing.id, media.mediaKey, media.kind, { ...media, client });
+        mediaItems.push({ ...media, ingredientId: ing.id });
       }
       // Stamp ref links inside the same transaction so a mid-batch failure
       // rolls back the link rows alongside their ingredients. Role precedence:
@@ -303,61 +443,25 @@ router.post('/bulk-import', asyncHandler(async (req, res) => {
         const role = target.refKind === 'universe' && importedRole === 'owner' ? 'imported-owner' : importedRole;
         refLinks.push({ ingredientId: ing.id, refKind: target.refKind, refId: target.refId, role });
       }
-      // Preserve shared scrap identity. ID-less additions to an identified
-      // ingredient deduplicate by text/source, so retrying an edited bundle
-      // does not create new provenance on each attempt.
-      for (const s of entry.scraps || []) {
-        if (!s.rawText.trim()) continue;
-        const sourceKind = s.sourceKind || 'import';
-        const existingScrap = s.id
-          ? scraps.get(s.id)
-          : entry.id
-            ? (await client.query(
-              `SELECT s.id, s.deleted, s.raw_text AS "rawText", s.title, s.source_kind AS "sourceKind", s.metadata
-               FROM catalog_scraps s
-               JOIN catalog_ingredient_sources src ON src.scrap_id = s.id
-               WHERE src.ingredient_id = $1 AND s.raw_text = $2
-                 AND s.source_kind = $3 AND s.deleted = false LIMIT 1`,
-              [ing.id, s.rawText, sourceKind],
-            )).rows[0]
-            : null;
-        if (existingScrap?.deleted) {
-          throw new ServerError('Imported scrap ID is deleted', { status: 409 });
-        }
-        // Scraps can be shared by several ingredients: importing one slice
-        // must neither overwrite their provenance nor silently ignore edits.
-        if (existingScrap && (
-          existingScrap.rawText !== s.rawText
-          || (s.title !== undefined && existingScrap.title !== s.title)
-          || (s.sourceKind !== undefined && existingScrap.sourceKind !== s.sourceKind)
-          || (s.metadata !== undefined && !isDeepStrictEqual(existingScrap.metadata, s.metadata))
-        )) {
-          throw new ServerError('Imported scrap ID has different content; use a new scrap ID for edited provenance', { status: 409 });
-        }
-        const scrap = existingScrap || await catalogDB.createScrap({
-          ...s, sourceKind,
-          metadata: s.metadata || { importedVia: 'bulk-import', format },
-        }, { client });
-        await catalogDB.linkIngredientToSource(ing.id, scrap.id, null, { client, preserveExisting: true });
-        if (!existingScrap) {
-          if (s.id) scraps.set(s.id, scrap);
-          scrapsCreated++;
-        }
-      }
       out.push({ id: ing.id, type: ing.type, name: ing.name });
     }
+
+    if (mediaItems.length) {
+      await catalogDB.attachMediaBatch(mediaItems, { client, skipWritableCheck: true });
+    }
+    const insertedScraps = newScraps.length
+      ? await catalogDB.createScrapsBatch(newScraps, { client })
+      : [];
+    scrapsCreated = insertedScraps.length;
+    if (plannedSourceLinks.length) {
+      const sourceLinks = plannedSourceLinks.map((link) => ({
+        ingredientId: resolvedIngredients[link.entryIndex].id,
+        scrapId: link.scrapId ?? insertedScraps[link.newScrapIndex].id,
+      }));
+      await catalogDB.linkIngredientsToSourcesBatch(sourceLinks, { client, preserveExisting: true, skipWritableCheck: true });
+    }
     if (refLinks.length) {
-      // A bundle may repeat an explicit ID. PostgreSQL allows each conflict
-      // key to be affected only once per INSERT.
-      await client.query(
-        `INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role)
-         SELECT DISTINCT ingredient_id, ref_kind, ref_id, role
-         FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS links(ingredient_id, ref_kind, ref_id, role)
-         ON CONFLICT (ingredient_id, ref_kind, ref_id, role) DO UPDATE
-           SET deleted = false, deleted_at = NULL`,
-        [refLinks.map(link => link.ingredientId), refLinks.map(link => link.refKind),
-          refLinks.map(link => link.refId), refLinks.map(link => link.role)],
-      );
+      await catalogDB.linkIngredientsToRefsBatch(refLinks, { client, skipWritableCheck: true });
     }
     return out;
   });

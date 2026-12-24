@@ -35,7 +35,7 @@ vi.mock('../services/taskScheduleStore.js', () => ({
       'reference-watch': { type: 'cron', cronExpression: '0 3 * * *', enabled: true },
       'feature-ideas': { type: 'on-demand', enabled: true },
       'issue-reconcile': { type: 'on-demand', perpetual: true, enabled: true },
-      'branch-reconcile': { type: 'on-demand', perpetual: true, autoStart: false, enabled: true },
+      'branch-reconcile': { type: 'on-demand', perpetual: true, autoStart: false, enabled: true, ...fixture.branchReconcile },
     },
     executions: { 'task:pr-reviewer': { lastRun: null, count: 4, perApp: { 'app-busy': { lastRun: '2026-12-01T10:00:00.000Z', count: 4 } } } },
   }),
@@ -82,6 +82,7 @@ describe('automation optimizer routes', () => {
       { id: 'app-busy', name: 'Busy App', repoPath: '/repo/busy' },
       { id: 'app-quiet', name: 'Quiet App', repoPath: '/repo/quiet' },
     ];
+    fixture.branchReconcile = {};
     fixture.overrides = {
       'portos-default': {},
       'app-busy': { 'pr-reviewer': { enabled: true, interval: '0 9 * * *' } },
@@ -184,6 +185,11 @@ describe('automation optimizer routes', () => {
     expect(run.changes.map(change => change.status)).toEqual(['rejected', 'applied', 'applied']);
     expect(run.changes[0].rejection).toBe('this automation starts itself at any hour; set a cron interval inside the window');
     expect(fixture.overrides['app-quiet']['issue-reconcile']).toBeUndefined();
+
+    // It starts when agents are done, at whatever hour that is.
+    fixture.branchReconcile = { quietStartMinutes: 15 };
+    const again = (await request(app).get('/api/cos/automation-optimizer/inventory')).body;
+    expect(again.taskTypes.find(task => task.taskType === 'branch-reconcile').selfStarting).toBe(true);
   });
 
   it('holds plans for review, then applies on the owner’s tap', async () => {

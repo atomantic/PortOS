@@ -19,14 +19,13 @@ node "$self_dir/../validatePm2.js" "$@" || exit $?
 real="$PORTOS_REAL_PM2"
 if [ -z "$real" ] || [ ! -x "$real" ]; then
   real=""
-  OLD_IFS="$IFS"; IFS=':'
-  for d in $PATH; do
+  IFS=':' read -r -a path_dirs <<< "$PATH"
+  for d in "${path_dirs[@]}"; do
     [ -z "$d" ] && continue
     resolved="$(cd "$d" 2>/dev/null && pwd)" || continue
     [ "$resolved" = "$self_dir" ] && continue
     if [ -x "$d/pm2" ]; then real="$d/pm2"; break; fi
   done
-  IFS="$OLD_IFS"
 fi
 
 if [ -z "$real" ]; then

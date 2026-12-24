@@ -1,4 +1,4 @@
-// One Prompt Manager catalogue (stages, variables, job skills, providers): it
+// One Prompt Manager catalogue (stages, variables, providers): it
 // loads, fails and retries on its own. A failed read keeps the rows already on
 // screen (flagged stale) and never reads as an empty list, so "unavailable"
 // can't be mistaken for "no records" or "deleted".

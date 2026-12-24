@@ -1,7 +1,7 @@
 /** Chief of Staff and Persistent Mind HTTP operation contracts; request schemas come from the routes' own validation. */
 
 import {
-  cosAgentListResponse, cosAgentResponse, cosAgentStatsResponse, cosHealthResponse, cosJobListResponse, cosJobResponse,
+  cosAgentListResponse, cosAgentResponse, cosAgentStatsResponse, cosHealthResponse, cosJobListResponse,
   cosJobWriteResponse, cosLifecycleResponse, cosPauseResponse, cosStatusResponse, cosTask, cosTaskViewResponse,
 } from './responseSchemas.js';
 import { notFound, summarized, validationFailure } from './shared.js';
@@ -12,14 +12,13 @@ const mindRefused = { 409: { description: 'The persistent mind refused the reque
 export const COS_API_CONTRACTS = {
   '/api/cos/jobs': {
     get: summarized('List autonomous jobs', 'Jobs with schedule projection, gate flags and any open incident, plus stats; the full view adds registered gates and the data-input catalog', {
-      description: 'view=summary omits prompt text, open-incident investigations, registered gates and the data-input catalog for list-only readers. Read one job through GET /api/cos/jobs/{id} for its prompt.',
+      description: 'view=summary omits prompt text, open-incident investigations, registered gates and the data-input catalog for list-only readers. Use the full view for the prompts.',
       errors: validationFailure('Invalid list query'),
       schema: cosJobListResponse,
     }),
     post: summarized('Create an autonomous job', 'Success flag and the created job', { errors: validationFailure('Invalid job'), schema: cosJobWriteResponse }),
   },
   '/api/cos/jobs/:id': {
-    get: summarized('Read an autonomous job', 'The job with its prompt-override state and effective prompt', { errors: jobNotFound, schema: cosJobResponse }),
     put: summarized('Update an autonomous job', 'Success flag and the updated job', { errors: { ...validationFailure('Invalid job update'), ...jobNotFound }, schema: cosJobWriteResponse }),
   },
   '/api/cos/jobs/:id/trigger': {

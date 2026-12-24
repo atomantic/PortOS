@@ -20,22 +20,39 @@ function parseLsofCwds(stdout) {
   return String(stdout || '').split('\n').filter(l => l.startsWith('n')).map(l => l.slice(1));
 }
 
-/**
- * @param {string} dir
- * @param {{ platform?: string, run?: (file: string, args: string[], opts: object) => Promise<{ stdout: string }> }} [options] test seams
- * @returns {Promise<boolean|null>} true when a process has its cwd in `dir`, false when none does, null when the probe cannot tell
- */
-export async function probeProcessCwdInside(dir, { platform = process.platform, run = promisify(execFile) } = {}) {
-  if (!dir) return null;
+/** Every process's working directory, or null when the listing cannot be trusted. */
+async function listProcessCwds({ platform = process.platform, run = promisify(execFile) } = {}) {
   if (platform !== 'darwin' && platform !== 'linux') return null;
   // lsof exits non-zero when it merely couldn't read another user's process while still printing what it saw; the listing is judged on content below.
   const out = await run('lsof', ['-a', '-d', 'cwd', '-Fn'], { timeout: LSOF_TIMEOUT_MS, maxBuffer: LSOF_MAX_BUFFER })
     .then(r => r.stdout, err => err?.stdout ?? null);
   const cwds = out == null ? [] : parseLsofCwds(out);
   // This very process always has a cwd, so an empty listing means lsof failed.
-  if (cwds.length === 0) return null;
-  const targets = new Set([posix.resolve(dir), realOrResolved(dir)]);
-  return cwds.some(cwd => [...targets].some(t => cwd === t || cwd.startsWith(t.endsWith(posix.sep) ? t : t + posix.sep)));
+  return cwds.length ? cwds : null;
+}
+
+/**
+ * `probeProcessCwdInside` for a pass that asks about many directories: one process listing, read at the first question, answers them all.
+ * @param {{ platform?: string, run?: (file: string, args: string[], opts: object) => Promise<{ stdout: string }> }} [options] test seams
+ * @returns {(dir: string) => Promise<boolean|null>}
+ */
+export function createProcessCwdProbe(options) {
+  let listing;
+  return async dir => {
+    const cwds = dir ? await (listing ??= listProcessCwds(options)) : null;
+    if (!cwds) return null;
+    const targets = new Set([posix.resolve(dir), realOrResolved(dir)]);
+    return cwds.some(cwd => [...targets].some(t => cwd === t || cwd.startsWith(t.endsWith(posix.sep) ? t : t + posix.sep)));
+  };
+}
+
+/**
+ * @param {string} dir
+ * @param {object} [options] - as `createProcessCwdProbe`
+ * @returns {Promise<boolean|null>} true when a process has its cwd in `dir`, false when none does, null when the probe cannot tell
+ */
+export async function probeProcessCwdInside(dir, options) {
+  return createProcessCwdProbe(options)(dir);
 }
 
 /**

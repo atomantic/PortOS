@@ -84,7 +84,7 @@
         "text Helvetica-Bold 22 @56,708 rgb(0,0,0) \"People\"",
         "text Helvetica 11 @56,685 rgb(0.12,0.12,0.12) \"1 entry from the Brain\"",
         "text Helvetica-Bold 16 @56,647 rgb(0,0,0) \"Ada\"",
-        "text Helvetica 11 @56,624 rgb(0.12,0.12,0.12) \"A friend.\""
+        "text Helvetica 11 @56,624 rgb(0.12,0.12,0.12) \"Context: A friend.\""
       ]
     },
     {
@@ -93,8 +93,10 @@
         "text Helvetica-Bold 22 @56,708 rgb(0,0,0) \"Projects\"",
         "text Helvetica 11 @56,685 rgb(0.12,0.12,0.12) \"1 entry from the Brain\"",
         "text Helvetica-Bold 16 @56,647 rgb(0,0,0) \"PortOS\"",
-        "text Helvetica 11 @56,624 rgb(0.12,0.12,0.12) \"Personal OS.\"",
-        "text Helvetica 11 @56,603 rgb(0.12,0.12,0.12) \"Tags: code\""
+        "text Helvetica 11 @56,624 rgb(0.12,0.12,0.12) \"Status: active\"",
+        "text Helvetica 11 @56,603 rgb(0.12,0.12,0.12) \"Next action: Ship it.\"",
+        "text Helvetica 11 @56,582 rgb(0.12,0.12,0.12) \"Personal OS.\"",
+        "text Helvetica 11 @56,561 rgb(0.12,0.12,0.12) \"Tags: code\""
       ]
     },
     {

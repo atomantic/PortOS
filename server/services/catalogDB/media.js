@@ -12,7 +12,7 @@ import { query, withTransaction } from '../../lib/db.js';
 import { resolveImageInputPath } from '../../lib/fileUtils.js';
 import { announceAssetsChanged, rowToMedia, MEMBERS_CTE } from './shared.js';
 import { MAX_CAST_GUIDES, normalizeLibrary } from '../../lib/catalog/catalogMediaLibrary.js';
-import { assertCatalogIdentityWritable, assertCatalogAssociationRemovable } from './identityAccess.js';
+import { assertCatalogIdentityWritable, assertCatalogIdentitiesWritable, assertCatalogAssociationRemovable } from './identityAccess.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { canonicalIngredientMapping } from './identitySql.js';
 
@@ -181,6 +181,138 @@ export async function setPortraitMedia(ingredientId, mediaKey, options = {}) {
   });
   announceAssetsChanged(ingredientId, options.client);
   return media;
+}
+
+export async function attachMediaBatch(items = [], { client, skipWritableCheck = false } = {}) {
+  if (!items.length) return [];
+  if (!client) {
+    return withTransaction((tx) => attachMediaBatch(items, { client: tx, skipWritableCheck }));
+  }
+  if (!skipWritableCheck) {
+    await assertCatalogIdentitiesWritable([...new Set(items.map((item) => item.ingredientId))], { client });
+  }
+  const imageIngredientIds = [...new Set(
+    items.filter((item) => IMAGE_KINDS.has(item.kind)).map((item) => item.ingredientId),
+  )].sort();
+  if (imageIngredientIds.length) {
+    await client.query('LOCK TABLE catalog_ingredient_media IN ROW EXCLUSIVE MODE');
+    await client.query(
+      `SELECT id FROM catalog_ingredients
+        WHERE id IN (SELECT catalog_resolve_ingredient_id(req_id) FROM unnest($1::text[]) AS req_id)
+        ORDER BY id FOR UPDATE`,
+      [imageIngredientIds],
+    );
+  }
+  const lastPortraitByIngredient = new Map();
+  for (const item of items) {
+    if (item.kind === 'portrait') lastPortraitByIngredient.set(item.ingredientId, item.mediaKey);
+  }
+  if (lastPortraitByIngredient.size) {
+    const portraitIngredientIds = [];
+    const keepMediaKeys = [];
+    for (const [ingredientId, mediaKey] of lastPortraitByIngredient) {
+      portraitIngredientIds.push(ingredientId);
+      keepMediaKeys.push(mediaKey);
+    }
+    await client.query(
+      `UPDATE catalog_ingredient_media AS m
+          SET deleted = true, deleted_at = NOW()
+         FROM unnest($1::text[], $2::text[]) AS p(ingredient_id, keep_media_key)
+        WHERE m.ingredient_id = catalog_resolve_ingredient_id(p.ingredient_id)
+          AND m.kind = 'portrait'
+          AND m.media_key <> p.keep_media_key
+          AND m.deleted = false`,
+      [portraitIngredientIds, keepMediaKeys],
+    );
+  }
+
+  // Coalesce duplicate (ingredientId, mediaKey, kind) entries in input order
+  // so PostgreSQL ON CONFLICT DO UPDATE never targets the same key twice.
+  const coalesced = new Map();
+  for (const item of items) {
+    const key = `${item.ingredientId}\0${item.mediaKey}\0${item.kind}`;
+    const hasMetadata = hasOwn(item, 'metadata') && hasMeaningfulMetadata(item.metadata);
+    const hasLibrary = hasOwn(item, 'library');
+    const preserveOnConflict = item.preserveExistingOnConflict === true;
+    const prev = coalesced.get(key);
+    if (!prev) {
+      coalesced.set(key, {
+        ingredientId: item.ingredientId,
+        mediaKey: item.mediaKey,
+        kind: item.kind,
+        role: item.role ?? null,
+        caption: item.caption ?? null,
+        hasMetadata,
+        metadata: hasMetadata ? item.metadata : {},
+        hasLibrary,
+        library: hasLibrary ? normalizeLibrary(item.library) : {},
+        preserveOnConflict,
+      });
+    } else if (!preserveOnConflict) {
+      prev.role = item.role ?? null;
+      prev.caption = item.caption ?? null;
+      if (hasMetadata) {
+        prev.hasMetadata = true;
+        prev.metadata = item.metadata;
+      }
+      if (hasLibrary) {
+        prev.hasLibrary = true;
+        prev.library = normalizeLibrary(item.library);
+      }
+      prev.preserveOnConflict = false;
+    }
+  }
+
+  // Group by (preserveOnConflict, hasLibrary) so bulk-import (all false/false)
+  // executes in a single unnest upsert while preserving exact conflict semantics.
+  const groups = new Map();
+  for (const entry of coalesced.values()) {
+    const deleted = entry.kind === 'portrait' && lastPortraitByIngredient.get(entry.ingredientId) !== entry.mediaKey;
+    const groupKey = `${entry.preserveOnConflict ? 1 : 0}:${entry.hasLibrary ? 1 : 0}`;
+    if (!groups.has(groupKey)) groups.set(groupKey, { preserveOnConflict: entry.preserveOnConflict, hasLibrary: entry.hasLibrary, rows: [] });
+    groups.get(groupKey).rows.push({ ...entry, deleted });
+  }
+
+  const out = [];
+  for (const { preserveOnConflict, hasLibrary, rows } of groups.values()) {
+    const fieldsUpdate = preserveOnConflict ? '' : ', role = EXCLUDED.role, caption = EXCLUDED.caption';
+    const metadataUpdate = preserveOnConflict
+      ? ''
+      : ", metadata = CASE WHEN EXCLUDED.metadata <> '{}'::jsonb THEN EXCLUDED.metadata ELSE catalog_ingredient_media.metadata END";
+    const libraryColumn = hasLibrary ? ', library' : '';
+    const librarySelect = hasLibrary ? ', t.library' : '';
+    const libraryUpdate = hasLibrary && !preserveOnConflict ? ', library = EXCLUDED.library' : '';
+    const params = [
+      rows.map((r) => r.ingredientId),
+      rows.map((r) => r.mediaKey),
+      rows.map((r) => r.kind),
+      rows.map((r) => r.role),
+      rows.map((r) => r.caption),
+      rows.map((r) => toPgJson(r.hasMetadata ? r.metadata : {})),
+      rows.map((r) => r.deleted),
+      ...(hasLibrary ? [rows.map((r) => toPgJson(r.library))] : []),
+    ];
+    const unnestTypes = hasLibrary
+      ? '$1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::jsonb[], $7::boolean[], $8::jsonb[]'
+      : '$1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::jsonb[], $7::boolean[]';
+    const unnestCols = hasLibrary
+      ? 'ingredient_id, media_key, kind, role, caption, metadata, deleted, library'
+      : 'ingredient_id, media_key, kind, role, caption, metadata, deleted';
+    const result = await client.query(
+      `INSERT INTO catalog_ingredient_media (ingredient_id, media_key, kind, role, caption, metadata, deleted, deleted_at${libraryColumn})
+       SELECT catalog_resolve_ingredient_id(t.ingredient_id), t.media_key, t.kind, t.role, t.caption, t.metadata,
+              t.deleted, CASE WHEN t.deleted THEN NOW() ELSE NULL END${librarySelect}
+         FROM unnest(${unnestTypes}) AS t(${unnestCols})
+       ON CONFLICT (ingredient_id, media_key, kind) DO UPDATE
+         SET deleted = EXCLUDED.deleted, deleted_at = EXCLUDED.deleted_at${fieldsUpdate}${metadataUpdate}${libraryUpdate}
+       RETURNING *`,
+      params,
+    );
+    for (const row of result.rows) out.push(rowToMedia(row));
+  }
+
+  for (const ingredientId of imageIngredientIds) announceAssetsChanged(ingredientId, client);
+  return out;
 }
 
 // Live (non-tombstoned) media rows for an ingredient's detail "Media" panel,

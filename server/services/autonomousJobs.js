@@ -26,8 +26,8 @@
 
 import { validateCommand } from '../lib/commandSecurity.js'
 import { agentDataCleanup } from './autonomousJobs/scriptHandlers.js'
-import { LEGACY_JOB_SKILL_OVERRIDES, INTERVAL_OPTIONS } from './autonomousJobs/constants.js'
-import { initJobs, syncSkillTemplatesFromSample } from './autonomousJobs/store.js'
+import { INTERVAL_OPTIONS } from './autonomousJobs/constants.js'
+import { initJobs } from './autonomousJobs/store.js'
 import {
   getAllJobs,
   getJob,
@@ -44,15 +44,7 @@ import {
   getJobStats
 } from './autonomousJobs/crud.js'
 import { getNextDueJob } from './autonomousJobs/scheduler.js'
-import {
-  loadJobSkillTemplate,
-  saveJobSkillTemplate,
-  deleteJobSkillTemplate,
-  listJobSkillTemplates,
-  getJobEffectivePrompt,
-  getJobPromptOverride,
-  generateTaskFromJob
-} from './autonomousJobs/skillTemplates.js'
+import { generateTaskFromJob } from './autonomousJobs/skillTemplates.js'
 import {
   isScriptJob,
   executeScriptJob,
@@ -79,19 +71,11 @@ export {
   getJobStats,
   getNextDueJob,
   INTERVAL_OPTIONS,
-  loadJobSkillTemplate,
-  saveJobSkillTemplate,
-  deleteJobSkillTemplate,
-  listJobSkillTemplates,
-  getJobEffectivePrompt,
-  getJobPromptOverride,
-  LEGACY_JOB_SKILL_OVERRIDES,
   isScriptJob,
   executeScriptJob,
   isShellJob,
   executeShellJob,
   getAllowedCommands,
   validateCommand,
-  syncSkillTemplatesFromSample,
   initJobs
 }

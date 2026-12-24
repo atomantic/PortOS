@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   SHELL_FILE_RE,
   SHELLCHECK_HOSTED_VERSION,
+  isPosixShellShebang,
   isZshShebang,
   parseShellcheckVersion,
   probeShellcheck,
@@ -48,7 +49,7 @@ describe('shell file selection', () => {
   const roots = [];
   afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
 
-  it('recognizes .sh paths and detects zsh shebangs', () => {
+  it('recognizes .sh paths and detects zsh and POSIX shell shebangs', () => {
     expect(SHELL_FILE_RE.test('setup.sh')).toBe(true);
     expect(SHELL_FILE_RE.test('scripts/db.sh')).toBe(true);
     expect(SHELL_FILE_RE.test('scripts/run-shellcheck.js')).toBe(false);
@@ -56,15 +57,33 @@ describe('shell file selection', () => {
     expect(isZshShebang('#!/usr/bin/env zsh\necho hi\n')).toBe(true);
     expect(isZshShebang('#!/usr/bin/env bash\necho hi\n')).toBe(false);
     expect(isZshShebang('#!/bin/sh\necho hi\n')).toBe(false);
+    expect(isPosixShellShebang('#!/bin/sh\necho hi\n')).toBe(true);
+    expect(isPosixShellShebang('#!/bin/sh -eu\necho hi\n')).toBe(true);
+    expect(isPosixShellShebang('#!/bin/bash\necho hi\n')).toBe(true);
+    expect(isPosixShellShebang('#!/usr/bin/env sh\necho hi\n')).toBe(true);
+    expect(isPosixShellShebang('#!/usr/bin/env bash\necho hi\n')).toBe(true);
+    expect(isPosixShellShebang('#!/usr/bin/env -S bash -eu\necho hi\n')).toBe(true);
+    expect(isPosixShellShebang('#!/bin/zsh\necho hi\n')).toBe(false);
+    expect(isPosixShellShebang('#!/usr/bin/env zsh\necho hi\n')).toBe(false);
+    expect(isPosixShellShebang('#!/usr/bin/env node\nconsole.log(1)\n')).toBe(false);
+    expect(isPosixShellShebang('#!/usr/bin/env python3\nprint(1)\n')).toBe(false);
+    expect(isPosixShellShebang('#!/bin/ssh\n')).toBe(false);
+    expect(isPosixShellShebang('FROM node:22\n')).toBe(false);
   });
 
-  it('filters to eligible .sh files and composite actions while excluding zsh scripts and known-bad fixtures', () => {
+  it('filters to eligible .sh, known extensionless files and composite actions while excluding zsh scripts and known-bad fixtures', () => {
     expect(selectShellFiles([
       'setup.sh',
       'scripts/db.sh',
       'scripts/lib/dbPgvector.sh',
       '.github/actions/db-tools/action.yml',
       '.github/workflows/ci.yml',
+      '.githooks/pre-push',
+      'server/lib/agentGuard/bin/pm2',
+      'LICENSE',
+      'docker/umbrel/Dockerfile',
+      'lib/slashdo',
+      'scripts/SLASHDO_VERSION',
       'shell/ghostty.sh',
       'scripts/fixtures/shellcheck/unquoted-expansion.sh',
       'scripts/fixtures/shellcheck/unquoted-composite-action.yml',
@@ -75,30 +94,60 @@ describe('shell file selection', () => {
       'scripts/db.sh',
       'scripts/lib/dbPgvector.sh',
       '.github/actions/db-tools/action.yml',
+      '.githooks/pre-push',
+      'server/lib/agentGuard/bin/pm2',
     ]);
   });
 
-  it('excludes any script whose shebang declares zsh when repoRoot is provided', () => {
+  it('excludes zsh scripts and discovers extensionless POSIX scripts when repoRoot is provided', () => {
     const dir = mkdtempSync(join(tmpdir(), 'shellcheck-select-'));
     roots.push(dir);
     mkdirSync(join(dir, 'scripts'), { recursive: true });
+    mkdirSync(join(dir, 'bin'), { recursive: true });
+    mkdirSync(join(dir, 'submod'), { recursive: true });
     writeFileSync(join(dir, 'scripts/ok.sh'), '#!/usr/bin/env bash\necho ok\n');
     writeFileSync(join(dir, 'scripts/zsh-only.sh'), '#!/usr/bin/env zsh\necho nope\n');
-    expect(selectShellFiles(['scripts/ok.sh', 'scripts/zsh-only.sh'], { repoRoot: dir }))
-      .toEqual(['scripts/ok.sh']);
+    writeFileSync(join(dir, 'bin/posix-sh'), '#!/bin/sh\necho ok\n');
+    writeFileSync(join(dir, 'bin/posix-bash'), '#!/usr/bin/env bash\necho ok\n');
+    writeFileSync(join(dir, 'bin/zsh-tool'), '#!/usr/bin/env zsh\necho nope\n');
+    writeFileSync(join(dir, 'bin/node-tool'), '#!/usr/bin/env node\nconsole.log("ok");\n');
+    writeFileSync(join(dir, 'LICENSE'), 'MIT License\n');
+    writeFileSync(join(dir, 'Dockerfile'), 'FROM node:22\n');
+    expect(selectShellFiles([
+      'scripts/ok.sh',
+      'scripts/zsh-only.sh',
+      'bin/posix-sh',
+      'bin/posix-bash',
+      'bin/zsh-tool',
+      'bin/node-tool',
+      'LICENSE',
+      'Dockerfile',
+      'submod',
+      'bin/missing-script',
+    ], { repoRoot: dir })).toEqual([
+      'scripts/ok.sh',
+      'bin/posix-sh',
+      'bin/posix-bash',
+    ]);
   });
 
   it('lints every tracked eligible shell script and composite action in full mode and only changed ones in files mode', () => {
     const full = resolveTargets({ env: { CI_LINT_MODE: 'full' } });
     expect(full).toEqual(allShellFiles());
     expect(full).toEqual(expect.arrayContaining([
+      '.githooks/pre-push',
       'setup.sh',
       'scripts/db.sh',
       'scripts/lib/dbPgvector.sh',
+      'server/lib/agentGuard/bin/pm2',
       '.github/actions/db-tools/action.yml',
       '.github/actions/restore-memo-shard/action.yml',
     ]));
     expect(full).not.toContain('shell/ghostty.sh');
+    expect(full).not.toContain('LICENSE');
+    expect(full).not.toContain('lib/slashdo');
+    expect(full).not.toContain('scripts/SLASHDO_VERSION');
+    expect(full.some((path) => path.endsWith('/Dockerfile'))).toBe(false);
     expect(full.some((path) => path.startsWith('scripts/fixtures/shellcheck/'))).toBe(false);
 
     expect(resolveTargets({
@@ -108,10 +157,13 @@ describe('shell file selection', () => {
           'client/src/App.jsx',
           'scripts/db.sh',
           '.github/actions/restore-memo-shard/action.yml',
+          '.githooks/pre-push',
+          'server/lib/agentGuard/bin/pm2',
+          'LICENSE',
           'shell/ghostty.sh',
         ]),
       },
-    })).toEqual(['scripts/db.sh', '.github/actions/restore-memo-shard/action.yml']);
+    })).toEqual(['scripts/db.sh', '.github/actions/restore-memo-shard/action.yml', '.githooks/pre-push', 'server/lib/agentGuard/bin/pm2']);
   });
 
   it('takes explicit positional paths relative to cwd for the known-bad fixture proof', () => {

@@ -3,7 +3,7 @@
 // which must stay the first import that can resolve a mocked module.
 import { describe, it, expect, vi } from 'vitest';
 import { catalogDispatch, tempDataDir, atomicWriteSpy, queueSnapshotJobs, stubs, mediaJobQueue, videoGenEvents, imageGenEvents, audioGenEvents, importFresh, flush, remoteMediaParams, remoteImageMediaParams, remoteVideoMediaParams, waitFor, persistedJobs } from './index.test.fixture.js';
-import { mkdirSync, rmSync, writeFileSync, readFileSync, renameSync, lstatSync } from 'fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, renameSync, lstatSync, existsSync } from 'fs';
 import { createHash } from 'node:crypto';
 import { join } from 'path';
 import { isGrokRestrictedRender } from '../../lib/grok/restrictedVideo.js';
@@ -21,6 +21,14 @@ describe('mediaJobQueue', () => {
     expect(persistedJobs().filter(row => row.id === jobId)).toEqual([
       expect.objectContaining({ status: 'queued', params: request.params }),
     ]);
+  });
+
+  it('refuses a free-only code animation run that would queue a paid provider, saving no job', async () => {
+    await expect(mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'fal', prompt: 'paid render' }, creativeProviderPolicy: 'local-free' }))
+      .rejects.toMatchObject({ code: 'PROVIDER_POLICY', status: 403 });
+    expect(mediaJobQueue.listJobs()).toEqual([]);
+    expect(existsSync(join(tempDataDir, 'media-jobs.json'))).toBe(false);
+    expect(stubs.generateVideo).not.toHaveBeenCalled();
   });
 
   it.each(['image', 'video'])('keeps the Mind research mark that restricts a Grok %s render', async (kind) => {
@@ -192,6 +200,68 @@ describe('mediaJobQueue', () => {
     expect(stubs.generateImage).not.toHaveBeenCalled();
   });
 
+  it('sends a reviewed edit to a peer as the saved snapshot, not the live file', async () => {
+    const source = join(tempDataDir, 'images', 'reviewed.png');
+    mkdirSync(join(tempDataDir, 'images'), { recursive: true });
+    writeFileSync(source, 'reviewed bytes');
+    const digest = createHash('sha256').update('reviewed bytes').digest('hex');
+    mediaJobQueue.quiesceMediaJobQueue();
+    const marker = { ...remoteImageMediaParams(), inputAssets: [{ role: 'referenceImages', path: source }] };
+    const job = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'edit', referenceImagePaths: [source], reviewedReferenceDigest: digest, remoteMedia: marker } });
+    const { remoteMedia, reviewedReferenceSnapshot } = mediaJobQueue.getJob(job.jobId).params;
+    expect(remoteMedia.wireVersion).toBe(2);
+    expect(remoteMedia.inputAssets[0].path).toBe(join(tempDataDir, 'imageRefs', reviewedReferenceSnapshot.filename));
+    expect(remoteMedia.inputAssets[0].path).not.toBe(source);
+  });
+
+  it.each([
+    ['a source picture is also set', (source) => ({ initImagePath: source })],
+    ['it has no reference picture', () => ({ referenceImagePaths: [] })],
+  ])('refuses a reviewed edit when %s, starting no provider work', async (_label, override) => {
+    const source = join(tempDataDir, 'images', 'reviewed.png');
+    mkdirSync(join(tempDataDir, 'images'), { recursive: true });
+    writeFileSync(source, 'reviewed bytes');
+    const digest = createHash('sha256').update('reviewed bytes').digest('hex');
+    await expect(mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'edit', referenceImagePaths: [source], reviewedReferenceDigest: digest, ...override(source) } }))
+      .rejects.toMatchObject({ code: 'REVIEWED_REFERENCE_UNSUPPORTED', status: 400 });
+    expect(mediaJobQueue.listJobs()).toEqual([]);
+    expect(stubs.generateImage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the peer input list has a different length', () => ({ inputAssets: [] })],
+    ['the peer input has the wrong role', (source) => ({ inputAssets: [{ role: 'sourceImage', path: source }] })],
+    ['the peer input is a different file', (source) => ({ inputAssets: [{ role: 'referenceImages', path: join(tempDataDir, 'images', 'other.png') }] })],
+  ])('refuses a reviewed edit to a peer when %s', async (_label, inputs) => {
+    const source = join(tempDataDir, 'images', 'reviewed.png');
+    mkdirSync(join(tempDataDir, 'images'), { recursive: true });
+    writeFileSync(source, 'reviewed bytes');
+    const digest = createHash('sha256').update('reviewed bytes').digest('hex');
+    const remoteMedia = { ...remoteImageMediaParams(), ...inputs(source) };
+    await expect(mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'edit', referenceImagePaths: [source], reviewedReferenceDigest: digest, remoteMedia } }))
+      .rejects.toMatchObject({ code: 'REVIEWED_REFERENCE_UNSUPPORTED', status: 400 });
+    expect(mediaJobQueue.listJobs()).toEqual([]);
+    expect(stubs.generateImageRemote).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['completed', { filename: 'edited.png' }],
+    ['failed', { error: 'synthetic failure' }],
+  ])('releases a reviewed snapshot for cleanup once its provider has %s', async (outcome, payload) => {
+    const source = join(tempDataDir, 'images', 'reviewed.png');
+    mkdirSync(join(tempDataDir, 'images'), { recursive: true });
+    writeFileSync(source, 'reviewed bytes');
+    const digest = createHash('sha256').update('reviewed bytes').digest('hex');
+    stubs.generateImage.mockResolvedValue({});
+    const job = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'edit', referenceImagePaths: [source], reviewedReferenceDigest: digest } });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+    const { snapshotId } = mediaJobQueue.getJob(job.jobId).params.reviewedReferenceSnapshot;
+    const snapshotState = () => JSON.parse(readFileSync(join(tempDataDir, 'imageRefs', `snapshot-${snapshotId}.json`), 'utf8')).state;
+    expect(snapshotState()).toBe('invoked');
+    imageGenEvents.emit(outcome, { generationId: job.jobId, inputProcessSettled: true, ...payload });
+    await waitFor(() => snapshotState() === 'settled');
+  });
+
   it('refuses a replaced snapshot before invoking the provider', async () => {
     const source = join(tempDataDir, 'images', 'reviewed.png');
     mkdirSync(join(tempDataDir, 'images'), { recursive: true });
@@ -241,6 +311,15 @@ describe('mediaJobQueue', () => {
     expect(mediaJobQueue.getJob(job.jobId).error).toMatch(error);
     expect(stubs.generateImage).not.toHaveBeenCalled();
     expect(stubs.generateImageRemote).not.toHaveBeenCalled();
+  });
+
+  it('rechecks Mind media rules just before a waiting draft renders and refuses it', async () => {
+    const { assertMindMediaDispatch } = await import('../persistent/mindMediaDrafts.js');
+    assertMindMediaDispatch.mockRejectedValueOnce(new Error('Mind media refused at dispatch'));
+    const job = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'mind draft', mindResearch: true } });
+    await waitFor(() => mediaJobQueue.getJob(job.jobId).status === 'failed');
+    expect(mediaJobQueue.getJob(job.jobId).error).toContain('Mind media refused at dispatch');
+    expect(stubs.generateImage).not.toHaveBeenCalled();
   });
 
   it('blocks guide generation and rechecks media policy before delayed provider dispatch', async () => {

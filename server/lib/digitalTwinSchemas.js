@@ -90,6 +90,10 @@ export const deletedDocumentSchema = z.object({
   deletedAt: z.string().min(1)
 });
 
+// Tests of a run that got no verdict; they are outside `score` and `total`.
+// Absent when every test was scored, and in runs stored before it existed.
+const notScoredSchema = z.number().int().min(1).optional();
+
 // Test history entry schema. personaId/personaName are present only when the
 // run embodied a persona (P7); older entries predate the field, so both are
 // optional — Zod strips unknown keys, so they MUST be declared here or they'd
@@ -105,6 +109,7 @@ export const testHistoryEntrySchema = z.object({
   failed: z.number().int().min(0),
   partial: z.number().int().min(0),
   total: z.number().int().min(0),
+  notScored: notScoredSchema,
   timestamp: z.string().datetime()
 });
 
@@ -120,6 +125,7 @@ export const valuesTestHistoryEntrySchema = z.object({
   partial: z.number().int().min(0),
   misaligned: z.number().int().min(0),
   total: z.number().int().min(0),
+  notScored: notScoredSchema,
   timestamp: z.string().datetime()
 });
 
@@ -135,6 +141,7 @@ export const adversarialTestHistoryEntrySchema = z.object({
   partial: z.number().int().min(0),
   breached: z.number().int().min(0),
   total: z.number().int().min(0),
+  notScored: notScoredSchema,
   timestamp: z.string().datetime()
 });
 
@@ -150,6 +157,7 @@ export const multiTurnTestHistoryEntrySchema = z.object({
   partial: z.number().int().min(0),
   inconsistent: z.number().int().min(0),
   total: z.number().int().min(0),
+  notScored: notScoredSchema,
   timestamp: z.string().datetime()
 });
 

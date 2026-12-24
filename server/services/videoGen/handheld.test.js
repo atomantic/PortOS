@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { execFileSync } from 'child_process';
-import { mkdirSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 
@@ -9,6 +9,29 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-handheld-') }));
 afterAll(cleanupTempDataRoots);
 vi.mock('../instanceIdentity.js', async (importOriginal) => ({ ...(await importOriginal()), getInstanceId: async () => 'local-inst' }));
+
+// Failure injection: the shake can fail after writing a partial file, and the history save can fail after the thumbnail exists.
+const faults = vi.hoisted(() => ({ encode: false, save: false }));
+vi.mock('../../lib/ffmpeg.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    filterVideoFrames: async (src, out, opts) => {
+      if (!faults.encode) return actual.filterVideoFrames(src, out, opts);
+      writeFileSync(out, 'partial encode');
+      return { ok: false, reason: 'simulated encode failure' };
+    },
+  };
+});
+vi.mock('./history.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    mutateVideoHistory: (...args) => (faults.save
+      ? Promise.reject(new Error('simulated save failure'))
+      : actual.mutateVideoHistory(...args)),
+  };
+});
 
 const hasFfmpeg = (() => {
   try {
@@ -24,6 +47,7 @@ const { PATHS } = await import('../../lib/fileUtils.js');
 const { probeFrameCount, probeVideoStreamInfo } = await import('../../lib/ffmpeg.js');
 
 const SOURCE_ID = '33333333-3333-4333-8333-333333333333';
+const listFiles = (dir) => (existsSync(dir) ? readdirSync(dir).sort() : []);
 
 describe.skipIf(!hasFfmpeg)('handheldHistoryItem (real ffmpeg)', () => {
   beforeEach(async () => {
@@ -53,6 +77,36 @@ describe.skipIf(!hasFfmpeg)('handheldHistoryItem (real ffmpeg)', () => {
 
   it('refuses settings that move nothing, writing nothing', async () => {
     await expect(handheldHistoryItem(SOURCE_ID, { shake: 0, steps: 0 })).rejects.toMatchObject({ code: 'HANDHELD_STILL' });
+    expect((await loadHistory()).map((h) => h.id)).toEqual([SOURCE_ID]);
+  });
+
+  // Uniquely catches a failed shake that leaves its partial clip on disk.
+  it('leaves no clip, thumbnail or gallery row after a failed encode', async () => {
+    const videosBefore = listFiles(PATHS.videos);
+    const thumbsBefore = listFiles(PATHS.videoThumbnails);
+    faults.encode = true;
+    try {
+      await expect(handheldHistoryItem(SOURCE_ID, { shake: 0.6, steps: 0.5, seed: 12 })).rejects.toMatchObject({ code: 'FFMPEG_FAILED' });
+    } finally {
+      faults.encode = false;
+    }
+    expect(listFiles(PATHS.videos)).toEqual(videosBefore);
+    expect(listFiles(PATHS.videoThumbnails)).toEqual(thumbsBefore);
+    expect((await loadHistory()).map((h) => h.id)).toEqual([SOURCE_ID]);
+  });
+
+  // Uniquely catches a failed history save that leaves the finished clip and its thumbnail behind.
+  it('leaves no clip, thumbnail or gallery row after a failed save', async () => {
+    const videosBefore = listFiles(PATHS.videos);
+    const thumbsBefore = listFiles(PATHS.videoThumbnails);
+    faults.save = true;
+    try {
+      await expect(handheldHistoryItem(SOURCE_ID, { shake: 0.6, steps: 0.5, seed: 12 })).rejects.toThrow('simulated save failure');
+    } finally {
+      faults.save = false;
+    }
+    expect(listFiles(PATHS.videos)).toEqual(videosBefore);
+    expect(listFiles(PATHS.videoThumbnails)).toEqual(thumbsBefore);
     expect((await loadHistory()).map((h) => h.id)).toEqual([SOURCE_ID]);
   });
 });

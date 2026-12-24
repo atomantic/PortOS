@@ -2,7 +2,8 @@ import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { askSourceId } from '../../lib/askConversationIds.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getActivities } from '../meatspace/meatspaceCalendar.js';
-import { callProviderAISimple, parseLLMJSON } from '../aiProvider.js';
+import { parseLLMJSON } from '../aiProvider.js';
+import { runPrivatePrompt } from '../privatePrompt.js';
 import { userLocalToday } from '../userTimezone.js';
 import {
   goalTypeEnum,
@@ -705,7 +706,10 @@ Respond with a JSON array only (no markdown fences, no explanation). Each elemen
 - "targetDate": string (YYYY-MM-DD format)
 - "order": number (0-based index)`;
 
-  const result = await callProviderAISimple(provider, selectedModel, prompt, { source: 'goal-phases', max_tokens: GOAL_ANSWER_MAX_TOKENS, effort });
+  const result = await runPrivatePrompt({
+    provider, model: selectedModel, effort, prompt,
+    source: 'goal-phases', maxTokens: GOAL_ANSWER_MAX_TOKENS,
+  });
   if (result.error) throw new ServerError(`AI generation failed: ${result.error}`, { status: 502, code: 'AI_ERROR' });
 
   let parsed;
@@ -787,7 +791,10 @@ Respond with a JSON array only (no markdown fences, no explanation). Each elemen
 ${goal.targetDate ? '- "targetDate": string (YYYY-MM-DD format)\n' : ''}- "order": number (0-based index)
 - "tasks": array of { "title": string, "priority": "low"|"medium"|"high", "estimateMinutes": number (whole minutes) }`;
 
-  const result = await callProviderAISimple(provider, selectedModel, prompt, { source: 'goal-decomposition', max_tokens: GOAL_ANSWER_MAX_TOKENS, temperature: 0.4, effort });
+  const result = await runPrivatePrompt({
+    provider, model: selectedModel, effort, prompt,
+    source: 'goal-decomposition', temperature: 0.4, maxTokens: GOAL_ANSWER_MAX_TOKENS,
+  });
   if (result.error) throw new ServerError(`AI decomposition failed: ${result.error}`, { status: 502, code: 'AI_ERROR' });
 
   let parsed;
@@ -914,7 +921,10 @@ Respond with JSON only (no markdown fences). The response must be an object with
 - "suggestedSubApex": array of { "title": string, "description": string, "category": string, "suggestedParentId": string|null } — suggest 0-3 sub-apex goals if the existing goals don't cover major life pillars well. Set suggestedParentId to the apex goal's existingId or "__new_apex__" if suggesting a new apex.
 - "analysis": string — 2-3 sentences summarizing the person's core purpose and how their goals connect.`;
 
-  const result = await callProviderAISimple(provider, selectedModel, prompt, { source: 'goal-organization', max_tokens: GOAL_ANSWER_MAX_TOKENS, temperature: 0.4, effort });
+  const result = await runPrivatePrompt({
+    provider, model: selectedModel, effort, prompt,
+    source: 'goal-organization', temperature: 0.4, maxTokens: GOAL_ANSWER_MAX_TOKENS,
+  });
   if (result.error) throw new ServerError(`AI organization failed: ${result.error}`, { status: 502, code: 'AI_ERROR' });
 
   let parsed;
@@ -1049,7 +1059,10 @@ Respond with JSON only (no markdown fences). The response must be an object with
 - "recommendations": string[] — 2-4 specific, actionable next steps
 - "encouragement": string — 1 brief motivational sentence`;
 
-  const result = await callProviderAISimple(provider, selectedModel, prompt, { source: 'goal-check-in', max_tokens: GOAL_ANSWER_MAX_TOKENS, temperature: 0.5, effort });
+  const result = await runPrivatePrompt({
+    provider, model: selectedModel, effort, prompt,
+    source: 'goal-check-in', temperature: 0.5, maxTokens: GOAL_ANSWER_MAX_TOKENS,
+  });
   if (result.error) throw new ServerError(`AI check-in failed: ${result.error}`, { status: 502, code: 'AI_ERROR' });
 
   let parsed;

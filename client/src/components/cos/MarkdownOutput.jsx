@@ -1,3 +1,5 @@
+import { memo, useMemo } from 'react';
+
 // Inline markdown parser — replaces react-markdown
 
 // `![alt](url)` image embeds are matched BEFORE the `[text](url)` link form so
@@ -212,10 +214,16 @@ function parseBlocks(md, baseLevel, { linkifyText, preserveLineBreaks, allowImag
 // own tracker, and how a vault note turns `[[wikilinks]]` into in-app buttons
 // and `#tags` into tinted spans. Omit it and the text renders exactly as
 // before.
-export default function MarkdownOutput({ content, baseLevel = 3, linkifyText = null, preserveLineBreaks = false, allowImages = true }) {
+const MarkdownOutput = memo(function MarkdownOutput({ content, baseLevel = 3, linkifyText = null, preserveLineBreaks = false, allowImages = true }) {
+  const blocks = useMemo(
+    () => parseBlocks(content, baseLevel, { linkifyText, preserveLineBreaks, allowImages }),
+    [content, baseLevel, linkifyText, preserveLineBreaks, allowImages],
+  );
   return (
     <div className="markdown-output min-w-0 overflow-hidden break-words">
-      {parseBlocks(content, baseLevel, { linkifyText, preserveLineBreaks, allowImages })}
+      {blocks}
     </div>
   );
-}
+});
+
+export default MarkdownOutput;

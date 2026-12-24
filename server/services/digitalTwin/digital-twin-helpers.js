@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { existsSync } from 'fs';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
+import { extractJson } from '../../lib/jsonExtract.js';
 import { isLoopbackEndpoint } from '../../lib/localEndpoint.js';
 import { hasLocalRuntimeMarker } from '../../lib/aiToolkit/internal/localRuntimeMarkers.js';
 import { isOllamaBackedProvider } from '../../lib/aiToolkit/internal/ollamaBacked.js';
@@ -33,28 +34,32 @@ export function now() {
   return new Date().toISOString();
 }
 
+/** Shown when a model answered but nothing usable could be read from the reply. */
+export const UNREADABLE_REPLY = "The model's reply could not be read, so there is no result. Run it again, or pick another model.";
+
+/** The verdict of a test the scorer did not judge. It counts in neither the score nor the total. */
+export const unscored = (why) => ({ result: 'unscored', reasoning: why });
+
 /**
- * Parse a JSON-ish scorer response into { result, reasoning }. Tolerates both
- * `"result": "x"` and `result: x` shapes. `verdicts` lists the recognized
- * result tokens in priority order (first match wins); anything unrecognized
- * falls back to `fallback`. Shared by the behavioral and values-alignment
- * test scorers.
+ * Parse a JSON-ish scorer response into { result, reasoning }. `verdicts` lists
+ * the suite's pass and fail tokens in priority order; `partial` is always read.
+ * A reply that parses as JSON with a `result` answers in that field alone, as a
+ * whole word. Otherwise a `result: x` that opens a line or a field counts. A
+ * reply with neither is unscored, never a half point.
  */
-export function parseScorerVerdict(response, verdicts, fallback = 'partial') {
-  let result = fallback;
-  for (const v of verdicts) {
-    // Anchor on `result:` so a verdict word appearing inside the reasoning
-    // doesn't false-match, but tolerate the whitespace/quote variations LLMs
-    // actually emit — `"result": "held"`, `"result":"held"`, `result: held`,
-    // pretty-printed or compact JSON all parse the same.
-    if (new RegExp(`result"?\\s*:\\s*"?${v}\\b`, 'i').test(response)) {
-      result = v;
-      break;
-    }
-  }
+export function parseScorerVerdict(response, verdicts) {
+  const allowed = [...verdicts, 'partial'];
+  const { value: parsed } = extractJson(response, {
+    skipInnerFence: true,
+    shapePredicate: (value) => typeof value?.result === 'string'
+  });
+  // Text such as `expected result: passed` inside the reasoning is not a verdict.
+  const result = typeof parsed?.result === 'string'
+    ? allowed.find((v) => v === parsed.result.trim().toLowerCase())
+    : allowed.find((v) => new RegExp(`(?:^|[\\n{,])[\\s*_-]*"?result"?\\s*:\\s*"?${v}(?![\\w-])`, 'i').test(response));
+  if (!result) return unscored("The scorer's reply had no readable verdict.");
   const reasoningMatch = response.match(/"reasoning":\s*"([^"]+)"/);
-  const reasoning = reasoningMatch ? reasoningMatch[1] : response.substring(0, 200);
-  return { result, reasoning };
+  return { result, reasoning: reasoningMatch ? reasoningMatch[1] : response.substring(0, 200) };
 }
 
 /**

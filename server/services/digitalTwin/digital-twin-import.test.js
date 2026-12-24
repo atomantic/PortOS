@@ -36,7 +36,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getProviderById.mockResolvedValue({ id: providerId, enabled: true });
   buildPrompt.mockResolvedValue('Synthetic prompt');
-  callProviderAI.mockResolvedValue({ text: '{"insights":{"patterns":[]}}' });
+  callProviderAI.mockResolvedValue({ text: '{"insights":{"patterns":["Example pattern"]}}' });
 });
 
 describe('analyzeImportedData', () => {
@@ -129,6 +129,32 @@ describe('analyzeImportedData', () => {
     expect(dataDescription).toContain('Event types: work: 1, social: 1');
     expect(dataDescription).toContain('Categories: Planning, Internal');
     expect(dataDescription).toContain('Recurring commitments: Project sync');
+  });
+});
+
+describe('reading the import analysis reply', () => {
+  const books = 'Title,Author,My Rating\nExample Book,Example Author,5';
+  const run = () => analyzeImportedData('goodreads', books, providerId, model);
+
+  it.each([
+    ['plain prose', { text: 'You seem to like long books.' }],
+    ['an empty reply', { text: '' }],
+    ['a top-level array', { text: '[{"insights":{"patterns":["Long books"]}}]' }],
+    ['an object with nothing in it', { text: '{"insights":{},"suggestedDocuments":[],"rawSummary":""}' }],
+    ['only empty lists and blank text', { text: '{"insights":{"patterns":[],"preferences":[""]},"suggestedDocuments":[{"filename":"A.md","content":" "}],"rawSummary":" "}' }],
+  ])('is an error for %s', async (_name, reply) => {
+    callProviderAI.mockResolvedValue(reply);
+    expect(await run()).toEqual({ error: expect.stringMatching(/could not be read/) });
+  });
+
+  it('answers with the error of a failed call', async () => {
+    callProviderAI.mockResolvedValue({ error: 'Provider timeout' });
+    expect(await run()).toEqual({ error: 'Provider timeout' });
+  });
+
+  it('never passes on a suggestion list that is not a list', async () => {
+    callProviderAI.mockResolvedValue({ text: '{"suggestedDocuments":{"filename":"A.md"},"rawSummary":"Likes long books."}' });
+    expect(await run()).toMatchObject({ insights: {}, suggestedDocuments: [], rawSummary: 'Likes long books.' });
   });
 });
 

@@ -72,15 +72,35 @@ describe('GitHub Actions immutable pin contract', () => {
     expect(findUnpinnedUses('      - uses: ./.github/actions/setup-server')).toEqual([]);
   });
 
-  it('grants contents write only to the release publishing job', () => {
+  it('grants release write scopes only to the release publishing job', () => {
     const releasePath = join(WORKFLOWS_DIR, 'release.yml');
     const release = readText(releasePath);
+    const releaseWriteScopes = ['contents: write', 'id-token: write', 'attestations: write'];
+    const scopePattern = (scope) => new RegExp(`^\\s+${scope}\\s*$`, 'gm');
 
     for (const filename of WORKFLOW_FILES.filter((path) => path !== releasePath)) {
       const yaml = readText(filename);
-      expect(yaml, relative(REPO_ROOT, filename)).not.toMatch(/^\s+contents: write\s*$/m);
+      for (const scope of releaseWriteScopes) {
+        expect(yaml, `${relative(REPO_ROOT, filename)} must not grant ${scope}`).not.toMatch(scopePattern(scope));
+      }
     }
-    expect(release.match(/^\s+contents: write\s*$/gm)).toHaveLength(1);
-    expect(workflowJobs(release).release).toMatch(/^ {4}permissions:\n {6}contents: write$/m);
+
+    expect(release).toMatch(/^permissions:\n {2}contents: read\n/m);
+    for (const scope of releaseWriteScopes) {
+      expect(release.match(scopePattern(scope)), `release.yml ${scope} count`).toHaveLength(1);
+    }
+
+    const jobs = workflowJobs(release);
+    for (const [jobId, body] of Object.entries(jobs)) {
+      if (jobId === 'release') continue;
+      for (const scope of releaseWriteScopes) {
+        expect(body, `release.yml job ${jobId} must not grant ${scope}`).not.toMatch(scopePattern(scope));
+      }
+    }
+
+    const permBlock = jobs.release.match(/^ {4}permissions:\n((?: {6}[a-z-]+: (?:read|write)\n)+)/m);
+    expect(permBlock).not.toBeNull();
+    const declared = permBlock[1].trim().split('\n').map((line) => line.trim());
+    expect(declared).toEqual(releaseWriteScopes);
   });
 });

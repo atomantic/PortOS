@@ -33,12 +33,6 @@ export const SELF_IMPROVEMENT_TASK_TYPES = [
   // {trackerInstructions} (TRACKER_FILING_PRESETS['plan-feature']).
   'plan-feature',
   'repo-maintenance',
-  // Always-filing research type (TRACKER_FILING_PRESETS), like plan-feature.
-  'media-render-research',
-  // Proposes automations from the machine-local operator-action ledger (services/userActions.js);
-  // never edits settings or schedules itself. Install-wide. Its buildTaskInput hook
-  // (userActionReviewHooks.js) skips dispatch when the ledger is empty so no provider call is burned.
-  'user-action-review',
   // buildTaskInput (errorLogTriageHooks.js) does the whole pass deterministically and never spawns an agent.
   'error-log-triage',
   // Programmatic handlers (services/scheduledHandlers/) PortOS executes itself: no agent, CoS task or

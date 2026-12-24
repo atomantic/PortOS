@@ -12,11 +12,11 @@ describe('taskTypeHooks registry', () => {
     expect(typeof await getTaskOutputHook('pr-reviewer')).toBe('function');
   });
 
-  it('resolves an input hook but no output hook for user-action-review', async () => {
-    // Input-only registration: the empty-ledger skip is the whole hook. The
-    // agent's deliverable (filed issues / queued tasks) has no output payload.
-    expect(typeof await getTaskInputHook('user-action-review')).toBe('function');
-    expect(await getTaskOutputHook('user-action-review')).toBeNull();
+  it('resolves an input hook but no output hook for error-log-triage', async () => {
+    // Input-only registration: the deterministic triage is the whole hook. The
+    // run spawns no agent, so there is no output payload.
+    expect(typeof await getTaskInputHook('error-log-triage')).toBe('function');
+    expect(await getTaskOutputHook('error-log-triage')).toBeNull();
   });
 
   it('returns null for a task type with no registered hooks', async () => {
@@ -30,7 +30,7 @@ describe('taskTypeHooks registry', () => {
 
 describe('isProgrammaticIoTaskType (#2700)', () => {
   it('recognizes a registered programmatic-I/O task type', () => {
-    expect(isProgrammaticIoTaskType('user-action-review')).toBe(true);
+    expect(isProgrammaticIoTaskType('error-log-triage')).toBe(true);
     expect(isProgrammaticIoTaskType('pr-reviewer')).toBe(true);
   });
 
@@ -47,10 +47,10 @@ describe('isProgrammaticIoTaskType (#2700)', () => {
 
 describe('resolveTaskHookType', () => {
   it('prefers the live scheduled type and supports archived task projections', () => {
-    expect(resolveTaskHookType({ taskType: 'internal', metadata: { analysisType: 'user-action-review', taskAnalysisType: 'pr-reviewer' } }))
-      .toBe('user-action-review');
-    expect(resolveTaskHookType({ taskType: 'internal', metadata: { taskAnalysisType: 'user-action-review' } }))
-      .toBe('user-action-review');
-    expect(resolveTaskHookType({ taskType: 'user-action-review', metadata: {} })).toBe('user-action-review');
+    expect(resolveTaskHookType({ taskType: 'internal', metadata: { analysisType: 'error-log-triage', taskAnalysisType: 'pr-reviewer' } }))
+      .toBe('error-log-triage');
+    expect(resolveTaskHookType({ taskType: 'internal', metadata: { taskAnalysisType: 'error-log-triage' } }))
+      .toBe('error-log-triage');
+    expect(resolveTaskHookType({ taskType: 'error-log-triage', metadata: {} })).toBe('error-log-triage');
   });
 });

@@ -28,6 +28,7 @@ import {
 } from './lib/ciPlanOutput.js';
 import { collectPlanInputs } from './lib/ciPlanInputs.js';
 import { DEPENDENCY_MANIFEST_RE, macosDependencyRisk } from './lib/ciPlanDependencies.js';
+import { selectShellFiles } from './lib/shellcheck.js';
 import { changedReleaseVersion } from './release-version-change.js';
 
 /**
@@ -218,6 +219,8 @@ function buildSuitePlan(changedFiles, {
   // Changed dependency manifest → classifyDependencyChange() verdict. A
   // manifest with no verdict escalates Windows (fail closed).
   dependencyChanges = {},
+  // Precomputed shebang-verified POSIX shell scripts among changed present files.
+  shellFiles = null,
 } = {}) {
   const changed = uniqueSorted(changedFiles.filter(Boolean));
   const trackedSet = new Set(trackedFiles);
@@ -228,7 +231,7 @@ function buildSuitePlan(changedFiles, {
   });
   if (earlyPlan) return earlyPlan;
   if (ciTier === 'pr') {
-    return pullRequestSuitePlan(changed, relevant, trackedSet, { nearestTests, browserProfile: effectiveBrowserProfile });
+    return pullRequestSuitePlan(changed, relevant, trackedSet, { nearestTests, browserProfile: effectiveBrowserProfile, shellFiles });
   }
 
   const { executable, fixtureTests, unknown, missingFixtureOwners } = classifyNonExecutableChanges(relevant, trackedSet);
@@ -279,7 +282,9 @@ function buildSuitePlan(changedFiles, {
   });
 
   // Deleted paths cannot be passed as exact lint selectors.
-  const lintFiles = changed.filter((path) => isLintSurface(path) && trackedSet.has(path));
+  const shellSet = shellFiles ? new Set(shellFiles) : null;
+  const lintFiles = changed.filter((path) => isLintSurface(path, { shellFiles: shellSet }) && trackedSet.has(path));
+  const shellLint = lintFiles.some((path) => (shellSet ? shellSet.has(path) : selectShellFiles([path]).length > 0));
 
   return finishPlan({
     full: false,
@@ -296,6 +301,7 @@ function buildSuitePlan(changedFiles, {
     db,
     dbLiveRestore,
     lint: { mode: lintFiles.length > 0 ? 'files' : 'skip', files: lintFiles },
+    shellLint,
     build: hasClientSource,
     smoke: hasServerSource || hasServerSeed,
     windows,
@@ -311,7 +317,7 @@ function buildSuitePlan(changedFiles, {
  * single runner has room. No file widens it to a full run, however many modules import it: `main` runs every test
  * after the merge, and no automatic update installs a commit it did not pass (docs/TESTING_STRATEGY.md).
  */
-function pullRequestSuitePlan(changed, relevant, trackedSet, { nearestTests, browserProfile }) {
+function pullRequestSuitePlan(changed, relevant, trackedSet, { nearestTests, browserProfile, shellFiles = null }) {
   const sources = relevant.filter((path) => isExecutable(path) && !isTestFile(path));
   const own = [
     ...relevant.filter(isTestFile),
@@ -332,7 +338,9 @@ function pullRequestSuitePlan(changed, relevant, trackedSet, { nearestTests, bro
     }
     return uniqueSorted(files);
   };
-  const lintFiles = changed.filter((path) => isLintSurface(path) && trackedSet.has(path));
+  const shellSet = shellFiles ? new Set(shellFiles) : null;
+  const lintFiles = changed.filter((path) => isLintSurface(path, { shellFiles: shellSet }) && trackedSet.has(path));
+  const shellLint = lintFiles.some((path) => (shellSet ? shellSet.has(path) : selectShellFiles([path]).length > 0));
   return finishPlan({
     full: false,
     reason: 'pull request check: edited tests, guards and the nearest tests',
@@ -344,6 +352,7 @@ function pullRequestSuitePlan(changed, relevant, trackedSet, { nearestTests, bro
     db: false,
     dbLiveRestore: false,
     lint: { mode: lintFiles.length > 0 ? 'files' : 'skip', files: lintFiles },
+    shellLint,
     // The browser bundle imports server/lib modules too.
     build: sources.some((path) => path.startsWith('client/') || path.startsWith('server/lib/')),
     smoke: sources.some((path) => isServerSeed(path) || (isServerRunnerFile(path) && !isKnownByName(path))),
@@ -384,6 +393,7 @@ function selectEarlySuitePlan(changed, trackedSet, {
           db: false,
           dbLiveRestore: false,
           lint: { mode: 'full', files: [] },
+          shellLint: true,
           build: workspace === 'client',
           smoke: workspace === 'server',
           windows: false,
@@ -413,6 +423,7 @@ function selectEarlySuitePlan(changed, trackedSet, {
     db: false,
     dbLiveRestore: false,
     lint: { mode: 'skip', files: [] },
+    shellLint: false,
     build: false,
     smoke: false,
     windows: false,
@@ -613,6 +624,7 @@ function fullPlan(changedFiles, reason, options = {}) {
     db: true,
     dbLiveRestore: true,
     lint: { mode: 'full', files: [] },
+    shellLint: true,
     build: true,
     smoke: true,
     windows,
@@ -660,7 +672,7 @@ async function main() {
   const predecessorGreenSha = process.env.CI_PREDECESSOR_GREEN_SHA || undefined;
   let moduleGraph = null;
   const {
-    changedFiles, trackedFiles, pathContractTests, clientDependencies, clientTestDependencies,
+    changedFiles, trackedFiles, shellFiles, pathContractTests, clientDependencies, clientTestDependencies,
     dbLiveRestoreInputs, browserDependencies,
     dependencyChanges, linuxContainmentInputs, supercolliderLiveInputs, dockerContainmentLiveInputs, serverReach,
     clientReach, clientBrowserReach, gatedChangedFiles, gatedDependencyChanges,
@@ -674,6 +686,7 @@ async function main() {
   });
   const options = {
     trackedFiles,
+    shellFiles,
     ciTier,
     forceFull,
     forceFullReason,

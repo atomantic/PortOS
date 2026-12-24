@@ -97,6 +97,8 @@ jobs:
     needs: [version, full-ci]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     runs-on: ubuntu-latest
     timeout-minutes: 20
     if: always() && !cancelled() && needs.version.result == 'success' && needs.version.outputs.version != '' && needs.version.outputs.published != 'true'
@@ -201,6 +203,44 @@ jobs:
           echo "body_path=$BODY_FILE" >> "$GITHUB_OUTPUT"
           echo "release_title=$RELEASE_TITLE" >> "$GITHUB_OUTPUT"
 
+      - name: Package release archive and checksums
+        id: package
+        if: steps.release-check.outputs.exists == 'false'
+        env:
+          RELEASE_TAG: v${{ needs.version.outputs.version }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          DIST_DIR="$RUNNER_TEMP/release-assets"
+          ARCHIVE_NAME="portos-${RELEASE_TAG}.tar.gz"
+          rm -rf "$DIST_DIR"
+          mkdir -p "$DIST_DIR"
+
+          # git archive reads directly from TARGET_SHA with commit timestamps and
+          # zeroed ownership; gzip -n omits the header timestamp/filename so the
+          # archive is byte-for-byte deterministic for a given commit and version.
+          git archive --format=tar --prefix="portos-${RELEASE_TAG}/" "$TARGET_SHA" \
+            | gzip -n > "$DIST_DIR/$ARCHIVE_NAME"
+
+          (
+            cd "$DIST_DIR" && \
+              sha256sum "$ARCHIVE_NAME" > SHA256SUMS && \
+              sha256sum -c SHA256SUMS
+          )
+
+          echo "archive_path=$DIST_DIR/$ARCHIVE_NAME" >> "$GITHUB_OUTPUT"
+          echo "checksums_path=$DIST_DIR/SHA256SUMS" >> "$GITHUB_OUTPUT"
+
+      # Attest before publishing so a failed attestation blocks publication
+      # instead of leaving an already-published tag unattested on rerun.
+      - name: Attest build provenance
+        if: steps.release-check.outputs.exists == 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ steps.package.outputs.archive_path }}
+            ${{ steps.package.outputs.checksums_path }}
+
       # The preinstalled gh CLI replaces a third-party release action: it is the
       # only publication path in this privileged contents:write job. --target
       # creates a missing tag at the exact commit CI verified; without it GitHub
@@ -213,9 +253,13 @@ jobs:
           RELEASE_TAG: v${{ needs.version.outputs.version }}
           RELEASE_TITLE: ${{ steps.changelog.outputs.release_title }}
           BODY_FILE: ${{ steps.changelog.outputs.body_path }}
+          ARCHIVE_PATH: ${{ steps.package.outputs.archive_path }}
+          CHECKSUMS_PATH: ${{ steps.package.outputs.checksums_path }}
           TARGET_SHA: ${{ github.sha }}
         run: |
           gh release create "$RELEASE_TAG" \
+            "$ARCHIVE_PATH" \
+            "$CHECKSUMS_PATH" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$TARGET_SHA" \
             --title "$RELEASE_TITLE" \

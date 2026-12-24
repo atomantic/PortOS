@@ -2,8 +2,9 @@ import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
 import { extractJson } from '../../lib/jsonExtract.js';
+import { isPlainObject } from '../../lib/objects.js';
 import { assertContentFitsWindow } from '../../lib/contextBudget.js';
-import { callProviderAI, now } from './digital-twin-helpers.js';
+import { callProviderAI, now, UNREADABLE_REPLY } from './digital-twin-helpers.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 import { digitalTwinEvents, loadMeta } from './digital-twin-meta.js';
 import { createDocument, updateDocument } from './digital-twin-documents.js';
@@ -291,28 +292,28 @@ async function analyzeWithPrompt(prompt, providerId, model, source, parsedData) 
   }
 
   const result = await callProviderAI(provider, model, prompt);
-  if (!result.error && result.text) {
-    return parseImportAnalysisResponse(result.text, source, parsedData, prompt);
-  }
+  if (result.error) return { error: result.error };
 
-  return { error: result.error || 'Provider request failed' };
+  return parseImportAnalysisResponse(result.text || '', source, parsedData, prompt) ?? { error: UNREADABLE_REPLY };
+}
+
+// Empty lists and blank strings, at any depth, are nothing to show.
+function hasContent(value) {
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (value && typeof value === 'object') return Object.values(value).some(hasContent);
+  return typeof value === 'number';
 }
 
 /**
- * Parse AI response for import analysis
+ * Parse AI response for import analysis. `null` when the reply holds no
+ * insights, documents or summary: that is no result, not an empty one.
  */
 function parseImportAnalysisResponse(response, source, parsedData, promptToStrip = '') {
-  const responseSource = promptToStrip && typeof response === 'string' && response.includes(promptToStrip)
+  const responseSource = promptToStrip && response.includes(promptToStrip)
     ? response.replace(promptToStrip, '')
     : response;
-  if (typeof responseSource === 'string' && /^\s*(?:```(?:json)?\s*)?\[/.test(responseSource)) {
-    return {
-      source,
-      itemCount: Array.isArray(parsedData) ? parsedData.length : (parsedData.artists?.length || 0),
-      insights: { patterns: [], preferences: [] },
-      rawSummary: response
-    };
-  }
+  // A top-level array is not the asked shape; its first item must not stand in for the answer.
+  if (/^\s*(?:```(?:json)?\s*)?\[/.test(responseSource)) return null;
   const { value: parsed } = extractJson(responseSource, {
     // Import prompts contain a fenced response shape. Walk all balanced
     // candidates and prefer an analysis-shaped object after any prompt echo.
@@ -320,19 +321,19 @@ function parseImportAnalysisResponse(response, source, parsedData, promptToStrip
     shapePredicate: (value) => value && typeof value === 'object' && !Array.isArray(value)
       && ('insights' in value || 'suggestedDocuments' in value || 'rawSummary' in value),
   });
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    return {
-      source,
-      itemCount: Array.isArray(parsedData) ? parsedData.length : (parsedData.artists?.length || 0),
-      ...parsed
-    };
-  }
+
+  const insights = isPlainObject(parsed?.insights) ? parsed.insights : {};
+  const suggestedDocuments = (Array.isArray(parsed?.suggestedDocuments) ? parsed.suggestedDocuments : [])
+    .filter((doc) => typeof doc?.content === 'string' && doc.content.trim());
+  const rawSummary = typeof parsed?.rawSummary === 'string' ? parsed.rawSummary : '';
+  if (![insights, suggestedDocuments, rawSummary].some(hasContent)) return null;
 
   return {
     source,
     itemCount: Array.isArray(parsedData) ? parsedData.length : (parsedData.artists?.length || 0),
-    insights: { patterns: [], preferences: [] },
-    rawSummary: response
+    insights,
+    suggestedDocuments,
+    rawSummary
   };
 }
 

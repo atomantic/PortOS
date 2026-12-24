@@ -46,9 +46,6 @@ vi.mock('../services/apiInstances.js', () => ({
   retryTailcatServe: vi.fn(),
   stopTailcatServe: vi.fn(),
 }));
-vi.mock('../services/apiAgents.js', () => ({
-  getCosJob: vi.fn().mockResolvedValue(null),
-}));
 vi.mock('../services/apiPeerSync.js', () => ({
   listPeerSubscriptions: vi.fn(),
 }));
