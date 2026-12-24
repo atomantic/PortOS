@@ -8,7 +8,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { isDirectlyInvoked } from './lib/directInvocation.js';
@@ -65,14 +65,28 @@ function defaultExtract(archivePath, binDir) {
   if (r.status !== 0) throw new Error('tar extraction failed');
 }
 
-/** Download, verify, then extract. Throws before extraction on a bad checksum. */
-export async function installRuff({ dir, fetchArchive = downloadArchive, extract = defaultExtract } = {}) {
+/**
+ * Download (or reuse a cached archive), verify its SHA-256, then extract.
+ * Throws before extraction on a bad checksum, including on cache hits.
+ */
+export async function installRuff({
+  dir,
+  fetchArchive = downloadArchive,
+  extract = defaultExtract,
+  expectedSha256 = RUFF_SHA256_LINUX_AMD64,
+} = {}) {
+  const cacheDir = join(dir, 'ruff-cache');
   const binDir = join(dir, 'ruff-bin');
+  mkdirSync(cacheDir, { recursive: true });
   mkdirSync(binDir, { recursive: true });
-  const bytes = await fetchArchive(archiveUrl());
-  verifySha256(bytes);
-  const archivePath = join(dir, archiveName());
-  writeFileSync(archivePath, bytes);
+  const archivePath = join(cacheDir, archiveName());
+  if (existsSync(archivePath)) {
+    verifySha256(readFileSync(archivePath), expectedSha256);
+  } else {
+    const bytes = await fetchArchive(archiveUrl());
+    verifySha256(bytes, expectedSha256);
+    writeFileSync(archivePath, bytes);
+  }
   extract(archivePath, binDir);
   return binDir;
 }

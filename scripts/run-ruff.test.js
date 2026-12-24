@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -29,10 +29,41 @@ describe('pinned ruff', () => {
     const extract = vi.fn();
     await expect(installRuff({ dir, fetchArchive: async (u) => { urls.push(u); return bytes; }, extract })).rejects.toThrow(/checksum mismatch/);
     expect(extract).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, 'ruff-cache', archiveName()))).toBe(false);
     expect(urls).toEqual([archiveUrl()]);
     expect(archiveUrl()).toBe(`https://github.com/astral-sh/ruff/releases/download/${RUFF_VERSION}/${archiveName()}`);
     expect(() => verifySha256(bytes, createHash('sha256').update(bytes).digest('hex'))).not.toThrow();
     expect(RUFF_SHA256_LINUX_AMD64).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('caches the verified archive and re-verifies SHA-256 on cache hits before extraction', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ruff-cache-'));
+    roots.push(dir);
+    const bytes = Buffer.from('valid-archive-payload');
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const fetchArchive = vi.fn(async () => bytes);
+    const extract = vi.fn();
+
+    const binDir = await installRuff({ dir, fetchArchive, extract, expectedSha256: digest });
+    const cachedArchive = join(dir, 'ruff-cache', archiveName());
+    expect(binDir).toBe(join(dir, 'ruff-bin'));
+    expect(fetchArchive).toHaveBeenCalledTimes(1);
+    expect(extract).toHaveBeenCalledWith(cachedArchive, binDir);
+    expect(readFileSync(cachedArchive)).toEqual(bytes);
+
+    // Second run reuses the cached archive without downloading and still verifies its checksum.
+    fetchArchive.mockClear();
+    extract.mockClear();
+    await installRuff({ dir, fetchArchive, extract, expectedSha256: digest });
+    expect(fetchArchive).not.toHaveBeenCalled();
+    expect(extract).toHaveBeenCalledWith(cachedArchive, binDir);
+
+    // Tampered or corrupted cache entry fails closed before extraction.
+    writeFileSync(cachedArchive, Buffer.from('tampered-archive'));
+    extract.mockClear();
+    await expect(installRuff({ dir, fetchArchive, extract, expectedSha256: digest })).rejects.toThrow(/checksum mismatch/);
+    expect(fetchArchive).not.toHaveBeenCalled();
+    expect(extract).not.toHaveBeenCalled();
   });
 
   describe('archive download', () => {
@@ -71,10 +102,12 @@ describe('pinned ruff', () => {
     });
   });
 
-  it('keeps the pins out of the CI workflow', () => {
+  it('keeps the pins out of the CI workflow and caches the archive rather than the binary', () => {
     const ci = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
     expect(ci).not.toContain(RUFF_SHA256_LINUX_AMD64);
     expect(ci).toContain('node scripts/install-ruff.js');
+    expect(ci).toContain('${{ runner.temp }}/ruff-cache');
+    expect(ci).not.toContain('${{ runner.temp }}/ruff-bin');
   });
 
   it('parses the version from `ruff --version` output', () => {

@@ -646,32 +646,23 @@ jobs:
       # ruff enforces Python syntax (E9) and Pyflakes (F) checks without installing
       # those dependencies. The pinned version and archive checksum live only in
       # scripts/lib/ruff.js.
-      - name: Cache pinned ruff (restore only outside default branch)
-        id: ruff-cache-pr
+      - name: Cache pinned ruff archive (restore only outside default branch)
         if: fromJSON(needs.impact.outputs.plan).python_lint && (github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/ruff-bin
-          key: ruff-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/ruff.js') }}
+          path: ${{ runner.temp }}/ruff-cache
+          key: ruff-archive-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/ruff.js') }}
 
-      - name: Cache pinned ruff
-        id: ruff-cache
+      - name: Cache pinned ruff archive
         if: fromJSON(needs.impact.outputs.plan).python_lint && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/ruff-bin
-          key: ruff-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/ruff.js') }}
+          path: ${{ runner.temp }}/ruff-cache
+          key: ruff-archive-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/ruff.js') }}
 
       - name: Install pinned ruff
         if: fromJSON(needs.impact.outputs.plan).python_lint
-        env:
-          RUFF_CACHE_HIT: ${{ steps.ruff-cache-pr.outputs.cache-hit == 'true' || steps.ruff-cache.outputs.cache-hit == 'true' }}
-        run: |
-          if [ "$RUFF_CACHE_HIT" != "true" ] || [ ! -x "$RUNNER_TEMP/ruff-bin/ruff" ]; then
-            node scripts/install-ruff.js
-          else
-            echo "$RUNNER_TEMP/ruff-bin" >> "$GITHUB_PATH"
-          fi
+        run: node scripts/install-ruff.js
 
       - name: Lint Python scripts with ruff
         if: fromJSON(needs.impact.outputs.plan).python_lint
