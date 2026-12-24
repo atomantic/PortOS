@@ -15,6 +15,7 @@ import {
   EMOJI_USAGE_VALUES
 } from './personaTraitBlend.js';
 import { isSafeFilename } from './pathSafety.js';
+import { partialWithoutDefaults } from './zodCompat.js';
 
 // Document category enum
 export const documentCategoryEnum = z.enum([
@@ -303,7 +304,7 @@ export const valuedTraitSchema = z.object({
 export const traitsSchema = z.object({
   bigFive: bigFiveSchema.partial().optional(),
   valuesHierarchy: z.array(valuedTraitSchema).max(20).optional(),
-  communicationProfile: communicationProfileSchema.partial().optional(),
+  communicationProfile: partialWithoutDefaults(communicationProfileSchema).optional(),
   lastAnalyzed: z.string().datetime().optional(),
   analysisVersion: z.string().optional()
 }).passthrough();
