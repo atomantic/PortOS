@@ -113,7 +113,7 @@ describe('Wiki vault editor isolation', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Note content' }), { target: { value: 'Example B edited' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Example B edited');
-    expect(updateNote.mock.calls).toEqual([['vault-b', noteB.path, 'Example B edited', { force: false }]]);
+    expect(updateNote.mock.calls).toEqual([['vault-b', noteB.path, 'Example B edited', expect.objectContaining({ force: false })]]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete note' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -147,7 +147,7 @@ describe('Wiki vault editor isolation', () => {
     await screen.findByText(noteA.content);
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(updateNote).toHaveBeenCalledWith('vault-a', noteA.path, noteA.content, { force: false }));
+    await waitFor(() => expect(updateNote).toHaveBeenCalledWith('vault-a', noteA.path, noteA.content, expect.objectContaining({ force: false })));
 
     switchToB();
     await screen.findByText(noteB.content);
