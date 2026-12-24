@@ -32,7 +32,6 @@ vi.mock('../lib/fileUtils.js', async () => {
 vi.mock('./cos/cosEvents.js', () => ({
 cosEvents: { emit: vi.fn() } }))
 vi.mock('./autobiography.js', () => ({ checkAndPrompt: vi.fn() }))
-vi.mock('./goalCheckIn.js', () => ({ runGoalCheckIn: vi.fn() }))
 vi.mock('./eventScheduler.js', () => ({ parseCronToNextRun: vi.fn() }))
 
 import { generateTaskFromJob, listJobSkillTemplates, syncSkillTemplatesFromSample } from './autonomousJobs.js'

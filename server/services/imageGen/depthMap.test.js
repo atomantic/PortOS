@@ -34,16 +34,12 @@ vi.mock('../../lib/sidecarProcess.js', async (original) => ({
   }),
 }));
 
-const { checkDepthMap, resolveDepthMap } = await import('./depthMap.js');
+const { estimateDepthLocal } = await import('./depthMap.js');
 
 const dir = mkdtempSync(join(tmpdir(), 'depth-map-test-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const image = join(dir, 'concept.png');
-const goodDepth = join(dir, 'good-depth.png');
-const coloredDepth = join(dir, 'colored-depth.png');
-const flatDepth = join(dir, 'flat-depth.png');
-const squareDepth = join(dir, 'square-depth.png');
 
 const gradient = (width, height, rgb = (v) => [v, v, v]) => {
   const data = Buffer.alloc(width * height * 3);
@@ -54,71 +50,44 @@ const gradient = (width, height, rgb = (v) => [v, v, v]) => {
 };
 
 await gradient(400, 300, (v) => [v, 255 - v, 80]).png().toFile(image);
-// Same aspect ratio, another size: image models round their output sizes.
-await gradient(200, 150).png().toFile(goodDepth);
-await gradient(200, 150, (v) => [v, 40, 255 - v]).png().toFile(coloredDepth);
-await sharp({ create: { width: 200, height: 150, channels: 3, background: '#777' } }).png().toFile(flatDepth);
-await gradient(200, 200).png().toFile(squareDepth);
 
 beforeEach(() => {
   sidecar.runs.length = 0;
   fakeRuntime.install.mockClear();
+  fakeRuntime.isRuntimeReady.mockReset();
+  fakeRuntime.isRuntimeReady.mockResolvedValue(true);
 });
 
-describe('checkDepthMap', () => {
-  it('accepts a grayscale map that lines up with the image', async () => {
-    expect(await checkDepthMap({ imagePath: image, depthPath: goodDepth })).toMatchObject({ ok: true, reasons: [] });
-  });
-
-  it.each([
-    ['a colored render', coloredDepth, /in color/],
-    ['a flat map', flatDepth, /nearly flat/],
-    ['a different aspect ratio', squareDepth, /do not line up/],
-  ])('rejects %s', async (_label, depthPath, reason) => {
-    const result = await checkDepthMap({ imagePath: image, depthPath });
-    expect(result.ok).toBe(false);
-    expect(result.reasons.join(' ')).toMatch(reason);
-  });
-});
-
-describe('resolveDepthMap', () => {
-  it('keeps a passing image-model map, written as 16-bit grayscale at the image size', async () => {
-    const outPath = join(dir, 'out-image-model.png');
-    const result = await resolveDepthMap({ imagePath: image, outPath, source: 'image-model', candidatePath: goodDepth });
-    expect(result).toMatchObject({ ok: true, source: 'image-model', provenance: { source: 'image-model' } });
-    expect(sidecar.runs).toHaveLength(0);
-    expect(await sharp(outPath).metadata()).toMatchObject({ width: 400, height: 300, depth: 'ushort', channels: 1 });
-  });
-
-  it('falls back to the local model when the image-model map fails, and records why', async () => {
-    const outPath = join(dir, 'out-fallback.png');
-    const result = await resolveDepthMap({ imagePath: image, outPath, source: 'image-model', candidatePath: coloredDepth });
-    expect(result).toMatchObject({ ok: true, source: 'local', provenance: { source: 'local', requested: 'image-model', device: 'cpu' } });
-    expect(result.provenance.fallbackReasons.join(' ')).toMatch(/in color/);
+describe('estimateDepthLocal', () => {
+  it('passes patch-aligned model input sizing and writes a normalized 16-bit grayscale PNG at the image size', async () => {
+    const outPath = join(dir, 'out-local.png');
+    const result = await estimateDepthLocal({ imagePath: image, outPath });
+    expect(result).toEqual({ ok: true, path: outPath, width: 400, height: 300, device: 'cpu' });
+    expect(sidecar.runs).toHaveLength(1);
     const args = sidecar.runs[0];
     // The model sees the image at its patch-aligned input size; the map comes back at the image size.
+    expect(args.slice(args.indexOf('--model-dir'), args.indexOf('--model-dir') + 2)).toEqual(['--model-dir', '/hf/snapshot']);
     expect(args.slice(args.indexOf('--input-width'), args.indexOf('--input-width') + 4)).toEqual(['--input-width', '518', '--input-height', '392']);
+    expect(args.slice(args.indexOf('--output-width'), args.indexOf('--output-width') + 4)).toEqual(['--output-width', '400', '--output-height', '300']);
     expect(await sharp(outPath).metadata()).toMatchObject({ width: 400, height: 300, depth: 'ushort', channels: 1 });
     const { channels: [stats] } = await sharp(outPath).stats();
     expect(stats.min).toBe(0);
     expect(stats.max).toBe(65535);
   });
 
-  it('runs the local model when the image model returned no map', async () => {
-    const result = await resolveDepthMap({ imagePath: image, outPath: join(dir, 'out-missing.png'), source: 'image-model' });
-    expect(result).toMatchObject({ ok: true, source: 'local', provenance: { fallbackReasons: ['The image model returned no depth map.'] } });
-  });
-
-  it('goes straight to the local model when the project picks it, ignoring a candidate', async () => {
-    const result = await resolveDepthMap({ imagePath: image, outPath: join(dir, 'out-local.png'), source: 'local', candidatePath: goodDepth });
-    expect(result).toMatchObject({ ok: true, source: 'local', provenance: { requested: 'local' } });
-    expect(result.provenance.fallbackReasons).toBeUndefined();
+  it('installs the local runtime on demand before estimating when not yet ready', async () => {
+    fakeRuntime.isRuntimeReady.mockResolvedValueOnce(false);
+    const outPath = join(dir, 'out-on-demand.png');
+    const result = await estimateDepthLocal({ imagePath: image, outPath });
+    expect(fakeRuntime.install).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ ok: true, path: outPath, width: 400, height: 300, device: 'cpu' });
+    expect(sidecar.runs).toHaveLength(1);
   });
 
   it('installs the local runtime on first use and reports an install failure', async () => {
     fakeRuntime.isRuntimeReady.mockResolvedValueOnce(false);
     fakeRuntime.install.mockResolvedValueOnce({ ok: false, code: 'depth-map-python-unavailable' });
-    const result = await resolveDepthMap({ imagePath: image, outPath: join(dir, 'out-fail.png'), source: 'local' });
+    const result = await estimateDepthLocal({ imagePath: image, outPath: join(dir, 'out-fail.png') });
     expect(fakeRuntime.install).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ ok: false, code: 'depth-map-python-unavailable' });
     expect(sidecar.runs).toHaveLength(0);

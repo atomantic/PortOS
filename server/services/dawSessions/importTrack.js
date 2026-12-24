@@ -8,6 +8,8 @@ import { MUSIC_AUDIO_DEMUXERS } from '../../lib/musicFilename.js';
 import { DAW_MAX_SECONDS } from '../../lib/daw/dawLimits.js';
 import { isDawAudioFilename } from '../../lib/daw/dawValidation.js';
 import { probeFirstAudioStream, probeVideoDuration } from '../../lib/ffmpeg/probe.js';
+import { listTracks } from '../tracks/index.js';
+import { withLibraryNames } from '../tracks/libraryNames.js';
 import { requireTrack } from '../tracks/requireTrack.js';
 import { patchDawSession } from './index.js';
 
@@ -30,7 +32,8 @@ export async function resolveDawAudio(filename) {
 
 export async function buildTrackLanes({ trackId, renderId, stems, libraryFilename }) {
   if (libraryFilename) {
-    const label = libraryFilename.slice(0, 200);
+    const [{ title }] = await withLibraryNames([{ filename: libraryFilename }], listTracks);
+    const label = (title || 'Audio').slice(0, 200);
     return [await buildAudioLane({ audioFilename: libraryFilename, label })];
   }
   const track = await requireTrack(trackId);

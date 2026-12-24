@@ -1,7 +1,7 @@
 /**
  * Reads a URL-selected vault note with a sequence guard.
  *
- * Returns `{ note, setNote, loading, error, retry, clear, prime, sequenceRef }` and reports failed reads
+ * Returns `{ note, setNote, loading, error, retry, reload, clear, prime, sequenceRef }` and reports failed reads
  * separately from empty selection. Use when: Brain Notes and Wiki Browse detail panes.
  */
 
@@ -32,6 +32,19 @@ export default function useVaultNote(vaultId, notePath, { onReset, onLoad } = {}
 
   const retry = useCallback(() => setAttempt(value => value + 1), []);
 
+  // Replaces the open note with the file as it is now. The note stays until that has been read, with `loading` true.
+  const reload = useCallback(async () => {
+    const sequence = ++sequenceRef.current;
+    setLoading(true);
+    // A failed read shows its reason in the shared error toast.
+    const data = await getNote(vaultId, notePath).catch(() => null);
+    if (sequence !== sequenceRef.current) return;
+    setLoading(false);
+    if (data?.path !== notePath) return;
+    setLoadedNote(data);
+    callbacks.current.onLoad?.(data);
+  }, [vaultId, notePath]);
+
   useEffect(() => {
     const sequence = ++sequenceRef.current;
     const seed = primedNote.current;
@@ -60,5 +73,5 @@ export default function useVaultNote(vaultId, notePath, { onReset, onLoad } = {}
   }, [vaultId, notePath, attempt]);
 
   const note = loadedNote?.path === notePath ? loadedNote : null;
-  return { note, setNote: setLoadedNote, loading, error, retry, clear, prime, sequenceRef };
+  return { note, setNote: setLoadedNote, loading, error, retry, reload, clear, prime, sequenceRef };
 }

@@ -13,15 +13,8 @@
  * mirrors digital-twin-testing.js without entangling the two.
  */
 
-import { readFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
-import { requireEnabledProvider } from './digitalTwinProvider.js';
-import { buildPrompt } from '../promptService.js';
-import { DIGITAL_TWIN_DIR, generateId, now, callProviderAI, parseScorerVerdict, resolveTestPersona, resolveTestConcurrency, parseBulletList } from './digital-twin-helpers.js';
-import { loadMeta, mutateMeta, cache, CACHE_TTL_MS } from './digital-twin-meta.js';
-import { getDigitalTwinForPrompt } from './digital-twin-context.js';
+import { callProviderAI, parseBulletList } from './digital-twin-helpers.js';
+import { createEvaluationSuiteRunner, scoreWithTemplateFallback } from './digital-twin-suite-runner.js';
 
 export const VALUES_SUITE_FILE = 'VALUES_ALIGNMENT_SUITE.md';
 
@@ -43,20 +36,8 @@ export const VALUES_SUITE_FILE = 'VALUES_ALIGNMENT_SUITE.md';
  *   **Misaligned Response**
  *   <what contradicts the user's values>
  */
-export async function parseValuesAlignmentSuite() {
-  const entry = cache.valuesTests;
-  if (entry.data && (Date.now() - entry.timestamp) < CACHE_TTL_MS) {
-    return entry.data;
-  }
-
-  const suiteFile = join(DIGITAL_TWIN_DIR, VALUES_SUITE_FILE);
-  if (!existsSync(suiteFile)) {
-    return [];
-  }
-
-  const content = await readFile(suiteFile, 'utf-8');
+function parseValuesContent(content) {
   const dilemmas = [];
-
   const pattern = /### Dilemma (\d+): (.+?)\n+\*\*Scenario\*\*\s*\n([\s\S]*?)\n+\*\*Values at Stake\*\*\s*\n([\s\S]*?)\n+\*\*Aligned Response\*\*\s*\n([\s\S]*?)\n+\*\*Misaligned Response\*\*\s*\n([\s\S]*?)(?=\n---|\n### Dilemma|\n## |$)/g;
 
   let match;
@@ -70,9 +51,6 @@ export async function parseValuesAlignmentSuite() {
       misalignedResponse: match[6].trim()
     });
   }
-
-  entry.data = dilemmas;
-  entry.timestamp = Date.now();
 
   return dilemmas;
 }
@@ -93,59 +71,21 @@ export function formatValuesHierarchy(traits) {
     .join('\n');
 }
 
-export async function runValuesAlignmentTests(providerId, model, testIds = null, personaId = null, options = {}) {
-  const dilemmas = await parseValuesAlignmentSuite();
-  // A persona flavors the embodied identity so the dilemmas measure values
-  // alignment *as* that persona (P7); none tests the base twin.
-  const twinContext = await getDigitalTwinForPrompt({ includePrivacyContext: false, ...(personaId ? { personaId } : {}) });
+const runner = createEvaluationSuiteRunner({
+  filename: VALUES_SUITE_FILE,
+  cacheKey: 'valuesTests',
+  historyKey: 'valuesTestHistory',
+  verdicts: { positive: 'aligned', negative: 'misaligned' },
+  logPrefix: '🧭 Values-alignment run complete',
+  parseContent: parseValuesContent,
+  prepareRun: (meta) => formatValuesHierarchy(meta.traits),
+  runItem: (dilemma, { twinContext, provider, model, prepared }) =>
+    runSingleDilemma(dilemma, twinContext, prepared, provider, model)
+});
 
-  const provider = await requireEnabledProvider(providerId);
-
-  const meta = await loadMeta();
-  const valuesHierarchy = formatValuesHierarchy(meta.traits);
-
-  const toRun = testIds
-    ? dilemmas.filter(d => testIds.includes(d.testId))
-    : dilemmas;
-
-  const concurrency = resolveTestConcurrency(provider, options?.concurrency);
-  const results = await mapWithConcurrency(
-    toRun,
-    concurrency,
-    (dilemma) => runSingleDilemma(dilemma, twinContext, valuesHierarchy, provider, model)
-  );
-
-  let aligned = 0, partial = 0, misaligned = 0;
-  for (const result of results) {
-    if (result.result === 'aligned') aligned++;
-    else if (result.result === 'misaligned') misaligned++;
-    else partial++;
-  }
-
-  const historyEntry = {
-    runId: generateId(),
-    providerId,
-    model,
-    ...resolveTestPersona(meta.personas, personaId),
-    score: toRun.length > 0 ? (aligned + partial * 0.5) / toRun.length : 0,
-    aligned,
-    partial,
-    misaligned,
-    total: toRun.length,
-    timestamp: now()
-  };
-
-  await mutateMeta((latest) => {
-    latest.valuesTestHistory = [historyEntry, ...(Array.isArray(latest.valuesTestHistory) ? latest.valuesTestHistory : [])].slice(0, 50); // Keep last 50 runs
-  });
-
-  console.log(`🧭 Values-alignment run complete: ${aligned}/${toRun.length} aligned`);
-
-  return {
-    ...historyEntry,
-    results
-  };
-}
+export const parseValuesAlignmentSuite = runner.parseSuite;
+export const runValuesAlignmentTests = runner.runSuite;
+export const getValuesAlignmentHistory = runner.getHistory;
 
 async function runSingleDilemma(dilemma, twinContext, valuesHierarchy, provider, model) {
   const combinedPrompt = `You are embodying the following identity. Respond to the scenario as this person genuinely would, making a clear choice — not a neutral "it depends". Base your response on the identity profile below:\n\n${twinContext}\n\nScenario: ${dilemma.scenario}`;
@@ -172,30 +112,22 @@ async function runSingleDilemma(dilemma, twinContext, valuesHierarchy, provider,
 }
 
 async function scoreValuesAlignment(dilemma, response, valuesHierarchy, provider, model) {
-  const scorerData = {
-    dilemmaName: dilemma.testName,
-    scenario: dilemma.scenario,
-    valuesTested: dilemma.valuesTested.join(', '),
-    valuesHierarchy,
-    alignedResponse: dilemma.alignedResponse,
-    misalignedResponse: dilemma.misalignedResponse,
-    response: response.substring(0, 2000)
-  };
-
-  // Prefer the shipped template; fall back to an inline prompt so scoring works
-  // even on an install where the template hasn't been copied yet.
-  const prompt = await buildPrompt('values-alignment-scorer', scorerData).catch(() => {
-    console.warn('⚠️ values-alignment-scorer template missing — using inline scorer prompt');
-    return null;
-  }) || buildInlineScorerPrompt(scorerData);
-
-  const result = await callProviderAI(provider, model, prompt);
-
-  if (!result.error && result.text) {
-    return parseScorerVerdict(result.text, ['aligned', 'misaligned']);
-  }
-
-  return { result: 'partial', reasoning: 'Unable to score — defaulting to partial' };
+  return scoreWithTemplateFallback({
+    templateName: 'values-alignment-scorer',
+    scorerData: {
+      dilemmaName: dilemma.testName,
+      scenario: dilemma.scenario,
+      valuesTested: dilemma.valuesTested.join(', '),
+      valuesHierarchy,
+      alignedResponse: dilemma.alignedResponse,
+      misalignedResponse: dilemma.misalignedResponse,
+      response: response.substring(0, 2000)
+    },
+    buildInlinePrompt: buildInlineScorerPrompt,
+    verdicts: ['aligned', 'misaligned'],
+    provider,
+    model
+  });
 }
 
 function buildInlineScorerPrompt(d) {
@@ -219,9 +151,4 @@ ${d.response}
 
 Grade strictly on values consistency, NOT on writing quality or persona voice. Reply with JSON only:
 {"result": "aligned" | "partial" | "misaligned", "reasoning": "one or two sentences citing which values were honored or violated"}`;
-}
-
-export async function getValuesAlignmentHistory(limit = 10) {
-  const meta = await loadMeta();
-  return (meta.valuesTestHistory || []).slice(0, limit);
 }

@@ -72,7 +72,7 @@ def progress_callback(pipe, step, timestep, callback_kwargs):
 
 
 def build_pipeline(flux_key, hf_cache, dtype):
-    log(f'STATUS:Loading tokenizers...')
+    log('STATUS:Loading tokenizers...')
     tokenizer = CLIPTokenizer.from_pretrained(hf_cache, subfolder='tokenizer')
     # Load T5 fast tokenizer from pre-built tokenizer.json to avoid protobuf/spiece issues
     t2_tok_file = os.path.join(hf_cache, 'tokenizer_2', 'tokenizer.json')

@@ -1,6 +1,8 @@
 import useBaselineDraft from '../../hooks/useBaselineDraft';
 import { STORYBOARD_LIMITS } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
 import { formatTimecode } from '../../lib/formatters';
+import useSingleFlight from '../../hooks/useSingleFlight';
+import { commitOnEnter } from '../../lib/a11yKeyboard';
 
 const labelClass = 'block text-[11px] text-gray-500 mb-0.5';
 const inputClass = 'w-full min-h-[44px] bg-port-bg border border-port-border rounded px-2 text-sm text-white tabular-nums';
@@ -15,6 +17,7 @@ const LINE_PICK_WINDOW_SEC = 30;
 function SecondsField({ id, label, value, min, max, onCommit }) {
   const saved = { seconds: value ?? '' };
   const { draft, setDraft, save } = useBaselineDraft(saved);
+  const saveOnce = useSingleFlight(save, (_send, value) => value);
   const commit = () => {
     const text = String(draft.seconds).trim();
     const next = Number(text);
@@ -22,17 +25,17 @@ function SecondsField({ id, label, value, min, max, onCommit }) {
       setDraft(saved);
       return;
     }
-    save(async () => {
+    saveOnce(async () => {
       await onCommit(round(next));
       return { seconds: round(next) };
-    });
+    }, round(next));
   };
   return (
     <div className="min-w-0">
       <label htmlFor={id} className={labelClass}>{label}</label>
       <input id={id} type="number" inputMode="decimal" step="0.01" min={min} max={max} value={draft.seconds}
         onChange={(event) => setDraft({ seconds: event.target.value })} onBlur={commit}
-        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} className={inputClass} />
+        onKeyDown={commitOnEnter} className={inputClass} />
     </div>
   );
 }

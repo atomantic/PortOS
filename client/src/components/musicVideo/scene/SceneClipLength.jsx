@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { FAL_IMAGE_VIDEO_MODELS } from '../../../lib/falVideoModels.js';
 import { RUNWAY_VIDEO_MODELS } from '../../../lib/runwayVideoModels.js';
 import { CLIP_LENGTH_SEC_RANGE, clipLengthChoices, falSceneTake, runwaySceneTake } from '../../../lib/musicVideoShotTiming.js';
+import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 
 const FIELD = 'bg-port-bg border border-port-border rounded px-1 py-1 text-base sm:text-xs min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50';
 
@@ -38,7 +39,7 @@ export default function SceneClipLength({ fieldId, scene, settings = {}, disable
         <label htmlFor={fieldId('clip-length')} className="w-20">Source clip</label>
         <input id={fieldId('clip-length')} type="number" inputMode="decimal" min={CLIP_LENGTH_SEC_RANGE.min} max={CLIP_LENGTH_SEC_RANGE.max} step="0.25"
           value={draft ?? (wanted ?? '')} disabled={disabled} placeholder="auto" onChange={(e) => setDraft(e.target.value)}
-          onBlur={(e) => commit(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+          onBlur={(e) => commit(e.target.value)} onKeyDown={commitOnEnter}
           className={`w-20 tabular-nums ${FIELD}`} />
         <span className="text-port-text-muted">seconds, {readout}</span>
       </div>

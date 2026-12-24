@@ -125,7 +125,7 @@ describe('VideoTimelineEditor keyboard clip reordering (#7243)', () => {
 
     expect(dndAnnouncement()).not.toMatch(/Picked up/);
     // The inspector only renders a Hold field once a still segment is selected.
-    expect(screen.getByLabelText('Hold (s)')).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Hold (s)' })).toBeInTheDocument();
   });
 });
 
@@ -150,7 +150,7 @@ describe('Space plays the cut (#26135)', () => {
     const user = userEvent.setup();
     await renderEditor();
     await user.click(await blockFor('first.png'));
-    expect(screen.getByLabelText('Hold (s)')).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Hold (s)' })).toBeInTheDocument();
 
     await user.keyboard(' ');
     expect(player('Pause')).toBeInTheDocument();
@@ -192,7 +192,7 @@ describe('Space plays the cut (#26135)', () => {
     await waitFor(() => expect(savedOrder()).toEqual([['second.png', 'first.png']]));
   });
 
-  it('types a space in the name field', async () => {
+  it('types a space in the name field, and plays with Space after Enter', async () => {
     const user = userEvent.setup();
     await renderEditor();
     const name = screen.getByRole('textbox', { name: 'Project name' });
@@ -200,6 +200,8 @@ describe('Space plays the cut (#26135)', () => {
     await user.keyboard(' two');
     expect(name).toHaveValue('Example Project two');
     expect(player('Play')).toBeInTheDocument();
+    await user.keyboard('{Enter} ');
+    expect(player('Pause')).toBeInTheDocument();
   });
 
   it('starts the cut over from its end', async () => {

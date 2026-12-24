@@ -29,7 +29,7 @@ import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from './modes.js';
 import { GENERATION_MODE_LABELS, SONG_REFERENCE_VIDEO_BACKENDS as SONG_REFERENCE_BACKENDS, hostedVideoConditioningModel } from '../../lib/generationModes.js';
 import { HOSTED_VIDEO_SUBMISSIONS } from './hostedSubmission.js';
 import { hostedLaneParams, hostedPerformanceParams, submissionTagParams } from './hostedLaneParams.js';
-import { videoFormatIssue } from './backendPin.js';
+import { videoFormatIssue } from '../../lib/video/videoFormats.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
 import { preparePerformanceShot } from '../musicVideo/performanceShot.js';
 import { withFilmHouseRules } from '../productionRules/houseRules.js';

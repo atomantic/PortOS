@@ -78,8 +78,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     // server/services/autonomousJobs/automationOptimizerJob.js: the optimizer agent reads its inventory and submits its plan.
     'GET /api/cos/automation-optimizer/inventory',
     'POST /api/cos/automation-optimizer/plan',
-    // server/services/autonomousJobs/defaults.js: the daily briefing job prompt tells the agent to PUT the briefing markdown.
-    'PUT /api/cos/briefings/:date',
     // server/services/projectReview/projectReviewPrompts.js: the director review agent submits its findings or changes.
     'POST /api/project-reviews/:kind/:targetId/:reviewId/report',
     // server/services/xSavedPrompts.js buildXSavedStylePrompt: the style-study agent records its prompt and test render.
@@ -92,14 +90,12 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/cos/agents/:id/security-scan',
     '/api/cos/claim-ownership',
     '/api/cos/claim-selection',
-    '/api/cos/claude-changelog',
     '/api/cos/merge-handoff',
     // docs/internal/COS_GITHUB_CI_WAIT.md: claim agents propose; only a confirmed operator applies.
     'POST /api/review/required-ci-migrations',
     '/api/cos/tasks/:id/challenge',
-    // server/services/autonomousJobs/defaults.js: the generated job prompts tell the agent to call it.
+    // Compact queue reads for the prompts of custom System Tasks jobs.
     '/api/cos/tasks/internal',
-    // server/services/autonomousJobs/defaults.js: the generated job prompts tell the agent to call it.
     '/api/cos/tasks/user',
     '/api/creative-director/:id/plan',
     '/api/creative-director/:id/treatment',

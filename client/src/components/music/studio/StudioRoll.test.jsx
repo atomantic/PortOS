@@ -6,6 +6,7 @@ import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthL
 import { validateSynthScore } from '../synthPlayer';
 import StudioRoll from './StudioRoll';
 import { listMusicLibrary } from '../../../services/apiTracks';
+import { formatDateTime } from '../../../lib/formatters';
 
 vi.mock('../../../services/apiTracks', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -176,6 +177,24 @@ it('searches for a library stem and saves it as the selected carrier layer’s v
   expect(voice.layers[0]).toMatchObject({ sample: { origin: 'library', filename: 'vocal stem.wav' }, bus: { volume: 0 } });
   expect(carrier.layers[0].bus.vocodeBy).toBeUndefined();
   expect(carrier.layers[1].bus.vocodeBy).toBe('voice');
+});
+
+it('names an unnamed library sample by its date, shown, searched and saved without its id', async () => {
+  const source = 'export default song({bpm:120,bars:1},{voice:note("c4"),carrier:stack(note("e4"),note("g4"))});';
+  const load = (code) => validateSynthScore({ score: compileSongSynth(code) }, code).engineScore;
+  const onChange = vi.fn();
+  const updatedAt = '2026-01-02T03:04:00.000Z';
+  const name = `Audio from ${formatDateTime(updatedAt)}`;
+  listMusicLibrary.mockResolvedValue({ tracks: [{ filename: 'music-a.wav', label: 'music-a', updatedAt }] });
+  render(<StudioRoll score={load(source)} source={source} onChange={onChange} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Pick from Library' }));
+  fireEvent.change(await screen.findByLabelText('Search tracks and stems'), { target: { value: 'audio from' } });
+  expect(screen.getByRole('option', { name })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Library audio'), { target: { value: 'music-a.wav' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Use library sample' }));
+  fireEvent.change(screen.getByLabelText('Vocoder carrier'), { target: { value: JSON.stringify({ track: 'carrier', layer: 1 }) } });
+  fireEvent.click(screen.getByRole('button', { name: 'Use as Vocoder Modulator' }));
+  expect(load(onChange.mock.calls[0][0]).tracks[0].layers[0].sample).toMatchObject({ filename: 'music-a.wav', label: name });
 });
 
 it('lets a phrase source bar be retyped without snapping to the fallback', async () => {

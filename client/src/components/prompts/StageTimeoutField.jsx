@@ -7,6 +7,7 @@ import {
   TIMEOUT_INPUT_MAX_MS,
   TIMEOUT_INPUT_STEP_MS,
 } from '../../lib/formatters';
+import { commitOnEnter } from '../../lib/a11yKeyboard';
 
 // Buffered timeout input — typing "9" toward "900000" must NOT snap the field
 // to blank just because `parseTimeoutMs("9")` returns null (below the 1s
@@ -34,7 +35,7 @@ export default function StageTimeoutField({ timeout, providerFallback, onCommit,
         value={draft}
         onChange={onChange}
         onBlur={onBlur}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        onKeyDown={commitOnEnter}
         placeholder={providerFallback != null ? String(providerFallback) : ''}
         className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
       />

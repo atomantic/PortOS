@@ -402,7 +402,7 @@ export default function MediaLightbox({
     </div>,
     document.body
   );
-  return <FocusTrapParent.Provider value={overlayRef}>{portal}</FocusTrapParent.Provider>;
+  return <FocusTrapParent value={overlayRef}>{portal}</FocusTrapParent>;
 }
 
 function SettingsPane({

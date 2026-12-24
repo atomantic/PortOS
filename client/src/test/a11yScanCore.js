@@ -49,14 +49,13 @@
  * live one family per file in `src/test/guards/a11y/`.
  */
 
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { trackedJsxFiles as trackedJsx, trackedSourceFiles as trackedSources } from '../test/trackedFiles.js';
 import { maskComments, } from './a11yScanNames.js';
 import { readText } from '../../../scripts/lib/guardCorpus.js';
 import { expandRouteModules } from './appRouteSource.js';
 
-export const CLIENT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const CLIENT_ROOT = join(import.meta.dirname, '..', '..');
 
 // Shared with the other repo-hygiene guards (see `src/test/trackedFiles.js` for
 // why `.js` is included alongside `.jsx`: a hook in a `.js` file can own a

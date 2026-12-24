@@ -164,7 +164,7 @@ export default function RunTaskButton({
   }
 
   return (
-    <FocusTrapParent.Provider value={popoverRef}>
+    <FocusTrapParent value={popoverRef}>
     <div className="min-w-0">
       {/* Tooltip on the wrapper, not the button: most browsers skip hover events on disabled controls. */}
       <span title={triggering ? 'Sending run request' : disabledReason || 'Run this task on a specific app'} className="inline-block">
@@ -245,6 +245,6 @@ export default function RunTaskButton({
         document.body
       )}
     </div>
-    </FocusTrapParent.Provider>
+    </FocusTrapParent>
   );
 }

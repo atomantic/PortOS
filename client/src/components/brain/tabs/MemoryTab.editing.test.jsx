@@ -83,9 +83,7 @@ describe('Brain record editor ownership', () => {
     edit('Example a');
     fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Renamed memory' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true })); });
-    expect(api.updateBrainMemory).toHaveBeenLastCalledWith('a', expect.objectContaining({
-      title: 'Renamed memory', content: saved.content,
-    }), { silent: true });
+    expect(api.updateBrainMemory).toHaveBeenLastCalledWith('a', { title: 'Renamed memory' }, { silent: true });
   });
 
   it('cannot save a truncated preview, and offers retry before editing after a failed full read', async () => {
@@ -202,6 +200,35 @@ describe('Brain record editor ownership', () => {
     expect(screen.queryByText('Example project')).toBeNull();
     expect(screen.getByRole('region', { name: 'Memory entries' })).toBe(list);
     expect(screen.getByRole('combobox', { name: 'Filter by status' })).toHaveValue('active');
+  });
+
+  it('leaves a project done that was marked done while its form was open', async () => {
+    let project = { id: 'project-a', name: 'Example project', status: 'active', nextAction: 'Example action', tags: ['one', 'two'] };
+    api.getBrainProjects.mockImplementation(async () => ({ items: [project], total: 1, nextCursor: null }));
+    api.updateBrainProject.mockImplementation(async (_id, patch) => { project = { ...project, ...patch }; return project; });
+    await mount([memory('a')]);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Projects' })); });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit', exact: true }));
+    project = { ...project, status: 'done' };
+    fireEvent.change(screen.getByRole('textbox', { name: 'Notes' }), { target: { value: 'Example notes' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true })); });
+    expect(api.updateBrainProject).toHaveBeenCalledWith('project-a', { notes: 'Example notes' }, { silent: true });
+    expect(project.status).toBe('done');
+  });
+
+  it('sends an edited or cleared comma list as a list, and an untouched one not at all', async () => {
+    api.getBrainPeople.mockResolvedValue([{ id: 'p1', name: 'Example person', context: 'Neighbor', followUps: ['Send book', 'call back'], tags: ['one'] }]);
+    api.updateBrainPerson.mockResolvedValue({ id: 'p1', name: 'Example person' });
+    await mount([memory('a')]);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^People/ })); });
+    for (const [typed, followUps] of [['Send book, call back ', undefined], ['Send book', ['Send book']], ['', []]]) {
+      api.getBrainPeople.mockResolvedValue([]);
+      fireEvent.click(screen.getByRole('button', { name: 'Edit', exact: true }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Follow-ups' }), { target: { value: typed } });
+      api.updateBrainPerson.mockResolvedValue({ id: 'p1', name: 'Example person', followUps: ['Send book', 'call back'] });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true })); });
+      expect(api.updateBrainPerson).toHaveBeenLastCalledWith('p1', followUps ? { followUps } : {}, { silent: true });
+    }
   });
 
   it('keeps typed commas in a person\'s follow-ups and creates one record for a double click', async () => {

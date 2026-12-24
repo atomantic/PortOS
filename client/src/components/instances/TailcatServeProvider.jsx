@@ -46,7 +46,7 @@ export function TailcatServeProvider({ children }) {
     return result;
   };
 
-  return <ServeContext.Provider value={{ status, busy, run, error, refetch }}>{children}</ServeContext.Provider>;
+  return <ServeContext value={{ status, busy, run, error, refetch }}>{children}</ServeContext>;
 }
 
 export const useTailcatServe = () => useContext(ServeContext);

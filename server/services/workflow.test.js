@@ -192,14 +192,14 @@ describe('getWorkflowGraph', () => {
   it('classifies known job IDs into their canonical stage', async () => {
     getScheduleStatus.mockResolvedValue({ tasks: {} });
     getAllJobs.mockResolvedValue([
-      { id: 'job-daily-briefing', name: 'Daily Briefing', enabled: true, interval: 'daily', lastRun: null, runCount: 0 },
+      { id: 'job-datadog-error-monitor', name: 'DataDog Error Monitor', enabled: true, interval: 'daily', lastRun: null, runCount: 0 },
       { id: 'job-system-health-check', name: 'System Health Check', enabled: true, interval: 'custom', intervalMs: 900000, lastRun: null, runCount: 0 }
     ]);
 
     const graph = await getWorkflowGraph();
-    const briefing = graph.nodes.find(n => n.id === 'job:job-daily-briefing');
+    const datadog = graph.nodes.find(n => n.id === 'job:job-datadog-error-monitor');
     const health = graph.nodes.find(n => n.id === 'job:job-system-health-check');
-    expect(briefing.stage).toBe('report');
+    expect(datadog.stage).toBe('report');
     expect(health.stage).toBe('ambient');
   });
 
@@ -248,30 +248,30 @@ describe('getWorkflowGraph', () => {
   it('includes gate state for jobs that have a registered gate', async () => {
     getScheduleStatus.mockResolvedValue({ tasks: {} });
     getAllJobs.mockResolvedValue([
-      { id: 'job-brain-review', name: 'Brain Review', enabled: true, interval: 'daily', lastRun: null, runCount: 0 }
+      { id: 'job-autobiography-prompt', name: 'Autobiography Story Prompt', enabled: true, interval: 'daily', lastRun: null, runCount: 0 }
     ]);
-    getRegisteredGates.mockReturnValue(['job-brain-review']);
-    hasGate.mockImplementation(id => id === 'job-brain-review');
-    checkJobGate.mockResolvedValue({ shouldRun: false, reason: 'No inbox items need review' });
+    getRegisteredGates.mockReturnValue(['job-autobiography-prompt']);
+    hasGate.mockImplementation(id => id === 'job-autobiography-prompt');
+    checkJobGate.mockResolvedValue({ shouldRun: false, reason: 'Autobiography feature disabled on this instance' });
 
     const graph = await getWorkflowGraph();
-    const node = graph.nodes.find(n => n.id === 'job:job-brain-review');
-    expect(node.gate).toEqual({ shouldRun: false, reason: 'No inbox items need review' });
-    expect(node.blocked).toBe('No inbox items need review');
+    const node = graph.nodes.find(n => n.id === 'job:job-autobiography-prompt');
+    expect(node.gate).toEqual({ shouldRun: false, reason: 'Autobiography feature disabled on this instance' });
+    expect(node.blocked).toBe('Autobiography feature disabled on this instance');
     expect(node.shouldRun).toBe(false);
   });
 
   it('treats gate errors as fail-open', async () => {
     getScheduleStatus.mockResolvedValue({ tasks: {} });
     getAllJobs.mockResolvedValue([
-      { id: 'job-brain-review', name: 'Brain Review', enabled: true, interval: 'daily', lastRun: null, runCount: 0 }
+      { id: 'job-autobiography-prompt', name: 'Autobiography Story Prompt', enabled: true, interval: 'daily', lastRun: null, runCount: 0 }
     ]);
-    getRegisteredGates.mockReturnValue(['job-brain-review']);
-    hasGate.mockImplementation(id => id === 'job-brain-review');
+    getRegisteredGates.mockReturnValue(['job-autobiography-prompt']);
+    hasGate.mockImplementation(id => id === 'job-autobiography-prompt');
     checkJobGate.mockRejectedValue(new Error('boom'));
 
     const graph = await getWorkflowGraph();
-    const node = graph.nodes.find(n => n.id === 'job:job-brain-review');
+    const node = graph.nodes.find(n => n.id === 'job:job-autobiography-prompt');
     expect(node.gate.shouldRun).toBe(true);
     expect(node.gate.error).toBe(true);
   });

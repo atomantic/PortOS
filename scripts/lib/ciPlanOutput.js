@@ -8,6 +8,7 @@
 import { writeStepOutput, writeStepSummary } from './githubOutput.js';
 import { selectWorkflowFiles } from './actionlint.js';
 import { selectShellFiles } from './shellcheck.js';
+import { selectPythonFiles } from './ruff.js';
 import { FULL_BROWSER_SHARD_COUNT } from './browserSuites.js';
 import { WINDOWS_CONTRACT_TESTS } from './ciPlanRules.js';
 
@@ -169,6 +170,7 @@ export function githubPlanOutput(plan) {
     workflow_lint: plan.lint.mode === 'full' || selectWorkflowFiles(plan.lint.files).length > 0,
     shell_lint: plan.lint.mode === 'full'
       || (plan.lint.mode === 'files' && (Boolean(plan.shellLint) || selectShellFiles(plan.lint.files).length > 0)),
+    python_lint: plan.lint.mode === 'full' || selectPythonFiles(plan.lint.files).length > 0,
     build: plan.build,
     smoke: plan.smoke,
     slashdo: plan.slashdo,

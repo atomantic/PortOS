@@ -24,9 +24,9 @@ export function NotificationBellProvider({ children }) {
     notifications, markAsRead, markAllAsRead, removeNotification,
   }), [notifications, markAsRead, markAllAsRead, removeNotification]);
   return (
-    <NotificationContext.Provider value={value}>
+    <NotificationContext value={value}>
       {children}
-    </NotificationContext.Provider>
+    </NotificationContext>
   );
 }
 

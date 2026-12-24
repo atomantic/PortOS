@@ -250,13 +250,13 @@ describe('NotesTab iCloud force save', () => {
     // Neither ordinary save may have forced — that would make the override the
     // retry default and re-admit the blocking write with no user decision.
     for (const call of api.updateNote.mock.calls) {
-      expect(call[3]).toEqual({ force: false });
+      expect(call[3].force).toBe(false);
     }
 
     api.updateNote.mockResolvedValue({ ...NOTE, content: 'body' });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save anyway' })); });
 
-    expect(api.updateNote).toHaveBeenLastCalledWith('vault-1', 'a.md', 'body', { force: true });
+    expect(api.updateNote).toHaveBeenLastCalledWith('vault-1', 'a.md', 'body', expect.objectContaining({ force: true }));
   });
 
   it('hides the override once the user leaves edit mode', async () => {
@@ -298,6 +298,70 @@ describe('NotesTab iCloud force save', () => {
   });
 });
 
+describe('NotesTab note changed outside PortOS', () => {
+  const NOTE = { path: 'a.md', name: 'a', folder: '', size: 12, tags: [], backlinks: [], modifiedAt: new Date().toISOString() };
+  const editor = () => screen.getByRole('textbox', { name: 'Note content' });
+  const click = async name => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getNotesVaults.mockResolvedValue([{ id: 'vault-1', name: 'Example Vault', path: '/example/vault' }]);
+    api.detectNotesVaults.mockResolvedValue([]);
+    api.scanNotesVault.mockResolvedValue({ notes: [NOTE], total: 1 });
+    api.getNotesVaultFolders.mockResolvedValue({ folders: [] });
+    api.getNote.mockResolvedValue({ ...NOTE, content: 'Opened', contentHash: 'opened' });
+    // The server's side: it writes only over the version that the save names, or over any when it names none.
+    let stored = 'newer';
+    api.updateNote.mockImplementation(async (_vault, _path, content, { ifMatch }) => {
+      if (ifMatch && ifMatch !== stored) throw Object.assign(new Error('Changed'), { code: 'NOTE_CHANGED' });
+      stored = `hash of ${content}`;
+      return { ...NOTE, content, contentHash: stored };
+    });
+  });
+
+  const saveOverChangedNote = async () => {
+    await renderTab();
+    await act(async () => { fireEvent.click(screen.getByText('a')); });
+    await click('Edit');
+    fireEvent.change(editor(), { target: { value: 'Typed here' } });
+    await click('Save');
+    expect(screen.getByRole('alert')).toHaveTextContent('a changed after you opened it, so nothing was saved.');
+    expect(editor()).toHaveValue('Typed here');
+    expect(mockToast.success).not.toHaveBeenCalled();
+    expect(mockToast.error).not.toHaveBeenCalled();
+  };
+
+  it('keeps the typed text and saves over the note when asked, and again after that', async () => {
+    await saveOverChangedNote();
+    await click('Save mine anyway');
+    expect(screen.queryByRole('textbox', { name: 'Note content' })).toBeNull();
+    await click('Edit');
+    fireEvent.change(editor(), { target: { value: 'Typed again' } });
+    await click('Save');
+    expect(api.updateNote).toHaveBeenLastCalledWith('vault-1', 'a.md', 'Typed again', expect.objectContaining({ ifMatch: 'hash of Typed here' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('loads the newer version only after the user gives up the typed text, and keeps the text when the read fails', async () => {
+    await saveOverChangedNote();
+    api.getNote.mockRejectedValueOnce(new Error('offline'));
+    await click('Load the newer version');
+    expect(editor()).toHaveValue('Typed here');
+    await click('Discard');
+    expect(editor()).toHaveValue('Typed here');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    api.getNote.mockResolvedValueOnce({ ...NOTE, content: 'Written in Obsidian', contentHash: 'newer' });
+    await click('Load the newer version');
+    await click('Discard');
+    expect(editor()).toHaveValue('Written in Obsidian');
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(editor(), { target: { value: 'Written in Obsidian and here' } });
+    await click('Save');
+    expect(mockToast.success).toHaveBeenCalledWith('Note saved');
+  });
+});
+
 describe('NotesTab request lifetimes', () => {
   const note = (name, content = name) => ({
     path: `${name}.md`, name, folder: '', size: 12, tags: [],
@@ -334,7 +398,7 @@ describe('NotesTab request lifetimes', () => {
     expect(screen.getByRole('textbox', { name: 'Note content' })).toHaveValue('second');
     api.updateNote.mockResolvedValue(note('second'));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
-    expect(api.updateNote).toHaveBeenCalledWith('a', 'second.md', 'second', { force: false });
+    expect(api.updateNote).toHaveBeenCalledWith('a', 'second.md', 'second', expect.objectContaining({ force: false }));
   });
 
   it('does not let an old failed selection stop the newest note loading', async () => {
@@ -418,7 +482,7 @@ describe('NotesTab request lifetimes', () => {
     expect(screen.getByRole('textbox', { name: 'Note content' })).toHaveValue('Later unsaved body');
     api.updateNote.mockResolvedValueOnce(note('first', 'Later unsaved body'));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
-    expect(api.updateNote).toHaveBeenLastCalledWith('a', 'first.md', 'Later unsaved body', { force: false });
+    expect(api.updateNote).toHaveBeenLastCalledWith('a', 'first.md', 'Later unsaved body', expect.objectContaining({ force: false }));
     expect(screen.queryByRole('textbox', { name: 'Note content' })).toBeNull();
   });
 

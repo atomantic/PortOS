@@ -1,6 +1,6 @@
 /**
  * Shared AI provider utilities for LLM calls.
- * Used by insightsService, identity, goalCheckIn, taste-questionnaire, etc.
+ * Used by insightsService, identity, taste-questionnaire, etc.
  */
 
 import { EXECUTION_OPTIONS_ERROR, resolveExecutionOptions, executionOptionsError } from '../lib/executionOptions.js';
@@ -482,7 +482,7 @@ const DEFAULT_RUN_SOURCE = 'provider-text';
 
 async function callProviderAISimpleImpl(provider, model, prompt, options) {
   const {
-    temperature = 0.3, max_tokens = 1000, op, opLabel, appId, workspacePath, background,
+    temperature = 0.3, max_tokens = 1000, op, opLabel, appId, workspacePath,
     source = DEFAULT_RUN_SOURCE,
     persistContent = true,
     // A JSON Schema the answer must match. Only the Codex subscription transport
@@ -526,13 +526,7 @@ async function callProviderAISimpleImpl(provider, model, prompt, options) {
     model,
     appId,
     workspacePath,
-    silent: !op,
-    // `background` marks an UNATTENDED fan-out job (e.g. the scheduled multi-goal
-    // check-in) so the client coalesces its per-provider error toasts. It is the
-    // caller's explicit provenance signal — NOT inferred from `!op`, because
-    // user-triggered actions (generateGoalPhases/decomposeGoal/checkInGoal) are
-    // also op-less/silent and must keep toasting individually.
-    background: !!background
+    silent: !op
   });
 
   const doneLabel = effectiveLabel.replace(/…$/, '');

@@ -91,5 +91,5 @@ export function Bounds({ fit, clip, observe, margin = 1.2, children }) {
     if (progress === 1) motion.current = null;
     invalidate();
   });
-  return <SceneParent object={group}><BoundsContext.Provider value={api}>{children}</BoundsContext.Provider></SceneParent>;
+  return <SceneParent object={group}><BoundsContext value={api}>{children}</BoundsContext></SceneParent>;
 }

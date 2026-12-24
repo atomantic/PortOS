@@ -26,13 +26,12 @@
 
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { pathWithin } from '../../../scripts/lib/pathWithin.js';
 import { readBundledCss } from './readBundledCss.js';
 import { createSwSandbox, dispatchFetch } from './swSandbox.js';
 
-const CLIENT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const CLIENT_ROOT = join(import.meta.dirname, '..', '..');
 const html = readFileSync(join(CLIENT_ROOT, 'index.html'), 'utf8');
 const css = readBundledCss(join(CLIENT_ROOT, 'src', 'index.css'));
 

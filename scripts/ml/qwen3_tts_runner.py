@@ -410,7 +410,7 @@ def probe_runtime(models_dir: Path | None = None) -> dict:
             from mlx_audio.tts.utils import load_model
             import miniaudio  # Local reference decoding is lazy in mlx-audio.
             import soundfile
-            if mx.metal.is_available():
+            if all(dep is not None for dep in (Model, load_model, miniaudio, soundfile)) and mx.metal.is_available():
                 result["ok"] = True
                 result["error"] = None
                 result["device"] = "mlx"
@@ -420,8 +420,9 @@ def probe_runtime(models_dir: Path | None = None) -> dict:
         try:
             from qwen_tts import Qwen3TTSModel
             import soundfile
-            result["ok"] = True
-            result["error"] = None
+            if Qwen3TTSModel is not None and soundfile is not None:
+                result["ok"] = True
+                result["error"] = None
         except ImportError:
             pass
     if result["ok"] and training_runtime_available():
@@ -765,7 +766,7 @@ def train_checkpoints(snapshot: Path, dataset: dict, args: argparse.Namespace, s
             # embedding lookups can be saved for backward.
             items.append({"text_ids": text_ids[:, :-5], "codes": torch.tensor(codes.cpu().tolist(), dtype=torch.long)})
 
-    def collate(batch):
+    def collate(batch, active_model):
         length = max(item["text_ids"].shape[1] + item["codes"].shape[0] for item in batch) + 8
         size = len(batch)
         input_ids = torch.zeros((size, length, 2), dtype=torch.long)
@@ -802,7 +803,7 @@ def train_checkpoints(snapshot: Path, dataset: dict, args: argparse.Namespace, s
             codec_embedding_mask[i, 6] = False  # speaker embedding slot
             codec_mask[i, audio_start:audio_end] = True
             attention_mask[i, :end] = 1
-        device = model.device
+        device = active_model.device
         return {
             "input_ids": input_ids.to(device), "codec_ids": codec_ids.to(device),
             "text_mask": text_mask.unsqueeze(-1).to(device),
@@ -811,30 +812,30 @@ def train_checkpoints(snapshot: Path, dataset: dict, args: argparse.Namespace, s
             "labels": labels.to(device),
         }
 
-    def batch_loss(batch):
+    def batch_loss(batch, active_model):
         input_ids, codec_ids, codec_mask = batch["input_ids"], batch["codec_ids"], batch["codec_mask"]
-        text_embedding = model.talker.model.text_embedding(input_ids[:, :, 0]) * batch["text_mask"]
-        codec_embedding = model.talker.model.codec_embedding(input_ids[:, :, 1]) * batch["codec_embedding_mask"]
+        text_embedding = active_model.talker.model.text_embedding(input_ids[:, :, 0]) * batch["text_mask"]
+        codec_embedding = active_model.talker.model.codec_embedding(input_ids[:, :, 1]) * batch["codec_embedding_mask"]
         codec_embedding[:, 6, :] = speaker_embedding
         embeddings = text_embedding + codec_embedding
         for i in range(1, 16):
-            layer = model.talker.code_predictor.get_input_embeddings()[i - 1]
+            layer = active_model.talker.code_predictor.get_input_embeddings()[i - 1]
             embeddings = embeddings + layer(codec_ids[:, :, i]) * codec_mask.unsqueeze(-1)
-        outputs = model.talker(
+        outputs = active_model.talker(
             inputs_embeds=embeddings[:, :-1, :], attention_mask=batch["attention_mask"][:, :-1],
             labels=batch["labels"][:, 1:], output_hidden_states=True,
         )
         # The talker returns hidden_states as (per-layer states, codec ids);
         # [0][-1] is the final layer, batch dimension intact.
         hidden = outputs.hidden_states[0][-1][codec_mask[:, :-1]]
-        _, sub_talker_loss = model.talker.forward_sub_talker_finetune(codec_ids[codec_mask], hidden)
+        _, sub_talker_loss = active_model.talker.forward_sub_talker_finetune(codec_ids[codec_mask], hidden)
         return outputs.loss + 0.3 * sub_talker_loss
 
-    def stage(step, loss):
+    def stage(step, loss, active_model):
         target = staging / f"step-{step}"
         shutil.rmtree(target, ignore_errors=True)
         write_checkpoint_files(snapshot, target, dataset["speaker"])
-        state = {key: value.detach().to("cpu") for key, value in model.state_dict().items()
+        state = {key: value.detach().to("cpu") for key, value in active_model.state_dict().items()
                  if not key.startswith("speaker_encoder")}
         row = "talker.model.codec_embedding.weight"
         state[row] = state[row].clone()
@@ -856,7 +857,7 @@ def train_checkpoints(snapshot: Path, dataset: dict, args: argparse.Namespace, s
             group = batches[start:start + TRAINING_GRADIENT_ACCUMULATION]
             total = 0.0
             for indices in group:
-                loss = batch_loss(collate([items[i] for i in indices]))
+                loss = batch_loss(collate([items[i] for i in indices], model), model)
                 (loss / len(group)).backward()
                 total += loss.item() / len(group)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -869,7 +870,7 @@ def train_checkpoints(snapshot: Path, dataset: dict, args: argparse.Namespace, s
             emit({"stage": "training", "step": step, "total_steps": total_steps, "loss": loss_value,
                   "progress": round(100 * step / total_steps, 2)})
             if step % args.checkpoint_interval == 0 or step == total_steps:
-                staged.append(stage(step, loss_value))
+                staged.append(stage(step, loss_value, model))
     # Release the trainer before auditions load each checkpoint on the device.
     del optimizer, model, qwen
     torch.cuda.empty_cache()

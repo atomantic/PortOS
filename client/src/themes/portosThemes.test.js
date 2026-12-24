@@ -1,8 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import {
   DEFAULT_AVATAR_COLOR,
   DEFAULT_THEME_ID,
@@ -15,7 +14,7 @@ import {
 } from './portosThemes.js';
 import { readBundledCss } from '../test/readBundledCss.js';
 
-const THEMES_DIR = dirname(fileURLToPath(import.meta.url));
+const THEMES_DIR = import.meta.dirname;
 const INDEX_CSS = readBundledCss(join(THEMES_DIR, '..', 'index.css'));
 
 // WCAG 2.x relative luminance + contrast ratio, computed straight from the
@@ -330,7 +329,7 @@ describe('theme effects', () => {
   // #24283: screen overlays must paint under lightboxes, modals and drawers so
   // media under review is never striped, darkened or noised.
   it('layers every screen overlay below the z-50 dialog surfaces', () => {
-    const componentsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'components');
+    const componentsDir = join(import.meta.dirname, '..', 'components');
     for (const file of ['media/MediaLightbox.jsx', 'ui/Modal.jsx', 'Drawer.jsx']) {
       expect(readFileSync(join(componentsDir, file), 'utf8'), file).toContain('z-50');
     }
@@ -727,7 +726,7 @@ describe('form control border contrast and cascade', () => {
 describe('black-ice-terminal heading color rule', () => {
   it('does not override .text-lg through .text-3xl so text-port-on-accent stays readable', () => {
     const terminalCss = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), '..', 'styles', 'themes', 'terminal.css'),
+      join(import.meta.dirname, '..', 'styles', 'themes', 'terminal.css'),
       'utf8',
     ).replace(/\/\*[\s\S]*?\*\//g, '');
     const rule = terminalCss.match(/html\[data-port-theme="black-ice-terminal"\]\s*:is\(([^)]+)\)\s*\{[^}]*color:\s*rgb\(var\(--port-text\)\)/);

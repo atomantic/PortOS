@@ -210,7 +210,7 @@ function continuityBlock({ stable }, dirty) {
 
 export default function FilmShotEditor({
   workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onRefine = null, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
-  continuity = null,
+  continuity = null, onShortenShot = null,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
   onTrimTake = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
@@ -376,6 +376,7 @@ export default function FilmShotEditor({
                 onPreviewVolume={onPreviewFinishing ? (clipVolume) => onPreviewFinishing(shot.sceneId, { clipVolume }) : null}
                 onSettleVolume={onSettleFinishing}
                 onScreenTravelChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
+                onShortenShot={onShortenShot && !isPreviewingAlternate ? (seconds) => onShortenShot(shot.sceneId, seconds) : null}
               />
             )}
 

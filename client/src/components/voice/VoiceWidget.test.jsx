@@ -1018,9 +1018,9 @@ describe('VoiceWidget sat-phone visual mode & bottom-left placement', () => {
     vi.mocked(window.matchMedia).mockReturnValue(Object.assign(new EventTarget(), { matches: true }));
     localStorage.setItem(HIDDEN_KEY, '0');
     const { unmount } = render(
-      <SidebarContext.Provider value={{ collapsed: false, desktop: true }}>
+      <SidebarContext value={{ collapsed: false, desktop: true }}>
         <VoiceWidgetGate><VoiceToggleButton /></VoiceWidgetGate>
-      </SidebarContext.Provider>,
+      </SidebarContext>,
     );
     await settle();
     const widget = await screen.findByRole('complementary', { name: 'Voice assistant' });
@@ -1081,9 +1081,9 @@ describe('VoiceWidget sat-phone visual mode & bottom-left placement', () => {
 
     // Next launch remembers compact mode from localStorage and lets user restore the handset
     render(
-      <SidebarContext.Provider value={{ collapsed: true, desktop: true }}>
+      <SidebarContext value={{ collapsed: true, desktop: true }}>
         <VoiceWidgetGate><VoiceToggleButton /></VoiceWidgetGate>
-      </SidebarContext.Provider>,
+      </SidebarContext>,
     );
     await settle();
     const reopened = await screen.findByRole('complementary', { name: 'Voice assistant' });
@@ -1103,9 +1103,9 @@ describe('VoiceWidget sat-phone visual mode & bottom-left placement', () => {
     const setSidebarCollapsed = vi.fn();
 
     render(
-      <SidebarContext.Provider value={{ collapsed: false, desktop: true, setCollapsed: setSidebarCollapsed }}>
+      <SidebarContext value={{ collapsed: false, desktop: true, setCollapsed: setSidebarCollapsed }}>
         <VoiceWidgetGate><VoiceToggleButton /></VoiceWidgetGate>
-      </SidebarContext.Provider>,
+      </SidebarContext>,
     );
     await settle();
 

@@ -21,7 +21,6 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   PATHS: {
     data: '/test/data',
     cos: '/test/data/cos',
-    reports: '/test/data/cos/reports',
     root: '/test'
   },
   readJSONFile: vi.fn(async (path, fallback) => {

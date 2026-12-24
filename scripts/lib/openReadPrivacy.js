@@ -3,7 +3,8 @@
  *
  * `seedPrivateFiles` writes a recognizable text into every setting and app field that GET /api/settings and
  * GET /api/apps keep for an operator, and `checkOpenReads` adds a CoS task, a task template, a job prompt, a scheduled
- * task prompt, the Persistent Mind instructions, a birth date, an artist and a music video. Then it calls each open GET
+ * task prompt, the Persistent Mind instructions, a birth date, an artist and a music video. A learning failure sample and a
+ * stored branch-reconcile outcome, both of which quote the data folder, are seeded on disk. Then it calls each open GET
  * as another device and fails with the name of every route that returns one of them, or the path of the data folder.
  * The settings and app fields come from the tables that the routes use, so one that becomes private fails here until it
  * has a text of its own.
@@ -12,7 +13,7 @@
  * PostgreSQL (the smoke server has none), an agent, or a local model runtime. Cover those with a route test:
  * `expectHostDetailsHidden` in server/test/helpers/hostControlTestHarness.js.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { basename, dirname, join } from 'path';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 import { getApiRouteCatalog } from '../../server/lib/apiRouteGraph.js';
@@ -47,6 +48,8 @@ const SEEDED_READS = {
   app: ['/api/apps/:id/task-types'],
   artist: ['/api/artists/:id/submission-profile'],
   musicVideo: ['/api/music-video/:id', '/api/music-video/:id/blender'],
+  // Answers for any well-formed id, so it needs no Catalog record.
+  place: ['/api/catalog/ingredients/:id/photoreal'],
 };
 
 const nest = (path, value) => path.split('.').reduceRight((inner, key) => ({ [key]: inner }), value);
@@ -115,11 +118,24 @@ export function seedPrivateFiles(root) {
   // In a folder of its own, because PortOS refuses a tool that is directly in the home folder.
   const blender = join(root, 'home', `${SEED}blender`, 'bin', 'blender');
   write(blender, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-  const extend = (name, patch) => {
+  const extend = (name, patch, initial) => {
     const file = join(data, name);
-    write(file, JSON.stringify(deepMerge(JSON.parse(readFileSync(file, 'utf8')), patch), null, 2));
+    const current = initial && !existsSync(file) ? initial : JSON.parse(readFileSync(file, 'utf8'));
+    write(file, JSON.stringify(deepMerge(current, patch), null, 2));
   };
   extend('settings.json', privateSettings(blender));
+  // Stored text from a failed run or an older version can quote a host path.
+  const bucket = { completed: 1, succeeded: 0, failed: 1, totalDurationMs: 1000 };
+  extend('cos/learning.json', {
+    byTaskType: { [TASK_TYPE]: bucket },
+    failureSignatures: { unknown: { recent: [{ taskType: TASK_TYPE, recordedAt: '2026-01-01T00:00:00.000Z', messageSnippet: `Could not read ${data}` }] } },
+    totals: bucket,
+  }, { version: 2, byTaskType: {}, errorPatterns: {} });
+  extend('cos/task-schedule.json', {
+    executions: { 'task:branch-reconcile': { perApp: { [APP_ID]: {
+      lastRun: null, count: 0, branchReconcileOutcome: { status: 'incomplete', supersededSourceEvidence: { release: data } },
+    } } } },
+  }, { version: 2, tasks: {}, executions: {} });
   extend('apps.json', { apps: { [APP_ID]: privateApp() } });
   write(join(data, 'tools', 'example.json'), JSON.stringify({
     id: 'example', name: 'Example', category: 'example', enabled: true, config: { path: `${SEED}tool.config` },
@@ -154,10 +170,12 @@ export async function checkOpenReads(port, root) {
       name: 'Example', contactEmail: `${SEED}artist.contactEmail`, location: `${SEED}artist.location`, submissionNotes: `${SEED}artist.submissionNotes`,
     }),
     musicVideo: await create('POST /api/music-video', { name: 'Example' }),
+    place: 'example-place',
   };
   const seededReads = Object.entries(SEEDED_READS)
     .flatMap(([kind, routes]) => routes.map((route) => ({ route, path: route.replace(':id', seededIds[kind]) })));
-  const film = seededReads.find(({ route }) => route === '/api/music-video/:id/blender').path;
+  const seededPath = (wanted) => seededReads.find(({ route }) => route === wanted).path;
+  const film = seededPath('/api/music-video/:id/blender');
 
   const age = String(JSON.parse(await operator('GET /api/character')).ageYears).slice(0, 6);
   const named = {
@@ -183,6 +201,10 @@ export async function checkOpenReads(port, root) {
     'GET /api/apps': privateValues(JSON.stringify(privateApp())),
     'GET /api/artists': ['contactEmail', 'location', 'submissionNotes'].map((name) => `${SEED}artist.${name}`),
     [`GET ${film}`]: [named[basename(root)]],
+    [`GET ${seededPath('/api/catalog/ingredients/:id/photoreal')}`]: [named[basename(root)]],
+    'GET /api/cos/learning/dashboard': [named[basename(root)]],
+    // The operator-only full inventory keeps the stored evidence, so it shows that the seed is there.
+    'GET /api/cos/schedule/branch-reconcile': [named[basename(root)]],
   };
   for (const [route, expected] of Object.entries(readable)) {
     const found = privateValues(await operator(route));

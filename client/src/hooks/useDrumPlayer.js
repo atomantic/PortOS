@@ -24,8 +24,9 @@ import {
 } from '../lib/drumPlayback.js';
 import { resolveDrumKit } from '../lib/drumKits.js';
 import { clampBpm } from '../lib/metronome.js';
-import { useLocalStorageBool, useLocalStoragePersisted } from './useLocalStorageBool.js';
+import { useLocalStoragePersisted } from './useLocalStorageBool.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
+import usePlayAlongTransport from './usePlayAlongTransport.js';
 
 // The selected kit is global to the machine (see the `kitId` state below).
 const KIT_STORAGE_KEY = 'songbook:drumKit';
@@ -85,25 +86,16 @@ export default function useDrumPlayer(text, { songId, initialSettings } = {}) {
   const subdivision = chart.subdivision || 1;
 
   const storageKey = songId ? `songbook:drumBpm:${songId}` : null;
-  const [bpm, setBpmState] = useState(writtenTempo);
   const initialLoop = resolveLoopRange(
     barCount,
     initialSettings?.loopEnabled
       ? { from: initialSettings.loopFrom, to: initialSettings.loopTo }
       : null,
   );
-  const initialCountIn = initialSettings?.countInBars == null
-    ? 1
-    : Math.max(0, Math.min(4, Math.trunc(Number(initialSettings.countInBars)) || 0));
-  const [countInBars, setCountInBarsState] = useState(initialCountIn);
   const [loopEnabled, setLoopEnabledState] = useState(!!initialSettings?.loopEnabled);
   const [loopFrom, setLoopFromState] = useState(initialLoop?.from ?? 1);
   const [loopTo, setLoopToState] = useState(initialLoop?.to ?? Math.max(1, barCount));
-  // The click is a play-along METRONOME, so it defaults on — practising a groove
-  // against no pulse is the unusual case, and "never chosen" must not read as
-  // "chosen off" (the hook's own default handles that distinction).
-  const [clickEnabled, setClickEnabled] = useLocalStorageBool('songbook:drumClick', true);
-  // How loud that click sits over the kit. `parse` only runs on a value that was
+  // How loud the click sits over the kit. `parse` only runs on a value that was
   // really stored, and `clampClickVolume` returns null for a garbled one — which
   // together keep "never chosen" (→ full) distinct from a stored 0 (→ silent).
   const [clickVolume, setClickVolumeState] = useLocalStoragePersisted(
@@ -116,27 +108,43 @@ export default function useDrumPlayer(text, { songId, initialSettings } = {}) {
   // timing, so unlike the tempo/loop settings it applies without stopping
   // playback. `resolveDrumKit` normalizes a missing or stale stored id.
   const [kitId, setKitIdState] = useState(() => resolveDrumKit(safeReadStorage(KIT_STORAGE_KEY)).id);
-  const [playing, setPlaying] = useState(false);
-  const [pulse, setPulse] = useState(null);
 
-  const playerRef = useRef(null);
-  // Intent mirror of `playing`: during a first play the player's own flag only
-  // flips after `await ctx.resume()`, so a rapid double-toggle read off the
-  // player would start playback twice instead of netting out to a cancel (same
-  // guard as useMidiPlayer).
-  const playingRef = useRef(false);
-  const setPlayingBoth = useCallback((v) => {
-    playingRef.current = v;
-    setPlaying(v);
-  }, []);
+  const mapDrumPulse = useCallback((head) => (head.countIn
+    ? { bar: null, beat: head.beat, countingIn: true }
+    : { bar: head.bar, beat: Math.floor(head.stepFloat / subdivision) + 1, countingIn: false }
+  ), [subdivision]);
 
-  // Seed the practice tempo: the stored per-song value if there is one, else the
-  // chart's written tempo. `null` from safeReadStorage is "never set" — distinct
-  // from a stored value — so a fresh song follows its own marking.
-  useEffect(() => {
-    const stored = storageKey ? clampBpm(safeReadStorage(storageKey)) : null;
-    setBpmState(stored ?? writtenTempo);
-  }, [storageKey, writtenTempo]);
+  // The click is a play-along METRONOME, so it defaults on — practising a groove
+  // against no pulse is the unusual case.
+  const {
+    playerRef,
+    bpm,
+    setBpm,
+    setBpmPercent,
+    countInBars,
+    setCountInBars,
+    clickEnabled,
+    setClickEnabled,
+    playing,
+    pulse,
+    getPlayhead,
+    toggle,
+    stop,
+    stopIfPlaying,
+  } = usePlayAlongTransport({
+    source: chart,
+    canMount: barCount > 0,
+    canPlay: hasMusic,
+    createPlayer: createDrumPlayer,
+    resolvePlayhead,
+    mapPulse: mapDrumPulse,
+    bpmStorageKey: storageKey,
+    clickStorageKey: 'songbook:drumClick',
+    defaultClickEnabled: true,
+    writtenTempo,
+    initialCountInBars: initialSettings?.countInBars,
+    errorLabel: '🥁 Drum play-along',
+  });
 
   // A later chart change invalidates the loop range. The initial bar count is
   // already represented by the state initializers above, including any range
@@ -149,112 +157,20 @@ export default function useDrumPlayer(text, { songId, initialSettings } = {}) {
     setLoopToState(Math.max(1, barCount));
   }, [barCount]);
 
-  // One player per chart; torn down when the chart changes or the host unmounts,
-  // so no interval or scheduled hit outlives the view. Initial settings come from
-  // the sync effect below, which runs right after this one.
+  // Push drum-specific timing (loop range) after the shared mount effect creates
+  // the player.
   useEffect(() => {
-    if (!chart.bars.length) {
-      playerRef.current = null;
-      return undefined;
-    }
-    const player = createDrumPlayer(chart, {
-      onEnded: () => setPlayingBoth(false),
-    });
-    playerRef.current = player;
-    return () => {
-      player.stop();
-      playerRef.current = null;
-      setPlayingBoth(false);
-    };
-  }, [chart, setPlayingBoth]);
+    playerRef.current?.setLoop(loopEnabled ? { from: loopFrom, to: loopTo } : null);
+  }, [chart, barCount, loopEnabled, loopFrom, loopTo, playerRef]);
 
-  // Push the current settings into whatever player is mounted. The player's own
-  // setters rebuild its schedule only while idle, and every timing-critical
-  // setter below stops playback first — so this never re-times live audio.
+  // Live settings that touch no timing get their OWN effect rather than joining
+  // the timing effect above, so toggling them never rebuilds the schedule.
   useEffect(() => {
     const player = playerRef.current;
     if (!player) return;
-    player.setBpm(bpm);
-    player.setCountIn(countInBars);
-    player.setLoop(loopEnabled ? { from: loopFrom, to: loopTo } : null);
-  }, [chart, bpm, countInBars, loopEnabled, loopFrom, loopTo]);
-
-  // The settings that touch no timing get their OWN effect rather than joining
-  // the one above: each timing setter there rebuilds the schedule while idle, so
-  // folding these in would re-flatten and re-sort every event three times over
-  // to deliver what are really one-line assignments.
-  useEffect(() => {
-    const player = playerRef.current;
-    if (!player) return;
-    player.setClick(clickEnabled);
     player.setClickVolume(clickVolume);
     player.setKit(kitId);
-  }, [chart, clickEnabled, clickVolume, kitId]);
-
-  // Live playhead read — the source both consumers below share. Stable identity
-  // so a caller's animation-frame loop can depend on it without restarting.
-  const getPlayhead = useCallback(() => {
-    const player = playerRef.current;
-    if (!player || !playingRef.current) return null;
-    return resolvePlayhead(player.schedule(), player.position());
-  }, []);
-
-  // The transport's beat/bar readout, polled off the same clock and committed
-  // only when it changes (see the header note).
-  useEffect(() => {
-    if (!playing || typeof requestAnimationFrame !== 'function') {
-      setPulse(null);
-      return undefined;
-    }
-    let raf = requestAnimationFrame(function tick() {
-      raf = requestAnimationFrame(tick);
-      const head = getPlayhead();
-      const next = head && (head.countIn
-        ? { bar: null, beat: head.beat, countingIn: true }
-        : { bar: head.bar, beat: Math.floor(head.stepFloat / subdivision) + 1, countingIn: false });
-      setPulse((prev) => (
-        prev?.bar === next?.bar && prev?.beat === next?.beat && prev?.countingIn === next?.countingIn
-          ? prev
-          : next
-      ));
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [playing, getPlayhead, subdivision]);
-
-  const stop = useCallback(() => {
-    playerRef.current?.stop();
-    setPlayingBoth(false);
-  }, [setPlayingBoth]);
-
-  const toggle = useCallback(() => {
-    const player = playerRef.current;
-    if (!player) return;
-    if (playingRef.current) { stop(); return; }
-    // Same gate the Play button carries — an all-rest chart has nothing to sound,
-    // and the space-key binding must not route around a disabled button.
-    if (!hasMusic) return;
-    setPlayingBoth(true);
-    // play() resolves once playback has STARTED; an autoplay-policy failure lands
-    // here — reset the button rather than lying "playing".
-    Promise.resolve(player.play()).catch((err) => {
-      console.error(`🥁 Drum play-along failed to start: ${err.message}`);
-      setPlayingBoth(false);
-    });
-  }, [setPlayingBoth, stop, hasMusic]);
-
-  // Timing-critical edits stop playback first (see the header note); the sync
-  // effect above then hands the new value to the now-idle player.
-  const stopIfPlaying = useCallback(() => {
-    if (playingRef.current) stop();
-  }, [stop]);
-
-  const setBpm = useCallback((next) => {
-    const clamped = clampBpm(next);
-    if (clamped == null) return;
-    stopIfPlaying();
-    setBpmState(clamped);
-    if (storageKey) safeWriteStorage(storageKey, String(clamped));
-  }, [stopIfPlaying, storageKey]);
+  }, [chart, barCount, clickVolume, kitId, playerRef]);
 
   // Kit swaps affect no timing, so playback keeps running — the sync effect above
   // hands the new kit to the live player and the next scheduled hit uses it.
@@ -278,17 +194,7 @@ export default function useDrumPlayer(text, { songId, initialSettings } = {}) {
     setClickVolumeState(level); // persists as a side effect
     // Guarded so a drag doesn't re-write the toggle's storage on every frame.
     if (level > 0 && !clickEnabled) setClickEnabled(true);
-  }, [clickEnabled, setClickEnabled]);
-
-  // Percent of the chart's WRITTEN tempo (the practice-slower control).
-  const setBpmPercent = useCallback((percent) => {
-    setBpm(Math.round((writtenTempo * percent) / 100));
-  }, [setBpm, writtenTempo]);
-
-  const setCountInBars = useCallback((next) => {
-    stopIfPlaying();
-    setCountInBarsState(Math.max(0, Math.min(4, Math.trunc(Number(next)) || 0)));
-  }, [stopIfPlaying]);
+  }, [clickEnabled, setClickEnabled, setClickVolumeState]);
 
   const setLoopEnabled = useCallback((enabled) => {
     stopIfPlaying();

@@ -11,6 +11,7 @@ import { OPERATOR_SCRIPT_CALLER_FILES } from '../../server/lib/apiRouteCallerAll
 import { CLIENT_LINT_RE, SERVER_LINT_RE } from './serverLintSurface.js';
 import { selectWorkflowFiles } from './actionlint.js';
 import { selectShellFiles } from './shellcheck.js';
+import { selectPythonFiles } from './ruff.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardTestFiles, isGuardTest } from './guardScanners.js';
 import { BROWSER_SUITES } from './browserSuites.js';
@@ -43,7 +44,8 @@ export const PROMPT_STAGE_GUARD = 'scripts/generate-prompt-stage-call-sites.test
 const hasShellFile = (shellFiles, path) => (shellFiles instanceof Set ? shellFiles.has(path) : shellFiles.includes(path));
 export const isLintSurface = (path, { shellFiles = null } = {}) => CLIENT_LINT_RE.test(path) || SERVER_LINT_RE.test(path)
   || (shellFiles ? hasShellFile(shellFiles, path) : selectShellFiles([path]).length > 0)
-  || selectWorkflowFiles([path]).length > 0;
+  || selectWorkflowFiles([path]).length > 0
+  || selectPythonFiles([path]).length > 0;
 const EXECUTABLE_RE = /\.(?:cjs|css|html|js|jsx|json|mjs|sql|ts|tsx|ya?ml)$/i;
 export const MAX_CHANGED_CODE_FILES = 100;
 

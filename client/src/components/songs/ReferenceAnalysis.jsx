@@ -31,6 +31,8 @@ import { proposeSegmentScore, proposeStackedSegmentScore, diffScoreBars, PITCH_C
 import { scoreHasMusic, parseScore } from '../../lib/scoreNotation';
 import { harmonyPartLabel } from '../../lib/songCraft';
 import InlineStatus from '../ui/InlineStatus';
+import useFieldDraft from '../../hooks/useFieldDraft.js';
+import { commitOnEnter } from '../../lib/a11yKeyboard.js';
 
 // Mirror services/rounds.js REF_SEGMENTS_MAX / SCORE_PARTS_MAX — used only to
 // disable adding more client-side; the server enforces the real bounds.
@@ -42,20 +44,20 @@ const secToMs = (raw) => {
   return Number.isFinite(n) ? Math.max(0, Math.round(n * 1000)) : 0;
 };
 
-// Seconds input that commits on blur/Enter rather than per keystroke — a
-// controlled `value={msToSec(...)}` reformats on every render, which fights
-// sequential typing ("14" becomes "1.04"). Uncontrolled while focused; the
-// caller passes a `key` tied to `valueMs` so an external update (the
-// set-from-playhead flag buttons) remounts it with the fresh value.
+// Seconds input that commits on blur/Enter rather than per keystroke: formatting each stroke
+// through `msToSec` fights sequential typing ("14" becomes "1.04"). An untouched field follows
+// `valueMs`, such as the set-from-playhead flag buttons.
 function SecondsInput({ valueMs, onCommit, ariaLabel }) {
+  const { value, onChange, onBlur } = useFieldDraft(msToSec(valueMs), (text) => onCommit(secToMs(text)));
   return (
     <input
       type="number"
       min={0}
       step={0.1}
-      defaultValue={msToSec(valueMs)}
-      onBlur={(e) => onCommit(secToMs(e.target.value))}
-      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+      value={value}
+      onChange={onChange}
+      onBlur={onBlur}
+      onKeyDown={commitOnEnter}
       aria-label={ariaLabel}
       className="w-20 bg-port-bg border border-port-border rounded-lg px-2 py-1 text-xs text-white focus:border-port-accent focus:outline-none"
     />
@@ -527,7 +529,6 @@ export default function ReferenceAnalysis({
                   <div className="flex items-center gap-1 text-xs text-gray-400">
                     <span>from</span>
                     <SecondsInput
-                      key={`start-${seg.startMs}`}
                       valueMs={seg.startMs}
                       onCommit={(ms) => updateSegment(idx, { startMs: ms })}
                       ariaLabel="Segment start (seconds)"
@@ -540,7 +541,6 @@ export default function ReferenceAnalysis({
                   <div className="flex items-center gap-1 text-xs text-gray-400">
                     <span>to</span>
                     <SecondsInput
-                      key={`end-${seg.endMs}`}
                       valueMs={seg.endMs}
                       onCommit={(ms) => updateSegment(idx, { endMs: ms })}
                       ariaLabel="Segment end (seconds)"
@@ -593,7 +593,6 @@ export default function ReferenceAnalysis({
                     <div className="flex items-center gap-1 text-xs text-gray-400">
                       <span>from</span>
                       <SecondsInput
-                        key={`bg-start-${seg.bgStartMs}`}
                         valueMs={seg.bgStartMs}
                         onCommit={(ms) => commitBacking(idx, 'bgStartMs', ms)}
                         ariaLabel="Backing reference start (seconds)"
@@ -606,7 +605,6 @@ export default function ReferenceAnalysis({
                     <div className="flex items-center gap-1 text-xs text-gray-400">
                       <span>to</span>
                       <SecondsInput
-                        key={`bg-end-${seg.bgEndMs}`}
                         valueMs={seg.bgEndMs}
                         onCommit={(ms) => commitBacking(idx, 'bgEndMs', ms)}
                         ariaLabel="Backing reference end (seconds)"

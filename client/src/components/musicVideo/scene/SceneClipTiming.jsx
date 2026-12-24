@@ -4,6 +4,7 @@ import { Crosshair, Minus, Plus } from '../../icons';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipMirrored, clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
 import { pluralize } from '../../../lib/textUtils.js';
 import { CutWindowScrubber } from '../../shotStudio/ShotClipTimingBar.jsx';
+import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 
 function Stepper({ id, label, value, range, disabled, onSet, readout, less, more, children = null }) {
   const [draft, setDraft] = useState(null);
@@ -22,7 +23,7 @@ function Stepper({ id, label, value, range, disabled, onSet, readout, less, more
         <input id={id} type="number" inputMode="numeric" min={range.min} max={range.max} step={1} value={draft ?? value} disabled={disabled}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={(e) => (e.target.value.trim() === '' ? setDraft(null) : commit(Number(e.target.value)))}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+          onKeyDown={commitOnEnter}
           className="w-16 bg-port-bg border border-port-border rounded px-1 py-1 text-base sm:text-xs tabular-nums min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50" />
         <button type="button" onClick={() => commit(value + 1)} disabled={disabled || value >= range.max} className={STEP} aria-label={more}>
           <Plus size={13} />

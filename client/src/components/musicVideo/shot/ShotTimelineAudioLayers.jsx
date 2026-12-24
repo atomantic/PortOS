@@ -8,6 +8,7 @@ import { AUDIO_LAYER_MIN_SPAN_SEC, audioLayerTrim } from '../../../../../server/
 import { MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME } from '../../../../../server/lib/musicVideo/musicVideoLimits.js';
 import { voiceoverDbToGain } from '../../../../../server/lib/musicVideo/musicVideoVoiceover.js';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
+import { commitOnEnterToGroup } from '../../../lib/a11yKeyboard.js';
 
 // A dragged layer is pulled onto a beat, lyric line or the song's start within this many pixels.
 const SNAP_PX = 6;
@@ -210,16 +211,16 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
   });
   return (
     <section ref={controls} aria-label={`Audio layer ${layer.label}`} className="flex min-w-0 flex-wrap items-end gap-2 border-t border-port-border px-2 py-2 text-xs">
-      <div className="min-w-0">
+      <div role="group" aria-label="Audio layer" className="min-w-0">
         <label htmlFor={`${id}-label`} className="block text-[10px] text-port-text-muted">Audio layer</label>
         <input id={`${id}-label`} value={label.value} maxLength={120} onChange={label.onChange} onBlur={label.onBlur}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={`${fieldCls} w-44 max-w-full`} />
+          onKeyDown={commitOnEnterToGroup} className={`${fieldCls} w-44 max-w-full`} />
       </div>
-      <div>
+      <div role="group" aria-label="Starts at (seconds)">
         <label htmlFor={`${id}-start`} className="block text-[10px] text-port-text-muted">Starts at (seconds)</label>
         <input id={`${id}-start`} type="number" min={0} step={0.01} inputMode="decimal" value={start.value}
           onChange={start.onChange} onBlur={start.onBlur}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={`${fieldCls} w-24 tabular-nums`} />
+          onKeyDown={commitOnEnterToGroup} className={`${fieldCls} w-24 tabular-nums`} />
       </div>
       <div>
         <label htmlFor={`${id}-volume`} className="block text-[10px] text-port-text-muted">Gain ({gainText})</label>

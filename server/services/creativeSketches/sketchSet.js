@@ -29,15 +29,13 @@ const imageParams = async (settings, { imageMode }, common) => {
     { what: 'sketches here. Set it up in Media Gen Settings, or choose another one for this commission', code: 'SKETCH_RENDERER' })).params;
 };
 
-async function assertClipBackend(settings, mode) {
-  const { isVideoModeUsable } = await import('../videoGen/modes.js');
-  if (!isVideoModeUsable(settings, mode)) {
-    throw new ServerError(`The ${GENERATION_MODE_LABELS[mode]} video backend is not set up. Set it up in Media Gen Settings, or choose another one for this commission.`, { status: 409, code: 'SKETCH_RENDERER' });
-  }
+async function assertClipBackend(settings, { sketchSet: { clipMode: mode }, generation }) {
+  const [{ isVideoModeUsable }, { videoFormatIssue }] = await Promise.all([import('../videoGen/modes.js'), import('../../lib/video/videoFormats.js')]);
+  const issue = isVideoModeUsable(settings, mode)
+    ? videoFormatIssue(mode, generation?.aspectRatio || '16:9', { textOnly: true })
+    : `The ${GENERATION_MODE_LABELS[mode]} video backend is not set up. Set it up in Media Gen Settings, or choose another one for this commission.`;
+  if (issue) throw new ServerError(issue, { status: 409, code: 'SKETCH_RENDERER' });
 }
-
-// A local clip is 4 seconds, as a Mind draft is; a hosted backend renders its own default length.
-const LOCAL_CLIP = { fps: 24, numFrames: 97 };
 
 const frameOf = ({ generation }) => STORYBOARD_RENDER_SIZES[generation?.aspectRatio] ?? STORYBOARD_RENDER_SIZES['16:9'];
 
@@ -48,13 +46,14 @@ async function queueImage({ sketch, commission, settings }) {
 }
 
 async function queueClip({ sketch, commission, settings }) {
-  const [{ submitVideoGenJob }, { generateBodySchema }] = await Promise.all([
-    import('../videoGen/submitJob.js'), import('../../lib/video/videoGenValidation.js'),
+  const [{ submitVideoGenJob }, { generateBodySchema }, { localDraftClip }] = await Promise.all([
+    import('../videoGen/submitJob.js'), import('../../lib/video/videoGenValidation.js'), import('../videoGen/localDraftClip.js'),
   ]);
   const backend = commission.sketchSet.clipMode;
-  await assertClipBackend(settings, backend);
+  await assertClipBackend(settings, commission);
+  // A hosted backend renders its own default length.
   const body = generateBodySchema.parse({ backend, mode: 'text', prompt: sketch.request.prompt,
-    ...resolveAspectDimensions(commission.generation?.aspectRatio, resolveAspectDimensions('16:9')), ...(backend === 'local' ? LOCAL_CLIP : {}) });
+    ...resolveAspectDimensions(commission.generation?.aspectRatio, resolveAspectDimensions('16:9')), ...(backend === 'local' && await localDraftClip()) });
   return submitVideoGenJob({ ...body, creativeSketch: { sketchId: sketch.id } }, {});
 }
 
@@ -177,7 +176,7 @@ async function writeSet({ commission, charge }) {
   const settings = await getSettings();
   // Refuse a renderer or a writer that cannot run before the text call is spent.
   if (counts.image) await imageParams(settings, sketchSet, {});
-  if (counts.clip) await assertClipBackend(settings, sketchSet.clipMode);
+  if (counts.clip) await assertClipBackend(settings, commission);
   const writer = await resolveSketchWriter(assignment);
 
   const [{ resolveCommissionStyleSource }, { getActiveTwinBriefing }, { runPromptThroughProvider }, { assertTextFitsKnownWindow }] = await Promise.all([

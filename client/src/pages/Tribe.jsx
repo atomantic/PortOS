@@ -53,12 +53,21 @@ const populateDraft = (contact) => ({
   ...emptyDraft(),
   ...contact,
   lastContact: contact.lastContact || '',
-  loadedLastContact: contact.lastContact || '',
   tags: tagsToInput(contact.tags),
   emails: tagsToInput(contact.emails),
   phones: tagsToInput(contact.phones),
   cadenceDays: contact.cadenceDays || ringFor(contact.ring).cadenceDays,
 });
+
+const isEdited = ({ draft, baseline }, key) => String(draft[key] ?? '') !== String(baseline[key] ?? '');
+
+// The form with the person as they are stored now: the fields the user edited stay, every other one takes the new value.
+const withStoredPerson = (form, person) => {
+  const stored = populateDraft(person);
+  const edited = draftFields.filter((key) => isEdited(form, key));
+  const keep = (fields) => ({ ...stored, ...Object.fromEntries(edited.map((key) => [key, fields[key]])) });
+  return { draft: keep(form.draft), baseline: keep(form.baseline) };
+};
 
 const withParam = (params, key, value, defaultValue) => {
   if (value === defaultValue) params.delete(key);
@@ -80,10 +89,10 @@ const TRIBE_EVENTS = ['tribe:changed'];
 const EMPTY_CONTACTS = [];
 
 export default function Tribe() {
-  const [draft, setDraft] = useState(emptyDraft);
-  const [baseline, setBaseline] = useState(emptyDraft);
+  const [form, setForm] = useState(() => ({ draft: emptyDraft(), baseline: emptyDraft() }));
+  const { draft, baseline } = form;
   const [pendingSwitch, setPendingSwitch] = useState(null);
-  const isDraftDirty = draftFields.some((key) => String(draft[key] ?? '') !== String(baseline[key] ?? ''));
+  const isDraftDirty = draftFields.some((key) => isEdited(form, key));
   const routeGuard = useUnsavedChangesGuard(isDraftDirty);
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get('q') || '';
@@ -126,8 +135,7 @@ export default function Tribe() {
   const selectedId = draft.id;
 
   const resetDraft = (next) => {
-    setDraft(next);
-    setBaseline(next);
+    setForm({ draft: next, baseline: next });
     setPendingSwitch(null);
   };
 
@@ -221,6 +229,14 @@ export default function Tribe() {
     });
   }, [contacts, query, ringFilter, statusFilter]);
 
+  // The open person can change elsewhere: on another device, by an import from Contacts, by a logged touchpoint.
+  useEffect(() => {
+    setForm((current) => {
+      const person = current.draft.id && contacts.find((contact) => contact.id === current.draft.id);
+      return person ? withStoredPerson(current, person) : current;
+    });
+  }, [contacts]);
+
   // A click can change the selection before this render's effect runs; the URL it
   // closed over is then older than the editor and must not be applied back.
   const renderedPersonId = appliedPersonRef.current;
@@ -283,17 +299,21 @@ export default function Tribe() {
       ring: draft.ring, cadenceDays: Math.max(1, Number(draft.cadenceDays) || ringFor(draft.ring).cadenceDays),
       channel: draft.channel.trim(), energy: draft.energy, tags: tagsToArray(draft.tags),
       emails: tagsToArray(draft.emails), phones: tagsToArray(draft.phones),
-      nextMove: draft.nextMove.trim(), notes: draft.notes.trim(),
+      nextMove: draft.nextMove.trim(), notes: draft.notes.trim(), lastContact: draft.lastContact || null,
     };
-    const isCreate = !draft.id;
-    if (isCreate || (draft.lastContact || '') !== (draft.loadedLastContact || '')) payload.lastContact = draft.lastContact || null;
+    // The other fields show the person as they were loaded, which can be old by now.
+    const edits = Object.fromEntries(Object.entries(payload).filter(([key]) => isEdited(form, key)));
     setSaving(true);
-    const resolved = await (draft.id ? updateTribePerson(draft.id, payload, { silent: true }) : createTribePerson(payload, { silent: true }))
+    const resolved = await (draft.id ? updateTribePerson(draft.id, edits, { silent: true }) : createTribePerson(payload, { silent: true }))
       .catch((err) => { toast.error(err.message || 'Failed to save relationship'); return null; });
     setSaving(false);
     if (!resolved) return;
     setContacts((current) => current.some((c) => c.id === resolved.id) ? current.map((c) => (c.id === resolved.id ? resolved : c)) : [resolved, ...current]);
-    resetDraft(isCreate ? emptyDraft() : populateDraft(resolved));
+    setPendingSwitch(null);
+    // What was typed into the form of a stored person while the save ran is still unsaved.
+    setForm((current) => (draft.id
+      ? withStoredPerson({ ...current, baseline: draft }, resolved)
+      : { draft: emptyDraft(), baseline: emptyDraft() }));
   };
 
   const deleteDraft = async () => {
@@ -316,19 +336,8 @@ export default function Tribe() {
     }, { replace: true });
   };
 
-  // A touchpoint write answers with the person it changed; apply it to the roster
-  // and to the open editor's date without discarding unsaved edits.
-  const applyPerson = (person) => {
-    const { id } = person;
-    const lastContact = person.lastContact || '';
-    setContacts((current) => current.map((contact) => (contact.id === id ? person : contact)));
-    setBaseline((current) => current.id === id ? { ...current, lastContact, loadedLastContact: lastContact } : current);
-    setDraft((current) => current.id === id ? {
-      ...current,
-      lastContact: current.lastContact === current.loadedLastContact ? lastContact : current.lastContact,
-      loadedLastContact: lastContact,
-    } : current);
-  };
+  // A touchpoint write answers with the person it changed.
+  const applyPerson = (person) => setContacts((current) => current.map((contact) => (contact.id === person.id ? person : contact)));
 
   const logTouch = useSingleFlight(async (id) => {
     const now = new Date();
@@ -358,7 +367,7 @@ export default function Tribe() {
       onCancel={cancelSwitch}
     />
   );
-  const formProps = { draft, onChange: setDraft, onSave: saveDraft, onDelete: deleteDraft, onNew: startNewRelationship, isExisting: Boolean(draft.id), saving, deleting, nameInputRef, formRef };
+  const formProps = { draft, onChange: (next) => setForm((current) => ({ ...current, draft: next })), onSave: saveDraft, onDelete: deleteDraft, onNew: startNewRelationship, isExisting: Boolean(draft.id), saving, deleting, nameInputRef, formRef };
 
   return (
     <div className="flex h-full flex-col">

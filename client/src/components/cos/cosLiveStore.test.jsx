@@ -49,7 +49,6 @@ vi.mock('../greebles', () => ({
 import {
   CosLiveStoreProvider,
   createCosLiveStore,
-  useAgentHasLiveOutput,
   useAgentLiveOutput,
   useAgentsLiveOutputPresence,
   useCosEventLogs,
@@ -167,16 +166,11 @@ describe('cosLiveStore core behavior', () => {
     const explicitLogs = [{ level: 'info', message: 'override-log', timestamp: 1000 }];
 
     let outputRenders = 0;
-    let presenceRenders = 0;
     let logsRenders = 0;
 
     const { result: outputResult } = renderHook(() => {
       outputRenders += 1;
       return useAgentLiveOutput('agent-1', explicitOutput);
-    }, { wrapper });
-    const { result: presenceResult } = renderHook(() => {
-      presenceRenders += 1;
-      return useAgentHasLiveOutput('agent-1', explicitOutput);
     }, { wrapper });
     const { result: logsResult } = renderHook(() => {
       logsRenders += 1;
@@ -184,7 +178,6 @@ describe('cosLiveStore core behavior', () => {
     }, { wrapper });
 
     expect(outputResult.current).toBe(explicitOutput);
-    expect(presenceResult.current).toBe(true);
     expect(logsResult.current).toBe(explicitLogs);
 
     act(() => {
@@ -194,7 +187,6 @@ describe('cosLiveStore core behavior', () => {
     });
 
     expect(outputRenders).toBe(1);
-    expect(presenceRenders).toBe(1);
     expect(logsRenders).toBe(1);
     store.destroy();
   });

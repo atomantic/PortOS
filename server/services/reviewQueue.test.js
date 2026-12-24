@@ -899,9 +899,9 @@ describe('reviewQueue.buildQueue', () => {
         metadata: { agentId: 'agent-1' },
       },
       {
-        id: 'briefing-notification',
-        type: 'briefing_ready',
-        title: 'Briefing',
+        id: 'post-notification',
+        type: 'daily_post_reminder',
+        title: 'Reminder',
         timestamp: '2026-09-20T00:00:00.000Z',
         metadata: {},
       },
@@ -921,7 +921,7 @@ describe('reviewQueue.buildQueue', () => {
       summary: 'Choose a direction',
       operations: [{ id: 'complete', label: 'Mark resolved', available: true }],
     });
-    expect(queue.items.find(item => item.id === 'briefing:briefing-notification')).toBeUndefined();
+    expect(queue.items.filter(item => item.title === 'Reminder')).toEqual([]);
   });
 
   it('only surfaces critical/high health alerts and a failed backup', async () => {
