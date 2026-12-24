@@ -240,10 +240,10 @@ function documentStamps(meta) {
 // Equal or older stamps keep the local file. A tombstoned filename is skipped:
 // the user deleted it and the peer is simply behind. An empty remote body never
 // replaces a file: no document write produces one, so it is not an edit.
-// Returns the replaced files' previous bodies so a failed meta write can put
-// them back instead of leaving new bytes under the old stamp.
+// Returns the names it wrote, and the replaced files' previous bodies so a failed
+// meta write can put them back instead of leaving new bytes under the old stamp.
 async function applyDocuments(documents, { suppressed, localStamps, remoteStamps }) {
-  const result = { count: 0, replaced: [] };
+  const result = { written: [], replaced: [] };
   if (!isPlainObject(documents)) return result;
   for (const [rawName, content] of Object.entries(documents)) {
     const name = safeMdName(rawName);
@@ -259,7 +259,7 @@ async function applyDocuments(documents, { suppressed, localStamps, remoteStamps
     } else {
       await atomicWrite(filePath, content, { mode: 0o600, dirMode: 0o700 });
     }
-    result.count++;
+    result.written.push(name);
   }
   return result;
 }
@@ -380,12 +380,12 @@ export async function applyDigitalTwinRemote(remoteData) {
     // failed meta write puts replaced bodies back. Persist tombstones before
     // removing their bytes, so failure cannot strand a live document reference
     // pointing at an already-reaped file.
-    const { count: written, replaced } = await applyDocuments(remoteData.documents, {
+    const { written, replaced } = await applyDocuments(remoteData.documents, {
       suppressed: suppressedDocuments(prepared),
       localStamps: documentStamps(local),
       remoteStamps: documentStamps(remoteData.meta),
     });
-    let documentCount = written;
+    let documentCount = written.length;
     try {
       documentCount += await applyMeta(remoteData.meta);
     } catch (err) {
@@ -393,15 +393,16 @@ export async function applyDigitalTwinRemote(remoteData) {
       throw err;
     }
     documentCount += await reapTombstonedDocuments(suppressedDocuments(await loadMeta()));
-    return documentCount;
+    return { documentCount, documentReceived: written.includes('AESTHETICS.md') };
   });
   count += await withBackupAssetPublication(async () => {
-    const documentsChanged = await applyMetaAndDocuments();
-    // The newer AESTHETICS.md may be one that never saw this machine's likes, dislikes or section resets.
+    const { documentCount: documentsChanged, documentReceived } = await applyMetaAndDocuments();
+    // The newer AESTHETICS.md may be one that never saw this machine's likes, dislikes, section resets or answers.
     if (tasteChanged || documentsChanged) {
       await publishMergedTasteDocument({
         memories: [tasteBefore, remoteData.taste?.memory],
         sections: [sectionsBefore, remoteData.taste?.sections],
+        documentReceived,
       });
     }
     return documentsChanged;

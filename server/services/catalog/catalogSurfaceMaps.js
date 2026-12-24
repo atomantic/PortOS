@@ -21,6 +21,7 @@ import { universeAestheticLine } from '../../lib/universe/universeVisualStyle.js
 import { DEPTH_MAP_MODEL } from '../../lib/image/depthMap.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { ServerError, emitErrorEvent } from '../../lib/errorHandler.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
@@ -193,13 +194,14 @@ export async function checkCatalogSurfaceMap(ingredientId, filename) {
   return check;
 }
 
-// One local estimate per source image at a time.
+// One local estimate per source image, and one estimate at a time: each runs a depth model process.
 const localRuns = new Map();
+const queueLocalDepth = createFileWriteQueue();
 
 function startLocalDepth(item, source) {
   const key = `${item.id}:${source.mediaKey}`;
   if (localRuns.has(key)) return;
-  const run = runLocalDepth(item, source)
+  const run = queueLocalDepth(() => runLocalDepth(item, source))
     .then(() => catalogEvents.emit('primitive-changed', { ingredientId: item.id }))
     .catch((error) => {
       // Outside the request: report the failure to the person instead of crashing or dropping it.

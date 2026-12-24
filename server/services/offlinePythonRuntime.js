@@ -76,6 +76,11 @@ export function createOfflinePythonRuntime({
     cachedRuntime = null;
   }
 
+  // A run that used the probed runtime proves it, so its verdict restarts the freshness window.
+  function markRuntimeVerified() {
+    if (cachedRuntime?.ready) cachedRuntime.checkedAt = Date.now();
+  }
+
   async function isRuntimeReady(pythonPath, { reuseFailure = false } = {}) {
     if (!pythonPath) {
       runtimeIssue = null;
@@ -232,6 +237,7 @@ export function createOfflinePythonRuntime({
     install,
     cancelInstall,
     invalidateCache,
+    markRuntimeVerified,
     isInstallInFlight: () => installInFlight !== null,
     getRuntimeIssue: () => runtimeIssue,
     getLastInstallFailure: () => lastInstallFailure,
