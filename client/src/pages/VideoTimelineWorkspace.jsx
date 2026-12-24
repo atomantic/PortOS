@@ -4,6 +4,7 @@ import { BedAudio } from '../components/media/VideoTimelineLanes';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import { formatTimecode } from '../lib/formatters';
 import { assetUrl, bedAssetId, fadeMultiplier, overlayOpacityAt, segmentDuration, segmentStarts } from '../lib/videoTimelineModel';
+import useKeyCapture from '../hooks/useKeyCapture.js';
 import { useTimelinePlayback } from './useTimelinePlayback';
 
 export default function VideoTimelineWorkspace({
@@ -19,6 +20,15 @@ export default function VideoTimelineWorkspace({
     videoRef, bedRegistry, activeSegment, activeWithin, activeStart,
   } = useTimelinePlayback({
     playSegments, playTracks, clipVolume: audio.clipVolume, total, metaFor, playheadRef, visible,
+  });
+
+  useKeyCapture({
+    enabled: visible && segments.length > 0,
+    onKeyDown: (event) => {
+      if (event.code !== 'Space' || event.metaKey || event.ctrlKey || event.altKey) return false;
+      if (!event.repeat) togglePlaying();
+      return true;
+    },
   });
 
   // A clip the user picks is shown in the preview, unless the film is playing or already stands in that clip.
@@ -131,7 +141,7 @@ export default function VideoTimelineWorkspace({
           onClick={togglePlaying}
           disabled={segments.length === 0}
           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 bg-port-card border border-port-border rounded-md hover:border-port-accent disabled:opacity-40"
-          title={playing ? 'Pause' : 'Play'} aria-label={playing ? 'Pause' : 'Play'}
+          title={playing ? 'Pause (Space)' : 'Play (Space)'} aria-label={playing ? 'Pause' : 'Play'}
         >
           {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
         </button>

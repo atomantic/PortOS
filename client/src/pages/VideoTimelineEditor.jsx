@@ -9,6 +9,7 @@ import { VideoTimelineInspector } from '../components/media/VideoTimelineInspect
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
 import { formatPercent, formatTimecode, plural, timeAgo } from '../lib/formatters';
 import { modKey } from '../lib/platform';
+import { passPointerFocusProps } from '../lib/a11yKeyboard';
 import { canvasAspectRatio, bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
@@ -150,7 +151,7 @@ function TimelineProjectEditor({ projectId }) {
           </button>
         </div>
       )}
-      <div className={ready ? '@container/timeline space-y-3' : 'hidden'}>
+      <div className={ready ? '@container/timeline space-y-3' : 'hidden'} {...passPointerFocusProps}>
         {ready && (
           <>
             {(saveError || routeGuard.blocked) && (
