@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  commissionToCron, commissionToRecurrence, renderFeedbackDigest, composeDirectiveGoal,
+  commissionToCron, commissionToRecurrence, renderFeedbackDigest, composeDirectiveGoal, MAX_DIGEST_LEN,
   MAX_DIRECTIVE_GOAL_LEN, MAX_SYSTEM_PREFIX_LEN,
 } from './directive.js';
 import { CREATIVE_DIRECTOR_GOAL_MAX } from '../../lib/creative/creativeBriefLimits.js';
@@ -109,6 +109,30 @@ describe('renderFeedbackDigest', () => {
     const digest = renderFeedbackDigest([{ rating: 'up' }, { rating: 'down', note: '' }]);
     expect(digest).toContain('(liked, no note)');
     expect(digest).toContain('(disliked, no note)');
+  });
+
+  it('gives a note without a like or dislike as a remark, with no like or dislike sentence', () => {
+    expect(renderFeedbackDigest([{ rating: null, note: 'Make it darker.', about: 'A paper boat.' }]))
+      .toBe('Recent remarks: "A paper boat.": Make it darker.. Follow the remarks. The quoted texts are earlier results: make something on a new subject.');
+  });
+
+  it('keeps remarks inside the window and the length budget, beside likes and dislikes', () => {
+    const feedback = [
+      { rating: 'up', note: 'L'.repeat(300) },
+      ...Array.from({ length: 5 }, () => ({ rating: null, note: 'R'.repeat(300) })),
+      { rating: 'down', note: 'D'.repeat(300) },
+    ];
+    const digest = renderFeedbackDigest(feedback, 7);
+    for (const label of ['Recent likes:', 'Recent dislikes:', 'Recent remarks:']) expect(digest).toContain(label);
+    expect(digest.endsWith('Follow the remarks.')).toBe(true);
+    expect(digest.length).toBeLessThanOrEqual(MAX_DIGEST_LEN);
+    expect(renderFeedbackDigest(feedback, 1)).not.toContain('Recent remarks');
+    expect(renderFeedbackDigest(feedback, 0)).toBe('');
+  });
+
+  it('renders rated-only feedback without any mention of remarks', () => {
+    expect(renderFeedbackDigest([{ rating: 'up', note: 'a' }, { rating: 'down', note: 'b' }]))
+      .toBe('Recent likes: a. Recent dislikes: b. Steer toward the likes and away from the dislikes.');
   });
 
   it('honors the window size (only the last N reactions)', () => {
