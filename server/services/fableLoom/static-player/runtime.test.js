@@ -1,5 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
+import { initialPlaybackPhase } from '../../../lib/fableLoom/fableLoomClips.js';
+import { fableLoomExportAssetRequests, projectFableLoomExportNode } from '../../../lib/fableLoom/fableLoomExport.js';
 import { FABLELOOM_STATIC_PLAYER_FILES } from '../staticPlayerFiles.js';
 import { createKeywordResolver, createSession, liveInputAllowed, mediaUrl } from './runtime.js';
 
@@ -285,6 +287,25 @@ describe('static reference player runtime', () => {
       safeForLiveVoice: true, characterDialogue: [], effects: [{ blocking: true }], clipping: false,
     };
     expect(await atGate(blocked).submit('open the gate')).toMatchObject({ reason: 'HOLD_ASSET_OCCUPIED_BY_DIALOGUE' });
+  });
+
+  it.each([
+    ['whose only clip came from a scene button', { videoHistoryId: 'main' }, 'hold'],
+    ['with a production main clip and no loop', { videoHistoryId: 'main', playbackAssets: { entryVideoHistoryId: 'main' } }, 'entry'],
+    ['with a main clip and a loop', { videoHistoryId: 'main', playbackAssets: { holdLoopVideoHistoryIds: ['loop'] } }, 'entry'],
+  ])('opens an exported decision scene %s in the same phase as PortOS', (_label, clips, phase) => {
+    const scene = { ...gateOf(story()), ...clips };
+    const assets = fableLoomExportAssetRequests(scene).map((request) => ({
+      ...request, playback: clip(request.sourceId === 'loop' ? 'b' : 'a'),
+    }));
+    const manifest = story();
+    const { nodes } = manifest.loom.episodes[0];
+    nodes[nodes.findIndex(({ id }) => id === scene.id)] = projectFableLoomExportNode(scene, manifest.loom, assets);
+    manifest.loom.episodes[0].startNodeId = scene.id;
+    const opened = createSession(manifest).snapshot();
+    expect(initialPlaybackPhase(scene)).toBe(phase);
+    expect(opened).toMatchObject({ phase, turnPhase: phase === 'hold' ? 'listening' : 'idle' });
+    expect(opened.media.url).toBe(mediaUrl(clip().file));
   });
 
   it('rotates several holds and reloads when an entry becomes a hold', () => {
