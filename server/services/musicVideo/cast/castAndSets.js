@@ -334,7 +334,8 @@ export function linkCastAndSetsJob(project, key, jobId, submission = {}, now = n
  * is not the key's current one (a superseded render) is ignored. A failure is
  * retried once (back to pending); the second consecutive failure stops the
  * stage `failed`. A deterministic submission refusal can stop it immediately
- * with `retryable: false`. Returns `{ project, stage, changed }`.
+ * with `retryable: false`, and so does an image that may be billed: only a
+ * Resume pays for that one again. Returns `{ project, stage, changed }`.
  */
 export function settleCastAndSetsImage(project, key, { jobId = null, filename = null, error = null, revision = null, retryable = true }, now = new Date().toISOString()) {
   const stage = project?.castAndSets;
@@ -348,13 +349,14 @@ export function settleCastAndSetsImage(project, key, { jobId = null, filename = 
   }
   const failures = (img.failures || 0) + 1;
   const reason = trimTo(String(error || 'The render failed'), MAX_REASON);
-  const next = { ...img, status: !retryable || failures >= MAX_IMAGE_FAILURES ? 'failed' : 'pending', jobId: null, failures, error: reason, updatedAt: now };
+  const billed = /may be billed/i.test(error || '');
+  const next = { ...img, status: billed || !retryable || failures >= MAX_IMAGE_FAILURES ? 'failed' : 'pending', jobId: null, failures, error: reason, updatedAt: now };
   const failed = next.status === 'failed';
   return {
     ...write(project, {
       ...stage,
       images: { ...stage.images, [key]: next },
-      ...(failed ? { status: 'failed', failedFromStatus: 'imaging', stopReason: `The ${stage.plan?.[key]?.label || key} image ${retryable ? 'failed twice' : 'could not be queued'}: ${reason}` } : {}),
+      ...(failed ? { status: 'failed', failedFromStatus: 'imaging', stopReason: `The ${stage.plan?.[key]?.label || key} image ${billed ? 'did not arrive' : retryable ? 'failed twice' : 'could not be queued'}: ${reason}` } : {}),
     }, now),
     changed: true,
   };
