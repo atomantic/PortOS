@@ -70,7 +70,6 @@ export default function TrackRenderModal({ trackId, render, active = false, onCl
           controls
           preload="metadata"
           src={trackAudioUrl(audioFilename)}
-          captions={render.lyrics || undefined}
           className="w-full"
         />
 

@@ -320,8 +320,11 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
                   aria-label="Music track audio"
                   controls
                   src={`/data/music/${encodeURIComponent(music.trackFilename)}`}
-                  captions={music.lyrics || undefined}
-                  className="w-full max-w-md"
+                  transcript={music.lyrics || undefined}
+                  transcriptLabel="Lyrics"
+                  showTranscriptToggle
+                  wrapperClassName="max-w-md space-y-1.5"
+                  className={music.lyrics ? 'w-full' : 'w-full max-w-md'}
                 />
               ) : null}
             </div>

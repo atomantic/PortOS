@@ -267,10 +267,13 @@ function AudioDialogueLine({ issueId, line, index, onStageUpdate }) {
               aria-label="Dialogue line audio"
               controls
               src={`/data/audio/${encodeURIComponent(line.audioFilename)}`}
-              captions={(textValue || line.text || line.verification?.heard || '').trim()}
+              captionSrc={line.captionSrc || undefined}
+              cues={Array.isArray(line.captionCues) ? line.captionCues : undefined}
+              transcript={line.verification?.heard || undefined}
+              transcriptLabel="Heard transcript"
               showTranscriptToggle
               wrapperClassName="mt-2 max-w-md space-y-1.5"
-              className="w-full"
+              className={line.verification?.heard || line.captionCues?.length ? 'w-full' : 'mt-2 w-full max-w-md'}
             />
           ) : null}
         </div>

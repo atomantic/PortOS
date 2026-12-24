@@ -51,7 +51,8 @@ function ComparePicture({ take, thumbnail = false, onDuration = null, playback =
   return (
     <CaptionedVideo
       {...props}
-      captions={thumbnail ? undefined : (take.captions || take.prompt || undefined)}
+      captionSrc={thumbnail ? undefined : (take.captionSrc || undefined)}
+      cues={thumbnail ? undefined : (Array.isArray(take.captionCues) ? take.captionCues : undefined)}
       controls={!thumbnail}
       muted={thumbnail}
       playsInline

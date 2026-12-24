@@ -67,7 +67,6 @@ export default function TrackRenderCard({
         controls
         preload="none"
         src={trackAudioUrl(audioFilename)}
-        captions={render.lyrics || undefined}
         className="w-full h-8"
       />
 

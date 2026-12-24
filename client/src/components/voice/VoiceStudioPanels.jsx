@@ -127,7 +127,7 @@ function VoiceProfilePanel({ selected, params, universeId, characterId, characte
           aria-label="Voice preview"
           className="w-full"
           src={audioUrl(`voice-profiles/${selected.id}/source/${selected.sourceAssets[0].filename}`)}
-          captions={selected.sourceAssets[0].transcript || undefined}
+          mediaAlternativeLabel={selected.sourceAssets[0].transcript ? 'Voice preview for the reference transcript below' : undefined}
         />
         <p className="text-sm break-words">{selected.sourceAssets[0].transcript}</p>
       </div>}

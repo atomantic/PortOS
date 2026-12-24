@@ -302,7 +302,6 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
                         aria-label="Cue track audio"
                         controls
                         src={`/data/music/${encodeURIComponent(cue.trackFilename)}`}
-                        captions={promptValue?.trim() || cue.prompt?.trim() || undefined}
                         className="mt-2 w-full max-w-md"
                       />
                     ) : null}

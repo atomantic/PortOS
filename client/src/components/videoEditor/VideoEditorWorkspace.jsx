@@ -27,7 +27,9 @@ function TakeReview({ voice, seek }) {
       <CaptionedAudio
         ref={player}
         src={url || undefined}
-        captions={target?.script || target?.text || undefined}
+        transcript={target?.script || target?.text || undefined}
+        transcriptLabel="Target script"
+        showTranscriptToggle
         aria-label="Review recording"
         controls
         showUnavailableNotice

@@ -236,9 +236,12 @@ export default function VoiceProfileSection({ universeId, entry, disabled }) {
                     controls
                     preload="none"
                     src={`/data/${line.filename.split('/').map(encodeURIComponent).join('/')}`}
-                    captions={line.text || undefined}
+                    transcript={line.text || undefined}
+                    transcriptLabel="Benchmark script"
+                    showTranscriptToggle
+                    wrapperClassName="min-w-0 flex-1 space-y-1"
                     aria-label={`Voice benchmark ${line.key || index + 1}`}
-                    className="h-7 min-w-0 flex-1"
+                    className={line.text ? 'h-7 w-full' : 'h-7 min-w-0 flex-1'}
                   />
                 </div>
               ))}

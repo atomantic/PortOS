@@ -57,9 +57,12 @@ function CheckpointRow({ job, checkpoint, active, disabled, promoting, error, on
           controls
           preload="none"
           src={checkpoint.auditionUrl}
-          captions={checkpoint.auditionText || undefined}
+          transcript={checkpoint.auditionText || undefined}
+          transcriptLabel="Audition script"
+          showTranscriptToggle
+          wrapperClassName="w-full min-w-0 sm:flex-1 space-y-1"
           aria-label={`Audition for ${label}`}
-          className="h-8 w-full min-w-0 sm:flex-1"
+          className={checkpoint.auditionText ? 'h-8 w-full' : 'h-8 w-full min-w-0 sm:flex-1'}
         />
       ) : (
         <span className="text-[10px] text-gray-500 sm:flex-1">No audition sample</span>

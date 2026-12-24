@@ -261,7 +261,8 @@ export default function ShotPreviewPlayer({
             key={src}
             ref={videoRef}
             src={src}
-            captions={take.captions || take.transcript || take.prompt || undefined}
+            captionSrc={take.captionSrc || undefined}
+            cues={Array.isArray(take.captionCues) ? take.captionCues : undefined}
             controls={mode === 'source'}
             playsInline
             preload="metadata"

@@ -49,7 +49,6 @@ function Review({ target, track, take, disabled, auditioning, broken, onLength, 
         className="h-9 w-full max-w-sm"
         aria-label="Review take"
         src={trackAudioUrl(take.filename)}
-        captions={take.generation?.input || undefined}
         onError={() => setUnreadable(true)}
         onLoadedMetadata={({ currentTarget: { duration } }) => (Number.isFinite(duration) && duration > 0 ? onLength(duration) : setNoLength(true))}
       />

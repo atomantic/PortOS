@@ -1,9 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-// Fallback span used before `loadedmetadata` reports a finite duration so
-// single-block captions remain visible across playback.
-const DEFAULT_CUE_DURATION_SEC = 3600;
-
 /** Format seconds into WebVTT timestamp `HH:MM:SS.mmm`. */
 export function formatVttTimestamp(seconds) {
   const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
@@ -17,50 +13,53 @@ export function formatVttTimestamp(seconds) {
   return `${String(hrs).padStart(2, '0')}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
 }
 
+/**
+ * Sanitize cue text for WebVTT: normalize line endings, prevent embedded
+ * timestamp separators (`-->`), and remove blank lines (which terminate a
+ * WebVTT cue block).
+ */
 function sanitizeCueText(raw) {
   return String(raw ?? '')
     .replace(/\r\n?/g, '\n')
     .replace(/-->/g, '->')
-    .trim();
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
 }
 
 /**
- * Build a valid `WEBVTT` string from timed `cues` or plain script/dialogue `text`.
- * Returns `null` when no non-empty caption content is available.
+ * Build a valid `WEBVTT` string from validated timed `cues` (`start >= 0`,
+ * `end > start`, non-empty `text`). Untimed scripts/prompts must be shown as a
+ * separate text alternative rather than fabricated into a caption track.
+ * Returns `null` when no valid timed cues are provided.
  */
-export function buildWebVtt({ cues, text, duration } = {}) {
-  if (Array.isArray(cues) && cues.length > 0) {
-    const blocks = [];
-    for (const cue of cues) {
-      const clean = sanitizeCueText(cue?.text);
-      if (!clean) continue;
-      const start = Number.isFinite(cue?.start) && cue.start > 0 ? cue.start : 0;
-      const rawEnd = Number.isFinite(cue?.end) ? cue.end : start + 5;
-      const end = Math.max(start + 0.001, rawEnd);
-      blocks.push(`${formatVttTimestamp(start)} --> ${formatVttTimestamp(end)}\n${clean}`);
-    }
-    if (blocks.length === 0) return null;
-    return `WEBVTT\n\n${blocks.join('\n\n')}\n`;
+export function buildWebVtt({ cues } = {}) {
+  if (!Array.isArray(cues) || cues.length === 0) return null;
+  const blocks = [];
+  for (const cue of cues) {
+    if (!Number.isFinite(cue?.start) || cue.start < 0) continue;
+    if (!Number.isFinite(cue?.end) || cue.end <= cue.start) continue;
+    const clean = sanitizeCueText(cue?.text);
+    if (!clean) continue;
+    blocks.push(`${formatVttTimestamp(cue.start)} --> ${formatVttTimestamp(cue.end)}\n${clean}`);
   }
-
-  const cleanText = sanitizeCueText(text);
-  if (!cleanText) return null;
-  const endSec = Number.isFinite(duration) && duration > 0 ? duration : DEFAULT_CUE_DURATION_SEC;
-  return `WEBVTT\n\n00:00:00.000 --> ${formatVttTimestamp(endSec)}\n${cleanText}\n`;
+  if (blocks.length === 0) return null;
+  return `WEBVTT\n\n${blocks.join('\n\n')}\n`;
 }
 
 /**
  * Resolve a `<track kind="captions" src={...} />` URL from an explicit `.vtt`
- * URL, a cue array, or plain caption text + media duration.
+ * file URL or an array of validated timed cues.
  *
  * Revokes generated `blob:` URLs only after replacing them or on unmount so
  * Safari does not drop active cues mid-playback.
  */
-export function useWebVttTrack({ src, cues, text, duration } = {}) {
+export function useWebVttTrack({ src, cues } = {}) {
   const externalSrc = typeof src === 'string' && src.trim() ? src.trim() : null;
   const vttText = useMemo(
-    () => (externalSrc ? null : buildWebVtt({ cues, text, duration })),
-    [externalSrc, cues, text, duration],
+    () => (externalSrc ? null : buildWebVtt({ cues })),
+    [externalSrc, cues],
   );
   const [blobUrl, setBlobUrl] = useState(null);
   const activeBlobRef = useRef(null);
