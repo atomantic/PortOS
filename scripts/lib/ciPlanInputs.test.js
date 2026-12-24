@@ -465,7 +465,7 @@ it('shares source reads within one collection and observes edits and unreadable 
   const second = 'server/lib/second.js';
   const bridge = 'server/lib/bridge.js';
   const browser = BROWSER_SUITES[0];
-  const db = 'server/routes/decks.db.test.js';
+  const db = 'server/services/backupDatabaseDump.restore.live.test.js';
   try {
     git('init', '-q');
     write(leaf, 'export const value = 1;\n');
@@ -510,15 +510,15 @@ it('shares source reads within one collection and observes edits and unreadable 
     for (const [inputs, present, absent] of [[result.first, leaf, second], [result.edited, second, leaf]]) {
       expect(inputs.clientDependencies).toContain(present);
       expect(inputs.clientDependencies).not.toContain(absent);
-      expect(inputs.dbDependencies).toContain(present);
-      expect(inputs.dbDependencies).not.toContain(absent);
+      expect(inputs.dbLiveRestoreInputs).toContain(present);
+      expect(inputs.dbLiveRestoreInputs).not.toContain(absent);
       expect(inputs.browserDependencies[browser]).toContain(present);
       expect(inputs.browserDependencies[browser]).not.toContain(absent);
     }
     expect(result.first.serverReach.selected).toBeGreaterThan(0);
     expect(result.edited.serverReach.selected).toBe(0);
     expect(result.unreadable.clientDependencies).toBeNull();
-    expect(result.unreadable.dbDependencies).toBeNull();
+    expect(result.unreadable.dbLiveRestoreInputs).toBeNull();
     expect(result.unreadable.browserDependencies[browser]).toBeNull();
   } finally {
     rmSync(root, { recursive: true, force: true });

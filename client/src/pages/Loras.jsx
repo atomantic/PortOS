@@ -12,6 +12,7 @@ import { useSearchParams } from '../lib/router/index.js';
 import { Download, AlertTriangle, Check, Package, Compass } from '../components/icons';
 import EmptyState from '../components/EmptyState';
 import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
 import DownloadPreflightConfirm from '../components/models/DownloadPreflightConfirm.jsx';
@@ -239,6 +240,10 @@ export default function Loras() {
         </div>
       )}
 
+      <TabbedSectionOutlet
+        label={view === VIEW_DISCOVER ? 'Discover / install' : 'Installed'}
+        resetKey={view}
+      >
       {view === VIEW_DISCOVER && (
         <div id={`${VIEW_PANEL_PREFIX}-${VIEW_DISCOVER}`} role="tabpanel" aria-labelledby={tabButtonId(VIEW_PANEL_PREFIX, VIEW_DISCOVER)} className="space-y-6">
           {lastInstalled && (
@@ -321,6 +326,7 @@ export default function Loras() {
       )}
 
       {view === VIEW_INSTALLED && <RetiredTrainingData />}
+      </TabbedSectionOutlet>
 
       {/* Both overlays stay OUTSIDE the view gate: an install started in
           Discover can still hit a 401 (or finish its preflight) after the user

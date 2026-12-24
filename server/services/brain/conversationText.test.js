@@ -1,6 +1,6 @@
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
-import { conversationChunks, findMatch, queryTerms, CHUNK_CHARS } from './conversationTextIndex.js';
+import { conversationChunks, findMatch, queryTerms, CHUNK_CHARS } from '../../lib/brain/conversationTextIndex.js';
 import { findConversationMatches, searchMemoryPage } from './conversationText.js';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>

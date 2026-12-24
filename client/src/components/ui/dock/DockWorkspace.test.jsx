@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createDockPane, createDockSplit } from '../../../lib/dockLayout.js';
+import { createDockPane, createDockSplit, focusDockPanel } from '../../../lib/dockLayout.js';
 import useDockLayout from '../../../hooks/useDockLayout.js';
 import DockLayoutMenu from './DockLayoutMenu.jsx';
 import DockWorkspace from './DockWorkspace.jsx';
@@ -174,6 +174,79 @@ describe('DockWorkspace', () => {
   });
 });
 
+describe('the way from a tab to its panel', () => {
+  afterEach(() => cleanup());
+
+  const tab = (name) => screen.getByRole('tab', { name });
+  const stops = async (user, count) => {
+    const names = [];
+    for (let i = 0; i < count; i += 1) {
+      await user.tab();
+      names.push(document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent);
+    }
+    return names;
+  };
+
+  it('goes from the selected tab through the buttons of its pane into its panel', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    tab('Shots').focus();
+    expect(await stops(user, 7)).toEqual(['Arrange Shots', 'Collapse Shots', 'Fold Shots', 'Increment Shots', 'Prompt', 'Arrange Prompt', 'Collapse Prompt']);
+    tab('Stage').focus();
+    expect(await stops(user, 3)).toEqual(['Arrange Stage', 'Increment Stage', 'Cast']);
+  });
+
+  it('keeps a folded pane, which shows no panel, in its place', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole('button', { name: 'Fold Prompt' }));
+    screen.getByRole('button', { name: 'Increment Shots' }).focus();
+    expect(await stops(user, 4)).toEqual(['Prompt', 'Arrange Prompt', 'Collapse Prompt', 'Unfold Prompt']);
+  });
+
+  it('keeps focus on a tab chosen with the arrow keys, and on a tab whose pane shows another panel by itself', async () => {
+    const user = userEvent.setup();
+    let showStage;
+    function Page() {
+      const [layout, setLayout] = useState(initialLayout);
+      showStage = () => setLayout((prev) => focusDockPanel(prev, 'stage'));
+      return <DockWorkspace layout={layout} onLayoutChange={setLayout} ariaLabel="Studio"
+        panels={['shots', 'prompt', 'stage', 'script', 'cast'].map((id) => ({ id, title: id, content: <button type="button">Edit {id}</button> }))} />;
+    }
+    render(<Page />);
+    tab('stage').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(tab('script')).toHaveFocus();
+    expect(tab('script')).toHaveAttribute('aria-selected', 'true');
+    act(() => showStage());
+    expect(tab('stage')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('script')).toHaveFocus();
+  });
+
+  it('never takes a panel out of the page, not even to move it', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness />);
+    const panelsNow = () => [...container.querySelectorAll('[role="tabpanel"]')];
+    const before = panelsNow();
+    const removed = [];
+    const observer = new MutationObserver((records) => removed.push(...records.flatMap(({ removedNodes }) => [...removedNodes])));
+    observer.observe(container, { childList: true, subtree: true });
+
+    tab('Stage').focus();
+    await user.keyboard('{ArrowRight}');
+    await user.click(screen.getByRole('button', { name: 'Arrange Script' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Into Shots' }));
+    await user.click(screen.getByRole('button', { name: 'Collapse Script' }));
+    await user.click(screen.getByRole('button', { name: 'Workspace layout' }));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Studio' }));
+
+    await vi.waitFor(() => expect(removed.length).toBeGreaterThan(0));
+    observer.disconnect();
+    expect(removed.filter((node) => before.includes(node))).toEqual([]);
+    expect(panelsNow()).toEqual(before);
+  });
+});
+
 describe('dock menus', () => {
   it.each(['Workspace layout', 'Arrange Stage'])('"%s" steps with arrows, then Escape returns focus to its trigger', (name) => {
     render(<Harness />);
@@ -187,6 +260,20 @@ describe('dock menus', () => {
     fireEvent.keyDown(document.activeElement, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
     expect(trigger).toHaveFocus();
+  });
+});
+
+describe('the Arrange menu of a pane near the bottom of the window', () => {
+  it('scrolls inside the window, so its last choices can be reached', () => {
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'Arrange Stage' });
+    trigger.getBoundingClientRect = () => ({ bottom: window.innerHeight - 40, right: 600 });
+    fireEvent.click(trigger);
+    const menu = screen.getByRole('menu', { name: 'Arrange Stage' });
+    const top = parseFloat(menu.style.top);
+    expect(top).toBe(window.innerHeight - 240);
+    expect(menu.style.maxHeight).toBe(`calc(100dvh - ${top + 8}px)`);
+    expect(menu).toHaveClass('overflow-y-auto');
   });
 });
 

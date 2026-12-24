@@ -36,6 +36,7 @@ export const SIMPLE_BRIDGES = [
   { emitter: modelLifecycleEvents, event: 'blender-model:changed', channel: 'blender-model:changed' },
   { emitter: modelLifecycleEvents, event: 'world-project:changed', channel: 'world-project:changed' },
   { emitter: modelLifecycleEvents, event: 'threejs-model:changed', channel: 'threejs-model:changed' },
+  { emitter: modelLifecycleEvents, event: 'video-timeline:changed', channel: 'video-timeline:changed' },
   { emitter: modelLifecycleEvents, event: 'html-page-run:changed', channel: 'html-page-run:changed' },
   { emitter: meatspaceEvents, event: 'death-clock:changed', channel: 'meatspace:death-clock:changed' },
   { emitter: meatspaceEvents, event: 'changed', channel: 'meatspace:changed' },

@@ -139,7 +139,8 @@ const CONVERSATION_MATCH_LIMIT = 5;
 
 /**
  * Adds imported conversations that match by their whole archived text, of which the memory holds only the
- * beginning, and points every such result at the first matching message. `memories` is newest first.
+ * beginning, and points every such result at the first matching message, or gives the reader of a large
+ * conversation the words to find it by. `memories` is newest first.
  */
 async function withConversationMatches(results, memories, query) {
   const matches = await findConversationMatches(query);
@@ -157,9 +158,12 @@ async function withConversationMatches(results, memories, query) {
   return Promise.all(merged.map(async (result) => {
     const name = isMemory(result) ? archiveOf.get(result.id) : null;
     const match = matches.names.has(name) ? await matches.locate(name) : null;
-    return match
-      ? { ...result, snippet: match.snippet, url: `${result.url}?message=${encodeURIComponent(match.messageId)}` }
-      : result;
+    if (!match) return result;
+    // A large conversation was not read: it keeps its preview snippet, and its reader finds the message.
+    const [snippet, link] = match.messageId
+      ? [match.snippet, `message=${encodeURIComponent(match.messageId)}`]
+      : [result.snippet, `find=${encodeURIComponent(match.find)}`];
+    return { ...result, snippet, url: `${result.url}?${link}` };
   }));
 }
 
