@@ -26,7 +26,7 @@ describe('CatalogCard', () => {
   it('takes the list and its filters along, so Back on the record returns to them', () => {
     renderCard({ type: 'idea' });
     const { search } = new URL(screen.getByRole('link').href);
-    expect(new URLSearchParams(search).get('returnTo')).toBe('/catalog?type=idea&q=rain');
+    expect(new URLSearchParams(search).get('returnTo')).toBe('/catalog?type=idea&q=rain&at=example-1');
   });
 
   it('says nothing about ownership for a record in no universe', () => {

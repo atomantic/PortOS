@@ -48,9 +48,11 @@ export default function CatalogCard({
   onConfirmDelete,
 }) {
   const name = it.name || '(untitled)';
-  // Back on the record returns to this list with its filters, also from a record that opens in Casting.
+  // Back on the record returns to this card in its filtered list, also from a record that opens in Casting.
   const { pathname, search } = useLocation();
-  const to = `${ingredientPath(it)}?${new URLSearchParams({ returnTo: `${pathname}${search}` })}`;
+  const list = new URLSearchParams(search);
+  list.set('at', it.id);
+  const to = `${ingredientPath(it)}?${new URLSearchParams({ returnTo: `${pathname}?${list}` })}`;
   const [cover, onCover] = useCardCover(it);
   const isPicture = !!cover || !!libraryForType(it.type);
   const role = typeof it.payload?.role === 'string' ? it.payload.role : '';
@@ -60,6 +62,7 @@ export default function CatalogCard({
   const showCheck = selected || selectionActive;
   return (
     <li
+      data-ingredient-id={it.id}
       className={`group relative min-w-0 bg-port-card border rounded-lg overflow-hidden transition-colors ${
         isPicture ? 'flex flex-col' : 'col-span-2 self-start'
       } ${

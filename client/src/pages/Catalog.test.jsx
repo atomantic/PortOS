@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from '../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 
 // Spy on navigation so the "Remix into…" handoff can assert the target route +
 // the generic `remix.ingredientIds` state payload. MemoryRouter still supplies
@@ -635,6 +635,47 @@ describe('Catalog page', () => {
       expect.objectContaining({ offset: 60 }),
     );
     await waitFor(() => expect(screen.getByText('Item 60')).toBeTruthy());
+  });
+
+  it('returns from an entry of the third page to that entry, and starts another filter at the top', async () => {
+    const all = Array.from({ length: 250 }, (_, i) => ({ id: `e-${i}`, name: `Entry ${i}`, type: 'idea', payload: {}, tags: [] }));
+    listCatalogIngredients.mockImplementation(({ limit, offset }) => Promise.resolve({ items: all.slice(offset, offset + limit), nextOffset: offset + limit }));
+    const scrolledTo = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function record() { scrolledTo.push(this.dataset.ingredientId); });
+    function EntryPage() {
+      const { search } = useLocation();
+      return <Link to={new URLSearchParams(search).get('returnTo')}>Back</Link>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/catalog?type=idea']}>
+        <Routes>
+          <Route path="/catalog" element={<Catalog />} />
+          <Route path="*" element={<EntryPage />} />
+        </Routes>
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    await screen.findByText('Entry 0');
+    for (const last of ['Entry 119', 'Entry 179']) {
+      fireEvent.click(screen.getByRole('button', { name: /Load more/i }));
+      await screen.findByText(last);
+    }
+    await waitFor(() => expect(screen.getByTestId('catalog-location')).toHaveTextContent('loaded=180'));
+    expect(scrolledTo).toEqual([]);
+
+    fireEvent.click(screen.getByText('Entry 150'));
+    listCatalogIngredients.mockClear();
+    fireEvent.click(await screen.findByRole('link', { name: 'Back' }));
+    await screen.findByText('Entry 150');
+    expect(listCatalogIngredients.mock.calls.map(([{ limit, offset }]) => [offset, limit])).toEqual([[0, 180]]);
+    expect(scrolledTo).toEqual(['e-150']);
+    await waitFor(() => expect(screen.getByTestId('catalog-location')).toHaveTextContent('/catalog?type=idea&loaded=180'));
+
+    listCatalogIngredients.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /^All/ }));
+    await waitFor(() => expect(listCatalogIngredients).toHaveBeenCalled());
+    expect(listCatalogIngredients.mock.calls.map(([{ limit, offset }]) => [offset, limit])).toEqual([[0, 60]]);
+    await waitFor(() => expect(screen.getByTestId('catalog-location').textContent).toBe('/catalog'));
   });
 
   it('drops a stale Load more page when filters change mid-flight', async () => {
