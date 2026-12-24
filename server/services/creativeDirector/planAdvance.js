@@ -32,7 +32,7 @@ import { listJobs, mediaJobEvents } from '../mediaJobQueue/index.js';
 // forwards them (#5920): a barrel re-entry from outside the package pulls the whole
 // autopilot cluster in and is what closed the old import cycle through this file.
 import { autopilotEvents, AUTOPILOT_TERMINAL_TYPES } from '../pipeline/seriesAutopilot/state.js';
-import { isAutopilotActive } from '../pipeline/seriesAutopilot/session.js';
+import { cancelSeriesAutopilot, isAutopilotActive } from '../pipeline/seriesAutopilot/session.js';
 import { getSeries, ERR_NOT_FOUND as SERIES_NOT_FOUND } from '../pipeline/series.js';
 import { nullIfMissing } from '../../lib/codedError.js';
 import { MAX_REPLAN_ROUNDS, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creative/creativeDirectorPresets.js';
@@ -251,15 +251,33 @@ export function resolvePlanStepArgs(step, plan) {
 // In-memory dedup, same role as completionHook's inflight sets. `inflightPlanner`
 // covers the updateProject→enqueue window for the planner; `inflightPlanStep`
 // covers the getProject→recordRun window for a dispatch (released once the
-// persisted `running` step+run guard re-entry). `planJobCleanups` holds the
-// teardown for every armed long-running media-job listener so tests can drop them.
+// persisted `running` step+run guard re-entry; an autopilot start keeps it until
+// the dispatch returns, so a stop can mark it and a Resume cannot join it).
+// `planJobCleanups` holds the teardown for every armed long-running listener; an
+// autopilot teardown returns the series id of a run this project started.
 const inflightPlanner = new Set();
-const inflightPlanStep = new Set();
+const inflightPlanStep = new Map();
 const planJobCleanups = new Map();
 
+function cancelStartedAutopilot(projectId, seriesId) {
+  // Best-effort: a failed cancel must not abort the stop.
+  try {
+    cancelSeriesAutopilot(seriesId);
+  } catch (e) {
+    console.log(`⚠️ CD stop ${projectId}: cancel autopilot for series ${String(seriesId).slice(0, 8)} failed: ${e.message}`);
+  }
+}
+
+/** For a hard stop: detach the project's step listeners, then cancel the autopilot runs it started. */
 export function clearPlanListenersForProject(projectId) {
+  const prefix = `${projectId}:`;
+  for (const [key, dispatching] of inflightPlanStep) {
+    if (key.startsWith(prefix)) dispatching.stopped = true;
+  }
   for (const [key, teardown] of planJobCleanups) {
-    if (key.startsWith(`${projectId}:`)) teardown();
+    if (!key.startsWith(prefix)) continue;
+    const startedSeriesId = teardown();
+    if (startedSeriesId) cancelStartedAutopilot(projectId, startedSeriesId);
   }
 }
 
@@ -452,7 +470,9 @@ async function runPlanStep(project, step) {
     (r) => r.kind === 'plan-step' && r.stepId === step.stepId && r.status === 'running',
   );
   if (alreadyRunning) return;
-  inflightPlanStep.add(key);
+  const dispatching = { stopped: false };
+  inflightPlanStep.set(key, dispatching);
+  const startsAutopilot = step.toolName === AUTOPILOT_TOOL_NAME;
   let run;
   try {
     if (project.status !== 'rendering') await updateProject(projectId, { status: 'rendering' });
@@ -463,7 +483,7 @@ async function runPlanStep(project, step) {
   } finally {
     // The persisted 'running' step + run row now guard re-entry — release the
     // in-memory key so a raced advance sees the persisted state and bails.
-    inflightPlanStep.delete(key);
+    if (!startsAutopilot || !run) inflightPlanStep.delete(key);
   }
   // Resolve cross-step result references in the args (#2773) so this step can
   // consume a prior step's minted id (e.g. a created series' `result.id`). A
@@ -473,6 +493,7 @@ async function runPlanStep(project, step) {
   // autopilot listener's `step.args.seriesId`) sees the concrete id, not the ref.
   const resolved = resolvePlanStepArgs(step, project.plan);
   if (resolved.error) {
+    inflightPlanStep.delete(key);
     await finishRun(projectId, run?.runId, 'failed', resolved.error);
     const bumped = (step.retryCount || 0) + 1;
     await patchPlanStep(projectId, step.stepId, { status: 'failed', retryCount: bumped, result: { error: resolved.error } }, step.expectedProductionRevision);
@@ -496,7 +517,22 @@ async function runPlanStep(project, step) {
       ...(episodeCount ? { episodeCount } : {}),
     }))
     .catch((err) => ({ ok: false, threw: true, error: err.message }));
+  if (startsAutopilot) {
+    inflightPlanStep.delete(key);
+    if (dispatching.stopped && dispatch?.ok === true && dispatch.longRunning) {
+      return discardStoppedAutopilotStart(projectId, resolvedStep, run?.runId, dispatch.result);
+    }
+  }
   return settlePlanStepDispatch(projectId, resolvedStep, run?.runId, dispatch);
+}
+
+// Stop landed while the start call was in flight, before there was a listener to detach.
+async function discardStoppedAutopilotStart(projectId, step, runId, result) {
+  if (result?.runId && !result.alreadyRunning) cancelStartedAutopilot(projectId, step.args?.seriesId);
+  await finishRun(projectId, runId, 'failed', 'stopped while the autopilot was starting');
+  await patchPlanStep(projectId, step.stepId, { status: 'pending' }, step.expectedProductionRevision);
+  // No-op while the project stays stopped; dispatches again if it was resumed meanwhile.
+  return advanceAfterPlanStepSettled(projectId);
 }
 
 function describeGateRejection(step, dispatch) {
@@ -755,6 +791,8 @@ function armAutopilotListener(projectId, stepId, seriesId, runId, apResult, expe
     autopilotEvents.off(seriesId, handler);
     clearTimeout(idleTimer);
     planJobCleanups.delete(key);
+    // A run this step only joined belongs to someone else.
+    return apResult?.alreadyRunning ? null : seriesId;
   };
   const armIdleTimer = () => {
     clearTimeout(idleTimer);
