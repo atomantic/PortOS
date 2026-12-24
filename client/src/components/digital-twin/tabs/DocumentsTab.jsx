@@ -260,7 +260,7 @@ export default function DocumentsTab({ onRefresh }) {
       {(wide || !docId) && (
       <div className="flex w-full lg:w-72 shrink-0 bg-port-card rounded-lg border border-port-border overflow-hidden flex-col">
         <div className="p-3 border-b border-port-border flex items-center justify-between">
-          <h3 className="font-medium text-white">Documents</h3>
+          <h2 className="font-medium text-white">Documents</h2>
           <button
             onClick={() => setShowCreate(true)}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
@@ -299,6 +299,7 @@ export default function DocumentsTab({ onRefresh }) {
                     <button
                       ref={doc.id === lastDocId ? viewRef : undefined}
                       onClick={() => requestSelect(doc.id)}
+                      aria-current={selectedDoc?.id === doc.id ? 'true' : undefined}
                       className={`w-full px-3 py-3 min-h-[44px] text-left hover:bg-port-border transition-colors ${
                         selectedDoc?.id === doc.id ? 'bg-port-accent/10 border-l-2 border-port-accent' : ''
                       }`}
@@ -354,7 +355,7 @@ export default function DocumentsTab({ onRefresh }) {
                   >
                     <ArrowLeft size={18} />
                   </button>
-                  <h3 className="font-medium text-white truncate">{selectedDoc.title}</h3>
+                  <h2 className="font-medium text-white truncate">{selectedDoc.title}</h2>
                   <span className={`hidden sm:inline text-xs px-2 py-0.5 rounded shrink-0 ${DOCUMENT_CATEGORIES[categoryOf(selectedDoc)].color}`}>
                     {DOCUMENT_CATEGORIES[categoryOf(selectedDoc)].label}
                   </span>

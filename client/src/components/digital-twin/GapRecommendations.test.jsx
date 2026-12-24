@@ -23,7 +23,7 @@ const Address = () => { const { pathname, search } = useLocation(); return <outp
 
 describe('the buttons that name a gap', () => {
   it.each([
-    ['Enrich', <GapRecommendations gaps={gaps} />],
+    ['Enrich Neuroticism', <GapRecommendations gaps={gaps} />],
     ['Start Enrichment Session', <GapRecommendations gaps={gaps} />],
     [/Full enrichment/, <NextActionBanner gaps={gaps} status={{}} traits={{ openness: 0.5 }} />],
     [/neuroticism/, <InterviewTab />],

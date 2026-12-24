@@ -61,7 +61,7 @@ beforeEach(() => {
 });
 
 async function openMovies(user) {
-  await user.click(await screen.findByRole('button', { name: /Movies/ }));
+  await user.click(await screen.findByRole('button', { name: 'Movies' }));
 }
 
 async function switchToMusic(user) {
@@ -201,11 +201,11 @@ describe('TasteTab session transitions', () => {
     getProviders.mockResolvedValue({ providers: [] });
     render(<TasteTab />);
 
-    const summary = await screen.findByRole('button', { name: 'Summary' });
+    const summary = await screen.findByRole('button', { name: 'Summary of Movies' });
     expect(summary).toHaveAttribute('aria-expanded', 'false');
     await user.click(summary);
     expect(summary).toHaveAttribute('aria-expanded', 'true');
-    await user.click(screen.getByRole('button', { name: 'Review' }));
+    await user.click(screen.getByRole('button', { name: 'Review Movies' }));
     const generate = await screen.findByRole('button', { name: 'Regenerate Summary' });
     expect(generate).toBeDisabled();
     expect(screen.getByRole('link', { name: 'Open AI Providers' })).toHaveAttribute('href', '/ai');
@@ -214,8 +214,8 @@ describe('TasteTab session transitions', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reset Section' }));
     await user.click(screen.getByRole('button', { name: 'Back to sections' }));
-    expect(screen.getByRole('button', { name: 'Summary' })).toHaveAttribute('aria-expanded', 'true');
-    await user.click(screen.getByRole('button', { name: 'Review' }));
+    expect(screen.getByRole('button', { name: 'Summary of Movies' })).toHaveAttribute('aria-expanded', 'true');
+    await user.click(screen.getByRole('button', { name: 'Review Movies' }));
     await screen.findByText('Example film');
     expect(screen.queryByText(/This cannot be undone/)).not.toBeInTheDocument();
   });
@@ -229,7 +229,7 @@ describe('TasteTab keyboard focus', () => {
     getTasteNextQuestion.mockResolvedValueOnce(MOVIE);
     skipTasteFollowUp.mockResolvedValueOnce({ nextQuestion: null });
     render(<TasteTab />);
-    await pressControl(user, await button(/^Movies/));
+    await pressControl(user, await button('Movies'));
     expect(await screen.findByRole('textbox', { name: 'Your answer' })).toHaveFocus();
     await pressControl(user, await button('Skip'));
     expect(await screen.findByText(/All questions for this section are complete/)).toBeInTheDocument();
@@ -240,7 +240,7 @@ describe('TasteTab keyboard focus', () => {
     await pressControl(user, await button('Back to sections'));
     expect(await button('Review Responses')).toHaveFocus();
     await pressControl(user, await button('Back to sections'));
-    expect(await button(/^Movies/)).toHaveFocus();
+    expect(await button('Movies')).toHaveFocus();
   });
 
   it('returns from a review to its Review button, and after a reset to the card', async () => {
@@ -255,7 +255,7 @@ describe('TasteTab keyboard focus', () => {
     resetTasteSection.mockResolvedValue({});
     getTasteProfile.mockResolvedValue({ completedCount: 0, totalSections: 1, sections: [{ id: 'movies', label: 'Movies' }] });
     await pressControl(user, screen.getAllByRole('button', { name: 'Reset Section' }).at(-1));
-    expect(await button(/^Movies/)).toHaveFocus();
+    expect(await button('Movies')).toHaveFocus();
   });
 
   it('leaves focus alone after a mouse click', async () => {

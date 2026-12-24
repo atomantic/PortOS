@@ -152,7 +152,9 @@ describe('IdentityTab aesthetic taste sections', () => {
 
     const dotOf = (title) => screen.getByTitle(title).firstChild;
     expect(await screen.findByText('Movies & Film')).toBeInTheDocument();
-    expect(dotOf('Movies & Film: 3/3')).toHaveClass('bg-port-success');
+    expect(screen.getByTitle('Movies & Film: 3/3').querySelector('svg')).toHaveClass('text-port-success');
+    expect(screen.getByTitle('Movies & Film: 3/3')).toHaveTextContent('Completed');
+    expect(screen.getByTitle('Visual Art: 1/3')).toHaveTextContent('In progress');
     expect(dotOf('Visual Art: 1/3')).toHaveClass('bg-port-warning');
     expect(dotOf('Food & Dining: 0/3')).toHaveClass('bg-port-text-muted');
   });

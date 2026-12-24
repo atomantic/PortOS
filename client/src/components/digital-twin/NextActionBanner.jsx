@@ -209,7 +209,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
         <div className="flex items-start gap-3">
           <MessageSquare className="w-5 h-5 text-port-accent-2 mt-0.5 shrink-0" />
           <div className="flex-1">
-            <h3 className="text-white font-medium mb-1">Get started with a personality assessment</h3>
+            <h2 className="text-white font-medium mb-1">Get started with a personality assessment</h2>
             <p className="text-sm text-gray-400 mb-3">
               Paste results from a personality test (Big Five, MBTI, Enneagram) to quickly seed your digital twin profile.
             </p>
@@ -233,8 +233,8 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
         <div className="flex items-start gap-3">
           <CheckCircle className="w-5 h-5 text-port-success mt-0.5 shrink-0" />
           <div className="flex-1">
-            <h3 className="text-white font-medium mb-1">Your twin is well-defined</h3>
-            <p className="text-sm text-gray-400 mb-3">
+            <h2 className="text-white font-medium mb-1">Your twin is well-defined</h2>
+            <p className="text-sm text-port-text mb-3">
               All personality dimensions have strong confidence. Run behavioral tests to validate accuracy.
             </p>
             <button
@@ -263,7 +263,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
         <div className="flex items-start gap-3">
           <MessageSquare className="w-5 h-5 text-port-accent-2 mt-0.5 shrink-0" />
           <div className="flex-1">
-            <h3 className="text-white font-medium mb-1">Deepen: {weakestLabel}</h3>
+            <h2 className="text-white font-medium mb-1">Deepen: {weakestLabel}</h2>
             <p className="text-sm text-gray-400 mb-3">
               All enrichment questions answered. Copy this prompt into ChatGPT or Claude to explore <span className="text-white font-medium">{weakestLabel}</span> further:
             </p>
@@ -316,7 +316,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
           <Sparkles className="w-5 h-5 text-yellow-400 mt-0.5 shrink-0" />
           <div className="flex-1">
             <div className="flex items-center gap-2 mb-1">
-              <h3 className="text-white font-medium">Enrich: {dimensionLabel}</h3>
+              <h2 className="text-white font-medium">Enrich: {dimensionLabel}</h2>
               <span className={`text-xs px-2 py-0.5 rounded-full ${urgency.cls}`}>{urgency.text}</span>
             </div>
             <p className="text-sm text-gray-400 mb-3">
@@ -343,7 +343,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
         <Sparkles className="w-5 h-5 text-yellow-400 mt-0.5 shrink-0" />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1">
-            <h3 className="text-white font-medium">Quick Enrich: {dimensionLabel}</h3>
+            <h2 className="text-white font-medium">Quick Enrich: {dimensionLabel}</h2>
             <span className={`text-xs px-2 py-0.5 rounded-full ${urgency.cls}`}>{urgency.text}</span>
           </div>
 

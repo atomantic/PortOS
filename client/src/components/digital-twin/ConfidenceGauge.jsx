@@ -158,6 +158,7 @@ export default function ConfidenceGauge({ confidence, onRecalculate }) {
               <span>Dimensions</span>
               <button
                 onClick={() => setShowAll(!showAll)}
+                aria-expanded={showAll}
                 className="text-port-accent hover:text-white transition-colors"
               >
                 {showAll ? 'Show Less' : `Show All (${sortedDimensions.length})`}

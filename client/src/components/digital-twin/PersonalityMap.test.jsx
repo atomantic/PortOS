@@ -31,7 +31,8 @@ describe('PersonalityMap provider picker', () => {
   it('Reanalyze uses the default provider when providers arrive after mount', async () => {
     const { rerender } = render(<PersonalityMap traits={TRAITS} confidence={null} providers={[]} />);
     rerender(<PersonalityMap traits={TRAITS} confidence={null} providers={PROVIDERS} />);
-    fireEvent.click(screen.getByText('Show Details'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show Details', expanded: false }));
+    expect(screen.getByRole('button', { name: 'Hide Details', expanded: true })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'AI Provider & Model' })).toBeTruthy();
     fireEvent.click(screen.getByText('Reanalyze Traits'));
     await waitFor(() => expect(analyzeDigitalTwinTraits).toHaveBeenCalled());

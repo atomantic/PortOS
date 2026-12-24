@@ -331,7 +331,7 @@ describe('EnrichTab writing style save', () => {
   };
   const openAndSave = async (onRefresh) => {
     await openAndAnalyze(onRefresh);
-    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save Writing Style' }));
   };
 
   it('shows no success for a reply that could not be read, and runs again', async () => {
@@ -349,7 +349,7 @@ describe('EnrichTab writing style save', () => {
   it('asks before it replaces a writing style document that exists', async () => {
     saveDigitalTwinImport.mockRejectedValueOnce(Object.assign(new Error('exists'), { code: 'CONFLICT' })).mockResolvedValueOnce({});
     await openAndSave();
-    fireEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace Writing Style' }));
     await waitFor(() => expect(saveDigitalTwinImport).toHaveBeenCalledTimes(2));
     const doc = { filename: 'WRITING_STYLE.md', title: 'Writing Style', category: 'core', content: '# Style' };
     expect(saveDigitalTwinImport.mock.calls.map(([, sent]) => sent)).toEqual([doc, { ...doc, replaces: true }]);

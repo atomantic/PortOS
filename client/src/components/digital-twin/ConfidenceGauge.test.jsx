@@ -24,6 +24,12 @@ describe('ConfidenceGauge accessibility', () => {
     expect(gauge.getAttribute('aria-valuetext')).toContain('72%');
   });
 
+  it('says whether all dimensions are shown', () => {
+    render(<ConfidenceGauge confidence={confidence} />);
+    fireEvent.click(screen.getByRole('button', { name: /Show All/, expanded: false }));
+    expect(screen.getByRole('button', { name: 'Show Less', expanded: true })).toBeInTheDocument();
+  });
+
   it('exposes each dimension bar as its own labelled meter', () => {
     render(<ConfidenceGauge confidence={confidence} />);
 

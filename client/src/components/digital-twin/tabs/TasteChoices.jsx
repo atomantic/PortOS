@@ -58,7 +58,7 @@ export default function TasteChoices() {
 
   return (
     <section aria-labelledby="taste-choices-heading" className="min-w-0 rounded-lg border border-port-border bg-port-card p-4 sm:p-6">
-      <h3 id="taste-choices-heading" className="text-base font-semibold text-port-text">What your choices say</h3>
+      <h2 id="taste-choices-heading" className="text-base font-semibold text-port-text">What your choices say</h2>
       {!data && !error && <BrailleSpinner text="Reading your choices" />}
       {error && <ListLoadError className="mt-3" what="your choices" error={error} onRetry={load} />}
       {data && (

@@ -42,7 +42,7 @@ describe('TimeCapsuleTab failed reads stay distinct from an empty archive (#1278
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'Snapshot file is unavailable' }), { status: 404 })));
     try {
       render(<TimeCapsuleTab />);
-      await user.click(await screen.findByRole('button', { name: 'View details' }));
+      await user.click(await screen.findByRole('button', { name: /^View details of/ }));
       await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('Snapshot file is unavailable'));
     } finally {
       vi.unstubAllGlobals();
@@ -95,7 +95,7 @@ describe('TimeCapsuleTab personality traits (#26132)', () => {
     listTimeCapsuleSnapshots.mockResolvedValue([snapshot]);
     answer(snapshot);
     render(<TimeCapsuleTab />);
-    await user.click(await screen.findByRole('button', { name: 'View details' }));
+    await user.click(await screen.findByRole('button', { name: /^View details of/ }));
     await screen.findByText('Metadata');
   };
 
@@ -142,8 +142,10 @@ describe('TimeCapsuleTab keyboard focus', () => {
     const user = userEvent.setup();
     render(<TimeCapsuleTab />);
     await pressControl(user, await screen.findByRole('button', { name: 'New Snapshot' }));
+    expect(button('New Snapshot')).toHaveAttribute('aria-expanded', 'true');
     await pressControl(user, button('Cancel'));
     expect(button('New Snapshot')).toHaveFocus();
+    expect(button('New Snapshot')).toHaveAttribute('aria-expanded', 'false');
     await user.keyboard('{Enter}');
     await user.keyboard('Second');
     await pressControl(user, button('Create Snapshot'));
@@ -163,6 +165,7 @@ describe('TimeCapsuleTab keyboard focus', () => {
     expect(screen.getByRole('group', { name: 'Snapshots' })).toHaveFocus();
 
     await pressControl(user, button('Compare'));
+    expect(screen.getAllByRole('button', { name: 'Compare' })[0]).toHaveAttribute('aria-pressed', 'true');
     await pressControl(user, screen.getByRole('checkbox', { name: 'Compare Second' }), ' ');
     await pressControl(user, screen.getByRole('checkbox', { name: 'Compare Third' }), ' ');
     await pressControl(user, screen.getAllByRole('button', { name: 'Compare' })[1]);
@@ -170,5 +173,6 @@ describe('TimeCapsuleTab keyboard focus', () => {
     expect(screen.getAllByRole('button', { name: 'Compare' })[1]).toHaveFocus();
     await pressControl(user, button('Cancel'));
     expect(button('Compare')).toHaveFocus();
+    expect(button('Compare')).toHaveAttribute('aria-pressed', 'false');
   });
 });

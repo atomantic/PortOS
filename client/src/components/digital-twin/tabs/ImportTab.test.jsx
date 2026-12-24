@@ -138,8 +138,8 @@ describe('ImportTab failed analysis', () => {
     await user.click(await screen.findByText('Spotify'));
     await user.click(screen.getByRole('button', { name: /Request and import history/ }));
 
-    expect(await screen.findAllByRole('button', { name: 'Replace' })).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1);
+    expect(await screen.findAllByRole('button', { name: /^Replace/ })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Save/ })).toHaveLength(1);
   });
 
   it('repeats the browser import when that was what failed', async () => {

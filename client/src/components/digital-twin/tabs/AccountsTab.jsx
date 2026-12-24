@@ -374,6 +374,7 @@ export default function AccountsTab() {
                   <button
                     key={platform.id}
                     onClick={() => setForm(prev => ({ ...prev, platform: platform.id }))}
+                    aria-pressed={isSelected}
                     className={`flex flex-col items-center gap-1 p-2 rounded-lg border transition-colors min-h-[40px] ${
                       isSelected
                         ? `${PLATFORM_COLORS[platform.id]} border-current`
@@ -389,6 +390,7 @@ export default function AccountsTab() {
               {/* Other option */}
               <button
                 onClick={() => setForm(prev => ({ ...prev, platform: 'other' }))}
+                aria-pressed={form.platform === 'other'}
                 className={`flex flex-col items-center gap-1 p-2 rounded-lg border transition-colors min-h-[40px] ${
                   form.platform === 'other'
                     ? 'border-gray-400 text-gray-300 bg-gray-500/20'
@@ -512,6 +514,7 @@ export default function AccountsTab() {
           <div className="space-y-2">
             {categoryAccounts.map(account => {
               const Icon = PLATFORM_ICONS[account.platform] || Link;
+              const accountName = `${platforms.find(p => p.id === account.platform)?.label ?? account.platform} @${account.username}`;
               const colorClass = PLATFORM_COLORS[account.platform] || PLATFORM_COLORS.other;
               return (
                 <div
@@ -566,6 +569,7 @@ export default function AccountsTab() {
                           onClick={() => handleAddToOrgRegistry(account)}
                           disabled={linkingId === account.id}
                           className="inline-flex items-center gap-1 text-[10px] pointer-coarse:min-h-11 px-1.5 py-0.5 text-gray-400 hover:text-white border border-port-border rounded hover:bg-port-bg transition-colors disabled:opacity-50"
+                          aria-label={`Add to org registry: ${accountName}`}
                           title="Track this account in the Privacy Center org registry"
                         >
                           {linkingId === account.id ? <BrailleSpinner /> : <Building2 className="w-3 h-3" />}
@@ -581,7 +585,7 @@ export default function AccountsTab() {
                       ref={openerId === account.id ? openerRef : undefined}
                       onClick={(event) => openForm(event, account)}
                       className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1.5 text-gray-400 hover:text-white rounded transition-colors"
-                      title="Edit" aria-label="Edit"
+                      title="Edit" aria-label={`Edit ${accountName}`}
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
@@ -589,7 +593,7 @@ export default function AccountsTab() {
                       onClick={() => requestDelete(account.id)}
                       disabled={deleting === account.id}
                       className="p-1.5 text-gray-400 hover:text-red-400 rounded transition-colors min-h-[40px] min-w-[40px] pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center justify-center"
-                      title="Remove" aria-label="Remove"
+                      title="Remove" aria-label={`Remove ${accountName}`}
                     >
                       {deleting === account.id ? (
                         <BrailleSpinner />
