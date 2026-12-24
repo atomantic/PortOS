@@ -48,7 +48,7 @@ export const CONTINUITY_CODES = Object.freeze({
   LIVE_VOICE_USE_OFF: 'LIVE_VOICE_USE_OFF',
   LIVE_CHARACTER_NOT_CHOSEN: 'LIVE_CHARACTER_NOT_CHOSEN',
   LIVE_CHARACTER_UNRESOLVED: 'LIVE_CHARACTER_UNRESOLVED',
-  LOCKED_CANON_WITHOUT_UNIVERSE: 'LOCKED_CANON_WITHOUT_UNIVERSE',
+  BOUND_CANON_WITHOUT_UNIVERSE: 'BOUND_CANON_WITHOUT_UNIVERSE',
   MISSING_PRONUNCIATION_ANCHOR: 'MISSING_PRONUNCIATION_ANCHOR',
   HOLD_LOOP_HAS_DIALOGUE: 'HOLD_LOOP_HAS_DIALOGUE',
   HOLD_LOOP_HAS_BLOCKING_EFFECTS: 'HOLD_LOOP_HAS_BLOCKING_EFFECTS',
@@ -67,10 +67,11 @@ export const AUTHOR_ONLY_CONTINUITY_CODES = Object.freeze([
   CONTINUITY_CODES.LIVE_VOICE_USE_OFF,
   CONTINUITY_CODES.LIVE_CHARACTER_NOT_CHOSEN,
   CONTINUITY_CODES.LIVE_CHARACTER_UNRESOLVED,
-  CONTINUITY_CODES.LOCKED_CANON_WITHOUT_UNIVERSE,
+  CONTINUITY_CODES.BOUND_CANON_WITHOUT_UNIVERSE,
   CONTINUITY_CODES.HOLD_LOOP_HAS_DIALOGUE,
   CONTINUITY_CODES.HOLD_LOOP_HAS_BLOCKING_EFFECTS,
   CONTINUITY_CODES.HOLD_LOOP_HAS_CLIPPING,
+  CONTINUITY_CODES.PROTAGONIST_ONSCREEN_INTERACTION,
 ]);
 
 /**
@@ -470,10 +471,10 @@ function evaluateLiveInteractionSafety({ node, loom, interaction, push }) {
   if (interaction.protagonistPresence === 'onscreen') {
     push({
       category: 'playback',
-      severity: 'warning',
+      severity: 'error',
       code: CONTINUITY_CODES.PROTAGONIST_ONSCREEN_INTERACTION,
-      message: `Scene "${node.title || node.id}" has live voice enabled with onscreen protagonist presence.`,
-      remediation: 'Change protagonist presence to off-screen for seamless live voice conversation.',
+      message: `Scene "${node.title || node.id}" has live conversation on with the protagonist on screen, so it never opens.`,
+      remediation: 'Set the protagonist presence to off-screen, or turn live conversation off.',
       nodeId: node.id,
     });
   }
@@ -575,12 +576,12 @@ export function analyzeEpisodeContinuity({
         node, loom, universe, visualCanon, canonicalProtagonistId, canonicalWardrobeId,
         interactionProtagonistId, sceneProtagonistIds, protagonistPresence, push,
       });
-    } else if (isLockedCanon(node)) {
+    } else if (node.visualCanon) {
       push({
         category: 'visual',
         severity: 'error',
-        code: CONTINUITY_CODES.LOCKED_CANON_WITHOUT_UNIVERSE,
-        message: `Scene "${node.title || node.id}" is locked to Universe canon, but the story has no Universe.`,
+        code: CONTINUITY_CODES.BOUND_CANON_WITHOUT_UNIVERSE,
+        message: `Scene "${node.title || node.id}" is bound to Universe canon, but the story has no Universe.`,
         remediation: 'Untick "Bind this shot to Universe canon" in the scene, or restore the Universe of the story.',
         nodeId: node.id,
       });

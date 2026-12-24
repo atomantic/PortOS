@@ -19,6 +19,7 @@ import {
   evaluateFableLoomLiveInput,
 } from './fableLoomPlayback.js';
 import { analyzeEpisodeContinuity } from './fableLoomContinuity.js';
+import { FABLELOOM_PARTICIPATION_MODES } from './fableLoomParticipation.js';
 
 describe('FableLoom playback modes and vocabulary', () => {
   it('recognizes the persisted vocabulary and defaults old or invalid nodes to decisions', () => {
@@ -389,6 +390,27 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
     };
     expect(check('disconnected')).toEqual([false, true, true]);
     expect(check('connected')).toEqual([true, false, false]);
+  });
+
+  // Catches a scene setting that play always refuses and neither check reports.
+  it('fails exactly the live scenes in which hosted play never accepts an answer', () => {
+    const either = (first, second) => [first, second];
+    const scenes = either('decision', 'cut').flatMap((playbackMode) => either('connected', 'disconnected')
+      .flatMap((audienceConnection) => either('offscreen', 'onscreen').flatMap((scenePresence) => either('offscreen', 'onscreen')
+        .flatMap((windowPresence) => either(true, false).map((isEnding) => ({
+          id: 'talk', transitions: [], playbackMode, audienceConnection, isEnding, protagonistPresence: scenePresence,
+          interactionWindow: { enabled: true, protagonistPresence: windowPresence },
+        }))))));
+    const universe = { id: 'universe-1', characters: [{ id: 'char-1', name: 'Maya', voiceId: 'kokoro:example' }] };
+    for (const participationMode of FABLELOOM_PARTICIPATION_MODES) {
+      const loom = { participationMode, protagonistCharacterId: 'char-1' };
+      for (const node of scenes) {
+        const { allowed } = evaluateFableLoomLiveInput({ node, phase: 'hold', participationMode });
+        const label = JSON.stringify([participationMode, node]);
+        expect(inspectNodeProductionReadiness(node, { loom, universe }).ready, label).toBe(allowed);
+        expect(analyzeEpisodeContinuity({ loom, universe, episode: { id: 'ep', startNodeId: 'talk', nodes: [node] } }).passed, label).toBe(allowed);
+      }
+    }
   });
 
   it('validates sound production scene with ready: true', () => {

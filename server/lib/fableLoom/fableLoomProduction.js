@@ -362,8 +362,8 @@ function evaluateNodeVisualAndConvergence({
 }) {
   const nodeBlockers = analyzeEpisodeShots({ nodes: [node] }).issues.map((issue) => issue.message);
   const lockedCanon = isLockedCanon(node);
-  if (lockedCanon && !universe) {
-    nodeBlockers.push('Locked visual canon cannot be resolved because its Universe is unavailable.');
+  if (node.visualCanon && !universe) {
+    nodeBlockers.push('The scene is bound to Universe canon, but its Universe is unavailable.');
   }
   nodeBlockers.push(...canonicalProtagonistBlockers);
   if (node.visualCanon && universe) {

@@ -301,7 +301,8 @@ describe('fableLoomContinuity', () => {
       ['CAST_IDENTITY_PACK_NOT_READY', {
         visualCanon: { mode: 'locked', characterAppearances: [{ characterId: 'char-elena' }] },
       }, linked, []],
-      ['LOCKED_CANON_WITHOUT_UNIVERSE', { visualCanon: { mode: 'locked' } }, null, []],
+      ['BOUND_CANON_WITHOUT_UNIVERSE', { visualCanon: { mode: 'locked' } }, null, []],
+      ['BOUND_CANON_WITHOUT_UNIVERSE', { visualCanon: { mode: 'draft' } }, null, []],
     ])('fails the review with %s where the production plan blocks the scene', (code, scene, universe, localVoiceProfiles) => {
       const episode = { id: 'ep-1', startNodeId: 'a', nodes: [{ id: 'a', title: 'Gate', prose: 'A gate.', transitions: [], ...scene }] };
       const review = analyzeEpisodeContinuity({ episode, universe, localVoiceProfiles });
@@ -309,6 +310,12 @@ describe('fableLoomContinuity', () => {
       expect(review.passed).toBe(false);
       expect(review.findings).toMatchObject([{ code, severity: 'error', nodeId: 'a', message: expect.stringContaining('"Gate"') }]);
       expect(AUTHOR_ONLY_CONTINUITY_CODES).toContain(code);
+    });
+
+    it('plans and passes a scene that is not bound to canon without a Universe', () => {
+      const episode = { id: 'ep-1', startNodeId: 'a', nodes: [{ id: 'a', title: 'Gate', prose: 'A gate.', transitions: [] }] };
+      expect(buildEpisodeProductionPlan({ episode }).blockedAssetsCount).toBe(0);
+      expect(analyzeEpisodeContinuity({ episode }).passed).toBe(true);
     });
 
     it('takes the protagonist of the story for a live scene without its own character, as hosted play does', () => {
