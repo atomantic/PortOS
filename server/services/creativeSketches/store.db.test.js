@@ -257,6 +257,7 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       const [sketch] = await insertSketches([image({ status: 'ready' })]);
       expect(await rateSketch(sketch.id, { note: 'More at night.' })).toMatchObject({ rating: null, note: 'More at night.', rated_at: expect.any(Date) });
       expect(await listLatestRatings(5)).toEqual([expect.objectContaining({ title: 'Low tide', rating: null, note: 'More at night.' })]);
+      expect(await listSketches({ unrated: true })).toEqual([]);
       expect(await rateSketch(sketch.id, { note: '' })).toMatchObject({ rating: null, note: null, rated_at: null });
       expect(await listLatestRatings(5)).toEqual([]);
     });
