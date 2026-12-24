@@ -30,6 +30,7 @@ vi.mock('./productionReviewService.js', () => ({
 }));
 import { startProductionOnProject, markProductionPlanned } from './productionRun.js';
 import { reserveProductionStep } from './productionSteps.js';
+import { PRODUCTION_TRANSIENT_RETRIES, transientProductionRetry } from './productionPlan.js';
 import { plateReviewEvidence } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { plateRequirements } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { startAutoReviewOnProject, nextAutoReviewStep, beginAttemptReview, deferAttemptReview } from './autoReview.js';
@@ -99,6 +100,11 @@ const queue = {
   cancelJob: vi.fn(async (id) => {
     const job = jobs.find((j) => j.id === id);
     if (job) job.status = 'canceled';
+  }),
+  canCheckAgain: (job) => job.status === 'failed' && Boolean(job.remoteRequest),
+  checkRemoteRequestAgain: vi.fn(async (id) => {
+    Object.assign(jobs.find((j) => j.id === id), { status: 'queued', error: null });
+    return { jobId: id, status: 'queued' };
   }),
   mediaJobEvents,
 };
@@ -323,6 +329,67 @@ describe('music video production run (#9066)', () => {
     expect(startAutoReview).not.toHaveBeenCalled();
     expect(dispatch).toHaveBeenCalledTimes(2);
     expect(theRun().usage.generations).toBe(3);
+  });
+
+  describe('a clip that its provider accepted and that never arrived', () => {
+    const UNCERTAIN = 'Runway did not finish within 1800s; last status error: Runway status check failed: HTTP 503. This render may be billed: look for task-1 in your Runway account before you render it again';
+    const failClip = async (job, error = UNCERTAIN) => {
+      Object.assign(job, { status: 'failed', error });
+      mediaJobEvents.emit('failed', job);
+      await settle();
+    };
+    async function startClip({ accepted = true } = {}) {
+      const project = seedProject();
+      project.scenes = [{ ...project.scenes[0], referenceImageId: 'frame.png' }];
+      await start();
+      const [job] = jobs;
+      job.params.musicVideo.storyboardStill = 'frame.png';
+      if (accepted) job.remoteRequest = { request: { taskId: 'task-1' }, meta: {} };
+      return job;
+    }
+
+    it('is checked again on Resume without a new request or charge, and lands on the shot', async () => {
+      const job = await startClip();
+      await failClip(job);
+      expect(theRun()).toMatchObject({ status: 'blocked', stopReason: expect.stringContaining('does not pay for a new one') });
+      const { usage } = theRun();
+
+      await service.resumeProduction('mv-example', theRun().id);
+      await settle();
+      expect(queue.checkRemoteRequestAgain).toHaveBeenCalledExactlyOnceWith(job.id);
+      expect(theRun()).toMatchObject({ status: 'running', usage });
+
+      completeJob(job.id);
+      await settle();
+      expect(dispatch).toHaveBeenCalledOnce();
+      expect(current().scenes[0].videoHistoryId).toBe(job.id);
+      expect(theRun()).toMatchObject({ status: 'running', reviewRunId: 'mvar-example', usage: { generations: usage.generations } });
+    });
+
+    it('stops again when the check fails too, and an unattended run spends its retries on the checks', async () => {
+      const job = await startClip();
+      await failClip(job);
+      for (let check = 1; check <= PRODUCTION_TRANSIENT_RETRIES; check += 1) {
+        expect(transientProductionRetry(theRun())).toHaveLength(1);
+        await service.resumeProduction('mv-example', theRun().id);
+        await settle();
+        await failClip(job);
+        expect(theRun().status).toBe('blocked');
+      }
+      expect(transientProductionRetry(theRun())).toBeNull();
+      expect(dispatch).toHaveBeenCalledOnce();
+    });
+
+    it.each(['the frame changed', 'the prompt changed', 'the job has no open request'])('is rendered again on Resume when %s', async (reason) => {
+      const job = await startClip({ accepted: reason !== 'the job has no open request' });
+      await failClip(job);
+      if (reason === 'the frame changed') store.get('mv-example').scenes[0].referenceImageId = 'other-frame.png';
+      if (reason === 'the prompt changed') store.get('mv-example').scenes[0].prompt = 'Still waters';
+      await service.resumeProduction('mv-example', theRun().id);
+      await settle();
+      expect(queue.checkRemoteRequestAgain).not.toHaveBeenCalled();
+      expect(dispatch).toHaveBeenCalledTimes(2);
+    });
   });
 
   // Uniquely catches a Supplied song audio project refused by production, or its clips losing the song window.

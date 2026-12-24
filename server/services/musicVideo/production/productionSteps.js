@@ -162,6 +162,17 @@ export function settleProductionStep(project, runId, stepKey, { status, jobId = 
   return { ...out, step: settled, changed: true };
 }
 
+/**
+ * Wait again for the job of a failed clip step whose accepted render is checked once more. Nothing is charged: the
+ * step paid for that render. Its failure counts again when this check fails too.
+ */
+export const recheckProductionStep = (project, runId, stepKey, now = new Date().toISOString()) =>
+  mutateRun(project, runId, (run) => ({
+    retryAcknowledged: (run.retryAcknowledged || []).filter((key) => key !== stepKey),
+    steps: run.steps.map((step) => (step.key === stepKey
+      ? { ...step, status: 'queued', checks: (step.checks || 0) + 1, error: null, settledAt: null } : step)),
+  }), now);
+
 /** The step a media job belongs to (by its tag, then by job id). */
 export function stepForJob(run, job) {
   const tag = job?.params?.musicVideo;

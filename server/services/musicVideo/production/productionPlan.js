@@ -165,7 +165,7 @@ export function productionTargets(project) {
 }
 
 /** A live media job generating this scene slot — ours, a revision's, or the director's own. */
-function liveSlotJob(jobs, projectId, sceneId, stepKind) {
+export function liveSlotJob(jobs, projectId, sceneId, stepKind) {
   return (jobs || []).find((job) => job?.kind === JOB_KIND[stepKind] && LIVE_JOB.has(job.status)
     && job.params?.musicVideo?.projectId === projectId && job.params.musicVideo.sceneId === sceneId) || null;
 }
@@ -232,16 +232,36 @@ export const PRODUCTION_TRANSIENT_RETRIES = 2;
 /**
  * The failed frame/clip steps a run may retry without the director: every
  * unacknowledged failure is transient and no slot spent its retries. Null
- * otherwise, so an input-caused or repeated failure still halts.
+ * otherwise, so an input-caused or repeated failure still halts. A check of an
+ * accepted clip (`step.checks`) counts as a retry.
  */
 export function transientProductionRetry(run) {
   // A provider still busy after its lane's own retries is transient too.
   const transient = (step) => step.status === 'failed' && (TRANSIENT_FAILURE.test(step.error || '') || isTransientProviderError(step.error || ''));
   const failed = (run?.steps || []).filter((s) => s.status === 'failed' && !(run.retryAcknowledged || []).includes(s.key));
   if (!failed.length || !failed.every((s) => ['frame', 'clip'].includes(s.kind) && transient(s))) return null;
-  const spent = failed.some((s) => slotSteps(run, s.sceneId, s.kind, s.revisionId || null).filter(transient).length > PRODUCTION_TRANSIENT_RETRIES);
-  return spent ? null : failed;
+  const attempts = (s) => slotSteps(run, s.sceneId, s.kind, s.revisionId || null)
+    .reduce((n, step) => n + (transient(step) ? 1 : 0) + (step.checks || 0), 0);
+  return failed.some((s) => attempts(s) > PRODUCTION_TRANSIENT_RETRIES) ? null : failed;
 }
+
+/**
+ * The newest clip step of a shot when it failed but its accepted clip can still be
+ * collected, so Resume does not pay for a second one. Changed inputs or a route
+ * that left the pool ask for a new render.
+ */
+export function collectableClipStep(project, run, sceneId, jobs, canCheckAgain) {
+  const step = slotSteps(run, sceneId, 'clip').at(-1);
+  return step?.status === 'failed' && step.retryBasis === productionRetryBasis(project, sceneId, 'clip') && poolHasRoute(run, step.route)
+    && jobs.some((job) => job.id === step.jobId && canCheckAgain(job)) ? step : null;
+}
+
+/** Failed steps of slots still to fill that Resume would send again although their provider may have billed them. */
+export const possiblyBilledFailures = (project, run) => (run.steps || []).filter((step) => {
+  if (step.status !== 'failed' || run.retryAcknowledged?.includes(step.key) || !/may be billed/i.test(step.error || '')) return false;
+  const scene = project.scenes?.find((entry) => entry.sceneId === step.sceneId);
+  return Boolean(scene) && (!scene[SLOT[step.kind]] || (step.kind === 'frame' && Boolean(pendingStillRepair(scene))));
+});
 
 /**
  * The attached full-song review's verdict on the run, or null when no review
@@ -303,7 +323,7 @@ function blockingPilotReview(project, run, pendingPilots) {
  * null when every target slot is filled. While pilots are pending, only their
  * scenes are considered.
  */
-function nextOpenGeneration(project, run, jobs, { pendingPilots, targets, missingClipTakes }) {
+function nextOpenGeneration(project, run, jobs, { pendingPilots, targets, missingClipTakes, canCheckAgain }) {
   let waiting = false;
   for (const stepKind of run.stopBefore === 'clips' ? ['frame'] : ['frame', 'clip']) {
     for (const scene of targets[stepKind]) {
@@ -331,6 +351,9 @@ function nextOpenGeneration(project, run, jobs, { pendingPilots, targets, missin
       // A paid failure is not evidence that the same operation will work next
       // time. Pause before another charge; explicit Resume permits a transient retry.
       const failed = steps.find((s) => s.status === 'failed' && !(run.retryAcknowledged || []).includes(s.key));
+      if (failed && stepKind === 'clip' && collectableClipStep(project, run, scene.sceneId, jobs, canCheckAgain)) {
+        return { type: 'halt', status: 'blocked', reason: `The provider accepted the clip for "${scene.label || scene.sceneId}", but it did not arrive. Resume checks the paid clip again and does not pay for a new one, unless you change the shot first.` };
+      }
       if (failed) return { type: 'halt', status: 'blocked', reason: `"${scene.label || scene.sceneId}" failed to generate its ${stepKind}. Inspect the failure and repair its inputs, or resume explicitly to retry.` };
       return { type: 'dispatch', kind: stepKind, sceneId: scene.sceneId };
     }
@@ -356,7 +379,7 @@ function nextOpenGeneration(project, run, jobs, { pendingPilots, targets, missin
  *   `halt`     — stop now with `status` + `reason`;
  *   `idle`     — not running, or pinned to another process (restart).
  */
-export function nextProductionStep(project, run, { jobs = [], processId = null, missingClipTakes = null } = {}) {
+export function nextProductionStep(project, run, { jobs = [], processId = null, missingClipTakes = null, canCheckAgain = () => false } = {}) {
   if (run.status !== 'running') return { type: 'idle' };
   if (!processId || run.processId !== processId) return { type: 'idle', interrupted: true };
   if (productionBasisRevision(project, run.basis.version || 1) !== run.basis.revision) {
@@ -393,7 +416,7 @@ export function nextProductionStep(project, run, { jobs = [], processId = null, 
     const gate = castAndSetsGate(project, run);
     if (gate) return { type: 'halt', status: 'blocked', reason: 'This selected performance shot needs the reviewed Cast & Sets references. Build and approve that check-in, then resume; production will not start an unbudgeted image batch.' };
   }
-  const generation = nextOpenGeneration(project, run, jobs, { pendingPilots, targets, missingClipTakes });
+  const generation = nextOpenGeneration(project, run, jobs, { pendingPilots, targets, missingClipTakes, canCheckAgain });
   if (generation?.waiting) return { type: 'wait', on: 'generation' };
   if (generation) return generation;
   if (run.stopBefore === 'clips') return { type: 'halt', status: 'awaiting-video', reason: 'Every shot has its still. Resume to make the clips.' };

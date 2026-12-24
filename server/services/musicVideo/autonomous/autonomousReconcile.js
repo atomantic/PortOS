@@ -29,6 +29,7 @@ import {
   FINAL_REVISION_STEP,
   settleOverlayText,
   settleStills,
+  resumePaysAgain,
   settleBlockedProduction,
   ensureFootageComposition,
 } from './autonomousOrchestration.js';
@@ -85,7 +86,7 @@ async function raiseSizedLimit(projectId, runId, run, project, production) {
   const left = targets.frame.filter((scene) => !scene.referenceImageId).length
     + (production.stopBefore === 'clips' ? 0 : targets.clip.filter((scene) => !scene.videoHistoryId).length);
   const raised = Math.min(used + left * 2, AUTONOMOUS_LIMIT_BOUNDS.maxGenerations.max);
-  if (raised <= limit) return false;
+  if (raised <= limit || await resumePaysAgain(project, production)) return false;
   const resumed = await deps.resumeProduction(projectId, runId, { acceptBasis: true, limits: { maxGenerations: raised } })
     .then(() => true, (err) => { console.warn(`⚠️ Autonomous music video ${short(run.id)} could not raise its generation limit: ${err.message}`); return false; });
   if (resumed) console.log(`🎬 Autonomous music video ${short(run.id)} raised its default generation limit to ${raised} for ${left} shot${left === 1 ? '' : 's'} left`);
