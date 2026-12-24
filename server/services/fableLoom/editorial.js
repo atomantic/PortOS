@@ -12,6 +12,7 @@ import { LOOM_LIMITS } from '../../lib/fableLoom/fableLoomLimits.js';
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
 import { runStageScopedInlineLLM } from '../stageRunner.js';
 import { mutateLoom } from './records.js';
+import { editorialContentSignature } from './sanitize.js';
 import { trimTo } from '../../lib/textUtils.js';
 import {
   assertEditorialDependenciesUnchanged,
@@ -102,7 +103,7 @@ export async function evaluateAndRemediateFableLoom(loomId, {
   guidance = '', providerId, model, effort, operationId,
 } = {}) {
   const loom = await requireLoom(loomId);
-  const fingerprint = editorialFingerprint(loom);
+  const signature = editorialContentSignature(loom);
   const dependencies = await loadEditorialDependencies(loom);
   const dependencyFingerprint = editorialDependencyFingerprint(dependencies);
   const diagnostics = await collectFableLoomEditorialDiagnostics(loom, dependencies);
@@ -146,7 +147,7 @@ export async function evaluateAndRemediateFableLoom(loomId, {
     const applied = applyFableLoomEditorialPatch(loom, content, dependencies);
     let verifiedDependencies;
     const updated = applied.changed ? await mutateLoom(loomId, async (current) => {
-      assertEditorialSnapshotUnchanged(current, fingerprint, {
+      assertEditorialSnapshotUnchanged(current, signature, {
         code: 'LOOM_CHANGED_DURING_GENERATION',
         message: 'The story changed while the editorial pass was running',
       });
@@ -155,10 +156,11 @@ export async function evaluateAndRemediateFableLoom(loomId, {
         code: 'LOOM_DEPENDENCIES_CHANGED_DURING_GENERATION',
         message: 'Linked canon or voice profiles changed while the editorial pass was running',
       });
-      return applied.loom;
+      // Applied again to the record as it is now, so that media attached meanwhile stays.
+      return applyFableLoomEditorialPatch(current, content, verifiedDependencies).loom;
     }) : await requireLoom(loomId);
     if (!applied.changed) {
-      assertEditorialSnapshotUnchanged(updated, fingerprint, {
+      assertEditorialSnapshotUnchanged(updated, signature, {
         code: 'LOOM_CHANGED_DURING_GENERATION',
         message: 'The story changed while the editorial pass was running',
       });
@@ -190,7 +192,7 @@ export async function reviewFableLoomPlaythroughs(loomId, {
   aiReview = true, maxPaths, providerId, model, effort, operationId,
 } = {}) {
   const loom = await requireLoom(loomId);
-  const fingerprint = editorialFingerprint(loom);
+  const signature = editorialContentSignature(loom);
   const deterministic = analyzeLoomPlaythroughs(loom, { maxPaths });
   if (!aiReview) return { passed: deterministic.passed, deterministic, review: null, runId: null };
   const dependencies = await loadEditorialDependencies(loom);
@@ -228,7 +230,7 @@ export async function reviewFableLoomPlaythroughs(loomId, {
   });
   return finalizeEditorialOperation(status, runId, async () => {
     const current = await requireLoom(loomId);
-    assertEditorialSnapshotUnchanged(current, fingerprint, {
+    assertEditorialSnapshotUnchanged(current, signature, {
       code: 'LOOM_CHANGED_DURING_REVIEW',
       message: 'The story changed while the playthrough review was running',
     });
