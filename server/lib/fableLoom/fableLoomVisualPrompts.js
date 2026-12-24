@@ -33,6 +33,9 @@ const visualPromptForCharacter = (character, appearance, triggerWords) => {
 
 // One labeled block of the composed prompt (#11317), or null when it adds nothing.
 const block = (id, label, value) => promptAddition(id, label, value || '');
+
+/** What tells a clip to be a scene's hold loop, also when the scene has no video prompt of its own. */
+export const HOLD_LOOP_ADDITION = block('hold-loop', 'Hold loop', 'Hold loop: quiet, repeatable motion while the viewer decides. Nobody speaks. The last frame leads back into the first.');
 const joinBlocks = (blocks, separator) => blocks.filter(Boolean).map((item) => item.text).join(separator);
 
 /**
@@ -73,11 +76,11 @@ export function buildFableLoomVisualPrompts({
       ? `Framing constraint: keep ${protagonistName} off-screen. Show the explicitly bound cast (${visibleCast.join(', ')}) in the authored composition. Their close-ups remain visible even while the protagonist speaks off-screen; do not replace them with an empty environment. Do not show ${protagonistName} or a standalone communicator.`
       : `Framing constraint: ${protagonistName}, the canonical protagonist, is speaking through the communicator off-screen. The camera is the remote witness: show the obstacle or environment the protagonist cannot see around a corner, beyond a bend, at a distance, or otherwise outside their sightline. The communicator stays on the protagonist's person and completely out of frame; never use a standalone comms device as the subject. Do not show their face, body, silhouette, or duplicate presence in this storyboard image.`
     : '';
-  const authored = text(authoredBody) || text(kind === 'video' ? node.videoPrompt || node.prose : node.imagePrompt);
   const playsScript = clipRole !== 'hold' && clipRole !== 'exit';
+  const authored = text(authoredBody) || text(kind === 'video' ? node.videoPrompt || (playsScript && node.prose) : node.imagePrompt);
   const shotDuration = node.shot && `Shot duration: ${Math.round((clipSeconds ?? node.shot.durationSeconds) * 10) / 10} seconds.`;
   const shotLength = block('shot-length', 'Shot length', shotDuration);
-  const holdLoop = clipRole === 'hold' && block('hold-loop', 'Hold loop', 'Hold loop: quiet, repeatable motion while the viewer decides. Nobody speaks. The last frame leads back into the first.');
+  const holdLoop = clipRole === 'hold' && HOLD_LOOP_ADDITION;
   const blocks = [
     block('universe-style', 'Universe style', universeStyle && `Universe style: ${universeStyle}`),
     block('environment', 'Environment', placePrompt),
