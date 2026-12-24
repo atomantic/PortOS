@@ -4,7 +4,8 @@ import { formatTimecode } from '../../lib/formatters';
 import SuperColliderStage from './SuperColliderStage';
 import { findStudioSections } from './studio/studioCode';
 import StudioDeck from './studio/StudioDeck';
-import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
+import { FIELD_CLASS, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
+import StudioButton from './studio/StudioButton';
 
 import { LANGUAGES, TAKE_SEC } from './codePanelLanguages';
 import { goToLine } from './CodePanelEditor';
@@ -81,16 +82,16 @@ function ScoreTransport({ score, busy, disabled, code, editorRef, loadDemoSong, 
       <div className="order-5 min-w-0 space-y-2 @4xl:order-none">
         <div className="flex flex-wrap items-end gap-2">
           {[lang.demo, ...(lang.moreDemos || [])].map((demo, index, demos) => (
-            <button
+            // Off, not disabled: a loaded demo that drops focus to the page loses the keyboard's place.
+            <StudioButton
               key={demo.title}
-              type="button"
+              off={disabled || busy || code === demo.song}
+              primary={!code.trim() && index === 0}
               onClick={() => loadDemoSong('synth', undefined, demo)}
-              disabled={disabled || busy || code === demo.song}
-              className={code.trim() ? GHOST_BTN : index === 0 ? PRIMARY_BTN : GHOST_BTN}
             >
               <Music className="h-4 w-4" />
               <span>{demos.length > 1 ? `Demo: ${demo.title}` : 'Demo song'}</span>
-            </button>
+            </StudioButton>
           ))}
           {saveButton}
         </div>

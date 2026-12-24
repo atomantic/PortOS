@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import useYoutubeTrackImport from '../../../hooks/useYoutubeTrackImport.js';
 import useMounted from '../../../hooks/useMounted.js';
 import TrackImportStatus from '../TrackImportStatus.jsx';
@@ -8,6 +9,7 @@ import { listTrackSummaries, trackAudioUrl } from '../../../services/apiTracks.j
 import { analyzeSynthReference } from '../../../services/apiMusic.js';
 import { isYoutubeVideoUrl } from '../../../lib/youtubeUrl.js';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
+import StudioButton from './StudioButton';
 
 export default function SynthAudioReference({ summary, onChange, disabled }) {
   const id = useId();
@@ -48,6 +50,10 @@ export default function SynthAudioReference({ summary, onChange, disabled }) {
     void analyze(imported, take?.id);
   } });
   const busy = job.active || analyzing || loading;
+  // Choose is always mounted, so it takes the keyboard when Remove goes away. Buttons here use aria-disabled, not
+  // disabled: a disabled button drops focus to the page, and a focused one cannot be moved back to.
+  const chooseRef = useSwapFocus(!!track);
+  const choose = () => { if (!busy && !disabled) void pick(); };
   const start = () => {
     if (busy || disabled || !isYoutubeVideoUrl(url)) return;
     setTrack(null);
@@ -57,6 +63,7 @@ export default function SynthAudioReference({ summary, onChange, disabled }) {
     void job.start(url);
   };
   const clear = () => {
+    if (busy || disabled) return;
     setTrack(null);
     setUrl('');
     setFilename(null);
@@ -68,9 +75,9 @@ export default function SynthAudioReference({ summary, onChange, disabled }) {
     <details className="rounded border border-port-border p-2">
       <summary className="cursor-pointer text-sm">Reference audio{summary ? ' · ready' : ''}</summary>
       <div className="mt-2 space-y-2">
-        <button type="button" className={GHOST_BTN} disabled={busy || disabled} onClick={pick}>
+        <StudioButton ref={chooseRef} off={busy || disabled} onClick={choose}>
           {loading ? 'Loading tracks…' : 'Choose library track'}
-        </button>
+        </StudioButton>
         <AlbumTrackPicker open={library !== null} tracks={library ?? []} single title="Choose reference track"
           onClose={() => setLibrary(null)} onAdd={([selected]) => analyze(selected)} />
         <label htmlFor={id} className="block text-sm">YouTube video link</label>
@@ -83,7 +90,7 @@ export default function SynthAudioReference({ summary, onChange, disabled }) {
             Import &amp; analyze
           </button>
           {job.active && <button type="button" className={GHOST_BTN} onClick={job.cancel}>Cancel import</button>}
-          {track && <button type="button" className={GHOST_BTN} onClick={clear} disabled={busy || disabled}>Remove reference</button>}
+          {track && <StudioButton off={busy || disabled} onClick={clear}>Remove reference</StudioButton>}
         </div>
         <p className="text-xs text-port-text-muted">Use audio you have permission to use. PortOS saves YouTube imports in Tracks and analyzes up to ten minutes of audio locally. Only the measurements go to the selected model. The new score does not sample the audio.</p>
         <TrackImportStatus job={job} className="text-sm" />
