@@ -11,7 +11,7 @@ import {
 } from '../../../services/apiDaw.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
 import {
-  createTrack, getTrack, listMusicLibrary, saveSuperColliderTake, updateTrack, uploadTrackAudio,
+  createTrack, deleteTrack, getTrack, listMusicLibrary, saveSuperColliderTake, updateTrack, uploadTrackAudio,
 } from '../../../services/apiTracks.js';
 import { previewMusicCode, renderSuperCollider, writeMusicCode } from '../../../services/apiMusic.js';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
@@ -47,6 +47,7 @@ vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
   listMusicLibrary: vi.fn(async () => ({ tracks: [] })),
   trackAudioUrl: (name) => `/data/music/${name}`,
   createTrack: vi.fn(),
+  deleteTrack: vi.fn(async () => ({})),
   updateTrack: vi.fn(async (_id, fields) => ({ id: 'track-9', ...fields })),
   uploadTrackAudio: vi.fn(),
   saveSuperColliderTake: vi.fn(),
@@ -1334,6 +1335,63 @@ describe('<DawStudio>', () => {
       await user.click(again);
       await waitFor(() => expect(importDawTrack).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    });
+
+    it('saves to the same track on each try after a failed upload', async () => {
+      const user = userEvent.setup();
+      uploadTrackAudio.mockRejectedValueOnce(new Error('Upload failed')).mockRejectedValueOnce(new Error('Upload failed'));
+      const dialog = await record(user);
+      await user.click(within(dialog).getByRole('button', { name: /^Stop recording/ }));
+      await user.click(await within(dialog).findByRole('button', { name: 'Save the recording again' }));
+      await waitFor(() => expect(uploadTrackAudio).toHaveBeenCalledTimes(2));
+      await user.click(await within(dialog).findByRole('button', { name: 'Save the recording again' }));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(createTrack).toHaveBeenCalledTimes(1);
+      expect(uploadTrackAudio.mock.calls.map(([id]) => id)).toEqual(['track-mic', 'track-mic', 'track-mic']);
+      expect(importDawTrack).toHaveBeenCalledTimes(1);
+      expect(deleteTrack).not.toHaveBeenCalled();
+    });
+
+    it('only adds the lane on the next try when the audio is already saved', async () => {
+      const user = userEvent.setup();
+      importDawTrack.mockRejectedValueOnce(new Error('Lane failed'));
+      const dialog = await record(user);
+      await user.click(within(dialog).getByRole('button', { name: /^Stop recording/ }));
+      await user.click(await within(dialog).findByRole('button', { name: 'Save the recording again' }));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(uploadTrackAudio).toHaveBeenCalledTimes(1);
+      expect(importDawTrack).toHaveBeenCalledTimes(2);
+      expect(deleteTrack).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['removes', { id: 'track-mic', renders: [] }, 1],
+      ['keeps', { id: 'track-mic', audioFilename: 'arrived.wav' }, 0],
+    ])('discard after a failed upload %s the track', async (_verb, saved, removals) => {
+      const user = userEvent.setup();
+      uploadTrackAudio.mockRejectedValueOnce(new Error('Upload failed'));
+      getTrack.mockResolvedValue(saved);
+      const dialog = await record(user);
+      await user.click(within(dialog).getByRole('button', { name: /^Stop recording/ }));
+      await within(dialog).findByRole('button', { name: 'Save the recording again' });
+      await user.click(within(dialog).getByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(getTrack).toHaveBeenCalledWith('track-mic', { silent: true }));
+      await waitFor(() => expect(deleteTrack).toHaveBeenCalledTimes(removals));
+    });
+
+    it('removes the empty track of a failed file when another file is chosen', async () => {
+      const user = userEvent.setup();
+      createTrack.mockResolvedValueOnce({ id: 'track-first' }).mockResolvedValueOnce({ id: 'track-second' });
+      uploadTrackAudio.mockRejectedValueOnce(new Error('Upload failed'));
+      getTrack.mockResolvedValue({ id: 'track-first', renders: [] });
+      await openRecorder(user);
+      const choose = (name) => fireEvent.change(screen.getByLabelText(/Choose audio file/), { target: { files: [new File(['RIFF'], name, { type: 'audio/wav' })] } });
+      choose('one.wav');
+      await screen.findByRole('button', { name: 'Save one.wav again' });
+      choose('two.wav');
+      await waitFor(() => expect(deleteTrack).toHaveBeenCalledWith('track-first', { silent: true }));
+      await waitFor(() => expect(importDawTrack).toHaveBeenCalledWith(SESSION_ID, { trackId: 'track-second' }, { silent: true }));
+      expect(deleteTrack).toHaveBeenCalledTimes(1);
     });
 
     it('asks before the page is left', async () => {
