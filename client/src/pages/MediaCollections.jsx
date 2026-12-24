@@ -487,7 +487,7 @@ export default function MediaCollections() {
             <EmptyState
               icon={FolderOpen}
               title="No collections yet"
-              message="Group images and videos into a collection — name one above, or use the folder icon on any image/video card."
+              message="Group images and videos into a collection — name one above, or open the ··· menu of an image or video in the Library and choose Add to collection."
               actionLabel="Name your first collection"
               onAction={() => nameInputRef.current?.focus()}
             />
