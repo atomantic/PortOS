@@ -21,6 +21,7 @@ import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import useUrlParams from '../hooks/useUrlParams';
 import { formatCount } from '../lib/formatters';
+import { appendPostReturnPath } from '../lib/returnPath.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { useActionQueue } from '../hooks/useActionQueue';
 import {
@@ -171,7 +172,12 @@ export default function Review() {
     if (!item.drillTo) return;
     const externalUrl = safeExternalHttpUrl(item.drillTo);
     if (externalUrl) window.open(externalUrl, '_blank', 'noopener,noreferrer');
-    else navigate(normalizeBrainScanReportPath(item.drillTo));
+    else {
+      const returnTo = actionId
+        ? `/review/${encodeURIComponent(actionId)}?view=${actionView}`
+        : `/review?view=${actionView}`;
+      navigate(appendPostReturnPath(normalizeBrainScanReportPath(item.drillTo), returnTo));
+    }
   };
 
   const handleQueueSelect = (item) => {

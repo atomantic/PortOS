@@ -10,8 +10,8 @@ import ProactiveAlertsWidget from './dashboard/widgets/ProactiveAlertsWidget';
 import { __resetActionQueue } from '../hooks/useActionQueue';
 import { ACTION_QUEUE_CHANGED } from '../constants/events';
 
-const mock = vi.hoisted(() => ({ getReviewQueue: vi.fn(), resolveReviewQueueItem: vi.fn(), triageReviewQueueItem: vi.fn(), on: vi.fn(), off: vi.fn() }));
-vi.mock('../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
+const mock = vi.hoisted(() => ({ getReviewQueue: vi.fn(), resolveReviewQueueItem: vi.fn(), triageReviewQueueItem: vi.fn(), reportPostFunnelStep: vi.fn(), on: vi.fn(), off: vi.fn() }));
+vi.mock('../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: mock.reportPostFunnelStep }));
 vi.mock('../services/apiReview.js', () => ({ getReviewQueue: mock.getReviewQueue, resolveReviewQueueItem: mock.resolveReviewQueueItem, triageReviewQueueItem: mock.triageReviewQueueItem }));
 vi.mock('../services/socket', () => ({ onSocketReconnect: () => vi.fn(), default: { on: mock.on, off: mock.off } }));
 
@@ -29,7 +29,7 @@ function Surfaces() {
     <ReviewHubCard /><DailyActionsWidget /><ProactiveAlertsWidget />
   </>;
 }
-const show = () => render(<MemoryRouter><Surfaces /></MemoryRouter>);
+const show = (initialEntries = ['/']) => render(<MemoryRouter initialEntries={initialEntries}><Surfaces /></MemoryRouter>);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -135,7 +135,25 @@ describe('canonical action previews', () => {
     expect(screen.getAllByRole('link', { name: /Thread needs follow-up/, hidden: true })).toHaveLength(2);
     expect(screen.getAllByRole('link', { name: /Disk needs attention/, hidden: true })).toHaveLength(3);
     const dailyPost = screen.getAllByRole('link', { name: 'Daily POST One drill, about a minute', hidden: true });
-    expect(dailyPost.map((link) => link.getAttribute('href'))).toEqual(Array(4).fill('/post/launcher?start=one&from=review'));
+    expect(dailyPost.map((link) => link.getAttribute('href'))).toEqual([
+      '/post/launcher?start=one&from=dashboard&returnTo=%2F',
+      '/post/launcher?start=one&from=dashboard&returnTo=%2F',
+      '/post/launcher?start=one&from=dashboard&returnTo=%2F',
+      '/post/launcher?start=one&from=review&returnTo=%2F',
+    ]);
+    const moreOptions = screen.getAllByRole('link', { name: 'More options', hidden: true });
+    expect(moreOptions.map((link) => link.getAttribute('href'))).toEqual([
+      '/post/launcher?from=dashboard',
+      '/post/launcher?from=dashboard',
+      '/post/launcher?from=dashboard',
+      '/post/launcher?from=review',
+    ]);
+    expect(mock.reportPostFunnelStep.mock.calls).toEqual([
+      ['shown', 'dashboard'],
+      ['shown', 'dashboard'],
+      ['shown', 'dashboard'],
+      ['shown', 'review'],
+    ]);
     fireEvent.click(within(panel).getByRole('button', { name: 'Mark all notifications as read' }));
     expect(bell).toHaveAccessibleName('Notifications (2 required actions)');
     expect(within(panel).queryByText('An event')).not.toBeInTheDocument();
@@ -237,7 +255,7 @@ describe('canonical action previews', () => {
       'product:daily-post',
     ]);
     expect(within(daily).getByRole('link', { name: 'Daily POST One drill, about a minute' }))
-      .toHaveAttribute('href', '/post/launcher?start=one&from=review');
+      .toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F');
 
     const actions = screen.getByRole('region', { name: 'Actions' });
     const lists = within(actions).getAllByRole('list');

@@ -29,9 +29,9 @@ const goal = (overrides) => ({
 });
 
 // Settle the instance-feature read so its state update lands inside the test.
-const renderWidget = async () => {
+const renderWidget = async (initialEntries = ['/']) => {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={initialEntries}>
       <GoalProgressWidget />
     </MemoryRouter>
   );
@@ -64,7 +64,14 @@ describe('GoalProgressWidget related pages', () => {
     expect(screen.getByRole('link', { name: 'Music Video' }).getAttribute('href')).toBe('/music-video');
     expect(screen.getByRole('link', { name: 'Film' }).getAttribute('href')).toBe('/film');
     expect(screen.getByRole('link', { name: 'Music' }).getAttribute('href')).toBe('/music');
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Daily POST' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Daily POST' })).toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F'));
+  });
+
+  it('preserves the current route query in the Daily POST chip returnTo', async () => {
+    await renderWidget(['/?layout=daily-focus']);
+
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Daily POST' }))
+      .toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F%3Flayout%3Ddaily-focus'));
   });
 
   it('uses the per-goal override instead of the category default', async () => {
